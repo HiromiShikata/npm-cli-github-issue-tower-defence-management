@@ -1,11 +1,16 @@
 import type { Comment } from '../../domain/Comment';
 import type {
+  ProjectItemState,
+  ProjectItemStateReason,
+} from '../../domain/CrossReference';
+import type {
   PendingOperationState,
   PendingOperationValue,
 } from '../../domain/PendingOperation';
 import {
   PENDING_OPERATION_STATES,
   PENDING_OPERATION_VALUE_KINDS,
+  PROJECT_TARGETED_PENDING_OPERATION_KINDS,
 } from '../../domain/PendingOperation';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem, ProjectItemKind } from '../../domain/ProjectItem';
@@ -15,6 +20,10 @@ import type {
   ProjectPreparationLimit,
   ProjectPreparationLimitList,
 } from '../../domain/ProjectPreparationLimit';
+import type {
+  MergeableStatus,
+  PullRequestMergeStatus,
+} from '../../domain/PullRequestContent';
 import type { ScreenSnapshot } from '../../domain/ScreenSnapshot';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
@@ -31,9 +40,14 @@ export type ProjectItemRow = Omit<
   nextActionDate: string | null;
   updatedAt: string;
 };
-export type ProjectItemDetailRow = Omit<ProjectItemDetail, 'updatedAt'> & {
-  updatedAt: string;
-};
+type IsoDate<T> = T extends Date
+  ? string
+  : T extends Array<infer Entry>
+    ? IsoDate<Entry>[]
+    : T extends object
+      ? { [Key in keyof T]: IsoDate<T[Key]> }
+      : T;
+export type ProjectItemDetailRow = IsoDate<ProjectItemDetail>;
 export type CommentRow = Omit<Comment, 'createdAt'> & { createdAt: string };
 export type ScreenItemDetailRow = {
   projectItemId: string;
@@ -105,6 +119,48 @@ const oneOf = <T extends string>(value: unknown, values: readonly T[]): T => {
   if (!values.includes(candidate as T)) throw new Error('Malformed row');
   return candidate as T;
 };
+const fromChangedFile = (value: Record<string, unknown>) => ({
+  path: string(value.path),
+  additions: number(value.additions),
+  deletions: number(value.deletions),
+  status: string(value.status),
+  patch: nullableString(value.patch),
+  rawUrl: nullableString(value.rawUrl),
+});
+const fromCommit = (value: Record<string, unknown>) => ({
+  sha: string(value.sha),
+  message: string(value.message),
+  author: string(value.author),
+  authoredAt: isoToDate(value.authoredAt),
+});
+const fromMergeStatus = (
+  value: Record<string, unknown>,
+): PullRequestMergeStatus => ({
+  isConflicted: boolean(value.isConflicted),
+  mergeableStatus: oneOf(value.mergeableStatus, MERGEABLE_STATUSES),
+  isPassedAllCiJob: boolean(value.isPassedAllCiJob),
+  isCiStateSuccess: boolean(value.isCiStateSuccess),
+  isBranchOutOfDate: boolean(value.isBranchOutOfDate),
+  missingRequiredCheckNames: strings(value.missingRequiredCheckNames),
+});
+const PROJECT_ITEM_STATES: readonly ProjectItemState[] = [
+  'open',
+  'closed',
+  'merged',
+];
+const PROJECT_ITEM_STATE_REASONS: readonly ProjectItemStateReason[] = [
+  'completed',
+  'not_planned',
+];
+const CROSS_REFERENCE_KINDS: readonly ProjectItemKind[] = [
+  'Issue',
+  'PullRequest',
+];
+const MERGEABLE_STATUSES: readonly MergeableStatus[] = [
+  'MERGEABLE',
+  'CONFLICTING',
+  'UNKNOWN',
+];
 
 export const toProjectRow = (project: Project): ProjectRow => ({ ...project });
 export const fromProjectRow = (row: ProjectRow): Project => {
@@ -184,15 +240,145 @@ export const toProjectItemDetailRow = (
 ): ProjectItemDetailRow => ({
   ...detail,
   updatedAt: dateToIso(detail.updatedAt),
+  crossReferences: detail.crossReferences?.map((reference) => ({
+    ...reference,
+    referencedAt: dateToIso(reference.referencedAt),
+  })),
+  pullRequest:
+    detail.pullRequest === null || detail.pullRequest === undefined
+      ? detail.pullRequest
+      : {
+          ...detail.pullRequest,
+          commits: detail.pullRequest.commits.map((commit) => ({
+            ...commit,
+            authoredAt: dateToIso(commit.authoredAt),
+          })),
+        },
+  relatedPullRequests: detail.relatedPullRequests?.map((pullRequest) => ({
+    ...pullRequest,
+    createdAt: dateToIso(pullRequest.createdAt),
+    commits: pullRequest.commits.map((commit) => ({
+      ...commit,
+      authoredAt: dateToIso(commit.authoredAt),
+    })),
+  })),
 });
 export const fromProjectItemDetailRow = (
-  row: ProjectItemDetailRow,
+  row: ProjectItemDetailRow | Record<string, unknown>,
 ): ProjectItemDetail => {
   const value = record(row);
+  const pullRequest = value.pullRequest;
+  const relatedPullRequests = value.relatedPullRequests;
   return {
     projectItemId: string(value.projectItemId),
     body: string(value.body),
     updatedAt: isoToDate(value.updatedAt),
+    url: value.url === undefined ? undefined : string(value.url),
+    title: value.title === undefined ? undefined : string(value.title),
+    labels: value.labels === undefined ? undefined : strings(value.labels),
+    state:
+      value.state === undefined
+        ? undefined
+        : oneOf(value.state, PROJECT_ITEM_STATES),
+    stateReason:
+      value.stateReason === undefined
+        ? undefined
+        : value.stateReason === null
+          ? null
+          : oneOf(value.stateReason, PROJECT_ITEM_STATE_REASONS),
+    crossReferences:
+      value.crossReferences === undefined
+        ? undefined
+        : (() => {
+            if (!Array.isArray(value.crossReferences))
+              throw new Error('Malformed row');
+            return value.crossReferences.map((entry) => {
+              const reference = record(entry);
+              const referenceSource = record(reference.source);
+              return {
+                referencedAt: isoToDate(reference.referencedAt),
+                source: {
+                  kind: oneOf(referenceSource.kind, CROSS_REFERENCE_KINDS),
+                  repositoryNameWithOwner: string(
+                    referenceSource.repositoryNameWithOwner,
+                  ),
+                  number: number(referenceSource.number),
+                  title: string(referenceSource.title),
+                  state: oneOf(referenceSource.state, PROJECT_ITEM_STATES),
+                  stateReason:
+                    referenceSource.stateReason === null
+                      ? null
+                      : oneOf(
+                          referenceSource.stateReason,
+                          PROJECT_ITEM_STATE_REASONS,
+                        ),
+                  url: string(referenceSource.url),
+                },
+              };
+            });
+          })(),
+    pullRequest:
+      pullRequest === undefined
+        ? undefined
+        : pullRequest === null
+          ? null
+          : (() => {
+              const value = record(pullRequest);
+              const mergeStatus = value.mergeStatus;
+              const commits = value.commits;
+              const files = value.files;
+              if (!Array.isArray(commits) || !Array.isArray(files))
+                throw new Error('Malformed row');
+              return {
+                mergeStatus:
+                  mergeStatus === null
+                    ? null
+                    : fromMergeStatus(record(mergeStatus)),
+                files: files.map((entry) => fromChangedFile(record(entry))),
+                commits: commits.map((entry) => fromCommit(record(entry))),
+              };
+            })(),
+    relatedPullRequests:
+      relatedPullRequests === undefined
+        ? undefined
+        : (() => {
+            if (!Array.isArray(relatedPullRequests))
+              throw new Error('Malformed row');
+            return relatedPullRequests.map((entry) => {
+              const value = record(entry);
+              const commits = value.commits;
+              const files = value.files;
+              if (!Array.isArray(commits) || !Array.isArray(files))
+                throw new Error('Malformed row');
+              const summary = value.summary;
+              return {
+                url: string(value.url),
+                branchName: nullableString(value.branchName),
+                createdAt: isoToDate(value.createdAt),
+                isDraft: boolean(value.isDraft),
+                isResolvedAllReviewComments: boolean(
+                  value.isResolvedAllReviewComments,
+                ),
+                isCiStatusAvailable: boolean(value.isCiStatusAvailable),
+                mergeStatus: fromMergeStatus(record(value.mergeStatus)),
+                summary:
+                  summary === null
+                    ? null
+                    : (() => {
+                        const summaryValue = record(summary);
+                        return {
+                          title: string(summaryValue.title),
+                          body: string(summaryValue.body),
+                          additions: number(summaryValue.additions),
+                          deletions: number(summaryValue.deletions),
+                          changedFiles: number(summaryValue.changedFiles),
+                        };
+                      })(),
+                files: files.map((file) => fromChangedFile(record(file))),
+                commits: commits.map((commit) => fromCommit(record(commit))),
+              };
+            });
+          })(),
   };
 };
 
@@ -253,7 +439,17 @@ export const fromPendingOperationRow = (
   return {
     operationId: string(value.operationId),
     kind,
-    projectItemId: string(value.projectItemId),
+    projectItemId: (() => {
+      const projectItemId = value.projectItemId;
+      const isProjectTargeted = PROJECT_TARGETED_PENDING_OPERATION_KINDS.some(
+        (candidate) => candidate === kind,
+      );
+      if (projectItemId === null) {
+        if (!isProjectTargeted) throw new Error('Malformed row');
+        return null;
+      }
+      return string(projectItemId);
+    })(),
     value: Object.fromEntries(
       Object.entries(operationValueRecord).filter(([key]) => key !== 'kind'),
     ) as Omit<PendingOperationValue, 'kind'>,
@@ -334,14 +530,7 @@ export const fromScreenSnapshotRow = (row: ScreenSnapshotRow): ScreenData => {
     const detail = itemDetail.detail;
     screen.itemDetail = {
       projectItemId: string(itemDetail.projectItemId),
-      detail:
-        detail === null
-          ? null
-          : fromProjectItemDetailRow({
-              projectItemId: string(record(detail).projectItemId),
-              body: string(record(detail).body),
-              updatedAt: string(record(detail).updatedAt),
-            }),
+      detail: detail === null ? null : fromProjectItemDetailRow(record(detail)),
       comments: comments.map((entry) =>
         fromCommentRow({
           commentId: string(record(entry).commentId),

@@ -408,7 +408,7 @@ export class ServeInboundMessagesUseCase {
       throw error;
     });
   }
-  private recordEmptyCycleSuccess(source: 'gmail' | 'chat'): void {
+  private recordCycleSuccess(source: 'gmail' | 'chat'): void {
     if (this.d.dryRun) return;
     const nowIso = this.d.clock.nowIso();
     this.namedState.update(() =>
@@ -453,7 +453,7 @@ export class ServeInboundMessagesUseCase {
         deliveries.length === 0 && !sweep && !heldDeliveriesPending;
       if (this.d.triageAvailability?.() === false) {
         if (emptyCycle) {
-          this.recordEmptyCycleSuccess(source);
+          this.recordCycleSuccess(source);
           return;
         }
         if (deliveries.length > 0)
@@ -470,9 +470,18 @@ export class ServeInboundMessagesUseCase {
       }
       const searchWaitMilliseconds = this.searchRateLimitWaitMilliseconds();
       if (searchWaitMilliseconds > 0) {
-        if (emptyCycle) {
-          this.recordEmptyCycleSuccess(source);
-          return;
+        if (!sweep) {
+          if (
+            source === 'chat' &&
+            state.chatBaselineAtIso === null &&
+            state.chatLastSuccessAtIso === null &&
+            !this.d.dryRun
+          )
+            this.namedState.update(() => ({
+              chatBaselineAtIso: this.chatConstructionTimeIso,
+            }));
+          this.recordCycleSuccess(source);
+          if (deliveries.length === 0) return;
         }
         if (deliveries.length > 0)
           this.setHeldDeliveryKeys(source, [
@@ -1059,7 +1068,19 @@ export class ServeInboundMessagesUseCase {
           ),
           triageUsages: result.triageUsages,
         });
-        if (searchRateLimited && !this.d.dryRun) break;
+        if (searchRateLimited && !this.d.dryRun) {
+          const currentHeldDeliveryKeys =
+            source === 'gmail'
+              ? (this.namedState.load().gmailHeldDeliveryKeys ?? [])
+              : (this.namedState.load().chatHeldDeliveryKeys ?? []);
+          this.setHeldDeliveryKeys(source, [
+            ...new Set([
+              ...currentHeldDeliveryKeys,
+              ...deliveries.map(heldDeliveryKey),
+            ]),
+          ]);
+          break;
+        }
         if (unitOk) ack.push(...unit.ackIds);
       }
       if (source === 'gmail' && !this.d.dryRun)
@@ -1648,10 +1669,26 @@ export class ServeInboundMessagesUseCase {
         body: stallIssueBody(
           stalledSources.map((source) => ({
             source,
-            lastError: this.lastErrors[source],
+            lastError: this.stallIssueLastError(source, s),
           })),
         ),
       });
+  }
+  private stallIssueLastError(
+    source: 'gmail' | 'chat',
+    state: InboundServeState,
+  ): string | null {
+    const heldDeliveryKeys =
+      source === 'gmail'
+        ? (state.gmailHeldDeliveryKeys ?? [])
+        : (state.chatHeldDeliveryKeys ?? []);
+    if (
+      heldDeliveryKeys.length > 0 &&
+      this.searchRateLimitWaitMilliseconds() > 0 &&
+      this.searchRateLimitedUntilMilliseconds !== null
+    )
+      return `deliveries held for the search rate limit until ${new Date(this.searchRateLimitedUntilMilliseconds).toISOString()}`;
+    return this.lastErrors[source];
   }
 }
 const parseChatPayload = (dataBase64: string): unknown =>

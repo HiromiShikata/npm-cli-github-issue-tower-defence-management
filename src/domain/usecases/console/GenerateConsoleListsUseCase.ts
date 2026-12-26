@@ -9,8 +9,12 @@ import {
   TODO_STATUS_NAME,
 } from '../../entities/WorkflowStatus';
 import { issueReactivationTriggerIsPending } from '../issueReactivationTriggerIsPending';
-import { pullRequestReferencedIssueUrls } from '../pullRequestReferencedIssueUrls';
-import { encodeForURI } from '../utils';
+import {
+  countOpenItemsByStoryOptionId,
+  defaultTaskNameWithOwnerOf,
+  storyViewUrlOf,
+} from '../consoleStoryOverview';
+import { buildRelatedOpenPullRequestUrlsByIssueUrl } from '../relatedOpenPullRequestUrls';
 import { computeBodyDigest } from './consoleBodyDigest';
 import { UpdateIssueStatusByLabelUseCase } from '../UpdateIssueStatusByLabelUseCase';
 import { hasStatusLabelMismatch } from '../statusLabelMismatch';
@@ -177,7 +181,7 @@ export class GenerateConsoleListsUseCase {
     };
 
     const relatedOpenPullRequestUrlsByIssueUrl =
-      this.buildRelatedOpenPullRequestUrlsByIssueUrl(issues);
+      buildRelatedOpenPullRequestUrlsByIssueUrl(issues);
 
     const actionableIssues = issues.filter((issue) =>
       this.isActionable(issue, assigneeLogin),
@@ -221,17 +225,11 @@ export class GenerateConsoleListsUseCase {
     ): ConsoleStatusTab =>
       buildStatusTabFromSource(actionableIssues, selector, excludedStatusNames);
 
-    const openItemCountByStoryOptionId = new Map<string, number>();
+    const openItemCountByStoryOptionId = countOpenItemsByStoryOptionId(issues);
     const itemsByStoryOptionId = new Map<string, ConsoleListItem[]>();
     for (const issue of issues) {
       const storyOptionId = issue.storyOptionId;
       if (storyOptionId != null) {
-        if (!issue.isClosed) {
-          openItemCountByStoryOptionId.set(
-            storyOptionId,
-            (openItemCountByStoryOptionId.get(storyOptionId) ?? 0) + 1,
-          );
-        }
         const storyItems = itemsByStoryOptionId.get(storyOptionId) ?? [];
         storyItems.push({
           ...this.projectItem(
@@ -245,11 +243,10 @@ export class GenerateConsoleListsUseCase {
       }
     }
 
-    const defaultNameWithOwner =
-      defaultTaskNameWithOwner != null
-        ? defaultTaskNameWithOwner
-        : (allIssues.find((issue) => issue.nameWithOwner !== '')
-            ?.nameWithOwner ?? null);
+    const defaultNameWithOwner = defaultTaskNameWithOwnerOf(
+      defaultTaskNameWithOwner ?? null,
+      allIssues,
+    );
 
     const storyEntries: ConsoleStoryEntry[] = storyOptions.map((option) => ({
       storyName: option.name,
@@ -257,9 +254,7 @@ export class GenerateConsoleListsUseCase {
       color: option.color,
       description: option.description,
       openItemCount: openItemCountByStoryOptionId.get(option.id) ?? 0,
-      storyViewUrl: urlOfStoryView
-        ? `${urlOfStoryView}?sliceBy%5Bvalue%5D=${encodeForURI(option.name)}`
-        : null,
+      storyViewUrl: storyViewUrlOf(urlOfStoryView, option.name),
       items: itemsByStoryOptionId.get(option.id) ?? [],
     }));
 
@@ -378,28 +373,6 @@ export class GenerateConsoleListsUseCase {
     }
     return (issue: Issue): boolean =>
       issue.story !== null && issue.story.toLowerCase() === target;
-  };
-
-  private buildRelatedOpenPullRequestUrlsByIssueUrl = (
-    issues: Issue[],
-  ): Map<string, string[]> => {
-    const urlsByIssueUrl = new Map<string, string[]>();
-    for (const issue of issues) {
-      if (!issue.isPr || issue.isClosed) {
-        continue;
-      }
-      for (const referencedIssueUrl of pullRequestReferencedIssueUrls(issue)) {
-        const existing = urlsByIssueUrl.get(referencedIssueUrl);
-        if (existing === undefined) {
-          urlsByIssueUrl.set(referencedIssueUrl, [issue.url]);
-          continue;
-        }
-        if (!existing.includes(issue.url)) {
-          existing.push(issue.url);
-        }
-      }
-    }
-    return urlsByIssueUrl;
   };
 
   private projectItem = (

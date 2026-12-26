@@ -19,6 +19,11 @@ const projectItem = {
   nextActionDate: null,
   nextActionHour: null,
   updatedAt: '2026-12-24T00:00:00.000Z',
+  isClosed: false,
+  assigneeLogins: [],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
 };
 
 const initialLog: ConsoleChangeLog = {
@@ -82,6 +87,40 @@ describe('createNodeFsConsoleChangeLogRepository', () => {
         fileSystem: createFileSystem(async () => storedText).fileSystem,
       }).load('UMINO-1'),
     ).toEqual(initialLog);
+  });
+
+  it('persists story changes unchanged', async () => {
+    const log: ConsoleChangeLog = {
+      ...initialLog,
+      latestRevision: 3,
+      entries: [
+        {
+          revision: 2,
+          change: {
+            kind: 'upsertStory',
+            story: {
+              storyOptionId: 'story-1',
+              name: 'Story',
+              color: 'RED',
+              description: 'Description',
+              order: 0,
+            },
+          },
+        },
+        {
+          revision: 3,
+          change: { kind: 'deleteStory', storyOptionId: 'story-2' },
+        },
+      ],
+    };
+    let storedText = JSON.stringify(log);
+    const repository = createNodeFsConsoleChangeLogRepository({
+      baseDirectory: '/base',
+      fileSystem: createFileSystem(async () => storedText).fileSystem,
+    });
+    await repository.save(log);
+    storedText = JSON.stringify(log);
+    await expect(repository.load('UMINO-1')).resolves.toEqual(log);
   });
 
   it('preserves retention and resume behavior after a round trip', async () => {

@@ -239,6 +239,15 @@ describe('useConsoleTabData device copy and delta sync', () => {
       expect(calls.some((call) => call.url.includes('/lists'))).toBe(true),
     );
     await waitFor(() =>
+      expect(result.current.snapshots.prs?.items[0]?.title).toBe(
+        'Cached title',
+      ),
+    );
+    await waitFor(() => expect(result.current.lastRefreshedAt).not.toBeNull());
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() =>
       expect(result.current.snapshots.prs?.items[0]?.title).toBe('Fresh title'),
     );
     await act(async () => {

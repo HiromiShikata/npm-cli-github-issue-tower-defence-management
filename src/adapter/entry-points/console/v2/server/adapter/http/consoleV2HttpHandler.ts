@@ -2,6 +2,10 @@ import { ConsoleV2InvalidProjectCodeError } from '../repository/consoleV2Project
 import type { ConsoleChangeLogReadResult } from '../../domain/consoleChangeLog';
 import type { ConsoleChangeLogReadChangesAfterResult } from '../../usecase/consoleChangeLogReadChangesAfter';
 import type { ConsoleChangeLogReadFullSnapshotResult } from '../../usecase/consoleChangeLogReadFullSnapshot';
+import type { ConsoleProjectItemDetailReadResult } from '../../usecase/consoleProjectItemDetailRead';
+import { GitHubRateLimitError } from '../../../../../../repositories/issue/githubRateLimitRetry';
+import type { ConsoleOperationApplyResult } from '../../usecase/consoleOperationApply';
+import { parseConsoleOperationRequestBody } from './consoleV2OperationRequest';
 import {
   consoleV2AccessTokenMatches,
   consoleV2AccessTokenPresented,
@@ -11,6 +15,7 @@ import {
   consoleV2ChangesBodyOf,
   consoleV2ChangeEntryDtoOf,
   consoleV2SnapshotBodyOf,
+  consoleV2ProjectItemDetailDtoOf,
 } from './consoleV2HttpDto';
 import type {
   ConsoleV2HttpRequest,
@@ -36,6 +41,14 @@ export type ConsoleV2HttpHandlerDependencies = {
     signal: AbortSignal,
   ) => Promise<void>;
   logError: (error: unknown) => void;
+  readProjectItemDetail?: (
+    projectCode: string,
+    projectItemId: string,
+  ) => Promise<ConsoleProjectItemDetailReadResult>;
+  operationApply?: (
+    projectCode: string,
+    operation: import('../../domain/consoleOperation').ConsoleOperation,
+  ) => Promise<ConsoleOperationApplyResult>;
 };
 
 const consoleV2Json = (
@@ -56,7 +69,13 @@ const consoleV2InternalError = (
 
 const consoleV2ProjectRouteOf = (
   request: ConsoleV2HttpRequest,
-): { projectCode: string; route: 'changes' | 'snapshot' | 'stream' } | null => {
+):
+  | {
+      projectCode: string;
+      route: 'changes' | 'snapshot' | 'stream' | 'operations';
+    }
+  | { projectCode: string; projectItemId: string; route: 'detail' }
+  | null => {
   const pathParts = request.url.pathname.split('/');
   if (
     pathParts.length === 5 &&
@@ -64,9 +83,24 @@ const consoleV2ProjectRouteOf = (
     pathParts[2] === 'api' &&
     (pathParts[4] === 'changes' ||
       pathParts[4] === 'snapshot' ||
-      pathParts[4] === 'stream')
+      pathParts[4] === 'stream' ||
+      pathParts[4] === 'operations')
   )
     return { projectCode: pathParts[3], route: pathParts[4] };
+  if (
+    pathParts.length === 8 &&
+    pathParts[1] === 'v2' &&
+    pathParts[2] === 'api' &&
+    pathParts[3] === 'projects' &&
+    pathParts[5] === 'items' &&
+    pathParts[7] === 'detail' &&
+    pathParts[4] !== ''
+  )
+    return {
+      projectCode: pathParts[4],
+      projectItemId: pathParts[6],
+      route: 'detail',
+    };
   if (
     pathParts.length !== 6 ||
     pathParts[1] !== 'v2' ||
@@ -75,7 +109,12 @@ const consoleV2ProjectRouteOf = (
   )
     return null;
   const route = pathParts[5];
-  if (route !== 'changes' && route !== 'snapshot' && route !== 'stream')
+  if (
+    route !== 'changes' &&
+    route !== 'snapshot' &&
+    route !== 'stream' &&
+    route !== 'operations'
+  )
     return null;
   return { projectCode: pathParts[4], route };
 };
@@ -104,8 +143,62 @@ export const createConsoleV2HttpHandler =
 
       const projectRoute = consoleV2ProjectRouteOf(request);
       if (projectRoute === null) return consoleV2Error('notFound', 404);
+      if (projectRoute.route === 'operations') {
+        if (request.method !== 'POST')
+          return consoleV2Error('methodNotAllowed', 405);
+        if (dependencies.operationApply === undefined)
+          return consoleV2Error('methodNotAllowed', 405);
+        const operation = parseConsoleOperationRequestBody(
+          request.body ?? '',
+          request.headers['idempotency-key'] ?? null,
+        );
+        if (operation === null) return consoleV2Error('invalidOperation', 400);
+        try {
+          const result = await dependencies.operationApply(
+            projectRoute.projectCode,
+            operation,
+          );
+          if (result.kind === 'retryable') return consoleV2Json(503, result);
+          if (result.kind === 'operationIdConflict')
+            return consoleV2Json(409, result);
+          if (result.kind === 'unknownProject')
+            return consoleV2Json(404, result);
+          if (result.kind === 'unsupportedKind')
+            return consoleV2Json(501, result);
+          return consoleV2Json(200, result);
+        } catch (error) {
+          if (error instanceof ConsoleV2InvalidProjectCodeError)
+            return consoleV2Error('invalidProjectCode', 400);
+          return consoleV2InternalError(dependencies, error);
+        }
+      }
       if (request.method !== 'GET')
         return consoleV2Error('methodNotAllowed', 405);
+
+      if (projectRoute.route === 'detail') {
+        try {
+          const result =
+            dependencies.readProjectItemDetail === undefined
+              ? { kind: 'unknownProject' as const }
+              : await dependencies.readProjectItemDetail(
+                  projectRoute.projectCode,
+                  decodeURIComponent(projectRoute.projectItemId),
+                );
+          if (result.kind === 'unknownProject')
+            return consoleV2Error('unknownProject', 404);
+          if (result.kind === 'unknownItem')
+            return consoleV2Error('unknownItem', 404);
+          return consoleV2Json(
+            200,
+            consoleV2ProjectItemDetailDtoOf(result.detail),
+          );
+        } catch (error) {
+          if (error instanceof GitHubRateLimitError)
+            return consoleV2Error('rateLimit', 429);
+          dependencies.logError(error);
+          return consoleV2Error('badGateway', 502);
+        }
+      }
 
       if (projectRoute.route === 'changes') {
         const cursor = consoleV2CursorParse(

@@ -159,7 +159,7 @@ export const isConsoleListsResponse = (
 
 export type ConsoleListsSyncInput = {
   pjcode: string;
-  readStored: (pjcode: string) => Promise<ConsoleStoredLists | null>;
+  knownStored: ConsoleStoredLists | null;
   writeStored: (stored: ConsoleStoredLists) => Promise<void>;
   fetchLists: (
     pjcode: string,
@@ -176,7 +176,7 @@ export type ConsoleListsSyncInput = {
 export const syncConsoleProjectLists = async (
   input: ConsoleListsSyncInput,
 ): Promise<ConsoleListsApplyResult> => {
-  const stored = await input.readStored(input.pjcode);
+  const stored = input.knownStored;
   const attempt = async (
     since: number | null,
   ): Promise<ConsoleListsApplyResult | typeof RESYNC> => {

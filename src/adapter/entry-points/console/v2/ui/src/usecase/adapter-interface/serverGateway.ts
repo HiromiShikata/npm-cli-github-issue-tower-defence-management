@@ -38,7 +38,7 @@ export type ServerOperationSubmitResult =
   | { kind: 'notReached' };
 export type ServerOperationSubmitInput = {
   operationId: string;
-  projectItemId: string;
+  projectItemId: string | null;
   value: PendingOperationValue;
 };
 export type ServerGateway = {

@@ -16,7 +16,16 @@ describe('createHttpProjectPreparationLimitGateway', () => {
         response(200, {
           projects: [
             { pjcode: 'project-a', maximumPreparingIssuesCount: 4 },
-            { pjcode: 'project-b', maximumPreparingIssuesCount: null },
+            {
+              pjcode: 'project-b',
+              maximumPreparingIssuesCount: null,
+              repositoryNameWithOwner: 'owner/repository',
+            },
+            {
+              pjcode: 'project-c',
+              maximumPreparingIssuesCount: 1,
+              repositoryNameWithOwner: null,
+            },
           ],
         }),
       );
@@ -27,7 +36,12 @@ describe('createHttpProjectPreparationLimitGateway', () => {
       kind: 'read',
       projects: [
         { pjcode: 'project-a', maximumPreparingIssuesCount: 4 },
-        { pjcode: 'project-b', maximumPreparingIssuesCount: null },
+        {
+          pjcode: 'project-b',
+          maximumPreparingIssuesCount: null,
+          repositoryNameWithOwner: 'owner/repository',
+        },
+        { pjcode: 'project-c', maximumPreparingIssuesCount: 1 },
       ],
     });
     expect(request).toEqual({
@@ -84,6 +98,15 @@ describe('createHttpProjectPreparationLimitGateway', () => {
       { projects: [{ pjcode: 'project-a', maximumPreparingIssuesCount: 1.5 }] },
       { projects: [{ pjcode: 'project-a', maximumPreparingIssuesCount: '1' }] },
       { projects: [{ pjcode: 'project-a' }] },
+      {
+        projects: [
+          {
+            pjcode: 'project-a',
+            maximumPreparingIssuesCount: 1,
+            repositoryNameWithOwner: '',
+          },
+        ],
+      },
     ];
 
     for (const body of invalidBodies) {

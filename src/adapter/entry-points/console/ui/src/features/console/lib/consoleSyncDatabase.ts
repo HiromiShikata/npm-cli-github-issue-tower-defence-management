@@ -24,6 +24,7 @@ export class ConsoleSyncDatabaseBlockedError extends Error {
 }
 
 let legacyDeletion: Promise<void> | null = null;
+const syncDatabases = new WeakMap<IDBFactory, Promise<IDBDatabase>>();
 
 /**
  * Deletes the database used by the first offline attempt. It runs once per page
@@ -50,7 +51,9 @@ export const openConsoleSyncDatabase = (
   factory: IDBFactory = indexedDB,
 ): Promise<IDBDatabase> => {
   void deleteLegacyConsoleDatabase(factory);
-  return new Promise((resolve, reject) => {
+  const cachedDatabase = syncDatabases.get(factory);
+  if (cachedDatabase !== undefined) return cachedDatabase;
+  const openingDatabase = new Promise<IDBDatabase>((resolve, reject) => {
     const request = factory.open(
       CONSOLE_SYNC_DATABASE_NAME,
       CONSOLE_SYNC_DATABASE_VERSION,
@@ -71,11 +74,29 @@ export const openConsoleSyncDatabase = (
     };
     request.onsuccess = () => {
       const database = request.result;
-      database.onversionchange = () => database.close();
+      database.onclose = () => {
+        if (syncDatabases.get(factory) === openingDatabase)
+          syncDatabases.delete(factory);
+      };
+      const closeDatabase = database.close.bind(database);
+      database.onversionchange = () => {
+        closeDatabase();
+        syncDatabases.delete(factory);
+      };
+      database.close = () => undefined;
       resolve(database);
     };
-    request.onerror = () =>
+    request.onerror = () => {
+      if (syncDatabases.get(factory) === openingDatabase)
+        syncDatabases.delete(factory);
       reject(request.error ?? new Error('Console sync database open failed'));
+    };
     request.onblocked = () => reject(new ConsoleSyncDatabaseBlockedError());
   });
+  syncDatabases.set(factory, openingDatabase);
+  void openingDatabase.catch(() => {
+    if (syncDatabases.get(factory) === openingDatabase)
+      syncDatabases.delete(factory);
+  });
+  return openingDatabase;
 };

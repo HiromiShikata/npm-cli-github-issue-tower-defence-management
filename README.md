@@ -28,6 +28,9 @@ inboundMessageIngest:
   stateDirectoryPath: /path/to/inbound-state
   triage:
     model: claude-haiku-5-5
+  workNeedGate:
+    model: claude-opus-5-5
+    skillsDirectoryPath: /path/to/skills
   opusCheck:
     model: claude-opus-5-5
     rulesFilePath: /path/to/rules.md
@@ -45,6 +48,8 @@ inboundMessageIngest:
       skipLabelIds: []
       newTaskLabelNames: [inbound-message]
 ```
+
+The work-need gate duty list is built from the `description:` line in each skill's `SKILL.md` file. The gate prompt also contains the full inbound triage criteria file text, and messages matching its action items need work.
 
 The optional chat service-account settings `chatServiceAccountKeyFilePath` and
 `chatDelegatedUserEmail` provide delegated credentials for classifying Chat

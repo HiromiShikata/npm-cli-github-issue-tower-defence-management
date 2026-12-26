@@ -2,7 +2,10 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { isConsoleOperationLedger } from '../../../../server/adapter/repository/consoleV2StoredRecord';
 import type { Comment } from '../../domain/Comment';
-import { PENDING_OPERATION_VALUE_KINDS } from '../../domain/PendingOperation';
+import {
+  PENDING_OPERATION_VALUE_KINDS,
+  type PendingOperationValue,
+} from '../../domain/PendingOperation';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
@@ -86,7 +89,7 @@ const screen: ScreenData = {
 };
 
 const pendingOperationForKind = (
-  kind: (typeof PENDING_OPERATION_VALUE_KINDS)[number],
+  kind: PendingOperationValue['kind'],
 ): PendingOperationValueOperation => {
   const values = {
     Status: { statusName: 'Preparation', commentBody: null },
@@ -99,7 +102,11 @@ const pendingOperationForKind = (
     InTmuxByHuman: {},
     Close: { isClosed: true, closeReason: 'completed' as const },
     Review: { reviewAction: 'approveAndMerge' as const, commentBody: null },
-    Triage: { triageAction: 'unnecessary' as const, commentBody: null },
+    Triage: {
+      triageAction: 'unnecessary' as const,
+      commentBody: null,
+      issueCommentBody: null,
+    },
     Comment: { commentBody: 'Comment' },
     DeleteAllComments: {},
     IssueRename: { newTitle: 'New title' },
@@ -139,7 +146,17 @@ const pendingOperationForKind = (
     Timer: { durationSeconds: 60 },
     TimerSettings: { timerMode: true, projectMinutes: { project: 1 } },
     ProjectMaximumPreparingIssues: { maximumPreparingIssuesCount: 3 },
-  } satisfies Record<(typeof PENDING_OPERATION_VALUE_KINDS)[number], object>;
+    ClientDiagnosticsBatch: {
+      events: [
+        {
+          type: 'submit_persisted' as const,
+          at: '2026-12-24T00:00:00.000Z',
+          pageLoadId: 'page-load-1',
+          bundleVersion: 'bundle-1',
+        },
+      ],
+    },
+  } satisfies Record<PendingOperationValue['kind'], object>;
   const base = {
     operationId: `operation-${kind}`,
     projectItemId: 'item-a',
@@ -263,8 +280,13 @@ const pendingOperationForKind = (
       kind: 'ProjectMaximumPreparingIssues' as const,
       value: values.ProjectMaximumPreparingIssues,
     },
+    ClientDiagnosticsBatch: {
+      ...base,
+      kind: 'ClientDiagnosticsBatch' as const,
+      value: values.ClientDiagnosticsBatch,
+    },
   } satisfies {
-    [Kind in (typeof PENDING_OPERATION_VALUE_KINDS)[number]]: Extract<
+    [Kind in PendingOperationValue['kind']]: Extract<
       PendingOperationValueOperation,
       { kind: Kind }
     >;
@@ -347,6 +369,23 @@ describe('dexieLocalStoreMapping', () => {
     }
   });
 
+  it('round-trips a project-targeted operation with a null project item id', () => {
+    const operation: PendingOperationValueOperation = {
+      operationId: 'project-operation',
+      kind: 'ProjectMaximumPreparingIssues',
+      projectItemId: null,
+      value: { maximumPreparingIssuesCount: 4 },
+      state: 'Queued',
+      attemptCount: 0,
+      rejectionReason: null,
+      createdAt: date,
+    };
+
+    expect(
+      fromPendingOperationRow(toPendingOperationRow('project-a', operation)),
+    ).toEqual(operation);
+  });
+
   it('maps every client operation to the server ledger value shape', () => {
     for (const kind of PENDING_OPERATION_VALUE_KINDS) {
       const operation = pendingOperationForKind(kind);
@@ -424,6 +463,37 @@ describe('dexieLocalStoreMapping', () => {
           operationId: 'operation-a',
           kind: 'Status',
           projectItemId: 'item-a',
+          state: 'Queued',
+          attemptCount: 0,
+          rejectionReason: null,
+          createdAt: date.toISOString(),
+        } as Parameters<typeof fromPendingOperationRow>[0]),
+      () =>
+        fromPendingOperationRow({
+          pjcode: 'project-a',
+          operationId: 'operation-a',
+          kind: 'Status',
+          projectItemId: null,
+          valueJson: JSON.stringify({
+            kind: 'Status',
+            statusName: 'Preparation',
+            commentBody: null,
+          }),
+          state: 'Queued',
+          attemptCount: 0,
+          rejectionReason: null,
+          createdAt: date.toISOString(),
+        } as Parameters<typeof fromPendingOperationRow>[0]),
+      () =>
+        fromPendingOperationRow({
+          pjcode: 'project-a',
+          operationId: 'operation-a',
+          kind: 'ProjectMaximumPreparingIssues',
+          projectItemId: 1,
+          valueJson: JSON.stringify({
+            kind: 'ProjectMaximumPreparingIssues',
+            maximumPreparingIssuesCount: 4,
+          }),
           state: 'Queued',
           attemptCount: 0,
           rejectionReason: null,

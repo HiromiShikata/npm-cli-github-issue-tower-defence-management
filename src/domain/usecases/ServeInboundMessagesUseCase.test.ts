@@ -3986,6 +3986,10 @@ describe('ServeInboundMessagesUseCase', () => {
           ...gmailResource(),
           id,
           threadId: `thread-${id}`,
+          payload: {
+            ...gmailResource().payload,
+            body: { data: Buffer.from(`body ${id}`).toString('base64url') },
+          },
         })),
       },
     });
@@ -4228,11 +4232,18 @@ describe('ServeInboundMessagesUseCase', () => {
             otherMessageIds: [],
           };
         }),
-        getMessage: jest.fn().mockImplementation(async (id: string) => ({
-          ...gmailResource(),
-          id,
-          threadId: `t-${id}`,
-        })),
+        getMessage: jest.fn().mockImplementation(async (id: string) => {
+          const resource = gmailResource();
+          return {
+            ...resource,
+            id,
+            threadId: `t-${id}`,
+            payload: {
+              ...resource.payload,
+              body: { data: Buffer.from(`body ${id}`).toString('base64url') },
+            },
+          };
+        }),
       },
     });
     const useCase = new ServeInboundMessagesUseCase(deps);

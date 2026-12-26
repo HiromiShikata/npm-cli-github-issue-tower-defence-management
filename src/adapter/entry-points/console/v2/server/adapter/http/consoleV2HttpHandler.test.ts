@@ -1,4 +1,6 @@
 import { ConsoleV2InvalidProjectCodeError } from '../repository/consoleV2ProjectStorePath';
+import { GitHubRateLimitError } from '../../../../../../repositories/issue/githubRateLimitRetry';
+import type { ConsoleProjectItemDetail } from '../../domain/consoleProjectItemDetail';
 import type {
   ConsoleV2HttpRequest,
   ConsoleV2HttpResponse,
@@ -14,9 +16,23 @@ const jsonResponse = (
   statusCode: number,
   body: unknown,
 ): ConsoleV2HttpResponse => ({ kind: 'json', statusCode, body });
+const project = {
+  pjcode: 'example-project',
+  name: 'Project',
+  githubProjectUrl: 'https://github.com/users/owner/projects/1',
+};
+const stories = [
+  {
+    storyOptionId: 'story-1',
+    name: 'Story',
+    color: 'RED',
+    description: 'Description',
+    order: 0,
+  },
+];
 const item = {
   projectItemId: 'item-1',
-  kind: 'Issue' as const,
+  kind: 'Issue',
   number: 1,
   title: 'Example item',
   status: 'Todo',
@@ -25,6 +41,11 @@ const item = {
   nextActionDate: null,
   nextActionHour: null,
   updatedAt: '2026-12-24T00:00:00.000Z',
+  isClosed: false,
+  assigneeLogins: [],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
 };
 const handlerOf = (
   overrides: Partial<Parameters<typeof createConsoleV2HttpHandler>[0]> = {},
@@ -36,6 +57,8 @@ const handlerOf = (
   const readFullSnapshot = jest.fn().mockResolvedValue({
     kind: 'snapshot',
     latestRevision: 3,
+    project,
+    stories,
     projectItems: [item],
   });
   const handler = createConsoleV2HttpHandler({
@@ -49,6 +72,25 @@ const handlerOf = (
   });
   return { handler, readChangesAfter, readFullSnapshot, logError };
 };
+
+const operationRequestOf = (
+  url: string,
+  body: string,
+  headers: Record<string, string | undefined> = {},
+  method = 'POST',
+): ConsoleV2HttpRequest => ({
+  method,
+  url: new URL(url),
+  headers,
+  body,
+});
+
+const validOperationBody = JSON.stringify({
+  operationId: 'operation-1',
+  kind: 'Status',
+  projectItemId: 'item-1',
+  value: { kind: 'Status', statusName: 'Done', commentBody: null },
+});
 
 describe('createConsoleV2HttpHandler authentication and routing', () => {
   it('applies authentication before route matching and maps route methods', async () => {
@@ -105,6 +147,125 @@ describe('createConsoleV2HttpHandler authentication and routing', () => {
       ),
     ).resolves.toEqual(jsonResponse(401, 'Unauthorized'));
   });
+
+  it('rejects operation requests without authentication and rejects GET operations', async () => {
+    const { handler } = handlerOf();
+    await expect(
+      handler(
+        operationRequestOf(
+          'http://example.test/v2/api/projects/example-project/operations',
+          validOperationBody,
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(401, 'Unauthorized'));
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/operations',
+          {
+            authorization: 'Bearer secret-token',
+            'x-pv-token': 'secret-token',
+          },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(405, { error: 'methodNotAllowed' }));
+  });
+
+  it('maps operation outcomes and malformed requests for both operation routes', async () => {
+    const operationApply = jest.fn().mockResolvedValue({ kind: 'applied' });
+    const configuredHandler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter: jest.fn(),
+      readFullSnapshot: jest.fn(),
+      streamPollIntervalMilliseconds: 10,
+      waitMilliseconds: jest.fn(),
+      logError: jest.fn(),
+      operationApply,
+    });
+    const headers = {
+      authorization: 'Bearer secret-token',
+      'x-pv-token': 'secret-token',
+    };
+    for (const url of [
+      'http://example.test/v2/api/projects/example-project/operations',
+      'http://example.test/v2/api/example-project/operations',
+    ]) {
+      await expect(
+        configuredHandler(operationRequestOf(url, validOperationBody, headers)),
+      ).resolves.toEqual(jsonResponse(200, { kind: 'applied' }));
+    }
+    expect(operationApply).toHaveBeenCalledTimes(2);
+
+    const outcomeCases = [
+      {
+        outcome: { kind: 'rejected', reason: 'projectItemClosedElsewhere' },
+        expected: jsonResponse(200, {
+          kind: 'rejected',
+          reason: 'projectItemClosedElsewhere',
+        }),
+      },
+      {
+        outcome: { kind: 'retryable', reason: 'githubRequestFailed' },
+        expected: jsonResponse(503, {
+          kind: 'retryable',
+          reason: 'githubRequestFailed',
+        }),
+      },
+      {
+        outcome: { kind: 'operationIdConflict' },
+        expected: jsonResponse(409, { kind: 'operationIdConflict' }),
+      },
+      {
+        outcome: { kind: 'unknownProject' },
+        expected: jsonResponse(404, { kind: 'unknownProject' }),
+      },
+      {
+        outcome: { kind: 'unsupportedKind', operationKind: 'Status' },
+        expected: jsonResponse(501, {
+          kind: 'unsupportedKind',
+          operationKind: 'Status',
+        }),
+      },
+    ];
+    for (const testCase of outcomeCases) {
+      operationApply.mockResolvedValueOnce(testCase.outcome);
+      await expect(
+        configuredHandler(
+          operationRequestOf(
+            'http://example.test/v2/api/projects/example-project/operations',
+            validOperationBody,
+            headers,
+          ),
+        ),
+      ).resolves.toEqual(testCase.expected);
+    }
+
+    await expect(
+      configuredHandler(
+        operationRequestOf(
+          'http://example.test/v2/api/projects/example-project/operations',
+          '{bad json',
+          headers,
+        ),
+      ),
+    ).resolves.toMatchObject({ kind: 'json', statusCode: 400 });
+  });
+
+  it('keeps the operations route at 405 when no operation handler is configured', async () => {
+    const { handler } = handlerOf();
+    await expect(
+      handler(
+        operationRequestOf(
+          'http://example.test/v2/api/projects/example-project/operations',
+          validOperationBody,
+          {
+            authorization: 'Bearer secret-token',
+            'x-pv-token': 'secret-token',
+          },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(405, { error: 'methodNotAllowed' }));
+  });
 });
 
 describe('createConsoleV2HttpHandler changes route', () => {
@@ -126,7 +287,7 @@ describe('createConsoleV2HttpHandler changes route', () => {
         result: {
           kind: 'fullResyncRequired',
           latestRevision: 3,
-          reason: 'cursorAheadOfLatestRevision' as const,
+          reason: 'cursorAheadOfLatestRevision',
         },
         expected: jsonResponse(200, {
           kind: 'fullResyncRequired',
@@ -228,7 +389,12 @@ describe('createConsoleV2HttpHandler snapshot route', () => {
         ),
       ),
     ).resolves.toEqual(
-      jsonResponse(200, { revision: 3, projectItems: [item] }),
+      jsonResponse(200, {
+        latestRevision: 3,
+        project,
+        stories,
+        projectItems: [item],
+      }),
     );
     expect(readFullSnapshot).toHaveBeenCalledWith('example-project');
 
@@ -328,7 +494,7 @@ describe('createConsoleV2HttpHandler stream route', () => {
   it('writes patches, resyncs, polls, waits, aborts, and logs loop errors', async () => {
     const entry = {
       revision: 2,
-      change: { kind: 'delete' as const, projectItemId: 'item-2' },
+      change: { kind: 'upsertStory', story: stories[0] },
     };
     const controller = new AbortController();
     const writes: string[] = [];
@@ -366,7 +532,7 @@ describe('createConsoleV2HttpHandler stream route', () => {
       controller.signal,
     );
     expect(writes).toEqual([
-      'id: 2\nevent: patch\ndata: {"revision":2,"change":{"kind":"delete","projectItemId":"item-2"}}\n\n',
+      'id: 2\nevent: patch\ndata: {"revision":2,"change":{"kind":"upsertStory","story":{"storyOptionId":"story-1","name":"Story","color":"RED","description":"Description","order":0}}}\n\n',
     ]);
     expect(waitMilliseconds).toHaveBeenCalledWith(25, controller.signal);
 
@@ -429,12 +595,12 @@ describe('createConsoleV2HttpHandler stream route', () => {
   it('ends the stream and logs change log results that stop polling', async () => {
     const cases = [
       {
-        kind: 'unknownProject' as const,
-        result: { kind: 'unknownProject' as const },
+        kind: 'unknownProject',
+        result: { kind: 'unknownProject' },
       },
       {
-        kind: 'invalidCursorRevision' as const,
-        result: { kind: 'invalidCursorRevision' as const },
+        kind: 'invalidCursorRevision',
+        result: { kind: 'invalidCursorRevision' },
       },
     ];
 
@@ -480,5 +646,113 @@ describe('createConsoleV2HttpHandler stream route', () => {
         `console V2 change stream stopped: ${testCase.kind}`,
       );
     }
+  });
+});
+
+describe('createConsoleV2HttpHandler item detail route', () => {
+  const detail: ConsoleProjectItemDetail = {
+    projectItemId: 'item/7',
+    url: 'https://github.com/example/repository/issues/7',
+    title: 'Issue title',
+    body: 'Body',
+    labels: ['bug'],
+    state: 'open',
+    stateReason: null,
+    comments: [],
+    crossReferences: [],
+    pullRequest: null,
+    relatedPullRequests: [],
+    updatedAt: new Date('2026-12-24T01:02:03.000Z'),
+  };
+
+  it('decodes the item id and maps a found detail to JSON', async () => {
+    const readProjectItemDetail = jest.fn().mockResolvedValue({
+      kind: 'found',
+      detail,
+    });
+    const { handler } = handlerOf({ readProjectItemDetail });
+
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/items/item%2F7/detail',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      ),
+    ).resolves.toEqual(
+      jsonResponse(200, {
+        ...detail,
+        updatedAt: '2026-12-24T01:02:03.000Z',
+      }),
+    );
+    expect(readProjectItemDetail).toHaveBeenCalledWith(
+      'example-project',
+      'item/7',
+    );
+  });
+
+  it('maps unknown results, rate limits, and unexpected errors', async () => {
+    const readProjectItemDetail = jest.fn();
+    const { handler, logError } = handlerOf({ readProjectItemDetail });
+    const cases = [
+      {
+        result: { kind: 'unknownProject' },
+        expected: jsonResponse(404, { error: 'unknownProject' }),
+      },
+      {
+        result: { kind: 'unknownItem' },
+        expected: jsonResponse(404, { error: 'unknownItem' }),
+      },
+    ];
+    for (const testCase of cases) {
+      readProjectItemDetail.mockResolvedValueOnce(testCase.result);
+      await expect(
+        handler(
+          requestOf(
+            'http://example.test/v2/api/projects/example-project/items/item-7/detail',
+            { 'x-pv-token': 'secret-token' },
+          ),
+        ),
+      ).resolves.toEqual(testCase.expected);
+    }
+
+    const rateLimitError = new GitHubRateLimitError('rate limited');
+    readProjectItemDetail.mockRejectedValueOnce(rateLimitError);
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/items/item-7/detail',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(429, { error: 'rateLimit' }));
+
+    const unexpectedError = new Error('detail failure');
+    readProjectItemDetail.mockRejectedValueOnce(unexpectedError);
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/items/item-7/detail',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(502, { error: 'badGateway' }));
+    expect(logError).toHaveBeenCalledWith(unexpectedError);
+  });
+
+  it('rejects non-GET detail requests after authentication', async () => {
+    const readProjectItemDetail = jest.fn();
+    const { handler } = handlerOf({ readProjectItemDetail });
+
+    await expect(
+      handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/items/item-7/detail',
+          { 'x-pv-token': 'secret-token' },
+          'POST',
+        ),
+      ),
+    ).resolves.toEqual(jsonResponse(405, { error: 'methodNotAllowed' }));
+    expect(readProjectItemDetail).not.toHaveBeenCalled();
   });
 });

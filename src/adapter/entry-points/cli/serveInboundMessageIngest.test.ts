@@ -35,6 +35,9 @@ afterAll(() => {
 const writeConfig = (
   tokenListJsonPath?: string,
   githubAppPrivateKeyPaths?: string[],
+  workNeedGate?: {
+    skillsDirectoryPath: string;
+  },
 ): string => {
   const criteria = path.join(directory, 'criteria.md');
   fs.writeFileSync(criteria, 'criteria');
@@ -63,6 +66,14 @@ const writeConfig = (
         stateDirectoryPath: directory,
         opusCheck: { model: 'model', rulesFilePath: criteria },
         triage: { model: 'model' },
+        ...(workNeedGate === undefined
+          ? {}
+          : {
+              workNeedGate: {
+                model: 'gate-model',
+                ...workNeedGate,
+              },
+            }),
         projects: [
           {
             projectCode: 'example',
@@ -185,6 +196,10 @@ const fakes = (
   const sleepCalls: number[] = [];
   const processedKeys = new Set<string>();
   const recordIngestResult = jest.fn().mockResolvedValue(undefined);
+  const createTask = jest.fn(async (task: { title: string }) => ({
+    issueUrl: 'https://github.com/example/tasks/issues/9',
+    title: task.title,
+  }));
   const pendingRecords: PendingRecord[] = [];
   const pendingIngestRecordRepository = {
     load: jest.fn(async (): Promise<PendingRecord[]> => pendingRecords),
@@ -253,10 +268,7 @@ const fakes = (
         searchOpenTasksMentioningSentMessages,
         findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
         commentOnTask: async () => undefined,
-        createTask: async (task) => ({
-          issueUrl: 'https://github.com/example/tasks/issues/9',
-          title: task.title,
-        }),
+        createTask,
       },
       processedStateRepository: {
         isProcessed: async (key) => processedKeys.has(key),
@@ -284,6 +296,7 @@ const fakes = (
     labels,
     triageRun,
     recordIngestResult,
+    createTask,
     sleepCalls,
     state: () => serveState,
   };
@@ -338,6 +351,177 @@ describe('serveInboundMessageIngest', () => {
       ],
       nowIso: '2026-12-13T00:01:00Z',
     });
+  });
+
+  it('counts authentication failures thrown by Gmail batch handling', async () => {
+    let gmailPulls = 0;
+    const f = fakes(async (name) => {
+      if (!name.endsWith('/gmail')) return [];
+      gmailPulls += 1;
+      if (gmailPulls <= 7) return [notification(`h${gmailPulls}`)];
+      throw Object.assign(new Error('invalid_grant: token revoked'), {
+        code: 400,
+      });
+    });
+    f.recordIngestResult.mockRejectedValue(
+      Object.assign(new Error('invalid_grant: token revoked'), { code: 400 }),
+    );
+
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(gmailPulls).toBeGreaterThanOrEqual(5);
+    expect(gmailPulls).toBeLessThanOrEqual(7);
+  });
+
+  it('waits for the rate-limit window when Gmail batch handling is rate limited', async () => {
+    let gmailPulls = 0;
+    const f = fakes(async (name) => {
+      if (!name.endsWith('/gmail')) return [];
+      gmailPulls += 1;
+      if (gmailPulls === 1) return [notification('h1')];
+      throw Object.assign(new Error('invalid_grant: token revoked'), {
+        code: 400,
+      });
+    });
+    f.recordIngestResult.mockRejectedValue(
+      Object.assign(new Error('Quota exceeded: rate limit exceeded'), {
+        code: 403,
+        response: {
+          status: 403,
+          data: { error: { errors: [{ reason: 'rateLimitExceeded' }] } },
+        },
+      }),
+    );
+
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(f.sleepCalls).toContain(60000);
+  });
+
+  it('skips task creation when the configured work-need gate judges an inbound message unnecessary', async () => {
+    const run = async (configFilePath: string, f: ReturnType<typeof fakes>) => {
+      await expect(
+        serveInboundMessageIngest(
+          { configFilePath, projectCode: 'example', dryRun: false },
+          runner,
+          f.factory,
+        ),
+      ).rejects.toThrow(/consecutive authentication failures/);
+      return f.createTask;
+    };
+    const triage = JSON.stringify({
+      judgements: [
+        {
+          messageId: 'm1',
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+      ],
+    });
+    let noGateGmailPulls = 0;
+    const noGate = fakes(async (name) => {
+      if (!name.endsWith('/gmail')) return [];
+      noGateGmailPulls += 1;
+      if (noGateGmailPulls === 1) return [notification('h1')];
+      throw Object.assign(new Error('invalid_grant: token revoked'), {
+        code: 400,
+      });
+    });
+    noGate.triageRun.mockResolvedValue({
+      rawText: triage,
+      inputTokens: 3,
+      outputTokens: 1,
+    });
+    runner.runCommand.mockReset();
+    await run(writeConfig(), noGate);
+    expect(noGate.createTask).toHaveBeenCalledTimes(1);
+
+    const tokenListJsonPath = path.join(directory, 'gate-tokens.json');
+    fs.writeFileSync(tokenListJsonPath, JSON.stringify([{ token: 'token' }]));
+    const skillsDirectoryPath = path.join(directory, 'skills');
+    fs.mkdirSync(skillsDirectoryPath);
+    fs.mkdirSync(path.join(skillsDirectoryPath, 'sample-skill'));
+    fs.writeFileSync(
+      path.join(skillsDirectoryPath, 'sample-skill', 'SKILL.md'),
+      'description: duties',
+    );
+    runner.runCommand.mockResolvedValue({
+      stdout: JSON.stringify({
+        result: JSON.stringify({
+          workNeeded: false,
+          duty: 'none',
+          reason: 'no work',
+        }),
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+      stderr: '',
+      exitCode: 0,
+    });
+    let gatedGmailPulls = 0;
+    const gated = fakes(async (name) => {
+      if (!name.endsWith('/gmail')) return [];
+      gatedGmailPulls += 1;
+      if (gatedGmailPulls === 1) return [notification('h1')];
+      throw Object.assign(new Error('invalid_grant: token revoked'), {
+        code: 400,
+      });
+    });
+    gated.triageRun.mockResolvedValue({
+      rawText: triage,
+      inputTokens: 3,
+      outputTokens: 1,
+    });
+    const originalRateLimitCacheDirectory =
+      process.env.TDPM_RATELIMIT_CACHE_DIR;
+    const homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(directory);
+    process.env.TDPM_RATELIMIT_CACHE_DIR = directory;
+    try {
+      await run(
+        writeConfig(tokenListJsonPath, undefined, {
+          skillsDirectoryPath,
+        }),
+        gated,
+      );
+    } finally {
+      homedirSpy.mockRestore();
+      if (originalRateLimitCacheDirectory === undefined)
+        delete process.env.TDPM_RATELIMIT_CACHE_DIR;
+      else
+        process.env.TDPM_RATELIMIT_CACHE_DIR = originalRateLimitCacheDirectory;
+    }
+    expect(gated.createTask).not.toHaveBeenCalled();
+    expect(gated.triageRun).not.toHaveBeenCalled();
+    expect(
+      fs.existsSync(path.join(directory, 'work-need-gate-decisions.jsonl')),
+    ).toBe(true);
+    expect(
+      fs.existsSync(
+        path.join(directory, 'work-need-gate-skipped-2026-12-13.jsonl'),
+      ),
+    ).toBe(true);
+    expect(runner.runCommand).toHaveBeenCalledWith(
+      'claude',
+      expect.arrayContaining([expect.stringContaining('sample-skill: duties')]),
+      expect.anything(),
+    );
   });
 
   it.each(['gmail', 'chat'] as const)(
@@ -565,6 +749,105 @@ describe('serveInboundMessageIngest', () => {
     );
   });
 
+  it('runs the work-need gate but does not write its logs during a dry run', async () => {
+    const decisionLogPath = path.join(
+      directory,
+      'work-need-gate-decisions.jsonl',
+    );
+    const skippedLogPath = path.join(
+      directory,
+      'work-need-gate-skipped-2026-12-26.jsonl',
+    );
+    fs.rmSync(decisionLogPath, { force: true });
+    fs.rmSync(skippedLogPath, { force: true });
+    const tokenListJsonPath = path.join(directory, 'dry-run-gate-tokens.json');
+    fs.writeFileSync(tokenListJsonPath, JSON.stringify([{ token: 'token' }]));
+    const skillsDirectoryPath = path.join(directory, 'dry-run-gate-skills');
+    fs.mkdirSync(path.join(skillsDirectoryPath, 'sample-skill'), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(skillsDirectoryPath, 'sample-skill', 'SKILL.md'),
+      'description: duties',
+    );
+    runner.runCommand.mockReset();
+    runner.runCommand.mockResolvedValue({
+      stdout: JSON.stringify({
+        result: JSON.stringify({
+          workNeeded: false,
+          duty: 'none',
+          reason: 'no work',
+        }),
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+      stderr: '',
+      exitCode: 0,
+    });
+    const f = fakes(async (name) => {
+      if (name.endsWith('/gmail')) return [notification('h1')];
+      return [
+        {
+          ackId: 'ack-chat-1',
+          publishTimeIso: '2026-12-26T00:00:00Z',
+          attributes: { 'ce-type': 'google.workspace.chat.message.v1.created' },
+          dataBase64: Buffer.from(
+            JSON.stringify({
+              message: {
+                name: 'spaces/s/messages/m2',
+                sender: { name: 'users/2' },
+                createTime: '2026-12-26T00:03:00Z',
+                text: 'work needed gate test',
+              },
+            }),
+          ).toString('base64'),
+        },
+      ];
+    });
+    f.triageRun.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'm1',
+            category: 'action',
+            candidateIssueUrl: 'new',
+          },
+        ],
+      }),
+      inputTokens: 3,
+      outputTokens: 1,
+    });
+    const originalRateLimitCacheDirectory =
+      process.env.TDPM_RATELIMIT_CACHE_DIR;
+    const homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(directory);
+    process.env.TDPM_RATELIMIT_CACHE_DIR = directory;
+    try {
+      await serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(tokenListJsonPath, undefined, {
+            skillsDirectoryPath,
+          }),
+          projectCode: 'example',
+          dryRun: true,
+        },
+        runner,
+        f.factory,
+      );
+    } finally {
+      homedirSpy.mockRestore();
+      if (originalRateLimitCacheDirectory === undefined)
+        delete process.env.TDPM_RATELIMIT_CACHE_DIR;
+      else
+        process.env.TDPM_RATELIMIT_CACHE_DIR = originalRateLimitCacheDirectory;
+    }
+    expect(runner.runCommand).toHaveBeenCalledWith(
+      'claude',
+      expect.arrayContaining([expect.stringContaining('sample-skill: duties')]),
+      expect.anything(),
+    );
+    expect(fs.existsSync(decisionLogPath)).toBe(false);
+    expect(fs.existsSync(skippedLogPath)).toBe(false);
+  });
+
   it('retries a cap-full pull after one minute instead of waiting for the reservation to expire', async () => {
     let gmailPulls = 0;
     const f = fakes(
@@ -597,7 +880,7 @@ describe('serveInboundMessageIngest', () => {
     expect(f.sleepCalls).not.toContain(541000);
   });
 
-  it('sleeps at least 60 seconds without acking or advancing the cursor when the search rate limit is hit', async () => {
+  it('keeps pulling without sleeping for the search rate limit window and without acking or advancing the cursor', async () => {
     let gmailPulls = 0;
     const f = fakes(
       async (name) => {
@@ -632,7 +915,7 @@ describe('serveInboundMessageIngest', () => {
     ).rejects.toThrow(/consecutive authentication failures/);
     expect(f.acked).toEqual([]);
     expect(f.state().gmailHistoryId).toBe('h0');
-    expect(f.sleepCalls).toContain(61000);
+    expect(f.sleepCalls).not.toContain(61000);
   });
 
   it('names the Pub/Sub pull as the failing operation in the pull failure line', async () => {

@@ -1,4 +1,8 @@
 import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
+import {
+  hasStatusLabelMismatch,
+  statusLabelTargetNameOf,
+} from '../../../../../../../domain/usecases/statusLabelMismatch';
 import type { ProjectIssuesCacheRepository } from '../../../../../../repositories/ProjectIssuesCacheRepository';
 import type { ConsoleProjectItemSource } from '../../usecase/adapter-interface/consoleProjectItemSource';
 
@@ -30,8 +34,37 @@ export const createLocalStorageCacheConsoleProjectItemSource = (input: {
             : issue.nextActionDate.toISOString().slice(0, 10),
         nextActionHour: issue.nextActionHour,
         updatedAt,
+        isClosed: issue.isClosed,
+        assigneeLogins: issue.assignees,
+        dependedIssueUrls: issue.dependedIssueUrls,
+        statusLabelTargetStatus: statusLabelTargetNameOf(
+          { status: issue.status, labels: issue.labels },
+          cached.project.status.statuses,
+        ),
+        hasStatusLabelMismatch: hasStatusLabelMismatch({
+          status: issue.status,
+          labels: issue.labels,
+        }),
       };
     });
-    return { kind: 'found', projectItems };
+    const stories = (cached.project.story?.stories ?? []).map(
+      (story, order) => ({
+        storyOptionId: story.id,
+        name: story.name,
+        color: story.color,
+        description: story.description,
+        order,
+      }),
+    );
+    return {
+      kind: 'found',
+      project: {
+        pjcode: projectCode,
+        name: cached.project.name,
+        githubProjectUrl: cached.project.url,
+      },
+      stories,
+      projectItems,
+    };
   },
 });

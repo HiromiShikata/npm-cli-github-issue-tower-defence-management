@@ -10,9 +10,23 @@ export const CLIENT_DIAGNOSTIC_EVENT_TYPES = [
   'queue_load_failed',
   'connectivity_changed',
   'media_shown',
+  'list_hydration_progress',
 ] as const;
 export type ClientDiagnosticType =
   (typeof CLIENT_DIAGNOSTIC_EVENT_TYPES)[number];
+
+export const CLIENT_DIAGNOSTIC_LIST_HYDRATION_PHASES = [
+  'open_started',
+  'open_succeeded',
+  'get_succeeded',
+  'miss',
+  'transaction_completed',
+  'error',
+  'published',
+  'network_published',
+] as const;
+export type ClientDiagnosticListHydrationPhase =
+  (typeof CLIENT_DIAGNOSTIC_LIST_HYDRATION_PHASES)[number];
 
 export const CLIENT_DIAGNOSTIC_SOURCES = [
   'direct_comment',
@@ -30,6 +44,7 @@ export const CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH = {
   reason: 200,
   errorName: 100,
   errorMessage: 300,
+  activeTab: 32,
 } as const;
 export const CLIENT_DIAGNOSTIC_MAX_ACTION_IDS = 20;
 
@@ -75,6 +90,9 @@ export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'mediaKind',
   'cacheHit',
   'elapsedMs',
+  'phase',
+  'storedRevisionPresent',
+  'activeTab',
 ] as const;
 export type ClientDiagnosticFieldName =
   (typeof CLIENT_DIAGNOSTIC_FIELD_NAMES)[number];

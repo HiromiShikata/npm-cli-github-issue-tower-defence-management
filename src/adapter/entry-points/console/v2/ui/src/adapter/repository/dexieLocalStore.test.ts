@@ -324,6 +324,84 @@ describe('dexieLocalStore', () => {
     ).resolves.toEqual({ ...detail('item-a'), body: 'Updated' });
   });
 
+  it('persists every optional project item detail field and restores absent fields', async () => {
+    const richDetail = {
+      ...detail('item-rich'),
+      url: 'https://github.com/example/repository/issues/7',
+      title: 'Issue title',
+      labels: ['bug'],
+      state: 'closed',
+      stateReason: 'not_planned',
+      crossReferences: [
+        {
+          referencedAt: date('2026-12-23T00:00:00Z'),
+          source: {
+            kind: 'Issue',
+            repositoryNameWithOwner: 'example/other',
+            number: 8,
+            title: 'Other issue',
+            state: 'open',
+            stateReason: null,
+            url: 'https://github.com/example/other/issues/8',
+          },
+        },
+      ],
+      pullRequest: {
+        mergeStatus: null,
+        files: [
+          {
+            path: 'src/example.ts',
+            additions: 2,
+            deletions: 1,
+            status: 'modified',
+            patch: '@@',
+            rawUrl:
+              'https://github.com/example/repository/raw/main/src/example.ts',
+          },
+        ],
+        commits: [
+          {
+            sha: 'abc123',
+            message: 'Update',
+            author: 'owner',
+            authoredAt: date('2026-12-22T00:00:00Z'),
+          },
+        ],
+      },
+      relatedPullRequests: [
+        {
+          url: 'https://github.com/example/repository/pull/9',
+          branchName: 'feature/detail',
+          createdAt: date('2026-12-21T00:00:00Z'),
+          isDraft: false,
+          isResolvedAllReviewComments: true,
+          isCiStatusAvailable: true,
+          mergeStatus: {
+            isConflicted: false,
+            mergeableStatus: 'MERGEABLE',
+            isPassedAllCiJob: true,
+            isCiStateSuccess: true,
+            isBranchOutOfDate: false,
+            missingRequiredCheckNames: [],
+          },
+          summary: null,
+          files: [],
+          commits: [],
+        },
+      ],
+    } satisfies ProjectItemDetail;
+    await store.repositories.projectItemDetailRepository.save(richDetail);
+    await expect(
+      store.repositories.projectItemDetailRepository.find('item-rich'),
+    ).resolves.toEqual(richDetail);
+    await store.repositories.projectItemDetailRepository.save(
+      detail('item-legacy'),
+    );
+    await expect(
+      store.repositories.projectItemDetailRepository.find('item-legacy'),
+    ).resolves.toEqual(detail('item-legacy'));
+  });
+
   it('lists and replaces comments for a project item', async () => {
     await store.repositories.commentRepository.replaceForProjectItem('item-a', [
       comment('c1', 'item-a'),
@@ -391,6 +469,31 @@ describe('dexieLocalStore', () => {
     await expect(
       store.repositories.pendingOperationRepository.listByProject('project-b'),
     ).resolves.toEqual([operation('other', '2026-12-24T00:00:00Z')]);
+  });
+
+  it('stores and loads a project-targeted pending operation with a null item id', async () => {
+    const projectOperation: PendingOperationValueOperation = {
+      operationId: 'project-limit',
+      kind: 'ProjectMaximumPreparingIssues',
+      projectItemId: null,
+      value: { maximumPreparingIssuesCount: 4 },
+      state: 'Queued',
+      attemptCount: 0,
+      rejectionReason: null,
+      createdAt: date('2026-12-24T00:00:00Z'),
+    };
+
+    await store.repositories.pendingOperationRepository.save(
+      'project-a',
+      projectOperation,
+    );
+
+    await expect(
+      store.repositories.pendingOperationRepository.find(
+        'project-a',
+        'project-limit',
+      ),
+    ).resolves.toEqual(projectOperation);
   });
 
   it('loads and saves sync cursors', async () => {

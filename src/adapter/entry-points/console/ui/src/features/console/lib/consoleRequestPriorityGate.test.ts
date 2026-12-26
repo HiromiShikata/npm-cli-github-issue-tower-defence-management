@@ -3,6 +3,8 @@ import {
   CONSOLE_FOREGROUND_PRIORITY_MS,
   CONSOLE_VISIBLE_BACKGROUND_REQUEST_LIMIT,
   createConsoleRequestPriorityGate,
+  runWhenConsoleForegroundIdle,
+  waitForConsoleForegroundIdle,
 } from './consoleRequestPriorityGate';
 
 describe('createConsoleRequestPriorityGate', () => {
@@ -195,6 +197,58 @@ describe('createConsoleRequestPriorityGate', () => {
       }),
     ).rejects.toBe(error);
     expect(gate.tryStartBackground()).not.toBeNull();
+  });
+
+  it('runs a foreground-idle task synchronously when no foreground work is pending', () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const task = jest.fn();
+
+    runWhenConsoleForegroundIdle(task, gate);
+
+    expect(task).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs a foreground-idle task once after foreground media is released', () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const task = jest.fn();
+    const releaseMedia = gate.beginForegroundMedia();
+
+    runWhenConsoleForegroundIdle(task, gate);
+    expect(task).not.toHaveBeenCalled();
+
+    releaseMedia();
+
+    expect(task).toHaveBeenCalledTimes(1);
+    releaseMedia();
+    expect(task).toHaveBeenCalledTimes(1);
+  });
+
+  it('cancels a foreground-idle task before foreground media is released', () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const task = jest.fn();
+    const releaseMedia = gate.beginForegroundMedia();
+    const cancel = runWhenConsoleForegroundIdle(task, gate);
+
+    cancel();
+    releaseMedia();
+
+    expect(task).not.toHaveBeenCalled();
+  });
+
+  it('waits for foreground media to be released before resolving', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const releaseMedia = gate.beginForegroundMedia();
+    let resolved = false;
+    const idle = waitForConsoleForegroundIdle(gate).then(() => {
+      resolved = true;
+    });
+
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+
+    releaseMedia();
+    await idle;
+    expect(resolved).toBe(true);
   });
 });
 

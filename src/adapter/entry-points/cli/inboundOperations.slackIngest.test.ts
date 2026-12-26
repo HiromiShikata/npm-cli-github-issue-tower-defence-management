@@ -74,6 +74,7 @@ const createFixture = (input: {
   mode: SlackConfigMode;
   cursors?: Record<string, string>;
   userTokenCookie?: string;
+  workNeedGate?: boolean;
 }): Fixture => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-ingest-test-'));
   createdRoots.push(root);
@@ -85,9 +86,18 @@ const createFixture = (input: {
   const botTokenFilePath = path.join(root, 'slack-bot-token');
   const userTokenFilePath = path.join(root, 'slack-user-token');
   const userTokenCookieFilePath = path.join(root, 'slack-user-cookie');
+  const skillsDirectoryPath = path.join(root, 'skills');
   const configFilePath = path.join(root, 'config.yaml');
   fs.writeFileSync(criteriaFilePath, 'Neutral criteria.');
   fs.writeFileSync(rulesFilePath, 'Neutral rules.');
+  if (input.workNeedGate === true) {
+    fs.mkdirSync(skillsDirectoryPath);
+    fs.mkdirSync(path.join(skillsDirectoryPath, 'gate-skill'));
+    fs.writeFileSync(
+      path.join(skillsDirectoryPath, 'gate-skill', 'SKILL.md'),
+      'description: Gate duties.',
+    );
+  }
   fs.writeFileSync(
     tokenListJsonPath,
     JSON.stringify([{ name: 'test', token: 'TRIAGE-OAUTH-TOKEN' }]),
@@ -122,6 +132,14 @@ const createFixture = (input: {
         stateFilePath: path.join(stateDirectoryPath, 'processed.json'),
         stateDirectoryPath,
         triage: { model: 'claude-haiku-5-5' },
+        ...(input.workNeedGate === true
+          ? {
+              workNeedGate: {
+                model: 'claude-haiku-5-5',
+                skillsDirectoryPath,
+              },
+            }
+          : {}),
         opusCheck: { model: 'claude-opus-5-5', rulesFilePath },
         slack,
         projects: [
@@ -810,6 +828,162 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
       expect(process.exitCode).toBe(1);
     }
   });
+
+  it('falls back to triage when the configured work-need gate returns non-JSON', async () => {
+    const run = async (workNeedGate: boolean): Promise<CliOutput | null> => {
+      const fixture = createFixture({
+        mode: 'bot',
+        cursors: { C_TEST_1: tsAt(600) },
+        workNeedGate,
+      });
+      slackAnswers = {
+        'users.conversations': () => ({
+          ok: true,
+          channels: [{ id: 'C_TEST_1' }],
+        }),
+        'conversations.history': () => ({
+          ok: true,
+          messages: [
+            {
+              ts: tsAt(60),
+              user: OTHER_USER_ID,
+              text: 'WORK_NEED_GATE_FALLBACK_TEXT',
+            },
+          ],
+        }),
+      };
+      mockRunCommand.mockImplementation(async (program, args) => {
+        if (program === 'claude')
+          return {
+            stdout: JSON.stringify({
+              result: args.includes('--tools')
+                ? 'not-json'
+                : JSON.stringify({
+                    judgements: [
+                      {
+                        messageId: `C_TEST_1/${tsAt(60)}`,
+                        category: 'ignore',
+                      },
+                    ],
+                  }),
+              usage: { input_tokens: 1, output_tokens: 1 },
+            }),
+            stderr: '',
+            exitCode: 0,
+          };
+        if (
+          program === 'gh' &&
+          args[0] === 'api' &&
+          args.includes('search/issues')
+        )
+          return {
+            stdout: JSON.stringify({ total_count: 0, items: [] }),
+            stderr: '',
+            exitCode: 0,
+          };
+        throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
+      });
+      const { output } = await runIngestCli(fixture);
+      if (workNeedGate) {
+        const gateCall = mockRunCommand.mock.calls.find(
+          ([program, args]) => program === 'claude' && args.includes('--tools'),
+        );
+        expect(gateCall?.[1]).toEqual(
+          expect.arrayContaining([
+            expect.stringContaining('gate-skill: Gate duties.'),
+            expect.stringContaining('本文: WORK_NEED_GATE_FALLBACK_TEXT'),
+          ]),
+        );
+      }
+      return output;
+    };
+
+    const withoutGate = await run(false);
+    const withGate = await run(true);
+    expect(withGate).toEqual(withoutGate);
+  });
+
+  test.each([true, false])(
+    'writes work-need gate logs only when dryRun is false (dryRun=%s)',
+    async (dryRun) => {
+      const fixture = createFixture({
+        mode: 'bot',
+        cursors: { C_TEST_1: tsAt(600) },
+        workNeedGate: true,
+      });
+      slackAnswers = {
+        'users.conversations': () => ({
+          ok: true,
+          channels: [{ id: 'C_TEST_1' }],
+        }),
+        'conversations.history': () => ({
+          ok: true,
+          messages: [
+            {
+              ts: tsAt(60),
+              user: OTHER_USER_ID,
+              text: 'WORK_NEED_GATE_DRY_RUN_TEXT',
+            },
+          ],
+        }),
+      };
+      mockRunCommand.mockImplementation(async (program, args) => {
+        if (program === 'claude')
+          return {
+            stdout: JSON.stringify({
+              result: args.includes('--tools')
+                ? JSON.stringify({
+                    workNeeded: false,
+                    duty: 'none',
+                    reason: 'no work',
+                  })
+                : JSON.stringify({
+                    judgements: [
+                      {
+                        messageId: `C_TEST_1/${tsAt(60)}`,
+                        category: 'action',
+                        candidateIssueUrl: 'new',
+                      },
+                    ],
+                  }),
+              usage: { input_tokens: 1, output_tokens: 1 },
+            }),
+            stderr: '',
+            exitCode: 0,
+          };
+        if (
+          program === 'gh' &&
+          args[0] === 'api' &&
+          args[1]?.startsWith('repos/') &&
+          args[1].includes('/issues?state=open')
+        )
+          return { stdout: '[]', stderr: '', exitCode: 0 };
+        if (
+          program === 'gh' &&
+          args[0] === 'api' &&
+          args.includes('search/issues')
+        )
+          return {
+            stdout: JSON.stringify({ total_count: 0, items: [] }),
+            stderr: '',
+            exitCode: 0,
+          };
+        throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
+      });
+
+      await runIngestCli(fixture, dryRun ? ['--dryRun'] : []);
+
+      const decisionLogPath = path.join(
+        fixture.stateDirectoryPath,
+        'work-need-gate-decisions.jsonl',
+      );
+      const skippedLogPaths = fs
+        .readdirSync(fixture.stateDirectoryPath)
+        .filter((name) => name.startsWith('work-need-gate-skipped-'));
+      expect(fs.existsSync(decisionLogPath)).toBe(!dryRun);
+      expect(skippedLogPaths.length).toBe(dryRun ? 0 : 1);
+    },
+  );
 
   it('AC-F slack null: logs one skip line, exits 0, and makes no Slack, GitHub or state call', async () => {
     const fixture = createFixture({ mode: 'null' });

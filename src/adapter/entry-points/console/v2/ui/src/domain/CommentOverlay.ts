@@ -1,10 +1,10 @@
 import type { Comment } from './Comment';
-import type { PendingOperation } from './PendingOperation';
+import type { ProjectOrItemPendingOperation } from './PendingOperation';
 
 export const overlayCommentsWithPendingOperations = (
   projectItemId: string,
   comments: Comment[],
-  pendingOperations: PendingOperation[],
+  pendingOperations: ProjectOrItemPendingOperation[],
 ): Comment[] => {
   const hasPendingDeleteAllComments = pendingOperations.some(
     (operation) =>
@@ -18,7 +18,7 @@ export const overlayCommentsWithPendingOperations = (
 export const overlayCommentsWithPendingComments = (
   projectItemId: string,
   comments: Comment[],
-  pendingOperations: PendingOperation[],
+  pendingOperations: ProjectOrItemPendingOperation[],
   pendingAuthor: string,
 ): Comment[] => {
   const applicableOperations = pendingOperations.filter(
@@ -27,7 +27,7 @@ export const overlayCommentsWithPendingComments = (
       (operation.state === 'Queued' || operation.state === 'Sending'),
   );
   const latestDeleteAllCommentsOperation =
-    applicableOperations.reduce<PendingOperation | null>(
+    applicableOperations.reduce<ProjectOrItemPendingOperation | null>(
       (latestOperation, operation) =>
         operation.kind !== 'DeleteAllComments' ||
         (latestOperation !== null &&

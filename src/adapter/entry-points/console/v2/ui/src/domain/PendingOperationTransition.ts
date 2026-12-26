@@ -1,6 +1,6 @@
 import type {
-  PendingOperation,
   PendingOperationState,
+  ProjectOrItemPendingOperation,
 } from './PendingOperation';
 
 export type PendingOperationEvent =
@@ -12,7 +12,7 @@ export type PendingOperationEvent =
   | { type: 'Cancel' };
 
 export type PendingOperationTransitionResult =
-  | { outcome: 'Transitioned'; operation: PendingOperation }
+  | { outcome: 'Transitioned'; operation: ProjectOrItemPendingOperation }
   | { outcome: 'Removed'; operationId: string }
   | {
       outcome: 'Refused';
@@ -21,7 +21,7 @@ export type PendingOperationTransitionResult =
     };
 
 export const transitionPendingOperation = (
-  operation: PendingOperation,
+  operation: ProjectOrItemPendingOperation,
   event: PendingOperationEvent,
 ): PendingOperationTransitionResult => {
   if (operation.state === 'Queued' && event.type === 'Send') {

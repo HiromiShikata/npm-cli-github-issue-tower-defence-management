@@ -1,10 +1,12 @@
 import type { ConsoleTabSnapshot } from '../hooks/useConsoleTabData';
 import type { ConsoleTabName } from '../logic/types';
+import { CONSOLE_IMAGE_CACHE_NAME as IMAGE_CACHE_NAME } from './attachmentMedia';
 import { CONSOLE_SERVER_REACHABLE_EVENT } from './consoleApi';
 import {
   sendConsoleImageProtectionAdditionToServiceWorker,
   sendConsoleImageProtectionToServiceWorker,
 } from './consoleImageProtection';
+import { fetchConsolePrefetch } from './consolePrefetchAbort';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
@@ -950,9 +952,22 @@ export const createImagePrefetcher = (options: {
       : 2;
   };
   const reorderQueue = (): void => {
-    const ranked = queue.map((item) => ({ item, rank: queueRankOf(item) }));
-    ranked.sort((left, right) => left.rank - right.rank);
-    queue.splice(0, queue.length, ...ranked.map(({ item }) => item));
+    const prioritized: (typeof queue)[number][] = [];
+    const protectedItems: (typeof queue)[number][] = [];
+    const remaining: (typeof queue)[number][] = [];
+    for (const item of queue) {
+      const rank = queueRankOf(item);
+      if (rank === 0) prioritized.push(item);
+      else if (rank === 1) protectedItems.push(item);
+      else remaining.push(item);
+    }
+    queue.splice(
+      0,
+      queue.length,
+      ...prioritized,
+      ...protectedItems,
+      ...remaining,
+    );
   };
   retryFailedItems = (
     onlyNetworkFailures: boolean,
@@ -1140,7 +1155,13 @@ export const createImagePrefetcher = (options: {
   };
   const prioritize = (itemUrl: string): void => {
     priorityItemUrl = itemUrl;
-    reorderQueue();
+    const prioritized: (typeof queue)[number][] = [];
+    const remaining: (typeof queue)[number][] = [];
+    for (const item of queue) {
+      if (item.itemUrls.has(itemUrl)) prioritized.push(item);
+      else remaining.push(item);
+    }
+    queue.splice(0, queue.length, ...prioritized, ...remaining);
   };
   return {
     enqueue: (itemUrl, markdownSources) => {
@@ -1173,7 +1194,12 @@ export const createImagePrefetcher = (options: {
           queueChanged = true;
         }
       }
-      if (queueChanged) reorderQueue();
+      if (
+        queueChanged &&
+        (priorityItemUrl !== undefined || protectedItemUrls.size > 0)
+      ) {
+        reorderQueue();
+      }
       if (
         addedImageSources.size > 0 &&
         (protectedItemUrls.has(itemUrl) || isBackgroundItemUrl(itemUrl))
@@ -1246,7 +1272,8 @@ export const createImagePrefetcher = (options: {
   };
 };
 
-export const CONSOLE_IMAGE_CACHE_NAME = 'console-image-v1';
+export { CONSOLE_IMAGE_CACHE_NAME } from './attachmentMedia';
+
 let consoleImageCachePromise: Promise<Cache> | undefined;
 const storedImageCacheKeys = new Set<string>();
 
@@ -1292,10 +1319,10 @@ const initializeStoredImageCopyIndex = async (): Promise<void> => {
   try {
     if (typeof caches === 'undefined') return;
     if (typeof caches.keys !== 'function') return;
-    if (!(await caches.keys()).includes(CONSOLE_IMAGE_CACHE_NAME)) return;
+    if (!(await caches.keys()).includes(IMAGE_CACHE_NAME)) return;
     let cachePromise = consoleImageCachePromise;
     if (cachePromise === undefined) {
-      cachePromise = caches.open(CONSOLE_IMAGE_CACHE_NAME);
+      cachePromise = caches.open(IMAGE_CACHE_NAME);
       consoleImageCachePromise = cachePromise;
     }
     const cache = await cachePromise;
@@ -1316,7 +1343,7 @@ export const hasStoredImageCopy = async (
     if (cacheKey === null) return false;
     let cachePromise = consoleImageCachePromise;
     if (cachePromise === undefined) {
-      cachePromise = caches.open(CONSOLE_IMAGE_CACHE_NAME);
+      cachePromise = caches.open(IMAGE_CACHE_NAME);
       consoleImageCachePromise = cachePromise;
     }
     let cache: Cache;
@@ -1370,10 +1397,7 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
   fetchImage: async (proxyUrl, signal) => {
     let response: Response;
     try {
-      response = await fetch(proxyUrl, {
-        credentials: 'same-origin',
-        signal,
-      });
+      response = await fetchConsolePrefetch(proxyUrl, signal);
     } catch (cause: unknown) {
       throw new ConsoleImageNetworkError(cause);
     }

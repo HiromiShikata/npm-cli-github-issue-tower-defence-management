@@ -3258,6 +3258,16 @@ body {
   border-bottom: 1px solid #21262d;
 }
 
+.console-list-row-content-visibility {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1523px;
+}
+
+.console-queued-list-row-content-visibility {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
+}
+
 .console-queued-item-row {
   display: flex;
   align-items: center;
@@ -3399,6 +3409,18 @@ body {
 .console-story-reorder-error {
   color: #f85149;
   font-size: 0.875rem;
+}
+
+.console-story-sort-by-color-label {
+  display: grid;
+}
+
+.console-story-sort-by-color-label > span {
+  grid-area: 1 / 1;
+}
+
+.console-story-sort-by-color-label--hidden {
+  visibility: hidden;
 }
 
 .console-markdown-view {
