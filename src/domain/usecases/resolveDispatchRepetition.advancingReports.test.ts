@@ -93,6 +93,54 @@ const cases: Case[] = [
     expectedResultType: 'notRepeated',
   },
   {
+    name: 'escalates at six reports when an earlier report advanced and the latest report does not',
+    comments: reports([
+      'The same blocked state remains. See https://example.test/a,',
+      'The same blocked state remains. See https://example.test/a,',
+      'The same blocked state remains. See https://example.test/a,',
+      'The same blocked state remains. See https://example.test/a,',
+      'The same blocked state remains. See https://example.test/a,',
+      'The same blocked state remains. See https://example.test/a,',
+    ]),
+    expectedResultType: 'escalateDispatchLoop',
+  },
+  {
+    name: 'escalates at six reports when an earlier report added two new lines and the latest report repeats the earlier text',
+    comments: reports([
+      'First distinct observation.\nSecond distinct observation.',
+      'First distinct observation.\nSecond distinct observation.',
+      'First distinct observation.\nSecond distinct observation.',
+      'First distinct observation.\nSecond distinct observation.',
+      'First distinct observation.\nSecond distinct observation.',
+      'First distinct observation.\nSecond distinct observation.',
+    ]),
+    expectedResultType: 'escalateDispatchLoop',
+  },
+  {
+    name: 'does not escalate at six reports when the latest report advances after earlier repeats',
+    comments: reports([
+      'The same blocked state remains.',
+      'The same blocked state remains.',
+      'The same blocked state remains.',
+      'The same blocked state remains.',
+      'The same blocked state remains.',
+      'The same blocked state remains. See https://example.test/a,',
+    ]),
+    expectedResultType: 'notRepeated',
+  },
+  {
+    name: 'escalates at six reports when a middle report advanced and the latest report does not',
+    comments: reports([
+      'The same blocked state remains.',
+      'The same blocked state remains.',
+      'The same blocked state remains.',
+      'The same blocked state remains.',
+      'The same blocked state remains. See https://example.test/b,',
+      'The same blocked state remains.',
+    ]),
+    expectedResultType: 'escalateDispatchLoop',
+  },
+  {
     name: 'escalates when identical reports differ only by their timestamps',
     comments: reports([
       'The deployment remains blocked.',
