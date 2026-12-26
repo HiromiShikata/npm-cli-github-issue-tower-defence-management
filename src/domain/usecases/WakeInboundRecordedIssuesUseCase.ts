@@ -23,7 +23,14 @@ export type WakeInboundRecordedIssuesResult = {
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-const isAgentReportAfter = (comment: unknown, afterIso: string): boolean =>
+const containsAnyForm = (content: string, forms: string[]): boolean =>
+  forms.some((form) => content.includes(form));
+
+const isAgentReportAfter = (
+  comment: unknown,
+  afterIso: string,
+  quotedSentAtForms: string[],
+): boolean =>
   typeof comment === 'object' &&
   comment !== null &&
   'content' in comment &&
@@ -32,7 +39,17 @@ const isAgentReportAfter = (comment: unknown, afterIso: string): boolean =>
   comment.createdAt instanceof Date &&
   comment.createdAt.getTime() > Date.parse(afterIso) &&
   hasAgentReportPrefix(comment.content) &&
-  isAgentReportBody(comment.content);
+  isAgentReportBody(comment.content) &&
+  containsAnyForm(comment.content, quotedSentAtForms);
+
+const quotedSentAtFormsOf = (
+  messageSource: InboundMessageSource | undefined,
+): string[] => {
+  if (!messageSource?.sentAtIso) return [];
+  const sentAt = new Date(messageSource.sentAtIso);
+  if (Number.isNaN(sentAt.getTime())) return [];
+  return [`${sentAt.toISOString().slice(0, 19)}Z`, sentAt.toISOString()];
+};
 
 const recordCommentTimeOf = (
   comments: unknown[],
@@ -185,10 +202,15 @@ export class WakeInboundRecordedIssuesUseCase {
             comments,
             dueEntry.messageSource,
           );
+          const quotedSentAtForms = quotedSentAtFormsOf(dueEntry.messageSource);
           return (
             recordTime !== null &&
             comments.some((comment) =>
-              isAgentReportAfter(comment, recordTime.toISOString()),
+              isAgentReportAfter(
+                comment,
+                recordTime.toISOString(),
+                quotedSentAtForms,
+              ),
             )
           );
         });
