@@ -507,6 +507,34 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     return matchingCandidates;
   }
 
+  async searchOpenTasksCreatedFromInboundSince(
+    taskRepository: string,
+    createdSinceIso: string,
+  ): Promise<CandidateTask[]> {
+    const marker =
+      'Created from an inbound message by the inbound message ingest.';
+    const inboundQuery = `repo:${taskRepository} is:issue is:open "${marker}" in:body created:>=${createdSinceIso}`;
+    const items = await this.searchIssueItems(
+      inboundQuery,
+      10,
+      undefined,
+      'created',
+    );
+    return items
+      .filter(
+        (item) =>
+          item.state === 'open' &&
+          item.body !== null &&
+          item.body.includes(marker),
+      )
+      .slice(0, 10)
+      .map((item) => ({
+        issueUrl: item.htmlUrl,
+        title: item.title,
+        body: item.body ?? '',
+      }));
+  }
+
   async searchOpenTasksRecordingSender(
     taskRepository: string,
     senderAddress: string,
@@ -1023,6 +1051,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     query: string,
     perPage: number,
     page?: number,
+    sort: 'updated' | 'created' = 'updated',
   ): Promise<SearchItem[]> {
     while (true) {
       await this.searchPacer.beforeRequest();
@@ -1034,7 +1063,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         '-f',
         `q=${query}`,
         '-f',
-        `sort=updated`,
+        `sort=${sort}`,
         '-f',
         'order=desc',
         '-f',
