@@ -32,8 +32,8 @@ export const ConsoleHeader = ({
   rejectedOperationCount,
   onSelectVersion,
 }: ConsoleHeaderProps) => (
-  <header className="border-b border-[#30363d] bg-[#161b22] text-[#e6edf3]">
-    <div className="flex h-[24.1875px] items-center gap-[12px] overflow-visible px-[8px] py-[4px]">
+  <header className="bg-[#161b22] text-[#e6edf3]">
+    <div className="flex items-center gap-[12px] overflow-visible px-[8px] py-[4px]">
       <strong className="ml-16 rounded-[4px] px-[4px] py-[2px] text-[0.8125rem] font-semibold leading-none">
         {pjcode}
       </strong>
@@ -49,7 +49,7 @@ export const ConsoleHeader = ({
           className="leading-none"
         >
           <Badge
-            className={`h-[16.1875px] ${rejectedOperationCount.kind === 'counted' && rejectedOperationCount.count === 0 ? 'bg-[#30363d]' : ''}`}
+            className={`${rejectedOperationCount.kind === 'counted' && rejectedOperationCount.count === 0 ? 'bg-[#30363d]' : ''}`}
           >
             {rejectedOperationCount.kind === 'counted'
               ? rejectedOperationCount.count
@@ -64,7 +64,7 @@ export const ConsoleHeader = ({
     </div>
     <nav
       aria-label="Console tabs"
-      className="flex flex-nowrap gap-0 overflow-x-auto px-2"
+      className="flex flex-nowrap gap-0 overflow-x-auto border-b-2 border-[#30363d] px-[8px]"
     >
       {PROJECT_TAB_NAMES.map((name) => (
         <Link
