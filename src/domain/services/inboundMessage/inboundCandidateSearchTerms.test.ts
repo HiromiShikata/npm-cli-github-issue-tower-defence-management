@@ -1,6 +1,7 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import {
   candidateSearchTermsOf,
+  counterpartyDomainSearchTermOf,
   labeledPlatformIdentifiersOf,
   platformIdentifierTermsOf,
   senderFollowUpSearchTermsOf,
@@ -485,4 +486,98 @@ describe('senderFollowUpSearchTermsOf', () => {
   ])('returns terms for $name', ({ inbound, expected }) => {
     expect(senderFollowUpSearchTermsOf(inbound)).toEqual(expected);
   });
+});
+
+describe('counterpartyDomainSearchTermOf', () => {
+  it.each<{
+    name: string;
+    senderAddress: string;
+    channel: InboundMessage['channel'];
+    expected: string | null;
+  }>([
+    {
+      name: 'a company sender domain',
+      senderAddress: 'staff@example-partner.test',
+      channel: 'gmail',
+      expected: 'example-partner.test',
+    },
+    {
+      name: 'a company subdomain is keyed by its full domain',
+      senderAddress: 'staff@mail.example-partner.test',
+      channel: 'gmail',
+      expected: 'mail.example-partner.test',
+    },
+    {
+      name: 'a free-mail domain',
+      senderAddress: 'person@gmail.com',
+      channel: 'gmail',
+      expected: null,
+    },
+    {
+      name: 'a platform domain',
+      senderAddress: 'shop@amazon.co.jp',
+      channel: 'gmail',
+      expected: null,
+    },
+    {
+      name: 'a platform subdomain',
+      senderAddress: 'noreply@news.amazon.co.jp',
+      channel: 'gmail',
+      expected: null,
+    },
+    {
+      name: 'a non-gmail channel',
+      senderAddress: 'staff@example-partner.test',
+      channel: 'chat',
+      expected: null,
+    },
+    {
+      name: 'a sender without an at sign',
+      senderAddress: 'no-domain',
+      channel: 'gmail',
+      expected: null,
+    },
+  ])('returns $expected for $name', ({ senderAddress, channel, expected }) => {
+    expect(
+      counterpartyDomainSearchTermOf(messageWith({ senderAddress, channel })),
+    ).toBe(expected);
+  });
+});
+
+describe('counterpartyDomainSearchTermOf with the mailbox own domains', () => {
+  it.each<{
+    name: string;
+    senderAddress: string;
+    ownDomains: readonly string[];
+    expected: string | null;
+  }>([
+    {
+      name: 'the own company domain is not a counterparty key',
+      senderAddress: 'shikata@own-company.test',
+      ownDomains: ['own-company.test'],
+      expected: null,
+    },
+    {
+      name: 'a subdomain of the own company domain is not a counterparty key',
+      senderAddress: 'group@mail.own-company.test',
+      ownDomains: ['own-company.test'],
+      expected: null,
+    },
+    {
+      name: 'another company domain stays a counterparty key',
+      senderAddress: 'staff@example-partner.test',
+      ownDomains: ['own-company.test'],
+      expected: 'example-partner.test',
+    },
+  ])(
+    'returns $expected when $name',
+    ({ senderAddress, ownDomains, expected }) => {
+      expect(
+        counterpartyDomainSearchTermOf(
+          messageWith({ senderAddress, channel: 'gmail' }),
+          ownDomains,
+        ),
+      ).toBe(expected);
+    },
+  );
 });
