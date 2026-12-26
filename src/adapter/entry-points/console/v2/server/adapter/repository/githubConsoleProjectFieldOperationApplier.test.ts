@@ -248,6 +248,36 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
     );
   });
 
+  it('does not post a status comment when the status write is skipped', async () => {
+    const setup = dependenciesFor();
+    setup.repository.updateStatus.mockResolvedValue('skipped');
+    const applier = createGitHubConsoleProjectFieldOperationApplier(
+      setup.dependencies,
+    );
+
+    await expect(
+      applier.apply(
+        projectCode,
+        operation({ kind: 'Status', statusName: 'OK', commentBody: 'Approved' }),
+      ),
+    ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
+    expect(setup.repository.createCommentByUrl).not.toHaveBeenCalled();
+  });
+
+  it('posts an applied status comment once', async () => {
+    const setup = dependenciesFor();
+    const applier = createGitHubConsoleProjectFieldOperationApplier(
+      setup.dependencies,
+    );
+
+    await applier.apply(
+      projectCode,
+      operation({ kind: 'Status', statusName: 'OK', commentBody: 'Approved' }),
+    );
+
+    expect(setup.repository.createCommentByUrl).toHaveBeenCalledTimes(1);
+  });
+
   it('does not duplicate a status comment when the marker already exists', async () => {
     const setup = dependenciesFor();
     setup.repository.getIssueOrPullRequestComments.mockResolvedValue([
@@ -326,6 +356,91 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       expect.objectContaining({ itemId, url: itemUrl }),
       'https://github.com/example/repository/issues/2,https://github.com/example/repository/issues/3',
     );
+  });
+
+  const skippedClearAndDependencyWriteCases = [
+    [
+      'Story clear',
+      { kind: 'Story', storyOptionId: null },
+      (repository: IssueRepository) => {
+        jest
+          .spyOn(repository, 'clearProjectField')
+          .mockImplementation(async () => 'skipped' as never);
+      },
+    ],
+    [
+      'NextActionDate clear',
+      { kind: 'NextActionDate', nextActionDate: null },
+      (repository: IssueRepository) => {
+        jest
+          .spyOn(repository, 'clearProjectField')
+          .mockImplementation(async () => 'skipped' as never);
+      },
+    ],
+    [
+      'NextActionHour clear',
+      { kind: 'NextActionHour', nextActionHour: null },
+      (repository: IssueRepository) => {
+        jest
+          .spyOn(repository, 'clearProjectField')
+          .mockImplementation(async () => 'skipped' as never);
+      },
+    ],
+    [
+      'DependedIssue write',
+      {
+        kind: 'DependedIssue',
+        dependedIssueUrls: ['https://github.com/example/repository/issues/2'],
+      },
+      (repository: IssueRepository) => {
+        jest
+          .spyOn(repository, 'replaceDependedIssueUrlField')
+          .mockImplementation(async () => 'skipped' as never);
+      },
+    ],
+  ] satisfies ReadonlyArray<
+    [
+      string,
+      NonNullable<ConsoleOperation['value']>,
+      (repository: IssueRepository) => void,
+    ]
+  >;
+
+  it.each(skippedClearAndDependencyWriteCases)(
+    'rejects skipped %s as operationNotApplicable',
+    async (_, fieldOperation, arrangeSkippedWrite) => {
+      const setup = dependenciesFor();
+      arrangeSkippedWrite(setup.repository);
+      const applier = createGitHubConsoleProjectFieldOperationApplier(
+        setup.dependencies,
+      );
+
+      await expect(
+        applier.apply(projectCode, operation(fieldOperation)),
+      ).resolves.toEqual({
+        kind: 'rejected',
+        reason: 'operationNotApplicable',
+      });
+    },
+  );
+
+  it('rejects a status write for an already closed issue without writing', async () => {
+    const setup = dependenciesFor();
+    setup.repository.get.mockResolvedValue(issue({ isClosed: true }));
+    const applier = createGitHubConsoleProjectFieldOperationApplier(
+      setup.dependencies,
+    );
+
+    await expect(
+      applier.apply(
+        projectCode,
+        operation({ kind: 'Status', statusName: 'OK', commentBody: null }),
+      ),
+    ).resolves.toEqual({
+      kind: 'rejected',
+      reason: 'projectItemClosedElsewhere',
+    });
+    expect(setup.repository.updateStatus).not.toHaveBeenCalled();
   });
 
   it.each([

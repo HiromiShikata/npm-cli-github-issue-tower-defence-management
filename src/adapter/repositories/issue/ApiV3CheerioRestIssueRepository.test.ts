@@ -4580,6 +4580,46 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       },
     );
 
+    it('updates the later-read cache after a skipped status write', async () => {
+      const { repository, graphqlProjectItemRepository, localStorageCacheRepository } =
+        createApiV3CheerioRestIssueRepository();
+      const statusProject = {
+        ...project,
+        status: {
+          name: 'Status',
+          fieldId: 'status-field-id',
+          statuses: [
+            { id: 'status-option-id', name: 'Preparation', color: 'YELLOW' as const, description: '' },
+          ],
+        },
+      };
+      const cachedIssue = { ...issue, status: 'Awaiting Workspace' };
+      localStorageCacheRepository.getSingle.mockResolvedValue({
+        lastFetchedAt: '2026-12-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-12-01T00:00:00.000Z',
+        project: statusProject,
+        issues: [cachedIssue],
+      });
+      localStorageCacheRepository.setSingle.mockResolvedValue();
+      graphqlProjectItemRepository.fetchProjectItemByUrl.mockResolvedValue(
+        issueProjectItem,
+      );
+      graphqlProjectItemRepository.updateProjectField.mockResolvedValue(
+        'skipped',
+      );
+
+      await expect(
+        repository.updateStatus(statusProject, issue, 'status-option-id'),
+      ).resolves.toBe('skipped');
+
+      expect(localStorageCacheRepository.setSingle).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          issues: [expect.objectContaining({ status: 'Preparation' })],
+        }),
+      );
+    });
+
     it.each(otherWrites)(
       '$name propagates write verification error unchanged',
       async ({ invoke }) => {
