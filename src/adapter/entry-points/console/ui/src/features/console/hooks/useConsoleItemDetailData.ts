@@ -101,13 +101,7 @@ export const useConsoleItemDetailData = (
   const [storedDetailReady, setStoredDetailReady] = useState(
     item === null || typeof item.projectItemId !== 'string',
   );
-  const hasInMemoryDetail =
-    key !== null &&
-    (caches.body.peek(key) !== undefined ||
-      caches.comments.peek(key) !== undefined);
-  const isStoredDetailLoading =
-    pjcode !== null && pjcode !== undefined && !storedDetailReady;
-  const resourceKey = hasInMemoryDetail || !isStoredDetailLoading ? key : null;
+  const resourceKey = key;
   const commentsResourceKey = key;
   useEffect(() => {
     if (

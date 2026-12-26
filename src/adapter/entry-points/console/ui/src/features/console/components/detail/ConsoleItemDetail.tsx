@@ -211,7 +211,8 @@ export const ConsoleItemDetail = ({
   const commitsCount =
     commitsAreLoading || commitsError !== null ? null : commits.length;
   const descriptionInitiallyCollapsed =
-    commentsError === null && bodyError === null && comments.length > 0;
+    (bodyIsLoading && commentsAreLoading) ||
+    (commentsError === null && bodyError === null && comments.length > 0);
   const formatReferenceFallbackText = (
     url: string,
     labelPrefix: string,
