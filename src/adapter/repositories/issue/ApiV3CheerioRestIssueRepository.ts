@@ -2431,7 +2431,7 @@ export class ApiV3CheerioRestIssueRepository
       await this.applyIssueFieldsToLaterReads(project.id, itemId, {
         nextActionDate: new Date(date.toISOString().split('T')[0]),
       });
-    return outcome;
+    if (outcome === 'skipped') return 'skipped';
   };
   updateNextActionHour = async (
     project: Project & {
@@ -2466,7 +2466,7 @@ export class ApiV3CheerioRestIssueRepository
       await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
         nextActionHour: hour,
       });
-    return outcome;
+    if (outcome === 'skipped') return 'skipped';
   };
   updateStory = async (
     project: Project & { story: NonNullable<Project['story']> },
@@ -2489,20 +2489,21 @@ export class ApiV3CheerioRestIssueRepository
       );
       throw error;
     }
-    if (outcome !== 'applied') return outcome;
+    if (outcome !== 'applied')
+      return outcome === 'skipped' ? 'skipped' : undefined;
     const storyName = project.story.stories.find(
       (s) => s.id === storyOptionId,
     )?.name;
     if (storyName === undefined) {
-      return outcome;
+      return;
     }
     const cached = await this.projectIssuesCacheRepository.read(project.id);
     if (cached === null) {
-      return outcome;
+      return;
     }
     const cachedIssue = cached.issues.find((i) => i.url === issue.url);
     if (cachedIssue === undefined) {
-      return outcome;
+      return;
     }
     cachedIssue.story = storyName;
     await this.projectIssuesCacheRepository.write(project.id, {
@@ -2513,7 +2514,7 @@ export class ApiV3CheerioRestIssueRepository
       ),
       storyOptions: buildStoryOptions(project),
     });
-    return outcome;
+    return;
   };
   updateStoryOptionColor = async (
     project: Project & { story: NonNullable<Project['story']> },
