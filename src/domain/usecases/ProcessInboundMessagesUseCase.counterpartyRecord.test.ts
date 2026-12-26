@@ -106,6 +106,78 @@ const executeWith = async (options: {
 };
 
 describe('counterparty-record use case routing', () => {
+  it('creates a new task for a different sender at the same domain', async () => {
+    const taskA = owner('70');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...taskA,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailDomain', value: 'client.example' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person2@client.example',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'taskCreated',
+        issueUrl: owner('99').issueUrl,
+      }),
+    ]);
+  });
+
+  it('routes the recorded sender address to the task that recorded its send', async () => {
+    const taskA = owner('71');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...taskA,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailDomain', value: 'client.example' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person1@client.example',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: taskA.issueUrl,
+      }),
+    ]);
+  });
+
   it('routes one owner, preserves ambiguity, and keeps the base no-record path', async () => {
     const cases = [
       { name: 'single owner', owners: [owner('1')], expectedTriageCalls: 0 },
