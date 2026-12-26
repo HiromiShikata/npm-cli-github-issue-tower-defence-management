@@ -1,0 +1,255 @@
+import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
+import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+
+const project: InboundIngestProjectConfig = {
+  projectCode: 'example',
+  taskRepository: 'example-org/example-tasks',
+  criteriaFilePath: '/unused',
+  skipLabelIds: [],
+  newTaskLabelNames: [],
+  newTaskLabelRules: [],
+  maxNewTasksPer10Minutes: 10,
+};
+
+const message = (messageId: string): InboundMessage => ({
+  messageId,
+  channel: 'gmail',
+  conversationId: `conversation-${messageId}`,
+  senderAddress: `${messageId}@example.com`,
+  senderDisplayName: null,
+  sentAtIso: '2026-12-25T00:00:00Z',
+  subject: 'Payment notice',
+  body: 'Payment of 12.34 at 2026-12-25T00:00:00Z.',
+  labelIds: [],
+  isSentByMailbox: false,
+});
+
+const repositoryOf = (input: {
+  createTask: jest.Mock;
+  commentOnTask: jest.Mock;
+  searchOpenTasksCreatedFromInboundSince?: jest.Mock;
+}): InboundTaskRepository => ({
+  searchOpenTasksMentioning: jest.fn(async () => []),
+  searchOpenTasksRecordingConversation: jest.fn(async () => []),
+  findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+  commentOnTask: input.commentOnTask,
+  createTask: input.createTask,
+  ...(input.searchOpenTasksCreatedFromInboundSince === undefined
+    ? {}
+    : {
+        searchOpenTasksCreatedFromInboundSince:
+          input.searchOpenTasksCreatedFromInboundSince,
+      }),
+});
+
+const processedStateRepository = (): InboundProcessedStateRepository => ({
+  isProcessed: async () => false,
+  markProcessed: async () => undefined,
+});
+
+const executeWith = async (input: {
+  messages: InboundMessage[];
+  runTriage: jest.Mock;
+  taskRepository: InboundTaskRepository;
+}) =>
+  new ProcessInboundMessagesUseCase({
+    triageRepository: { runTriage: input.runTriage },
+    taskRepository: input.taskRepository,
+    processedStateRepository: processedStateRepository(),
+    threadIdOfRfcMessageId: jest.fn(async () => null),
+  }).execute({
+    project,
+    triageModel: 'model',
+    criteriaText: 'criteria',
+    messages: input.messages,
+    reserveNewTask: () => true,
+  });
+
+describe('ProcessInboundMessagesUseCase same-event grouping', () => {
+  it('records a later judgement on the task created by the referenced message', async () => {
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/31',
+      title: 'Payment task',
+    }));
+    const commentOnTask = jest.fn(async () => undefined);
+    const runTriage = jest.fn(async () => ({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'second',
+            category: 'record',
+            sameEventMessageId: 'first',
+          },
+          { messageId: 'first', category: 'action', candidateIssueUrl: 'new' },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+
+    await executeWith({
+      messages: [message('first'), message('second')],
+      runTriage,
+      taskRepository: repositoryOf({ createTask, commentOnTask }),
+    });
+
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      'https://github.com/example-org/example-tasks/issues/31',
+      expect.stringContaining('Payment of 12.34'),
+    );
+  });
+
+  it('waits for the previous batch write and lists same-run tasks in the next prompt', async () => {
+    const createdTasks: Array<{ issueUrl: string; title: string }> = [];
+    const createTask = jest.fn(async () => {
+      const task = {
+        issueUrl: `https://github.com/example-org/example-tasks/issues/${createdTasks.length + 40}`,
+        title: 'Payment task',
+      };
+      createdTasks.push(task);
+      return task;
+    });
+    const commentOnTask = jest.fn(async () => undefined);
+    const prompts: string[] = [];
+    const runTriage = jest.fn(async ({ prompt }: { prompt: string }) => {
+      prompts.push(prompt);
+      if (prompts.length === 1) {
+        await new Promise((resolve) =>
+          setImmediate(() => setImmediate(() => setImmediate(resolve))),
+        );
+        return {
+          rawText: JSON.stringify({
+            judgements: ['a', 'b', 'c'].map((messageId) => ({
+              messageId,
+              category: 'action',
+              candidateIssueUrl: 'new',
+            })),
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      }
+      const issueUrl = createdTasks[0]?.issueUrl ?? 'new';
+      return {
+        rawText: JSON.stringify({
+          judgements: [
+            { messageId: 'd', category: 'record', candidateIssueUrl: issueUrl },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    });
+
+    await executeWith({
+      messages: [message('a'), message('b'), message('c'), message('d')],
+      runTriage,
+      taskRepository: repositoryOf({ createTask, commentOnTask }),
+    });
+
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain(createdTasks[0].issueUrl);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      createdTasks[0].issueUrl,
+      expect.stringContaining('Payment of 12.34'),
+    );
+    expect(createTask).toHaveBeenCalledTimes(3);
+  });
+
+  it('loads inbound tasks from the previous 24 hours once at run start', async () => {
+    const recentTask = {
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/55',
+      title: 'Recent payment task',
+      body: 'Created from an inbound message by the inbound message ingest.\n\nPayment of 12.34.',
+    };
+    const createTask = jest.fn(async () => recentTask);
+    const commentOnTask = jest.fn(async () => undefined);
+    const searchOpenTasksCreatedFromInboundSince = jest.fn(async () => [
+      recentTask,
+    ]);
+    const runTriage = jest.fn(async () => ({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'only',
+            category: 'record',
+            candidateIssueUrl: recentTask.issueUrl,
+          },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+    const before = Date.now();
+
+    await executeWith({
+      messages: [message('only')],
+      runTriage,
+      taskRepository: repositoryOf({
+        createTask,
+        commentOnTask,
+        searchOpenTasksCreatedFromInboundSince,
+      }),
+    });
+    const after = Date.now();
+    const createdSinceIso = (
+      searchOpenTasksCreatedFromInboundSince.mock.calls as unknown as Array<
+        [string, string]
+      >
+    )[0][1];
+    const createdSince = Date.parse(createdSinceIso);
+
+    expect(searchOpenTasksCreatedFromInboundSince).toHaveBeenCalledTimes(1);
+    expect(createdSince).toBeGreaterThanOrEqual(before - 24 * 60 * 60 * 1000);
+    expect(createdSince).toBeLessThanOrEqual(after - 24 * 60 * 60 * 1000);
+    expect(
+      (runTriage.mock.calls as unknown as Array<[{ prompt: string }]>)[0][0]
+        .prompt,
+    ).toContain(recentTask.issueUrl);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      recentTask.issueUrl,
+      expect.stringContaining('Payment of 12.34'),
+    );
+    expect(createTask).not.toHaveBeenCalled();
+  });
+
+  it('retries an invalid same-event reference strictly and leaves it unjudged when still invalid', async () => {
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/61',
+      title: 'Payment task',
+    }));
+    const commentOnTask = jest.fn(async () => undefined);
+    const runTriage = jest.fn(async () => ({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'only',
+            category: 'action',
+            candidateIssueUrl: 'new',
+            sameEventMessageId: 'only',
+          },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+
+    await executeWith({
+      messages: [message('only')],
+      runTriage,
+      taskRepository: repositoryOf({ createTask, commentOnTask }),
+    });
+
+    expect(runTriage).toHaveBeenCalledTimes(2);
+    expect(
+      (runTriage.mock.calls as unknown as Array<[{ prompt: string }]>)[1][0]
+        .prompt,
+    ).toContain('could not be parsed');
+    expect(createTask).not.toHaveBeenCalled();
+    expect(commentOnTask).not.toHaveBeenCalled();
+  });
+});
