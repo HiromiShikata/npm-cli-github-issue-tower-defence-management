@@ -77,6 +77,9 @@ const newUrlBody = (index: number): string =>
 const differentTextBody = (index: number): string =>
   `The ${WORDS[index]} stage has finished.`;
 
+const tableRowBody = (index: number): string =>
+  `| Stage | Status |\n|---|---|\n| ${WORDS[index]} stage | finished |`;
+
 const digitsAndTimestampBody = (index: number): string =>
   `残り ${index + 1} 件の作業が残っています\nLast checked at 2026-12-26T0${index + 1}:06:38Z`;
 
@@ -158,6 +161,10 @@ describe('resolveDispatchRepetition advancing reports', () => {
       {
         name: 'each report has a body line different from every earlier line',
         buildBody: differentTextBody,
+      },
+      {
+        name: 'each report is a markdown table that adds one new table row',
+        buildBody: tableRowBody,
       },
     ];
 
