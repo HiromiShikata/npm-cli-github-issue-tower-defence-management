@@ -10,6 +10,10 @@ import type { IssueRepository } from '../../../domain/usecases/adapter-interface
 import type { Project } from '../../../domain/entities/Project';
 import { mock } from 'jest-mock-extended';
 import { createWebServer } from './webServer';
+import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
+import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
+import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
+import { projectReadmeDiskCacheKey } from '../cli/projectConfig';
 
 const request = (port: number, requestPath: string) =>
   new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
@@ -297,6 +301,17 @@ describe('createWebServer V2 routing', () => {
           cachedEntries.get(cacheKey(projectId)) ?? null,
       ),
     };
+    await new LocalStorageCacheRepository(
+      new LocalStorageRepository(),
+      projectCacheDirectory('side-project'),
+    ).setSingle(
+      projectReadmeDiskCacheKey(cachedProjectIssues.project.url),
+      {
+        fetchedAtMs: Date.now(),
+        readme:
+          '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
+      },
+    );
     const options = {
       accessToken: 'test-token',
       uiDistDir: v1Directory,
@@ -308,6 +323,7 @@ describe('createWebServer V2 routing', () => {
       dashboardProjectNames: ['side-project'],
       projectIssuesCacheRepository,
       resolveProject,
+      resolveGithubToken: jest.fn().mockReturnValue('github-token'),
     };
     const server = createWebServer(options);
     await new Promise<void>((resolve) =>
@@ -340,7 +356,7 @@ describe('createWebServer V2 routing', () => {
         pjcode: 'side-project',
         name: 'Cached project',
         githubProjectUrl: 'https://github.com/users/owner/projects/1',
-        maximumPreparingIssuesCount: null,
+        maximumPreparingIssuesCount: 12,
         statusOptions: [],
       });
       expect(Array.isArray(body.stories)).toBe(true);

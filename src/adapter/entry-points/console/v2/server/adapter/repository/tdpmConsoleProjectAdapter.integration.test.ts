@@ -8,21 +8,25 @@ import { projectCacheDirectory } from '../../../../../../repositories/localStora
 import { createLocalStorageCacheConsoleProjectItemSource } from './localStorageCacheConsoleProjectItemSource';
 import { createTdpmCacheConsoleProjectPreparationLimitSource } from './tdpmCacheConsoleProjectPreparationLimitSource';
 import { createTdpmConsoleProjectSettingsReader } from './tdpmConsoleProjectSettingsReader';
+import { fetchProjectReadmeWithCache } from '../../../../../../entry-points/cli/projectConfig';
 
 describe('TDPM console project adapter integration', () => {
   let cacheHome: string;
   let configDirectory: string;
+  let previousCacheHome: string | undefined;
 
   beforeEach(() => {
     cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-v2-cache-'));
     configDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-v2-config-'),
     );
+    previousCacheHome = process.env.XDG_CACHE_HOME;
     process.env.XDG_CACHE_HOME = cacheHome;
   });
 
   afterEach(() => {
-    delete process.env.XDG_CACHE_HOME;
+    if (previousCacheHome === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = previousCacheHome;
     fs.rmSync(cacheHome, { recursive: true, force: true });
     fs.rmSync(configDirectory, { recursive: true, force: true });
   });
@@ -80,7 +84,7 @@ describe('TDPM console project adapter integration', () => {
       itemUpdatedAtByItemId: {},
     });
     await projectCache.setSingle('projectReadme/v3/owner/7', {
-      fetchedAtMs: 1,
+      fetchedAtMs: Date.now(),
       readme:
         '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
     });
@@ -96,6 +100,8 @@ describe('TDPM console project adapter integration', () => {
           new LocalStorageRepository(),
           projectCacheDirectory(pjcode),
         ),
+      resolveGithubToken: jest.fn().mockReturnValue('github-token'),
+      fetchReadme: fetchProjectReadmeWithCache,
     });
     const itemSource = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => project.id,

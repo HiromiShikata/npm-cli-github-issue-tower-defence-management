@@ -4,6 +4,10 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import type { CachedProjectIssues } from '../../repositories/ProjectIssuesCacheRepository';
+import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
+import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
+import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
+import { projectReadmeDiskCacheKey } from '../cli/projectConfig';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { mock } from 'jest-mock-extended';
 
@@ -627,7 +631,16 @@ describe('createConsoleHttpRequestListener projects route wiring', () => {
     return address.port;
   };
 
-  it('serves project preparation limits when the README cache entry is absent', async () => {
+  it('serves project preparation limits from a fresh README cache entry', async () => {
+    await new LocalStorageCacheRepository(
+      new LocalStorageRepository(),
+      projectCacheDirectory('UMINO-1'),
+    ).setSingle(projectReadmeDiskCacheKey(project.url), {
+      fetchedAtMs: Date.now(),
+      readme:
+        '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
+    });
+    const resolveGithubToken = jest.fn().mockReturnValue('github-token');
     const port = await start({
       accessToken: 'test-token',
       changeLogBaseDirectory: null,
@@ -639,6 +652,7 @@ describe('createConsoleHttpRequestListener projects route wiring', () => {
         return project;
       },
       projectIssuesCacheRepository: { read: jest.fn().mockResolvedValue(null) },
+      resolveGithubToken,
     });
 
     await expect(
@@ -646,9 +660,10 @@ describe('createConsoleHttpRequestListener projects route wiring', () => {
     ).resolves.toEqual({
       statusCode: 200,
       body: JSON.stringify({
-        projects: [{ pjcode: 'UMINO-1', maximumPreparingIssuesCount: null }],
+        projects: [{ pjcode: 'UMINO-1', maximumPreparingIssuesCount: 12 }],
       }),
     });
+    expect(resolveGithubToken).toHaveBeenCalledWith('owner');
   });
 
   it('returns not found when project codes are not provided', async () => {

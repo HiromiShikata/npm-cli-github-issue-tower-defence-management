@@ -4,6 +4,8 @@ import path from 'node:path';
 import { createTdpmConsoleProjectSettingsReader } from './tdpmConsoleProjectSettingsReader';
 import { projectReadmeDiskCacheKey } from '../../../../../../entry-points/cli/projectConfig';
 
+const projectUrl = 'https://github.com/users/owner/projects/1';
+
 describe('createTdpmConsoleProjectSettingsReader', () => {
   let temporaryDirectory: string;
 
@@ -53,22 +55,26 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
     return expect(reader.readSettings('UMINO-1')).resolves.toEqual(expected);
   });
 
-  it('returns no settings when the config directory is absent', async () => {
-    const reader = createTdpmConsoleProjectSettingsReader({
-      consoleProjectConfigDirectory: null,
-      readmeCacheOf: () => ({ getSingle: jest.fn() }),
-    });
+  it('returns no settings and warns when the project config is missing', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const reader = createTdpmConsoleProjectSettingsReader({
+        consoleProjectConfigDirectory: temporaryDirectory,
+        readmeCacheOf: () => ({
+          getSingle: jest.fn(),
+          setSingle: jest.fn(),
+        }),
+        resolveGithubToken: jest.fn().mockReturnValue('github-token'),
+        fetchReadme: jest.fn(),
+      });
 
-    await expect(reader.readSettings('UMINO-1')).resolves.toEqual({});
-  });
-
-  it('propagates a missing project config error', async () => {
-    const reader = createTdpmConsoleProjectSettingsReader({
-      consoleProjectConfigDirectory: temporaryDirectory,
-      readmeCacheOf: () => ({ getSingle: jest.fn() }),
-    });
-
-    await expect(reader.readSettings('UMINO-1')).rejects.toThrow();
+      await expect(reader.readSettings('UMINO-1')).resolves.toEqual({});
+      expect(warnSpy).toHaveBeenCalledWith(
+        'no project config for UMINO-1; project settings fields are omitted',
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it.each([
@@ -81,10 +87,17 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
       },
       expected: 12,
     },
-    { name: 'returns null for no entry', value: null, expected: null },
+    {
+      name: 'fetches a missing cache entry',
+      value: null,
+      fetchedReadme:
+        '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
+      expected: 12,
+    },
     {
       name: 'returns null for a null README',
       value: { fetchedAtMs: 1, readme: null },
+      fetchedReadme: null,
       expected: null,
     },
     {
@@ -94,14 +107,23 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
         readme:
           '<details>\n<summary>config</summary>\nmanager: alice\n</details>',
       },
+      fetchedReadme:
+        '<details>\n<summary>config</summary>\nmanager: alice\n</details>',
       expected: null,
     },
-  ])('$name', async ({ value, expected }) => {
+  ])('$name', async ({ value, fetchedReadme, expected }) => {
     const getSingle = jest.fn().mockResolvedValue(value);
     const projectUrl = 'https://github.com/users/owner/projects/1';
+    const fetchReadme = jest.fn().mockResolvedValue(
+      fetchedReadme ??
+        '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
+    );
+    const resolveGithubToken = jest.fn().mockReturnValue('github-token');
     const reader = createTdpmConsoleProjectSettingsReader({
       consoleProjectConfigDirectory: null,
-      readmeCacheOf: () => ({ getSingle }),
+      readmeCacheOf: () => ({ getSingle, setSingle: jest.fn() }),
+      resolveGithubToken,
+      fetchReadme,
     });
 
     await expect(
@@ -110,5 +132,74 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
     expect(getSingle).toHaveBeenCalledWith(
       projectReadmeDiskCacheKey(projectUrl),
     );
+    expect(resolveGithubToken).toHaveBeenCalledWith('owner');
+    expect(fetchReadme).toHaveBeenCalledWith(
+      projectUrl,
+      'github-token',
+      expect.objectContaining({ getSingle, setSingle: expect.any(Function) }),
+    );
+  });
+
+  it('fetches a stale cache entry', async () => {
+    const getSingle = jest.fn().mockResolvedValue({ fetchedAtMs: 1, readme: 'old' });
+    const fetchReadme = jest.fn().mockResolvedValue(
+      '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
+    );
+    const reader = createTdpmConsoleProjectSettingsReader({
+      consoleProjectConfigDirectory: null,
+      readmeCacheOf: () => ({ getSingle, setSingle: jest.fn() }),
+      resolveGithubToken: jest.fn().mockReturnValue('github-token'),
+      fetchReadme,
+    });
+
+    await expect(
+      reader.readMaximumPreparingIssuesCount('UMINO-1', projectUrl),
+    ).resolves.toBe(12);
+    expect(fetchReadme).toHaveBeenCalled();
+  });
+
+  it('rejects when the GitHub token resolver is null', async () => {
+    const reader = createTdpmConsoleProjectSettingsReader({
+      consoleProjectConfigDirectory: null,
+      readmeCacheOf: () => ({ getSingle: jest.fn(), setSingle: jest.fn() }),
+      resolveGithubToken: null,
+      fetchReadme: jest.fn(),
+    });
+
+    await expect(
+      reader.readMaximumPreparingIssuesCount('UMINO-1', projectUrl),
+    ).rejects.toThrow('github token is not configured for project UMINO-1');
+  });
+
+  it('rejects when the project owner cannot be determined', async () => {
+    const reader = createTdpmConsoleProjectSettingsReader({
+      consoleProjectConfigDirectory: null,
+      readmeCacheOf: () => ({ getSingle: jest.fn(), setSingle: jest.fn() }),
+      resolveGithubToken: jest.fn().mockReturnValue('github-token'),
+      fetchReadme: jest.fn(),
+    });
+
+    await expect(
+      reader.readMaximumPreparingIssuesCount(
+        'UMINO-1',
+        'https://github.com/not-a-project-url',
+      ),
+    ).rejects.toThrow(
+      'cannot determine project owner from project URL https://github.com/not-a-project-url',
+    );
+  });
+
+  it('propagates a README fetch failure', async () => {
+    const fetchError = new Error('README fetch failed');
+    const reader = createTdpmConsoleProjectSettingsReader({
+      consoleProjectConfigDirectory: null,
+      readmeCacheOf: () => ({ getSingle: jest.fn(), setSingle: jest.fn() }),
+      resolveGithubToken: jest.fn().mockReturnValue('github-token'),
+      fetchReadme: jest.fn().mockRejectedValue(fetchError),
+    });
+
+    await expect(
+      reader.readMaximumPreparingIssuesCount('UMINO-1', projectUrl),
+    ).rejects.toBe(fetchError);
   });
 });
