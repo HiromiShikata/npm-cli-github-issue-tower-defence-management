@@ -306,6 +306,8 @@ export type ConsoleOperationOutcome =
 export type ConsoleOperationLedgerOutcome =
   ConsoleOperationOutcome | { kind: 'applying' };
 
+export type ConsoleOperationUploadedAttachment = { markdown: string };
+
 export type ConsoleProjectItemAvailability =
   'available' | 'closedElsewhere' | 'notFound';
 
@@ -901,6 +903,7 @@ export const consoleOperationOutcomeDecide = (
 export type ConsoleOperationLedgerEntry = {
   operation: ConsoleOperation;
   outcome: ConsoleOperationLedgerOutcome;
+  uploadedAttachment?: ConsoleOperationUploadedAttachment;
 };
 
 export type ConsoleOperationLedger = {
@@ -955,4 +958,46 @@ export const consoleOperationLedgerRecord = (
     };
   }
   return { kind: 'operationIdConflict', ledger };
+};
+
+export type ConsoleOperationUploadedAttachmentRecordResult =
+  | { kind: 'recorded'; ledger: ConsoleOperationLedger }
+  | { kind: 'noApplyingEntry' };
+
+export const consoleOperationLedgerRecordUploadedAttachment = (
+  ledger: ConsoleOperationLedger,
+  operation: ConsoleOperation,
+  uploadedAttachment: ConsoleOperationUploadedAttachment,
+): ConsoleOperationUploadedAttachmentRecordResult => {
+  const applyingEntry = ledger.entries.find(
+    (entry) =>
+      entry.operation.operationId === operation.operationId &&
+      entry.operation.kind === operation.kind &&
+      entry.operation.projectItemId === operation.projectItemId &&
+      entry.outcome.kind === 'applying',
+  );
+  if (applyingEntry === undefined) {
+    return { kind: 'noApplyingEntry' };
+  }
+  return {
+    kind: 'recorded',
+    ledger: {
+      entries: ledger.entries.map((entry) =>
+        entry === applyingEntry ? { ...entry, uploadedAttachment } : entry,
+      ),
+    },
+  };
+};
+
+export const consoleOperationLedgerUploadedAttachment = (
+  ledger: ConsoleOperationLedger,
+  operation: ConsoleOperation,
+): ConsoleOperationUploadedAttachment | null => {
+  const entry = ledger.entries.find(
+    (entry) =>
+      entry.operation.operationId === operation.operationId &&
+      entry.operation.kind === operation.kind &&
+      entry.operation.projectItemId === operation.projectItemId,
+  );
+  return entry?.uploadedAttachment ?? null;
 };
