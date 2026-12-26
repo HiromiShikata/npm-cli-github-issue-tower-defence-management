@@ -883,7 +883,29 @@ const sharedPrefetcher = createItemDetailPrefetcher({
 const RETAINED_IMAGE_LIMIT = 50;
 const retainedImages: HTMLImageElement[] = [];
 const retainedImageUrls = new Set<string>();
+const storedMediaSourcesByRepository = new Map<string, string[]>();
 let imageWarmupTail = Promise.resolve();
+
+const loadStoredMediaSources = async (): Promise<void> => {
+  if (typeof caches === 'undefined') return;
+  const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
+  const sourcesByRepository = new Map<string, string[]>();
+  for (const request of await cache.keys()) {
+    const parsed = new URL(request.url);
+    if (parsed.pathname !== '/api/media') continue;
+    const repository = parsed.searchParams.get('repo');
+    const source = parsed.searchParams.get('url');
+    if (repository === null || source === null) continue;
+    const sources = sourcesByRepository.get(repository) ?? [];
+    if (!sources.includes(source)) sources.push(source);
+    sourcesByRepository.set(repository, sources);
+  }
+  sourcesByRepository.forEach((sources, repository) => {
+    storedMediaSourcesByRepository.set(repository, sources);
+  });
+};
+
+void loadStoredMediaSources();
 
 const retainStoredItemImagesForImmediateDisplay = async (
   itemUrl: string,
@@ -948,6 +970,12 @@ export const warmStoredConsoleItemVideos = async (
 ): Promise<void> => {
   if (typeof caches === 'undefined') return;
   const repository = new URL(itemUrl).pathname.split('/').slice(1, 3).join('/');
+  const knownSources = storedMediaSourcesByRepository.get(repository);
+  if (knownSources !== undefined) {
+    knownSources.forEach((source) => {
+      retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
+    });
+  }
   const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
   const cachedMedia = await cache.keys();
   cachedMedia.forEach((request) => {
