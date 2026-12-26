@@ -163,12 +163,6 @@ const readParitySurface = async (page: Page) =>
         color: computedStyle.fill,
       };
     });
-    const rowTextWithoutStatus = firstRow?.cloneNode(true) as HTMLElement | null;
-    rowTextWithoutStatus
-      ?.querySelectorAll(
-        '.console-item-status-badge, .console-queued-item-badges > .console-queued-item-badge:first-child',
-      )
-      .forEach((status) => status.remove());
     return {
       gap:
         tabRow instanceof HTMLElement && groupHeader instanceof HTMLElement
@@ -178,7 +172,7 @@ const readParitySurface = async (page: Page) =>
       openedText: opened?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
       statusIndicators,
       storyText: groupHeader?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
-      rowText: rowTextWithoutStatus?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+      rowText: firstRow?.textContent?.replace(/\s+/g, ' ').trim() ?? '',
     };
   });
 
