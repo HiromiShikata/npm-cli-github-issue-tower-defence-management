@@ -14,6 +14,16 @@ describe('screenDataReadLatest', () => {
       revision: 7,
       lastFullSyncAt: null,
     });
+    await localStore.pendingOperationRepository.save('p', {
+      operationId: 'rejected',
+      kind: 'Status',
+      projectItemId: 'item-1',
+      value: { statusName: 'Done', commentBody: null },
+      state: 'Rejected',
+      attemptCount: 1,
+      rejectionReason: 'invalid',
+      createdAt: clock.now(),
+    });
     const result = await screenDataReadLatest({ localStore, clock })({
       pjcode: 'p',
       screenUrl: '/destination',
@@ -28,6 +38,7 @@ describe('screenDataReadLatest', () => {
         pinnedAt: clock.now(),
       },
       project,
+      rejectedOperationCount: 1,
     });
     expect(
       await localStore.screenSnapshotRepository.load('/destination'),

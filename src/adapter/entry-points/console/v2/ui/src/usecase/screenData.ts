@@ -13,6 +13,7 @@ export type ScreenData = {
   project: Project;
   stories: Story[];
   items: ProjectItem[];
+  rejectedOperationCount: number;
   itemDetail?: ScreenItemDetail;
 };
 
@@ -35,6 +36,9 @@ export const screenDataBuild = (
     project,
     stories,
     items: reconcileProjectItemsWithServer(items, pendingOperations),
+    rejectedOperationCount: pendingOperations.filter(
+      (operation) => operation.state === 'Rejected',
+    ).length,
   };
   if (itemDetail)
     screen.itemDetail = {

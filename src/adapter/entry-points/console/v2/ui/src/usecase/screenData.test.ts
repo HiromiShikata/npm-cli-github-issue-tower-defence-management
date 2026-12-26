@@ -58,6 +58,9 @@ describe('screenDataBuild', () => {
       item('item-1', expected),
       item('item-2', 'other'),
     ]);
+    expect(screen.rejectedOperationCount).toBe(
+      states.filter((state) => state === 'Rejected').length,
+    );
   });
   it('returns the supplied snapshot, project, and stories unchanged', () => {
     const snapshot = {
