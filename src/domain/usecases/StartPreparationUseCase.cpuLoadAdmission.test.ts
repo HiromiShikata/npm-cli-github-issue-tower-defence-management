@@ -370,4 +370,47 @@ describe('StartPreparationUseCase CPU-load admission contract', () => {
       ),
     ).toBe(true);
   });
+
+  it.each([
+    {
+      name: 'throws',
+      probe: async () => {
+        throw new Error('probe unavailable');
+      },
+      reason: 'probe unavailable',
+    },
+    {
+      name: 'exits non-zero',
+      probe: async () => ({ stdout: '', stderr: 'ssh failed', exitCode: 7 }),
+      reason: 'exit code 7: ssh failed',
+    },
+    {
+      name: 'prints no parsable line',
+      probe: async () => ({ stdout: 'garbage\n', stderr: '', exitCode: 0 }),
+      reason: 'no parsable host load line: garbage',
+    },
+  ])('warns once when the load probe $name', async ({ probe, reason }) => {
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    const harness = createHarness([0]);
+    harness.localCommandRunner.runCommand.mockImplementation(
+      async (command, args) =>
+        command === 'aw' && args[0] === '--print-dispatch-host-load'
+          ? probe()
+          : { stdout: '', stderr: '', exitCode: 0 },
+    );
+
+    await harness.useCase.run({
+      ...parameters,
+      onlyIssueUrls: new Set([ISSUE_URL]),
+    });
+
+    const probeWarnings = warn.mock.calls.filter(([message]) =>
+      String(message).includes('dispatch host load probe'),
+    );
+    expect(probeWarnings).toEqual([
+      [`The dispatch host load probe for ${ISSUE_URL} failed: ${reason}`],
+    ]);
+  });
 });
