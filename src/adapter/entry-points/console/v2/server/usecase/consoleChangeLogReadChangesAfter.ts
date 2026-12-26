@@ -6,6 +6,10 @@ import {
 import type { ConsoleChangeLogAppendDependencies } from './consoleChangeLogAppendProjectItemChanges';
 import { consoleChangeLogAppendProjectItemChanges } from './consoleChangeLogAppendProjectItemChanges';
 
+type ConsoleChangeLogReadChangesAfterDependencies =
+  | Pick<ConsoleChangeLogAppendDependencies, 'changeLogRepository'>
+  | ConsoleChangeLogAppendDependencies;
+
 type ConsoleChangeLogReadChangesAfterBaseResult = Exclude<
   ConsoleChangeLogReadResult<ConsoleLogChange>,
   { kind: 'upToDate' | 'changes' }
@@ -42,22 +46,31 @@ const consoleChangeLogReadResultWithGeneratedAt = (
 
 export const consoleChangeLogReadChangesAfter =
   (
-    dependencies: ConsoleChangeLogAppendDependencies,
+    dependencies: ConsoleChangeLogReadChangesAfterDependencies,
     retainedEntryLimit: number,
   ) =>
   async (
     projectCode: string,
     cursorRevision: number,
   ): Promise<ConsoleChangeLogReadChangesAfterResult> => {
-    const appendResult = await consoleChangeLogAppendProjectItemChanges(
-      dependencies,
-      retainedEntryLimit,
-    )(projectCode);
+    let generatedAt: string | undefined;
     if (
-      appendResult.kind === 'invalidRetainedEntryLimit' ||
-      appendResult.kind === 'recordedStateMissing'
+      'projectItemRecordRepository' in dependencies &&
+      'projectItemSource' in dependencies
     ) {
-      return appendResult;
+      const appendResult = await consoleChangeLogAppendProjectItemChanges(
+        dependencies,
+        retainedEntryLimit,
+      )(projectCode);
+      if (
+        appendResult.kind === 'invalidRetainedEntryLimit' ||
+        appendResult.kind === 'recordedStateMissing'
+      ) {
+        return appendResult;
+      }
+      if (appendResult.kind !== 'unknownProject') {
+        generatedAt = appendResult.generatedAt;
+      }
     }
     const log = await dependencies.changeLogRepository.load(projectCode);
     if (log === undefined) {
@@ -65,8 +78,6 @@ export const consoleChangeLogReadChangesAfter =
     }
     return consoleChangeLogReadResultWithGeneratedAt(
       consoleChangeLogReadAfter(log, cursorRevision),
-      appendResult.kind === 'unknownProject'
-        ? undefined
-        : appendResult.generatedAt,
+      generatedAt,
     );
   };
