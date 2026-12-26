@@ -12,7 +12,7 @@ type FetchLiveIssueStates = (
   issueUrls: readonly string[],
 ) => Promise<ReadonlyMap<string, InTmuxByHumanLiveIssueState>>;
 
-type ListFile = { name: string; value: unknown };
+type ListFile = { name: string; content: string; value: unknown };
 
 const parseJson = (filePath: string, content: string): unknown => {
   try {
@@ -109,15 +109,16 @@ export const refreshInTmuxByHumanListFiles = async (input: {
   fetchLiveIssueStates?: FetchLiveIssueStates;
 }): Promise<{ removedIssueUrls: string[] }> => {
   const files: ListFile[] = fileNames(input.pjcode)
-    .map((name) => ({ name, value: null }))
+    .map((name) => ({ name, content: '', value: null }))
     .filter(({ name }) => fs.existsSync(path.join(input.dataDir, name)))
-    .map(({ name }) => ({
-      name,
-      value: parseJson(
-        path.join(input.dataDir, name),
-        fs.readFileSync(path.join(input.dataDir, name), 'utf8'),
-      ),
-    }));
+    .map(({ name }) => {
+      const content = fs.readFileSync(path.join(input.dataDir, name), 'utf8');
+      return {
+        name,
+        content,
+        value: parseJson(path.join(input.dataDir, name), content),
+      };
+    });
   if (files.length === 0) return { removedIssueUrls: [] };
   const v1Value = valueOf(files, `${input.pjcode}.json`);
   const v2Value = valueOf(files, `${input.pjcode}.v2.json`);
@@ -165,7 +166,9 @@ export const refreshInTmuxByHumanListFiles = async (input: {
     [`${input.pjcode}.v4.json`]: filtered.v4,
   };
   for (const file of files) {
-    writeChangedFile(path.join(input.dataDir, file.name), values[file.name]);
+    const filePath = path.join(input.dataDir, file.name);
+    if (fs.readFileSync(filePath, 'utf8') !== file.content) continue;
+    writeChangedFile(filePath, values[file.name]);
   }
   return { removedIssueUrls };
 };
@@ -183,15 +186,19 @@ export const startInTmuxByHumanListRefresher = (input: {
 }): { stop: () => void } => {
   const refresh = (): void => {
     for (const binding of input.bindings) {
-      void refreshInTmuxByHumanListFiles({
-        dataDir: input.dataDir,
-        pjcode: binding.pjcode,
-        projectId: binding.projectId,
-        ghToken: binding.ghToken(),
-        fetchLiveIssueStates: input.fetchLiveIssueStates,
-      }).catch((error: unknown) => {
-        input.onError(error instanceof Error ? error.message : String(error));
-      });
+      void Promise.resolve()
+        .then(() =>
+          refreshInTmuxByHumanListFiles({
+            dataDir: input.dataDir,
+            pjcode: binding.pjcode,
+            projectId: binding.projectId,
+            ghToken: binding.ghToken(),
+            fetchLiveIssueStates: input.fetchLiveIssueStates,
+          }),
+        )
+        .catch((error: unknown) => {
+          input.onError(error instanceof Error ? error.message : String(error));
+        });
     }
   };
   const timer = setInterval(refresh, input.intervalMs);

@@ -31,7 +31,7 @@ describe('fetchInTmuxByHumanLiveIssueStates', () => {
     expect(queries[0]).toContain('i0: repository(owner: "example-org", name: "example-repo")');
     expect(queries[0]).toContain('issue(number: 1)');
     expect(queries[0]).toContain('fieldValueByName(name: "Status")');
-    expect(queries[0]).toContain('projectItems(first: 20)');
+    expect(queries[0]).toContain('projectItems(first: 100)');
     expect(states.size).toBe(26);
   });
 

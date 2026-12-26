@@ -160,6 +160,34 @@ describe('inTmuxByHumanListRefresher', () => {
     ).toEqual(before);
   });
 
+  it('does not overwrite a file changed while live states are fetched', async () => {
+    seedFiles(dataDir);
+    const newerContent = `${JSON.stringify(
+      [{ story: 'New', urls: [keptUrl] }],
+      null,
+      2,
+    )}\n`;
+    await refreshInTmuxByHumanListFiles({
+      dataDir,
+      pjcode: 'demo',
+      projectId: 'project-1',
+      ghToken: 'test-token',
+      fetchLiveIssueStates: async (input) => {
+        fs.writeFileSync(path.join(dataDir, 'demo.json'), newerContent);
+        return new Map(
+          input.map((url) => [
+            url,
+            state(url, url === staleUrl ? 'Done' : 'In Tmux by human'),
+          ]),
+        );
+      },
+    });
+
+    expect(fs.readFileSync(path.join(dataDir, 'demo.json'), 'utf8')).toBe(
+      newerContent,
+    );
+  });
+
   it('refreshes each binding on the interval and stop clears future refreshes', async () => {
     jest.useFakeTimers();
     const fetchLiveIssueStates = jest.fn(
@@ -214,6 +242,45 @@ describe('inTmuxByHumanListRefresher', () => {
     await jest.advanceTimersByTimeAsync(1000);
     expect(fetchLiveIssueStates).toHaveBeenCalledTimes(2);
     expect(onError).toHaveBeenCalledWith('first binding failed');
+    controller.stop();
+  });
+
+  it('reports a token getter failure while refreshing the other binding', async () => {
+    jest.useFakeTimers();
+    const onError = jest.fn();
+    const fetchLiveIssueStates = jest.fn(
+      async (urls: readonly string[]) =>
+        new Map(urls.map((url) => [url, state(url)])),
+    );
+    seedFiles(dataDir);
+    fs.writeFileSync(
+      path.join(dataDir, 'other.json'),
+      JSON.stringify([{ story: 'Beta', urls: [keptUrl] }]),
+    );
+    const controller = startInTmuxByHumanListRefresher({
+      dataDir,
+      bindings: [
+        {
+          pjcode: 'demo',
+          projectId: 'project-1',
+          ghToken: () => {
+            throw new Error('missing project token');
+          },
+        },
+        {
+          pjcode: 'other',
+          projectId: 'project-2',
+          ghToken: () => 'test-token',
+        },
+      ],
+      intervalMs: 1000,
+      onError,
+      fetchLiveIssueStates,
+    });
+
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(fetchLiveIssueStates).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith('missing project token');
     controller.stop();
   });
 });

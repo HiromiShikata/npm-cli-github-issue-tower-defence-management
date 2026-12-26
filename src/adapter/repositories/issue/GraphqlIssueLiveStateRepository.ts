@@ -31,7 +31,7 @@ ${references
     issue(number: ${number}) {
       url
       state
-      projectItems(first: 20) {
+      projectItems(first: 100) {
         nodes {
           project { id }
           fieldValueByName(name: "Status") {
