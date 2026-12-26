@@ -140,4 +140,41 @@ describe('console item detail media warm-up', () => {
     expect(lookupRetainedStoredVideo(imageProxyUrl)).toBeNull();
     expect(readConsoleItemDetailMemory(pendingUrl)?.body).toBe(pendingVideo);
   });
+
+  it('stops an older warm pass when a newer pass starts', async () => {
+    const firstItemUrl = itemUrl(3);
+    const secondItemUrl = itemUrl(4);
+    const firstVideo = videoSource('first-running-video');
+    const secondVideo = videoSource('second-running-video');
+    seedConsoleItemDetailMemory(firstItemUrl, firstVideo, []);
+    seedConsoleItemDetailMemory(secondItemUrl, secondVideo, []);
+    const firstProxyUrl = storeVideo(firstVideo, firstItemUrl);
+    const secondProxyUrl = storeVideo(secondVideo, secondItemUrl);
+    retainedUrls.push(firstProxyUrl, secondProxyUrl);
+    const firstCacheKey = storedMediaCacheKeyOf(firstProxyUrl);
+    let releaseFirstLookup!: () => void;
+    const firstLookup = new Promise<void>((resolve) => {
+      releaseFirstLookup = resolve;
+    });
+    const originalOpen = globalThis.caches.open;
+    globalThis.caches.open = jest.fn(async () => ({
+      match: jest.fn(async (key: string | Request) => {
+        if ((typeof key === 'string' ? key : key.url) === firstCacheKey) {
+          await firstLookup;
+        }
+        return cacheEntries.get(typeof key === 'string' ? key : key.url);
+      }),
+      put: jest.fn(),
+    })) as unknown as typeof globalThis.caches.open;
+
+    const olderPass = warmStoredPendingConsoleItemVideos([firstItemUrl]);
+    await Promise.resolve();
+    await warmStoredPendingConsoleItemVideos([secondItemUrl]);
+    releaseFirstLookup();
+    await olderPass;
+
+    expect(lookupRetainedStoredVideo(secondProxyUrl)).not.toBeNull();
+    expect(lookupRetainedStoredVideo(firstProxyUrl)).toBeNull();
+    globalThis.caches.open = originalOpen;
+  });
 });
