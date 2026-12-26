@@ -393,9 +393,7 @@ test('saves only changed preparation limits as queued operations and reopens off
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          projects: [
-            { pjcode: 'acme', maximumPreparingIssuesCount: 8 },
-          ],
+          projects: [{ pjcode: 'acme', maximumPreparingIssuesCount: 8 }],
         }),
       });
     },
@@ -446,15 +444,17 @@ test('saves only changed preparation limits as queued operations and reopens off
     ),
   });
 
-  await expect.poll(() => submittedOperations).toEqual([
-    {
-      method: 'POST',
-      body: expect.objectContaining({
-        kind: 'ProjectMaximumPreparingIssues',
-        value: { maximumPreparingIssuesCount: 8 },
-      }),
-    },
-  ]);
+  await expect
+    .poll(() => submittedOperations)
+    .toEqual([
+      {
+        method: 'POST',
+        body: expect.objectContaining({
+          kind: 'ProjectMaximumPreparingIssues',
+          value: { maximumPreparingIssuesCount: 8 },
+        }),
+      },
+    ]);
 
   await page.evaluate(async () => {
     const request = indexedDB.open('tdpm-console-v2');

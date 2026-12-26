@@ -110,8 +110,6 @@ describe('createConsoleV2HttpHandler authentication and routing', () => {
       waitMilliseconds: jest.fn(),
       logError: jest.fn(),
       readProjectPreparationLimits,
-    } as Parameters<typeof createConsoleV2HttpHandler>[0] & {
-      readProjectPreparationLimits: typeof readProjectPreparationLimits;
     });
 
     await expect(
