@@ -40,7 +40,7 @@ export const AppShell = () => {
   };
 
   useEffect(() => {
-    if (!isKnownTab) return;
+    if (!isKnownTab || pjcode === '') return;
     const redirectPath = decideConsoleVersionStartupRedirect({
       storedValue: readStoredConsoleVersionValue(),
       pjcode,
