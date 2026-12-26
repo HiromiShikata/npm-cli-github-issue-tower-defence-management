@@ -76,6 +76,7 @@ const createServerFixture = async (
   const server = createConsoleV2NodeHttpServer({
     handle: handler,
     logError: () => undefined,
+    accessToken: 'test-token',
   });
   const port = await listen(server);
   return {
