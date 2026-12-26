@@ -1,3 +1,9 @@
+## [2.305.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.3...v2.305.4) (2026-12-26)
+
+### Bug Fixes
+
+* **inbound:** never route an inbound message to a rule-fix task ([#4426](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4426)) ([fdcb2d9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fdcb2d924355924d8bd1a11b62d89d5f8ff0fdf8))
+
 ## [2.305.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.2...v2.305.3) (2026-12-26)
 
 ### Bug Fixes
