@@ -1,6 +1,5 @@
 import * as http from 'node:http';
 import { Socket } from 'node:net';
-import { Readable } from 'node:stream';
 import {
   ConsoleWebPushRequestBodyTooLargeError,
   handleConsoleWebPushSubscriptionRequest,
@@ -155,20 +154,19 @@ const streamedRequest = (bodyBytes: number) => {
   const chunkBytes = 1024;
   let bytesRemaining = bodyBytes;
   let bytesProduced = 0;
-  const source = new Readable({
-    read() {
-      if (bytesRemaining === 0) {
-        this.push(null);
-        return;
-      }
-      const size = Math.min(chunkBytes, bytesRemaining);
-      bytesRemaining -= size;
-      bytesProduced += size;
-      this.push(Buffer.alloc(size, 'a'));
-    },
-  });
+  const request = new http.IncomingMessage(new Socket());
+  request._read = () => {
+    if (bytesRemaining === 0) {
+      request.push(null);
+      return;
+    }
+    const size = Math.min(chunkBytes, bytesRemaining);
+    bytesRemaining -= size;
+    bytesProduced += size;
+    request.push(Buffer.alloc(size, 'a'));
+  };
   return {
-    request: source as unknown as http.IncomingMessage,
+    request,
     bytesProduced: () => bytesProduced,
   };
 };

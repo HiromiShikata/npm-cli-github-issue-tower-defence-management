@@ -7,6 +7,40 @@ const maximumP256dhCharacters = 128;
 const maximumAuthCharacters = 64;
 const maximumSubscriptionCount = 100;
 
+export class ConsoleWebPushRequestBodyTooLargeError extends Error {
+  constructor() {
+    super('request body too large');
+    this.name = 'ConsoleWebPushRequestBodyTooLargeError';
+  }
+}
+
+export const readConsoleWebPushSubscriptionBody = (
+  request: http.IncomingMessage,
+): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let receivedBytes = 0;
+    const onData = (chunk: Buffer): void => {
+      receivedBytes += chunk.length;
+      if (receivedBytes > maximumSubscriptionBodyBytes) {
+        request.off('data', onData);
+        request.off('end', onEnd);
+        request.pause();
+        reject(new ConsoleWebPushRequestBodyTooLargeError());
+        return;
+      }
+      chunks.push(chunk);
+    };
+    const onEnd = (): void => {
+      request.off('data', onData);
+      request.off('end', onEnd);
+      resolve(Buffer.concat(chunks).toString('utf-8'));
+    };
+    request.on('data', onData);
+    request.on('end', onEnd);
+    request.on('error', reject);
+  });
+
 const allowedPushServiceHostnames = new Set([
   'fcm.googleapis.com',
   'updates.push.services.mozilla.com',
@@ -58,7 +92,11 @@ export const handleConsoleWebPushSubscriptionRequest = async (input: {
       return;
     }
     parsed = JSON.parse(rawBody);
-  } catch {
+  } catch (error) {
+    if (error instanceof ConsoleWebPushRequestBodyTooLargeError) {
+      input.sendJson(input.response, 413, { error: 'request body too large' });
+      return;
+    }
     input.sendJson(input.response, 400, { error: 'invalid JSON body' });
     return;
   }

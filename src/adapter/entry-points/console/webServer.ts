@@ -6,7 +6,10 @@ import * as path from 'path';
 import YAML from 'yaml';
 import * as zlib from 'zlib';
 import { getConsoleWebPushSubscriptionStore } from './webPush/consoleWebPushSubscriptionStore';
-import { handleConsoleWebPushSubscriptionRequest } from './webPush/consoleWebPushSubscriptionRequest';
+import {
+  handleConsoleWebPushSubscriptionRequest,
+  readConsoleWebPushSubscriptionBody,
+} from './webPush/consoleWebPushSubscriptionRequest';
 import { startConsoleWebPushPolling } from './webPush/consoleWebPushPolling';
 import type { ConsoleWebPushOptions } from './webPush/consoleWebPushOptions';
 import { Readable, Writable } from 'stream';
@@ -2244,7 +2247,7 @@ const handleTokenedRequest = async (
       await handleConsoleWebPushSubscriptionRequest({
         request,
         response,
-        readBody: readRequestBody,
+        readBody: readConsoleWebPushSubscriptionBody,
         sendJson,
         store,
         dataDirectory: options.consoleDataOutputDir,
