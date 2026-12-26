@@ -65,7 +65,6 @@ void new DexieLocalStoreDatabase(window.indexedDB)
   .open()
   .catch((error: unknown) => {
     console.error(error);
-  })
-  .then(() => {
-    createRoot(rootElement).render(<RouterProvider router={router} />);
   });
+
+createRoot(rootElement).render(<RouterProvider router={router} />);
