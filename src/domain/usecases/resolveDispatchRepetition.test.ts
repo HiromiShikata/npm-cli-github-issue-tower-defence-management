@@ -670,11 +670,12 @@ describe('resolveDispatchRepetition', () => {
           report('reviewer'),
           repetitionComment('reviewer'),
           report('analyst'),
+          report('analyst'),
           report('reviewer'),
         ],
         isTrustedAuthor: trustAll,
         thresholdForAutoReject: 99,
-        thresholdForDispatchLoop: 2,
+        thresholdForDispatchLoop: 3,
         currentDispatchHasNoReportRejection: false,
       });
 
@@ -695,11 +696,12 @@ describe('resolveDispatchRepetition', () => {
           },
           report('reviewer'),
           report('analyst'),
+          report('analyst'),
           report('reviewer'),
         ],
         isTrustedAuthor: trustAll,
         thresholdForAutoReject: 99,
-        thresholdForDispatchLoop: 2,
+        thresholdForDispatchLoop: 3,
         currentDispatchHasNoReportRejection: false,
       });
 
