@@ -1760,31 +1760,51 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     issueRepository,
   );
 
-  const inTmuxListRefresherBindings = (
-    await Promise.all(
-      Object.entries(pjcodeToProjectUrl).map(async ([pjcode, projectUrl]) => {
-        const binding = await resolveProject(pjcode);
-        return binding
-          ? {
-              pjcode,
-              projectId: binding.project.id,
-              ghToken: () => resolveGithubTokenByProjectUrl(projectUrl),
-            }
-          : null;
-      }),
-    )
-  ).filter(
-    (
-      binding,
-    ): binding is {
+  const inTmuxListRefresherBindingByPjcode = new Map<
+    string,
+    {
       pjcode: string;
       projectId: string;
       ghToken: () => string;
-    } => binding !== null,
-  );
+    }
+  >();
   startInTmuxByHumanListRefresher({
     dataDir: inTmuxDataDir,
-    bindings: inTmuxListRefresherBindings,
+    resolveBindings: async () => {
+      const bindings = await Promise.all(
+        Object.entries(pjcodeToProjectUrl).map(async ([pjcode, projectUrl]) => {
+          const cachedBinding = inTmuxListRefresherBindingByPjcode.get(pjcode);
+          if (cachedBinding !== undefined) return cachedBinding;
+          try {
+            const binding = await resolveProject(pjcode);
+            if (binding === null) return null;
+            const resolvedBinding = {
+              pjcode,
+              projectId: binding.project.id,
+              ghToken: () => resolveGithubTokenByProjectUrl(projectUrl),
+            };
+            inTmuxListRefresherBindingByPjcode.set(pjcode, resolvedBinding);
+            return resolvedBinding;
+          } catch (error: unknown) {
+            console.error(
+              `Failed to resolve console project ${pjcode}: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+            return null;
+          }
+        }),
+      );
+      return bindings.filter(
+        (
+          binding,
+        ): binding is {
+          pjcode: string;
+          projectId: string;
+          ghToken: () => string;
+        } => binding !== null,
+      );
+    },
     intervalMs: 60000,
     onError: (message) =>
       console.error(`Failed to refresh in-tmux-by-human list: ${message}`),

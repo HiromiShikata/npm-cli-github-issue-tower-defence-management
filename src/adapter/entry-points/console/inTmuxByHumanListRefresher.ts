@@ -175,31 +175,44 @@ export const refreshInTmuxByHumanListFiles = async (input: {
 
 export const startInTmuxByHumanListRefresher = (input: {
   dataDir: string;
-  bindings: ReadonlyArray<{
-    pjcode: string;
-    projectId: string;
-    ghToken: () => string;
-  }>;
+  resolveBindings: () => Promise<
+    ReadonlyArray<{
+      pjcode: string;
+      projectId: string;
+      ghToken: () => string;
+    }>
+  >;
   intervalMs: number;
   onError: (message: string) => void;
   fetchLiveIssueStates?: FetchLiveIssueStates;
 }): { stop: () => void } => {
   const refresh = (): void => {
-    for (const binding of input.bindings) {
-      void Promise.resolve()
-        .then(() =>
-          refreshInTmuxByHumanListFiles({
-            dataDir: input.dataDir,
-            pjcode: binding.pjcode,
-            projectId: binding.projectId,
-            ghToken: binding.ghToken(),
-            fetchLiveIssueStates: input.fetchLiveIssueStates,
-          }),
-        )
-        .catch((error: unknown) => {
-          input.onError(error instanceof Error ? error.message : String(error));
-        });
-    }
+    void Promise.resolve()
+      .then(input.resolveBindings)
+      .then((bindings) =>
+        Promise.all(
+          bindings.map((binding) =>
+            Promise.resolve()
+              .then(() =>
+                refreshInTmuxByHumanListFiles({
+                  dataDir: input.dataDir,
+                  pjcode: binding.pjcode,
+                  projectId: binding.projectId,
+                  ghToken: binding.ghToken(),
+                  fetchLiveIssueStates: input.fetchLiveIssueStates,
+                }),
+              )
+              .catch((error: unknown) => {
+                input.onError(
+                  error instanceof Error ? error.message : String(error),
+                );
+              }),
+          ),
+        ),
+      )
+      .catch((error: unknown) => {
+        input.onError(error instanceof Error ? error.message : String(error));
+      });
   };
   const timer = setInterval(refresh, input.intervalMs);
   return { stop: () => clearInterval(timer) };
