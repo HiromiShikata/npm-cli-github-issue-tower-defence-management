@@ -8,12 +8,14 @@ test.use({ ...devices['Pixel 5'], hasTouch: true, isMobile: true });
 const mediaSources = Array.from(
   { length: 8 },
   (_, index) =>
-    `https://github.com/user-attachments/assets/production-video-${index}`,
+    `https://github.com/user-attachments/assets/production-video-target-${index}`,
 );
-const imageSource =
-  'https://github.com/user-attachments/assets/production-image-0';
-const commentBody = mediaSources.join('\n\n');
-const itemBody = `![production image](${imageSource})`;
+const imageSources = [
+  'https://github.com/user-attachments/assets/production-image-target',
+];
+const commentBody = `${mediaSources.join('\n\n')}\n\n![target](<${imageSources[0]}>)`;
+const targetIssueUrl =
+  'https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4001';
 const fixture = path.join(
   __dirname,
   'fixtures',
@@ -34,7 +36,7 @@ const installProductionMediaMeasurement = async (
   page: import('@playwright/test').Page,
 ): Promise<void> => {
   await page.evaluate(
-    ({ mediaSources, imageSource }) => {
+    ({ mediaSources, imageSources }) => {
       const state = window as unknown as {
         productionMediaMeasurement?: {
           clickTime: number;
@@ -65,7 +67,8 @@ const installProductionMediaMeasurement = async (
         const url = new URL(entry.name);
         const source = url.searchParams.get('url');
         const isOpenedItemMedia =
-          mediaSources.includes(source ?? '') || source === imageSource;
+          mediaSources.includes(source ?? '') ||
+          imageSources.includes(source ?? '');
         if (
           ['/api/media', '/api/img'].includes(url.pathname) &&
           isOpenedItemMedia &&
@@ -126,7 +129,7 @@ const installProductionMediaMeasurement = async (
         true,
       );
     },
-    { mediaSources, imageSource },
+    { mediaSources, imageSources },
   );
 };
 
@@ -134,21 +137,37 @@ test('shows every cached production-size list video within 200 ms', async ({
   page,
 }) => {
   const harness = await startConsoleE2eHarness({
-    itemBody,
-    commentBody,
     mediaResponseDelayMs: 2_000,
     mediaResponse: {
       body: fs.readFileSync(fixture),
       contentType: 'video/mp4',
     },
     openedItemPriorityLoad: {
-      itemCount: 1,
-      backgroundTabItemCount: 1,
-      imagesPerItem: 0,
+      itemCount: 400,
+      backgroundTabItemCount: 400,
+      imagesPerItem: 4,
       imageDelayMs: 20,
       bodyDelayMs: 0,
       commentDelayMs: 0,
     },
+    getIssueOrPullRequestComments: async (url) =>
+      url === targetIssueUrl
+        ? [
+            {
+              id: 1,
+              author: 'Console E2E fixture',
+              body: commentBody,
+              createdAt: new Date('2026-06-17T06:12:40.000Z'),
+            },
+          ]
+        : [
+            {
+              id: 1,
+              author: 'Console E2E fixture',
+              body: 'Console E2E background comment.',
+              createdAt: new Date('2026-06-17T06:12:40.000Z'),
+            },
+          ],
   });
   try {
     await page.route('**/api/attachment-kind**', (route) =>
@@ -160,7 +179,7 @@ test('shows every cached production-size list video within 200 ms', async ({
     await page.goto(harness.appRootUrl);
     await page.getByText('Awaiting Owner', { exact: true }).click();
     const row = page.getByRole('button', {
-      name: 'issueOpen Priority issue 1 #',
+      name: 'issueOpen Priority issue 2 #',
     });
     await expect(row).toBeVisible();
     await row.click();
@@ -181,12 +200,15 @@ test('shows every cached production-size list video within 200 ms', async ({
       .toBe(8);
     await expect
       .poll(() =>
-        page.evaluate(async (source) => {
+        page.evaluate(async (sources) => {
           const cache = await caches.open('console-image-v1');
-          return (await cache.keys()).some(
-            (entry) => new URL(entry.url).searchParams.get('url') === source,
+          const entries = await cache.keys();
+          return sources.every((source) =>
+            entries.some(
+              (entry) => new URL(entry.url).searchParams.get('url') === source,
+            ),
           );
-        }, imageSource),
+        }, imageSources),
       )
       .toBe(true);
     await page.goto(harness.appRootUrl);
@@ -216,7 +238,7 @@ test('shows every cached production-size list video within 200 ms', async ({
         (handle) => handle.jsonValue() as Promise<ProductionMediaMeasurement>,
       );
     const measured = await page.evaluate(
-      ({ mediaSources, imageSource }) => {
+      ({ mediaSources, imageSources }) => {
         const measurement = (
           window as unknown as {
             productionMediaMeasurement: ProductionMediaMeasurement;
@@ -229,7 +251,8 @@ test('shows every cached production-size list video within 200 ms', async ({
             const url = new URL(entry.name);
             const source = url.searchParams.get('url');
             const isOpenedItemMedia =
-              mediaSources.includes(source ?? '') || source === imageSource;
+              mediaSources.includes(source ?? '') ||
+              imageSources.includes(source ?? '');
             if (
               ['/api/media', '/api/img'].includes(url.pathname) &&
               isOpenedItemMedia &&
@@ -245,7 +268,7 @@ test('shows every cached production-size list video within 200 ms', async ({
           });
         return measurement;
       },
-      { mediaSources, imageSource },
+      { mediaSources, imageSources },
     );
     Object.assign(measurement, measured);
     const frameElapsedMs = Object.values(measurement.frameTimes).map(
@@ -267,6 +290,9 @@ test('shows every cached production-size list video within 200 ms', async ({
     );
     const commentRenderElapsedMs =
       measurement.commentMediaAttachedTime - measurement.clickTime;
+    Object.entries(requestStartBySource).forEach(([source, requestStart]) =>
+      console.log(JSON.stringify({ source, requestStart })),
+    );
     console.log(
       JSON.stringify({
         frameElapsedMs,
