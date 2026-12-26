@@ -28,6 +28,8 @@ import type { ProjectRepository } from '../../../domain/usecases/adapter-interfa
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
+import { fetchProjectReadmeWithCache } from '../cli/projectConfig';
+import type { ConsoleGithubTokenResolver } from './consoleGithubTokenResolver';
 
 export type ConsoleHttpRequestListener = (
   request: http.IncomingMessage,
@@ -52,6 +54,7 @@ type ConsoleV2HostInput = {
     resolveProject?: (projectCode: string) => Promise<Project | null>;
     listProjectCodes?: () => Promise<string[]>;
     consoleProjectConfigDirectory?: string | null;
+    resolveGithubToken?: ConsoleGithubTokenResolver | null;
     resolveProjectRepository?:
       | ((
           projectUrl: string,
@@ -117,11 +120,13 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
   const settingsReader = createTdpmConsoleProjectSettingsReader({
     consoleProjectConfigDirectory:
       input.v2.consoleProjectConfigDirectory ?? null,
+    resolveGithubToken: input.v2.resolveGithubToken ?? null,
     readmeCacheOf: (pjcode) =>
       new LocalStorageCacheRepository(
         new LocalStorageRepository(),
         projectCacheDirectory(pjcode),
       ),
+    fetchReadme: fetchProjectReadmeWithCache,
   });
   const projectItemSource = createLocalStorageCacheConsoleProjectItemSource({
     projectIssuesCacheReader,
@@ -294,6 +299,7 @@ export const createConsoleHttpRequestListener = (input: {
     resolveProject?: (projectCode: string) => Promise<Project | null>;
     listProjectCodes?: () => Promise<string[]>;
     consoleProjectConfigDirectory?: string | null;
+    resolveGithubToken?: ConsoleGithubTokenResolver | null;
     resolveProjectRepository?:
       | ((
           projectUrl: string,

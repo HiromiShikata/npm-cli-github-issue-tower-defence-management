@@ -2,12 +2,12 @@ import {
   consoleListsProjectConfigPath,
   readConsoleListsProjectSettings,
 } from '../../../../../cli/consoleListsProjectSettings';
-import {
-  isProjectReadmeDiskCache,
-  parseProjectReadmeConfig,
-  projectReadmeDiskCacheKey,
-} from '../../../../../cli/projectConfig';
+import { parseProjectReadmeConfig } from '../../../../../cli/projectConfig';
 import type { LocalStorageCacheRepository } from '../../../../../../repositories/LocalStorageCacheRepository';
+import {
+  extractProjectOwner,
+  type ConsoleGithubTokenResolver,
+} from '../../../../consoleGithubTokenResolver';
 
 export type ConsoleProjectSettingsFields = {
   assigneeLogin?: string;
@@ -27,14 +27,37 @@ export const createTdpmConsoleProjectSettingsReader = (input: {
   consoleProjectConfigDirectory: string | null;
   readmeCacheOf: (
     pjcode: string,
-  ) => Pick<LocalStorageCacheRepository, 'getSingle'>;
+  ) => Pick<LocalStorageCacheRepository, 'getSingle' | 'setSingle'>;
+  resolveGithubToken: ConsoleGithubTokenResolver | null;
+  fetchReadme: (
+    projectUrl: string,
+    token: string,
+    cacheRepository: Pick<
+      LocalStorageCacheRepository,
+      'getSingle' | 'setSingle'
+    >,
+  ) => Promise<string | null>;
 }): TdpmConsoleProjectSettingsReader => ({
   readSettings: async (pjcode) => {
     if (input.consoleProjectConfigDirectory === null) return {};
-    const configPath = consoleListsProjectConfigPath(
-      input.consoleProjectConfigDirectory,
-      pjcode,
-    );
+    let configPath: string;
+    try {
+      configPath = consoleListsProjectConfigPath(
+        input.consoleProjectConfigDirectory,
+        pjcode,
+      );
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message.startsWith('no project config file for ')
+      ) {
+        console.warn(
+          `no project config for ${pjcode}; project settings fields are omitted`,
+        );
+        return {};
+      }
+      throw error;
+    }
     const settings = readConsoleListsProjectSettings(configPath);
     return {
       ...(settings.manager === null ? {} : { assigneeLogin: settings.manager }),
@@ -45,13 +68,21 @@ export const createTdpmConsoleProjectSettingsReader = (input: {
     };
   },
   readMaximumPreparingIssuesCount: async (pjcode, projectUrl) => {
-    const cached = await input
-      .readmeCacheOf(pjcode)
-      .getSingle(projectReadmeDiskCacheKey(projectUrl));
-    if (!isProjectReadmeDiskCache(cached) || cached.readme === null)
-      return null;
+    const projectOwner = extractProjectOwner(projectUrl);
+    if (projectOwner === null)
+      throw new Error(
+        `cannot determine project owner from project URL ${projectUrl}`,
+      );
+    if (input.resolveGithubToken === null)
+      throw new Error(`github token is not configured for project ${pjcode}`);
+    const readme = await input.fetchReadme(
+      projectUrl,
+      input.resolveGithubToken(projectOwner),
+      input.readmeCacheOf(pjcode),
+    );
+    if (readme === null) return null;
     return (
-      parseProjectReadmeConfig(cached.readme, projectUrl)
+      parseProjectReadmeConfig(readme, projectUrl)
         .maximumPreparingIssuesCount ?? null
     );
   },

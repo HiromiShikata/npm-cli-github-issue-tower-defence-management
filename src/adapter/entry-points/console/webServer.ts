@@ -3013,6 +3013,7 @@ const createRequestHandler = (
       listProjectCodes: () => Promise.resolve(options.dashboardProjectNames),
       consoleProjectConfigDirectory:
         options.dashboardProjectConfigDirectory ?? null,
+      resolveGithubToken: options.resolveGithubToken ?? null,
       resolveProjectRepository:
         options.resolveUnqueuedProjectRepository ?? null,
       resolveUnqueuedProjectRepository:
