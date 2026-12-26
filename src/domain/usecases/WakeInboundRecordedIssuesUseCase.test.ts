@@ -297,4 +297,211 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       fs.rmSync(d, { recursive: true, force: true });
     }
   });
+
+  const makeWakeUseCase = (input: {
+    issue: {
+      url: string;
+      status: string;
+      isClosed?: boolean;
+      isPr?: boolean;
+      nextActionHour?: number | null;
+      nextActionDate?: Date | null;
+    };
+    pending: { issueUrl: string; recordedAtIso: string }[];
+    comments?: unknown[];
+    commentError?: Error;
+  }) => {
+    const wakeStateRepository = {
+      readPending: jest.fn(async () => input.pending),
+      removePending: jest.fn(async () => undefined),
+      writePending: jest.fn(async () => undefined),
+    };
+    const issueRepository = {
+      getAllIssues: jest.fn(async () => ({
+        issues: [
+          {
+            ...input.issue,
+            isClosed: input.issue.isClosed ?? false,
+            isPr: input.issue.isPr ?? false,
+            nextActionHour: input.issue.nextActionHour ?? null,
+            nextActionDate: input.issue.nextActionDate ?? null,
+          },
+        ],
+      })),
+      updateStatus: jest.fn(async () => undefined),
+      clearProjectField: jest.fn(async () => undefined),
+    };
+    const issueCommentRepository = {
+      getCommentsFromIssue: jest.fn(async () => {
+        if (input.commentError) throw input.commentError;
+        return input.comments ?? [];
+      }),
+    };
+    const useCase = new WakeInboundRecordedIssuesUseCase({
+      wakeStateRepository,
+      projectRepository: {
+        findProjectIdByUrl: jest.fn(async () => 'P1'),
+        getProject: jest.fn(async () => ({
+          id: 'P1',
+          status: { statuses: [{ id: 'awaiting', name: 'Awaiting Workspace' }] },
+          nextActionHour: null,
+          nextActionDate: null,
+        })),
+      },
+      issueRepository,
+      issueCommentRepository,
+    });
+    return { useCase, wakeStateRepository, issueRepository, issueCommentRepository };
+  };
+
+  it('handles report and reservation combinations for non-Preparation tasks', async () => {
+    const cases = [
+      {
+        name: 'removes a reservation answered by a later agent report',
+        comments: [
+          {
+            author: 'agent',
+            content: 'From: :robot: worker\n```json\n{}\n```',
+            createdAt: new Date('2026-12-13T11:11:00.000Z'),
+            updatedAt: new Date('2026-12-13T11:11:00.000Z'),
+          },
+        ],
+        dryRun: false,
+        expectedUpdateCount: 0,
+        expectedSkipped: [{ issueUrl: 'https://github.com/example-org/example-tasks/issues/1', reason: 'agentReportAfterRecord' }],
+        expectedRemoveCount: 1,
+      },
+      {
+        name: 'wakes a reservation without a later report',
+        comments: [],
+        dryRun: false,
+        expectedUpdateCount: 1,
+        expectedSkipped: [],
+        expectedRemoveCount: 1,
+      },
+      {
+        name: 'wakes when the report predates the reservation',
+        comments: [
+          {
+            author: 'agent',
+            content: 'From: :robot: worker\n```json\n{}\n```',
+            createdAt: new Date('2026-12-13T11:09:00.000Z'),
+            updatedAt: new Date('2026-12-13T11:09:00.000Z'),
+          },
+        ],
+        dryRun: false,
+        expectedUpdateCount: 1,
+        expectedSkipped: [],
+        expectedRemoveCount: 1,
+      },
+      {
+        name: 'wakes when a later comment is not an agent report',
+        comments: [
+          {
+            author: 'human',
+            content: 'A human note',
+            createdAt: new Date('2026-12-13T11:11:00.000Z'),
+            updatedAt: new Date('2026-12-13T11:11:00.000Z'),
+          },
+        ],
+        dryRun: false,
+        expectedUpdateCount: 1,
+        expectedSkipped: [],
+        expectedRemoveCount: 1,
+      },
+      {
+        name: 'does not write during a dry run for a qualifying report',
+        comments: [
+          {
+            author: 'agent',
+            content: 'From: :robot: worker\n```json\n{}\n```',
+            createdAt: new Date('2026-12-13T11:11:00.000Z'),
+            updatedAt: new Date('2026-12-13T11:11:00.000Z'),
+          },
+        ],
+        dryRun: true,
+        expectedUpdateCount: 0,
+        expectedSkipped: [{ issueUrl: 'https://github.com/example-org/example-tasks/issues/1', reason: 'agentReportAfterRecord' }],
+        expectedRemoveCount: 0,
+      },
+    ];
+    for (const testCase of cases) {
+      const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+      const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
+        issue: { url: issueUrl, status: 'Awaiting Owner' },
+        pending: [{ issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' }],
+        comments: testCase.comments,
+      });
+      const result = await useCase.execute({
+        projectUrl: 'https://github.com/orgs/example/projects/1',
+        nowIso: '2026-12-13T12:00:00.000Z',
+        dryRun: testCase.dryRun,
+      });
+      expect(result.skipped).toEqual(testCase.expectedSkipped);
+      expect(issueRepository.updateStatus).toHaveBeenCalledTimes(testCase.expectedUpdateCount);
+      expect(wakeStateRepository.removePending).toHaveBeenCalledTimes(testCase.expectedRemoveCount);
+    }
+  });
+
+  it('wakes an issue once when one of two reservations has a later report', async () => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/2';
+    const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
+      issue: { url: issueUrl, status: 'Todo' },
+      pending: [
+        { issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' },
+        { issueUrl, recordedAtIso: '2026-12-13T11:20:00.000Z' },
+      ],
+      comments: [
+        {
+          author: 'agent',
+          content: 'From: :robot: worker\n```json\n{}\n```',
+          createdAt: new Date('2026-12-13T11:15:00.000Z'),
+          updatedAt: new Date('2026-12-13T11:15:00.000Z'),
+        },
+      ],
+    });
+    await useCase.execute({
+      projectUrl: 'https://github.com/orgs/example/projects/1',
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
+    expect(wakeStateRepository.removePending).toHaveBeenCalledWith([
+      { issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' },
+      { issueUrl, recordedAtIso: '2026-12-13T11:20:00.000Z' },
+    ]);
+  });
+
+  it('reports comment lookup failures and retains the reservation', async () => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/3';
+    const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
+      issue: { url: issueUrl, status: 'Awaiting Owner' },
+      pending: [{ issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' }],
+      commentError: new Error('comment lookup unavailable'),
+    });
+    const result = await useCase.execute({
+      projectUrl: 'https://github.com/orgs/example/projects/1',
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+    expect(result.failed).toEqual([{ issueUrl, reason: 'comment lookup unavailable' }]);
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(wakeStateRepository.removePending).not.toHaveBeenCalled();
+  });
+
+  it('keeps a Preparation reservation without consulting issue comments', async () => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/4';
+    const { useCase, issueCommentRepository, wakeStateRepository } = makeWakeUseCase({
+      issue: { url: issueUrl, status: 'Preparation' },
+      pending: [{ issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' }],
+    });
+    const result = await useCase.execute({
+      projectUrl: 'https://github.com/orgs/example/projects/1',
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+    expect(result.skipped).toEqual([{ issueUrl, reason: 'preparation' }]);
+    expect(wakeStateRepository.removePending).not.toHaveBeenCalled();
+    expect(issueCommentRepository.getCommentsFromIssue).not.toHaveBeenCalled();
+  });
 });

@@ -1918,4 +1918,201 @@ describe('RunInboundTriageCheckUseCase', () => {
     });
     expect(state.write).not.toHaveBeenCalled();
   });
+
+  it('applies duplicate record and duplicate task decisions on immediate paths', async () => {
+    const cases = [
+      {
+        name: 'skips an already recorded comment',
+        judgement: errorOutput('message', 'https://github.com/example-org/example-tasks/issues/1'),
+        recorded: true,
+        existingTask: null,
+        expectedCommentCalls: 0,
+        expectedCreateCalls: 0,
+      },
+      {
+        name: 'posts a comment when no record exists',
+        judgement: errorOutput('message', 'https://github.com/example-org/example-tasks/issues/1'),
+        recorded: false,
+        existingTask: null,
+        expectedCommentCalls: 1,
+        expectedCreateCalls: 0,
+      },
+      {
+        name: 'skips creating a task when a matching task exists',
+        judgement: correctionOutput('message', 'action', null),
+        recorded: false,
+        existingTask: { issueUrl: 'https://github.com/example-org/example-tasks/issues/2', title: 'existing' },
+        expectedCommentCalls: 0,
+        expectedCreateCalls: 0,
+      },
+      {
+        name: 'creates a task when no matching task exists',
+        judgement: correctionOutput('message', 'action', null),
+        recorded: false,
+        existingTask: null,
+        expectedCommentCalls: 0,
+        expectedCreateCalls: 1,
+      },
+    ];
+    for (const testCase of cases) {
+      const commentOnTask = jest.fn(async () => undefined);
+      const createTask = jest.fn(async () => ({
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+        title: 'created',
+      }));
+      const inboundMessageRecordedOn = jest.fn(async () => testCase.recorded);
+      const findTaskCreatedFromInboundMessage = jest.fn(async () => testCase.existingTask);
+      const taskRepository = {
+        ...tasks,
+        commentOnTask,
+        createTask,
+        inboundMessageRecordedOn,
+        findTaskCreatedFromInboundMessage,
+      };
+      await checkWithCorrection(testCase.judgement, taskRepository);
+      expect(commentOnTask).toHaveBeenCalledTimes(testCase.expectedCommentCalls);
+      expect(createTask).toHaveBeenCalledTimes(testCase.expectedCreateCalls);
+    }
+  });
+
+  it('skips duplicate comments and tasks during pending follow-up retries', async () => {
+    const record = makeRecord('retry-message', '2026-12-13T01:00:00.000Z');
+    const pendingFollowUps = [
+      {
+        message: record.message,
+        correctCategory: 'record' as const,
+        correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+        reason: 'retry comment',
+      },
+      {
+        message: { ...record.message, messageId: 'retry-create' },
+        correctCategory: 'action' as const,
+        correctIssueUrl: null,
+        reason: 'retry create',
+      },
+    ];
+    const state = {
+      read: jest.fn(async () => ({ ...initialState(), pendingFollowUps })),
+      write: jest.fn(),
+    };
+    const commentOnTask = jest.fn(async () => undefined);
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
+      title: 'created',
+    }));
+    const taskRepository = {
+      ...tasks,
+      commentOnTask,
+      createTask,
+      inboundMessageRecordedOn: jest.fn(async () => true),
+      findTaskCreatedFromInboundMessage: jest.fn(async () => ({
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/4',
+        title: 'existing',
+      })),
+    };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: { runTriage: jest.fn() },
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+    expect(result).toEqual(expect.objectContaining({ kind: 'checked' }));
+    expect(commentOnTask).not.toHaveBeenCalled();
+    expect(createTask).not.toHaveBeenCalled();
+  });
+
+  it('does not call duplicate lookup methods or writes during a dry run', async () => {
+    const commentOnTask = jest.fn(async () => undefined);
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+      title: 'created',
+    }));
+    const inboundMessageRecordedOn = jest.fn(async () => false);
+    const findTaskCreatedFromInboundMessage = jest.fn(async () => null);
+    const taskRepository = {
+      ...tasks,
+      commentOnTask,
+      createTask,
+      inboundMessageRecordedOn,
+      findTaskCreatedFromInboundMessage,
+    };
+    await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      },
+      triageLogRepository: {
+        readAll: jest.fn(async () => [makeRecord('message', '2026-12-13T01:00:00.000Z')]),
+      },
+      triageRepository: {
+        runTriage: jest.fn(async () => ({
+          rawText: correctionOutput('message', 'action', null),
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      },
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: true,
+      checkFingerprint: 'test-fingerprint',
+    });
+    expect(inboundMessageRecordedOn).not.toHaveBeenCalled();
+    expect(findTaskCreatedFromInboundMessage).not.toHaveBeenCalled();
+    expect(commentOnTask).not.toHaveBeenCalled();
+    expect(createTask).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pending follow-up and reports a duplicate lookup failure', async () => {
+    const record = makeRecord('lookup-error', '2026-12-13T01:00:00.000Z');
+    const pendingFollowUp = {
+      message: record.message,
+      correctCategory: 'record' as const,
+      correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+      reason: 'retry comment',
+    };
+    const state = {
+      read: jest.fn(async () => ({ ...initialState(), pendingFollowUps: [pendingFollowUp] })),
+      write: jest.fn(),
+    };
+    const taskRepository = {
+      ...tasks,
+      commentOnTask: jest.fn(async () => undefined),
+      inboundMessageRecordedOn: jest.fn(async () => {
+        throw new Error('record lookup unavailable');
+      }),
+    };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: { runTriage: jest.fn() },
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+    expect(result).toEqual(expect.objectContaining({
+      failedFollowUps: [{ messageId: 'lookup-error', reason: 'record lookup unavailable' }],
+    }));
+    expect(state.write).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pendingFollowUps: [pendingFollowUp] }),
+    );
+  });
 });
