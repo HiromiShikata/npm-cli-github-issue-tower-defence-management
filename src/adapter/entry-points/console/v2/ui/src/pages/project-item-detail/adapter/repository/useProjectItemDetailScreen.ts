@@ -204,7 +204,11 @@ export const useProjectItemDetailScreen = (
           store.repositories,
         )(pjcode, projectItemId);
         if (!active) return;
-        if (result === 'notFound') setNotFound(true);
+        if (
+          result === 'notFound' &&
+          reloaded.screen.itemDetail?.detail === null
+        )
+          setNotFound(true);
         if (result === 'notReached') setNotReached(true);
       } catch (caught) {
         const message =
