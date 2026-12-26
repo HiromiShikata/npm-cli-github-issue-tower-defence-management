@@ -16,11 +16,7 @@ describe('createConsoleWebPushSend', () => {
     let capturedPayload: string | Buffer | null | undefined;
     let capturedRequestOptions: RequestOptions | undefined;
     webPush.sendNotification.mockImplementation(
-      (
-        subscription,
-        payload,
-        requestOptions: RequestOptions | undefined,
-      ) => {
+      (subscription, payload, requestOptions: RequestOptions | undefined) => {
         capturedSubscription = subscription;
         capturedPayload = payload;
         capturedRequestOptions = requestOptions;

@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto';
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
-import {
-  writeStoredConsoleLists,
-} from '../lib/consoleDeviceStore';
+import { writeStoredConsoleLists } from '../lib/consoleDeviceStore';
 import type { ConsoleStoredLists } from '../lib/consoleListSync';
-import { forgetInFlightConsoleListRequests, useConsoleTabData } from './useConsoleTabData';
+import {
+  forgetInFlightConsoleListRequests,
+  useConsoleTabData,
+} from './useConsoleTabData';
 
 jest.mock(
   '../lib/consoleWebPushState',
@@ -34,7 +35,9 @@ describe('useConsoleTabData resumed web push state', () => {
       configurable: true,
       value: 'visible',
     });
-    global.fetch = jest.fn(() => new Promise<never>(() => undefined)) as unknown as typeof fetch;
+    global.fetch = jest.fn(
+      () => new Promise<never>(() => undefined),
+    ) as unknown as typeof fetch;
     await writeStoredConsoleLists(storedLists(10, 'old title'));
   });
 

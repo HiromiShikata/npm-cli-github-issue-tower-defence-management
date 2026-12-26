@@ -33,7 +33,8 @@ export const handleConsolePush = async (input: {
               `/projects/${projectCode}/lists?since=${since ?? ''}`,
               { credentials: 'same-origin', signal },
             );
-            if (response.ok === false) throw new Error(`HTTP ${response.status}`);
+            if (response.ok === false)
+              throw new Error(`HTTP ${response.status}`);
             return response.json();
           },
           signal: new AbortController().signal,
@@ -54,7 +55,9 @@ export const handleConsolePush = async (input: {
     const firstFailure = failures[0];
     throw new AggregateError(
       failures,
-      firstFailure instanceof Error ? firstFailure.message : 'Console push sync failed',
+      firstFailure instanceof Error
+        ? firstFailure.message
+        : 'Console push sync failed',
     );
   }
 };
