@@ -16,6 +16,7 @@ import {
   type InboundSkipReason,
 } from '../services/inboundMessage/inboundMessageSkip';
 import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
+import { inboundSameConversationTaskOf } from '../services/inboundMessage/inboundSameConversation';
 import { excludingRuleFixTasks } from '../services/inboundMessage/inboundRuleFixTaskExclusion';
 import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
 import {
@@ -2121,36 +2122,53 @@ export class ProcessInboundMessagesUseCase {
       if (failedContinuationMessageIds.has(judgement.messageId)) continue;
       const messageKey = inboundMessageKeyOf(message);
       try {
+        const sameConversationTask = inboundSameConversationTaskOf(
+          message,
+          recentInboundTasks,
+        );
         const effectiveJudgement: InboundTriageJudgement =
-          'destination' in judgement &&
-          judgement.destination.kind === 'sameEventMessage'
-            ? (() => {
-                const issueUrl = sameEventTaskUrlByMessageId.get(
-                  judgement.destination.messageId,
-                );
-                if (issueUrl !== undefined)
+          sameConversationTask !== undefined
+            ? {
+                messageId: judgement.messageId,
+                category:
+                  judgement.category === 'action'
+                    ? ('action' as const)
+                    : ('record' as const),
+                destination: {
+                  kind: 'existingTask',
+                  issueUrl: sameConversationTask.issueUrl,
+                },
+              }
+            : 'destination' in judgement &&
+                judgement.destination.kind === 'sameEventMessage'
+              ? (() => {
+                  const issueUrl = sameEventTaskUrlByMessageId.get(
+                    judgement.destination.messageId,
+                  );
+                  if (issueUrl !== undefined)
+                    return {
+                      messageId: judgement.messageId,
+                      category: judgement.category,
+                      destination: { kind: 'existingTask', issueUrl },
+                    };
+                  if (judgement.category === 'action')
+                    return {
+                      messageId: judgement.messageId,
+                      category: 'action' as const,
+                      destination: judgement.destination
+                        .fallbackDestination ?? {
+                        kind: 'newTask',
+                      },
+                    };
                   return {
                     messageId: judgement.messageId,
-                    category: judgement.category,
-                    destination: { kind: 'existingTask', issueUrl },
-                  };
-                if (judgement.category === 'action')
-                  return {
-                    messageId: judgement.messageId,
-                    category: 'action' as const,
+                    category: 'record' as const,
                     destination: judgement.destination.fallbackDestination ?? {
-                      kind: 'newTask',
+                      kind: 'withoutDestination',
                     },
                   };
-                return {
-                  messageId: judgement.messageId,
-                  category: 'record' as const,
-                  destination: judgement.destination.fallbackDestination ?? {
-                    kind: 'withoutDestination',
-                  },
-                };
-              })()
-            : judgement;
+                })()
+              : judgement;
         const body = await this.act(
           message,
           effectiveJudgement,

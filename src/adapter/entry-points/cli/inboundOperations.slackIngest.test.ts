@@ -7,6 +7,22 @@ import { program } from './index';
 type CommandResult = { stdout: string; stderr: string; exitCode: number };
 const mockRunCommand = jest.fn<Promise<CommandResult>, [string, string[]]>();
 
+// The search pacer waits between GitHub searches on a real timer, which the fake
+// timers of this suite never advance; the suite does not test the pacing itself.
+jest.mock('../../repositories/GitHubSearchPacer', () => {
+  const actual = jest.requireActual<
+    typeof import('../../repositories/GitHubSearchPacer')
+  >('../../repositories/GitHubSearchPacer');
+  return {
+    ...actual,
+    GitHubSearchPacer: class extends actual.GitHubSearchPacer {
+      constructor() {
+        super({ sleep: async () => undefined });
+      }
+    },
+  };
+});
+
 jest.mock('../../repositories/NodeLocalCommandRunner', () => ({
   NodeLocalCommandRunner: jest.fn().mockImplementation(() => ({
     runCommand: mockRunCommand,
@@ -282,7 +298,15 @@ beforeEach(() => {
   slackCalls = [];
   slackAnswers = {};
   mockRunCommand.mockReset();
-  mockRunCommand.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
+  mockRunCommand.mockImplementation(async (program: string, args: string[]) =>
+    program === 'gh' && args.includes('search/issues')
+      ? {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        }
+      : { stdout: '', stderr: '', exitCode: 0 },
+  );
   jest.useFakeTimers({
     now: new Date(NOW_ISO),
     doNotFake: [
@@ -881,6 +905,13 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
             stderr: '',
             exitCode: 0,
           };
+        if (
+          program === 'gh' &&
+          args[0] === 'api' &&
+          args[1]?.startsWith('repos/') &&
+          args[1].includes('/issues?state=open')
+        )
+          return { stdout: '[]', stderr: '', exitCode: 0 };
         throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
       });
       const { output } = await runIngestCli(fixture);
