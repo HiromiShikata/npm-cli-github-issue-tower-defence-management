@@ -13,6 +13,10 @@ import type {
   ConsoleOperationOutcome,
   ConsoleOperationValue,
 } from '../../domain/consoleOperation';
+import {
+  consoleOperationLedgerRecordUploadedAttachment,
+  consoleOperationLedgerUploadedAttachment,
+} from '../../domain/consoleOperation';
 import type { ConsoleOperationApplicationState } from '../../usecase/adapter-interface/consoleOperationApplier';
 import type { ConsoleOperationKindApplierFactory } from './githubConsoleOperationApplierContext';
 import type { GitHubConsoleOperationApplierContext } from './githubConsoleOperationApplierContext';
@@ -33,6 +37,11 @@ const kinds: readonly ConsoleOperationKindName[] = [
   'IssueCommentBodyUpdate',
   'ClientDiagnosticsBatch',
 ];
+
+const uploadedAttachmentByRepository = new WeakMap<
+  IssueRepository,
+  Map<string, string>
+>();
 
 const rejected = (
   reason:
@@ -432,19 +441,55 @@ const applyOperation = async (
       throw new OperationNotApplicableError();
     if (await commentExists(repository, url, operation))
       return { kind: 'applied' };
-    const uploadResult = await attachmentRepository.uploadAttachment({
-      issueOrPullRequestUrl: url,
-      fileName: value.fileName,
-      content: Buffer.from(value.contentBase64, 'base64'),
-    });
-    const markdown =
-      typeof uploadResult === 'string'
-        ? uploadResult
-        : uploadResult[0]?.status === 'uploaded'
-          ? uploadResult[0].markdown
-          : null;
-    if (markdown === null) throw new Error('attachment upload failed');
-    await repository.createCommentByUrl(url, marked(markdown, operation));
+    const operationLedgerRepository = context.operationLedgerRepository;
+    const repositoryUploadedAttachments =
+      uploadedAttachmentByRepository.get(repository) ??
+      new Map<string, string>();
+    uploadedAttachmentByRepository.set(
+      repository,
+      repositoryUploadedAttachments,
+    );
+    let markdown =
+      operationLedgerRepository === undefined
+        ? (repositoryUploadedAttachments.get(operation.operationId) ?? null)
+        : (consoleOperationLedgerUploadedAttachment(
+            await operationLedgerRepository.load(projectCode),
+            operation,
+          )?.markdown ?? null);
+    if (markdown === null) {
+      const uploadResult = await attachmentRepository.uploadAttachment({
+        issueOrPullRequestUrl: url,
+        fileName: value.fileName,
+        content: Buffer.from(value.contentBase64, 'base64'),
+      });
+      markdown =
+        typeof uploadResult === 'string'
+          ? uploadResult
+          : uploadResult[0]?.status === 'uploaded'
+            ? uploadResult[0].markdown
+            : null;
+      if (markdown === null) throw new Error('attachment upload failed');
+      if (operationLedgerRepository !== undefined) {
+        const ledger = await operationLedgerRepository.load(projectCode);
+        const result = consoleOperationLedgerRecordUploadedAttachment(
+          ledger,
+          operation,
+          { markdown },
+        );
+        if (result.kind === 'noApplyingEntry')
+          throw new Error('operation ledger entry is not applying');
+        await operationLedgerRepository.save(projectCode, result.ledger);
+      } else repositoryUploadedAttachments.set(operation.operationId, markdown);
+    }
+    if (await commentExists(repository, url, operation))
+      return { kind: 'applied' };
+    try {
+      await repository.createCommentByUrl(url, marked(markdown, operation));
+    } catch (error) {
+      if (operationLedgerRepository === undefined)
+        repositoryUploadedAttachments.delete(operation.operationId);
+      throw error;
+    }
     return { kind: 'applied' };
   }
   if (kind === 'IssueRename') {

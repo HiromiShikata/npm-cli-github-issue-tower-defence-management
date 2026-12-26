@@ -142,6 +142,11 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     const changeLogBaseDirectory = input.v2.changeLogBaseDirectory;
     const writeLogLine = input.v2.writeLogLine;
     const now = input.v2.now;
+    const operationLedgerRepository =
+      createNodeFsConsoleOperationLedgerRepository({
+        baseDirectory: changeLogBaseDirectory,
+        fileSystem: createNodeFsConsoleDurableFileSystem(),
+      });
     return consoleOperationApply({
       operationApplier: consoleOperationDispatcher(
         input.v2.isRepositoryConfigured === undefined ||
@@ -155,6 +160,7 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
                   input.v2.resolveUnqueuedProjectRepository ?? null,
                 projectItemLocator,
                 attachmentRepository: input.v2.attachmentRepository,
+                operationLedgerRepository,
                 isRepositoryConfigured: input.v2.isRepositoryConfigured,
                 writeLogLine,
                 logError: input.v2.logError,
@@ -162,10 +168,7 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
               }),
             ),
       ),
-      operationLedgerRepository: createNodeFsConsoleOperationLedgerRepository({
-        baseDirectory: changeLogBaseDirectory,
-        fileSystem: createNodeFsConsoleDurableFileSystem(),
-      }),
+      operationLedgerRepository,
       projectItemSource,
       changeLogRepository,
     });

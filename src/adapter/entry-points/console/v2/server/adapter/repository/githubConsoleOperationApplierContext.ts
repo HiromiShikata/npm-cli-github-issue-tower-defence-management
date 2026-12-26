@@ -4,6 +4,7 @@ import type { ProjectRepository } from '../../../../../../../domain/usecases/ada
 import type { IssueAttachmentRepository } from '../../../../../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import type { ConsoleOperationKindApplier } from '../../usecase/adapter-interface/consoleOperationApplier';
 import type { ConsoleProjectItemLocator } from '../../usecase/adapter-interface/consoleProjectItemLocator';
+import type { ConsoleOperationLedgerRepository } from '../../usecase/adapter-interface/consoleOperationLedgerRepository';
 
 export type GitHubConsoleOperationApplierContext = {
   resolveProject: (projectCode: string) => Promise<Project | null>;
@@ -15,6 +16,7 @@ export type GitHubConsoleOperationApplierContext = {
     | null;
   projectItemLocator: ConsoleProjectItemLocator;
   attachmentRepository?: IssueAttachmentRepository;
+  operationLedgerRepository?: ConsoleOperationLedgerRepository;
   isRepositoryConfigured?: (owner: string, repository: string) => boolean;
   writeLogLine: (line: string) => void;
   logError: (error: unknown) => void;
