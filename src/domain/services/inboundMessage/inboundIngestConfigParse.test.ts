@@ -42,6 +42,7 @@ describe('parseInboundIngestConfig', () => {
         projects: [
           {
             ...validProject,
+            projectUrl: 'https://github.com/example-owner/example-tasks',
           },
         ],
       }),

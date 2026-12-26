@@ -114,13 +114,16 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
       },
     };
     const snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
+      projectUrl: 'https://github.com/example/tasks',
       githubRepositories: () => repositories,
     });
     const status = new GraphqlProjectInboundIssueStatusRepository({
+      projectUrl: 'https://github.com/example/tasks',
       githubRepositories: () => repositories,
       snapshot,
     });
     const nextAction = new GraphqlProjectInboundNextActionRepository({
+      projectUrl: 'https://github.com/example/tasks',
       githubRepositories: () => repositories,
       snapshot,
     });

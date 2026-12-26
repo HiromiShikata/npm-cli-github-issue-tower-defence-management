@@ -338,7 +338,11 @@ describe('ProcessInboundMessagesUseCase Chat notification email routing', () => 
   });
 
   it('records a matching task from another repository on the board', async () => {
-    const boardTask = task(88, `A board task records ${CHAT_SPACE_NAME}.`);
+    const boardTask = {
+      issueUrl: 'https://github.com/o/other-repo/issues/88',
+      title: 'Board task in another repository',
+      body: `A board task records ${CHAT_SPACE_NAME}.`,
+    };
     const { result, searchOpenTasksMentioning, commentOnTask, createTask } =
       await runIngest({ mentioningTasks: [boardTask] });
 
