@@ -309,6 +309,18 @@ const completedBodyRetryOutcomeOf = (
     : { messageKey, outcome: 'recorded', issueUrl };
 };
 
+const taskBodyRecordsConversationAndSender = (
+  body: string | undefined,
+  message: InboundMessage,
+): boolean => {
+  if (body === undefined || message.conversationId.length === 0) return false;
+  const lines = body.split('\n').map((line) => line.trim());
+  return (
+    lines.includes(`Conversation id: ${message.conversationId}`) &&
+    lines.includes(`Sender: ${message.senderAddress}`)
+  );
+};
+
 const inboundIdenticalMessageKeyOf = (
   message: InboundMessage,
 ): string | null => {
@@ -1525,9 +1537,17 @@ export class ProcessInboundMessagesUseCase {
     const identifierMatchedIssueUrls = new Set(
       identifierMatchedTasks.map((task) => task.issueUrl),
     );
+    const trustedThreadIssueUrls = new Set([
+      ...identifierMatchedIssueUrls,
+      ...threadMatchedWithRootSentRecords
+        .filter((task) =>
+          taskBodyRecordsConversationAndSender(task.body, message),
+        )
+        .map((task) => task.issueUrl),
+    ]);
     const trustedThreadMatched = excludesUntrustedThreadMatches
       ? threadMatchedWithRootSentRecords.filter((task) =>
-          identifierMatchedIssueUrls.has(task.issueUrl),
+          trustedThreadIssueUrls.has(task.issueUrl),
         )
       : threadMatchedWithRootSentRecords;
     filteredThreadMatched =
@@ -1587,7 +1607,7 @@ export class ProcessInboundMessagesUseCase {
           !threadMatched.some(
             (threadTask) =>
               threadTask.issueUrl === task.issueUrl &&
-              !identifierMatchedIssueUrls.has(threadTask.issueUrl),
+              !trustedThreadIssueUrls.has(threadTask.issueUrl),
           ),
       );
     const searchGroups: readonly (() => Promise<CandidateTask[]>)[] = [

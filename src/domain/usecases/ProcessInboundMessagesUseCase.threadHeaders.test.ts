@@ -301,8 +301,11 @@ describe('ProcessInboundMessagesUseCase no-reply-header thread match by recorded
       );
       results.push({
         name: testCase.name,
-        woken: outcomes.some((outcome) =>
-          expect.objectContaining(threadWoken).asymmetricMatch(outcome),
+        woken: outcomes.some(
+          (outcome) =>
+            outcome.outcome === threadWoken.outcome &&
+            'issueUrl' in outcome &&
+            outcome.issueUrl === threadWoken.issueUrl,
         ),
       });
     }
