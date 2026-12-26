@@ -204,7 +204,7 @@ export const createHttpServerGateway = ({
       return { kind: 'notReached' };
     }
     if (response.status === 503) return { kind: 'notReached' };
-    if ([400, 404, 409, 501].includes(response.status)) {
+    if ([400, 404, 409].includes(response.status)) {
       const body = await readJsonContract(response);
       if (isRecord(body)) {
         if (typeof body.error === 'string')
