@@ -58,8 +58,9 @@ export const rememberConsoleDirectDetailMedia = (
   const sources = [
     ...new Set(markdownSources.flatMap(collectBareAttachmentUrls)),
   ].filter((source) => {
-    const storedKind = readCachedAttachmentKind(itemUrl, source);
-    return attachmentKinds !== undefined && storedKind === 'video';
+    const kind =
+      attachmentKinds?.get(source) ?? readCachedAttachmentKind(itemUrl, source);
+    return kind === 'video';
   });
   const proxyUrls = sources
     .slice(0, MAX_VIDEO_URLS_PER_ITEM)
