@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -11,6 +11,7 @@ import {
 import { injectConsoleBundleVersionMeta } from './src/features/console/lib/consoleBundleVersionMeta';
 
 const MERMAID_FRAME_MODE = 'mermaid-frame';
+const SERVICE_WORKER_PUSH_MODE = 'service-worker-push';
 
 const classicMermaidFrameScript = {
   name: 'classic-mermaid-frame-script',
@@ -71,6 +72,45 @@ export default defineConfig(({ mode }) => {
     },
   };
   const isMermaidFrameBuild = mode === MERMAID_FRAME_MODE;
+  const isServiceWorkerPushBuild = mode === SERVICE_WORKER_PUSH_MODE;
+  if (isServiceWorkerPushBuild) {
+    return {
+      root: path.resolve(__dirname),
+      build: {
+        outDir: path.resolve(__dirname, '../ui-dist'),
+        emptyOutDir: false,
+        rollupOptions: {
+          input: path.resolve(__dirname, 'src/consolePush.serviceWorker.ts'),
+          output: { format: 'iife', entryFileNames: 'console-push-worker.js' },
+        },
+      },
+      plugins: [
+        {
+          name: 'write-combined-console-service-worker',
+          writeBundle: (
+            _options: unknown,
+            bundle: Record<string, { fileName: string }>,
+          ) => {
+            const entry = Object.values(bundle)[0];
+            if (entry === undefined)
+              throw new Error('Service worker bundle missing');
+            const publicWorker = readFileSync(
+              path.resolve(__dirname, 'public/sw.js'),
+              'utf8',
+            );
+            const emitted = readFileSync(
+              path.resolve(__dirname, '../ui-dist', entry.fileName),
+              'utf8',
+            );
+            writeFileSync(
+              path.resolve(__dirname, '../ui-dist/sw.js'),
+              `${publicWorker}\n${emitted}`,
+            );
+          },
+        },
+      ],
+    };
+  }
   return {
     define: { __CONSOLE_BUNDLE_VERSION__: JSON.stringify(packageJson.version) },
     root: path.resolve(__dirname),

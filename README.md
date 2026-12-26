@@ -553,6 +553,10 @@ previousConsoleAccessToken?: string # Optional: The previous Console access toke
 previousConsoleAccessTokens?: Array<{ token: string; expiresAt: string }> # Optional: List of previous Console access tokens retained during HTTPS rotation. Each token is valid until its own expiresAt, which must be no more than 7 days from startup; previous tokens are accepted only over HTTPS.
 previousConsoleAccessTokenExpiresAt?: string # Optional: ISO 8601 UTC expiry timestamp for previousConsoleAccessToken. It must be no more than 7 days ahead of startup. Previous-token requests are accepted only over HTTPS.
 consoleDataOutputDir?: string # Optional: Base output directory for the per-project Console list.json files. When set, the schedule cycle writes the full tab files and notifyFinishedIssuePreparation immediately patches the affected tab files after each status transition (no additional GitHub fetch). When unset, Console list generation and patching are skipped
+consoleWebPushEnabled?: boolean # Optional, local-only: Enable Web Push synchronization for the V1 Console. Defaults to false
+consoleWebPushVapidPublicKey?: string # Required with consoleWebPushEnabled: VAPID public key
+consoleWebPushVapidPrivateKey?: string # Required with consoleWebPushEnabled: VAPID private key
+consoleWebPushVapidSubject?: string # Required with consoleWebPushEnabled: mailto: or https: VAPID subject URL
 consoleGithubTokens?: Record<string, string> # Optional: Inline map of pjcode to GitHub token. When set together with consoleProjects, serveWeb resolves a per-project GH token by matching the repository owner against each project URL. When a matching pjcode is found but its token is absent or blank in the map, an error is thrown. Falls back to the default token when consoleGithubTokens is unset or when no pjcode maps to the owner. The story-gate sub-commands use the same map when run with `--configFilePath`.
 consoleGithubAppPrivateKeyPaths?: Record<string, string[]> # Optional: Map of pjcode to an array of filesystem paths of GitHub App private key PEM files. Each value is a list of key FILE PATHS only; the private key contents are never written into the config file. Each path follows the same convention as githubAppPrivateKeyPaths: a PEM file with a JSON file of the same name (with -private-key.pem replaced by .json) containing a client_id field. It is used only by the Console HTTP server, and only for read-only GET access: when a request targets a repository whose owner matches the owner of the project URL registered for that pjcode in consoleProjects, issue, pull request, search and comment reads are made with a short-lived read-only installation access token minted from these keys, in the listed order, instead of the token from GH_TOKEN or consoleGithubTokens. Write operations and the Projects V2 operations always use the token resolved for that owner from GH_TOKEN or consoleGithubTokens. Installation access tokens expire after 1 hour: a token is re-minted from the same key paths once it is 50 minutes old, and once more when GitHub answers a read with HTTP 401 Bad credentials, after which the read is retried a single time. When a re-mint fails or the retried read is still refused (HTTP 401, 403 or 404), the read falls back to the token from GH_TOKEN or consoleGithubTokens. A pjcode with an empty array, or without any installation for the target account, keeps using that token for reads. When unset, the Console reads with the token from GH_TOKEN or consoleGithubTokens only.
 consoleGithubTokenFileDir?: string # Deprecated: Previously used to read per-project tokens from files named tdpm-github-token-{pjcode}.txt. No longer used; set consoleGithubTokens instead.
@@ -625,6 +629,10 @@ The project README is editable by anyone who can edit the project, so the follow
 - `awLogDirectoryPath`
 - `agentDefinitionsDirectoryPath`
 - `consoleDataOutputDir`
+- `consoleWebPushEnabled`
+- `consoleWebPushVapidPublicKey`
+- `consoleWebPushVapidPrivateKey`
+- `consoleWebPushVapidSubject`
 - `defaultAgentName`
 - `defaultLlmModelName`
 
