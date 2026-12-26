@@ -2,6 +2,7 @@ import { prefetchAttachmentKinds } from '../hooks/useAttachmentKinds';
 import type { ConsoleTabName } from '../logic/types';
 import {
   buildAttachmentMediaUrl,
+  CONSOLE_IMAGE_CACHE_NAME,
   collectBareAttachmentUrls,
   readStoredVideoAttachmentKind,
 } from './attachmentMedia';
@@ -30,7 +31,6 @@ import { itemDetailLoadsRelatedPullRequests } from './consoleItemDetailResources
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
-  waitForConsoleForegroundIdle,
 } from './consoleRequestPriorityGate';
 import {
   prefetchAttachmentVideos,
@@ -946,19 +946,37 @@ export const warmStoredConsoleItemDetails = async (
 export const warmStoredConsoleItemVideos = async (
   itemUrl: string,
 ): Promise<void> => {
+  if (typeof caches === 'undefined') return;
+  const repository = new URL(itemUrl).pathname.split('/').slice(1, 3).join('/');
+  const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
+  const cachedMedia = await cache.keys();
+  await Promise.all(
+    cachedMedia.map(async (request) => {
+      const parsed = new URL(request.url);
+      if (
+        parsed.pathname !== '/api/media' ||
+        parsed.searchParams.get('repo') !== repository
+      )
+        return;
+      const response = await cache.match(request);
+      const source = parsed.searchParams.get('url');
+      if (
+        response === undefined ||
+        !response.headers.get('content-type')?.startsWith('video/') ||
+        source === null
+      )
+        return;
+      retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
+    }),
+  );
   const markdownSources = await readLocalItemMarkdownSources(itemUrl);
-  if (markdownSources === null) return;
-  const proxyUrls: string[] = [];
-  for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {
-    const proxyUrl = buildAttachmentMediaUrl(source, itemUrl);
-    if ((await readStoredVideoAttachmentKind(source, itemUrl)) !== 'video') {
-      continue;
+  if (markdownSources !== null) {
+    void retainStoredItemImagesForImmediateDisplay(itemUrl, markdownSources);
+    for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {
+      if ((await readStoredVideoAttachmentKind(source, itemUrl)) === 'video') {
+        retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
+      }
     }
-    proxyUrls.push(proxyUrl);
-  }
-  await waitForConsoleForegroundIdle();
-  for (const proxyUrl of proxyUrls) {
-    retainStoredVideo(proxyUrl);
   }
 };
 
