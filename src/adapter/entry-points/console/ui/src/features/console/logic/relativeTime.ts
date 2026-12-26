@@ -3,18 +3,6 @@ const MS_PER_MINUTE = 60 * MS_PER_SECOND;
 const MS_PER_HOUR = 60 * MS_PER_MINUTE;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 
-const SAME_YEAR_DATE_FORMAT = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'UTC',
-  month: 'short',
-  day: 'numeric',
-});
-const OTHER_YEAR_DATE_FORMAT = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'UTC',
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-});
-
 export const formatRelativeTime = (iso: string, now: number): string => {
   const then = Date.parse(iso);
   if (Number.isNaN(then)) {
@@ -41,9 +29,12 @@ export const formatRelativeTime = (iso: string, now: number): string => {
   }
   const date = new Date(then);
   const sameYear = date.getUTCFullYear() === new Date(now).getUTCFullYear();
-  return (sameYear ? SAME_YEAR_DATE_FORMAT : OTHER_YEAR_DATE_FORMAT).format(
-    date,
-  );
+  return date.toLocaleDateString('en-US', {
+    timeZone: 'UTC',
+    year: sameYear ? undefined : 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
 };
 
 export const formatSnapshotAge = (iso: string, now: number): string => {
