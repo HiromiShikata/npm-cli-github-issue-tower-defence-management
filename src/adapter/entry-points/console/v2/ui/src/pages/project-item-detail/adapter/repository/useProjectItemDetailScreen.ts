@@ -28,7 +28,9 @@ const buildDraft = (
   operationId: string,
   projectItemId: string,
 ): PendingOperationDraft => {
-  if (!('value' in change)) throw new Error('Unsupported operation change');
+  if (!('value' in change)) {
+    throw new Error('Unsupported operation change');
+  }
   switch (change.kind) {
     case 'Status':
       return {
