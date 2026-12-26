@@ -42,13 +42,15 @@ const isAgentReportAfter = (
   isAgentReportBody(comment.content) &&
   containsAnyForm(comment.content, quotedSentAtForms);
 
+const sentAtIsoPattern = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?Z$/;
+
 const quotedSentAtFormsOf = (
   messageSource: InboundMessageSource | undefined,
 ): string[] => {
   if (!messageSource?.sentAtIso) return [];
-  const sentAt = new Date(messageSource.sentAtIso);
-  if (Number.isNaN(sentAt.getTime())) return [];
-  return [`${sentAt.toISOString().slice(0, 19)}Z`, sentAt.toISOString()];
+  const shape = sentAtIsoPattern.exec(messageSource.sentAtIso);
+  if (shape === null) return [];
+  return [messageSource.sentAtIso, `${shape[1]}Z`];
 };
 
 const recordCommentTimeOf = (
