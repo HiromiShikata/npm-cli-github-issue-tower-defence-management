@@ -44,6 +44,7 @@ const runWith = async (
   search: jest.Mock,
   triageJudgementTask: CandidateTask,
   inbound: InboundMessage = notice,
+  searchAny?: jest.Mock,
 ) => {
   const comment = jest.fn(async () => undefined);
   const triage = jest.fn(
@@ -63,6 +64,9 @@ const runWith = async (
   );
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: search,
+    ...(searchAny === undefined
+      ? {}
+      : { searchOpenTasksMentioningAny: searchAny }),
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
@@ -91,6 +95,30 @@ const runWith = async (
 };
 
 describe('ProcessInboundMessagesUseCase platform identifier candidates', () => {
+  it('includes inbound-record comments in the batched identifier search', async () => {
+    const search = jest.fn(async () => []);
+    const searchAny = jest.fn(async () => [recordingTask]);
+
+    await runWith(search, recordingTask, notice, searchAny);
+
+    expect(searchAny).toHaveBeenCalledWith(
+      project.taskRepository,
+      ['12345678'],
+      { includeComments: true, includeInboundWrittenComments: true },
+    );
+  });
+
+  it('includes inbound-record comments in the single-term identifier fallback', async () => {
+    const search = jest.fn(async () => [recordingTask]);
+
+    await runWith(search, recordingTask);
+
+    expect(search).toHaveBeenCalledWith(project.taskRepository, '12345678', {
+      includeComments: true,
+      includeInboundWrittenComments: true,
+    });
+  });
+
   it('offers the task that recorded the identifier in its comments and records the notice there', async () => {
     const search = jest.fn(
       async (_repository: string, term: string, options?: unknown) =>

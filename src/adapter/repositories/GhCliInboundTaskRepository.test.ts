@@ -945,6 +945,93 @@ describe('GhCliInboundTaskRepository', () => {
     ).resolves.toEqual([]);
   });
 
+  it('searches platform identifiers in inbound-record comments when enabled', async () => {
+    const identifier = '900001';
+    const candidate = {
+      issueUrl: 'https://github.com/example/tasks/issues/1',
+      title: 'Sample task',
+      body: 'Task body without the identifier',
+      summary: 'Task body without the identifier',
+    };
+    const search = async (
+      issue: unknown,
+      comment: unknown,
+      options: {
+        includeComments: boolean;
+        includeInboundWrittenComments?: boolean;
+      },
+      useAnySearch = false,
+    ) => {
+      const runCommand = repositorySearchRunner(
+        [
+          {
+            html_url: candidate.issueUrl,
+            title: candidate.title,
+            state: 'open',
+            body: issue,
+          },
+        ],
+        { '1': [{ body: comment, created_at: '2026-12-20T00:01:00Z' }] },
+      );
+      const repository = new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        undefined,
+        noWaitGitHubSearchPacer,
+      );
+      return useAnySearch
+        ? repository.searchOpenTasksMentioningAny(
+            'example/tasks',
+            [identifier],
+            options,
+          )
+        : repository.searchOpenTasksMentioning(
+            'example/tasks',
+            identifier,
+            options,
+          );
+    };
+
+    await expect(
+      search(
+        'Task body without the identifier',
+        ingestWrittenComment(identifier),
+        { includeComments: true, includeInboundWrittenComments: true },
+      ),
+    ).resolves.toEqual([candidate]);
+    await expect(
+      search(
+        'Task body without the identifier',
+        ingestWrittenComment(identifier),
+        { includeComments: true },
+      ),
+    ).resolves.toEqual([]);
+    await expect(
+      search(
+        `Task body records ${identifier}`,
+        'Ordinary note without the identifier',
+        {
+          includeComments: true,
+        },
+        true,
+      ),
+    ).resolves.toEqual([
+      {
+        ...candidate,
+        body: `Task body records ${identifier}`,
+        summary: `Task body records ${identifier}`,
+      },
+    ]);
+    await expect(
+      search(
+        'Task body without the identifier',
+        `Ordinary note mentions ${identifier}`,
+        { includeComments: true },
+        true,
+      ),
+    ).resolves.toEqual([candidate]);
+  });
+
   it('searches titles and bodies when title inclusion is requested', async () => {
     const { runner, runCommand } = runnerReturning(
       JSON.stringify({ total_count: 0, items: [] }),
