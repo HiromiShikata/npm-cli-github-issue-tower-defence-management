@@ -1203,7 +1203,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     ]);
     expect(firstAttachmentRepository.uploadAttachment).toHaveBeenCalledTimes(1);
     expect(secondAttachmentRepository.uploadAttachment).toHaveBeenCalledTimes(
-      1,
+      0,
     );
     expect(repository.createCommentByUrl).toHaveBeenCalledTimes(2);
 
