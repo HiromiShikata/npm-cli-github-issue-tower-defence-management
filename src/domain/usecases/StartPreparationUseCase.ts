@@ -1686,10 +1686,7 @@ export class StartPreparationUseCase {
           ];
         awArgs.push('--codexHome', codexHome);
       }
-      if (
-        this.dispatchHostLoadRepository === null &&
-        issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)
-      ) {
+      if (issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)) {
         spawnEnv = { ...spawnEnv, AW_RUN_LOCAL_ONLY: '1' };
       }
       if (cpuLoadAdmission.type === 'admitted') {

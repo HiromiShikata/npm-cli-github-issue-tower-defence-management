@@ -230,7 +230,7 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     expect(harness.getDispatchHostLoads).toHaveBeenCalledTimes(2);
   });
 
-  it('passes localOnly for run-on:main-machine and does not add the probe flag to aw', async () => {
+  it('passes localOnly for run-on:main-machine and keeps the aw local-only pin', async () => {
     const harness = createCpuLoadHarness();
     const originalGetStoryObjectMap =
       harness.issueRepository.getStoryObjectMap.getMockImplementation();
@@ -263,7 +263,7 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
       localOnly: true,
     });
     const [launch] = workerLaunchCallsOf(harness.runCommand.mock.calls);
-    expect(launch?.[2]?.env).not.toHaveProperty('AW_RUN_LOCAL_ONLY');
+    expect(launch?.[2]?.env).toMatchObject({ AW_RUN_LOCAL_ONLY: '1' });
   });
 
   it('warns once and proceeds without the admission environment when probing is rejected', async () => {
