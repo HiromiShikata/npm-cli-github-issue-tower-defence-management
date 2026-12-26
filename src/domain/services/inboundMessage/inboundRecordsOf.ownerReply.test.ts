@@ -38,7 +38,11 @@ describe('owner reply routing in the recorded outcome', () => {
       {
         issueUrl: 'https://github.com/o/r/issues/9',
         reason: 'ownerReplyTaskRouted',
-        messageSource: { channel: 'gmail', messageId: 'm1' },
+        messageSource: {
+          channel: 'gmail',
+          messageId: 'm1',
+          sentAtIso: '2026-12-18T01:02:03Z',
+        },
         recordedAtIso: '2026-12-18T01:05:00Z',
       },
     ]);
@@ -90,7 +94,11 @@ describe('owner reply routing in the recorded outcome', () => {
           {
             issueUrl: 'https://github.com/o/r/issues/9',
             reason: 'ownerReplyTaskRouted',
-            messageSource: { channel: 'gmail', messageId: 'm1' },
+            messageSource: {
+              channel: 'gmail',
+              messageId: 'm1',
+              sentAtIso: '2026-12-18T01:02:03Z',
+            },
             recordedAtIso: '2026-12-18T01:05:00Z',
           },
         ],
@@ -150,7 +158,11 @@ describe('owner reply routing in the recorded outcome', () => {
         {
           issueUrl: 'https://github.com/o/r/issues/9',
           reason: 'ownerReplyTaskRouted',
-          messageSource: { channel: 'gmail', messageId: 'm2' },
+          messageSource: {
+            channel: 'gmail',
+            messageId: 'm2',
+            sentAtIso: '2026-12-18T01:02:03Z',
+          },
           recordedAtIso: '2026-12-18T02:05:00Z',
         },
       ],

@@ -289,7 +289,11 @@ describe('inbound operation command wrappers', () => {
           issueUrl: issue.url,
           recordedAtIso: '2026-12-13T01:30:00.000Z',
           reason: 'threadMatchedWoken',
-          messageSource: { channel: 'gmail', messageId: 'message-1' },
+          messageSource: {
+            channel: 'gmail',
+            messageId: 'message-1',
+            sentAtIso: '2026-12-13T01:29:00.000Z',
+          },
         },
       ],
     });
@@ -369,7 +373,13 @@ describe('inbound operation command wrappers', () => {
         dryRun: true,
         nowIso,
       },
-      { issueRepository, projectRepository },
+      {
+        issueRepository,
+        projectRepository,
+        issueCommentRepository: {
+          getCommentsFromIssue: jest.fn(async () => []),
+        },
+      },
     );
 
     expect(result.woken).toEqual([
@@ -417,7 +427,13 @@ describe('inbound operation command wrappers', () => {
         dryRun: false,
         nowIso,
       },
-      { issueRepository, projectRepository },
+      {
+        issueRepository,
+        projectRepository,
+        issueCommentRepository: {
+          getCommentsFromIssue: jest.fn(async () => []),
+        },
+      },
     );
 
     expect(result.woken).toEqual([
