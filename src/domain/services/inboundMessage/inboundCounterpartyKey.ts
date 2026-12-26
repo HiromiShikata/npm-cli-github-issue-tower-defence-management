@@ -1,4 +1,5 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import type { CounterpartySendRecordRank } from '../../entities/inboundMessage/InboundMessage';
 import {
   firstPhoneNumberOf,
   isCallNoticeInboundMessage,
@@ -29,6 +30,11 @@ export type CounterpartyRecordTask = {
   recordedCounterpartyKeys?: readonly RecordedCounterpartyKey[];
   replies?: readonly CounterpartyReply[];
   labels?: string[];
+};
+export type { CounterpartySendRecordRank };
+export type CounterpartyRecordCandidate = {
+  issueUrl: string;
+  sendRecordRank: CounterpartySendRecordRank;
 };
 
 export const PUBLIC_WEBMAIL_DOMAINS: readonly string[] = [
@@ -237,15 +243,7 @@ export const counterpartyRecordOwnerIssueUrls = (
     ),
   );
   const receipt = Date.parse(message.sentAtIso);
-  const mentions = tasks.flatMap((task) =>
-    (task.recordedCounterpartyKeys ?? []).map((record) => ({
-      issueUrl: task.issueUrl,
-      key: `${record.key.kind}:${record.key.value}`,
-      time: Date.parse(record.sentAtIso ?? record.recordedAtIso),
-      createdAt: Date.parse(record.commentCreatedAtIso ?? record.recordedAtIso),
-      recipientAddress: record.recipientAddress,
-    })),
-  );
+  const mentions = counterpartyRecordMentionsOf(message, tasks, ownDomains);
   const latestMentionTimeByUrl = new Map<string, number>();
   for (const mention of mentions) {
     if (
@@ -287,4 +285,127 @@ export const counterpartyRecordOwnerIssueUrls = (
     .filter(([, time]) => time === latestTime)
     .map(([issueUrl]) => issueUrl)
     .sort();
+};
+
+type CounterpartyRecordMention = {
+  issueUrl: string;
+  key: string;
+  time: number;
+  createdAt: number;
+  recipientAddress?: string;
+};
+
+const counterpartyRecordMentionsOf = (
+  message: InboundMessage,
+  tasks: readonly CounterpartyRecordTask[],
+  ownDomains: readonly string[],
+): CounterpartyRecordMention[] => {
+  const messageKeys = new Set(
+    counterpartyKeysOfInboundMessage(message, ownDomains).map(
+      (key) => `${key.kind}:${key.value}`,
+    ),
+  );
+  const receipt = Date.parse(message.sentAtIso);
+  return tasks.flatMap((task) =>
+    (task.recordedCounterpartyKeys ?? []).flatMap((record) => {
+      const key = `${record.key.kind}:${record.key.value}`;
+      const time = Date.parse(record.sentAtIso ?? record.recordedAtIso);
+      const createdAt = Date.parse(
+        record.commentCreatedAtIso ?? record.recordedAtIso,
+      );
+      if (time > receipt || createdAt > receipt || !messageKeys.has(key))
+        return [];
+      return [
+        {
+          issueUrl: task.issueUrl,
+          key,
+          time,
+          createdAt,
+          ...(record.recipientAddress === undefined
+            ? {}
+            : { recipientAddress: record.recipientAddress }),
+        },
+      ];
+    }),
+  );
+};
+
+export const counterpartyRecordCandidatesOf = (
+  message: InboundMessage,
+  tasks: readonly CounterpartyRecordTask[],
+  ownDomains: readonly string[],
+): CounterpartyRecordCandidate[] => {
+  if (counterpartyRecordOwnerIssueUrls(message, tasks, ownDomains).length === 1)
+    return [];
+  const mentions = counterpartyRecordMentionsOf(message, tasks, ownDomains);
+  const senderDomain = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
+  const senderDomainKey =
+    senderDomain === undefined ? null : domainKey(senderDomain, ownDomains);
+  const domainMentions =
+    senderDomainKey === null
+      ? []
+      : mentions.filter(
+          (mention) =>
+            mention.key ===
+              `${senderDomainKey.kind}:${senderDomainKey.value}` &&
+            mention.recipientAddress?.toLowerCase() !==
+              message.senderAddress.toLowerCase(),
+        );
+  const messageKeys = counterpartyKeysOfInboundMessage(message, ownDomains);
+  const platformKeys = messageKeys.filter(
+    (key) => key.kind === 'platformDealNumber' || key.kind === 'platformRoomId',
+  );
+  const platformMentions = platformKeys.flatMap((key) => {
+    const keyValue = `${key.kind}:${key.value}`;
+    const matching = mentions.filter((mention) => mention.key === keyValue);
+    const issueUrls = new Set(matching.map((mention) => mention.issueUrl));
+    if (issueUrls.size < 2) return [];
+    const latestMentions = [...issueUrls].flatMap((issueUrl) => {
+      const taskMentions = matching.filter(
+        (mention) => mention.issueUrl === issueUrl,
+      );
+      const latestTime = Math.max(
+        ...taskMentions.map((mention) => mention.time),
+      );
+      return taskMentions.filter((mention) => mention.time === latestTime);
+    });
+    const waiting = latestMentions.filter((mention) => {
+      const replies =
+        tasks.find((task) => task.issueUrl === mention.issueUrl)?.replies ?? [];
+      return !replies.some(
+        (reply) =>
+          `${reply.key.kind}:${reply.key.value}` === keyValue &&
+          Date.parse(reply.repliedAtIso) > mention.time &&
+          Date.parse(reply.repliedAtIso) <= Date.parse(message.sentAtIso),
+      );
+    });
+    if (waiting.length > 0) return [];
+    return latestMentions;
+  });
+  const selected = [...domainMentions, ...platformMentions];
+  const selectedUrls = new Set(selected.map((mention) => mention.issueUrl));
+  const hasRegular = tasks.some(
+    (task) =>
+      selectedUrls.has(task.issueUrl) && !task.labels?.includes('story'),
+  );
+  const filtered = selected.filter(
+    (mention) =>
+      !hasRegular ||
+      !tasks
+        .find((task) => task.issueUrl === mention.issueUrl)
+        ?.labels?.includes('story'),
+  );
+  const latestByUrl = new Map<string, number>();
+  for (const mention of filtered) {
+    const previous = latestByUrl.get(mention.issueUrl);
+    if (previous === undefined || mention.time > previous)
+      latestByUrl.set(mention.issueUrl, mention.time);
+  }
+  if (latestByUrl.size === 0) return [];
+  const latestTime = Math.max(...latestByUrl.values());
+  return [...latestByUrl.entries()].map(([issueUrl, time]) => ({
+    issueUrl,
+    sendRecordRank:
+      time === latestTime ? 'latestBeforeReceipt' : 'earlierBeforeReceipt',
+  }));
 };
