@@ -14,6 +14,7 @@ describe('resolveDispatchRepetition - recurring periodic check must not over-cou
   const periodicCheckReport = (
     agentName: string,
     author = 'bot',
+    extraLine = '',
   ): TestComment => ({
     author,
     content: `From: :robot: ${agentName} (model)
@@ -22,7 +23,7 @@ describe('resolveDispatchRepetition - recurring periodic check must not over-cou
 {}
 \`\`\`
 
-Hourly check: no actionable change found this cycle, rescheduled for the next hour.`,
+Hourly check: no actionable change found this cycle, rescheduled for the next hour.${extraLine ? `\n\n${extraLine}` : ''}`,
     createdAt: TEST_COMMENT_CREATED_AT,
   });
 
@@ -35,10 +36,16 @@ Hourly check: no actionable change found this cycle, rescheduled for the next ho
   });
 
   it("pins current behavior: repeated periodic-check reports with no human or escalation comment in between reach the dispatch loop threshold (documents today's over-counting, unfixed code)", () => {
-    const comments: TestComment[] = Array.from(
-      { length: DEFAULT_THRESHOLD_FOR_DISPATCH_LOOP },
-      () => periodicCheckReport('media-patrol'),
-    );
+    const comments: TestComment[] = [
+      periodicCheckReport(
+        'media-patrol',
+        'bot',
+        'First check: the next hourly schedule was recorded.',
+      ),
+      ...Array.from({ length: DEFAULT_THRESHOLD_FOR_DISPATCH_LOOP }, () =>
+        periodicCheckReport('media-patrol'),
+      ),
+    ];
 
     const result = resolveDispatchRepetition({
       agentFieldValue: null,
