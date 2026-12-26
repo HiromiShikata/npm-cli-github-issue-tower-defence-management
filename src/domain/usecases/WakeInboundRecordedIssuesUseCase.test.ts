@@ -245,7 +245,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     expect(issues.updateStatus).toHaveBeenCalledTimes(2);
     expect(issues.clearProjectField).toHaveBeenCalledTimes(4);
     expect(wakeState.updatePending).toHaveBeenCalledWith({
-      remove: [],
+      remove: pending.slice(1),
       replace: [{ ...pending[0], heldInPreparation: true }],
     });
   });
