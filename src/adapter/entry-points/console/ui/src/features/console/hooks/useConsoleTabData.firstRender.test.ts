@@ -17,7 +17,9 @@ describe('useConsoleTabData first render', () => {
   it('shows stored lists already loaded in memory on the first render', () => {
     globalThis.indexedDB = new IDBFactory();
     (globalThis as Record<string, unknown>).__consoleRawFetchForTest = true;
-    global.fetch = jest.fn(() => new Promise<never>(() => undefined)) as unknown as typeof fetch;
+    global.fetch = jest.fn(
+      () => new Promise<never>(() => undefined),
+    ) as unknown as typeof fetch;
     rememberStoredConsoleLists({
       pjcode: 'acme',
       revision: 10,
@@ -26,7 +28,13 @@ describe('useConsoleTabData first render', () => {
           document: { statusOptions: [] },
           hasItems: true,
           order: ['item-1'],
-          rows: { 'item-1': { projectItemId: 'item-1', title: 'Cached title', itemId: 'item-1' } },
+          rows: {
+            'item-1': {
+              projectItemId: 'item-1',
+              title: 'Cached title',
+              itemId: 'item-1',
+            },
+          },
         },
       },
     });
