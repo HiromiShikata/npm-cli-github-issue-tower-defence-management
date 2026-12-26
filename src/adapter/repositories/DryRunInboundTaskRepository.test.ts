@@ -232,3 +232,94 @@ describe('DryRunInboundTaskRepository conversation record check', () => {
     );
   });
 });
+
+describe('DryRunInboundTaskRepository duplicate checks', () => {
+  const message = {
+    messageId: 'message-1',
+    channel: 'gmail' as const,
+    conversationId: 'thread-1',
+    senderAddress: 'sender@example.com',
+    senderDisplayName: null,
+    sentAtIso: '2026-12-13T01:00:00.000Z',
+    subject: 'Subject',
+    body: 'Body',
+    labelIds: [],
+    isSentByMailbox: false,
+  };
+  const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+
+  it.each([
+    {
+      name: 'forwards the record check to the reader',
+      readerResult: true,
+      expected: true,
+    },
+    {
+      name: 'reports no record when the reader has no record check',
+      readerResult: undefined,
+      expected: false,
+    },
+  ])('$name', async ({ readerResult, expected }) => {
+    const inboundMessageRecordedOn = jest.fn(async () => readerResult ?? false);
+    const reader: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+      ...(readerResult === undefined ? {} : { inboundMessageRecordedOn }),
+    };
+    const repository = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+
+    await expect(
+      repository.inboundMessageRecordedOn?.(issueUrl, message),
+    ).resolves.toBe(expected);
+  });
+
+  it.each([
+    {
+      name: 'forwards the created-task lookup to the reader',
+      readerResult: {
+        issueUrl,
+        title: 'Created task',
+      },
+      expected: {
+        issueUrl,
+        title: 'Created task',
+      },
+    },
+    {
+      name: 'reports no created task when the reader has no lookup',
+      readerResult: undefined,
+      expected: null,
+    },
+  ])('$name', async ({ readerResult, expected }) => {
+    const findTaskCreatedFromInboundMessage = jest.fn(
+      async () => readerResult ?? null,
+    );
+    const reader: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+      ...(readerResult === undefined
+        ? {}
+        : { findTaskCreatedFromInboundMessage }),
+    };
+    const repository = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+
+    await expect(
+      repository.findTaskCreatedFromInboundMessage?.({
+        taskRepository: 'example-org/example-tasks',
+        message,
+      }),
+    ).resolves.toEqual(expected);
+  });
+});
