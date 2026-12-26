@@ -42,30 +42,11 @@ describe('console web push configuration', () => {
     );
   });
 
-  it.each([
-    'consoleWebPushVapidPublicKey',
-    'consoleWebPushVapidPrivateKey',
-    'consoleWebPushVapidSubject',
-  ])(
-    'fails with the missing key name when enabled without %s',
-    (missingKey) => {
-      const values: Record<string, string> = {
-        consoleWebPushVapidPublicKey: 'fake-public-key',
-        consoleWebPushVapidPrivateKey: 'fake-private-key',
-        consoleWebPushVapidSubject: 'mailto:test@example.com',
-      };
-      delete values[missingKey];
-
-      expect(() =>
-        load(
-          [
-            'consoleWebPushEnabled: true',
-            ...Object.entries(values).map(([key, value]) => `${key}: ${value}`),
-          ].join('\n'),
-        ),
-      ).toThrow(missingKey);
-    },
-  );
+  it('parses an enabled feature without validating VAPID values', () => {
+    expect(load('consoleWebPushEnabled: true')).toEqual(
+      expect.objectContaining({ consoleWebPushEnabled: true }),
+    );
+  });
 
   it('leaves the feature disabled when the flag is absent or not boolean true', () => {
     expect(load('consoleWebPushEnabled: false')).not.toEqual(

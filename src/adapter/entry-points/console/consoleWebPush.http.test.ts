@@ -13,7 +13,7 @@ const request = (
   method: string,
   requestPath: string,
   body?: unknown,
-): Promise<{ statusCode: number; body: Record<string, unknown> }> => {
+): Promise<{ statusCode: number; body: Record<string, unknown> | string }> => {
   const address = server.address();
   if (address === null || typeof address === 'string')
     throw new Error('server is not listening');
@@ -34,11 +34,18 @@ const request = (
         const chunks: Uint8Array[] = [];
         response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
         response.on('end', () => {
-          const parsed: unknown = JSON.parse(
-            Buffer.concat(chunks).toString('utf8'),
-          );
-          if (!isRecord(parsed)) throw new Error('response body is not an object');
-          resolve({ statusCode: response.statusCode ?? 0, body: parsed });
+          const rawBody = Buffer.concat(chunks).toString('utf8');
+          try {
+            const parsed: unknown = JSON.parse(rawBody);
+            if (isRecord(parsed)) {
+              resolve({ statusCode: response.statusCode ?? 0, body: parsed });
+              return;
+            }
+          } catch {
+            resolve({ statusCode: response.statusCode ?? 0, body: rawBody });
+            return;
+          }
+          resolve({ statusCode: response.statusCode ?? 0, body: rawBody });
         });
       },
     );
@@ -153,6 +160,7 @@ describe('console web push HTTP contract', () => {
         },
       );
       expect(subscription.statusCode).toBe(404);
+      expect(subscription.body).toBe('Not Found');
     } finally {
       await stopWebServer(disabledServer);
     }
