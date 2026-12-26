@@ -92,7 +92,9 @@ describe('FileSystemConsoleWebPushSubscriptionStore', () => {
       ]),
     );
     await expect(store.list()).resolves.not.toEqual(
-      expect.arrayContaining([record('https://fcm.googleapis.com/fcm/send/remove')]),
+      expect.arrayContaining([
+        record('https://fcm.googleapis.com/fcm/send/remove'),
+      ]),
     );
   });
 });
