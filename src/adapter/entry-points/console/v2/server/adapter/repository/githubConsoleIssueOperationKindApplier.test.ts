@@ -347,23 +347,6 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       },
     },
     {
-      name: 'attachment upload',
-      operation: createOperation('AttachmentUpload', {
-        kind: 'AttachmentUpload',
-        fileName: 'a.txt',
-        contentBase64: 'YQ==',
-      }),
-      expectedWrites: (_repository, context) => {
-        expect(
-          context.attachmentRepository.uploadAttachment,
-        ).toHaveBeenCalledWith({
-          issueOrPullRequestUrl: itemUrl,
-          fileName: 'a.txt',
-          content: Buffer.from('a'),
-        });
-      },
-    },
-    {
       name: 'rename issue',
       operation: createOperation('IssueRename', {
         kind: 'IssueRename',
@@ -937,9 +920,12 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     expect(repository.createPullRequestReviewComment).not.toHaveBeenCalled();
   });
 
-  it('does not duplicate an attachment upload when the retried operation is already visible in GitHub state', async () => {
+  it('posts the uploaded attachment markdown and operation marker once', async () => {
     const repository = createIssueRepositoryFake();
     const attachmentRepository = createAttachmentRepositoryFake();
+    attachmentRepository.uploadAttachment.mockResolvedValue([
+      { fileName: 'a.txt', status: 'uploaded', markdown: '![a](url)' },
+    ]);
     const context = createContext(repository);
     context.attachmentRepository = attachmentRepository;
     const operation = createOperation('AttachmentUpload', {
@@ -952,20 +938,25 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     await expect(applier.apply('example', operation)).resolves.toEqual({
       kind: 'applied',
     });
-    repository.getIssueOrPullRequestBody.mockResolvedValue(
-      `${issue.body}\n${marker}`,
+    expect(repository.createCommentByUrl).toHaveBeenCalledTimes(1);
+    expect(repository.createCommentByUrl).toHaveBeenCalledWith(
+      itemUrl,
+      `![a](url)\n${marker}`,
     );
-
-    await expect(applier.apply('example', operation)).resolves.toEqual({
-      kind: 'applied',
+    expect(attachmentRepository.uploadAttachment).toHaveBeenCalledWith({
+      issueOrPullRequestUrl: itemUrl,
+      fileName: 'a.txt',
+      content: Buffer.from('a'),
     });
-
-    expect(attachmentRepository.uploadAttachment).toHaveBeenCalledTimes(1);
+    expect(repository.getIssueOrPullRequestBody).not.toHaveBeenCalled();
+    expect(repository.updateIssueBody).not.toHaveBeenCalled();
   });
 
-  it('applies an attachment upload once when the marker write fails after the upload succeeds', async () => {
+  it('does not upload or post again after a marked attachment comment exists', async () => {
     const repository = createIssueRepositoryFake();
-    repository.updateIssueBody.mockRejectedValueOnce(new Error('write failed'));
+    repository.getIssueOrPullRequestComments.mockResolvedValue([
+      { id: 1, author: 'author', body: `![a](url)\n${marker}`, createdAt: now },
+    ]);
     const attachmentRepository = createAttachmentRepositoryFake();
     const context = createContext(repository);
     context.attachmentRepository = attachmentRepository;
@@ -979,7 +970,134 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     await expect(applier.apply('example', operation)).resolves.toEqual({
       kind: 'applied',
     });
-    expect(attachmentRepository.uploadAttachment).toHaveBeenCalledTimes(1);
+    expect(attachmentRepository.uploadAttachment).not.toHaveBeenCalled();
+    expect(repository.createCommentByUrl).not.toHaveBeenCalled();
+  });
+
+  it('retries upload and comment after upload succeeded but comment posting failed', async () => {
+    const repository = createIssueRepositoryFake();
+    repository.createCommentByUrl.mockRejectedValueOnce(
+      new Error('write failed'),
+    );
+    const attachmentRepository = createAttachmentRepositoryFake();
+    attachmentRepository.uploadAttachment.mockResolvedValue([
+      { fileName: 'a.txt', status: 'uploaded', markdown: '![a](url)' },
+    ]);
+    const context = createContext(repository);
+    context.attachmentRepository = attachmentRepository;
+    const operation = createOperation('AttachmentUpload', {
+      kind: 'AttachmentUpload',
+      fileName: 'a.txt',
+      contentBase64: 'YQ==',
+    });
+    const applier = createGitHubConsoleIssueOperationKindApplier(context);
+
+    await expect(applier.apply('example', operation)).resolves.toEqual({
+      kind: 'retryable',
+      reason: 'githubRequestFailed',
+    });
+    await expect(applier.apply('example', operation)).resolves.toEqual({
+      kind: 'applied',
+    });
+    expect(attachmentRepository.uploadAttachment).toHaveBeenCalledTimes(2);
+    expect(repository.createCommentByUrl).toHaveBeenCalledTimes(2);
+    expect(repository.createCommentByUrl).toHaveBeenLastCalledWith(
+      itemUrl,
+      `![a](url)\n${marker}`,
+    );
+  });
+
+  it('returns retryable when attachment upload rejects', async () => {
+    const repository = createIssueRepositoryFake();
+    const attachmentRepository = createAttachmentRepositoryFake();
+    const failure = new Error('upload failed');
+    attachmentRepository.uploadAttachment.mockRejectedValue(failure);
+    const context = createContext(repository);
+    context.attachmentRepository = attachmentRepository;
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(context).apply(
+        'example',
+        createOperation('AttachmentUpload', {
+          kind: 'AttachmentUpload',
+          fileName: 'a.txt',
+          contentBase64: 'YQ==',
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'retryable', reason: 'githubRequestFailed' });
+    expect(repository.createCommentByUrl).not.toHaveBeenCalled();
+  });
+
+  it('returns retryable for a failed upload result without posting a comment', async () => {
+    const repository = createIssueRepositoryFake();
+    const attachmentRepository = createAttachmentRepositoryFake();
+    attachmentRepository.uploadAttachment.mockResolvedValue([
+      {
+        fileName: 'a.txt',
+        status: 'failed',
+        error: 'upload failed',
+        permanent: false,
+      },
+    ]);
+    const context = createContext(repository);
+    context.attachmentRepository = attachmentRepository;
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(context).apply(
+        'example',
+        createOperation('AttachmentUpload', {
+          kind: 'AttachmentUpload',
+          fileName: 'a.txt',
+          contentBase64: 'YQ==',
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'retryable', reason: 'githubRequestFailed' });
+    expect(repository.createCommentByUrl).not.toHaveBeenCalled();
+  });
+
+  it('returns retryable when attachment comment posting rejects', async () => {
+    const repository = createIssueRepositoryFake();
+    repository.createCommentByUrl.mockRejectedValue(new Error('write failed'));
+    const attachmentRepository = createAttachmentRepositoryFake();
+    attachmentRepository.uploadAttachment.mockResolvedValue('![a](url)');
+    const context = createContext(repository);
+    context.attachmentRepository = attachmentRepository;
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(context).apply(
+        'example',
+        createOperation('AttachmentUpload', {
+          kind: 'AttachmentUpload',
+          fileName: 'a.txt',
+          contentBase64: 'YQ==',
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'retryable', reason: 'githubRequestFailed' });
+  });
+
+  it('reads attachment application state from the marked comment', async () => {
+    const repository = createIssueRepositoryFake();
+    const context = createContext(repository);
+    const operation = createOperation('AttachmentUpload', {
+      kind: 'AttachmentUpload',
+      fileName: 'a.txt',
+      contentBase64: 'YQ==',
+    });
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(
+        context,
+      ).readApplicationState('example', operation),
+    ).resolves.toEqual({ kind: 'notApplied' });
+    repository.getIssueOrPullRequestComments.mockResolvedValue([
+      { id: 1, author: 'author', body: marker, createdAt: now },
+    ]);
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(
+        context,
+      ).readApplicationState('example', operation),
+    ).resolves.toEqual({ kind: 'applied' });
+    expect(repository.getIssueOrPullRequestBody).not.toHaveBeenCalled();
   });
 
   it.each([
