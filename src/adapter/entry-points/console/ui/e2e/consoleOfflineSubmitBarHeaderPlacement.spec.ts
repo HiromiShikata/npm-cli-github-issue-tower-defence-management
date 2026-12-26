@@ -130,36 +130,45 @@ const assertHeaderControlsAreOperable = async (page: Page) => {
     if (bottom === null || top === null) {
       throw new Error('Console tab bars are missing');
     }
-    const tabResults = [
-      ...bottom.querySelectorAll<HTMLElement>('.console-tab'),
-    ].map((tab) => {
-      tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      const tabBox = tab.getBoundingClientRect();
-      const bar = document.querySelector<HTMLElement>('.console-offline-bar');
-      if (bar === null) return false;
-      const barBox = bar.getBoundingClientRect();
-      const hit = document.elementFromPoint(
-        tabBox.left + tabBox.width / 2,
-        tabBox.top + tabBox.height / 2,
-      );
-      return (
-        hit !== null &&
-        tab.contains(hit) &&
-        (tabBox.right <= barBox.left || tabBox.left >= barBox.right)
-      );
-    });
+    const tabResults =
+      window.innerWidth <= 412
+        ? [...bottom.querySelectorAll<HTMLElement>('.console-tab')].map(
+            (tab) => {
+              tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              const tabBox = tab.getBoundingClientRect();
+              const bar = document.querySelector<HTMLElement>(
+                '.console-offline-bar',
+              );
+              if (bar === null) return false;
+              const barBox = bar.getBoundingClientRect();
+              const hit = document.elementFromPoint(
+                tabBox.left + tabBox.width / 2,
+                tabBox.top + tabBox.height / 2,
+              );
+              return (
+                hit !== null &&
+                tab.contains(hit) &&
+                (tabBox.right <= barBox.left || tabBox.left >= barBox.right)
+              );
+            },
+          )
+        : [];
     return [
       ...tabResults,
-      ...assertControlsAtScrollPosition(
-        '.console-tabbar-bottom',
-        '.console-tab',
-        0,
-      ),
-      ...assertControlsAtScrollPosition(
-        '.console-tabbar-bottom',
-        '.console-tab',
-        bottom.scrollWidth - bottom.clientWidth,
-      ),
+      ...(window.innerWidth > 412
+        ? [
+            ...assertControlsAtScrollPosition(
+              '.console-tabbar-bottom',
+              '.console-tab',
+              0,
+            ),
+            ...assertControlsAtScrollPosition(
+              '.console-tabbar-bottom',
+              '.console-tab',
+              bottom.scrollWidth - bottom.clientWidth,
+            ),
+          ]
+        : []),
       ...assertControlsAtScrollPosition('.console-tabbar-top', 'button, a', 0),
       ...assertControlsAtScrollPosition(
         '.console-tabbar-top',
@@ -268,6 +277,9 @@ const assertIndicatorLayout = async (
   expect(summary.x).toBeGreaterThanOrEqual(0);
   expect(summary.x + summary.width).toBeLessThanOrEqual(viewport?.width ?? 0);
   if ((viewport?.width ?? 0) <= 412) {
+    expect(indicator.x + indicator.width).toBeGreaterThanOrEqual(
+      (viewport?.width ?? 0) - 16,
+    );
     expect(indicator.y).toBeGreaterThanOrEqual(bottom.y);
     expect(indicator.y + indicator.height).toBeLessThanOrEqual(
       bottom.y + bottom.height,
