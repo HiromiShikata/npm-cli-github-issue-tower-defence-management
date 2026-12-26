@@ -12,12 +12,24 @@ export type InTmuxByHumanLiveIssueState = {
   statusName: string | null;
 };
 
+export const inTmuxByHumanDataUrlsOf = (data: InTmuxByHumanData): string[] =>
+  [
+    ...data.v1.flatMap((group) => group.urls),
+    ...data.v2.flatMap((group) => group.urls.map((entry) => entry.url)),
+    ...(data.v3?.groups.flatMap((group) =>
+      group.urls.map((entry) => entry.url),
+    ) ?? []),
+    ...(data.v4?.groups.flatMap((group) =>
+      group.sessions.map((session) => session.name),
+    ) ?? []),
+  ].filter((url, index, allUrls) => allUrls.indexOf(url) === index);
+
 export class InTmuxByHumanDataRemoveStaleUseCase {
   run = (input: {
     data: InTmuxByHumanData;
     liveIssueStates: ReadonlyMap<string, InTmuxByHumanLiveIssueState>;
   }): InTmuxByHumanData => {
-    const urls = this.urlsOf(input.data);
+    const urls = inTmuxByHumanDataUrlsOf(input.data);
     for (const url of urls) {
       if (!input.liveIssueStates.has(url)) {
         throw new Error(`Missing live issue state for ${url}`);
@@ -38,18 +50,6 @@ export class InTmuxByHumanDataRemoveStaleUseCase {
       v4: input.data.v4 ? this.filterV4(input.data.v4, isKept) : null,
     };
   };
-
-  private urlsOf = (data: InTmuxByHumanData): string[] =>
-    [
-      ...data.v1.flatMap((group) => group.urls),
-      ...data.v2.flatMap((group) => group.urls.map((entry) => entry.url)),
-      ...(data.v3?.groups.flatMap((group) =>
-        group.urls.map((entry) => entry.url),
-      ) ?? []),
-      ...(data.v4?.groups.flatMap((group) =>
-        group.sessions.map((session) => session.name),
-      ) ?? []),
-    ].filter((url, index, allUrls) => allUrls.indexOf(url) === index);
 
   private filterV1 = (
     groups: InTmuxByHumanGroupV1[],

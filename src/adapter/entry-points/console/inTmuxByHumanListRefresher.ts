@@ -1,22 +1,32 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { parse } from 'yaml';
-import { InTmuxByHumanDataRemoveStaleUseCase } from '../../../domain/usecases/intmux/InTmuxByHumanDataRemoveStaleUseCase';
+import {
+  InTmuxByHumanDataRemoveStaleUseCase,
+  InTmuxByHumanLiveIssueState,
+  inTmuxByHumanDataUrlsOf,
+} from '../../../domain/usecases/intmux/InTmuxByHumanDataRemoveStaleUseCase';
 import type { InTmuxByHumanData } from '../../../domain/usecases/intmux/GenerateInTmuxByHumanDataUseCase';
 import { fetchInTmuxByHumanLiveIssueStates } from '../../repositories/issue/GraphqlIssueLiveStateRepository';
 
 type FetchLiveIssueStates = (
   issueUrls: readonly string[],
-) => Promise<
-  ReadonlyMap<
-    string,
-    import('../../../domain/usecases/intmux/InTmuxByHumanDataRemoveStaleUseCase').InTmuxByHumanLiveIssueState
-  >
->;
+) => Promise<ReadonlyMap<string, InTmuxByHumanLiveIssueState>>;
 
 type ListFile = { name: string; value: unknown };
 
-const parseJson = (content: string): unknown => parse(content);
+const parseJson = (filePath: string, content: string): unknown => {
+  try {
+    const parsed: unknown = JSON.parse(content);
+    return parsed;
+  } catch (error: unknown) {
+    throw new Error(
+      `Failed to parse JSON list file ${filePath}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+      { cause: error },
+    );
+  }
+};
 
 const valueOf = (files: ListFile[], name: string): unknown =>
   files.find((file) => file.name === name)?.value ?? null;
@@ -83,26 +93,8 @@ const fileNames = (pjcode: string): string[] => [
   `${pjcode}.v4.json`,
 ];
 
-const urlsOf = (data: InTmuxByHumanData): string[] =>
-  [
-    ...data.v1.flatMap((group) => group.urls),
-    ...data.v2.flatMap((group) => group.urls.map((entry) => entry.url)),
-    ...(data.v3?.groups.flatMap((group) =>
-      group.urls.map((entry) => entry.url),
-    ) ?? []),
-    ...(data.v4?.groups.flatMap((group) =>
-      group.sessions.map((session) => session.name),
-    ) ?? []),
-  ].filter((url, index, urls) => urls.indexOf(url) === index);
-
-const writeChangedFile = (
-  filePath: string,
-  value: unknown,
-  staleIssueWasRemoved: boolean,
-): void => {
-  const content = `${JSON.stringify(value, null, 2)}${
-    staleIssueWasRemoved && filePath.endsWith('.v2.json') ? '\n\n' : '\n'
-  }`;
+const writeChangedFile = (filePath: string, value: unknown): void => {
+  const content = `${JSON.stringify(value, null, 2)}\n`;
   if (fs.readFileSync(filePath, 'utf8') === content) return;
   const temporaryPath = `${filePath}.tmp`;
   fs.writeFileSync(temporaryPath, content);
@@ -121,20 +113,36 @@ export const refreshInTmuxByHumanListFiles = async (input: {
     .filter(({ name }) => fs.existsSync(path.join(input.dataDir, name)))
     .map(({ name }) => ({
       name,
-      value: parseJson(fs.readFileSync(path.join(input.dataDir, name), 'utf8')),
+      value: parseJson(
+        path.join(input.dataDir, name),
+        fs.readFileSync(path.join(input.dataDir, name), 'utf8'),
+      ),
     }));
   if (files.length === 0) return { removedIssueUrls: [] };
   const v1Value = valueOf(files, `${input.pjcode}.json`);
   const v2Value = valueOf(files, `${input.pjcode}.v2.json`);
   const v3Value = valueOf(files, `${input.pjcode}.v3.json`);
   const v4Value = valueOf(files, `${input.pjcode}.v4.json`);
+  const listFileGuards: Record<string, (value: unknown) => boolean> = {
+    [`${input.pjcode}.json`]: isV1,
+    [`${input.pjcode}.v2.json`]: isV2,
+    [`${input.pjcode}.v3.json`]: isV3,
+    [`${input.pjcode}.v4.json`]: isV4,
+  };
+  for (const file of files) {
+    if (!listFileGuards[file.name](file.value)) {
+      throw new Error(
+        `Invalid in-tmux-by-human list file ${path.join(input.dataDir, file.name)}`,
+      );
+    }
+  }
   const data: InTmuxByHumanData = {
     v1: isV1(v1Value) ? v1Value : [],
     v2: isV2(v2Value) ? v2Value : [],
     v3: isV3(v3Value) ? v3Value : null,
     v4: isV4(v4Value) ? v4Value : null,
   };
-  const issueUrls = urlsOf(data);
+  const issueUrls = inTmuxByHumanDataUrlsOf(data);
   const fetchLiveIssueStates =
     input.fetchLiveIssueStates ??
     ((urls: readonly string[]) =>
@@ -148,7 +156,7 @@ export const refreshInTmuxByHumanListFiles = async (input: {
     data,
     liveIssueStates,
   });
-  const filteredUrls = new Set(urlsOf(filtered));
+  const filteredUrls = new Set(inTmuxByHumanDataUrlsOf(filtered));
   const removedIssueUrls = issueUrls.filter((url) => !filteredUrls.has(url));
   const values: Record<string, unknown> = {
     [`${input.pjcode}.json`]: filtered.v1,
@@ -157,11 +165,7 @@ export const refreshInTmuxByHumanListFiles = async (input: {
     [`${input.pjcode}.v4.json`]: filtered.v4,
   };
   for (const file of files) {
-    writeChangedFile(
-      path.join(input.dataDir, file.name),
-      values[file.name],
-      removedIssueUrls.length > 0,
-    );
+    writeChangedFile(path.join(input.dataDir, file.name), values[file.name]);
   }
   return { removedIssueUrls };
 };
