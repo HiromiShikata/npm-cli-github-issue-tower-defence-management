@@ -290,9 +290,9 @@ test('shows every cached production-size list video within 200 ms', async ({
     );
     const commentRenderElapsedMs =
       measurement.commentMediaAttachedTime - measurement.clickTime;
-    Object.entries(requestStartBySource).forEach(([source, requestStart]) =>
-      console.log(JSON.stringify({ source, requestStart })),
-    );
+    Object.entries(requestStartBySource).forEach(([source, requestStart]) => {
+      console.log(JSON.stringify({ source, requestStart }));
+    });
     console.log(
       JSON.stringify({
         frameElapsedMs,
