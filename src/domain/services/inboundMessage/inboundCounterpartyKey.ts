@@ -181,7 +181,7 @@ const companyNameDescribesReceivedMessage = (
   text: string,
   matchEnd: number,
 ): boolean =>
-  /^\s*(?:(?:（[^）]*）|\([^)]*\))\s*)?(?:から|より)/.test(
+  /^\s*(?:(?:（[^）]*）|\([^)]*\))\s*)?(?:から|より|の返事|の返信)/.test(
     text.slice(matchEnd),
   );
 
@@ -326,7 +326,7 @@ export const counterpartyRecordOwnerIssueUrls = (
   const waitingEntries = [...latestMentionTimeByUrl.entries()].filter(
     ([issueUrl, sentTime]) =>
       !(repliesByUrl.get(issueUrl) ?? []).some(
-        (replyTime) => replyTime > sentTime && replyTime <= receipt,
+        (replyTime) => replyTime > sentTime && replyTime < receipt,
       ),
   );
   if (waitingEntries.length === 0) return [];
@@ -426,7 +426,7 @@ export const counterpartyRecordCandidatesOf = (
         (reply) =>
           `${reply.key.kind}:${reply.key.value}` === keyValue &&
           Date.parse(reply.repliedAtIso) > mention.time &&
-          Date.parse(reply.repliedAtIso) <= Date.parse(message.sentAtIso),
+          Date.parse(reply.repliedAtIso) < Date.parse(message.sentAtIso),
       );
     });
     if (waiting.length > 0) return [];
