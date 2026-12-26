@@ -808,4 +808,42 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       replace: [],
     });
   });
+
+  it('drops a held reservation for a later result-JSON report even when the report does not reference the record', async () => {
+    const pending = inputPendingFor(issueUrl);
+    const preparation = makeWakeUseCase({
+      issue: { url: issueUrl, status: 'Preparation' },
+      pending,
+    });
+    await preparation.useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+    const retained: InboundWakePending = {
+      ...pending[0],
+      heldInPreparation: true,
+    };
+    const awaiting = makeWakeUseCase({
+      pending: [retained],
+      comments: [
+        recordComment('2026-12-13T11:00:00.000Z'),
+        agentReport('2026-12-13T11:11:00.000Z'),
+      ],
+    });
+    const result = await awaiting.useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T13:00:00.000Z',
+      dryRun: false,
+    });
+    expect(result.woken).toEqual([]);
+    expect(result.skipped).toEqual([
+      { issueUrl, reason: 'agentReportAfterRecord' },
+    ]);
+    expect(awaiting.issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(awaiting.wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: [retained],
+      replace: [],
+    });
+  });
 });
