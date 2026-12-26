@@ -964,41 +964,11 @@ export type ConsoleOperationUploadedAttachmentRecordResult =
   | { kind: 'recorded'; ledger: ConsoleOperationLedger }
   | { kind: 'noApplyingEntry' };
 
-type ConsoleOperationLedgerEntryInput = {
-  operation: {
-    operationId: string;
-    kind: string;
-    projectItemId: string | null;
-  };
-  outcome: { kind: string };
-  uploadedAttachment?: ConsoleOperationUploadedAttachment;
-};
-
-type ConsoleOperationLedgerInput = {
-  entries: ConsoleOperationLedgerEntryInput[];
-};
-
-const isConsoleOperationLedger = (
-  ledger: ConsoleOperationLedgerInput,
-): ledger is ConsoleOperationLedger =>
-  ledger.entries.every(
-    (entry) =>
-      consoleOperationKindParse(entry.operation.kind).kind === 'parsed' &&
-      (entry.outcome.kind === 'applying' ||
-        entry.outcome.kind === 'applied' ||
-        entry.outcome.kind === 'rejected' ||
-        entry.outcome.kind === 'retryable' ||
-        entry.outcome.kind === 'unsupportedKind'),
-  );
-
 export const consoleOperationLedgerRecordUploadedAttachment = (
-  ledger: ConsoleOperationLedgerInput,
+  ledger: ConsoleOperationLedger,
   operation: ConsoleOperation,
   uploadedAttachment: ConsoleOperationUploadedAttachment,
 ): ConsoleOperationUploadedAttachmentRecordResult => {
-  if (!isConsoleOperationLedger(ledger)) {
-    return { kind: 'noApplyingEntry' };
-  }
   const applyingEntry = ledger.entries.find(
     (entry) =>
       entry.operation.operationId === operation.operationId &&
@@ -1020,7 +990,7 @@ export const consoleOperationLedgerRecordUploadedAttachment = (
 };
 
 export const consoleOperationLedgerUploadedAttachment = (
-  ledger: ConsoleOperationLedgerInput,
+  ledger: ConsoleOperationLedger,
   operation: ConsoleOperation,
 ): ConsoleOperationUploadedAttachment | null => {
   const entry = ledger.entries.find(
