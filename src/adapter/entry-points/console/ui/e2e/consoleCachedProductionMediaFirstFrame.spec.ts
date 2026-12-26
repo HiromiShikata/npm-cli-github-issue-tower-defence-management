@@ -145,7 +145,11 @@ const installNavigationMediaMeasurement = async (
         requestStartMs: number | null;
       };
     };
-    const measurement = {
+    const measurement: {
+      startedAt: number;
+      firstFrameElapsedMs: number | null;
+      requestStartMs: number | null;
+    } = {
       startedAt: performance.now(),
       firstFrameElapsedMs: null,
       requestStartMs: null,
@@ -202,6 +206,49 @@ const readNavigationFirstFrameElapsedMs = async (
   return elapsedMs;
 };
 
+const readStoredOpenedItemUrl = async (
+  page: import('@playwright/test').Page,
+  commentText: string,
+): Promise<string | null> =>
+  page.evaluate(async (commentText) => {
+    const cache = await caches.open('console-api-v1');
+    const entries = await cache.keys();
+    const commentEntries = entries.filter(
+      (entry) => new URL(entry.url).pathname === '/api/comments',
+    );
+    for (const commentEntry of commentEntries) {
+      const commentResponse = await cache.match(commentEntry);
+      if (commentResponse === undefined) continue;
+      const commentPayload = (await commentResponse.json()) as {
+        comments?: Array<{ body?: unknown }>;
+      };
+      if (
+        !commentPayload.comments?.some(
+          (comment) => comment.body === commentText,
+        )
+      ) {
+        continue;
+      }
+      const itemUrl = new URL(commentEntry.url).searchParams.get('url');
+      if (itemUrl === null) continue;
+      const bodyEntry = entries.find((entry) => {
+        const entryUrl = new URL(entry.url);
+        return (
+          entryUrl.pathname === '/api/itembody' &&
+          entryUrl.searchParams.get('url') === itemUrl
+        );
+      });
+      if (bodyEntry === undefined) continue;
+      const bodyResponse = await cache.match(bodyEntry);
+      if (bodyResponse === undefined) continue;
+      const bodyPayload = (await bodyResponse.json()) as { body?: unknown };
+      if (typeof bodyPayload.body === 'string' && bodyPayload.body !== '') {
+        return itemUrl;
+      }
+    }
+    return null;
+  }, commentText);
+
 test('shows a cached production-size detail video within 200 ms on direct navigation and reload', async ({
   page,
 }) => {
@@ -255,7 +302,25 @@ test('shows a cached production-size detail video within 200 ms on direct naviga
     )
       .toBe(true);
 
+    const detailStoreStartedAt = Date.now();
+    await expect
+      .poll(
+        () => readStoredOpenedItemUrl(page, commentBody),
+        { timeout: 90_000 },
+      )
+      .toMatch(/^https:\/\/github\.com\//);
+    const storedOpenedItemUrl = await readStoredOpenedItemUrl(page, commentBody);
+    if (storedOpenedItemUrl === null) {
+      throw new Error('The opened item detail was not stored');
+    }
+    console.log(`production-opened-item-url: ${storedOpenedItemUrl}`);
+    console.log(
+      `production-opened-detail-store-ms: ${Date.now() - detailStoreStartedAt}`,
+    );
+
     const directDetailUrl = page.url();
+    expect(new URL(directDetailUrl).hash).toMatch(/^#item\/.+/);
+    console.log(`production-opened-detail-url: ${directDetailUrl}`);
     await page.goto(directDetailUrl, { waitUntil: 'commit' });
     await expect(page.locator('.console-detail-body video')).toHaveCount(1);
     const directElapsedMs = await readNavigationFirstFrameElapsedMs(page);
