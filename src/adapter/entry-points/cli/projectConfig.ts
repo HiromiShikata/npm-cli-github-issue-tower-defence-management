@@ -37,7 +37,6 @@ export type ConfigFile = {
   consoleWebPushVapidPublicKey?: string;
   consoleWebPushVapidPrivateKey?: string;
   consoleWebPushVapidSubject?: string;
-  dashboardOnlyConsoleAccessToken?: string;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   previousConsoleAccessToken?: string;
   previousConsoleAccessTokenExpiresAt?: string;
@@ -371,10 +370,6 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
       consoleWebPushVapidSubject: getStringValue(
         parsed,
         'consoleWebPushVapidSubject',
-      ),
-      dashboardOnlyConsoleAccessToken: getStringValue(
-        parsed,
-        'dashboardOnlyConsoleAccessToken',
       ),
       consoleTimeTrackingSelection:
         getConsoleTimeTrackingSelectionValue(parsed),

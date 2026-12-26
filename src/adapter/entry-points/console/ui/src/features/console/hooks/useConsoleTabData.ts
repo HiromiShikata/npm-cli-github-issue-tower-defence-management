@@ -50,6 +50,7 @@ import {
   CONSOLE_LIST_READ_TIMEOUT_MS,
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
 } from '../lib/consoleTimings';
+import { isConsoleWebPushEnabled } from '../lib/consoleWebPushState';
 import type { ClientDiagnosticListHydrationPhase } from '../logic/clientDiagnosticsContract';
 import type { ConsoleCreateTaskDialogSnapshot } from '../logic/createTaskProject';
 import type {
@@ -61,7 +62,6 @@ import type {
 } from '../logic/types';
 import { CONSOLE_TABS } from '../logic/types';
 import { parseTabFromPath } from './useConsoleNavigation';
-import { isConsoleWebPushEnabled } from '../lib/consoleWebPushState';
 
 export type ConsoleTabSnapshot = {
   items: ConsoleListItem[];

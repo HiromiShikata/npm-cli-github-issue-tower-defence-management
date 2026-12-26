@@ -2,6 +2,24 @@ import type * as http from 'node:http';
 import type { ConsoleWebPushSubscriptionStore } from './consoleWebPushSubscriptionStore';
 import { readConsoleWebPushCurrentRevision } from './consoleWebPushRevision';
 
+const allowedPushServiceHostnames = new Set([
+  'fcm.googleapis.com',
+  'updates.push.services.mozilla.com',
+  'web.push.apple.com',
+]);
+
+const isAllowedPushServiceEndpoint = (endpoint: string): boolean => {
+  try {
+    const url = new URL(endpoint);
+    return (
+      url.protocol === 'https:' &&
+      (allowedPushServiceHostnames.has(url.hostname) ||
+        url.hostname.endsWith('.notify.windows.com'))
+    );
+  } catch {
+    return false;
+  }
+};
 export const handleConsoleWebPushSubscriptionRequest = async (input: {
   request: http.IncomingMessage;
   response: http.ServerResponse;
@@ -33,7 +51,7 @@ export const handleConsoleWebPushSubscriptionRequest = async (input: {
     !('endpoint' in parsed) ||
     !('keys' in parsed) ||
     typeof parsed.endpoint !== 'string' ||
-    !parsed.endpoint.startsWith('https://') ||
+    !isAllowedPushServiceEndpoint(parsed.endpoint) ||
     typeof parsed.keys !== 'object' ||
     parsed.keys === null ||
     !('p256dh' in parsed.keys) ||

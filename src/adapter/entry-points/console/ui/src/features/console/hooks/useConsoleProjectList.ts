@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchProjectList,
-  saveConsoleWebPushSubscription,
   type ProjectActionableCounts,
   type ProjectListResponse,
+  saveConsoleWebPushSubscription,
 } from '../lib/consoleApi';
-import type { ConsoleFieldOption, ConsoleStoryEntry } from '../logic/types';
-import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from './useConsoleTabData';
 import {
   enableConsoleWebPush,
   subscribeConsoleWebPush,
 } from '../lib/consoleWebPushSubscription';
+import type { ConsoleFieldOption, ConsoleStoryEntry } from '../logic/types';
+import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from './useConsoleTabData';
 
 export type ConsoleProjectListState = {
   pjcodes: string[];

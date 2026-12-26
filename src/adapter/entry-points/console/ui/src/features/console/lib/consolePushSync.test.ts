@@ -4,8 +4,8 @@ import {
   writeStoredConsoleLists,
 } from './consoleDeviceStore';
 import {
-  handleConsolePush,
   CONSOLE_PUSH_NOTIFICATION_TAG,
+  handleConsolePush,
 } from './consolePushSync';
 
 describe('handleConsolePush', () => {
