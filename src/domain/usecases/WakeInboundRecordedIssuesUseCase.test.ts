@@ -677,11 +677,15 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     });
   });
 
-  it('reports comment lookup failures and retains the reservation', async () => {
+  it('wakes a plain reservation when comment lookup fails', async () => {
     const issueUrl = 'https://github.com/example-org/example-tasks/issues/3';
+    const plainEntry: InboundWakePending = {
+      issueUrl,
+      recordedAtIso: '2026-12-13T11:10:00.000Z',
+    };
     const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
       issue: { url: issueUrl, status: 'Awaiting Owner' },
-      pending: [{ issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' }],
+      pending: [plainEntry],
       commentError: new Error('comment lookup unavailable'),
     });
     const result = await useCase.execute({
@@ -689,6 +693,58 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       nowIso: '2026-12-13T12:00:00.000Z',
       dryRun: false,
     });
+    expect(result.failed).toEqual([]);
+    expect(result.woken).toHaveLength(1);
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: [plainEntry],
+      replace: [],
+    });
+  });
+
+  it('does not read issue comments for a due reservation that was not held', async () => {
+    const plainEntry: InboundWakePending = {
+      issueUrl,
+      recordedAtIso: recordTime,
+    };
+    const { useCase, issueCommentRepository, wakeStateRepository } =
+      makeWakeUseCase({
+        pending: [plainEntry],
+      });
+
+    const result = await useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+
+    expect(result.woken).toHaveLength(1);
+    expect(issueCommentRepository.getCommentsFromIssue).not.toHaveBeenCalled();
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: [plainEntry],
+      replace: [],
+    });
+  });
+
+  it('keeps a held reservation pending when its comment lookup fails', async () => {
+    const heldEntry: InboundWakePending = {
+      issueUrl,
+      recordedAtIso: recordTime,
+      heldInPreparation: true,
+      messageSource,
+    };
+    const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
+      pending: [heldEntry],
+      commentError: new Error('comment lookup unavailable'),
+    });
+
+    const result = await useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+
+    expect(result.woken).toEqual([]);
     expect(result.failed).toEqual([
       { issueUrl, reason: 'comment lookup unavailable' },
     ]);
