@@ -92,6 +92,23 @@
   color: #3fb950;
   font-weight: 600;
 }
+.console-detail-ci-failing,
+.console-detail-merge-conflict {
+  border-color: #f85149;
+  color: #f85149;
+}
+.console-detail-merge-unknown {
+  border-color: #8b949e;
+  color: #8b949e;
+  font-weight: 400;
+}
+.console-detail-outofdate-chip {
+  padding: 4px 8px;
+  border: 1px solid #d29922;
+  border-radius: 4px;
+  color: #d29922;
+  font-size: 0.875rem;
+}
 .console-panel {
   max-width: 1248px;
   margin: 12px auto;

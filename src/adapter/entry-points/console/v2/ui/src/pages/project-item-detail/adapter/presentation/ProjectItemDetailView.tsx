@@ -33,24 +33,38 @@ const relativeTime = (date: Date) => {
   if (hours < 24) return `${hours}h ago`;
   return `${Math.floor(hours / 24)}d ago`;
 };
+const safeExternalHref = (target: string): string | null => {
+  const normalized = Array.from(target)
+    .filter((character) => {
+      const codePoint = character.codePointAt(0) ?? 0;
+      return codePoint > 0x20 && codePoint !== 0x7f;
+    })
+    .join('')
+    .toLowerCase();
+  return /^(https:|mailto:)/.test(normalized) ? target : null;
+};
 const inlineMarkdown = (text: string): ReactNode[] => {
   const tokens =
-    /(!?\[[^\]]+\]\([^\s)]+\)|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_)/g;
+    /(!?\[[^\]]+\]\([^)]*\)|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_)/g;
   const parts = text.split(tokens);
   return parts.map((part) => {
-    const link = part.match(/^(!?)\[([^\]]+)\]\(([^\s)]+)\)$/);
+    const link = part.match(/^(!?)\[([^\]]+)\]\(([^)]*)\)$/);
     if (link) {
+      const target = link[3].trim();
+      const href = safeExternalHref(target);
       return link[1] ? (
-        <img alt={link[2]} key={`image-${link[2]}-${link[3]}`} src={link[3]} />
-      ) : (
+        <img alt={link[2]} key={`image-${link[2]}-${target}`} src={target} />
+      ) : href ? (
         <a
-          href={link[3]}
-          key={`link-${link[2]}-${link[3]}`}
+          href={href}
+          key={`link-${link[2]}-${target}`}
           rel="noreferrer"
           target="_blank"
         >
           {link[2]}
         </a>
+      ) : (
+        link[2]
       );
     }
     if (
@@ -318,10 +332,25 @@ export const ProjectItemDetailView = ({
     return <div role="status">Item detail is not available</div>;
   const actionViews = buildProjectItemDetailActionViews(item, screen.project);
   const storyName = item.storyOptionId
-    ? screen.stories.find((story) => story.storyOptionId === item.storyOptionId)
-        ?.name
+    ? (screen.stories.find(
+        (story) => story.storyOptionId === item.storyOptionId,
+      )?.name ?? null)
     : null;
   const mergeStatus = detail.pullRequest?.mergeStatus;
+  const detailHref = safeExternalHref(detail.url ?? '');
+  const ciLabel = mergeStatus
+    ? mergeStatus.isPassedAllCiJob && mergeStatus.isCiStateSuccess
+      ? 'CI passing'
+      : 'CI failing'
+    : null;
+  const mergeLabel =
+    mergeStatus?.mergeableStatus === 'MERGEABLE'
+      ? 'No conflict'
+      : mergeStatus?.mergeableStatus === 'CONFLICTING'
+        ? 'Conflict'
+        : mergeStatus?.mergeableStatus === 'UNKNOWN'
+          ? 'Checking merge status'
+          : null;
   const fileDirectories = detail.pullRequest
     ? Array.from(
         new Set(
@@ -408,7 +437,7 @@ export const ProjectItemDetailView = ({
           {item.agent ? (
             <span className="console-detail-agent-chip">{item.agent}</span>
           ) : null}
-          {storyName ? (
+          {storyName !== null ? (
             <span className="console-detail-story-chip">
               <span className="console-story-dot" aria-hidden="true">
                 ●
@@ -416,22 +445,37 @@ export const ProjectItemDetailView = ({
               {storyName}
             </span>
           ) : null}
-          {mergeStatus?.isCiStateSuccess ? (
-            <span className="console-detail-ci-chip">CI passing</span>
+          {ciLabel ? (
+            <span
+              className={`console-detail-ci-chip ${ciLabel === 'CI failing' ? 'console-detail-ci-failing' : ''}`}
+              title={ciLabel}
+            >
+              {ciLabel}
+            </span>
           ) : null}
-          {mergeStatus &&
-          !mergeStatus.isConflicted &&
-          mergeStatus.mergeableStatus === 'MERGEABLE' ? (
-            <span className="console-detail-merge-chip">No conflict</span>
+          {mergeLabel ? (
+            <span
+              className={`console-detail-merge-chip ${mergeLabel === 'Conflict' ? 'console-detail-merge-conflict' : mergeLabel === 'Checking merge status' ? 'console-detail-merge-unknown' : ''}`}
+              title={mergeLabel}
+            >
+              {mergeLabel}
+            </span>
+          ) : null}
+          {mergeStatus?.isBranchOutOfDate ? (
+            <span className="console-detail-outofdate-chip">Out of date</span>
           ) : null}
           {detail.state === 'closed' ? (
             <span className="console-detail-closed-label">Closed</span>
           ) : null}
         </div>
         <div className="console-detail-subbar">
-          <a href={detail.url} target="_blank" rel="noreferrer">
-            #{item.number}
-          </a>
+          {detailHref ? (
+            <a href={detailHref} target="_blank" rel="noreferrer">
+              #{item.number}
+            </a>
+          ) : (
+            <span>#{item.number}</span>
+          )}
           <span className="console-detail-repo">
             {item.repositoryNameWithOwner ?? screen.project.name}
           </span>
@@ -461,17 +505,29 @@ export const ProjectItemDetailView = ({
           <span className="console-detail-depended-issue-url-label">
             Depended Issue URL
           </span>
-          {item.dependedIssueUrls.map((url) => (
-            <a
-              className="console-markdown-reference console-markdown-reference-plain"
-              href={url}
-              key={url}
-              rel="noreferrer"
-              target="_blank"
-            >
-              {url}
-            </a>
-          ))}
+          {item.dependedIssueUrls.map((url) =>
+            (() => {
+              const href = safeExternalHref(url);
+              return href ? (
+                <a
+                  className="console-markdown-reference console-markdown-reference-plain"
+                  href={href}
+                  key={url}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  {url}
+                </a>
+              ) : (
+                <span
+                  className="console-markdown-reference console-markdown-reference-plain"
+                  key={url}
+                >
+                  {url}
+                </span>
+              );
+            })(),
+          )}
         </div>
       ) : null}
       <div className="console-detail-body">
@@ -550,9 +606,16 @@ export const ProjectItemDetailView = ({
         {detail.relatedPullRequests?.map((pullRequest) => (
           <section className="console-panel" key={pullRequest.url}>
             <h2>Related pull request</h2>
-            <a href={pullRequest.url}>
-              {pullRequest.summary?.title ?? pullRequest.url}
-            </a>
+            {(() => {
+              const href = safeExternalHref(pullRequest.url);
+              return href ? (
+                <a href={href}>
+                  {pullRequest.summary?.title ?? pullRequest.url}
+                </a>
+              ) : (
+                <span>{pullRequest.summary?.title ?? pullRequest.url}</span>
+              );
+            })()}
           </section>
         ))}
       </div>
