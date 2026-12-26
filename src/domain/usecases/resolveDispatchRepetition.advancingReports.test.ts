@@ -18,7 +18,7 @@ const agentReport = (body: string, reportIndex: number): TestComment => ({
   author: 'bot',
   content: `From: :robot: worker (model)\n\nObserved at ${new Date(
     BASE_TIME.getTime() + reportIndex * 60_000,
-  ).toISOString()}\n\n${body}`,
+  ).toISOString()}\n\n${body}\n\n\`\`\`json\n{}\n\`\`\``,
   createdAt: new Date(BASE_TIME.getTime() + reportIndex * 60_000),
 });
 
