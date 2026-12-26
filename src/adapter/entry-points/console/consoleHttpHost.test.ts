@@ -304,6 +304,13 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
       ],
       itemUpdatedAtByItemId: {},
     };
+    await new LocalStorageCacheRepository(
+      new LocalStorageRepository(),
+      projectCacheDirectory('side-project'),
+    ).setSingle(
+      projectReadmeDiskCacheKey(cachedProjectIssues.project.url),
+      { fetchedAtMs: Date.now(), readme: null },
+    );
     const projectIssuesCacheRepository: Pick<
       ProjectIssuesCacheRepository,
       'read'
@@ -320,6 +327,7 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
           logError: jest.fn(),
           resolveProjectId: async (projectCode) =>
             projectCode === 'side-project' ? 'side-project' : null,
+          resolveGithubToken: jest.fn().mockReturnValue('github-token'),
         },
       }),
     );

@@ -509,6 +509,17 @@ describe('createWebServer V2 routing', () => {
           path.join(cacheDirectory, 'latest.json'),
           JSON.stringify(cachedProjectIssues),
         );
+        const readmeCacheDirectory = path.join(
+          fixtureDirectory,
+          'tdpm/cache',
+          pjcode,
+          projectReadmeDiskCacheKey(cachedProjectIssues.project.url),
+        );
+        fs.mkdirSync(readmeCacheDirectory, { recursive: true });
+        fs.writeFileSync(
+          path.join(readmeCacheDirectory, 'latest.json'),
+          JSON.stringify({ fetchedAtMs: Date.now(), readme: null }),
+        );
       }
       const server = createWebServer({
         accessToken: 'test-token',
@@ -519,6 +530,7 @@ describe('createWebServer V2 routing', () => {
         dashboardDir: null,
         dashboardDataDir: null,
         dashboardProjectNames: ['A', 'B'],
+        resolveGithubToken: jest.fn().mockReturnValue('github-token'),
         resolveProject: jest.fn(async (pjcode: string) => ({
           pjcode,
           project: cachedProjectIssuesByPjcode[pjcode].project,

@@ -8,7 +8,6 @@ import { projectCacheDirectory } from '../../../../../../repositories/localStora
 import { createLocalStorageCacheConsoleProjectItemSource } from './localStorageCacheConsoleProjectItemSource';
 import { createTdpmCacheConsoleProjectPreparationLimitSource } from './tdpmCacheConsoleProjectPreparationLimitSource';
 import { createTdpmConsoleProjectSettingsReader } from './tdpmConsoleProjectSettingsReader';
-import { fetchProjectReadmeWithCache } from '../../../../../../entry-points/cli/projectConfig';
 
 describe('TDPM console project adapter integration', () => {
   let cacheHome: string;
@@ -92,6 +91,9 @@ describe('TDPM console project adapter integration', () => {
       path.join(configDirectory, 'UMINO-1.config.yaml'),
       'manager: alice\nconsoleVisibleAssigneeLogins: [alice, bob]\nworkflowBlockerStoryName: Blocked\n',
     );
+    const fetchReadme = jest.fn(async () => {
+      throw new Error('README network fetch must not be called');
+    });
 
     const settingsReader = createTdpmConsoleProjectSettingsReader({
       consoleProjectConfigDirectory: configDirectory,
@@ -101,7 +103,7 @@ describe('TDPM console project adapter integration', () => {
           projectCacheDirectory(pjcode),
         ),
       resolveGithubToken: jest.fn().mockReturnValue('github-token'),
-      fetchReadme: fetchProjectReadmeWithCache,
+      fetchReadme,
     });
     const itemSource = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => project.id,
@@ -138,6 +140,7 @@ describe('TDPM console project adapter integration', () => {
     await expect(
       preparationLimitSource.readMaximumPreparingIssuesCount('UMINO-1'),
     ).resolves.toBe(12);
+    expect(fetchReadme).not.toHaveBeenCalled();
     expect(
       fs.existsSync(
         path.join(

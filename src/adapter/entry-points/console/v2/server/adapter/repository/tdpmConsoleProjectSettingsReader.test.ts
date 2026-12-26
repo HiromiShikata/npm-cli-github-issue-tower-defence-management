@@ -53,6 +53,8 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
         getSingle: jest.fn(),
         setSingle: jest.fn(),
       }),
+      resolveGithubToken: jest.fn().mockReturnValue('github-token'),
+      fetchReadme: jest.fn().mockResolvedValue(null),
     });
 
     return expect(reader.readSettings('UMINO-1')).resolves.toEqual(expected);
@@ -84,10 +86,12 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
     {
       name: 'parses the configured maximum',
       value: {
-        fetchedAtMs: 1,
+        fetchedAtMs: Date.now(),
         readme:
           '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
       },
+      fetchedReadme:
+        '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
       expected: 12,
     },
     {
@@ -99,14 +103,14 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
     },
     {
       name: 'returns null for a null README',
-      value: { fetchedAtMs: 1, readme: null },
+      value: { fetchedAtMs: Date.now(), readme: null },
       fetchedReadme: null,
       expected: null,
     },
     {
       name: 'returns null when the README has no maximum',
       value: {
-        fetchedAtMs: 1,
+        fetchedAtMs: Date.now(),
         readme:
           '<details>\n<summary>config</summary>\nmanager: alice\n</details>',
       },
@@ -117,9 +121,15 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
   ])('$name', async ({ value, fetchedReadme, expected }) => {
     const getSingle = jest.fn().mockResolvedValue(value);
     const projectUrl = 'https://github.com/users/owner/projects/1';
-    const fetchReadme = jest.fn().mockResolvedValue(
-      fetchedReadme ??
-        '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
+    const fetchReadme = jest.fn().mockImplementation(
+      async (
+        _projectUrl: string,
+        _token: string,
+        cacheRepository: { getSingle: (key: string) => unknown },
+      ) => {
+        await cacheRepository.getSingle(projectReadmeDiskCacheKey(projectUrl));
+        return fetchedReadme;
+      },
     );
     const resolveGithubToken = jest.fn().mockReturnValue('github-token');
     const reader = createTdpmConsoleProjectSettingsReader({
