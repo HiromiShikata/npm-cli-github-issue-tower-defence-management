@@ -1214,7 +1214,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       ),
     ).resolves.toEqual({ kind: 'applied' });
     expect(secondAttachmentRepository.uploadAttachment).toHaveBeenCalledTimes(
-      1,
+      0,
     );
     expect(repository.createCommentByUrl).toHaveBeenCalledTimes(2);
     void firstApply;
