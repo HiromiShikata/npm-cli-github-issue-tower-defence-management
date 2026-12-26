@@ -96,7 +96,10 @@ describe('console web push HTTP contract', () => {
       endpoint: 'http://push.example/subscription',
       keys: { p256dh: 'key', auth: 'auth' },
     },
-    { endpoint: 'https://fcm.googleapis.com/fcm/send/subscription', keys: { p256dh: 'key' } },
+    {
+      endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
+      keys: { p256dh: 'key' },
+    },
   ])('rejects an invalid subscription with HTTP 400', async (body) => {
     await expect(
       request(server, 'PUT', '/api/web-push-subscriptions', body),
@@ -131,7 +134,9 @@ describe('console web push HTTP contract', () => {
       request(server, 'PUT', '/api/web-push-subscriptions', body),
     ).resolves.toEqual(expect.objectContaining({ statusCode: 413 }));
     expect(
-      fs.existsSync(path.join(dataDirectory, 'console-web-push', 'subscriptions.json')),
+      fs.existsSync(
+        path.join(dataDirectory, 'console-web-push', 'subscriptions.json'),
+      ),
     ).toBe(false);
   });
 
