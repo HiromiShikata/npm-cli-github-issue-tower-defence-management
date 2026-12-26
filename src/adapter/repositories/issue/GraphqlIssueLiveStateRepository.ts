@@ -74,13 +74,13 @@ export const fetchInTmuxByHumanLiveIssueStates = async (input: {
   issueUrls: readonly string[];
   projectId: string;
   postGraphql?: (input: { ghToken: string; query: string }) => Promise<unknown>;
-}): Promise<Map<string, InTmuxByHumanLiveIssueState>> => {
+}): Promise<Map<string, InTmuxByHumanLiveIssueState | null>> => {
   const references = input.issueUrls.map(issueReferenceOf);
   const postGraphql =
     input.postGraphql ??
     ((request: { ghToken: string; query: string }) =>
       postGithubGraphqlJson<unknown>(request));
-  const result = new Map<string, InTmuxByHumanLiveIssueState>();
+  const result = new Map<string, InTmuxByHumanLiveIssueState | null>();
   for (let start = 0; start < references.length; start += 25) {
     const batch = references.slice(start, start + 25);
     const response = await postGraphql({
@@ -106,11 +106,7 @@ export const fetchInTmuxByHumanLiveIssueStates = async (input: {
       const repository = isRecord(data[alias]) ? data[alias] : null;
       const issue = isRecord(repository?.issue) ? repository.issue : null;
       if (issue === null) {
-        result.set(reference.url, {
-          url: reference.url,
-          isClosed: true,
-          statusName: null,
-        });
+        result.set(reference.url, null);
         continue;
       }
       const projectItemsValue = isRecord(issue.projectItems)

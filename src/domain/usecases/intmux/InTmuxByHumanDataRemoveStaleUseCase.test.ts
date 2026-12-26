@@ -101,6 +101,34 @@ describe('InTmuxByHumanDataRemoveStaleUseCase', () => {
     ]);
   });
 
+  it.each([['an unknown live state', null]])(
+    'keeps an issue with %s',
+    (_caseName, state) => {
+      const result = useCase.run({
+        data: makeData(),
+        liveIssueStates: new Map([
+          [url(1), liveState(url(1))],
+          [url(2), state],
+          [url(3), liveState(url(3), { statusName: 'Done' })],
+        ]),
+      });
+
+      expect(result.v1).toEqual([{ story: 'Alpha', urls: [url(1), url(2)] }]);
+      expect(result.v2[0].urls).toEqual([
+        { url: url(1), title: 'One' },
+        { url: url(2), title: 'Two' },
+      ]);
+      expect(result.v3?.groups[0].urls).toEqual([
+        { url: url(1), title: 'One' },
+        { url: url(2), title: 'Two' },
+      ]);
+      expect(result.v4?.groups[0].sessions).toEqual([
+        { name: url(1), description: 'One' },
+        { name: url(2), description: 'Two' },
+      ]);
+    },
+  );
+
   it('preserves order and keeps every eligible representation', () => {
     const data = makeData();
     const result = useCase.run({

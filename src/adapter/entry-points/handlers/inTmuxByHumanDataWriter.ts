@@ -27,7 +27,7 @@ export type InTmuxByHumanDataWriterParams = {
   liveIssueStatesOf?:
     | ((
         issueUrls: readonly string[],
-      ) => Promise<ReadonlyMap<string, InTmuxByHumanLiveIssueState>>)
+      ) => Promise<ReadonlyMap<string, InTmuxByHumanLiveIssueState | null>>)
     | null;
 };
 
@@ -75,13 +75,20 @@ export const writeInTmuxByHumanData = async (
 
   const writeData = async (): Promise<void> => {
     const issueUrls = data.v1.flatMap((group) => group.urls);
-    const filteredData =
-      params.liveIssueStatesOf && issueUrls.length > 0
-        ? new InTmuxByHumanDataRemoveStaleUseCase().run({
-            data,
-            liveIssueStates: await params.liveIssueStatesOf(issueUrls),
-          })
-        : data;
+    let filteredData = data;
+    if (params.liveIssueStatesOf && issueUrls.length > 0) {
+      try {
+        filteredData = new InTmuxByHumanDataRemoveStaleUseCase().run({
+          data,
+          liveIssueStates: await params.liveIssueStatesOf(issueUrls),
+        });
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(
+          `Failed to apply the live status filter to in-tmux-by-human data: ${message}`,
+        );
+      }
+    }
 
     writeJsonAtomic(
       path.join(inTmuxDataOutputDir, `${pjcode}.json`),

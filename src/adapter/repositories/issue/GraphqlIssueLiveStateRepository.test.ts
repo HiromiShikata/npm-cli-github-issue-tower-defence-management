@@ -82,20 +82,19 @@ describe('fetchInTmuxByHumanLiveIssueStates', () => {
     });
   });
 
-  it('maps a missing repository or issue to a closed null-status state', async () => {
+  it.each([
+    ['a missing repository', { data: {} }],
+    ['a null issue', { data: { i0: { issue: null } } }],
+  ])('maps %s to an unknown state', async (_caseName, response) => {
     const target = issueUrl(1);
     const states = await fetchInTmuxByHumanLiveIssueStates({
       ghToken: 'test-token',
       issueUrls: [target],
       projectId: 'target-project',
-      postGraphql: async () => ({ data: { i0: { issue: null } } }),
+      postGraphql: async () => response,
     });
 
-    expect(states.get(target)).toEqual({
-      url: target,
-      isClosed: true,
-      statusName: null,
-    });
+    expect(states.get(target)).toBeNull();
   });
 
   it('rejects a URL that is not a GitHub issue URL', async () => {

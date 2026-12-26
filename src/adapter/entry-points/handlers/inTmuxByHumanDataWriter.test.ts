@@ -222,6 +222,35 @@ describe('writeInTmuxByHumanData', () => {
     ]);
   });
 
+  it.each([['an Error', new Error('live read failed'), 'live read failed']])(
+    'logs %s from the live resolver and writes the unfiltered list',
+    async (_caseName, error, message) => {
+      const consoleError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      try {
+        await writeInTmuxByHumanData({
+          ...baseParams(outDir),
+          liveIssueStatesOf: async () => {
+            throw error;
+          },
+        });
+
+        expect(consoleError).toHaveBeenCalledWith(
+          `Failed to apply the live status filter to in-tmux-by-human data: ${message}`,
+        );
+        expect(readJson(file('demo.json'))).toEqual([
+          {
+            story: 'Story Alpha',
+            urls: ['https://github.com/demo/repo/issues/1'],
+          },
+        ]);
+      } finally {
+        consoleError.mockRestore();
+      }
+    },
+  );
+
   it('keeps the existing write behavior when no live resolver is supplied', async () => {
     await writeInTmuxByHumanData(baseParams(outDir));
 

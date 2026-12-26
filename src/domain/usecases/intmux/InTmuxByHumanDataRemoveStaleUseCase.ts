@@ -27,7 +27,7 @@ export const inTmuxByHumanDataUrlsOf = (data: InTmuxByHumanData): string[] =>
 export class InTmuxByHumanDataRemoveStaleUseCase {
   run = (input: {
     data: InTmuxByHumanData;
-    liveIssueStates: ReadonlyMap<string, InTmuxByHumanLiveIssueState>;
+    liveIssueStates: ReadonlyMap<string, InTmuxByHumanLiveIssueState | null>;
   }): InTmuxByHumanData => {
     const urls = inTmuxByHumanDataUrlsOf(input.data);
     for (const url of urls) {
@@ -38,9 +38,10 @@ export class InTmuxByHumanDataRemoveStaleUseCase {
     const isKept = (url: string): boolean => {
       const state = input.liveIssueStates.get(url);
       return (
-        state !== undefined &&
-        !state.isClosed &&
-        state.statusName === 'In Tmux by human'
+        state === null ||
+        (state !== undefined &&
+          !state.isClosed &&
+          state.statusName === 'In Tmux by human')
       );
     };
     return {

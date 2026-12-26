@@ -10,7 +10,7 @@ import { fetchInTmuxByHumanLiveIssueStates } from '../../repositories/issue/Grap
 
 type FetchLiveIssueStates = (
   issueUrls: readonly string[],
-) => Promise<ReadonlyMap<string, InTmuxByHumanLiveIssueState>>;
+) => Promise<ReadonlyMap<string, InTmuxByHumanLiveIssueState | null>>;
 
 type ListFile = { name: string; content: string; value: unknown };
 
