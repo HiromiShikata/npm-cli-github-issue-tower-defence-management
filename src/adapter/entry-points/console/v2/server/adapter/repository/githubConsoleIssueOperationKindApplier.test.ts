@@ -11,6 +11,9 @@ import type {
   ConsoleOperation,
   ConsoleOperationValue,
 } from '../../domain/consoleOperation';
+import type { ConsoleOperationLedger } from '../../domain/consoleOperation';
+import { consoleOperationApply } from '../../usecase/consoleOperationApply';
+import { consoleOperationDispatcher } from '../../usecase/consoleOperationDispatcher';
 import type { ConsoleProjectItemLocateResult } from '../../usecase/adapter-interface/consoleProjectItemLocator';
 import { createGitHubConsoleIssueOperationKindApplier } from './githubConsoleIssueOperationKindApplier';
 
@@ -1108,6 +1111,113 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       itemUrl,
       `![a](url)\n${marker}`,
     );
+  });
+
+  it('replays an attachment operation after a process stops between upload and comment', async () => {
+    const repository = createIssueRepositoryFake();
+    const comments: IssueComment[] = [];
+    let commentCallResolve: () => void = () => undefined;
+    const commentCalled = new Promise<void>((resolve) => {
+      commentCallResolve = resolve;
+    });
+    repository.getIssueOrPullRequestComments.mockImplementation(async () => [
+      ...comments,
+    ]);
+    repository.createCommentByUrl
+      .mockImplementationOnce(() => {
+        commentCallResolve();
+        return new Promise<never>(() => undefined);
+      })
+      .mockImplementation(async (_url: string, body: string) => {
+        comments.push({
+          id: comments.length + 1,
+          author: 'author',
+          body,
+          createdAt: now,
+        });
+      });
+    const firstAttachmentRepository = createAttachmentRepositoryFake();
+    firstAttachmentRepository.uploadAttachment.mockResolvedValue('![a](url)');
+    const secondAttachmentRepository = createAttachmentRepositoryFake();
+    secondAttachmentRepository.uploadAttachment.mockResolvedValue('![a](url)');
+    const firstContext = createContext(repository);
+    firstContext.attachmentRepository = firstAttachmentRepository;
+    const secondContext = createContext(repository);
+    secondContext.attachmentRepository = secondAttachmentRepository;
+    let ledger: ConsoleOperationLedger = { entries: [] };
+    const operationLedgerRepository = {
+      load: async () => ledger,
+      save: async (
+        _projectCode: string,
+        nextLedger: ConsoleOperationLedger,
+      ) => {
+        ledger = nextLedger;
+      },
+    };
+    const createDependencies = (context: ReturnType<typeof createContext>) => ({
+      operationApplier: consoleOperationDispatcher([
+        createGitHubConsoleIssueOperationKindApplier(context),
+      ]),
+      operationLedgerRepository,
+      projectItemSource: {
+        readCurrent: jest.fn().mockResolvedValue({
+          kind: 'found' as const,
+          projectItems: [],
+        }),
+      },
+      changeLogRepository: {
+        load: jest.fn().mockResolvedValue(undefined),
+        save: jest.fn().mockResolvedValue(undefined),
+      },
+    });
+    const operation = createOperation('AttachmentUpload', {
+      kind: 'AttachmentUpload',
+      fileName: 'a.txt',
+      contentBase64: 'YQ==',
+    });
+
+    const firstApply = consoleOperationApply(createDependencies(firstContext))(
+      'example',
+      operation,
+    );
+    await commentCalled;
+    expect(ledger.entries).toEqual([
+      { operation, outcome: { kind: 'applying' } },
+    ]);
+
+    const secondApply = consoleOperationApply(
+      createDependencies(secondContext),
+    )('example', operation);
+
+    await expect(secondApply).resolves.toEqual({ kind: 'applied' });
+    expect(comments).toEqual([
+      {
+        id: 1,
+        author: 'author',
+        body: `![a](url)\n${marker}`,
+        createdAt: now,
+      },
+    ]);
+    expect(ledger.entries).toEqual([
+      { operation, outcome: { kind: 'applied' } },
+    ]);
+    expect(firstAttachmentRepository.uploadAttachment).toHaveBeenCalledTimes(1);
+    expect(secondAttachmentRepository.uploadAttachment).toHaveBeenCalledTimes(
+      1,
+    );
+    expect(repository.createCommentByUrl).toHaveBeenCalledTimes(2);
+
+    await expect(
+      consoleOperationApply(createDependencies(secondContext))(
+        'example',
+        operation,
+      ),
+    ).resolves.toEqual({ kind: 'applied' });
+    expect(secondAttachmentRepository.uploadAttachment).toHaveBeenCalledTimes(
+      1,
+    );
+    expect(repository.createCommentByUrl).toHaveBeenCalledTimes(2);
+    void firstApply;
   });
 
   it('returns retryable when attachment upload rejects', async () => {
