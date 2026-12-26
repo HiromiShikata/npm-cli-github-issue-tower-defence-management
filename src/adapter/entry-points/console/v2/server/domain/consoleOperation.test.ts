@@ -227,6 +227,12 @@ describe('consoleOperationRejectionReasons', () => {
       'projectFieldOptionNotFound',
       'pullRequestNotMergeable',
       'operationNotApplicable',
+      'projectNotConfigured',
+      'operationValueInvalid',
+      'storyFieldMissing',
+      'storyOptionNotFound',
+      'storyMoveNotPossible',
+      'workflowManagementStoryNotDeletable',
     ]);
   });
 });
