@@ -40,7 +40,9 @@ import {
 } from '../services/inboundMessage/inboundTriage';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
+  callerPhoneNumberSearchTermOf,
   candidateSearchTermsOf,
+  counterpartyDomainSearchTermOf,
   isCallNoticeInboundMessage,
   platformIdentifierTermsOf,
   namedSubjectCounterpartyTermsOf,
@@ -342,6 +344,7 @@ export type ProcessInboundMessagesInput = {
   reserveNewTask: () => boolean;
   releaseNewTaskReservation?: () => void;
   ownerSenderIds?: readonly string[];
+  ownDomains?: readonly string[];
   pendingRetryMessageKeys?: ReadonlySet<string>;
   onBeforeProcessedMark?: (
     messageKey: string,
@@ -608,11 +611,11 @@ export class ProcessInboundMessagesUseCase {
               error: null,
             });
             if (!gateJudgement.workNeeded) {
-              const tasks =
-                await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
-                  input.project,
-                  message.conversationId,
-                );
+              const tasks = await this.openTasksOfCounterpartyOf(
+                message,
+                input.project,
+                input.ownDomains ?? [],
+              );
               if (tasks.length > 0) {
                 await this.dependencies.taskRepository.commentOnTask(
                   tasks[0].issueUrl,
@@ -1136,6 +1139,65 @@ export class ProcessInboundMessagesUseCase {
         outputTokens: extraction.outputTokens,
       },
     };
+  }
+
+  private async openTasksOfCounterpartyOf(
+    message: InboundMessage,
+    project: InboundIngestProjectConfig,
+    ownDomains: readonly string[],
+  ): Promise<CandidateTask[]> {
+    const taskRepository = this.dependencies.taskRepository;
+    const groups: CandidateTask[][] = [
+      await taskRepository.searchOpenTasksRecordingConversation(
+        project,
+        message.conversationId,
+      ),
+    ];
+    if (
+      taskRepository.searchOpenTasksRecordingSender !== undefined &&
+      message.senderAddress.trim() !== ''
+    )
+      groups.push(
+        await taskRepository.searchOpenTasksRecordingSender(
+          project,
+          message.senderAddress,
+        ),
+      );
+    const nameTerms = [
+      ...senderFollowUpSearchTermsOf(message),
+      ...namedSubjectCounterpartyTermsOf(message),
+    ];
+    groups.push(
+      ...(await Promise.all(
+        nameTerms.map((term) =>
+          taskRepository.searchOpenTasksMentioning(project, term, {
+            includeTitle: true,
+            includeComments: true,
+            matchAsCounterpartyName: true,
+          }),
+        ),
+      )),
+    );
+    const callerPhoneTerm = callerPhoneNumberSearchTermOf(message);
+    if (callerPhoneTerm !== null)
+      groups.push(
+        await taskRepository.searchOpenTasksMentioning(
+          project,
+          callerPhoneTerm,
+          {
+            includeTitle: true,
+            includeComments: true,
+          },
+        ),
+      );
+    const domainTerm = counterpartyDomainSearchTermOf(message, ownDomains);
+    if (domainTerm !== null)
+      groups.push(
+        await taskRepository.searchOpenTasksMentioning(project, domainTerm, {
+          includeComments: true,
+        }),
+      );
+    return mergeCandidateTasks(...groups);
   }
 
   private async candidatesOf(

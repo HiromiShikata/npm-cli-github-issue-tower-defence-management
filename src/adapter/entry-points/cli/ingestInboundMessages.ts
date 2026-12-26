@@ -3,6 +3,7 @@ import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
 import { INBOUND_TRIAGE_CRITERIA_MAX_BYTES } from '../../../domain/services/inboundMessage/inboundTriage';
+import { domainOfAddress } from '../../../domain/services/inboundMessage/inboundCandidateSearchTerms';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
 import { parseInboundMessages } from '../../../domain/services/inboundMessage/inboundMessagesParse';
 import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
@@ -254,6 +255,10 @@ export const ingestInboundMessages = async (
             return { gmailPendingLabels: pending };
           });
         };
+  const mailboxDomain =
+    serveConfig === null || serveConfig === undefined
+      ? null
+      : domainOfAddress(serveConfig.gmail.mailboxAddress);
   const result = await useCase.execute({
     project,
     triageModel: config.triageModel,
@@ -262,6 +267,7 @@ export const ingestInboundMessages = async (
     reserveNewTask,
     releaseNewTaskReservation,
     onBeforeProcessedMark: recordOwedGmailLabels,
+    ownDomains: mailboxDomain === null ? [] : [mailboxDomain],
   });
   return {
     ...result,

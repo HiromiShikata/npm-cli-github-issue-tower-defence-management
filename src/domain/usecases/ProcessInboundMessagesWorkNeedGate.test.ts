@@ -641,3 +641,60 @@ describe('work-need gate: own company domain is not a counterparty key', () => {
     ]);
   });
 });
+
+describe('work-need gate: call notice recorded on the open task of the caller', () => {
+  const callNotice = (senderAddress: string): InboundMessage => ({
+    ...message('m1'),
+    senderAddress,
+    subject: '(09039222563)さんから着信',
+    body: '(09039222563)さんから着信がありました。',
+  });
+
+  it.each([
+    {
+      name: 'an open task recording the caller number',
+      mentionTerm: '09039222563',
+      expectedUrl: task.issueUrl,
+    },
+  ])(
+    'records a no-work call notice on $name',
+    async ({ mentionTerm, expectedUrl }) => {
+      const fakes = fakesWith({
+        text: '{"workNeeded":false,"duty":"Duty","reason":"No work"}',
+        inputTokens: 1,
+        outputTokens: 1,
+      });
+      fakes.mention.mockImplementation(async (_scope, text) =>
+        text === mentionTerm ? [task] : [],
+      );
+      const result = await run(fakes, true, [
+        callNotice('notification@smarusu.example'),
+      ]);
+      expect(fakes.comment).toHaveBeenCalledTimes(1);
+      expect(fakes.comment.mock.calls[0]?.[0]).toBe(expectedUrl);
+      expect(result.outcomes).toEqual([
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'threadMatchedNotWoken',
+          issueUrl: expectedUrl,
+          category: 'record',
+        },
+      ]);
+    },
+  );
+
+  it('ignores a no-work call notice when no open task records the caller number', async () => {
+    const fakes = fakesWith({
+      text: '{"workNeeded":false,"duty":"Duty","reason":"No work"}',
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+    const result = await run(fakes, true, [
+      callNotice('notification@smarusu.example'),
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]);
+  });
+});
