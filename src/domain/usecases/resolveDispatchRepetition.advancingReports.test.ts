@@ -161,14 +161,11 @@ describe('resolveDispatchRepetition advancing reports', () => {
       },
     ];
 
-    it.each(novelRows)(
-      '$name: 12 reports do not escalate',
-      ({ buildBody }) => {
-        const result = resultForComments(repeatedReports(12, buildBody));
+    it.each(novelRows)('$name: 12 reports do not escalate', ({ buildBody }) => {
+      const result = resultForComments(repeatedReports(12, buildBody));
 
-        expect(result.type).not.toBe('escalateDispatchLoop');
-      },
-    );
+      expect(result.type).not.toBe('escalateDispatchLoop');
+    });
   });
 
   describe('cycle scoping', () => {
