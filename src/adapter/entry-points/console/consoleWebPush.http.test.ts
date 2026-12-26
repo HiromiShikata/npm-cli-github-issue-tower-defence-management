@@ -1,0 +1,115 @@
+import * as fs from 'node:fs';
+import * as http from 'node:http';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { mock } from 'jest-mock-extended';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { startWebServer, stopWebServer } from './webServer';
+
+const token = 'console-web-push-test-token';
+
+const request = (
+  server: http.Server,
+  method: string,
+  requestPath: string,
+  body?: unknown,
+): Promise<{ statusCode: number; body: Record<string, unknown> }> => {
+  const address = server.address();
+  if (address === null || typeof address === 'string')
+    throw new Error('server is not listening');
+  const payload = body === undefined ? '' : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const request = http.request(
+      {
+        host: '127.0.0.1',
+        port: address.port,
+        path: `${requestPath}?k=${token}`,
+        method,
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+        },
+      },
+      (response) => {
+        const chunks: Uint8Array[] = [];
+        response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+        response.on('end', () =>
+          resolve({
+            statusCode: response.statusCode ?? 0,
+            body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<
+              string,
+              unknown
+            >,
+          }),
+        );
+      },
+    );
+    request.on('error', reject);
+    request.end(payload);
+  });
+};
+
+describe('console web push HTTP contract', () => {
+  let dataDirectory: string;
+  let server: http.Server;
+
+  beforeEach(async () => {
+    dataDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-web-push-http-'),
+    );
+    server = await startWebServer({
+      accessToken: token,
+      consoleWebPush: {
+        vapidPublicKey: 'fake-public-key',
+        vapidPrivateKey: 'fake-private-key',
+        vapidSubject: 'mailto:test@example.com',
+      },
+      uiDistDir: path.join(dataDirectory, 'ui-dist'),
+      consoleDataOutputDir: dataDirectory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository: mock<IssueRepository>(),
+      resolveProject: async () => null,
+      isPjcodeConfigured: () => false,
+      port: 0,
+    });
+  });
+
+  afterEach(async () => {
+    await stopWebServer(server);
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
+  });
+
+  it.each([
+    {},
+    {
+      endpoint: 'http://push.example/subscription',
+      keys: { p256dh: 'key', auth: 'auth' },
+    },
+    { endpoint: 'https://push.example/subscription', keys: { p256dh: 'key' } },
+  ])('rejects an invalid subscription with HTTP 400', async (body) => {
+    await expect(
+      request(server, 'PUT', '/api/web-push-subscriptions', body),
+    ).resolves.toEqual(expect.objectContaining({ statusCode: 400 }));
+  });
+
+  it('stores a valid subscription idempotently', async () => {
+    const body = {
+      endpoint: 'https://push.example/subscription',
+      keys: { p256dh: 'key', auth: 'auth' },
+      expirationTime: 123,
+    };
+    await expect(
+      request(server, 'PUT', '/api/web-push-subscriptions', body),
+    ).resolves.toEqual(
+      expect.objectContaining({ statusCode: 200, body: { ok: true } }),
+    );
+    await expect(
+      request(server, 'PUT', '/api/web-push-subscriptions', body),
+    ).resolves.toEqual(
+      expect.objectContaining({ statusCode: 200, body: { ok: true } }),
+    );
+  });
+});
