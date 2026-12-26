@@ -5220,7 +5220,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       );
     });
 
-    it('should opt in to console v2 issue operation writes', async () => {
+    it('should keep console v2 issue operation writes opt-in', async () => {
       writeConfig({ ...defaultConfig, consoleAccessToken: 'config-token' });
 
       await program.parseAsync([
@@ -5233,12 +5233,18 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         'acme',
       ]);
 
-      expect(mockStartWebServer.mock.calls[0][0].isRepositoryConfigured).toBe(
-        undefined,
-      );
+      expect(
+        mockStartWebServer.mock.calls[0][0].isRepositoryConfigured,
+      ).toBeDefined();
       expect(
         mockStartWebServer.mock.calls[0][0].issueAttachmentRepository,
-      ).toBeUndefined();
+      ).toBeDefined();
+      expect(
+        Reflect.get(
+          mockStartWebServer.mock.calls[0][0],
+          'enableConsoleV2IssueOperations',
+        ),
+      ).toBe(false);
 
       mockStartWebServer.mockClear();
 
@@ -5259,6 +5265,12 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       expect(
         mockStartWebServer.mock.calls[0][0].issueAttachmentRepository,
       ).toBeDefined();
+      expect(
+        Reflect.get(
+          mockStartWebServer.mock.calls[0][0],
+          'enableConsoleV2IssueOperations',
+        ),
+      ).toBe(true);
     });
 
     it('should exit with error when --dashboardProjectNames is omitted', async () => {
