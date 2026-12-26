@@ -192,4 +192,33 @@ describe('projectSyncRun', () => {
       revision: 4,
     });
   });
+
+  it('throws an AggregateError when sending and patching both fail', async () => {
+    const localStore = createInMemoryLocalStore();
+    const clock = createInMemoryClock(new Date('2026-12-24T04:00:00Z'));
+    await localStore.syncCursorRepository.save({
+      pjcode: 'p',
+      revision: 1,
+      lastFullSyncAt: clock.now(),
+    });
+    await localStore.pendingOperationRepository.save('p', operation);
+    const sendFailure = new Error('send failed');
+    const patchFailure = new Error('patch failed');
+    const gateway = createInMemoryServerGateway({
+      submissions: [
+        () => {
+          throw sendFailure;
+        },
+      ],
+      changes: [
+        () => {
+          throw patchFailure;
+        },
+      ],
+    });
+
+    await expect(
+      projectSyncRun({ localStore, serverGateway: gateway, clock })('p'),
+    ).rejects.toEqual(new AggregateError([sendFailure, patchFailure]));
+  });
 });

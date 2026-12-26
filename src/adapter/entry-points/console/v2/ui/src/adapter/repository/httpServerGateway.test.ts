@@ -336,7 +336,6 @@ describe('createHttpServerGateway submitOperation', () => {
     [400, { error: 'invalidOperation' }, 'invalidOperation'],
     [404, { kind: 'unknownProject' }, 'unknownProject'],
     [409, { kind: 'operationIdConflict' }, 'operationIdConflict'],
-    [501, { kind: 'unsupportedKind' }, 'unsupportedKind'],
   ])(
     'maps operation verdict status %s to a rejected result',
     async (status, body, reason) => {
@@ -350,6 +349,19 @@ describe('createHttpServerGateway submitOperation', () => {
       ).resolves.toEqual({ kind: 'rejected', reason });
     },
   );
+
+  it('rejects a 501 operation response as a gateway contract error', async () => {
+    const { gateway } = createGateway([
+      response(501, { kind: 'unsupportedKind' }),
+    ]);
+    await expect(
+      gateway.submitOperation('P', {
+        operationId: 'op-1',
+        projectItemId: 'item-1',
+        value: { kind: 'Close', isClosed: true },
+      }),
+    ).rejects.toBeInstanceOf(ServerGatewayContractError);
+  });
 
   it('sends the operation id as the body value and idempotency key', async () => {
     const { gateway, requests } = createGateway([

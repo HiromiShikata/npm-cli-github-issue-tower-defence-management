@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createSseServerChangeStream } from './sseServerChangeStream';
 
 type FakeSource = {
@@ -183,5 +183,37 @@ describe('createSseServerChangeStream', () => {
     expect(second.closed).toBe(true);
     expect(resyncs).toBe(2);
     expect(urls.at(-1)).toMatch(/cursor=57$/);
+  });
+
+  it('does not reopen after an invalid resync and logs the error', () => {
+    const source = createSource();
+    const urls: string[] = [];
+    const error = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const stream = createSseServerChangeStream({
+      baseUrl: 'https://console.test',
+      readCursorRevision: () => 2,
+      createEventSource: (url) => {
+        urls.push(String(url));
+        return source;
+      },
+    });
+    stream.subscribe('P', {
+      onPatch: () => undefined,
+      onResync: () => undefined,
+    });
+
+    source.emit('resync', { data: '{"latestRevision":"invalid"}' });
+
+    expect(source.closed).toBe(true);
+    expect(urls).toEqual([
+      'https://console.test/v2/api/projects/P/stream?cursor=2',
+    ]);
+    expect(error).toHaveBeenCalledWith(
+      'Invalid SSE resync latestRevision',
+      '{"latestRevision":"invalid"}',
+    );
+    error.mockRestore();
   });
 });
