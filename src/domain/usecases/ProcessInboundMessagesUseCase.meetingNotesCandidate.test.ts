@@ -15,6 +15,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -153,7 +154,7 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     });
 
     expect(fakes.search).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'Atlas',
       expect.anything(),
     );
@@ -164,7 +165,7 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     expect(triagePrompt).toContain('notes of the meeting');
     expect(triagePrompt).toMatch(/different date/i);
     expect(fakes.search).not.toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'sync',
       expect.anything(),
     );
@@ -197,17 +198,17 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     });
 
     expect(fakes.search).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'QX& VN',
       expect.objectContaining({ includeTitle: true, limit: 1000 }),
     );
     expect(fakes.search).not.toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'QX',
       expect.anything(),
     );
     expect(fakes.search).not.toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'VN',
       expect.anything(),
     );
@@ -270,7 +271,7 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     });
 
     expect(fakes.search).not.toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'weekly sync',
       expect.anything(),
     );
@@ -454,7 +455,7 @@ describe('ProcessInboundMessagesUseCase meeting notes candidates', () => {
     });
 
     expect(fakes.search).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'Atlas',
       expect.objectContaining({ includeTitle: true, limit: 1000 }),
     );

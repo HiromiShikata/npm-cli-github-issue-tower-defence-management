@@ -11,6 +11,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -122,7 +123,7 @@ describe('ProcessInboundMessagesUseCase record target connection', () => {
         mentioningTasks: [identifierTask],
       });
 
-      expect(search).toHaveBeenCalledWith(project.taskRepository, '12345678', {
+      expect(search).toHaveBeenCalledWith(project, '12345678', {
         includeComments: true,
         includeInboundWrittenComments: true,
       });
@@ -140,7 +141,7 @@ describe('ProcessInboundMessagesUseCase record target connection', () => {
       mentioningTasks: [identifierTask],
     });
 
-    expect(search).toHaveBeenCalledWith(project.taskRepository, '12345678', {
+    expect(search).toHaveBeenCalledWith(project, '12345678', {
       includeComments: true,
       includeInboundWrittenComments: true,
     });

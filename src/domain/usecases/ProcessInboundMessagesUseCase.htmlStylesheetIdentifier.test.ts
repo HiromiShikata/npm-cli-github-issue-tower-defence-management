@@ -12,6 +12,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -190,7 +191,7 @@ describe('ProcessInboundMessagesUseCase HTML stylesheet identifiers', () => {
       search,
     });
 
-    expect(search).toHaveBeenCalledWith(project.taskRepository, '98765432', {
+    expect(search).toHaveBeenCalledWith(project, '98765432', {
       includeComments: true,
       includeInboundWrittenComments: true,
     });

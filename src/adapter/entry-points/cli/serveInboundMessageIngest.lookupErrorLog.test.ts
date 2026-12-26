@@ -25,6 +25,7 @@ const configFile = (): string => {
           {
             projectCode: 'placeholder',
             taskRepository: 'placeholder/tasks',
+            projectUrl: 'https://github.com/users/placeholder/projects/7',
             criteriaFilePath: criteriaFile,
             skipLabelIds: [],
             newTaskLabelNames: [],

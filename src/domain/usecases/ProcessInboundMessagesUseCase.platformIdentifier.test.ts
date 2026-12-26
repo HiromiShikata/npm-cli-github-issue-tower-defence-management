@@ -11,6 +11,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -101,11 +102,10 @@ describe('ProcessInboundMessagesUseCase platform identifier candidates', () => {
 
     await runWith(search, recordingTask, notice, searchAny);
 
-    expect(searchAny).toHaveBeenCalledWith(
-      project.taskRepository,
-      ['12345678'],
-      { includeComments: true, includeInboundWrittenComments: true },
-    );
+    expect(searchAny).toHaveBeenCalledWith(project, ['12345678'], {
+      includeComments: true,
+      includeInboundWrittenComments: true,
+    });
   });
 
   it('includes inbound-record comments in the single-term identifier fallback', async () => {
@@ -113,7 +113,7 @@ describe('ProcessInboundMessagesUseCase platform identifier candidates', () => {
 
     await runWith(search, recordingTask);
 
-    expect(search).toHaveBeenCalledWith(project.taskRepository, '12345678', {
+    expect(search).toHaveBeenCalledWith(project, '12345678', {
       includeComments: true,
       includeInboundWrittenComments: true,
     });
@@ -133,7 +133,7 @@ describe('ProcessInboundMessagesUseCase platform identifier candidates', () => {
 
     const { comment, triage } = await runWith(search, recordingTask);
 
-    expect(search).toHaveBeenCalledWith(project.taskRepository, '12345678', {
+    expect(search).toHaveBeenCalledWith(project, '12345678', {
       includeComments: true,
       includeInboundWrittenComments: true,
     });
@@ -155,10 +155,8 @@ describe('ProcessInboundMessagesUseCase platform identifier candidates', () => {
       ...notice,
       body: 'Plain notice text without any identifier',
     });
-    expect(search).not.toHaveBeenCalledWith(
-      project.taskRepository,
-      expect.any(String),
-      { includeComments: true },
-    );
+    expect(search).not.toHaveBeenCalledWith(project, expect.any(String), {
+      includeComments: true,
+    });
   });
 });

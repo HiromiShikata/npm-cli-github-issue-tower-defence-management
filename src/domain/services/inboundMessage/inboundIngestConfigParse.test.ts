@@ -3,6 +3,7 @@ import { parseInboundIngestConfig } from './inboundIngestConfigParse';
 const validProject = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/etc/example/criteria.md',
   skipLabelIds: ['Label_2'],
   newTaskLabelNames: ['inbound-message'],
@@ -23,6 +24,28 @@ describe('parseInboundIngestConfig', () => {
       triageModel: 'claude-haiku-5-5',
       projects: [validProject],
     });
+  });
+
+  it('requires a valid project board URL and preserves it', () => {
+    expect(parseInboundIngestConfig(validRaw).projects[0].projectUrl).toBe(
+      'https://github.com/users/example-owner/projects/7',
+    );
+    expect(() =>
+      parseInboundIngestConfig({
+        ...validRaw,
+        projects: [{ ...validProject, projectUrl: undefined }],
+      }),
+    ).toThrow('inboundMessageIngest.projects[0].projectUrl');
+    expect(() =>
+      parseInboundIngestConfig({
+        ...validRaw,
+        projects: [
+          {
+            ...validProject,
+          },
+        ],
+      }),
+    ).toThrow('inboundMessageIngest.projects[0].projectUrl');
   });
 
   it('omits the work-need gate when its section is absent', () => {

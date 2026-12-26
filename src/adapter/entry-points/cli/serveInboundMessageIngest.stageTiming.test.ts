@@ -219,6 +219,7 @@ const writeConfig = (directory: string): string => {
             projectCode: 'example',
             projectUrl: 'https://github.com/example/tasks/issues/1',
             taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
             criteriaFilePath,
             skipLabelIds: [],
             newTaskLabelNames: [],

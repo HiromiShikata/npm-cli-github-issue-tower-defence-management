@@ -21,6 +21,7 @@ import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: ['Label_2'],
   newTaskLabelNames: ['inbound-message'],
@@ -211,7 +212,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
     expect(recordingSearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'spaces/space-1/threads/thread-m1',
     );
     expect(searchedTerms).toEqual(['Taro Sample']);
@@ -291,10 +292,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       message('m1', { subject: '[Example Service] Filing completed' }),
     ]);
 
-    expect(fakes.search).toHaveBeenCalledWith(
-      project.taskRepository,
-      'Example Service',
-    );
+    expect(fakes.search).toHaveBeenCalledWith(project, 'Example Service');
     const triagePrompt = triagePromptAt(fakes.triage, 0);
     expect(triagePrompt).toContain(counterpartyTask.issueUrl);
     expect(triagePrompt).not.toContain(senderTask.issueUrl);
@@ -325,10 +323,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
 
-    expect(fakes.search).toHaveBeenCalledWith(
-      project.taskRepository,
-      '株式会社サンプル商事',
-    );
+    expect(fakes.search).toHaveBeenCalledWith(project, '株式会社サンプル商事');
     const triagePrompt = triagePromptAt(fakes.triage, 0);
     expect(triagePrompt).toContain(waitingTask.issueUrl);
     expect(triagePrompt).not.toContain(senderTask.issueUrl);
@@ -428,14 +423,14 @@ describe('ProcessInboundMessagesUseCase', () => {
       },
     ]);
     expect(fakes.findTaskByExactTitleUpdatedSince).toHaveBeenCalledWith({
-      taskRepository: project.taskRepository,
+      taskRepository: project,
       title: '連絡の記録（宛先なし） 2026-12-13',
       updatedSinceIso: '2026-12-13T00:00:00Z',
     });
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
     expect(inboundDigestIssueBody).not.toContain('Conversation id:');
     expect(fakes.createTask).toHaveBeenCalledWith({
-      taskRepository: project.taskRepository,
+      taskRepository: project,
       title: '連絡の記録（宛先なし） 2026-12-13',
       body: inboundDigestIssueBody,
       labelNames: project.newTaskLabelNames,
@@ -982,10 +977,7 @@ describe('ProcessInboundMessagesUseCase', () => {
 
     const result = await run(fakes, [message('m1')]);
 
-    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
-      project.taskRepository,
-      sentIds,
-    );
+    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(project, sentIds);
     expect(
       fakes.comment.mock.calls.map((call: unknown[]) => String(call[0])),
     ).toEqual([taskA.issueUrl, taskB.issueUrl, taskC.issueUrl]);
@@ -1181,7 +1173,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     now = new Date('2026-12-14T00:00:00Z');
     await useCase.execute({ ...input, messages: [message('m2')] });
     expect(fakes.findTaskByExactTitleUpdatedSince).toHaveBeenNthCalledWith(2, {
-      taskRepository: project.taskRepository,
+      taskRepository: project,
       title: '連絡の記録（宛先なし） 2026-12-14',
       updatedSinceIso: '2026-12-14T00:00:00Z',
     });
@@ -1376,10 +1368,9 @@ describe('ProcessInboundMessagesUseCase', () => {
 
     const result = await run(fakes, [inboundMessage]);
 
-    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
-      project.taskRepository,
-      [{ sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' }],
-    );
+    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(project, [
+      { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+    ]);
     expect(fakes.comment).toHaveBeenCalledWith(
       taskA.issueUrl,
       expect.stringContaining(`Conversation id: ${conversationId}`),
@@ -1454,15 +1445,12 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
 
-    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
-      project.taskRepository,
-      [
-        {
-          sentMessageId: 'a1b2c3d4e5f60001',
-          sentAtIso: '2026-12-20T00:00:00Z',
-        },
-      ],
-    );
+    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(project, [
+      {
+        sentMessageId: 'a1b2c3d4e5f60001',
+        sentAtIso: '2026-12-20T00:00:00Z',
+      },
+    ]);
     expect(fakes.comment).toHaveBeenCalledWith(
       recorderA.issueUrl,
       expect.any(String),
@@ -1648,7 +1636,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     await run(fakes, [message('m1')]);
 
     expect(sentMessagesOfThread).toHaveBeenCalledWith('thread-m1');
-    expect(sentMessageSearch).toHaveBeenCalledWith(project.taskRepository, [
+    expect(sentMessageSearch).toHaveBeenCalledWith(project, [
       { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
     ]);
   });
@@ -2105,7 +2093,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const result = await run(fakes, [message('normal-1')]);
 
     expect(fakes.search).not.toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'sender@example.com',
     );
     expect(triagePromptAt(fakes.triage, 0)).not.toContain(taskB.issueUrl);
@@ -2234,7 +2222,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
     expect(fakes.createTask).toHaveBeenCalledWith(
       expect.objectContaining({
-        taskRepository: project.taskRepository,
+        taskRepository: project,
         labelNames: ['inbound-message'],
       }),
     );

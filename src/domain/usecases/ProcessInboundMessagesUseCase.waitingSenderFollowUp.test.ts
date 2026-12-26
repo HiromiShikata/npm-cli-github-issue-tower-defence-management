@@ -12,6 +12,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-org/example-tasks',
+  projectUrl: 'https://github.com/users/example-org/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -343,7 +344,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     );
     expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
     expect(termSearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       '株式会社サンプルハウジング',
       expect.objectContaining({ includeComments: true }),
     );
@@ -386,7 +387,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     );
     expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
     expect(termSearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       contactAddress,
       expect.objectContaining({ includeComments: true }),
     );
@@ -424,12 +425,12 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
     expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
     expect(termSearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'サンプル ハウジング',
       expect.objectContaining({ includeComments: true }),
     );
     expect(termSearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'サンプルハウジング',
       expect.objectContaining({ includeComments: true }),
     );
@@ -849,15 +850,11 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
         expect.any(String),
       );
       expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
-      expect(fakes.mentionSearch).toHaveBeenCalledWith(
-        project.taskRepository,
-        term,
-        {
-          includeTitle: true,
-          includeComments: true,
-          matchAsCounterpartyName: true,
-        },
-      );
+      expect(fakes.mentionSearch).toHaveBeenCalledWith(project, term, {
+        includeTitle: true,
+        includeComments: true,
+        matchAsCounterpartyName: true,
+      });
     },
   );
 });

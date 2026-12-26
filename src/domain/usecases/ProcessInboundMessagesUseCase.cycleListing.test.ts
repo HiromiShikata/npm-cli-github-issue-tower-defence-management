@@ -50,7 +50,13 @@ describe('ProcessInboundMessagesUseCase cycle task listing', () => {
     );
 
     repository.beginSearchCycle();
-    await repository.searchOpenTasksMentioning('o/r', 'Matter alpha');
+    await repository.searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'Matter alpha',
+    );
     await repository.createTask({
       taskRepository: 'o/r',
       title: 'Matter alpha task',

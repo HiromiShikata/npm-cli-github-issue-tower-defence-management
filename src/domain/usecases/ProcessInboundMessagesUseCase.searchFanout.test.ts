@@ -12,6 +12,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -106,7 +107,7 @@ describe('ProcessInboundMessagesUseCase search fan-out', () => {
 
     expect(fakes.anySearch).toHaveBeenCalledTimes(1);
     expect(fakes.anySearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       ['123456', '234567', '345678'],
       { includeComments: true, includeInboundWrittenComments: true },
     );
