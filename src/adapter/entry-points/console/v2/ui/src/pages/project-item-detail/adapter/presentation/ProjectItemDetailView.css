@@ -1,0 +1,505 @@
+.console-detail {
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: 24px 16px 390px;
+  color: #e6edf3;
+  background: #0d1117;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.console-detail-header {
+  max-width: 1248px;
+  margin: 0 auto 16px;
+}
+.console-detail-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: clamp(1.3rem, 3vw, 2rem);
+  font-weight: 400;
+  line-height: 1.3;
+}
+.console-detail-title > span:first-child {
+  color: #3fb950;
+}
+.console-detail-title-text {
+  min-width: 0;
+}
+.console-detail-number {
+  margin-left: auto;
+  color: #8b949e;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.console-detail-topline,
+.console-detail-subbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.console-detail-subbar {
+  margin-top: 10px;
+  color: #8b949e;
+  font-size: 0.875rem;
+}
+.console-detail-subbar a,
+.console-markdown a {
+  color: #4493f8;
+}
+.console-detail-repo {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.console-detail-createdat {
+  color: #8b949e;
+}
+.console-detail-status-chip,
+.console-detail-agent-chip,
+.console-detail-story-chip,
+.console-label-chip {
+  padding: 4px 9px;
+  border: 1px solid #6e40c9;
+  border-radius: 999px;
+  color: #bc8cff;
+  font-size: 0.875rem;
+}
+.console-detail-agent-chip,
+.console-detail-story-chip {
+  border-color: #8b949e;
+  color: #e6edf3;
+  font-weight: 600;
+}
+.console-detail-story-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.console-story-dot {
+  color: #8b949e;
+  font-size: 0.75rem;
+}
+.console-label-chip {
+  border-color: #30363d;
+  color: #c9d1d9;
+  background: #161b22;
+}
+.console-detail-ci-chip,
+.console-detail-merge-chip {
+  padding: 4px 8px;
+  border: 1px solid #238636;
+  border-radius: 4px;
+  color: #3fb950;
+  font-weight: 600;
+}
+.console-detail-ci-failing,
+.console-detail-merge-conflict {
+  border-color: #f85149;
+  color: #f85149;
+}
+.console-detail-merge-unknown {
+  border-color: #8b949e;
+  color: #8b949e;
+  font-weight: 400;
+}
+.console-detail-outofdate-chip {
+  padding: 4px 8px;
+  border: 1px solid #d29922;
+  border-radius: 4px;
+  color: #d29922;
+  font-size: 0.875rem;
+}
+.console-panel {
+  max-width: 1248px;
+  margin: 12px auto;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0d1117;
+}
+.console-panel > h2,
+.console-panel > summary {
+  margin: 0;
+  padding: 12px;
+  background: #161b22;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.console-panel-toggle {
+  width: 100%;
+  border: 0;
+  padding: 12px;
+  color: inherit;
+  background: #161b22;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.console-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: disclosure-closed;
+}
+.console-panel[open] > summary {
+  list-style: disclosure-open;
+}
+.console-panel > details,
+.console-panel > div:not(.console-markdown),
+.console-panel > ul {
+  padding: 12px 16px;
+}
+.console-markdown {
+  padding: 12px 16px;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  word-break: break-word;
+}
+.console-markdown p {
+  margin: 0.65em 0;
+}
+.console-markdown ul,
+.console-markdown ol {
+  margin: 0.65em 0;
+  padding-left: 1.5em;
+}
+.console-markdown li {
+  margin: 0.25em 0;
+}
+.console-markdown h1,
+.console-markdown h2,
+.console-markdown h3,
+.console-markdown h4,
+.console-markdown h5,
+.console-markdown h6 {
+  margin: 1em 0 0.5em;
+  line-height: 1.25;
+}
+.console-markdown h1 {
+  font-size: 1.6em;
+}
+.console-markdown h2 {
+  font-size: 1.4em;
+}
+.console-markdown h3 {
+  font-size: 1.2em;
+}
+.console-markdown pre,
+.console-file-diff {
+  overflow-x: auto;
+  padding: 12px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #161b22;
+  font:
+    0.8125rem / 1.45 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.console-markdown code {
+  padding: 0.15em 0.4em;
+  border-radius: 4px;
+  background: rgba(110, 118, 129, 0.4);
+  font:
+    0.9em ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.console-markdown pre code {
+  padding: 0;
+  background: transparent;
+  font-size: inherit;
+}
+.console-markdown blockquote {
+  margin: 0.75em 0;
+  padding-left: 1em;
+  border-left: 3px solid #30363d;
+  color: #8b949e;
+}
+.console-markdown table {
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+.console-markdown th,
+.console-markdown td {
+  padding: 4px 8px;
+  border: 1px solid #30363d;
+}
+.console-markdown th {
+  background: #161b22;
+}
+.console-markdown img {
+  max-width: 100%;
+}
+.console-comment {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 4px 12px;
+  padding: 8px 12px;
+  border: 1px solid #30363d;
+  border-radius: 8px;
+  background: #161b22;
+  overflow: hidden;
+}
+.console-comment-author {
+  color: #e6edf3;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.console-comment-time {
+  color: #8b949e;
+  font-size: 0.75rem;
+}
+.console-comment p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.console-comment:not(.console-comment-latest) p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.console-comment.console-comment-latest p {
+  white-space: normal;
+}
+.console-comment.hidden {
+  display: none;
+}
+.console-panel > button {
+  margin: 8px 12px 12px;
+  padding: 6px 12px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #21262d;
+  color: #e6edf3;
+  font-weight: 600;
+}
+.console-panel > .console-file-tree {
+  list-style: none;
+  margin: 0;
+  padding: 8px 16px;
+}
+.console-file-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22px 42px 42px;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 0;
+  border-bottom: 1px solid #21262d;
+  font:
+    0.8125rem ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.console-file-row > :where(summary) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 22px 42px 42px;
+  gap: 8px;
+  align-items: center;
+  cursor: pointer;
+  list-style: none;
+}
+.console-file-row > :where(summary)::-webkit-details-marker {
+  display: none;
+}
+.console-file-directory {
+  padding: 8px 0;
+  color: #8b949e;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.console-file-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.console-file-caret {
+  color: #8b949e;
+}
+.console-file-badge {
+  width: 18px;
+  box-sizing: border-box;
+  border: 1px solid #3fb950;
+  border-radius: 4px;
+  color: #3fb950;
+  text-align: center;
+  font: 0.6875rem sans-serif;
+}
+.console-file-badge-modified {
+  border-color: #d29922;
+  color: #d29922;
+}
+.console-file-add {
+  color: #3fb950;
+}
+.console-file-del {
+  color: #f85149;
+}
+.console-file-diff {
+  grid-column: 1 / -1;
+  margin: 4px 0 0;
+  white-space: pre;
+}
+.console-detail-dock {
+  position: fixed;
+  z-index: 20;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  max-height: 48vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 16px;
+  border-top: 2px solid #30363d;
+  background: #161b22;
+}
+.console-detail-dock textarea {
+  display: block;
+  width: min(100%, 1248px);
+  min-height: 72px;
+  box-sizing: border-box;
+  margin: 0 auto 8px;
+  padding: 10px;
+  resize: vertical;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #21262d;
+  color: #e6edf3;
+  font: inherit;
+}
+.console-detail-dock > button,
+.console-operation-bar button {
+  min-height: 38px;
+  padding: 7px 16px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #21262d;
+  color: #e6edf3;
+  font-weight: 600;
+  cursor: pointer;
+}
+.console-detail-dock > button {
+  margin: 0 8px 8px 0;
+}
+.console-detail-dock > .console-action-green {
+  border-color: #2ea043;
+  background: #238636;
+  color: #fff;
+}
+.console-operation-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 1248px;
+  margin: 0 auto;
+}
+.console-operation-bar .console-action-green {
+  border-color: #2ea043;
+  background: #238636;
+  color: #fff;
+}
+.console-operation-bar .console-action-review {
+  border-color: #f85149;
+  background: #21262d;
+  color: #ff7b72;
+}
+.console-operation-bar .console-action-neutral {
+  border-color: #8b949e;
+  background: #21262d;
+  color: #c9d1d9;
+}
+.console-operation-bar .console-action-snooze {
+  border-color: #58a6ff;
+  background: #172b4d;
+  color: #79c0ff;
+}
+.console-operation-bar .console-action-danger {
+  border-color: #f85149;
+  background: #3d1a1a;
+  color: #ff7b72;
+}
+.console-operation-bar .console-action-secondary {
+  background: #21262d;
+}
+.console-detail-dock button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.console-operation-bar [data-action="OkAndAwaitingWorkspace"] {
+  order: 1;
+}
+.console-operation-bar [data-review-action] {
+  order: 2;
+}
+.console-operation-bar [data-action="Snooze"] {
+  order: 3;
+}
+.console-operation-bar [data-action="SetStatus"],
+.console-operation-bar [data-action="SetInTmuxByHuman"] {
+  order: 4;
+}
+.console-operation-bar [data-action="Close"],
+.console-operation-bar [data-action="CloseNotPlanned"] {
+  order: 5;
+}
+.console-operation-bar > button[aria-label="Reactivation Trigger"],
+.console-operation-bar > button:nth-last-child(2),
+.console-operation-bar > button:last-child {
+  order: 7;
+}
+.console-detail-dock label {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px;
+  color: #8b949e;
+}
+.console-detail-dock input,
+.console-detail-dock select {
+  padding: 7px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #0d1117;
+  color: #e6edf3;
+}
+.console-detail-depended-issue-url {
+  max-width: 1248px;
+  margin: 12px auto;
+  color: #8b949e;
+}
+.console-detail-depended-issue-url a {
+  display: block;
+  color: #4493f8;
+}
+@media (max-width: 600px) {
+  .console-detail {
+    padding: 16px 8px 430px;
+  }
+  .console-detail-title {
+    align-items: flex-start;
+    font-size: 1.25rem;
+  }
+  .console-detail-number {
+    margin-left: auto;
+  }
+  .console-detail-dock {
+    padding: 12px 16px;
+  }
+  .console-operation-bar {
+    justify-content: stretch;
+  }
+  .console-operation-bar button {
+    flex: 1 1 auto;
+  }
+}

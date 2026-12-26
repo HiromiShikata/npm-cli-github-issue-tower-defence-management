@@ -90,7 +90,6 @@ if (projectSyncEnabled && projectCode !== null) {
   });
   forwardVisibleAgainToSyncWorker(document, workerClient);
 }
-
 void registerV2ShellCache(
   'serviceWorker' in navigator ? navigator.serviceWorker : undefined,
 ).then((outcome) => {

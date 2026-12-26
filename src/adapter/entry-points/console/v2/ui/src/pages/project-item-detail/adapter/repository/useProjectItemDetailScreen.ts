@@ -1,0 +1,364 @@
+import { useEffect, useRef, useState } from 'react';
+import { dexieOpenLocalStore } from '../../../../adapter/repository/dexieLocalStore';
+import { createHttpServerProjectItemDetailGateway } from '../../../../adapter/repository/httpServerProjectItemDetailGateway';
+import type { ProjectItem } from '../../../../domain/ProjectItem';
+import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
+import { buildProjectItemActionChanges } from '../../../../domain/ProjectItemAction';
+import type { LocalStoreRepositories } from '../../../../usecase/adapter-interface/localStoreRepositories';
+import {
+  type PendingOperationDraft,
+  pendingOperationCreate,
+} from '../../../../usecase/pendingOperationCreate';
+import { projectItemDetailSync } from '../../../../usecase/projectItemDetailSync';
+import type { ScreenData } from '../../../../usecase/screenData';
+import { screenSnapshotReload } from '../../../../usecase/screenSnapshotReload';
+import type { ProjectItemDetailAction } from '../../domain/projectItemDetailActionView';
+import type { ProjectItemDetailSubmitAction } from '../../domain/projectItemDetailSubmitNotice';
+
+const TOKEN_KEY = 'tdpm-console-v2-token';
+const readToken = () => {
+  const token = new URLSearchParams(window.location.search).get('k');
+  if (token !== null) window.localStorage.setItem(TOKEN_KEY, token);
+  return token ?? window.localStorage.getItem(TOKEN_KEY) ?? '';
+};
+const screenUrl = () => `${window.location.pathname}${window.location.search}`;
+
+const buildDraft = (
+  change: ReturnType<typeof buildProjectItemActionChanges>[number],
+  operationId: string,
+  projectItemId: string,
+): PendingOperationDraft => {
+  if (!('value' in change)) {
+    throw new Error('Unsupported operation change');
+  }
+  switch (change.kind) {
+    case 'Status':
+      return {
+        operationId,
+        projectItemId,
+        kind: 'Status',
+        value: change.value,
+      };
+    case 'Story':
+      return { operationId, projectItemId, kind: 'Story', value: change.value };
+    case 'InTmuxByHuman':
+      return {
+        operationId,
+        projectItemId,
+        kind: 'InTmuxByHuman',
+        value: change.value,
+      };
+    case 'Close':
+      return { operationId, projectItemId, kind: 'Close', value: change.value };
+    case 'NextActionDate':
+      return {
+        operationId,
+        projectItemId,
+        kind: 'NextActionDate',
+        value: change.value,
+      };
+    case 'NextActionHour':
+      return {
+        operationId,
+        projectItemId,
+        kind: 'NextActionHour',
+        value: change.value,
+      };
+    case 'DependedIssue':
+      return {
+        operationId,
+        projectItemId,
+        kind: 'DependedIssue',
+        value: change.value,
+      };
+    case 'Comment':
+      return {
+        operationId,
+        projectItemId,
+        kind: 'Comment',
+        value: change.value,
+      };
+    case 'DeleteAllComments':
+      return {
+        operationId,
+        projectItemId,
+        kind: 'DeleteAllComments',
+        value: change.value,
+      };
+    default:
+      throw new Error(`Unsupported operation change: ${change.kind}`);
+  }
+};
+
+const createActionDraft = (
+  action: ProjectItemAction,
+  item: ProjectItem,
+  projectItemId: string,
+  operationId: string,
+): PendingOperationDraft => {
+  if (action.type === 'Comment')
+    return {
+      operationId,
+      projectItemId,
+      kind: 'Comment',
+      value: { commentBody: action.body },
+    };
+  if (action.type === 'CommentAndAwaitingWorkspace')
+    return {
+      operationId,
+      projectItemId,
+      kind: 'Status',
+      value: { statusName: 'Awaiting Workspace', commentBody: action.body },
+    };
+  if (action.type === 'CommentAndClose')
+    throw new Error('CommentAndClose is a multi-operation action');
+  if (action.type === 'ConfirmedAndClose')
+    throw new Error('ConfirmedAndClose is a multi-operation action');
+  return buildDraft(
+    buildProjectItemActionChanges(action, item, new Date())[0],
+    operationId,
+    projectItemId,
+  );
+};
+
+const createNextActionHourDraft = (
+  projectItemId: string,
+  nextActionHour: number,
+): PendingOperationDraft => ({
+  operationId: crypto.randomUUID(),
+  projectItemId,
+  kind: 'NextActionHour',
+  value: { nextActionHour },
+});
+
+const createReviewDraft = (
+  action: Extract<ProjectItemDetailAction, { type: 'SubmitPullRequestReview' }>,
+  projectItemId: string,
+): PendingOperationDraft => ({
+  operationId: crypto.randomUUID(),
+  projectItemId,
+  kind: 'Review',
+  value: {
+    reviewAction:
+      action.action === 'approved & merged'
+        ? 'approveAndMerge'
+        : 'requestChanges',
+    commentBody: action.action,
+  },
+});
+
+export type ProjectItemDetailScreenState = {
+  screen: ScreenData | null;
+  error: string | null;
+  notFound: boolean;
+  notReached: boolean;
+  notice: string | null;
+  submit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
+};
+
+export const useProjectItemDetailScreen = (
+  pjcode: string,
+  projectItemId: string,
+): ProjectItemDetailScreenState => {
+  const [screen, setScreen] = useState<ScreenData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [notReached, setNotReached] = useState(false);
+  const [repositories, setRepositories] =
+    useState<LocalStoreRepositories | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+    },
+    [],
+  );
+
+  useEffect(() => {
+    let active = true;
+    let close: (() => void) | null = null;
+    const load = async () => {
+      try {
+        const store = await dexieOpenLocalStore();
+        close = store.close;
+        if (!active) {
+          store.close();
+          return;
+        }
+        setRepositories(store.repositories);
+        const reloaded = await screenSnapshotReload({
+          localStore: store.repositories,
+          clock: { now: () => new Date() },
+        })({
+          pjcode,
+          screenUrl: screenUrl(),
+          itemDetailProjectItemId: projectItemId,
+        });
+        if (reloaded.kind === 'projectNotCached')
+          throw new Error(`Project ${pjcode} is not cached`);
+        if (!active) return;
+        setScreen(reloaded.screen);
+        const result = await projectItemDetailSync(
+          createHttpServerProjectItemDetailGateway(fetch, readToken()),
+          store.repositories,
+        )(pjcode, projectItemId);
+        if (!active) return;
+        if (
+          result === 'notFound' &&
+          reloaded.screen.itemDetail?.detail === null
+        )
+          setNotFound(true);
+        if (result === 'notReached') setNotReached(true);
+      } catch (caught) {
+        const message =
+          caught instanceof Error
+            ? caught.message
+            : 'Unable to load item detail';
+        if (active) {
+          setError(message);
+          console.error(caught);
+        }
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+      close?.();
+    };
+  }, [pjcode, projectItemId]);
+
+  const submit = async (action: ProjectItemDetailSubmitAction) => {
+    if (!repositories || !screen) return false;
+    try {
+      const item = screen.items.find(
+        (candidate) => candidate.projectItemId === projectItemId,
+      );
+      if (!item) return false;
+      const drafts: PendingOperationDraft[] =
+        action.type === 'SaveReactivationTrigger'
+          ? [
+              {
+                operationId: crypto.randomUUID(),
+                projectItemId,
+                kind: 'DependedIssue',
+                value: {
+                  dependedIssueUrls: action.dependedIssueUrls,
+                  replaceExisting: true,
+                },
+              },
+              {
+                operationId: crypto.randomUUID(),
+                projectItemId,
+                kind: 'NextActionDate',
+                value: {
+                  nextActionDate:
+                    action.nextActionDate?.toISOString().slice(0, 10) ?? null,
+                },
+              },
+              ...(action.nextActionHour === null
+                ? []
+                : [
+                    createNextActionHourDraft(
+                      projectItemId,
+                      action.nextActionHour,
+                    ),
+                  ]),
+            ]
+          : action.type === 'SubmitPullRequestReview'
+            ? [createReviewDraft(action, projectItemId)]
+            : action.type === 'CommentAndClose'
+              ? [
+                  {
+                    operationId: crypto.randomUUID(),
+                    projectItemId,
+                    kind: 'Comment',
+                    value: { commentBody: action.body },
+                  },
+                  {
+                    operationId: crypto.randomUUID(),
+                    projectItemId,
+                    kind: 'Close',
+                    value: { isClosed: true },
+                  },
+                ]
+              : action.type === 'ConfirmedAndClose'
+                ? [
+                    {
+                      operationId: crypto.randomUUID(),
+                      projectItemId,
+                      kind: 'Comment',
+                      value: { commentBody: 'confirmed' },
+                    },
+                    {
+                      operationId: crypto.randomUUID(),
+                      projectItemId,
+                      kind: 'Close',
+                      value: { isClosed: true },
+                    },
+                  ]
+                : [
+                    action.type === 'SetAgent'
+                      ? {
+                          operationId: crypto.randomUUID(),
+                          projectItemId,
+                          kind: 'Agent',
+                          value: { agentOptionId: action.agentOptionId },
+                        }
+                      : createActionDraft(
+                          action,
+                          item,
+                          projectItemId,
+                          crypto.randomUUID(),
+                        ),
+                  ];
+      let latest = screen;
+      for (const draft of drafts) {
+        const result = await pendingOperationCreate({
+          localStore: repositories,
+          clock: { now: () => new Date() },
+        })({
+          pjcode,
+          screenUrl: screenUrl(),
+          itemDetailProjectItemId: projectItemId,
+          draft,
+        });
+        if (result.kind === 'created') latest = result.screen;
+      }
+      const commentOperationIds = new Set(
+        drafts
+          .filter((draft) => draft.kind === 'Comment')
+          .map((draft) => draft.operationId),
+      );
+      if (!mountedRef.current) return true;
+      setScreen(
+        commentOperationIds.size === 0 || latest.itemDetail === undefined
+          ? latest
+          : {
+              ...latest,
+              itemDetail: {
+                ...latest.itemDetail,
+                comments: latest.itemDetail.comments.filter(
+                  (comment) => !commentOperationIds.has(comment.commentId),
+                ),
+              },
+            },
+      );
+      return true;
+    } catch (caught) {
+      const message =
+        caught instanceof Error ? caught.message : 'Unable to submit operation';
+      if (mountedRef.current) setError(message);
+      console.error(caught);
+      return false;
+    }
+  };
+  return {
+    screen,
+    error,
+    notFound,
+    notReached,
+    notice: null,
+    submit,
+  };
+};
