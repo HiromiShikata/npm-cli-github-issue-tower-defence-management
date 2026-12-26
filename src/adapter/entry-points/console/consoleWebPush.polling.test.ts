@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { mock } from 'jest-mock-extended';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { startWebServer, stopWebServer } from './webServer';
+import { startConsoleWebPushPolling } from './webPush/consoleWebPushPolling';
 
 jest.mock(
   'web-push',
@@ -17,6 +18,50 @@ jest.mock(
 const webPush = jest.mocked(jest.requireMock<typeof import('web-push')>('web-push'));
 
 describe('console web push polling', () => {
+  it('reports a revision read failure without sending a push', async () => {
+    jest.useFakeTimers();
+    const readError = new Error('revision read failed');
+    const record = {
+      endpoint: 'https://push.example/subscription',
+      keys: { p256dh: 'key', auth: 'auth' },
+      lastSentRevision: 0,
+      lastSentAt: null,
+    };
+    const store = {
+      list: jest.fn().mockResolvedValue([record]),
+      save: jest.fn().mockResolvedValue(undefined),
+      delete: jest.fn().mockResolvedValue(undefined),
+    };
+    const onError = jest.fn();
+    webPush.sendNotification.mockClear();
+    const timer = startConsoleWebPushPolling({
+      options: {
+        vapidPublicKey: 'fake-public-key',
+        vapidPrivateKey: 'fake-private-key',
+        vapidSubject: 'mailto:test@example.com',
+      },
+      store,
+      dataDirectory: 'data',
+      projectCodes: ['acme'],
+      readLists: () => {
+        throw readError;
+      },
+      now: () => 1_000,
+      onError,
+    });
+
+    try {
+      await jest.advanceTimersByTimeAsync(5_000);
+
+      expect(onError).toHaveBeenCalledWith(readError);
+      expect(webPush.sendNotification).not.toHaveBeenCalled();
+      expect(store.save).not.toHaveBeenCalled();
+    } finally {
+      clearInterval(timer);
+      jest.useRealTimers();
+    }
+  });
+
   it('sends the current list revision to a stored subscription after a list change', async () => {
     jest.useFakeTimers();
     const dataDirectory = fs.mkdtempSync(
