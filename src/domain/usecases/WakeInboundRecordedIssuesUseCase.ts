@@ -194,10 +194,16 @@ export class WakeInboundRecordedIssuesUseCase {
         const dueEntries = split.due.filter(
           (dueEntry) => dueEntry.issueUrl === entry.issueUrl,
         );
-        const comments =
-          await this.dependencies.issueCommentRepository.getCommentsFromIssue({
-            url: entry.issueUrl,
-          });
+        const needsComments = dueEntries.some(
+          (dueEntry) =>
+            dueEntry.heldInPreparation &&
+            Boolean(dueEntry.messageSource?.sentAtIso),
+        );
+        const comments: unknown[] = needsComments
+          ? await this.dependencies.issueCommentRepository.getCommentsFromIssue(
+              { url: entry.issueUrl },
+            )
+          : [];
         const canDrop = dueEntries.every((dueEntry) => {
           if (!dueEntry.heldInPreparation) return false;
           const recordTime = recordCommentTimeOf(
