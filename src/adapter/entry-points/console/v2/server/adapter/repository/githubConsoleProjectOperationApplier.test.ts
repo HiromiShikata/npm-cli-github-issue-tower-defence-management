@@ -40,6 +40,40 @@ const stories: NonNullable<Project['story']>['stories'] = [
   { id: 'story-c', name: 'Gamma', color: 'GREEN', description: '' },
 ];
 
+const storyIssue = (
+  story: NonNullable<Project['story']>['stories'][number],
+  url: string,
+): Issue => ({
+  nameWithOwner: 'org/repo',
+  number: 1,
+  title: story.name,
+  state: 'OPEN',
+  status: null,
+  story: story.name,
+  storyOptionId: story.id,
+  nextActionDate: null,
+  nextActionHour: null,
+  estimationMinutes: null,
+  dependedIssueUrls: [],
+  completionDate50PercentConfidence: null,
+  url,
+  assignees: [],
+  labels: ['story'],
+  org: 'org',
+  repo: 'repo',
+  body: '',
+  itemId: `item-${story.id}`,
+  isPr: false,
+  isInProgress: false,
+  isClosed: false,
+  createdAt: new Date(0),
+  author: '',
+  closingIssueReferenceUrls: [],
+  plainCrossRepoIssueReferenceUrls: [],
+  agent: null,
+  stateReason: null,
+});
+
 const operation = (
   kind: ConsoleOperation['kind'],
   value?: ConsoleOperation['value'],
@@ -490,6 +524,147 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
       storyIssue.url,
       'completed',
+    );
+  });
+
+  it.each([
+    ['first affected task', 'https://github.com/org/repo/issues/2'],
+    ['second affected task', 'https://github.com/org/repo/issues/3'],
+  ])(
+    'returns retryable and clears the other task when clearing the project field fails for the %s',
+    async (_name, failingUrl) => {
+      const dependencies = makeDependencies();
+      const issueRepository =
+        dependencies.resolveContentRepository('issue-url');
+      const affectedTasks = [
+        storyIssue(stories[1], 'https://github.com/org/repo/issues/2'),
+        storyIssue(stories[1], 'https://github.com/org/repo/issues/3'),
+      ];
+      issueRepository.getAllIssues.mockResolvedValue({
+        issues: affectedTasks,
+        project: projectWithStories(stories),
+        cacheUsed: false,
+      });
+      issueRepository.getStoryObjectMap.mockResolvedValue(
+        new Map([
+          [
+            'story-b',
+            {
+              story: stories[1],
+              storyIssue: storyIssue(
+                stories[1],
+                'https://github.com/org/repo/issues/1',
+              ),
+              issues: affectedTasks,
+            },
+          ],
+        ]),
+      );
+      issueRepository.clearProjectField.mockImplementation(
+        async (_project, _fieldId, issue) => {
+          if (issue.url === failingUrl) throw new Error('clear failed');
+        },
+      );
+      const applier = createGithubConsoleProjectOperationApplier(dependencies);
+
+      await expect(
+        applier.apply(
+          'acme',
+          operation('DeleteStory', {
+            kind: 'DeleteStory',
+            storyOptionId: 'story-b',
+          }),
+        ),
+      ).resolves.toEqual({ kind: 'retryable', reason: 'githubRequestFailed' });
+      expect(issueRepository.clearProjectField).toHaveBeenCalledTimes(2);
+      expect(issueRepository.clearProjectField).toHaveBeenCalledWith(
+        expect.anything(),
+        'story-field',
+        expect.objectContaining({
+          url: 'https://github.com/org/repo/issues/2',
+        }),
+      );
+      expect(issueRepository.clearProjectField).toHaveBeenCalledWith(
+        expect.anything(),
+        'story-field',
+        expect.objectContaining({
+          url: 'https://github.com/org/repo/issues/3',
+        }),
+      );
+    },
+  );
+
+  it('returns retryable when closing the story fails and retries the close', async () => {
+    const dependencies = makeDependencies();
+    const issueRepository = dependencies.resolveContentRepository('issue-url');
+    const storyIssueToClose = storyIssue(
+      stories[1],
+      'https://github.com/org/repo/issues/1',
+    );
+    issueRepository.getStoryObjectMap.mockResolvedValue(
+      new Map([
+        [
+          'story-b',
+          { story: stories[1], storyIssue: storyIssueToClose, issues: [] },
+        ],
+      ]),
+    );
+    issueRepository.closeIssueByUrl.mockRejectedValueOnce(
+      new Error('close failed'),
+    );
+    const applier = createGithubConsoleProjectOperationApplier(dependencies);
+    const requested = operation('DeleteStory', {
+      kind: 'DeleteStory',
+      storyOptionId: 'story-b',
+    });
+
+    await expect(applier.apply('acme', requested)).resolves.toEqual({
+      kind: 'retryable',
+      reason: 'githubRequestFailed',
+    });
+    expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
+    await expect(applier.apply('acme', requested)).resolves.toEqual({
+      kind: 'applied',
+    });
+    expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(2);
+    expect(issueRepository.closeIssueByUrl).toHaveBeenLastCalledWith(
+      storyIssueToClose.url,
+      'completed',
+    );
+  });
+
+  it('returns retryable when renaming the story title fails', async () => {
+    const dependencies = makeDependencies();
+    const issueRepository = dependencies.resolveContentRepository('issue-url');
+    const storyIssueToRename = storyIssue(
+      stories[0],
+      'https://github.com/org/repo/issues/1',
+    );
+    issueRepository.getStoryObjectMap.mockResolvedValue(
+      new Map([
+        [
+          'story-a',
+          { story: stories[0], storyIssue: storyIssueToRename, issues: [] },
+        ],
+      ]),
+    );
+    issueRepository.updateIssue.mockRejectedValue(
+      new Error('title update failed'),
+    );
+    const applier = createGithubConsoleProjectOperationApplier(dependencies);
+
+    await expect(
+      applier.apply(
+        'acme',
+        operation('StoryRename', {
+          kind: 'StoryRename',
+          storyOptionId: 'story-a',
+          newName: 'Renamed',
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'retryable', reason: 'githubRequestFailed' });
+    expect(issueRepository.updateIssue).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Renamed' }),
     );
   });
 
