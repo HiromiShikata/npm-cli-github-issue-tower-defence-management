@@ -93,6 +93,80 @@ const validOperationBody = JSON.stringify({
 });
 
 describe('createConsoleV2HttpHandler authentication and routing', () => {
+  it('serves project preparation limits on the projects route', async () => {
+    const readProjectPreparationLimits = jest
+      .fn()
+      .mockResolvedValue([
+        { pjcode: 'project-a', maximumPreparingIssuesCount: 7 },
+      ]);
+    const { handler } = handlerOf({ readProjectPreparationLimits });
+
+    await expect(
+      handler(
+        requestOf('http://example.test/v2/api/projects', {
+          'x-pv-token': 'secret-token',
+        }),
+      ),
+    ).resolves.toEqual(
+      jsonResponse(200, {
+        projects: [{ pjcode: 'project-a', maximumPreparingIssuesCount: 7 }],
+      }),
+    );
+    expect(readProjectPreparationLimits).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    {
+      name: 'rejects unauthenticated requests',
+      request: requestOf('http://example.test/v2/api/projects'),
+      expected: jsonResponse(401, 'Unauthorized'),
+    },
+    {
+      name: 'rejects non-GET requests',
+      request: requestOf(
+        'http://example.test/v2/api/projects',
+        { 'x-pv-token': 'secret-token' },
+        'POST',
+      ),
+      expected: jsonResponse(405, { error: 'methodNotAllowed' }),
+    },
+  ])('$name', async ({ request, expected }) => {
+    const { handler } = handlerOf({
+      readProjectPreparationLimits: jest.fn(),
+    });
+
+    await expect(handler(request)).resolves.toEqual(expected);
+  });
+
+  it('returns not found when the projects dependency is absent', async () => {
+    const { handler } = handlerOf();
+
+    await expect(
+      handler(
+        requestOf('http://example.test/v2/api/projects', {
+          'x-pv-token': 'secret-token',
+        }),
+      ),
+    ).resolves.toEqual(jsonResponse(404, { error: 'notFound' }));
+  });
+
+  it('logs a projects dependency error and returns an internal error', async () => {
+    const dependencyError = new Error('projects read failed');
+    const readProjectPreparationLimits = jest
+      .fn()
+      .mockRejectedValue(dependencyError);
+    const { handler, logError } = handlerOf({ readProjectPreparationLimits });
+
+    await expect(
+      handler(
+        requestOf('http://example.test/v2/api/projects', {
+          'x-pv-token': 'secret-token',
+        }),
+      ),
+    ).resolves.toEqual(jsonResponse(500, { error: 'internal' }));
+    expect(logError).toHaveBeenCalledWith(dependencyError);
+  });
+
   it('applies authentication before route matching and maps route methods', async () => {
     const cases = [
       {

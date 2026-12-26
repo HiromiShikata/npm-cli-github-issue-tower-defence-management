@@ -90,11 +90,17 @@ const cached = (
 });
 
 describe('createLocalStorageCacheConsoleProjectItemSource', () => {
+  const settingsReader = {
+    readSettings: async () => ({}),
+    readMaximumPreparingIssuesCount: async () => null,
+  };
+
   it('returns unknownProject without reading when project resolution returns null', async () => {
     const read = jest.fn(async () => cached([], {}));
     const source = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => null,
       projectIssuesCacheReader: { read },
+      settingsReader,
     });
 
     await expect(source.readCurrent('UMINO-1')).resolves.toEqual({
@@ -107,6 +113,7 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
     const source = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => 'project-1',
       projectIssuesCacheReader: { read: async () => null },
+      settingsReader,
     });
 
     await expect(source.readCurrent('UMINO-1')).resolves.toEqual({
@@ -146,6 +153,7 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
             'issue-2': '2026-12-24T13:00:00.000Z',
           }),
       },
+      settingsReader,
     });
 
     await expect(source.readCurrent('UMINO-1')).resolves.toEqual({
@@ -154,6 +162,11 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
         pjcode: 'UMINO-1',
         name: 'Project',
         githubProjectUrl: 'https://github.com/users/owner/projects/1',
+        statusOptions: [
+          { name: 'Todo', color: 'GRAY' },
+          { name: 'Done', color: 'GREEN' },
+        ],
+        maximumPreparingIssuesCount: null,
       },
       stories: [
         {
@@ -210,12 +223,97 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
     });
   });
 
+  it('maps project options, settings, and generated time from the cache', async () => {
+    const readSettings = jest.fn().mockResolvedValue({
+      assigneeLogin: 'alice',
+      visibleAssigneeLogins: ['alice', 'bob'],
+      workflowBlockerStoryName: 'Blocked',
+    });
+    const readMaximumPreparingIssuesCount = jest.fn().mockResolvedValue(12);
+    const source = createLocalStorageCacheConsoleProjectItemSource({
+      resolveProjectId: async () => 'project-1',
+      projectIssuesCacheReader: {
+        read: async () =>
+          cached(
+            [],
+            {},
+            {
+              ...project,
+              agent: {
+                name: 'Agent',
+                fieldId: 'agent-field-id',
+                options: [
+                  {
+                    id: 'agent-1',
+                    name: 'Alice',
+                    color: 'BLUE',
+                    description: '',
+                  },
+                ],
+              },
+            },
+          ),
+      },
+      settingsReader: { readSettings, readMaximumPreparingIssuesCount },
+    });
+
+    await expect(source.readCurrent('UMINO-1')).resolves.toMatchObject({
+      kind: 'found',
+      project: {
+        statusOptions: [
+          { name: 'Todo', color: 'GRAY' },
+          { name: 'Done', color: 'GREEN' },
+        ],
+        agentOptions: [
+          { agentOptionId: 'agent-1', name: 'Alice', color: 'BLUE' },
+        ],
+        assigneeLogin: 'alice',
+        visibleAssigneeLogins: ['alice', 'bob'],
+        workflowBlockerStoryName: 'Blocked',
+        maximumPreparingIssuesCount: 12,
+      },
+      generatedAt: '2026-12-24T00:00:00.000Z',
+    });
+    expect(readSettings).toHaveBeenCalledWith('UMINO-1');
+    expect(readMaximumPreparingIssuesCount).toHaveBeenCalledWith(
+      'UMINO-1',
+      'https://github.com/users/owner/projects/1',
+    );
+  });
+
+  it('omits agent options when the cached project has no agent', async () => {
+    const source = createLocalStorageCacheConsoleProjectItemSource({
+      resolveProjectId: async () => 'project-1',
+      projectIssuesCacheReader: { read: async () => cached([], {}) },
+      settingsReader,
+    });
+
+    const result = await source.readCurrent('UMINO-1');
+    expect(result).toMatchObject({ kind: 'found' });
+    expect(result).not.toHaveProperty('project.agentOptions');
+  });
+
+  it('propagates settings reader failures', async () => {
+    const settingsError = new Error('settings failed');
+    const source = createLocalStorageCacheConsoleProjectItemSource({
+      resolveProjectId: async () => 'project-1',
+      projectIssuesCacheReader: { read: async () => cached([], {}) },
+      settingsReader: {
+        readSettings: jest.fn().mockRejectedValue(settingsError),
+        readMaximumPreparingIssuesCount: jest.fn(),
+      },
+    });
+
+    await expect(source.readCurrent('UMINO-1')).rejects.toBe(settingsError);
+  });
+
   it('returns no stories for a story-less project', async () => {
     const source = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => 'project-1',
       projectIssuesCacheReader: {
         read: async () => cached([], {}, { ...project, story: null }),
       },
+      settingsReader,
     });
 
     await expect(source.readCurrent('UMINO-1')).resolves.toMatchObject({
@@ -247,6 +345,7 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
             matching: '2026-12-24T00:00:00.000Z',
           }),
       },
+      settingsReader,
     });
 
     const result = await source.readCurrent('UMINO-1');
@@ -277,6 +376,7 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
       projectIssuesCacheReader: {
         read: async () => cached([createIssue({ itemId })], {}),
       },
+      settingsReader,
     });
 
     await expect(source.readCurrent('UMINO-1')).rejects.toThrow(itemId);
