@@ -66,6 +66,9 @@ const assertHeaderControlsAreOperable = async (page: Page) => {
   const selectorButton = page.getByRole('button', { name: 'Console version' });
   await expect(selector).toBeVisible();
   await expect(selectorButton).toBeEnabled();
+  await selectorButton.click();
+  await expect(page.getByRole('menuitemradio', { name: 'V1' })).toBeVisible();
+  await page.keyboard.press('Escape');
   const selectorBox = await requireBox(selector);
   const topBox = await requireBox(page.locator('.console-tabbar-top'));
   expect(selectorBox.x + selectorBox.width).toBeGreaterThanOrEqual(
@@ -239,6 +242,81 @@ const assertHeaderControlsAreOperable = async (page: Page) => {
   });
 };
 
+const assertSubmitBarPlacement = async (page: Page) => {
+  const placement = await page.evaluate(() => {
+    const top = document.querySelector<HTMLElement>('.console-tabbar-top');
+    const bottom = document.querySelector<HTMLElement>(
+      '.console-tabbar-bottom',
+    );
+    const selector = document.querySelector<HTMLElement>(
+      '.console-tab-version-selector',
+    );
+    const bar = document.querySelector<HTMLElement>('.console-offline-bar');
+    if (top === null || bottom === null || selector === null || bar === null) {
+      throw new Error('Submit bar placement targets are missing');
+    }
+    const topBox = top.getBoundingClientRect();
+    const selectorBox = selector.getBoundingClientRect();
+    const barBox = bar.getBoundingClientRect();
+    const rightmostControl = [...top.querySelectorAll<HTMLElement>('button, a')]
+      .filter(
+        (control) =>
+          !control.closest('.console-tab-held-slot') &&
+          !control.closest('.console-tab-version-selector') &&
+          control.getBoundingClientRect().width > 0 &&
+          control.getBoundingClientRect().height > 0,
+      )
+      .reduce(
+        (right, control) =>
+          Math.max(right, control.getBoundingClientRect().right),
+        topBox.left,
+      );
+    const naturalWidth = Math.max(bar.scrollWidth, barBox.width);
+    const topAvailableWidth = Math.max(
+      0,
+      selectorBox.left - rightmostControl - 8,
+    );
+    const fitsTopRow = naturalWidth <= topAvailableWidth;
+    const inTopRow = barBox.top >= topBox.top && barBox.bottom <= topBox.bottom;
+    const inTabRow =
+      barBox.top >= bottom.getBoundingClientRect().top &&
+      barBox.bottom <= bottom.getBoundingClientRect().bottom;
+    const tabsAreReachableWithoutOverlap = [
+      ...bottom.querySelectorAll<HTMLElement>('.console-tab'),
+    ].every((tab) => {
+      tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const tabBox = tab.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        tabBox.left + tabBox.width / 2,
+        tabBox.top + tabBox.height / 2,
+      );
+      return (
+        hit !== null &&
+        tab.contains(hit) &&
+        (tabBox.right <= barBox.left || tabBox.left >= barBox.right)
+      );
+    });
+    return {
+      fitsTopRow,
+      inTopRow,
+      inTabRow,
+      rightGapToSelector: selectorBox.left - barBox.right,
+      tabRowRightGap: bottom.getBoundingClientRect().right - barBox.right,
+      tabsAreReachableWithoutOverlap,
+    };
+  });
+  if (placement.fitsTopRow) {
+    expect(placement.inTopRow).toBe(true);
+    expect(placement.rightGapToSelector).toBeGreaterThanOrEqual(0);
+    expect(placement.rightGapToSelector).toBeLessThanOrEqual(16);
+  } else {
+    expect(placement.inTabRow).toBe(true);
+    expect(placement.tabRowRightGap).toBeGreaterThanOrEqual(0);
+    expect(placement.tabRowRightGap).toBeLessThanOrEqual(16);
+    expect(placement.tabsAreReachableWithoutOverlap).toBe(true);
+  }
+};
+
 const summaryWidthTier = (page: Page): 'narrow' | 'mobile' | 'wide' => {
   const width = page.viewportSize()?.width;
   if (width === 360) return 'narrow';
@@ -265,6 +343,7 @@ const assertIndicatorClearsClickableHeaderControls = async (page: Page) => {
       ),
     ]
       .filter((control) => control.closest('.console-tab-held-slot') === null)
+      .filter((control) => control.closest('[role="menu"]') === null)
       .filter((control) => {
         const controlBox = control.getBoundingClientRect();
         return (
@@ -296,8 +375,6 @@ const assertIndicatorLayout = async (
   expect(measured.bottom).toEqual(baseline.bottom);
   expect(measured.title).toEqual(baseline.title);
   expect(measured.topScrollWidth).toBe(baseline.topScrollWidth);
-  const top = await requireBox(page.locator('.console-tabbar-top'));
-  const bottom = await requireBox(page.locator('.console-tabbar-bottom'));
   const indicator = await requireBox(
     page.locator(`.console-offline-bar[data-state="${state}"]`),
   );
@@ -324,38 +401,7 @@ const assertIndicatorLayout = async (
   );
   expect(summary.x).toBeGreaterThanOrEqual(0);
   expect(summary.x + summary.width).toBeLessThanOrEqual(viewport?.width ?? 0);
-  if ((viewport?.width ?? 0) <= 412) {
-    expect(indicator.x + indicator.width).toBeGreaterThanOrEqual(
-      (viewport?.width ?? 0) - 16,
-    );
-    expect(indicator.y).toBeGreaterThanOrEqual(bottom.y);
-    expect(indicator.y + indicator.height).toBeLessThanOrEqual(
-      bottom.y + bottom.height,
-    );
-    const tabViewportEndsBeforeIndicator = await page.evaluate(() => {
-      const bottomElement = document.querySelector<HTMLElement>(
-        '.console-tabbar-bottom',
-      );
-      const bar = document.querySelector<HTMLElement>('.console-offline-bar');
-      if (bottomElement === null || bar === null) return false;
-      return (
-        bottomElement.getBoundingClientRect().left +
-          bottomElement.clientLeft +
-          bottomElement.clientWidth <=
-        bar.getBoundingClientRect().left
-      );
-    });
-    expect(tabViewportEndsBeforeIndicator).toBe(true);
-  } else {
-    expect(indicator.x + indicator.width).toBeLessThanOrEqual(selector.x);
-    expect(selector.x - (indicator.x + indicator.width)).toBeLessThanOrEqual(
-      16,
-    );
-    expect(indicator.y).toBeGreaterThanOrEqual(top.y);
-    expect(indicator.y + indicator.height).toBeLessThanOrEqual(
-      top.y + top.height,
-    );
-  }
+  await assertSubmitBarPlacement(page);
   await assertHeaderControlsAreOperable(page);
   await assertIndicatorClearsClickableHeaderControls(page);
 };

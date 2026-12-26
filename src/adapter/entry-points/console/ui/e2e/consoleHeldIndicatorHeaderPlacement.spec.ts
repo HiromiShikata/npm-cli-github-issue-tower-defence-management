@@ -80,11 +80,11 @@ const assertHeaderPlacement = async (
   expect(heldQueued.title).toEqual(zeroQueued.title);
   expect(heldQueued.topScrollWidth).toBe(zeroQueued.topScrollWidth);
 
-  const indicatorBox = await requireBox(
-    page.locator('.console-offline-bar[data-state="held"]'),
-  );
   const summaryBox = await requireBox(
     page.locator('.console-offline-bar-summary'),
+  );
+  const indicatorBox = await requireBox(
+    page.locator('.console-offline-bar[data-state="held"]'),
   );
   const viewport = page.viewportSize();
   expect(viewport).not.toBeNull();
@@ -99,9 +99,12 @@ const assertHeaderPlacement = async (
   expect(selectorBox.x + selectorBox.width).toBeGreaterThanOrEqual(
     (viewport?.width ?? 0) - 16,
   );
-  await expect(
-    page.getByRole('button', { name: 'Console version' }),
-  ).toBeEnabled();
+  const selectorButton = page.getByRole('button', { name: 'Console version' });
+  await expect(page.locator('.console-tab-version-selector')).toBeVisible();
+  await expect(selectorButton).toBeEnabled();
+  await selectorButton.click();
+  await expect(page.getByRole('menuitemradio', { name: 'V1' })).toBeVisible();
+  await page.keyboard.press('Escape');
   const selectorHit = await page.evaluate(() => {
     const button = document.querySelector<HTMLElement>(
       '.console-tab-version-selector button',
@@ -115,36 +118,77 @@ const assertHeaderPlacement = async (
     return hit !== null && button.contains(hit);
   });
   expect(selectorHit).toBe(true);
-  if ((viewport?.width ?? 0) <= 412) {
-    expect(indicatorBox.x + indicatorBox.width).toBeGreaterThanOrEqual(
-      (viewport?.width ?? 0) - 16,
+  const placement = await page.evaluate(() => {
+    const top = document.querySelector<HTMLElement>('.console-tabbar-top');
+    const bottom = document.querySelector<HTMLElement>(
+      '.console-tabbar-bottom',
     );
-    const bottomBox = await requireBox(page.locator('.console-tabbar-bottom'));
-    expect(indicatorBox.y).toBeGreaterThanOrEqual(bottomBox.y);
-    expect(indicatorBox.y + indicatorBox.height).toBeLessThanOrEqual(
-      bottomBox.y + bottomBox.height,
+    const selector = document.querySelector<HTMLElement>(
+      '.console-tab-version-selector',
     );
-    const tabViewportEndsBeforeIndicator = await page.evaluate(() => {
-      const bottom = document.querySelector<HTMLElement>(
-        '.console-tabbar-bottom',
+    const bar = document.querySelector<HTMLElement>('.console-offline-bar');
+    if (top === null || bottom === null || selector === null || bar === null) {
+      throw new Error('Held indicator placement targets are missing');
+    }
+    const topBox = top.getBoundingClientRect();
+    const selectorBox = selector.getBoundingClientRect();
+    const barBox = bar.getBoundingClientRect();
+    const rightmostControl = [...top.querySelectorAll<HTMLElement>('button, a')]
+      .filter(
+        (control) =>
+          !control.closest('.console-tab-held-slot') &&
+          !control.closest('.console-tab-version-selector') &&
+          control.getBoundingClientRect().width > 0 &&
+          control.getBoundingClientRect().height > 0,
+      )
+      .reduce(
+        (right, control) =>
+          Math.max(right, control.getBoundingClientRect().right),
+        topBox.left,
       );
-      const bar = document.querySelector<HTMLElement>('.console-offline-bar');
-      if (bottom === null || bar === null) return false;
+    const naturalWidth = Math.max(bar.scrollWidth, barBox.width);
+    const topAvailableWidth = Math.max(
+      0,
+      selectorBox.left - rightmostControl - 8,
+    );
+    const fitsTopRow = naturalWidth <= topAvailableWidth;
+    const inTopRow = barBox.top >= topBox.top && barBox.bottom <= topBox.bottom;
+    const inTabRow =
+      barBox.top >= bottom.getBoundingClientRect().top &&
+      barBox.bottom <= bottom.getBoundingClientRect().bottom;
+    const tabsAreReachableWithoutOverlap = [
+      ...bottom.querySelectorAll<HTMLElement>('.console-tab'),
+    ].every((tab) => {
+      tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const tabBox = tab.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        tabBox.left + tabBox.width / 2,
+        tabBox.top + tabBox.height / 2,
+      );
       return (
-        bottom.getBoundingClientRect().left +
-          bottom.clientLeft +
-          bottom.clientWidth <=
-        bar.getBoundingClientRect().left
+        hit !== null &&
+        tab.contains(hit) &&
+        (tabBox.right <= barBox.left || tabBox.left >= barBox.right)
       );
     });
-    expect(tabViewportEndsBeforeIndicator).toBe(true);
+    return {
+      fitsTopRow,
+      inTopRow,
+      inTabRow,
+      rightGapToSelector: selectorBox.left - barBox.right,
+      tabRowRightGap: bottom.getBoundingClientRect().right - barBox.right,
+      tabsAreReachableWithoutOverlap,
+    };
+  });
+  if (placement.fitsTopRow) {
+    expect(placement.inTopRow).toBe(true);
+    expect(placement.rightGapToSelector).toBeGreaterThanOrEqual(0);
+    expect(placement.rightGapToSelector).toBeLessThanOrEqual(16);
   } else {
-    expect(indicatorBox.x + indicatorBox.width).toBeLessThanOrEqual(
-      selectorBox.x,
-    );
-    expect(
-      selectorBox.x - (indicatorBox.x + indicatorBox.width),
-    ).toBeLessThanOrEqual(16);
+    expect(placement.inTabRow).toBe(true);
+    expect(placement.tabRowRightGap).toBeGreaterThanOrEqual(0);
+    expect(placement.tabRowRightGap).toBeLessThanOrEqual(16);
+    expect(placement.tabsAreReachableWithoutOverlap).toBe(true);
   }
   expect(summaryBox.x).toBeGreaterThanOrEqual(0);
   expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(
@@ -382,26 +426,12 @@ const runHeaderPlacementScenario = async (
   await expect(heldSummary).toHaveText(
     viewport?.width === 360
       ? '1 ▸'
-      : viewport?.width === 411
+      : viewport?.width === 411 || viewport?.width === 412
         ? '1 queued ▸'
         : 'Held · 1 queued ▸',
     { useInnerText: true },
   );
 
-  const indicatorBox = await requireBox(
-    page.locator('.console-offline-bar[data-state="held"]'),
-  );
-  const bottomBox = await requireBox(page.locator('.console-tabbar-bottom'));
-  if ((viewport?.width ?? 0) <= 412) {
-    expect(indicatorBox.y).toBeGreaterThanOrEqual(bottomBox.y);
-    expect(indicatorBox.y + indicatorBox.height).toBeLessThanOrEqual(
-      bottomBox.y + bottomBox.height,
-    );
-  } else {
-    expect(indicatorBox.y + indicatorBox.height).toBeLessThanOrEqual(
-      bottomBox.y,
-    );
-  }
   await assertHeaderControlsAreOperable(page);
   await assertIndicatorClearsClickableHeaderControls(page);
 
@@ -445,7 +475,7 @@ test.describe('held indicator header placement', () => {
       isMobile: true,
     });
 
-    test('keeps the held indicator in the tab row without shifting the issue view', async ({
+    test('places the held indicator according to available header width without shifting the issue view', async ({
       page,
     }) => {
       const harness = await startConsoleE2eHarness({
@@ -466,7 +496,28 @@ test.describe('held indicator header placement', () => {
       isMobile: true,
     });
 
-    test('keeps the held indicator in the tab row without shifting the issue view', async ({
+    test('places the held indicator according to available header width without shifting the issue view', async ({
+      page,
+    }) => {
+      const harness = await startConsoleE2eHarness({
+        fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+      });
+      try {
+        await runHeaderPlacementScenario(page, harness);
+      } finally {
+        await harness.stop();
+      }
+    });
+  });
+
+  test.describe('small mobile viewport', () => {
+    test.use({
+      viewport: { width: 412, height: 850 },
+      hasTouch: true,
+      isMobile: true,
+    });
+
+    test('places the held indicator according to available header width without shifting the issue view', async ({
       page,
     }) => {
       const harness = await startConsoleE2eHarness({
@@ -483,7 +534,7 @@ test.describe('held indicator header placement', () => {
   test.describe('desktop viewport', () => {
     test.use({ viewport: { width: 1280, height: 800 } });
 
-    test('keeps the held indicator in the top row without shifting the issue view', async ({
+    test('places the held indicator according to available header width without shifting the issue view', async ({
       page,
     }) => {
       const harness = await startConsoleE2eHarness({

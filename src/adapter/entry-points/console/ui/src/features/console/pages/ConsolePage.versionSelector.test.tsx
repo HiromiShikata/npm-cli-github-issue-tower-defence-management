@@ -62,9 +62,11 @@ describe('ConsolePage version selector', () => {
     const consoleError = jest
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Console version' }),
-    );
+    const selectorButton = await screen.findByRole('button', {
+      name: 'Console version',
+    });
+    expect(selectorButton).toBeEnabled();
+    fireEvent.click(selectorButton);
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'V2' }));
 
     await waitFor(() => {

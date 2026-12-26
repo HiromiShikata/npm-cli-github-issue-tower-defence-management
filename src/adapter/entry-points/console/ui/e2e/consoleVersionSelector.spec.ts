@@ -22,6 +22,33 @@ test('a fresh V1 tab shows the selector and keeps its URL', async ({
   }
 });
 
+test('the selector remains visible and clickable at supported viewport widths', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness();
+  try {
+    for (const viewport of [
+      { width: 360, height: 850 },
+      { width: 411, height: 850 },
+      { width: 412, height: 850 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(harness.appUrl);
+      const selectorButton = page.getByRole('button', {
+        name: 'Console version',
+      });
+      await expect(selectorButton).toBeVisible();
+      await expect(selectorButton).toBeEnabled();
+      await selectorButton.click();
+      await expect(page.getByRole('menuitemradio', { name: 'V1' })).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
+  } finally {
+    await harness.stop();
+  }
+});
+
 test('choosing V2 stores the preference and navigates to the same tab', async ({
   page,
 }) => {
