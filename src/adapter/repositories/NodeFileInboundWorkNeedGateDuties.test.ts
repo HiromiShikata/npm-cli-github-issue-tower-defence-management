@@ -39,7 +39,7 @@ describe('readInboundWorkNeedGateDutiesText', () => {
       );
 
       expect(readInboundWorkNeedGateDutiesText(directory)).toBe(
-        'a-skill: A description\nz-skill: Z description',
+        'a-skill: A description\nsuspicious-access-notification-triage: excluded description\nz-skill: Z description',
       );
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
