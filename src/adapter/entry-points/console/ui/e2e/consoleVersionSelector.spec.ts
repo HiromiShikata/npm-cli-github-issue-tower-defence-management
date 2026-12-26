@@ -51,6 +51,80 @@ test('the selector remains visible and clickable at supported viewport widths', 
   }
 });
 
+test('the selector does not overlap top row status text at narrow viewport widths', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness();
+  try {
+    for (const viewport of [
+      { width: 360, height: 850 },
+      { width: 412, height: 850 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(harness.appUrl);
+
+      const topRow = page.locator('.console-tabbar-top');
+      const selector = page.locator('.console-tab-version-selector');
+      const statusElements = topRow.locator('.console-tab-geninfo');
+      await expect(topRow).toBeVisible();
+      await expect(selector).toBeVisible();
+      await expect(statusElements).not.toHaveCount(0);
+
+      const topRowBox = await topRow.boundingBox();
+      const selectorBox = await selector.boundingBox();
+      expect(topRowBox).not.toBeNull();
+      expect(selectorBox).not.toBeNull();
+      if (topRowBox === null || selectorBox === null) {
+        throw new Error('Top row geometry is missing');
+      }
+
+      expect(selectorBox.x).toBeGreaterThanOrEqual(topRowBox.x);
+      expect(selectorBox.y).toBeGreaterThanOrEqual(topRowBox.y);
+      expect(selectorBox.x + selectorBox.width).toBeLessThanOrEqual(
+        topRowBox.x + topRowBox.width,
+      );
+      expect(selectorBox.y + selectorBox.height).toBeLessThanOrEqual(
+        topRowBox.y + topRowBox.height,
+      );
+
+      for (let index = 0; index < (await statusElements.count()); index += 1) {
+        const statusBox = await statusElements.nth(index).boundingBox();
+        expect(statusBox).not.toBeNull();
+        if (statusBox === null) throw new Error('Status geometry is missing');
+
+        expect(statusBox.x).toBeGreaterThanOrEqual(topRowBox.x);
+        expect(statusBox.y).toBeGreaterThanOrEqual(topRowBox.y);
+        expect.soft(statusBox.x + statusBox.width).toBeLessThanOrEqual(
+          topRowBox.x + topRowBox.width,
+        );
+        expect.soft(statusBox.y + statusBox.height).toBeLessThanOrEqual(
+          topRowBox.y + topRowBox.height,
+        );
+        expect.soft(
+          selectorBox.x >= statusBox.x + statusBox.width ||
+            statusBox.x >= selectorBox.x + selectorBox.width ||
+            selectorBox.y >= statusBox.y + statusBox.height ||
+            statusBox.y >= selectorBox.y + selectorBox.height,
+        ).toBe(true);
+      }
+
+      const topRowHeightWithoutSelector = await selector.evaluate((element) => {
+        const topRowElement = element.closest('.console-tabbar-top');
+        if (!(topRowElement instanceof HTMLElement)) {
+          throw new Error('Top row element is missing');
+        }
+        element.style.display = 'none';
+        const height = topRowElement.getBoundingClientRect().height;
+        element.style.display = '';
+        return height;
+      });
+      expect(topRowBox.height).toBe(topRowHeightWithoutSelector);
+    }
+  } finally {
+    await harness.stop();
+  }
+});
+
 test('choosing V2 stores the preference and navigates to the same tab', async ({
   page,
 }) => {
