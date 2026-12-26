@@ -49,7 +49,10 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
     writeConfig(contents);
     const reader = createTdpmConsoleProjectSettingsReader({
       consoleProjectConfigDirectory: temporaryDirectory,
-      readmeCacheOf: () => ({ getSingle: jest.fn() }),
+      readmeCacheOf: () => ({
+        getSingle: jest.fn(),
+        setSingle: jest.fn(),
+      }),
     });
 
     return expect(reader.readSettings('UMINO-1')).resolves.toEqual(expected);
