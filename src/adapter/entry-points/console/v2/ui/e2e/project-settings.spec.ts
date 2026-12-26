@@ -422,6 +422,7 @@ test('saves only changed preparation limits as queued operations and reopens off
       name: 'Maximum preparing issues count for acme',
     })
     .fill('8');
+  await page.context().setOffline(true);
   await dialog.getByRole('button', { name: 'Save max settings' }).click();
   await expect(page.getByRole('dialog', { name: 'Max settings' })).toHaveCount(
     0,
@@ -444,6 +445,10 @@ test('saves only changed preparation limits as queued operations and reopens off
     ),
   });
 
+  expect(submittedOperations).toEqual([]);
+
+  await page.context().setOffline(false);
+  await page.goto('/v2/projects/acme/settings');
   await expect
     .poll(() => submittedOperations)
     .toEqual([
