@@ -1,0 +1,576 @@
+import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import { GhCliInboundTaskRepository } from './GhCliInboundTaskRepository';
+
+const ownDomains = ['own-mailbox.example'];
+const taskUrl = (issueNumber: number) =>
+  `https://github.com/example/tasks/issues/${issueNumber}`;
+
+type Fixture = {
+  issueNumber: number;
+  state: 'open' | 'closed';
+  createdAt: string;
+  body: string;
+  comments: { body: string; createdAt: string }[];
+};
+
+const runnerFor = (fixtures: Fixture[], queries: string[]) =>
+  jest.fn(async (_program: string, args: string[]) => {
+    const query = args.find((argument) => argument.startsWith('q='));
+    if (query !== undefined) queries.push(query.slice(2));
+    if (args.includes('search/issues')) {
+      return {
+        stdout: JSON.stringify({
+          total_count: fixtures.length,
+          items: fixtures.map((fixture) => ({
+            html_url: taskUrl(fixture.issueNumber),
+            title: `Task ${fixture.issueNumber}`,
+            state: fixture.state,
+            body: fixture.body,
+            created_at: fixture.createdAt,
+          })),
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
+    }
+    if (args.includes('graphql')) {
+      return {
+        stdout: JSON.stringify({
+          data: { repository: { issue: { userContentEdits: null } } },
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
+    }
+    const commentsPath = args.find((argument) =>
+      argument.endsWith('/comments'),
+    );
+    if (commentsPath !== undefined) {
+      const issueNumber = Number(commentsPath.split('/')[4]);
+      const fixture = fixtures.find((item) => item.issueNumber === issueNumber);
+      return {
+        stdout: JSON.stringify(
+          fixture?.comments.map((comment) => ({
+            body: comment.body,
+            created_at: comment.createdAt,
+          })) ?? [],
+        ),
+        stderr: '',
+        exitCode: 0,
+      };
+    }
+    return { stdout: '[]', stderr: '', exitCode: 0 };
+  });
+
+const repositoryFor = (fixtures: Fixture[], queries: string[]) =>
+  new GhCliInboundTaskRepository(
+    {
+      runCommand: runnerFor(fixtures, queries),
+      spawnInteractive: () => undefined,
+    } satisfies LocalCommandRunner,
+    'hs-test-login',
+  );
+
+describe('GhCliInboundTaskRepository counterparty records', () => {
+  it('returns only open tasks and records every mention of each key with its piece timestamp', async () => {
+    const queries: string[] = [];
+    const result = await repositoryFor(
+      [
+        {
+          issueNumber: 1,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry for the new task.',
+          comments: [
+            {
+              body: 'ドメイン: company.example Scheduled at (UTC): 2026-12-24T07:00:00Z',
+              createdAt: '2026-12-24T07:00:00Z',
+            },
+            {
+              body: '交渉 12345 Scheduled at (UTC): 2026-12-24T07:30:00Z',
+              createdAt: '2026-12-24T07:30:00Z',
+            },
+            {
+              body: [
+                'Sender: counterparty@company.example',
+                'Sent at (UTC): 2026-12-24T07:45:00Z',
+                'Channel: gmail',
+                'Conversation id: thread0000000001',
+                'Subject: Reply',
+                '',
+                'Reply body',
+              ].join('\n'),
+              createdAt: '2026-12-24T07:50:00Z',
+            },
+          ],
+        },
+        {
+          issueNumber: 2,
+          state: 'closed',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: '090-1234-5678',
+          comments: [],
+        },
+        {
+          issueNumber: 3,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'company.example',
+          comments: [
+            {
+              body: 'ドメイン: company.example (mentioned without a send time)',
+              createdAt: '2026-12-24T08:00:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [
+        { kind: 'emailDomain', value: 'company.example' },
+        { kind: 'platformDealNumber', value: '12345' },
+      ],
+      ownDomains,
+    );
+
+    expect(result).toEqual([
+      {
+        issueUrl: taskUrl(1),
+        title: 'Task 1',
+        body: 'Inquiry for the new task.',
+        recordedCounterpartyKeys: [
+          {
+            key: { kind: 'emailDomain', value: 'company.example' },
+            recordedAtIso: '2026-12-24T07:00:00Z',
+          },
+          {
+            key: { kind: 'platformDealNumber', value: '12345' },
+            recordedAtIso: '2026-12-24T07:30:00Z',
+          },
+        ],
+        replies: [
+          {
+            key: { kind: 'emailDomain', value: 'company.example' },
+            repliedAtIso: '2026-12-24T07:45:00Z',
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('routes a reply by the recipient address and UTC send time of a send record without a Gmail id', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 81,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z to counterparty@company.example.',
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(tasks.map((task) => task.issueUrl)).toEqual([taskUrl(81)]);
+    expect(tasks[0]?.recordedCounterpartyKeys).toEqual([
+      {
+        key: { kind: 'emailDomain', value: 'company.example' },
+        recordedAtIso: '2026-12-24T07:00:00Z',
+      },
+    ]);
+  });
+
+  it('uses the labelled recipient instead of the sender mailbox and keeps the reply on that task', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 88,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: [
+                'From: ours@own-mailbox.example',
+                'Recipient: person1@client.example',
+                'Scheduled at (UTC): 2026-12-24T07:00:00Z',
+                'Channel: gmail',
+                'Subject: Inquiry',
+                '',
+                'Inquiry body',
+              ].join('\n'),
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+            {
+              body: [
+                'Sender: person1@client.example',
+                'Sent at (UTC): 2026-12-24T08:00:00Z',
+                'Channel: gmail',
+                'Conversation id: thread0000000002',
+                'Subject: Re: Inquiry',
+                '',
+                'Reply body',
+              ].join('\n'),
+              createdAt: '2026-12-24T08:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'client.example' }],
+      ownDomains,
+    );
+
+    expect(tasks[0]?.recordedCounterpartyKeys?.[0]).toMatchObject({
+      recipientAddress: 'person1@client.example',
+    });
+    expect(tasks[0]?.replies).toEqual([
+      {
+        key: { kind: 'emailDomain', value: 'client.example' },
+        repliedAtIso: '2026-12-24T08:00:00Z',
+      },
+    ]);
+  });
+
+  it('uses the send-record comment creation time when it is posted at 13:20Z after the 13:10Z receipt', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 87,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Scheduled at (UTC): 2026-12-24T13:00:00Z to person1@client.example',
+              createdAt: '2026-12-24T13:20:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'client.example' }],
+      ownDomains,
+    );
+
+    expect(tasks[0]?.recordedCounterpartyKeys).toEqual([
+      {
+        key: { kind: 'emailDomain', value: 'client.example' },
+        recordedAtIso: '2026-12-24T13:00:00Z',
+      },
+    ]);
+    expect(tasks[0]?.recordedCounterpartyKeys?.[0]).toMatchObject({
+      commentCreatedAtIso: '2026-12-24T13:20:00Z',
+      sentAtIso: '2026-12-24T13:00:00Z',
+    });
+  });
+
+  it('uses the latest UTC time not after comment creation and falls back to creation time', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 89,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Scheduled at 2026-12-24T12:00:00Z; sent at 2026-12-24T10:00:00Z to person@company.example',
+              createdAt: '2026-12-24T11:00:00Z',
+            },
+            {
+              body: 'Reminder at 2026-12-24T15:00:00Z to person@company.example',
+              createdAt: '2026-12-24T14:00:00Z',
+            },
+          ],
+        },
+        {
+          issueNumber: 90,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Planned for 2026-12-24T15:00:00Z to person@company.example',
+              createdAt: '2026-12-24T14:00:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(tasks.map((task) => task.recordedCounterpartyKeys)).toEqual([
+      [
+        expect.objectContaining({
+          recordedAtIso: '2026-12-24T10:00:00Z',
+          sentAtIso: '2026-12-24T10:00:00Z',
+        }),
+        expect.objectContaining({
+          recordedAtIso: '2026-12-24T14:00:00Z',
+          sentAtIso: '2026-12-24T14:00:00Z',
+        }),
+      ],
+      [
+        expect.objectContaining({
+          recordedAtIso: '2026-12-24T14:00:00Z',
+          sentAtIso: '2026-12-24T14:00:00Z',
+        }),
+      ],
+    ]);
+  });
+
+  it('does not use an address on a 送信元 line as the recipient', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 91,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: [
+                '送信元: ours@own-mailbox.example',
+                'ドメイン: company.example',
+                'Sent at 2026-12-24T10:00:00Z',
+              ].join('\n'),
+              createdAt: '2026-12-24T10:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(tasks[0]?.recordedCounterpartyKeys?.[0]).not.toHaveProperty(
+      'recipientAddress',
+    );
+  });
+
+  it('does not take a counterparty key from a link inside a send record', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 82,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z to counterparty@other.example. See https://company.example/contact for the form.',
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(tasks).toEqual([]);
+  });
+
+  it('dates a send record by the UTC time in the same text as the key, whatever its label', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 85,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Checked earlier.',
+          comments: [
+            {
+              body: 'checked info@company.example at 2026-12-20T10:00:00Z',
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+            {
+              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z to info@company.example',
+              createdAt: '2026-12-24T07:30:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(
+      tasks[0]?.recordedCounterpartyKeys?.map((record) => record.recordedAtIso),
+    ).toEqual(['2026-12-20T10:00:00Z', '2026-12-24T07:00:00Z']);
+  });
+
+  it('does not take a send record from the task body, only from its comments', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 86,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Scheduled at (UTC): 2026-12-23T00:00:00Z info@company.example',
+          comments: [],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(tasks).toEqual([]);
+  });
+
+  it('keeps a company name written directly after a link in a send record', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 84,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z. Form at https://example-form.example/contact株式会社サンプル商事',
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'companyName', value: 'サンプル商事' }],
+      ownDomains,
+    );
+
+    expect(tasks.map((task) => task.issueUrl)).toEqual([taskUrl(84)]);
+  });
+
+  it('takes the site domain of a form send from its Channel URL', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 83,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Form send. Channel: https://www.company.example/contact/ Scheduled at (UTC): 2026-12-24T07:00:00Z',
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(tasks.map((task) => task.issueUrl)).toEqual([taskUrl(83)]);
+  });
+
+  it('splits counterparty terms across queries within the GitHub search limits', async () => {
+    const queries: string[] = [];
+    const keys = Array.from({ length: 8 }, (_, index) => ({
+      kind: 'emailDomain' as const,
+      value: `company-${index}-${'x'.repeat(30)}.example`,
+    }));
+    await repositoryFor([], queries).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      keys,
+      ownDomains,
+    );
+
+    expect(queries.length).toBeGreaterThan(1);
+    for (const query of queries) {
+      expect(query.split(' OR ').length - 1).toBeLessThanOrEqual(5);
+      expect(query.length).toBeLessThanOrEqual(256);
+    }
+    const searchedTerms = queries.flatMap((query) =>
+      [...query.matchAll(/"([^"]+)"/g)].map((match) => match[1]),
+    );
+    for (const key of keys) expect(searchedTerms).toContain(key.value);
+  });
+});
+
+describe('counterparty record mentions of an open task', () => {
+  it('keeps every mention of a key so the latest one before the receipt can rank the task', async () => {
+    const queries: string[] = [];
+    const repository = repositoryFor(
+      [
+        {
+          issueNumber: 41,
+          state: 'open',
+          createdAt: '2026-12-22T09:00:00Z',
+          body: 'Room B000004 is being negotiated.',
+          comments: [
+            {
+              body: 'Room B000004 was negotiated. Scheduled at (UTC): 2026-12-22T09:00:00Z',
+              createdAt: '2026-12-22T09:00:00Z',
+            },
+            {
+              body: 'Room B000004 has a new message. Scheduled at (UTC): 2026-12-25T04:25:00Z',
+              createdAt: '2026-12-25T04:25:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    );
+
+    const tasks = await repository.searchOpenTasksRecordingCounterpartyKeys(
+      'example/tasks',
+      [{ kind: 'platformRoomId', value: 'B000004' }],
+      ownDomains,
+    );
+
+    expect(
+      tasks.map((task) =>
+        task.recordedCounterpartyKeys?.map((record) => record.recordedAtIso),
+      ),
+    ).toEqual([['2026-12-22T09:00:00Z', '2026-12-25T04:25:00Z']]);
+  });
+});

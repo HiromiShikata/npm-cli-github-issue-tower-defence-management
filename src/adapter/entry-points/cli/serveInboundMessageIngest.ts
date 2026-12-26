@@ -129,6 +129,7 @@ const dryTaskRepository = (
   searchOpenTasksMentioning: async () => [],
   searchOpenTasksMentioningAny: async () => [],
   searchOpenTasksRecordingConversation: async () => [],
+  searchOpenTasksRecordingCounterpartyKeys: async () => [],
   searchOpenTasksMentioningSentMessages: async () => [],
   findTaskByExactTitleUpdatedSince: async () => null,
   commentOnTask: async (url) => logWriter.write(`would comment on ${url}`),
@@ -360,6 +361,7 @@ export const serveInboundMessageIngest = async (
     : adapters.stateRepository;
   const processUseCase = new ProcessInboundMessagesUseCase({
     triageRepository: adapters.triageRepository,
+    ownMailboxDomains: [config.gmail.mailboxAddress.split('@').at(-1) ?? ''],
     ...(ingest.workNeedGate === undefined
       ? {}
       : {

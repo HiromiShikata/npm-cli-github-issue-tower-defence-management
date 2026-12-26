@@ -2730,7 +2730,10 @@ inboundOperationCommand('runInboundTriageCheck').action(
       loadConfigFile(options.configFilePath).manager,
     );
     const result = await runInboundTriageCheck(
-      { ...options, nowIso: new Date().toISOString() },
+      {
+        ...options,
+        nowIso: new Date().toISOString(),
+      },
       {
         commandRunner: new NodeLocalCommandRunner(),
         taskRepository: new GhCliInboundTaskRepository(

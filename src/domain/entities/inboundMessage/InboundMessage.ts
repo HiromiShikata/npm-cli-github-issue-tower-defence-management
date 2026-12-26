@@ -20,6 +20,9 @@ export type InboundMessage = {
   chatSpaceName?: string;
 };
 
+export type CounterpartySendRecordRank =
+  'latestBeforeReceipt' | 'earlierBeforeReceipt';
+
 export type CandidateTask = {
   issueUrl: string;
   title: string;
@@ -28,7 +31,10 @@ export type CandidateTask = {
   sharedNames?: string[];
   waitsForSenderFollowUp?: boolean;
   waitsForCounterpartyFollowUp?: boolean;
+  recipientRecordedSentMessageIds?: string[];
   mentionExcerpts?: string[];
+  labels?: string[];
+  counterpartySendRecordRank?: CounterpartySendRecordRank;
 };
 
 export type InboundDestination =

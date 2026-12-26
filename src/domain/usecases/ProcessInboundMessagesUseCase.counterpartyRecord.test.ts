@@ -1,0 +1,715 @@
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../entities/inboundMessage/InboundMessage';
+import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type {
+  InboundTriageRepository,
+  InboundTriageRunResult,
+} from './adapter-interfaces/InboundTriageRepository';
+import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
+import type { CounterpartyRecordTask } from '../services/inboundMessage/inboundCounterpartyKey';
+import { counterpartyKeysInRecordText } from '../services/inboundMessage/inboundCounterpartyKey';
+import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+
+type CounterpartyRecordTaskFixture = CounterpartyRecordTask & {
+  labels?: string[];
+};
+
+const project: InboundIngestProjectConfig = {
+  projectCode: 'example',
+  taskRepository: 'example-owner/example-tasks',
+  criteriaFilePath: '/unused',
+  skipLabelIds: [],
+  newTaskLabelNames: ['inbound-message'],
+  newTaskLabelRules: [],
+  maxNewTasksPer10Minutes: 5,
+};
+const ownerDomains = ['own-mailbox.example'];
+const inboundMessage: InboundMessage = {
+  messageId: 'message0000000002',
+  channel: 'gmail',
+  conversationId: 'thread0000000002',
+  senderAddress: 'sender@company.example',
+  senderDisplayName: null,
+  sentAtIso: '2026-12-24T08:00:00Z',
+  subject: 'Reply',
+  body: 'Reply body',
+  labelIds: [],
+  isSentByMailbox: false,
+};
+const owner = (issueNumber: string): CandidateTask => ({
+  issueUrl: `https://github.com/example/tasks/issues/${issueNumber}`,
+  title: `Counterparty record ${issueNumber}`,
+});
+const makeProcessedStateRepository = (): InboundProcessedStateRepository => ({
+  isProcessed: async () => false,
+  markProcessed: jest.fn(async () => undefined),
+});
+
+const executeWith = async (options: {
+  counterpartyOwners: CandidateTask[];
+  counterpartyRecordTasks?: CounterpartyRecordTaskFixture[];
+  message?: InboundMessage;
+  recipientOwners?: CandidateTask[];
+  sentMessages?: SentMessage[];
+  triageIssueUrl?: string | null;
+  triageCategory?: 'action' | 'record';
+  threadMatchedTasks?: CandidateTask[];
+}) => {
+  const searchCounterparty = jest.fn(
+    async () => options.counterpartyRecordTasks ?? options.counterpartyOwners,
+  );
+  const commentOnTask = jest.fn(async () => undefined);
+  const triageRun = jest.fn<
+    Promise<InboundTriageRunResult>,
+    [{ model: string; prompt: string }]
+  >(async () => ({
+    rawText: JSON.stringify({
+      judgements: [
+        {
+          messageId: inboundMessage.messageId,
+          category: options.triageCategory ?? 'record',
+          candidateIssueUrl:
+            options.triageCategory === 'action'
+              ? (options.triageIssueUrl ?? 'new')
+              : (options.triageIssueUrl ?? 'none'),
+        },
+      ],
+    }),
+    inputTokens: 1,
+    outputTokens: 1,
+  }));
+  const createTask = jest.fn(async () => owner('99'));
+  const taskRepository: InboundTaskRepository = {
+    searchOpenTasksMentioning: jest.fn(async () => []),
+    searchOpenTasksRecordingConversation: jest.fn(
+      async () => options.threadMatchedTasks ?? [],
+    ),
+    searchOpenTasksMentioningSentMessages: jest.fn(
+      async () => options.recipientOwners ?? [],
+    ),
+    searchOpenTasksMentioningConversationAfterSentMessages: jest.fn(
+      async () => [],
+    ),
+    searchOpenTasksRecordingCounterpartyKeys: searchCounterparty,
+    findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+    commentOnTask,
+    createTask,
+  };
+  const result = await new ProcessInboundMessagesUseCase({
+    taskRepository,
+    triageRepository: {
+      runTriage: triageRun,
+    } satisfies InboundTriageRepository,
+    processedStateRepository: makeProcessedStateRepository(),
+    threadIdOfRfcMessageId: jest.fn(async () => null),
+    sentMessagesOfThread: jest.fn(async () => options.sentMessages ?? []),
+  }).execute({
+    project,
+    triageModel: 'claude-haiku-5-5',
+    criteriaText: 'criteria',
+    messages: [options.message ?? inboundMessage],
+    ownMailboxDomains: ownerDomains,
+    reserveNewTask: () => true,
+  });
+  return { result, searchCounterparty, commentOnTask, triageRun, createTask };
+};
+
+describe('counterparty-record use case routing', () => {
+  it('redirects a new-task judgement to the latest same-domain send task', async () => {
+    const taskA = owner('70');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...taskA,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailDomain', value: 'client.example' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+              recipientAddress: 'person1@client.example',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person2@client.example',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: null,
+      triageCategory: 'action',
+    });
+
+    expect(actual.createTask).not.toHaveBeenCalled();
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: taskA.issueUrl,
+      }),
+    ]);
+  });
+
+  it('routes the exact recorded recipient address to its task', async () => {
+    const taskA = owner('70');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...taskA,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailDomain', value: 'client.example' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+              recipientAddress: 'person1@client.example',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person1@client.example',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: taskA.issueUrl,
+      }),
+    ]);
+  });
+
+  it('keeps ten-or-more counterparty candidates ahead of the per-message limit', async () => {
+    const counterpartyRecordTasks = Array.from({ length: 2 }, (_, index) => {
+      const issueTask = owner(`${100 + index}`);
+      return {
+        ...issueTask,
+        recordedCounterpartyKeys: [
+          {
+            key: { kind: 'emailDomain' as const, value: 'client.example' },
+            recordedAtIso: `2026-12-24T07:0${index}:00Z`,
+            recipientAddress: `person${index}@client.example`,
+          },
+        ],
+        replies: [
+          {
+            key: { kind: 'emailDomain' as const, value: 'client.example' },
+            repliedAtIso: `2026-12-24T07:1${index}:00Z`,
+          },
+        ],
+      };
+    });
+    const threadMatchedTasks = Array.from({ length: 10 }, (_, index) =>
+      owner(`${200 + index}`),
+    );
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks,
+      threadMatchedTasks,
+      message: {
+        ...inboundMessage,
+        senderAddress: 'reply@client.example',
+      },
+    });
+
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    for (const task of counterpartyRecordTasks)
+      expect(prompt).toContain(task.issueUrl);
+  });
+
+  it('includes all replied platform tasks as ranked triage candidates', async () => {
+    const tasks = ['110', '111'].map((issueNumber, index) => ({
+      ...owner(issueNumber),
+      recordedCounterpartyKeys: [
+        {
+          key: { kind: 'platformRoomId' as const, value: 'Z900001' },
+          recordedAtIso: `2026-12-24T07:0${index}:00Z`,
+        },
+      ],
+      replies: [
+        {
+          key: { kind: 'platformRoomId' as const, value: 'Z900001' },
+          repliedAtIso: `2026-12-24T07:1${index}:00Z`,
+        },
+      ],
+    }));
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: tasks,
+      message: {
+        ...inboundMessage,
+        subject: '【TRANBI】1件の交渉ルームに新着メッセージがあります',
+        body: '交渉ルーム Z900001',
+      },
+    });
+
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    for (const task of tasks) expect(prompt).toContain(task.issueUrl);
+    expect(prompt).toContain('latest send to this counterparty');
+    expect(prompt).toContain('earlier send to this counterparty');
+  });
+
+  it('omits a Story task from ranked candidates when a regular task has the same record', async () => {
+    const key = { kind: 'emailDomain' as const, value: 'client.example' };
+    const record = {
+      key,
+      recordedAtIso: '2026-12-24T07:00:00Z',
+      recipientAddress: 'person1@client.example',
+    };
+    const replied = {
+      key,
+      repliedAtIso: '2026-12-24T07:30:00Z',
+    };
+    const storyTask = { ...owner('120'), labels: ['story'] };
+    const regularTask = owner('121');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...storyTask,
+          recordedCounterpartyKeys: [record],
+          replies: [replied],
+        },
+        {
+          ...regularTask,
+          recordedCounterpartyKeys: [record],
+          replies: [replied],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person2@client.example',
+      },
+    });
+
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).toContain(regularTask.issueUrl);
+    expect(prompt).not.toContain(storyTask.issueUrl);
+  });
+
+  it('routes the recorded sender address to the task that recorded its send', async () => {
+    const taskA = owner('71');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...taskA,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailDomain', value: 'client.example' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+              recipientAddress: 'person1@client.example',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person1@client.example',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.triageRun).not.toHaveBeenCalled();
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: taskA.issueUrl,
+      }),
+    ]);
+  });
+
+  it('routes away from a Story issue when another task recorded the same send', async () => {
+    const storyTask = owner('38763');
+    const regularTask = owner('38764');
+    const recordedCounterpartyKeys = [
+      {
+        key: { kind: 'emailDomain' as const, value: 'client.example' },
+        recordedAtIso: '2026-12-24T07:00:00Z',
+        recipientAddress: 'person1@client.example',
+      },
+    ];
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...storyTask,
+          labels: ['story'],
+          recordedCounterpartyKeys,
+          replies: [],
+        },
+        {
+          ...regularTask,
+          recordedCounterpartyKeys,
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person1@client.example',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: storyTask.issueUrl,
+    });
+
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      regularTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      storyTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: regularTask.issueUrl,
+      }),
+    ]);
+  });
+
+  it('routes away from a Story issue whose send record is later than the regular record', async () => {
+    const storyTask = owner('38763');
+    const regularTask = owner('38764');
+    const regularKeys = [
+      {
+        key: { kind: 'emailDomain' as const, value: 'client.example' },
+        recordedAtIso: '2026-12-24T07:00:00Z',
+        recipientAddress: 'person1@client.example',
+      },
+    ];
+    const storyKeys = [
+      {
+        key: { kind: 'emailDomain' as const, value: 'client.example' },
+        recordedAtIso: '2026-12-24T07:30:00Z',
+        recipientAddress: 'person1@client.example',
+      },
+    ];
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...storyTask,
+          labels: ['story'],
+          recordedCounterpartyKeys: storyKeys,
+          replies: [],
+        },
+        {
+          ...regularTask,
+          recordedCounterpartyKeys: regularKeys,
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person1@client.example',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: storyTask.issueUrl,
+    });
+
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      regularTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      storyTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: regularTask.issueUrl,
+      }),
+    ]);
+  });
+
+  it('keeps routing to a Story issue when it is the only task recording the send', async () => {
+    const storyTask = owner('38763');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...storyTask,
+          labels: ['story'],
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailDomain', value: 'client.example' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+              recipientAddress: 'person1@client.example',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person1@client.example',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      storyTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: storyTask.issueUrl,
+      }),
+    ]);
+  });
+
+  it('routes one owner, preserves ambiguity, and keeps the base no-record path', async () => {
+    const cases = [
+      { name: 'single owner', owners: [owner('1')], expectedTriageCalls: 0 },
+      {
+        name: 'two owners',
+        owners: [owner('2'), owner('3')],
+        expectedTriageCalls: 1,
+      },
+      { name: 'no owner', owners: [], expectedTriageCalls: 1 },
+    ];
+
+    for (const testCase of cases) {
+      const actual = await executeWith({
+        counterpartyOwners: testCase.owners,
+        triageIssueUrl: null,
+      });
+      expect(actual.searchCounterparty).toHaveBeenCalledWith(
+        project.taskRepository,
+        expect.any(Array),
+        ownerDomains,
+      );
+      expect(actual.triageRun).toHaveBeenCalledTimes(
+        testCase.expectedTriageCalls,
+      );
+      if (testCase.name === 'single owner') {
+        expect(actual.commentOnTask).toHaveBeenCalledWith(
+          testCase.owners[0]?.issueUrl,
+          expect.any(String),
+        );
+        expect(actual.result.outcomes).toEqual([
+          expect.objectContaining({
+            outcome: 'threadMatchedWoken',
+            issueUrl: testCase.owners[0]?.issueUrl,
+          }),
+        ]);
+      }
+      if (testCase.name === 'two owners') {
+        const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+        for (const candidate of testCase.owners)
+          expect(prompt).toContain(candidate.issueUrl);
+        expect(actual.result.outcomes).not.toEqual([
+          expect.objectContaining({ outcome: 'threadMatchedWoken' }),
+        ]);
+      }
+    }
+  });
+
+  it('keeps both counterparty and recipient owners when they conflict', async () => {
+    const counterpartyOwner = owner('10');
+    const recipientOwner = owner('11');
+    const actual = await executeWith({
+      counterpartyOwners: [counterpartyOwner],
+      recipientOwners: [recipientOwner],
+      sentMessages: [
+        {
+          sentMessageId: 'sent-message-0001',
+          sentAtIso: '2026-12-24T07:00:00Z',
+          recipientAddresses: ['sender@company.example'],
+        },
+      ],
+      triageIssueUrl: null,
+    });
+
+    expect(actual.triageRun).toHaveBeenCalledTimes(1);
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).toContain(counterpartyOwner.issueUrl);
+    expect(prompt).toContain(recipientOwner.issueUrl);
+    expect(actual.result.outcomes).not.toEqual([
+      expect.objectContaining({ outcome: 'threadMatchedWoken' }),
+    ]);
+  });
+});
+
+describe('company-name match on a call notice', () => {
+  it('routes the voicemail to the task that recorded the company name before the call', async () => {
+    const callNotice: InboundMessage = {
+      ...inboundMessage,
+      messageId: 'message0000000009',
+      senderAddress: 'notification@voicemail.example',
+      subject: '(0312345678)さんから留守電メッセージ(17:27)',
+      body: 'お世話になります株式会社サンプル工業の山田と申します。',
+    };
+    const nameOwner = owner('61');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          issueUrl: nameOwner.issueUrl,
+          title: nameOwner.title,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'companyName', value: 'サンプル工業' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+            },
+          ],
+        },
+      ],
+      message: callNotice,
+      triageIssueUrl: null,
+    });
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      nameOwner.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: nameOwner.issueUrl,
+      }),
+    ]);
+  });
+});
+
+describe('portal relay company-name routing', () => {
+  it('routes a portal relay reply to the task that sent to the company, not the relay address', async () => {
+    const sendTask = owner('95');
+    const relayAddressTask = owner('96');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...sendTask,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'companyName', value: 'widget' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+            },
+          ],
+          replies: [],
+        },
+        {
+          ...relayAddressTask,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailDomain', value: 'e-uchina.net' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+              recipientAddress: 'reply@e-uchina.net',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'reply@e-uchina.net',
+        subject:
+          '【ポータル】株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.triageRun).not.toHaveBeenCalled();
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      sendTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      relayAddressTask.issueUrl,
+      expect.any(String),
+    );
+  });
+
+  it('routes a second portal relay reply to the send record, not an earlier received-from mention', async () => {
+    const sendTask = owner('97');
+    const reportTask = owner('98');
+    const sendRecordText =
+      '2026-12-25T03:58:51Z 株式会社ｗｉｄｇｅｔ 宛（ポータルのフォーム）';
+    const reportRecordText =
+      '2026-12-26T00:49:04Z のポータルの「株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信」';
+    const sendRecordKeys = counterpartyKeysInRecordText(
+      sendRecordText,
+      ownerDomains,
+    );
+    const reportRecordKeys = counterpartyKeysInRecordText(
+      reportRecordText,
+      ownerDomains,
+    );
+    const companyKey = sendRecordKeys[0];
+    expect(companyKey).toEqual({ kind: 'companyName', value: 'widget' });
+    expect(reportRecordKeys).toEqual([]);
+
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...sendTask,
+          recordedCounterpartyKeys: sendRecordKeys.map((key) => ({
+            key,
+            recordedAtIso: '2026-12-25T03:58:51Z',
+            commentCreatedAtIso: '2026-12-25T03:58:51Z',
+          })),
+          replies: [
+            {
+              key: companyKey,
+              repliedAtIso: '2026-12-25T04:30:00Z',
+            },
+          ],
+        },
+        {
+          ...reportTask,
+          recordedCounterpartyKeys: reportRecordKeys.map((key) => ({
+            key,
+            recordedAtIso: '2026-12-26T00:49:04Z',
+            commentCreatedAtIso: '2026-12-26T00:49:04Z',
+          })),
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'reply@e-uchina.net',
+        sentAtIso: '2026-12-26T01:00:00Z',
+        subject:
+          '【ポータル】株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.triageRun).not.toHaveBeenCalled();
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      sendTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      reportTask.issueUrl,
+      expect.any(String),
+    );
+  });
+});

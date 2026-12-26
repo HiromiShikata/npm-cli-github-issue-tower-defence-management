@@ -66,7 +66,7 @@ export const buildInboundTriagePrompt = (input: {
         : displayedCandidates
             .map(
               (task) =>
-                `  - ${task.issueUrl} ${truncateCharacters(task.title, INBOUND_TRIAGE_CANDIDATE_TITLE_MAX_CHARACTERS)}${task.waitsForSenderFollowUp === true ? ' [waits for a follow-up from this sender]' : task.waitsForCounterpartyFollowUp === true ? ' [waits for a follow-up from the counterparty named in the subject]' : ''}${task.summary === undefined || task.summary === '' ? '' : ` | ${task.summary}`}${task.sharedNames === undefined || task.sharedNames.length === 0 ? '' : ` (shares name: ${task.sharedNames.join(', ')})`}`,
+                `  - ${task.issueUrl} ${truncateCharacters(task.title, INBOUND_TRIAGE_CANDIDATE_TITLE_MAX_CHARACTERS)}${task.counterpartySendRecordRank === 'latestBeforeReceipt' ? ' [recorded the latest send to this counterparty before this message was received]' : task.counterpartySendRecordRank === 'earlierBeforeReceipt' ? ' [recorded an earlier send to this counterparty]' : ''}${task.waitsForSenderFollowUp === true ? ' [waits for a follow-up from this sender]' : task.waitsForCounterpartyFollowUp === true ? ' [waits for a follow-up from the counterparty named in the subject]' : ''}${task.summary === undefined || task.summary === '' ? '' : ` | ${task.summary}`}${task.sharedNames === undefined || task.sharedNames.length === 0 ? '' : ` (shares name: ${task.sharedNames.join(', ')})`}`,
             )
             .join('\n');
     return [
@@ -84,6 +84,13 @@ export const buildInboundTriagePrompt = (input: {
       inboundBodyExcerptOf(item.message.body),
       'candidate tasks:',
       candidateLines,
+      ...(item.candidates.some(
+        (candidate) => candidate.counterpartySendRecordRank !== undefined,
+      )
+        ? [
+            'A new task must not be created for this message; choose the destination from the listed candidates.',
+          ]
+        : []),
     ].join('\n');
   });
   const promptLines = [

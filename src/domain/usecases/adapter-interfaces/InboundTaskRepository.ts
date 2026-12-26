@@ -3,6 +3,10 @@ import type {
   InboundMessage,
 } from '../../entities/inboundMessage/InboundMessage';
 import type { SentMessage } from '../../services/inboundMessage/inboundSentMessageOwner';
+import type {
+  CounterpartyKey,
+  CounterpartyRecordTask,
+} from '../../services/inboundMessage/inboundCounterpartyKey';
 
 export type InboundTaskSearchOptions = {
   limit?: number;
@@ -33,6 +37,11 @@ export interface InboundTaskRepository {
     taskRepository: string,
     senderAddress: string,
   ): Promise<CandidateTask[]>;
+  searchOpenTasksRecordingCounterpartyKeys?(
+    taskRepository: string,
+    keys: readonly CounterpartyKey[],
+    ownDomains: readonly string[],
+  ): Promise<CounterpartyRecordTask[]>;
   searchOpenTasksMentioningSentMessages?(
     taskRepository: string,
     sentMessages: SentMessage[],
