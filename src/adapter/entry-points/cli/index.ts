@@ -355,6 +355,7 @@ type ServeWebOptions = {
   dashboardDataDir?: string;
   dashboardProjectNames?: string;
   fleetConfigFilePath?: string;
+  enableConsoleV2IssueOperations?: boolean;
 };
 
 type OwnerCallFileAppendOptions = {
@@ -1813,6 +1814,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       new NodeLocalCommandRunner(),
       resolveGithubTokenForItemUrl,
     ),
+    enableConsoleV2IssueOperations:
+      options.enableConsoleV2IssueOperations === true,
     issueTitleStateCache: new IssueTitleStateCache(),
     pullRequestStatusCache: new PullRequestStatusCache(),
     consoleErrorReporter,
@@ -1936,6 +1939,10 @@ const addServeWebOptions = (command: Command): Command =>
       `Port for the web HTTP server (default: ${DEFAULT_WEB_PORT})`,
     )
     .option('--httpsPort <port>', 'Port for the opt-in HTTPS server')
+    .option(
+      '--enableConsoleV2IssueOperations',
+      'Enable console V2 issue operation writes',
+    )
     .option(
       '--acmeIpAddress <ipv4>',
       "IPv4 address for the Let's Encrypt certificate",
