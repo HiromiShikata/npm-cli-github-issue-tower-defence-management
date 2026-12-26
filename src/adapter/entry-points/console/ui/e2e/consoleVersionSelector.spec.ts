@@ -41,7 +41,9 @@ test('the selector remains visible and clickable at supported viewport widths', 
       await expect(selectorButton).toBeVisible();
       await expect(selectorButton).toBeEnabled();
       await selectorButton.click();
-      await expect(page.getByRole('menuitemradio', { name: 'V1' })).toBeVisible();
+      await expect(
+        page.getByRole('menuitemradio', { name: 'V1' }),
+      ).toBeVisible();
       await page.keyboard.press('Escape');
     }
   } finally {
