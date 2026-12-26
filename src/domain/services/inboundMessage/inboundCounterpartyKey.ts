@@ -301,7 +301,6 @@ export const counterpartyRecordOwnerIssueUrls = (
       (message.channel === 'gmail' &&
         !isCallNoticeInboundMessage(message) &&
         mention.key.startsWith('emailDomain:') &&
-        mention.recipientAddress !== undefined &&
         mention.recipientAddress !== message.senderAddress.toLowerCase()) ||
       !messageKeys.has(mention.key)
     )
