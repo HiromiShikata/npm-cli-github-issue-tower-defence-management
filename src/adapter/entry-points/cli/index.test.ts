@@ -5210,6 +5210,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         configFilePath,
         '--dashboardProjectNames',
         'acme',
+        '--enableConsoleV2IssueOperations',
       ]);
 
       const callArg = mockStartWebServer.mock.calls[0][0];
@@ -5217,6 +5218,47 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       expect(callArg.isRepositoryConfigured?.('stranger', 'some-repo')).toBe(
         false,
       );
+    });
+
+    it('should opt in to console v2 issue operation writes', async () => {
+      writeConfig({ ...defaultConfig, consoleAccessToken: 'config-token' });
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'serveWeb',
+        '--configFilePath',
+        configFilePath,
+        '--dashboardProjectNames',
+        'acme',
+      ]);
+
+      expect(mockStartWebServer.mock.calls[0][0].isRepositoryConfigured).toBe(
+        undefined,
+      );
+      expect(
+        mockStartWebServer.mock.calls[0][0].issueAttachmentRepository,
+      ).toBeUndefined();
+
+      mockStartWebServer.mockClear();
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'serveWeb',
+        '--configFilePath',
+        configFilePath,
+        '--dashboardProjectNames',
+        'acme',
+        '--enableConsoleV2IssueOperations',
+      ]);
+
+      expect(
+        mockStartWebServer.mock.calls[0][0].isRepositoryConfigured,
+      ).toBeDefined();
+      expect(
+        mockStartWebServer.mock.calls[0][0].issueAttachmentRepository,
+      ).toBeDefined();
     });
 
     it('should exit with error when --dashboardProjectNames is omitted', async () => {
