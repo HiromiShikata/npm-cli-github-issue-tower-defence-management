@@ -69,9 +69,11 @@ const installProductionMediaMeasurement = async (
         if (
           entry.startTime >= measurement.clickTime &&
           ['/api/media', '/api/img'].includes(url.pathname) &&
-          isOpenedItemMedia
+          isOpenedItemMedia &&
+          source !== null &&
+          measurement.requestTimings[source] === undefined
         ) {
-          measurement.requestTimings[entry.name] = {
+          measurement.requestTimings[source] = {
             requestStart: entry.startTime,
             responseStart: entry.responseStart,
             responseEnd: entry.responseEnd,
@@ -233,9 +235,11 @@ test('shows every cached production-size list video within 200 ms', async ({
             if (
               entry.startTime >= measurement.clickTime &&
               ['/api/media', '/api/img'].includes(url.pathname) &&
-              isOpenedItemMedia
+              isOpenedItemMedia &&
+              source !== null &&
+              measurement.requestTimings[source] === undefined
             ) {
-              measurement.requestTimings[entry.name] = {
+              measurement.requestTimings[source] = {
                 requestStart: entry.startTime,
                 responseStart: entry.responseStart,
                 responseEnd: entry.responseEnd,
@@ -258,11 +262,18 @@ test('shows every cached production-size list video within 200 ms', async ({
       responseStart: timing.responseStart - measurement.clickTime,
       responseEnd: timing.responseEnd - measurement.clickTime,
     }));
+    const requestStartBySource = Object.fromEntries(
+      Object.entries(measurement.requestTimings).map(([source, timing]) => [
+        source,
+        timing.requestStart - measurement.clickTime,
+      ]),
+    );
     const commentRenderElapsedMs =
       measurement.commentMediaAttachedTime - measurement.clickTime;
     console.log(
       JSON.stringify({
         frameElapsedMs,
+        requestStartBySource,
         requestElapsedMs,
         responseElapsedMs,
         commentRenderElapsedMs,
