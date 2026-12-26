@@ -33,7 +33,8 @@ const readStoredDirectDetailMedia = (): StoredDirectDetailMedia[] => {
         Array.isArray(entry.proxyUrls) &&
         entry.proxyUrls.every((url: unknown) => typeof url === 'string'),
     );
-  } catch {
+  } catch (cause: unknown) {
+    console.warn('Failed to read stored direct detail media:', cause);
     return [];
   }
 };
@@ -43,8 +44,8 @@ const writeStoredDirectDetailMedia = (
 ): void => {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
-  } catch {
-    return;
+  } catch (cause: unknown) {
+    console.warn('Failed to write stored direct detail media:', cause);
   }
 };
 
@@ -85,21 +86,24 @@ export const prepareStoredDirectDetail = async (): Promise<void> => {
     retainStoredVideo(proxyUrl);
   });
   const readers = createConsoleLocalCopyReaders();
-  void Promise.all([
-    readers.readItemBody(record.itemUrl),
-    readers.readComments(record.itemUrl),
-  ])
-    .then(([body, comments]) => {
-      if (body !== undefined && comments !== undefined)
-        seedConsoleItemDetailMemory(record.itemUrl, body, comments);
-    })
-    .catch((cause: unknown) => {
-      console.warn('Failed to prepare the stored detail:', cause);
-    });
-  try {
-    const stored = await readStoredConsoleLists(pjcode);
-    if (stored !== null) rememberStoredConsoleLists(stored);
-  } catch (cause: unknown) {
-    console.warn('Failed to prepare the stored lists:', cause);
-  }
+  await Promise.all([
+    Promise.all([
+      readers.readItemBody(record.itemUrl),
+      readers.readComments(record.itemUrl),
+    ])
+      .then(([body, comments]) => {
+        if (body !== undefined && comments !== undefined)
+          seedConsoleItemDetailMemory(record.itemUrl, body, comments);
+      })
+      .catch((cause: unknown) => {
+        console.warn('Failed to prepare the stored detail:', cause);
+      }),
+    readStoredConsoleLists(pjcode)
+      .then((stored) => {
+        if (stored !== null) rememberStoredConsoleLists(stored);
+      })
+      .catch((cause: unknown) => {
+        console.warn('Failed to prepare the stored lists:', cause);
+      }),
+  ]);
 };
