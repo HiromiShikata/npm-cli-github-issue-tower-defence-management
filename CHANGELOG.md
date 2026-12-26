@@ -1,3 +1,9 @@
+## [2.303.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.303.0...v2.303.1) (2026-12-26)
+
+### Performance Improvements
+
+* **console:** start reading the saved lists at page load ([#4412](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4412)) ([1f313b4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1f313b458b6594196002785532ebe176e9f85aa7))
+
 # [2.303.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.302.2...v2.303.0) (2026-12-26)
 
 ### Bug Fixes
