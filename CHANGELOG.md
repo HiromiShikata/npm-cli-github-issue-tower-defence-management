@@ -1,3 +1,13 @@
+# [2.305.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.304.0...v2.305.0) (2026-12-26)
+
+### Bug Fixes
+
+* **console:** remove the dashboard-only access token for tdpm.txt ([#4419](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4419)) ([21a1f02](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/21a1f026abbffcf8138de836d4cfe332856a9693))
+
+### Features
+
+* **console-v2:** record an uploaded attachment on the operation ledger entry ([#4418](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4418)) ([fa6f9f7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fa6f9f7210339a301384e7dc788a52eb729f43f1))
+
 # [2.304.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.303.1...v2.304.0) (2026-12-26)
 
 ### Features
