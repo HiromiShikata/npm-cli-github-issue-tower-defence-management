@@ -31,7 +31,8 @@ jest.mock('./consoleStoredListsMemory', () => ({
 }));
 
 jest.mock('./consoleDeviceStore', () => ({
-  readStoredConsoleLists: (...args: unknown[]) => readStoredConsoleLists(...args),
+  readStoredConsoleLists: (...args: unknown[]) =>
+    readStoredConsoleLists(...args),
 }));
 
 jest.mock('./consoleApi', () => ({
@@ -135,14 +136,18 @@ describe('console direct detail media warmup', () => {
       'item-without-video',
       itemUrl,
       ['https://github.com/user-attachments/assets/image-only'],
-      new Map([['https://github.com/user-attachments/assets/image-only', 'image']]),
+      new Map([
+        ['https://github.com/user-attachments/assets/image-only', 'image'],
+      ]),
     );
 
     expect(localStorage.getItem(storageKey)).toBeNull();
   });
 
   it('warns and does not throw when localStorage cannot be written', () => {
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     readCachedAttachmentKind.mockReturnValue('video');
     const originalStorage = window.localStorage;
     Object.defineProperty(window, 'localStorage', {
@@ -185,39 +190,61 @@ describe('console direct detail media warmup', () => {
     ['', '/projects/acme/console#item/item-1'],
     ['#item/missing', '/projects/acme/console#item/item-1'],
     ['#item/item-1', '/console#item/item-1'],
-  ])('returns null when stored detail preparation cannot start', (hash, path) => {
-    localStorage.setItem(
-      storageKey,
-      JSON.stringify([{ itemKey: 'item-1', itemUrl, proxyUrls: ['/api/media/video'] }]),
-    );
-    window.history.replaceState({}, '', `${path.split('#')[0]}${hash}`);
+  ])(
+    'returns null when stored detail preparation cannot start',
+    (hash, path) => {
+      localStorage.setItem(
+        storageKey,
+        JSON.stringify([
+          { itemKey: 'item-1', itemUrl, proxyUrls: ['/api/media/video'] },
+        ]),
+      );
+      window.history.replaceState({}, '', `${path.split('#')[0]}${hash}`);
 
-    expect(prepareStoredDirectDetail()).toBeNull();
-  });
+      expect(prepareStoredDirectDetail()).toBeNull();
+    },
+  );
 
   it('retains videos and resolves only after the stored detail and lists are loaded', async () => {
     localStorage.setItem(
       storageKey,
-      JSON.stringify([{ itemKey: 'item-1', itemUrl, proxyUrls: ['/api/media/video'] }]),
+      JSON.stringify([
+        { itemKey: 'item-1', itemUrl, proxyUrls: ['/api/media/video'] },
+      ]),
     );
     let resolveBody: (value: string) => void = () => undefined;
     let resolveComments: (value: []) => void = () => undefined;
-    let resolveLists: (value: { pjcode: string; revision: number; tabs: Record<string, never> }) => void = () => undefined;
+    let resolveLists: (value: {
+      pjcode: string;
+      revision: number;
+      tabs: Record<string, never>;
+    }) => void = () => undefined;
     readItemBody.mockImplementation(
-      () => new Promise<string>((resolve) => { resolveBody = resolve; }),
+      () =>
+        new Promise<string>((resolve) => {
+          resolveBody = resolve;
+        }),
     );
     readComments.mockImplementation(
-      () => new Promise<[]>((resolve) => { resolveComments = resolve; }),
+      () =>
+        new Promise<[]>((resolve) => {
+          resolveComments = resolve;
+        }),
     );
     readStoredConsoleLists.mockImplementation(
-      () => new Promise((resolve) => { resolveLists = resolve; }),
+      () =>
+        new Promise((resolve) => {
+          resolveLists = resolve;
+        }),
     );
 
     const preparation = prepareStoredDirectDetail();
     expect(preparation).not.toBeNull();
     expect(retainStoredVideo).toHaveBeenCalledWith('/api/media/video');
     let settled = false;
-    void preparation?.then(() => { settled = true; });
+    void preparation?.then(() => {
+      settled = true;
+    });
     await Promise.resolve();
     expect(settled).toBe(false);
 
@@ -226,7 +253,11 @@ describe('console direct detail media warmup', () => {
     resolveLists({ pjcode: 'acme', revision: 3, tabs: {} });
     await preparation;
 
-    expect(seedConsoleItemDetailMemory).toHaveBeenCalledWith(itemUrl, 'body', []);
+    expect(seedConsoleItemDetailMemory).toHaveBeenCalledWith(
+      itemUrl,
+      'body',
+      [],
+    );
     expect(rememberStoredConsoleLists).toHaveBeenCalledWith({
       pjcode: 'acme',
       revision: 3,
@@ -239,7 +270,9 @@ describe('console direct detail media warmup', () => {
       storageKey,
       JSON.stringify([{ itemKey: 'item-1', itemUrl, proxyUrls: [] }]),
     );
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     readItemBody.mockRejectedValue(new Error('body read failed'));
     readComments.mockResolvedValue([]);
     readStoredConsoleLists.mockRejectedValue(new Error('lists read failed'));

@@ -177,7 +177,8 @@ const installNavigationMediaMeasurement = async (
           url.pathname === '/api/media' &&
           url.searchParams.get('url') === source
         ) {
-          measurement.requestStartMs ??= resource.startTime - measurement.startedAt;
+          measurement.requestStartMs ??=
+            resource.startTime - measurement.startedAt;
         }
       }
     }).observe({ type: 'resource', buffered: true });
@@ -291,25 +292,28 @@ test('shows a cached production-size detail video within 200 ms on direct naviga
     await row.click();
     await expect(page.locator('.console-detail-body video')).toHaveCount(1);
     await expect
-      .poll(() =>
-        page.evaluate(async (source) => {
-          const cache = await caches.open('console-image-v1');
-          return (await cache.keys()).some(
-            (entry) => new URL(entry.url).searchParams.get('url') === source,
-          );
-        }, mediaSource),
-      { timeout: 90_000 },
-    )
+      .poll(
+        () =>
+          page.evaluate(async (source) => {
+            const cache = await caches.open('console-image-v1');
+            return (await cache.keys()).some(
+              (entry) => new URL(entry.url).searchParams.get('url') === source,
+            );
+          }, mediaSource),
+        { timeout: 90_000 },
+      )
       .toBe(true);
 
     const detailStoreStartedAt = Date.now();
     await expect
-      .poll(
-        () => readStoredOpenedItemUrl(page, commentBody),
-        { timeout: 90_000 },
-      )
+      .poll(() => readStoredOpenedItemUrl(page, commentBody), {
+        timeout: 90_000,
+      })
       .toMatch(/^https:\/\/github\.com\//);
-    const storedOpenedItemUrl = await readStoredOpenedItemUrl(page, commentBody);
+    const storedOpenedItemUrl = await readStoredOpenedItemUrl(
+      page,
+      commentBody,
+    );
     if (storedOpenedItemUrl === null) {
       throw new Error('The opened item detail was not stored');
     }

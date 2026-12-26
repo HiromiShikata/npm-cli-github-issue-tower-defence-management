@@ -182,10 +182,12 @@ export const ConsoleItemDetail = ({
   }, [bodyIsLoading, commentsAreLoading]);
   useEffect(() => {
     if (bodyIsLoading || commentsAreLoading) return;
-    void rememberConsoleDirectDetailMedia(item.projectItemId, item.url, [
-      body,
-      ...comments.map((comment) => comment.body),
-    ], attachmentKinds);
+    void rememberConsoleDirectDetailMedia(
+      item.projectItemId,
+      item.url,
+      [body, ...comments.map((comment) => comment.body)],
+      attachmentKinds,
+    );
   }, [
     body,
     bodyIsLoading,
