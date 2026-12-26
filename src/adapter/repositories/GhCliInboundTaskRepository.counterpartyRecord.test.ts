@@ -283,6 +283,99 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     });
   });
 
+  it('uses the latest UTC time not after comment creation and falls back to creation time', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 89,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Scheduled at 2026-12-24T12:00:00Z; sent at 2026-12-24T10:00:00Z to person@company.example',
+              createdAt: '2026-12-24T11:00:00Z',
+            },
+            {
+              body: 'Reminder at 2026-12-24T15:00:00Z to person@company.example',
+              createdAt: '2026-12-24T14:00:00Z',
+            },
+          ],
+        },
+        {
+          issueNumber: 90,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Planned for 2026-12-24T15:00:00Z to person@company.example',
+              createdAt: '2026-12-24T14:00:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(tasks.map((task) => task.recordedCounterpartyKeys)).toEqual([
+      [
+        expect.objectContaining({
+          recordedAtIso: '2026-12-24T10:00:00Z',
+          sentAtIso: '2026-12-24T10:00:00Z',
+        }),
+        expect.objectContaining({
+          recordedAtIso: '2026-12-24T14:00:00Z',
+          sentAtIso: '2026-12-24T14:00:00Z',
+        }),
+      ],
+      [
+        expect.objectContaining({
+          recordedAtIso: '2026-12-24T14:00:00Z',
+          sentAtIso: '2026-12-24T14:00:00Z',
+        }),
+      ],
+    ]);
+  });
+
+  it('does not use an address on a 送信元 line as the recipient', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 91,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: [
+                '送信元: ours@own-mailbox.example',
+                'ドメイン: company.example',
+                'Sent at 2026-12-24T10:00:00Z',
+              ].join('\n'),
+              createdAt: '2026-12-24T10:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'company.example' }],
+      ownDomains,
+    );
+
+    expect(tasks[0]?.recordedCounterpartyKeys?.[0]).not.toHaveProperty(
+      'recipientAddress',
+    );
+  });
+
   it('does not take a counterparty key from a link inside a send record', async () => {
     const queries: string[] = [];
     const tasks = await repositoryFor(

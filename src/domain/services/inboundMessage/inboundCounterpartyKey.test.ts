@@ -114,6 +114,72 @@ describe('counterparty keys of inbound messages', () => {
       ).toEqual(testCase.expected);
     }
   });
+
+  it('extracts all supported deal-number forms and excludes portal relay domains', () => {
+    const dealSubjects = [
+      '案件No.89552の交渉に新着メッセージがあります',
+      '案件 No.89552の交渉に新着メッセージがあります',
+      '案件 No. 89552の交渉に新着メッセージがあります',
+      '売り案件No.89552の交渉に新着メッセージがあります',
+    ];
+    for (const subject of dealSubjects)
+      expect(
+        counterpartyKeysOfInboundMessage(message({ subject }), ownDomains),
+      ).toContainEqual({ kind: 'platformDealNumber', value: '89552' });
+
+    expect(
+      counterpartyKeysOfInboundMessage(
+        message({ senderAddress: 'reply@e-uchina.net' }),
+        ownDomains,
+      ),
+    ).not.toContainEqual({ kind: 'emailDomain', value: 'e-uchina.net' });
+    expect(
+      counterpartyKeysInRecordText(
+        'Form: https://e-uchina.net/contact',
+        ownDomains,
+      ),
+    ).not.toContainEqual({ kind: 'emailDomain', value: 'e-uchina.net' });
+  });
+
+  it('matches a portal relay reply to the company in its subject', () => {
+    const portalReply = message({
+      senderAddress: 'reply@e-uchina.net',
+      subject:
+        '【ポータル】株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信',
+    });
+    expect(counterpartyKeysOfInboundMessage(portalReply, ownDomains)).toEqual([
+      { kind: 'companyName', value: 'widget' },
+    ]);
+    expect(
+      counterpartyRecordOwnerIssueUrls(
+        portalReply,
+        [
+          {
+            issueUrl: 'https://github.com/example/tasks/issues/93',
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'companyName', value: 'widget' },
+                recordedAtIso: '2026-12-24T07:00:00Z',
+              },
+            ],
+          },
+        ],
+        ownDomains,
+      ),
+    ).toEqual(['https://github.com/example/tasks/issues/93']);
+  });
+
+  it('uses the whole portal subject when the closing bracket is absent and removes half-width parentheses', () => {
+    expect(
+      counterpartyKeysOfInboundMessage(
+        message({
+          senderAddress: 'reply@e-uchina.net',
+          subject: '株式会社ｗｉｄｇｅｔ (ウィジェット)からのお問い合わせ',
+        }),
+        ownDomains,
+      ),
+    ).toEqual([{ kind: 'companyName', value: 'widget' }]);
+  });
 });
 
 describe('counterparty keys in record text', () => {
@@ -163,6 +229,29 @@ describe('counterparty record owner resolution', () => {
         ownDomains,
       ),
     ).toEqual(['https://github.com/example/tasks/issues/16']);
+  });
+
+  it('matches a platform deal number despite an unrelated recorded recipient address', () => {
+    expect(
+      counterpartyRecordOwnerIssueUrls(
+        message({
+          subject: '売り案件No. 90001の交渉に新着メッセージがあります',
+        }),
+        [
+          {
+            issueUrl: 'https://github.com/example/tasks/issues/94',
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'platformDealNumber', value: '90001' },
+                recordedAtIso: '2026-12-24T07:00:00Z',
+                recipientAddress: 'unrelated@other.example',
+              },
+            ],
+          },
+        ],
+        ownDomains,
+      ),
+    ).toEqual(['https://github.com/example/tasks/issues/94']);
   });
 
   it('accepts only matching records at or before the receipt and excludes ineligible keys', () => {
