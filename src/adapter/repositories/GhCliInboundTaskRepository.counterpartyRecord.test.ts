@@ -192,6 +192,61 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     ]);
   });
 
+  it('uses the labelled recipient instead of the sender mailbox and keeps the reply on that task', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 88,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: [
+                'From: ours@own-mailbox.example',
+                'Recipient: person1@client.example',
+                'Scheduled at (UTC): 2026-12-24T07:00:00Z',
+                'Channel: gmail',
+                'Subject: Inquiry',
+                '',
+                'Inquiry body',
+              ].join('\n'),
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+            {
+              body: [
+                'Sender: person1@client.example',
+                'Sent at (UTC): 2026-12-24T08:00:00Z',
+                'Channel: gmail',
+                'Conversation id: thread0000000002',
+                'Subject: Re: Inquiry',
+                '',
+                'Reply body',
+              ].join('\n'),
+              createdAt: '2026-12-24T08:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'client.example' }],
+      ownDomains,
+    );
+
+    expect(tasks[0]?.recordedCounterpartyKeys?.[0]).toMatchObject({
+      recipientAddress: 'person1@client.example',
+    });
+    expect(tasks[0]?.replies).toEqual([
+      {
+        key: { kind: 'emailDomain', value: 'client.example' },
+        repliedAtIso: '2026-12-24T08:00:00Z',
+      },
+    ]);
+  });
+
   it('uses the send-record comment creation time when it is posted at 13:20Z after the 13:10Z receipt', async () => {
     const queries: string[] = [];
     const tasks = await repositoryFor(

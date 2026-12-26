@@ -632,6 +632,29 @@ describe('company name of a callback voicemail', () => {
       }).toEqual({ name: testCase.name, owners: testCase.expected });
   });
 
+  it('matches a callback voicemail when the recorded recipient address is not the notification sender', () => {
+    expect(
+      counterpartyRecordOwnerIssueUrls(
+        voicemail(
+          'お世話になります株式会社サンプル工業の山田と申します。折り返しをお願いします。',
+        ),
+        [
+          {
+            issueUrl: 'https://github.com/example/tasks/issues/35',
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'companyName', value: 'サンプル工業' },
+                recordedAtIso: '2026-12-24T07:00:00Z',
+                recipientAddress: 'person1@client.example',
+              },
+            ],
+          },
+        ],
+        ownDomains,
+      ),
+    ).toEqual(['https://github.com/example/tasks/issues/35']);
+  });
+
   it('extracts the company name from record text with or without a space after 株式会社', () => {
     expect(
       counterpartyKeysInRecordText(
