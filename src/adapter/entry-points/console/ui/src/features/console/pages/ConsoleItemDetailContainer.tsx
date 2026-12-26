@@ -48,6 +48,7 @@ import {
   DELETE_ALL_COMMENTS_OPERATION_PATH,
   isNetworkError,
 } from '../lib/consoleApi';
+import { resumeConsoleItemDetailPrefetchForRow } from '../lib/consoleItemDetailPrefetch';
 import { runWhenConsoleForegroundIdle } from '../lib/consoleRequestPriorityGate';
 import { buildImageProxyUrl } from '../lib/imageProxy';
 import {
@@ -407,6 +408,10 @@ export const ConsoleItemDetailContainer = ({
   useEffect(() => {
     recordConsoleItemOpened(item.url, Date.now());
   }, [item.url]);
+  useEffect(
+    () => runWhenConsoleForegroundIdle(resumeConsoleItemDetailPrefetchForRow),
+    [item.url],
+  );
   const detail = useConsoleItemDetailData(caches, item, tab, pjcode);
   const resolveImageProxyUrl = useCallback(
     (src: string): string => buildImageProxyUrl(src, item.url),
