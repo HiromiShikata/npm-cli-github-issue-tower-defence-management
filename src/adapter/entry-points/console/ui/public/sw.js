@@ -281,7 +281,18 @@ const answerMediaRangeFromCache = (event, request, rangeHeader, cacheKey) =>
   caches.open(IMAGE_CACHE).then(async (cache) => {
     const cached = await cache.match(cacheKey);
     if (cached === undefined || !isVideoResponse(cached)) {
-      return fetch(request, {});
+      const response = await fetch(request, {});
+      if (response.ok && response.status === 200 && isVideoResponse(response)) {
+        event.waitUntil(
+          cache
+            .put(cacheKey, response.clone())
+            .then(() => trimImageCache(cache, cacheKey))
+            .catch((cause) => {
+              console.warn('Failed to store ranged video:', cause);
+            }),
+        );
+      }
+      return response;
     }
     const rangeCache = await caches.open(VIDEO_RANGE_CACHE);
     const contentLength = Number(cached.headers.get('content-length'));
