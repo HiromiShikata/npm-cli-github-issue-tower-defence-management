@@ -63,6 +63,7 @@ test('displays the opened stored image within 200 ms while 2450 background image
               event.target.closest('.console-panel-toggle') !== null) &&
             Object.assign(window, {
               openedStoredImageClickedAt: performance.now(),
+              openedStoredImageLoadedAt: null,
             });
         },
         true,
