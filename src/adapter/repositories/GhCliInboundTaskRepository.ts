@@ -28,6 +28,7 @@ import type {
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import { GitHubSearchPacer } from './GitHubSearchPacer';
 import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
+import { projectSearchQualifierOf } from '../../domain/services/projectSearchQualifierOf';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
@@ -64,16 +65,6 @@ const temporaryBodyFileOf = (body: string): string => {
 
 const removeTemporaryBodyFile = (filePath: string): void => {
   fs.rmSync(path.dirname(filePath), { recursive: true, force: true });
-};
-
-const projectQualifierOf = (projectUrl: string): string => {
-  const match =
-    /^https:\/\/github\.com\/(?:users|orgs)\/([^/]+)\/projects\/([0-9]+)$/.exec(
-      projectUrl,
-    );
-  if (match === null)
-    throw new Error('projectUrl must be a GitHub Project URL');
-  return `project:${match[1]}/${match[2]}`;
 };
 
 const issueRepositoryAndNumberOf = (
@@ -455,7 +446,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       ...(options?.includeTitle === true ? ['title', 'body'] : ['body']),
       ...(options?.includeComments === true ? ['comments'] : []),
     ];
-    const query = `${projectQualifierOf(searchScope.projectUrl)} is:issue is:open (${terms
+    const query = `${projectSearchQualifierOf(searchScope.projectUrl)} is:issue is:open (${terms
       .map((term) => `"${term}"`)
       .join(' OR ')}) in:${searchFields.join(',')}`;
     const items = await this.searchIssueItems(
@@ -530,7 +521,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   ): Promise<CandidateTask[]> {
     const term = searchTermOf(senderAddress);
     if (term === '') return [];
-    const query = `${projectQualifierOf(searchScope.projectUrl)} is:issue is:open "Sender: ${term}" in:body`;
+    const query = `${projectSearchQualifierOf(searchScope.projectUrl)} is:issue is:open "Sender: ${term}" in:body`;
     const items: SearchItem[] = [];
     for (let page = 1; page <= GITHUB_SEARCH_MAX_PAGES; page += 1) {
       const pageItems = await this.searchIssueItems(query, 100, page);
@@ -1001,7 +992,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     ];
     const searchFieldQualifier =
       searchFields.length === 0 ? '' : ` in:${searchFields.join(',')}`;
-    const query = `${projectQualifierOf(searchScope.projectUrl)} is:issue${
+    const query = `${projectSearchQualifierOf(searchScope.projectUrl)} is:issue${
       searchOpenOnly ? ' is:open' : ''
     } "${term}"${searchFieldQualifier}`;
     if (perPage <= 100) return this.searchIssueItems(query, perPage);
@@ -1024,7 +1015,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   ): Promise<SearchItem[]> {
     const terms = searchTexts.map(searchTermOf).filter((term) => term !== '');
     if (terms.length === 0) return [];
-    const query = `${projectQualifierOf(searchScope.projectUrl)} is:issue is:open (${terms.map((term) => `"${term}"`).join(' OR ')})`;
+    const query = `${projectSearchQualifierOf(searchScope.projectUrl)} is:issue is:open (${terms.map((term) => `"${term}"`).join(' OR ')})`;
     const items: SearchItem[] = [];
     for (let page = 1; page <= GITHUB_SEARCH_MAX_PAGES; page += 1) {
       const pageItems = await this.searchIssueItems(query, perPage, page);
@@ -1291,9 +1282,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     issueRepositoryAndNumberOf(issueUrl);
     for (const bodyPart of bodyParts.slice(1))
       await this.commentOnTask(issueUrl, bodyPart);
-    this.recentOpenIssueItemsCache.delete(
-      taskRepositoryOf(input.taskRepository),
-    );
+    this.recentOpenIssueItemsCache.delete(input.taskRepository);
     return { issueUrl, title: input.title };
   }
 }
