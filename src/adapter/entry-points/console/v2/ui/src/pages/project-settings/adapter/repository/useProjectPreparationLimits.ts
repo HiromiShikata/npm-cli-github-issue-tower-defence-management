@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { dexieOpenLocalStore } from '../../../../adapter/repository/dexieLocalStore';
 import { createHttpProjectPreparationLimitGateway } from '../../../../adapter/repository/httpProjectPreparationLimitGateway';
+import { createHttpServerGateway } from '../../../../adapter/repository/httpServerGateway';
 import type { ProjectPreparationLimit } from '../../../../domain/ProjectPreparationLimit';
 import { parseProjectPreparationLimitInput } from '../../../../domain/ProjectPreparationLimit';
 import { projectPreparationLimitListRead } from '../../../../usecase/projectPreparationLimitListRead';
 import { projectPreparationLimitSync } from '../../../../usecase/projectPreparationLimitSync';
 import { projectPreparationLimitUpdate } from '../../../../usecase/projectPreparationLimitUpdate';
+import { projectSyncOnAppStart } from '../../../../usecase/projectSyncOnAppStart';
 
 export const useProjectPreparationLimits = () => {
   const [projects, setProjects] = useState<ProjectPreparationLimit[]>([]);
@@ -105,6 +107,23 @@ export const useProjectPreparationLimits = () => {
           localStore.repositories.pendingOperationRepository,
         clock: { now: () => new Date() },
       })(changes);
+      if (!navigator.onLine) return;
+      void dexieOpenLocalStore()
+        .then((syncStore) => {
+          const sync = projectSyncOnAppStart({
+            localStore: syncStore.repositories,
+            serverGateway: createHttpServerGateway(window.fetch.bind(window)),
+            isOnline: navigator.onLine,
+          });
+          return Promise.all(
+            [...new Set(changes.map((change) => change.pjcode))].map((pjcode) =>
+              sync(pjcode),
+            ),
+          ).finally(() => syncStore.close());
+        })
+        .catch((error: unknown) => {
+          console.error(error);
+        });
     },
     [localStore, projects],
   );
