@@ -5,6 +5,10 @@ import * as https from 'https';
 import * as path from 'path';
 import YAML from 'yaml';
 import * as zlib from 'zlib';
+import { getConsoleWebPushSubscriptionStore } from './webPush/consoleWebPushSubscriptionStore';
+import { handleConsoleWebPushSubscriptionRequest } from './webPush/consoleWebPushSubscriptionRequest';
+import { startConsoleWebPushPolling } from './webPush/consoleWebPushPolling';
+import type { ConsoleWebPushOptions } from './webPush/consoleWebPushOptions';
 import { Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import type { Project } from '../../../domain/entities/Project';
@@ -630,6 +634,7 @@ export type WebServerOptions = {
     pjcode: string,
   ) => Pick<ProjectIssuesCacheRepository, 'read'>;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
+  consoleWebPush?: ConsoleWebPushOptions | null;
   consoleActionStoreDir?: string | null;
   attachmentOutbox?: ConsoleAttachmentOutbox;
   createdIssueListingDelaysMs?: readonly number[];
@@ -1649,6 +1654,9 @@ const handleReadApi = async (
         workflowStoryEntries,
         workflowAgentOptions,
         actionableCounts,
+        ...(options.consoleWebPush == null
+          ? {}
+          : { webPushVapidPublicKey: options.consoleWebPush.vapidPublicKey }),
       },
     };
   }
@@ -2217,6 +2225,34 @@ const handleTokenedRequest = async (
   const method = (request.method ?? 'GET').toUpperCase();
 
   if (requestPath.startsWith('/api/')) {
+    if (
+      requestPath === '/api/web-push-subscriptions' &&
+      method === 'PUT' &&
+      options.consoleWebPush != null &&
+      options.consoleDataOutputDir !== null
+    ) {
+      const store = getConsoleWebPushSubscriptionStore({
+        optionsKey: options,
+        dataDirectory: options.consoleDataOutputDir,
+        actionStoreDirectory: options.consoleActionStoreDir,
+      });
+      const syncService = options.consoleSyncService;
+      if (syncService === undefined) {
+        sendJson(response, 500, { error: 'console sync service unavailable' });
+        return;
+      }
+      await handleConsoleWebPushSubscriptionRequest({
+        request,
+        response,
+        readBody: readRequestBody,
+        sendJson,
+        store,
+        dataDirectory: options.consoleDataOutputDir,
+        projectCodes: options.dashboardProjectNames,
+        readLists: syncService.readLists.bind(syncService),
+      });
+      return;
+    }
     if (requestPath === CLIENT_DIAGNOSTICS_REQUEST_PATH && method === 'POST') {
       await handleClientDiagnosticsPost(request, response);
       return;
@@ -3056,6 +3092,7 @@ export const createWebServer = (
     stopConsoleTimeTrackingSelectionSync: null,
     stopConsoleStatusLabelSync: null,
     consoleSyncService: options.consoleSyncService,
+    consoleWebPushTimer: null,
   });
   return server;
 };
@@ -3071,6 +3108,7 @@ type WebServerResources = {
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
   stopConsoleStatusLabelSync: (() => void) | null;
   consoleSyncService: ConsoleSyncService;
+  consoleWebPushTimer: NodeJS.Timeout | null;
 };
 const webServerResources = new WeakMap<http.Server, WebServerResources>();
 
@@ -3376,6 +3414,25 @@ export const startWebServer = async (
         );
       }, CERTIFICATE_RENEWAL_INTERVAL_MS)
     : null;
+  const consoleWebPushTimer =
+    options.consoleWebPush == null || options.consoleDataOutputDir === null
+      ? null
+      : startConsoleWebPushPolling({
+          options: options.consoleWebPush,
+          store: getConsoleWebPushSubscriptionStore({
+            optionsKey: options,
+            dataDirectory: options.consoleDataOutputDir,
+            actionStoreDirectory: options.consoleActionStoreDir,
+          }),
+          dataDirectory: options.consoleDataOutputDir,
+          projectCodes: options.dashboardProjectNames,
+          readLists: server.consoleSyncService.readLists.bind(
+            server.consoleSyncService,
+          ),
+          now: Date.now,
+          onError: (error) =>
+            console.error('Console web push notification failed:', error),
+        });
   renewalTimer?.unref();
   webServerResources.set(server, {
     httpsServer,
@@ -3383,6 +3440,7 @@ export const startWebServer = async (
     stopConsoleTimeTrackingSelectionSync,
     stopConsoleStatusLabelSync,
     consoleSyncService: server.consoleSyncService,
+    consoleWebPushTimer,
   });
   return server;
 };
@@ -3391,6 +3449,11 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
   const resources = webServerResources.get(server);
   if (resources?.renewalTimer !== null && resources?.renewalTimer !== undefined)
     clearInterval(resources.renewalTimer);
+  if (
+    resources?.consoleWebPushTimer !== null &&
+    resources?.consoleWebPushTimer !== undefined
+  )
+    clearInterval(resources.consoleWebPushTimer);
   resources?.stopConsoleTimeTrackingSelectionSync?.();
   resources?.stopConsoleStatusLabelSync?.();
   const closeServer = (target: http.Server | https.Server): Promise<void> =>

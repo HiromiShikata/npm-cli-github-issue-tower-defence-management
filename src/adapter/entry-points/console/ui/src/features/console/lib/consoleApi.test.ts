@@ -1700,4 +1700,19 @@ describe('postConsoleCreateIssue error body', () => {
 
     expect(outcome.kind).toBe('unconfirmed');
   });
+
+  it('preserves the server web push public key in the project response', async () => {
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        pjcodes: ['acme'],
+        webPushVapidPublicKey: 'fake-public-key',
+      }),
+    })) as unknown as typeof fetch;
+
+    await expect(fetchProjectList()).resolves.toEqual(
+      expect.objectContaining({ webPushVapidPublicKey: 'fake-public-key' }),
+    );
+  });
 });
