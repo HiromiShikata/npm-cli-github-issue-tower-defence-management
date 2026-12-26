@@ -546,8 +546,9 @@ const applyOperation = async (
         try {
           await repository.approvePullRequest(prUrl);
         } catch (error) {
-          if (!(error instanceof Error && error.message.includes('HTTP 422')))
-            throw error;
+          if (error instanceof Error && error.message.includes('HTTP 422'))
+            context.logError(error);
+          else throw error;
         }
       }
       try {
