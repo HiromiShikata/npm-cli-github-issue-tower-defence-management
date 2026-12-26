@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hydrateConsoleActionQueue } from '@/features/console/hooks/consoleActionDelivery';
+import { loadOpenedItemStoredCopy } from '@/features/console/lib/consoleOpenedItemMedia';
 import { consoleReloadGate } from '@/features/console/lib/consoleReloadGate';
 import { startConsoleStoredListsPreload } from '@/features/console/lib/consoleStoredListsPreload';
 import { wrapFetchWithVersionObserver } from '@/features/console/lib/consoleVersionSkew';
@@ -24,6 +25,8 @@ if ('serviceWorker' in navigator) {
     console.warn('Service worker registration failed:', e);
   });
 }
+
+const openedItemCopy = loadOpenedItemStoredCopy(window.location.hash);
 
 const container = document.getElementById('root');
 if (container === null) {
@@ -53,7 +56,18 @@ if (document.readyState === 'complete') {
   window.addEventListener('load', startMermaidFramePreload);
 }
 
-void hydrateConsoleActionQueue().then(renderConsolePage, (cause: unknown) => {
-  console.error('Failed to load the saved submits:', cause);
-  renderConsolePage();
-});
+const renderAfterOpenedItemCopy = (): void => {
+  if (openedItemCopy === null) {
+    renderConsolePage();
+    return;
+  }
+  void openedItemCopy.then(renderConsolePage);
+};
+
+void hydrateConsoleActionQueue().then(
+  renderAfterOpenedItemCopy,
+  (cause: unknown) => {
+    console.error('Failed to load the saved submits:', cause);
+    renderAfterOpenedItemCopy();
+  },
+);

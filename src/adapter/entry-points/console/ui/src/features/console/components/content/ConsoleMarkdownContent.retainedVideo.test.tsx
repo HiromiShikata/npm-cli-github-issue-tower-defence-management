@@ -63,4 +63,44 @@ describe('ConsoleMarkdownContent retained video', () => {
     ).toEqual(normalAttributes);
     expect(displayedVideo?.getAttribute('preload')).toBe(normalPreload);
   });
+
+  it('adds only the retained video when the markdown is rendered', async () => {
+    const retainedVideo = retainStoredVideo(proxyUrl);
+    const addedVideos: HTMLVideoElement[] = [];
+    const createElement = jest.spyOn(document, 'createElement');
+    const root = document.createElement('div');
+    document.body.append(root);
+    const observer = new MutationObserver((mutations) => {
+      mutations.forEach((mutation) => {
+        mutation.addedNodes.forEach((node) => {
+          if (node instanceof HTMLVideoElement) addedVideos.push(node);
+        });
+      });
+    });
+    observer.observe(root, { childList: true, subtree: true });
+    const rendered = render(
+      <ConsoleMarkdownContent
+        body={attachmentUrl}
+        itemUrl={itemUrl}
+        attachmentKinds={attachmentKinds}
+      />,
+      { container: root },
+    );
+
+    await waitFor(() =>
+      expect(rendered.container.querySelector('video')).toBe(retainedVideo),
+    );
+    observer.disconnect();
+
+    expect(addedVideos).toEqual([retainedVideo]);
+    expect(
+      createElement.mock.calls.filter(([tagName]) => tagName === 'video'),
+    ).toHaveLength(0);
+    expect(
+      rendered.container.querySelectorAll(`video[src="${proxyUrl}"]`),
+    ).toHaveLength(1);
+    rendered.unmount();
+    root.remove();
+    createElement.mockRestore();
+  });
 });

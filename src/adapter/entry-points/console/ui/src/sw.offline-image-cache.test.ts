@@ -78,12 +78,17 @@ const createHarness = (
 ) => {
   const listeners: Record<string, Listener> = {};
   const stores = options.stores ?? new Map<string, Map<string, unknown>>();
+  const cacheKeys = new Map<string, jest.Mock>();
   const open = jest.fn(async (name: string) => {
     let store = stores.get(name);
     if (store === undefined) {
       store = new Map();
       stores.set(name, store);
     }
+    const keys = jest.fn(async () =>
+      [...(store?.keys() ?? [])].map((url) => ({ url })),
+    );
+    cacheKeys.set(name, keys);
     return {
       put: jest.fn(async (request: CacheRequest, response: unknown) => {
         if (name === 'console-image-v1' && options.imageCachePutError) {
@@ -97,9 +102,7 @@ const createHarness = (
       delete: jest.fn(async (request: CacheRequest) =>
         store?.delete(getRequestUrl(request)),
       ),
-      keys: jest.fn(async () =>
-        [...(store?.keys() ?? [])].map((url) => ({ url })),
-      ),
+      keys,
     };
   });
   const mockFetch = jest.fn();
@@ -124,7 +127,7 @@ const createHarness = (
     clearTimeout,
   });
   vm.runInContext(swSource, context);
-  return { listeners, stores, mockFetch, waitUntilPromises };
+  return { listeners, stores, mockFetch, waitUntilPromises, open, cacheKeys };
 };
 
 const sendProtection = async (
@@ -335,6 +338,27 @@ describe('offline image cache retention', () => {
 
     expect(imageCache.has(cacheKey(kept))).toBe(true);
     expect(imageCache.has(cacheKey(removed))).toBe(false);
+  });
+
+  it('adds and releases board image pins without listing stored pins', async () => {
+    const stores = new Map<string, Map<string, unknown>>();
+    const first = imageUrl('user-images.githubusercontent.com', 'first');
+    const second = imageUrl('user-images.githubusercontent.com', 'second');
+    const third = imageUrl('user-images.githubusercontent.com', 'third');
+    const harness = createHarness(['tab-1'], { stores });
+
+    await sendBoardProtection(harness, 'project-a', [first, second]);
+    await sendBoardProtection(harness, 'project-a', [second, third], [first]);
+
+    const pinCache = stores.get('console-image-pins-v1');
+    expect(
+      harness.cacheKeys.get('console-image-pins-v1'),
+    ).toHaveBeenCalledTimes(0);
+    const pinKey = (source: string): string =>
+      `${cacheKey(source)}&pinClient=${encodeURIComponent('board:project-a')}`;
+    expect(pinCache?.has(pinKey(first))).toBe(false);
+    expect(pinCache?.has(pinKey(second))).toBe(true);
+    expect(pinCache?.has(pinKey(third))).toBe(true);
   });
 
   it('keeps a board image that a remaining item of the same board still lists, even when another item releases it', async () => {
