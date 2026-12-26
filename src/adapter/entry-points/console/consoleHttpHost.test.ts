@@ -565,3 +565,106 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
     expect(projectIssuesCacheRepository.read).not.toHaveBeenCalled();
   });
 });
+
+describe('createConsoleHttpRequestListener projects route wiring', () => {
+  let server: http.Server | undefined;
+  let fixtureDirectory: string;
+  let previousXdgCacheHome: string | undefined;
+  let temporaryXdgCacheHome: string;
+
+  beforeEach(() => {
+    fixtureDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-http-projects-route-'),
+    );
+    fs.writeFileSync(path.join(fixtureDirectory, 'index.html'), 'v2-index');
+    previousXdgCacheHome = process.env.XDG_CACHE_HOME;
+    temporaryXdgCacheHome = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-http-projects-cache-'),
+    );
+    process.env.XDG_CACHE_HOME = temporaryXdgCacheHome;
+  });
+
+  afterEach(async () => {
+    if (server?.listening) {
+      await new Promise<void>((resolve, reject) =>
+        server?.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+    if (previousXdgCacheHome === undefined) {
+      delete process.env.XDG_CACHE_HOME;
+    } else {
+      process.env.XDG_CACHE_HOME = previousXdgCacheHome;
+    }
+    fs.rmSync(temporaryXdgCacheHome, { recursive: true, force: true });
+    fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+  });
+
+  const project = {
+    id: 'project-id',
+    url: 'https://github.com/users/owner/projects/7',
+    databaseId: 7,
+    name: 'Example project',
+    status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+    nextActionDate: null,
+    nextActionHour: null,
+    story: null,
+    remainingEstimationMinutes: null,
+    dependedIssueUrlSeparatedByComma: null,
+    completionDate50PercentConfidence: null,
+    agent: null,
+  };
+
+  const start = async (
+    v2: Parameters<typeof createConsoleHttpRequestListener>[0]['v2'],
+  ) => {
+    server = http.createServer(createConsoleHttpRequestListener({ v2 }));
+    await new Promise<void>((resolve) =>
+      server?.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
+    return address.port;
+  };
+
+  it('serves project preparation limits when the README cache entry is absent', async () => {
+    const port = await start({
+      accessToken: 'test-token',
+      changeLogBaseDirectory: null,
+      uiDistDir: fixtureDirectory,
+      logError: jest.fn(),
+      listProjectCodes: async () => ['UMINO-1'],
+      resolveProject: async (pjcode) => {
+        expect(pjcode).toBe('UMINO-1');
+        return project;
+      },
+      projectIssuesCacheRepository: { read: jest.fn().mockResolvedValue(null) },
+    });
+
+    await expect(
+      request(port, '/v2/api/projects?k=test-token'),
+    ).resolves.toEqual({
+      statusCode: 200,
+      body: JSON.stringify({
+        projects: [{ pjcode: 'UMINO-1', maximumPreparingIssuesCount: null }],
+      }),
+    });
+  });
+
+  it('returns not found when project codes are not provided', async () => {
+    const port = await start({
+      accessToken: 'test-token',
+      changeLogBaseDirectory: null,
+      uiDistDir: fixtureDirectory,
+      logError: jest.fn(),
+      projectIssuesCacheRepository: { read: jest.fn().mockResolvedValue(null) },
+    });
+
+    await expect(
+      request(port, '/v2/api/projects?k=test-token'),
+    ).resolves.toEqual({
+      statusCode: 404,
+      body: '{"error":"notFound"}',
+    });
+  });
+});
