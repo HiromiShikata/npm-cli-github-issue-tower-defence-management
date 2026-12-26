@@ -3258,6 +3258,16 @@ body {
   border-bottom: 1px solid #21262d;
 }
 
+.console-list-row-content-visibility {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1523px;
+}
+
+.console-queued-list-row-content-visibility {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
+}
+
 .console-queued-item-row {
   display: flex;
   align-items: center;

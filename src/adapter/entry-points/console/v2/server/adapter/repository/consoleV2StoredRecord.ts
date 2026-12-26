@@ -131,7 +131,8 @@ export const isConsoleOperationLedger = (
           consoleOperationKindTargetsProject(operationKind))) &&
       parsedValue.kind === 'parsed' &&
       parsedValue.value.kind === operationKind &&
-      (outcome.kind === 'applied' ||
+      (outcome.kind === 'applying' ||
+        outcome.kind === 'applied' ||
         (outcome.kind === 'rejected' &&
           (outcome.reason === 'projectItemClosedElsewhere' ||
             outcome.reason === 'projectItemNotFound')))

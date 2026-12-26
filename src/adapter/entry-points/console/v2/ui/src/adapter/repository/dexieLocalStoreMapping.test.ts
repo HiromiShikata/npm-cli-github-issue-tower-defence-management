@@ -2,7 +2,10 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { isConsoleOperationLedger } from '../../../../server/adapter/repository/consoleV2StoredRecord';
 import type { Comment } from '../../domain/Comment';
-import { PENDING_OPERATION_VALUE_KINDS } from '../../domain/PendingOperation';
+import {
+  PENDING_OPERATION_VALUE_KINDS,
+  type PendingOperationValue,
+} from '../../domain/PendingOperation';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
@@ -82,10 +85,11 @@ const screen: ScreenData = {
   project,
   stories: [story],
   items: [item],
+  rejectedOperationCount: 0,
 };
 
 const pendingOperationForKind = (
-  kind: (typeof PENDING_OPERATION_VALUE_KINDS)[number],
+  kind: PendingOperationValue['kind'],
 ): PendingOperationValueOperation => {
   const values = {
     Status: { statusName: 'Preparation', commentBody: null },
@@ -98,7 +102,11 @@ const pendingOperationForKind = (
     InTmuxByHuman: {},
     Close: { isClosed: true, closeReason: 'completed' as const },
     Review: { reviewAction: 'approveAndMerge' as const, commentBody: null },
-    Triage: { triageAction: 'unnecessary' as const, commentBody: null },
+    Triage: {
+      triageAction: 'unnecessary' as const,
+      commentBody: null,
+      issueCommentBody: null,
+    },
     Comment: { commentBody: 'Comment' },
     DeleteAllComments: {},
     IssueRename: { newTitle: 'New title' },
@@ -138,7 +146,17 @@ const pendingOperationForKind = (
     Timer: { durationSeconds: 60 },
     TimerSettings: { timerMode: true, projectMinutes: { project: 1 } },
     ProjectMaximumPreparingIssues: { maximumPreparingIssuesCount: 3 },
-  } satisfies Record<(typeof PENDING_OPERATION_VALUE_KINDS)[number], object>;
+    ClientDiagnosticsBatch: {
+      events: [
+        {
+          type: 'submit_persisted' as const,
+          at: '2026-12-24T00:00:00.000Z',
+          pageLoadId: 'page-load-1',
+          bundleVersion: 'bundle-1',
+        },
+      ],
+    },
+  } satisfies Record<PendingOperationValue['kind'], object>;
   const base = {
     operationId: `operation-${kind}`,
     projectItemId: 'item-a',
@@ -262,8 +280,13 @@ const pendingOperationForKind = (
       kind: 'ProjectMaximumPreparingIssues' as const,
       value: values.ProjectMaximumPreparingIssues,
     },
+    ClientDiagnosticsBatch: {
+      ...base,
+      kind: 'ClientDiagnosticsBatch' as const,
+      value: values.ClientDiagnosticsBatch,
+    },
   } satisfies {
-    [Kind in (typeof PENDING_OPERATION_VALUE_KINDS)[number]]: Extract<
+    [Kind in PendingOperationValue['kind']]: Extract<
       PendingOperationValueOperation,
       { kind: Kind }
     >;
@@ -512,6 +535,7 @@ describe('dexieLocalStoreMapping', () => {
         fromScreenSnapshotRow({
           screenUrl: '/projects/project-a',
           pinnedAt: 'not-a-date',
+          rejectedOperationCount: 0,
         } as Parameters<typeof fromScreenSnapshotRow>[0]),
     ];
     for (const malformedRow of malformedRows)

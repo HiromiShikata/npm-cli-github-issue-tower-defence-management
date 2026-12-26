@@ -3,6 +3,7 @@ import {
   CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX,
   CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH,
   CLIENT_DIAGNOSTIC_EVENT_TYPES,
+  CLIENT_DIAGNOSTIC_LIST_HYDRATION_PHASES,
   CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
   CLIENT_DIAGNOSTIC_MAX_BODY_BYTES,
   CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST,
@@ -38,7 +39,13 @@ export type ClientDiagnosticEvent = {
 } & Record<string, unknown>;
 
 type FieldKind =
-  'string' | 'count' | 'source' | 'stringList' | 'boolean' | 'object';
+  | 'string'
+  | 'count'
+  | 'source'
+  | 'stringList'
+  | 'boolean'
+  | 'object'
+  | 'hydrationPhase';
 const FIELD_SPECS: Record<
   ClientDiagnosticFieldName,
   { kind: FieldKind; maxLength: number; required?: boolean }
@@ -115,6 +122,12 @@ const FIELD_SPECS: Record<
     kind: 'stringList',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.actionId,
   },
+  phase: { kind: 'hydrationPhase', maxLength: 0 },
+  storedRevisionPresent: { kind: 'boolean', maxLength: 0 },
+  activeTab: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.activeTab,
+  },
 };
 
 export type ClientDiagnosticBatchParseResult =
@@ -130,6 +143,9 @@ const isEventType = (value: unknown): value is ClientDiagnosticEventType =>
 
 const isSource = (value: unknown): value is ClientDiagnosticSource =>
   CLIENT_DIAGNOSTIC_SOURCES.some((source) => source === value);
+
+const isHydrationPhase = (value: unknown): boolean =>
+  CLIENT_DIAGNOSTIC_LIST_HYDRATION_PHASES.some((phase) => phase === value);
 
 const isCountInRange = (value: unknown, maxValue: number): boolean =>
   typeof value === 'number' &&
@@ -188,6 +204,13 @@ const validateEvent = (
     } else if (spec.kind === 'source') {
       if (!isSource(value)) {
         return { ok: false, error: `${where}.${key} is not an allowed source` };
+      }
+    } else if (spec.kind === 'hydrationPhase') {
+      if (!isHydrationPhase(value)) {
+        return {
+          ok: false,
+          error: `${where}.${key} is not an allowed list hydration phase`,
+        };
       }
     } else if (spec.kind === 'object') {
       if (!isRecord(value)) {

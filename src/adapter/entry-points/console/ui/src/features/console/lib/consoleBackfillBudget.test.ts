@@ -60,7 +60,7 @@ describe('console backfill scheduling budgets', () => {
     };
     const result = await syncConsoleProjectLists({
       pjcode: 'example-project',
-      readStored: async () => null,
+      knownStored: null,
       writeStored: async () => undefined,
       fetchLists: async () => response,
       signal: new AbortController().signal,

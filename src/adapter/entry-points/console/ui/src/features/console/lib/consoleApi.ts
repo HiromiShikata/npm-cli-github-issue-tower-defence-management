@@ -18,10 +18,17 @@ import { readConsoleServerVersion } from './consoleVersionSkew';
 import { assertNoUnfinishedUploadPlaceholder } from './pendingUploads';
 
 export type ConsoleApiClient = {
-  fetchItemBody: (url: string, signal?: AbortSignal) => Promise<string>;
+  fetchItemBody: (
+    url: string,
+    signal?: AbortSignal,
+    onNetworkSource?: (value: string) => void,
+    onNetworkFailure?: (cause: unknown) => void,
+  ) => Promise<string>;
   fetchComments: (
     url: string,
     signal?: AbortSignal,
+    onNetworkSource?: (value: ConsoleComment[]) => void,
+    onNetworkFailure?: (cause: unknown) => void,
   ) => Promise<ConsoleComment[]>;
   fetchCrossReferences: (
     url: string,
@@ -235,6 +242,24 @@ export const readLocalItemDetailCopies = async (
   }
 };
 
+export const readLocalItemBodyCopy = async (
+  itemUrl: string,
+): Promise<string | null> => {
+  if (!('caches' in globalThis)) return null;
+  try {
+    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
+    const response = await cache.match(
+      consoleItemDetailCacheKey('/api/itembody', itemUrl),
+    );
+    if (response === undefined) return null;
+    const payload = await response.json();
+    return isRecord(payload) ? getString(payload.body) : '';
+  } catch (cause: unknown) {
+    console.warn('Failed to read the local item body copy:', cause);
+    return null;
+  }
+};
+
 export class ConsoleNetworkError extends Error {
   constructor(message: string) {
     super(message);
@@ -420,29 +445,76 @@ const recordResourceSource = (
 
 export const readJsonWithLocalCopy = async (
   url: string,
-  readFromNetwork: () => Promise<unknown>,
+  readFromNetwork: (signal?: AbortSignal) => Promise<unknown>,
   serveOnNetworkFailure = true,
   onSource?: (isLocalCopy: boolean) => void,
+  onNetworkSource?: (value: unknown) => void,
+  onNetworkFailure?: (cause: unknown) => void,
 ): Promise<unknown> => {
-  let payload: unknown;
   const requestStartedAt = performance.now();
-  try {
-    payload = await readFromNetwork();
-  } catch (cause: unknown) {
+  const networkController = new AbortController();
+  const networkResult = readFromNetwork(networkController.signal).then(
+    (value) => ({ ok: true as const, value }),
+    (cause: unknown) => ({ ok: false as const, cause }),
+  );
+  let localCopyTimer: ReturnType<typeof setTimeout> | undefined;
+  const localCopyResult =
+    serveOnNetworkFailure === true
+      ? new Promise<{ localCopy: unknown }>((resolve) => {
+          localCopyTimer = setTimeout(() => {
+            void matchLocalCopyJson(url).then((localCopy) =>
+              resolve({ localCopy }),
+            );
+          }, 0);
+        })
+      : undefined;
+  const firstResult =
+    localCopyResult === undefined
+      ? await networkResult
+      : await Promise.race([networkResult, localCopyResult]);
+  if (!('localCopy' in firstResult) && localCopyTimer !== undefined) {
+    clearTimeout(localCopyTimer);
+  }
+
+  if ('localCopy' in firstResult && firstResult.localCopy !== undefined) {
+    onSource?.(true);
+    void networkResult.then((result) => {
+      if (result.ok) {
+        onNetworkSource?.(result.value);
+        void storeLocalCopyJson(url, result.value);
+        announceServerReachable(requestStartedAt);
+      } else {
+        onNetworkFailure?.(result.cause);
+        console.warn(
+          'Failed to refresh a stored console response:',
+          result.cause,
+        );
+      }
+    });
+    return firstResult.localCopy;
+  }
+
+  const result = 'localCopy' in firstResult ? await networkResult : firstResult;
+  if (!result.ok) {
     const isUnreachable =
-      cause instanceof ConsoleNetworkError ||
-      cause instanceof ConsoleUpstreamUnavailableError;
-    if (!isUnreachable || !serveOnNetworkFailure) throw cause;
-    const localCopy = await matchLocalCopyJson(url);
-    if (localCopy === undefined) throw cause;
+      result.cause instanceof ConsoleNetworkError ||
+      result.cause instanceof ConsoleUpstreamUnavailableError;
+    if (!isUnreachable || !serveOnNetworkFailure) throw result.cause;
+    const localCopy =
+      'localCopy' in firstResult
+        ? firstResult.localCopy
+        : await matchLocalCopyJson(url);
+    if (localCopy === undefined) throw result.cause;
+    onNetworkFailure?.(result.cause);
     onSource?.(true);
     announceLocalCopyServed();
     return localCopy;
   }
   onSource?.(false);
-  void storeLocalCopyJson(url, payload);
+  onNetworkSource?.(result.value);
+  void storeLocalCopyJson(url, result.value);
   announceServerReachable(requestStartedAt);
-  return payload;
+  return result.value;
 };
 
 const requestJson = async (
@@ -450,11 +522,13 @@ const requestJson = async (
   resourceUrl: string,
   serveOnNetworkFailure = true,
   signal?: AbortSignal,
+  onNetworkSource?: (value: unknown) => void,
+  onNetworkFailure?: (cause: unknown) => void,
 ): Promise<unknown> => {
   const url = consoleItemDetailCacheKey(apiPath, resourceUrl);
   return readJsonWithLocalCopy(
     url,
-    () =>
+    (networkSignal) =>
       runWithNetworkTimeout(
         async (timedSignal) => {
           const response = await fetchResponseOrNetworkError(url, timedSignal);
@@ -492,10 +566,21 @@ const requestJson = async (
           return response.json();
         },
         CONSOLE_DETAIL_READ_TIMEOUT_MS,
-        signal,
+        signal === undefined
+          ? networkSignal
+          : networkSignal === undefined
+            ? signal
+            : AbortSignal.any([signal, networkSignal]),
       ),
     serveOnNetworkFailure && !(signal?.aborted ?? false),
     (isLocalCopy) => recordResourceSource(url, isLocalCopy),
+    apiPath === '/api/itembody' || apiPath === '/api/comments'
+      ? (value) => {
+          recordResourceSource(url, false);
+          onNetworkSource?.(value);
+        }
+      : undefined,
+    onNetworkFailure,
   );
 };
 
@@ -687,15 +772,39 @@ export const createConsoleApiClient = (
     apiPath: string,
     url: string,
     signal?: AbortSignal,
+    onNetworkSource?: (payload: unknown) => void,
+    onNetworkFailure?: (cause: unknown) => void,
   ): Promise<unknown> =>
-    requestJson(apiPath, url, serveOnNetworkFailure, signal);
+    requestJson(
+      apiPath,
+      url,
+      serveOnNetworkFailure,
+      signal,
+      onNetworkSource,
+      onNetworkFailure,
+    );
   return {
-    fetchItemBody: async (url, signal) => {
-      const payload = await readDetail('/api/itembody', url, signal);
+    fetchItemBody: async (url, signal, onNetworkSource, onNetworkFailure) => {
+      const payload = await readDetail(
+        '/api/itembody',
+        url,
+        signal,
+        (value) =>
+          onNetworkSource?.(isRecord(value) ? getString(value.body) : ''),
+        onNetworkFailure,
+      );
       return isRecord(payload) ? getString(payload.body) : '';
     },
-    fetchComments: async (url, signal) =>
-      parseComments(await readDetail('/api/comments', url, signal)),
+    fetchComments: async (url, signal, onNetworkSource, onNetworkFailure) => {
+      const payload = await readDetail(
+        '/api/comments',
+        url,
+        signal,
+        (value) => onNetworkSource?.(parseComments(value)),
+        onNetworkFailure,
+      );
+      return parseComments(payload);
+    },
     fetchCrossReferences: async (url, signal) =>
       parseCrossReferences(
         await readDetail('/api/crossreferences', url, signal),

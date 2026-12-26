@@ -7,6 +7,10 @@ import type { InboundProcessedStateRepository } from './adapter-interfaces/Inbou
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+import {
+  inboundTriageRecordsOf,
+  inboundWakePendingOf,
+} from '../services/inboundMessage/inboundRecordsOf';
 
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
@@ -21,6 +25,10 @@ const project: InboundIngestProjectConfig = {
 const task: CandidateTask = {
   issueUrl: 'https://github.com/o/r/issues/1',
   title: 'Open task',
+};
+const fanoutTask: CandidateTask = {
+  issueUrl: 'https://github.com/o/r/issues/2',
+  title: 'Sent record task',
 };
 
 const inboundMessage = (
@@ -42,13 +50,17 @@ const inboundMessage = (
 
 const run = ({
   sentMessages,
+  recordingTasks = [task],
+  fanoutTasks = [],
 }: {
   sentMessages: { sentMessageId: string; sentAtIso: string }[];
+  recordingTasks?: CandidateTask[];
+  fanoutTasks?: CandidateTask[];
 }) => {
   const processed = new Set<string>();
   const comment = jest.fn(async () => undefined);
   const createTask = jest.fn(async () => task);
-  const recordingSearch = jest.fn(async () => [task]);
+  const recordingSearch = jest.fn(async () => recordingTasks);
   const useCase = new ProcessInboundMessagesUseCase({
     triageRepository: {
       runTriage: jest.fn(async () => ({
@@ -68,7 +80,7 @@ const run = ({
     taskRepository: {
       searchOpenTasksMentioning: jest.fn(async () => []),
       searchOpenTasksRecordingConversation: recordingSearch,
-      searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
+      searchOpenTasksMentioningSentMessages: jest.fn(async () => fanoutTasks),
       taskRecordsConversation: jest.fn(async () => true),
       findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
       commentOnTask: comment,
@@ -125,6 +137,66 @@ describe('ProcessInboundMessagesUseCase sent-thread reply routing', () => {
         issueUrl: task.issueUrl,
         createdTask: false,
       },
+    ]);
+  });
+
+  it('does not create a triage action record for a sent-record fanout copy', async () => {
+    const testRun = run({
+      sentMessages: [
+        { sentMessageId: 'sent-1', sentAtIso: '2026-12-12T00:00:00Z' },
+      ],
+      recordingTasks: [],
+      fanoutTasks: [fanoutTask],
+    });
+
+    const message = inboundMessage();
+    const result = await testRun.execute(message);
+
+    expect(result.outcomes).toContainEqual({
+      messageKey: 'gmail:sent-thread-reply-1',
+      outcome: 'threadMatchedWoken',
+      issueUrl: fanoutTask.issueUrl,
+      createdTask: false,
+      sentRecordFanout: true,
+    });
+
+    expect(
+      inboundTriageRecordsOf({
+        outcomes: result.outcomes,
+        messages: [message],
+        recordedAtIso: '2026-12-25T00:00:00Z',
+      }).map((record) => [record.category, record.issueUrl]),
+    ).toEqual([['record', null]]);
+  });
+
+  it('keeps a pending wake for a sent-record fanout copy', async () => {
+    const testRun = run({
+      sentMessages: [
+        { sentMessageId: 'sent-1', sentAtIso: '2026-12-12T00:00:00Z' },
+      ],
+      recordingTasks: [],
+      fanoutTasks: [fanoutTask],
+    });
+
+    const message = inboundMessage();
+    const result = await testRun.execute(message);
+
+    expect(result.outcomes).toContainEqual({
+      messageKey: 'gmail:sent-thread-reply-1',
+      outcome: 'threadMatchedWoken',
+      issueUrl: fanoutTask.issueUrl,
+      createdTask: false,
+      sentRecordFanout: true,
+    });
+
+    expect(
+      inboundWakePendingOf({
+        outcomes: result.outcomes,
+        messages: [message],
+        recordedAtIso: '2026-12-25T00:00:00Z',
+      }).map(({ issueUrl, reason }) => ({ issueUrl, reason })),
+    ).toEqual([
+      { issueUrl: fanoutTask.issueUrl, reason: 'threadMatchedWoken' },
     ]);
   });
 

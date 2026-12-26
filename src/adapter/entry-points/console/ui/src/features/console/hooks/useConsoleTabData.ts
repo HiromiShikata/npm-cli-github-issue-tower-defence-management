@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { recordClientDiagnostic } from '../lib/clientDiagnostics';
 import {
   fetchResponseOrNetworkError,
   runWithNetworkTimeout,
@@ -41,9 +42,14 @@ import {
   sharedConsoleRequestPriorityGate,
 } from '../lib/consoleRequestPriorityGate';
 import {
+  newestStoredConsoleLists,
+  rememberStoredConsoleLists,
+} from '../lib/consoleStoredListsMemory';
+import {
   CONSOLE_LIST_READ_TIMEOUT_MS,
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
 } from '../lib/consoleTimings';
+import type { ClientDiagnosticListHydrationPhase } from '../logic/clientDiagnosticsContract';
 import type { ConsoleCreateTaskDialogSnapshot } from '../logic/createTaskProject';
 import type {
   ConsoleFieldOption,
@@ -53,6 +59,7 @@ import type {
   ConsoleTabName,
 } from '../logic/types';
 import { CONSOLE_TABS } from '../logic/types';
+import { parseTabFromPath } from './useConsoleNavigation';
 
 export type ConsoleTabSnapshot = {
   items: ConsoleListItem[];
@@ -315,13 +322,15 @@ const refreshProjectListsOnce = (
         sharedConsoleRequestPriorityGate,
       );
       try {
-        return await syncConsoleProjectLists({
+        const applied = await syncConsoleProjectLists({
           pjcode,
-          readStored: readStoredConsoleLists,
+          knownStored: newestStoredConsoleLists(pjcode),
           writeStored: writeStoredConsoleLists,
           fetchLists: fetchListsResponse,
           signal: new AbortController().signal,
         });
+        rememberStoredConsoleLists(applied.stored);
+        return applied;
       } finally {
         releaseListRequestSlot();
       }
@@ -471,14 +480,20 @@ export const useConsoleTabData = (
     const activeProjectCode: string = pjcode;
     setError(null);
 
+    type PublishOutcome = 'published' | 'settled' | 'stale';
     const publish = (
       next: Record<ConsoleTabName, ConsoleTabSnapshot | null>,
       revision: number,
-    ): void => {
-      if (publishedRevisions.current.get(activeProjectCode) === revision) {
+    ): PublishOutcome => {
+      const publishedRevision =
+        publishedRevisions.current.get(activeProjectCode);
+      if (publishedRevision !== undefined && revision < publishedRevision) {
+        return 'stale';
+      }
+      if (publishedRevision === revision) {
         setSettledTabs(emptySettledTabs(true));
         setIsLoading(false);
-        return;
+        return 'settled';
       }
       publishedRevisions.current.set(activeProjectCode, revision);
       snapshotRegistry.current.set(activeProjectCode, next);
@@ -491,17 +506,39 @@ export const useConsoleTabData = (
       });
       setSettledTabs(emptySettledTabs(true));
       setIsLoading(false);
+      setError(null);
+      return 'published';
+    };
+
+    const startedAt = Date.now();
+    const reportHydration = (
+      phase: ClientDiagnosticListHydrationPhase,
+      storedRevisionPresent?: boolean,
+    ): void => {
+      recordClientDiagnostic({
+        type: 'list_hydration_progress',
+        phase,
+        elapsedMs: Date.now() - startedAt,
+        storedRevisionPresent,
+        activeTab: parseTabFromPath(window.location.pathname) ?? 'none',
+      });
     };
 
     const showCachedLists = async (): Promise<void> => {
-      const stored = await readStoredConsoleLists(activeProjectCode).catch(
-        (cause: unknown) => {
-          console.error('Failed to read the device copy of the lists', cause);
-          return null;
-        },
-      );
+      const stored = await readStoredConsoleLists(
+        activeProjectCode,
+        reportHydration,
+      ).catch((cause: unknown) => {
+        console.error('Failed to read the device copy of the lists', cause);
+        return null;
+      });
       if (cancelled || stored === null) return;
-      publish(snapshotsFromStored(stored, true), stored.revision);
+      rememberStoredConsoleLists(stored);
+      const outcome = publish(
+        snapshotsFromStored(stored, true),
+        stored.revision,
+      );
+      if (outcome === 'published') reportHydration('published', true);
       for (const tab of CONSOLE_TABS) {
         const storedTab = stored.tabs[tab.name];
         if (storedTab === undefined) continue;
@@ -518,10 +555,13 @@ export const useConsoleTabData = (
       try {
         const applied = await refreshProjectListsOnce(activeProjectCode);
         if (cancelled) return;
-        publish(
+        const outcome = publish(
           snapshotsFromStored(applied.stored, false),
           applied.stored.revision,
         );
+        if (outcome === 'published') {
+          reportHydration('network_published', true);
+        }
         setLastRefreshedAt(Date.now());
         writeConsoleLastRefreshAt(activeProjectCode, Date.now());
         setError(null);
@@ -544,9 +584,8 @@ export const useConsoleTabData = (
       }
     };
 
-    void showCachedLists().then(() => {
-      if (!cancelled) void syncFromServer();
-    });
+    void showCachedLists();
+    void syncFromServer();
 
     const timer = setInterval(() => {
       if (!cancelled) void syncFromServer();

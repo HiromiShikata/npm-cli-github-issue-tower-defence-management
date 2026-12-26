@@ -147,6 +147,13 @@ const summaryWidthTier = (page: Page): 'narrow' | 'mobile' | 'wide' => {
   return width === 411 ? 'mobile' : 'wide';
 };
 
+const offlineSummaryWithOneQueued = (page: Page): string | RegExp =>
+  summaryWidthTier(page) === 'narrow'
+    ? '⚡ · 1 ▸'
+    : summaryWidthTier(page) === 'mobile'
+      ? '⚡ Offline · 1 ▸'
+      : /⚡ Offline · data \d{2}:\d{2} · next check \d{2}:\d{2} · 1 queued ▸/;
+
 const assertIndicatorClearsClickableHeaderControls = async (page: Page) => {
   const overlapping = await page.evaluate(() => {
     const indicator = document.querySelector<HTMLElement>(
@@ -265,7 +272,16 @@ const runHeaderPlacementScenario = async (
   await openFixtureItem(page, harness);
   const baseline = await measureLayout(page);
 
-  await context.setOffline(true);
+  const goOffline = async (): Promise<void> => {
+    await context.setOffline(true);
+    harness.cutNetwork();
+  };
+  const goOnline = async (): Promise<void> => {
+    await context.setOffline(false);
+    harness.restoreNetwork();
+  };
+
+  await goOffline();
   await expect(
     page.locator('.console-offline-bar[data-state="offline"]'),
   ).toBeVisible();
@@ -297,23 +313,31 @@ const runHeaderPlacementScenario = async (
     page.locator('.console-offline-bar[data-state="offline"]'),
   ).toBeVisible();
 
-  await context.setOffline(false);
+  await goOnline();
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect(page.locator('.console-offline-bar')).toHaveCount(0);
   expect(await measureLayout(page)).toEqual(baseline);
 
   await page.unroute('**/api/comment');
 
-  await page.route('**/api/comment', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-    await route.continue();
+  let releaseFlushingComment: () => void = () => undefined;
+  const flushingCommentReleased = new Promise<void>((resolve) => {
+    releaseFlushingComment = resolve;
   });
-  await context.setOffline(true);
+  await goOffline();
   await pressComment(page, 'flushing comment');
   await expect(
     page.locator('.console-offline-bar[data-state="offline"]'),
   ).toBeVisible();
-  await context.setOffline(false);
+  await expect(page.locator('.console-offline-bar-summary')).toHaveText(
+    offlineSummaryWithOneQueued(page),
+    { useInnerText: true },
+  );
+  await page.route('**/api/comment', async (route) => {
+    await flushingCommentReleased;
+    await route.continue();
+  });
+  await goOnline();
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   const flushing = page.locator('.console-offline-bar[data-state="flushing"]');
   await expect(flushing).toBeVisible();
@@ -326,11 +350,12 @@ const runHeaderPlacementScenario = async (
     { useInnerText: true },
   );
   await assertIndicatorLayout(page, baseline, 'flushing');
+  releaseFlushingComment();
   await expect(page.locator('.console-offline-bar')).toHaveCount(0);
   expect(await measureLayout(page)).toEqual(baseline);
   await page.unroute('**/api/comment');
 
-  await context.setOffline(true);
+  await goOffline();
   await pressComment(page, 'permanently rejected comment');
   await expect(page.locator('.console-offline-bar-summary')).toContainText(
     '1 queued',
@@ -343,7 +368,7 @@ const runHeaderPlacementScenario = async (
       body: JSON.stringify({ error: 'permanent rejection' }),
     });
   });
-  await context.setOffline(false);
+  await goOnline();
   const failed = page.locator('.console-offline-bar[data-state="failed"]');
   await expect(failed).toBeVisible();
   await expect(failed.locator('.console-offline-bar-summary')).toHaveText(

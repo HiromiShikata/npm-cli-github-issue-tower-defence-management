@@ -65,6 +65,7 @@ export type SyncCursorRow = Omit<SyncCursor, 'lastFullSyncAt'> & {
 };
 export type ScreenSnapshotRow = {
   screenUrl: string;
+  rejectedOperationCount: number;
   snapshot?: Omit<ScreenSnapshot, 'pinnedAt'> & { pinnedAt: string };
   project?: ProjectRow;
   stories?: StoryRow[];
@@ -523,6 +524,7 @@ export const toScreenSnapshotRow = (screen: ScreenData): ScreenSnapshotRow => {
     items[index] = toProjectItemRow(screen.project.pjcode, screen.items[index]);
   const row: ScreenSnapshotRow = {
     screenUrl: screen.snapshot.screenUrl,
+    rejectedOperationCount: screen.rejectedOperationCount,
     snapshot: {
       ...screen.snapshot,
       pinnedAt: dateToIso(screen.snapshot.pinnedAt),
@@ -560,6 +562,7 @@ export const fromScreenSnapshotRow = (row: ScreenSnapshotRow): ScreenData => {
     items: items.map((entry) =>
       fromProjectItemRow(record(entry) as ProjectItemRow),
     ),
+    rejectedOperationCount: number(value.rejectedOperationCount),
   };
   if (value.itemDetail !== undefined) {
     const itemDetail = record(value.itemDetail);

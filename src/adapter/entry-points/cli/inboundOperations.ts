@@ -37,6 +37,20 @@ import {
   SLACK_MENTIONS_CURSOR_KEY,
 } from '../../../domain/usecases/PollSlackInboundMessagesUseCase';
 import { ClaudeCliInboundTriageRepository } from '../../repositories/ClaudeCliInboundTriageRepository';
+import { ClaudeCliInboundWorkNeedGateRepository } from '../../repositories/ClaudeCliInboundWorkNeedGateRepository';
+import { NodeFileInboundWorkNeedGateDecisionLog } from '../../repositories/NodeFileInboundWorkNeedGateDecisionLog';
+import { NodeFileInboundWorkNeedGateSkippedMessageLog } from '../../repositories/NodeFileInboundWorkNeedGateSkippedMessageLog';
+import {
+  NoOpInboundWorkNeedGateDecisionLog,
+  NoOpInboundWorkNeedGateSkippedMessageLog,
+} from '../../repositories/NoOpInboundWorkNeedGateLogs';
+import { readInboundWorkNeedGateDutiesText } from '../../repositories/NodeFileInboundWorkNeedGateDuties';
+import { inboundOpusCheckFingerprintOf } from '../../repositories/inboundOpusCheckFingerprintHash';
+import { inboundOpusCheckFingerprintSourceOf } from '../../../domain/services/inboundMessage/inboundOpusCheckFingerprint';
+import {
+  buildInboundWorkNeedGateSystemPrompt,
+  INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE,
+} from '../../../domain/services/inboundMessage/inboundWorkNeedGate';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundTriageLogRepository } from '../../repositories/NodeFileInboundTriageLogRepository';
@@ -379,6 +393,19 @@ export const runInboundTriageCheck = async (
     'utf8',
   );
   const criteriaText = fs.readFileSync(ingest.criteriaFilePath, 'utf8');
+  const gateModel = config.ingest.workNeedGate?.model ?? null;
+  const gateSystemPrompt =
+    config.ingest.workNeedGate === undefined
+      ? null
+      : buildInboundWorkNeedGateSystemPrompt('', criteriaText);
+  const checkFingerprint = inboundOpusCheckFingerprintOf(
+    inboundOpusCheckFingerprintSourceOf({
+      gateModel,
+      gateSystemPrompt,
+      gateUserPromptTemplate: INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE,
+      rulesText,
+    }),
+  );
   const taskRepository = options.dryRun
     ? new DryRunInboundTaskRepository({
         reader: deps.taskRepository,
@@ -396,6 +423,29 @@ export const runInboundTriageCheck = async (
       deps.commandRunner,
       new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),
     ),
+    ...(config.ingest.workNeedGate === undefined
+      ? {}
+      : {
+          workNeedGate: {
+            repository: new ClaudeCliInboundWorkNeedGateRepository(
+              deps.commandRunner,
+              new OauthTokenSelectForTriage(
+                inboundTriageTokenListJsonPathOf(options),
+              ),
+            ),
+            config: config.ingest.workNeedGate,
+            readDutiesText: () =>
+              readInboundWorkNeedGateDutiesText(
+                config.ingest.workNeedGate?.skillsDirectoryPath ?? '',
+              ),
+            decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(
+              config.ingest.stateFilePath,
+            ),
+            skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(
+              config.ingest.stateFilePath,
+            ),
+          },
+        }),
     taskRepository,
   }).execute({
     nowIso: options.nowIso,
@@ -404,6 +454,7 @@ export const runInboundTriageCheck = async (
     criteriaText,
     project: ingest,
     dryRun: options.dryRun,
+    checkFingerprint,
   });
 };
 export const persistInboundIngestRecords = async (options: {
@@ -651,6 +702,33 @@ export const runIngestSlackInboundMessages = async (
       deps.commandRunner,
       new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),
     ),
+    ...(config.ingest.workNeedGate === undefined
+      ? {}
+      : {
+          workNeedGate: {
+            repository: new ClaudeCliInboundWorkNeedGateRepository(
+              deps.commandRunner,
+              new OauthTokenSelectForTriage(
+                inboundTriageTokenListJsonPathOf(options),
+              ),
+            ),
+            config: config.ingest.workNeedGate,
+            readDutiesText: () =>
+              readInboundWorkNeedGateDutiesText(
+                config.ingest.workNeedGate?.skillsDirectoryPath ?? '',
+              ),
+            decisionLog: options.dryRun
+              ? new NoOpInboundWorkNeedGateDecisionLog()
+              : new NodeFileInboundWorkNeedGateDecisionLog(
+                  config.ingest.stateFilePath,
+                ),
+            skippedMessageLog: options.dryRun
+              ? new NoOpInboundWorkNeedGateSkippedMessageLog()
+              : new NodeFileInboundWorkNeedGateSkippedMessageLog(
+                  config.ingest.stateFilePath,
+                ),
+          },
+        }),
     taskRepository: tasks,
     processedStateRepository: options.dryRun
       ? new ReadOnlyInboundProcessedStateRepository(processedStateRepository)

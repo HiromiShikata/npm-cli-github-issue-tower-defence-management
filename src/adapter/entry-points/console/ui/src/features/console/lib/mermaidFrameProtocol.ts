@@ -70,3 +70,36 @@ export const parseMermaidFrameResponse = (
   }
   return null;
 };
+
+export type MermaidFrameFillRequest = {
+  type: 'fill';
+  requestId: number;
+  fillWidth: boolean;
+};
+
+export const createMermaidFrameFillRequest = (
+  requestId: number,
+  fillWidth: boolean,
+): MermaidFrameFillRequest => ({
+  type: 'fill',
+  requestId,
+  fillWidth,
+});
+
+export const parseMermaidFrameFillRequest = (
+  data: unknown,
+): MermaidFrameFillRequest | null => {
+  if (!isRecord(data)) {
+    return null;
+  }
+  const { type, requestId, fillWidth } = data;
+  if (
+    type !== 'fill' ||
+    typeof requestId !== 'number' ||
+    !Number.isInteger(requestId) ||
+    typeof fillWidth !== 'boolean'
+  ) {
+    return null;
+  }
+  return { type, requestId, fillWidth };
+};

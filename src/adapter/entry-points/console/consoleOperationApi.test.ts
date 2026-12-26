@@ -33,6 +33,7 @@ import {
 } from '../../repositories/issue/rateLimitWriteQueue';
 import * as projectConfig from '../cli/projectConfig';
 import * as consoleActionResultStore from './consoleActionResultStore';
+import { ConsoleAttachmentOutbox } from './consoleAttachmentOutbox';
 import { formatConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import { countCloseEvents } from './consoleCloseEventStore';
 import { createDuplicateSweeper } from './consoleDuplicateSweep';
@@ -15721,6 +15722,170 @@ describe('consoleOperationApi', () => {
   });
 
   describe('handleIssueCommentBodyUpdate', () => {
+    it('rewrites an already-posted placeholder comment when the item comments read endpoint is opened', async () => {
+      const directory = await fs.promises.mkdtemp(
+        path.join(os.tmpdir(), 'console-read-comment-rewrite-'),
+      );
+      const issueUrl = 'https://github.com/o/r/issues/42';
+      const githubMarkdown =
+        '![image.png](https://github.com/user-attachments/assets/42)';
+      const accessToken = 'read-comment-rewrite-token';
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const uploadAttachment = jest.fn().mockResolvedValue([
+        {
+          fileName: 'image.png',
+          status: 'uploaded' as const,
+          markdown: githubMarkdown,
+        },
+      ]);
+      try {
+        await outbox.storeUpload(
+          {
+            issueOrPullRequestUrl: issueUrl,
+            fileName: 'image.png',
+            content: new Uint8Array([1, 2, 3]),
+          },
+          uploadAttachment,
+        );
+        const [attachmentFile] = await fs.promises.readdir(
+          path.join(directory, 'attachments'),
+        );
+        const attachmentId = attachmentFile.replace(/\.json$/, '');
+        const issueComment = {
+          id: 8025788129,
+          author: 'HiromiShikata',
+          body: `See ![image.png](server-attachment:${attachmentId})`,
+          createdAt: new Date('2026-12-24T00:00:00.000Z'),
+        };
+        issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+          issueComment,
+        ]);
+        issueRepository.updateIssueCommentBody.mockResolvedValue(undefined);
+        const server = createWebServer({
+          accessToken,
+          uiDistDir: path.join(baseDir, 'ui-dist'),
+          consoleDataOutputDir: baseDir,
+          inTmuxDataDir: null,
+          dashboardDir: null,
+          dashboardDataDir: null,
+          dashboardProjectNames: [],
+          issueRepository,
+          attachmentOutbox: outbox,
+          resolveIssueRepository: () => issueRepository,
+        });
+        await new Promise<void>((resolve) =>
+          server.listen(0, '127.0.0.1', resolve),
+        );
+        try {
+          const address = server.address();
+          if (address === null || typeof address === 'string') {
+            throw new Error('server is not listening on a TCP port');
+          }
+          await new Promise<void>((resolve, reject) => {
+            const request = http.request(
+              {
+                host: '127.0.0.1',
+                port: address.port,
+                path: `/api/comments?k=${accessToken}&url=${encodeURIComponent(issueUrl)}`,
+                method: 'GET',
+              },
+              (response) => {
+                response.resume();
+                response.on('end', resolve);
+                response.on('error', reject);
+              },
+            );
+            request.on('error', reject);
+            request.end();
+          });
+        } finally {
+          await new Promise<void>((resolve, reject) =>
+            server.close((error) => (error ? reject(error) : resolve())),
+          );
+        }
+
+        expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+          { org: 'o', repo: 'r', commentId: issueComment.id },
+          `See ${githubMarkdown}`,
+        );
+        expect(
+          issueRepository.updateIssueCommentBody.mock.calls[0]?.[1],
+        ).not.toContain(`server-attachment:${attachmentId}`);
+      } finally {
+        await fs.promises.rm(directory, { recursive: true, force: true });
+      }
+    });
+
+    it.each([
+      {
+        name: 'a comment posted before its attachment upload completes',
+        commentId: 8025788129,
+      },
+      {
+        name: 'a comment already posted with a server attachment placeholder',
+        commentId: 8020787125,
+      },
+    ])(
+      '$name is rewritten to the uploaded GitHub asset URL',
+      async ({ commentId }) => {
+        const directory = await fs.promises.mkdtemp(
+          path.join(os.tmpdir(), 'console-comment-rewrite-'),
+        );
+        try {
+          const outbox = new ConsoleAttachmentOutbox({
+            directory,
+            inlineUploadWaitMs: 0,
+          });
+          const uploadAttachment = jest.fn().mockResolvedValue([
+            {
+              fileName: 'image.png',
+              status: 'uploaded' as const,
+              markdown:
+                '![image.png](https://github.com/user-attachments/image)',
+            },
+          ]);
+          const stored = await outbox.storeUpload(
+            {
+              issueOrPullRequestUrl: 'https://github.com/o/r/issues/42',
+              fileName: 'image.png',
+              content: new Uint8Array([1, 2, 3]),
+            },
+            uploadAttachment,
+          );
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          const issueForComment: Issue = {
+            ...issue,
+            url: 'https://github.com/o/r/issues/42',
+            org: 'o',
+            repo: 'r',
+            number: 42,
+          };
+          issueRepository.getIssueByUrl.mockResolvedValue(issueForComment);
+          issueRepository.updateIssueCommentBody.mockResolvedValue(undefined);
+          const rewriteContext = {
+            ...context,
+            attachmentOutbox: outbox,
+          };
+
+          await handleIssueCommentBodyUpdate(rewriteContext, {
+            issueUrl: issueForComment.url,
+            commentId,
+            body: `See ${stored.markdown}`,
+          });
+
+          expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+            { org: 'o', repo: 'r', commentId },
+            'See ![image.png](https://github.com/user-attachments/image)',
+          );
+        } finally {
+          await fs.promises.rm(directory, { recursive: true, force: true });
+        }
+      },
+    );
+
     it('updates the issue comment body via org, repo and commentId derived from the issue, and returns 200', async () => {
       const issueForComment: Issue = {
         ...issue,

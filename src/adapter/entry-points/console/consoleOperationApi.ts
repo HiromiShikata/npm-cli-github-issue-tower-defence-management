@@ -2534,12 +2534,16 @@ const handleCommentImpl = async (
     commentBody,
   );
   if (deferred !== null) return deferred;
+  const resolvedCommentBody = body.body;
+  if (!isNonEmptyString(resolvedCommentBody)) {
+    return badRequest('body is required');
+  }
   try {
     const posted = await context
       .resolveIssueRepository(url)
       .createCommentByUrl(
         url,
-        appendElapsedTimeIfRecordable(url, commentBody, elapsedAction),
+        appendElapsedTimeIfRecordable(url, resolvedCommentBody, elapsedAction),
       );
     if (isQueuedRateLimitWriteResult(posted)) {
       return {
@@ -5071,10 +5075,38 @@ export const handleIssueCommentBodyUpdate = async (
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
+  let resolution =
+    context.attachmentOutbox === undefined
+      ? { pending: false, text: newBody }
+      : await context.attachmentOutbox.resolveText(newBody);
+  if (resolution.pending && context.attachmentOutbox !== undefined) {
+    const boundedResolution =
+      await context.attachmentOutbox.resolveTextAfterUploads(newBody, 1_000);
+    if (!boundedResolution.pending) resolution = boundedResolution;
+  }
   await issueRepository.updateIssueCommentBody(
     { org: issue.org, repo: issue.repo, commentId },
-    newBody,
+    resolution.text,
   );
+  if (resolution.pending && context.attachmentOutbox !== undefined) {
+    void context.attachmentOutbox
+      .resolveTextAfterUploads(newBody)
+      .then((lateResolution) => {
+        if (!lateResolution.pending && lateResolution.text !== newBody) {
+          return issueRepository.updateIssueCommentBody(
+            { org: issue.org, repo: issue.repo, commentId },
+            lateResolution.text,
+          );
+        }
+        return undefined;
+      })
+      .catch((error: unknown) =>
+        console.error(
+          '[console-operation-api] failed to rewrite a late attachment comment:',
+          error,
+        ),
+      );
+  }
   return ok();
 };
 

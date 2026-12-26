@@ -6,13 +6,23 @@ import {
   createConsoleV2NodeHttpServer,
   consoleV2WaitMilliseconds,
 } from './consoleV2NodeHttpServer';
+import { createConsoleV2HttpHandler } from './consoleV2HttpHandler';
 import { createNodeFsConsoleDurableFileSystem } from '../repository/nodeFsConsoleDurableFileSystem';
 import { createNodeFsConsoleChangeLogRepository } from '../repository/nodeFsConsoleChangeLogRepository';
 import { createNodeFsConsoleProjectItemRecordRepository } from '../repository/nodeFsConsoleProjectItemRecordRepository';
+import { createNodeFsConsoleOperationLedgerRepository } from '../repository/nodeFsConsoleOperationLedgerRepository';
 import { consoleChangeLogAppendProjectItemChanges } from '../../usecase/consoleChangeLogAppendProjectItemChanges';
 import { consoleChangeLogReadFullSnapshot } from '../../usecase/consoleChangeLogReadFullSnapshot';
 import { consoleChangeLogReadChangesAfter } from '../../usecase/consoleChangeLogReadChangesAfter';
+import { consoleOperationApply } from '../../usecase/consoleOperationApply';
 import type { ConsoleV2HttpResponse } from './consoleV2HttpRequest';
+import type {
+  ConsoleOperation,
+  ConsoleOperationOutcome,
+} from '../../domain/consoleOperation';
+import type { ConsoleOperationDispatcher } from '../../usecase/adapter-interface/consoleOperationApplier';
+import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
+import type { ConsoleProjectItemSource } from '../../usecase/adapter-interface/consoleProjectItemSource';
 
 const listen = async (server: http.Server): Promise<number> => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -82,6 +92,7 @@ const request = (
   pathName: string,
   method = 'GET',
   headers: Record<string, string> = {},
+  body = '',
 ): Promise<{
   statusCode: number;
   headers: http.IncomingHttpHeaders;
@@ -103,7 +114,7 @@ const request = (
       },
     );
     clientRequest.on('error', reject);
-    clientRequest.end();
+    clientRequest.end(body);
   });
 
 describe('createConsoleV2NodeHttpServer', () => {
@@ -129,7 +140,11 @@ describe('createConsoleV2NodeHttpServer', () => {
       },
     ];
     const handle = jest.fn().mockImplementation(async () => responses.shift());
-    server = createConsoleV2NodeHttpServer({ handle, logError: jest.fn() });
+    server = createConsoleV2NodeHttpServer({
+      handle,
+      logError: jest.fn(),
+      accessToken: 'secret-token',
+    });
     const port = await listen(server);
 
     const json = await request(port, '/json');
@@ -160,6 +175,7 @@ describe('createConsoleV2NodeHttpServer', () => {
     server = createConsoleV2NodeHttpServer({
       handle: jest.fn().mockRejectedValue(error),
       logError,
+      accessToken: 'secret-token',
     });
     const port = await listen(server);
     await expect(request(port, '/failure')).resolves.toMatchObject({
@@ -183,6 +199,7 @@ describe('createConsoleV2NodeHttpServer', () => {
         },
       }),
       logError: jest.fn(),
+      accessToken: 'secret-token',
     });
     const port = await listen(server);
     await new Promise<void>((resolve, reject) => {
@@ -204,6 +221,57 @@ describe('createConsoleV2NodeHttpServer', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(streamSignal?.aborted).toBe(true);
   });
+
+  it.each([undefined, 'wrong-token'])(
+    'returns 401 before an unauthenticated chunked body is ended (%s)',
+    async (token) => {
+      const handle = createConsoleV2HttpHandler({
+        accessToken: 'secret-token',
+        readChangesAfter: jest.fn(),
+        readFullSnapshot: jest.fn(),
+        streamPollIntervalMilliseconds: 10,
+        waitMilliseconds: jest.fn(),
+        logError: jest.fn(),
+        operationApply: jest.fn(),
+      });
+      server = createConsoleV2NodeHttpServer({
+        handle,
+        logError: jest.fn(),
+        accessToken: 'secret-token',
+      });
+      const port = await listen(server);
+      await new Promise<void>((resolve, reject) => {
+        const clientRequest = http.request({
+          host: '127.0.0.1',
+          port,
+          path: '/v2/api/projects/example/operations',
+          method: 'POST',
+          headers:
+            token === undefined
+              ? { 'transfer-encoding': 'chunked' }
+              : { 'transfer-encoding': 'chunked', 'x-pv-token': token },
+        });
+        const failureTimer = setTimeout(() => {
+          clientRequest.destroy();
+          reject(new Error('unauthenticated request waited for its body'));
+        }, 200);
+        clientRequest.on('error', (error) => {
+          clearTimeout(failureTimer);
+          reject(error);
+        });
+        clientRequest.write('{"operationId":"partial"}');
+        clientRequest.on('response', (response) => {
+          expect(response.statusCode).toBe(401);
+          clearTimeout(failureTimer);
+          response.resume();
+          response.once('end', () => {
+            clientRequest.destroy();
+            resolve();
+          });
+        });
+      });
+    },
+  );
 });
 
 describe('consoleV2WaitMilliseconds', () => {
@@ -244,10 +312,10 @@ describe('real file-backed console V2 HTTP integration', () => {
   });
 
   it('serves snapshots, changes, patches, reconnects, resyncs, and rejects unauthenticated requests', async () => {
-    const fakeItems = [
+    const fakeItems: ConsoleProjectItem[] = [
       {
         projectItemId: 'item-1',
-        kind: 'Issue' as const,
+        kind: 'Issue',
         number: 1,
         title: 'Example item',
         status: 'Todo',
@@ -289,9 +357,9 @@ describe('real file-backed console V2 HTTP integration', () => {
         baseDirectory: temporaryDirectory,
         fileSystem,
       });
-    const projectItemSource = {
+    const projectItemSource: ConsoleProjectItemSource = {
       readCurrent: jest.fn().mockResolvedValue({
-        kind: 'found' as const,
+        kind: 'found',
         project,
         stories,
         projectItems: fakeItems,
@@ -331,6 +399,7 @@ describe('real file-backed console V2 HTTP integration', () => {
     server = createConsoleV2NodeHttpServer({
       handle: handler,
       logError: jest.fn(),
+      accessToken: 'secret-token',
     });
     const port = await listen(server);
     const token = '&k=secret-token';
@@ -423,5 +492,276 @@ describe('real file-backed console V2 HTTP integration', () => {
       request(port, '/v2/api/projects/example-project/snapshot'),
     ).resolves.toMatchObject({ statusCode: 401, body: 'Unauthorized' });
     await append('example-project');
+  });
+
+  it('applies an operation over HTTP and emits one persisted upsert revision on replay', async () => {
+    const fakeItems: ConsoleProjectItem[] = [
+      {
+        projectItemId: 'item-1',
+        kind: 'Issue',
+        number: 1,
+        title: 'Example item',
+        status: 'Todo',
+        storyOptionId: null,
+        agent: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        updatedAt: '2026-12-24T00:00:00.000Z',
+        isClosed: false,
+        assigneeLogins: [],
+        dependedIssueUrls: [],
+        statusLabelTargetStatus: null,
+        hasStatusLabelMismatch: false,
+      },
+    ];
+    const fileSystem = createNodeFsConsoleDurableFileSystem();
+    const changeLogRepository = createNodeFsConsoleChangeLogRepository({
+      baseDirectory: temporaryDirectory,
+      fileSystem,
+    });
+    const projectItemRecordRepository =
+      createNodeFsConsoleProjectItemRecordRepository({
+        baseDirectory: temporaryDirectory,
+        fileSystem,
+      });
+    const operationLedgerRepository =
+      createNodeFsConsoleOperationLedgerRepository({
+        baseDirectory: temporaryDirectory,
+        fileSystem,
+      });
+    const projectItemSource: ConsoleProjectItemSource = {
+      readCurrent: jest.fn().mockResolvedValue({
+        kind: 'found',
+        projectItems: fakeItems,
+      }),
+    };
+    const append = consoleChangeLogAppendProjectItemChanges(
+      { changeLogRepository, projectItemRecordRepository, projectItemSource },
+      10,
+    );
+    await expect(append('example-project')).resolves.toMatchObject({
+      kind: 'appended',
+      latestRevision: 1,
+    });
+
+    const operationApplier: ConsoleOperationDispatcher = {
+      supports: () => true,
+      readApplicationState: jest.fn().mockResolvedValue({ kind: 'notApplied' }),
+      apply: jest
+        .fn<Promise<ConsoleOperationOutcome>, [string, ConsoleOperation]>()
+        .mockImplementation(async () => {
+          fakeItems[0] = {
+            ...fakeItems[0],
+            status: 'Done',
+            updatedAt: '2026-12-25T00:00:00.000Z',
+          };
+          return { kind: 'applied' };
+        }),
+    };
+    const operationApply = consoleOperationApply({
+      operationApplier,
+      operationLedgerRepository,
+      projectItemSource,
+      changeLogRepository,
+    });
+    const readFullSnapshot = consoleChangeLogReadFullSnapshot(
+      { changeLogRepository, projectItemRecordRepository, projectItemSource },
+      10,
+    );
+    const readChangesAfter = consoleChangeLogReadChangesAfter({
+      changeLogRepository,
+    });
+    const { createConsoleV2HttpHandler } =
+      await import('./consoleV2HttpHandler');
+    const handler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter,
+      readFullSnapshot,
+      streamPollIntervalMilliseconds: 10,
+      waitMilliseconds: consoleV2WaitMilliseconds,
+      logError: jest.fn(),
+      operationApply,
+    });
+    server = createConsoleV2NodeHttpServer({
+      handle: handler,
+      logError: jest.fn(),
+      accessToken: 'secret-token',
+    });
+    const port = await listen(server);
+    const body = JSON.stringify({
+      kind: 'Status',
+      projectItemId: 'item-1',
+      value: { kind: 'Status', statusName: 'Done', commentBody: null },
+    });
+    const post = (pathName: string) =>
+      request(
+        port,
+        pathName,
+        'POST',
+        {
+          authorization: 'Bearer secret-token',
+          'x-pv-token': 'secret-token',
+          'idempotency-key': 'operation-1',
+          'content-type': 'application/json',
+          'content-length': String(Buffer.byteLength(body)),
+        },
+        body,
+      );
+
+    await expect(
+      post('/v2/api/projects/example-project/operations'),
+    ).resolves.toMatchObject({
+      statusCode: 200,
+      body: '{"kind":"applied"}',
+    });
+    const changesAfterApply = await request(
+      port,
+      '/v2/api/projects/example-project/changes?cursor=1&k=secret-token',
+    );
+    expect(changesAfterApply.statusCode).toBe(200);
+    expect(changesAfterApply.body).toContain('"revision":2');
+    expect(changesAfterApply.body).toContain('"status":"Done"');
+
+    await expect(
+      post('/v2/api/projects/example-project/operations'),
+    ).resolves.toMatchObject({
+      statusCode: 200,
+      body: '{"kind":"applied"}',
+    });
+    const changesAfterReplay = await request(
+      port,
+      '/v2/api/projects/example-project/changes?cursor=1&k=secret-token',
+    );
+    expect(changesAfterReplay.body).toContain('"revision":2');
+    expect(changesAfterReplay.body).not.toContain('"revision":3');
+    expect(operationApplier.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the idempotency-key header and same-origin cookie authentication for operation POSTs', async () => {
+    const operationApply = jest
+      .fn<Promise<{ kind: 'applied' }>, [string, ConsoleOperation]>()
+      .mockResolvedValue({ kind: 'applied' });
+    const { createConsoleV2HttpHandler } =
+      await import('./consoleV2HttpHandler');
+    const handler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter: jest.fn(),
+      readFullSnapshot: jest.fn(),
+      streamPollIntervalMilliseconds: 10,
+      waitMilliseconds: consoleV2WaitMilliseconds,
+      logError: jest.fn(),
+      operationApply,
+    });
+    server = createConsoleV2NodeHttpServer({
+      handle: handler,
+      logError: jest.fn(),
+      accessToken: 'secret-token',
+    });
+    const port = await listen(server);
+    const operationValue = {
+      kind: 'Status',
+      statusName: 'Done',
+      commentBody: null,
+    };
+    const post = (
+      body: Record<string, unknown>,
+      headers: Record<string, string> = {},
+      idempotencyKey: string | null = 'op-1',
+    ) => {
+      const serializedBody = JSON.stringify(body);
+      const requestHeaders: Record<string, string> = {
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(serializedBody)),
+        ...headers,
+      };
+      if (idempotencyKey !== null)
+        requestHeaders['idempotency-key'] = idempotencyKey;
+      return request(
+        port,
+        '/v2/api/projects/example-project/operations',
+        'POST',
+        requestHeaders,
+        serializedBody,
+      );
+    };
+
+    const cases: ReadonlyArray<{
+      name: string;
+      body: Record<string, unknown>;
+      headers: Record<string, string>;
+      statusCode: number;
+      idempotencyKey?: string | null;
+    }> = [
+      {
+        name: 'header only',
+        body: {
+          kind: 'Status',
+          projectItemId: 'item-1',
+          value: operationValue,
+        },
+        headers: { cookie: 'pv_token=secret-token' },
+        statusCode: 200,
+      },
+      {
+        name: 'matching header and body',
+        body: {
+          operationId: 'op-1',
+          kind: 'Status',
+          projectItemId: 'item-1',
+          value: operationValue,
+        },
+        headers: { cookie: 'pv_token=secret-token' },
+        statusCode: 200,
+      },
+      {
+        name: 'mismatching header and body',
+        body: {
+          operationId: 'op-2',
+          kind: 'Status',
+          projectItemId: 'item-1',
+          value: operationValue,
+        },
+        headers: { cookie: 'pv_token=secret-token' },
+        statusCode: 400,
+      },
+      {
+        name: 'no idempotency key',
+        body: {
+          kind: 'Status',
+          projectItemId: 'item-1',
+          value: operationValue,
+        },
+        headers: { cookie: 'pv_token=secret-token' },
+        statusCode: 400,
+        idempotencyKey: null,
+      },
+      {
+        name: 'no authentication cookie',
+        body: {
+          kind: 'Status',
+          projectItemId: 'item-1',
+          value: operationValue,
+        },
+        headers: {},
+        statusCode: 401,
+      },
+    ];
+    for (const testCase of cases) {
+      const response = await post(
+        testCase.body,
+        testCase.headers,
+        'idempotencyKey' in testCase ? testCase.idempotencyKey : 'op-1',
+      );
+      expect(response.statusCode).toBe(testCase.statusCode);
+      if (testCase.statusCode === 200)
+        expect(response.body).toBe('{"kind":"applied"}');
+    }
+    expect(operationApply).toHaveBeenCalledTimes(2);
+    expect(operationApply.mock.calls[0][1]).toMatchObject({
+      operationId: 'op-1',
+    });
+    expect(operationApply.mock.calls[1][1]).toMatchObject({
+      operationId: 'op-1',
+    });
   });
 });

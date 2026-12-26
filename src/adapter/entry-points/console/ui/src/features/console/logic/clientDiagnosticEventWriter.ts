@@ -5,6 +5,7 @@ import {
   CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES,
   CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH,
   type ClientDiagnosticFieldName,
+  type ClientDiagnosticListHydrationPhase,
   type ClientDiagnosticSource,
   type ClientDiagnosticType,
 } from './clientDiagnosticsContract';
@@ -32,6 +33,9 @@ export type ClientDiagnosticFields = {
   mediaKind?: 'image' | 'video';
   cacheHit?: boolean;
   elapsedMs?: number;
+  phase?: ClientDiagnosticListHydrationPhase;
+  storedRevisionPresent?: boolean;
+  activeTab?: string;
 };
 
 type ClientDiagnosticFieldOutsideContract = Exclude<

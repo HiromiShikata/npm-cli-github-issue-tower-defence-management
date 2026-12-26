@@ -8,12 +8,12 @@ import {
 import {
   consoleOperationKinds,
   consoleOperationKindTargetsProject,
-  type ConsoleOperationKind,
+  type ConsoleOperationKindName,
   type ConsoleOperationValue,
 } from '../../domain/consoleOperation';
 
 const operationValueByKind: Record<
-  ConsoleOperationKind,
+  ConsoleOperationKindName,
   ConsoleOperationValue
 > = {
   Status: { kind: 'Status', statusName: 'Preparation', commentBody: null },
@@ -31,6 +31,17 @@ const operationValueByKind: Record<
     commentBody: null,
   },
   Triage: { kind: 'Triage', triageAction: 'unnecessary', commentBody: null },
+  ClientDiagnosticsBatch: {
+    kind: 'ClientDiagnosticsBatch',
+    events: [
+      {
+        type: 'mount_snapshot',
+        at: '2026-12-24T00:00:00.000Z',
+        pageLoadId: 'page-load-1',
+        bundleVersion: 'bundle-1',
+      },
+    ],
+  },
   Comment: { kind: 'Comment', commentBody: 'comment' },
   DeleteAllComments: { kind: 'DeleteAllComments' },
   IssueRename: { kind: 'IssueRename', newTitle: 'title' },
@@ -105,7 +116,7 @@ const operationValueByKind: Record<
 
 const projectItem = {
   projectItemId: 'item-1',
-  kind: 'Issue' as const,
+  kind: 'Issue',
   number: 1,
   title: 'Title',
   status: 'Todo',
@@ -126,10 +137,10 @@ const changeLog = {
   retainedEntryLimit: 2,
   latestRevision: 1,
   entries: [
-    { revision: 1, change: { kind: 'upsert' as const, projectItem } },
+    { revision: 1, change: { kind: 'upsert', projectItem } },
     {
       revision: 2,
-      change: { kind: 'delete' as const, projectItemId: 'item-2' },
+      change: { kind: 'delete', projectItemId: 'item-2' },
     },
   ],
 };
@@ -139,13 +150,13 @@ const operationLedger = {
     {
       operation: {
         operationId: 'operation-1',
-        kind: 'Status' as const,
+        kind: 'Status',
         value: { kind: 'Status', statusName: 'Preparation', commentBody: null },
         projectItemId: 'item-1',
       },
       outcome: {
-        kind: 'rejected' as const,
-        reason: 'projectItemNotFound' as const,
+        kind: 'rejected',
+        reason: 'projectItemNotFound',
       },
     },
   ],
@@ -176,6 +187,17 @@ describe('stored record guards', () => {
     expect(isConsoleChangeLog(changeLog)).toBe(true);
     expect(isConsoleOperationLedger(operationLedger)).toBe(true);
     expect(isConsoleProjectItemList([projectItem])).toBe(true);
+  });
+
+  it('accepts an applying ledger outcome', () => {
+    const applyingLedger = {
+      ...operationLedger,
+      entries: operationLedger.entries.map((entry) => ({
+        ...entry,
+        outcome: { kind: 'applying' as const },
+      })),
+    };
+    expect(isConsoleOperationLedger(applyingLedger)).toBe(true);
   });
 
   it('rejects schema mismatches', () => {
@@ -219,7 +241,7 @@ describe('stored record guards', () => {
               value: operationValueByKind[kind],
               projectItemId: null,
             },
-            outcome: { kind: 'applied' as const },
+            outcome: { kind: 'applied' },
           },
         ],
       };
@@ -239,7 +261,7 @@ describe('stored record guards', () => {
         projectItemId: 'item-1',
       };
       const ledger = {
-        entries: [{ operation, outcome: { kind: 'applied' as const } }],
+        entries: [{ operation, outcome: { kind: 'applied' } }],
       };
 
       expect(isConsoleOperationLedger(ledger)).toBe(true);
@@ -248,7 +270,7 @@ describe('stored record guards', () => {
           entries: [
             {
               operation: { ...operation, projectItemId: '' },
-              outcome: { kind: 'applied' as const },
+              outcome: { kind: 'applied' },
             },
           ],
         }),

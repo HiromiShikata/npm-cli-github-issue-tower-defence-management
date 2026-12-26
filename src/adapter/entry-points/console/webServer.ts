@@ -153,6 +153,7 @@ import {
   writeConsoleTimerSettings,
 } from './consoleProjectTimerStore';
 import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSelectionSync';
+import { startConsoleStatusLabelSyncForProjects } from './consoleStatusLabelSync';
 import {
   buildComposeDashboardInput,
   readProjectRowWithFreshness,
@@ -183,6 +184,10 @@ import {
   createConsoleHttpRequestListener,
   type ConsoleHttpRequestListener,
 } from './consoleHttpHost';
+import {
+  formatConsoleRequestLogLine,
+  redactConsoleRequestLogPathname,
+} from './consoleRequestLog';
 
 export const DEFAULT_WEB_PORT = 9980;
 
@@ -431,7 +436,7 @@ export const formatRejectedConsoleAccessTokenLog = (input: {
   userAgent: string | undefined;
   remoteAddress?: string;
 }): string =>
-  `consoleAuth: rejected access token path=${input.pathname} via=${input.via} tokenSha256Prefix=${input.tokenSha256Prefix ?? 'none'} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
+  `${new Date().toISOString()} consoleAuth: rejected access token path=${input.pathname} via=${input.via} tokenSha256Prefix=${input.tokenSha256Prefix ?? 'none'} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
 
 export const createConsoleRejectionLogLimiter = (input: {
   intervalMs: number;
@@ -536,7 +541,7 @@ export const formatPreviousConsoleAccessTokenLog = (input: {
   userAgent: string | undefined;
   remoteAddress?: string;
 }): string =>
-  `consoleAuth: issued current access token to previous token client path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
+  `${new Date().toISOString()} consoleAuth: issued current access token to previous token client path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
 
 export const CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
@@ -555,7 +560,7 @@ const handoffCurrentAccessToken = (
   response.setHeader(CONSOLE_CURRENT_ACCESS_TOKEN_HEADER, options.accessToken);
   console.info(
     formatPreviousConsoleAccessTokenLog({
-      pathname: requestUrl.pathname,
+      pathname: redactConsoleRequestLogPathname(requestUrl.pathname),
       via: authorization.via,
       userAgent: request.headers['user-agent'],
       remoteAddress: request.socket.remoteAddress,
@@ -657,11 +662,13 @@ export type WebServerOptions = {
   liveSessionSideband?: LiveSessionSidebandConnector | null;
   liveSessionCloser?: LiveSessionCloser | null;
   resolveIssueRepository?: ConsoleIssueRepositoryResolver | null;
+  resolveUnqueuedIssueRepository?: ConsoleIssueRepositoryResolver | null;
   resolveProject?: ConsoleProjectResolver | null;
   isPjcodeConfigured?: ConsolePjcodeValidator | null;
   isRepositoryConfigured?:
     ((owner: string, repository: string) => boolean) | null;
   resolveProjectRepository?: ConsoleProjectRepositoryResolver | null;
+  resolveUnqueuedProjectRepository?: ConsoleProjectRepositoryResolver | null;
   invalidateProject?: ((pjcode: string) => void) | null;
   issueAttachmentRepository?: IssueAttachmentRepository | null;
   updateProjectCacheEntry?:
@@ -698,6 +705,7 @@ export const DASHBOARD_REQUEST_PATH = '/tdpm.txt';
 export const CONSOLE_OPERATION_SLOW_LOG_MS = 5000;
 
 export const IMAGE_PROXY_REQUEST_PATH = '/api/img';
+export const LOCAL_ATTACHMENT_REQUEST_PATH = '/api/attachment-local';
 
 export type AttachmentMediaFetcher = (
   url: string,
@@ -1061,6 +1069,33 @@ const handleImageProxy = async (
   sendImage(response, result.contentType, result.body, cacheControl, entityTag);
 };
 
+const handleLocalAttachment = async (
+  options: WebServerOptions,
+  response: http.ServerResponse,
+  searchParams: URLSearchParams,
+): Promise<void> => {
+  const outbox = options.attachmentOutbox;
+  const id = searchParams.get('id');
+  if (outbox === undefined || id === null) {
+    sendNotFound(response);
+    return;
+  }
+  const attachment = await outbox.readAttachment(id);
+  if (attachment === null) {
+    sendNotFound(response);
+    return;
+  }
+  response.writeHead(200, {
+    'Content-Type': attachment.contentType,
+    'Content-Length': String(attachment.content.length),
+    'Cache-Control': 'private, max-age=300',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Disposition': 'inline',
+  });
+  response.end(attachment.content);
+};
+
 const handleAttachmentKind = async (
   options: WebServerOptions,
   response: http.ServerResponse,
@@ -1265,6 +1300,7 @@ const sendDataResponse = async (
   statusCode: number,
   contentType: string,
   body: string,
+  extraHeaders: Record<string, string> = {},
 ): Promise<void> => {
   const isRevalidatable = statusCode >= 200 && statusCode < 300;
   const cacheControl = isRevalidatable
@@ -1276,6 +1312,7 @@ const sendDataResponse = async (
       'Cache-Control': cacheControl,
       ETag: entityTag,
       Vary: 'Accept-Encoding',
+      ...extraHeaders,
     });
     response.end();
   };
@@ -1307,6 +1344,7 @@ const sendDataResponse = async (
         'Content-Length': String(compressed.length),
         Vary: 'Accept-Encoding',
         ...buildEntityTagHeaders(compressionEntityTag),
+        ...extraHeaders,
       });
       response.end(compressed);
       return;
@@ -1324,33 +1362,25 @@ const sendDataResponse = async (
     'Cache-Control': cacheControl,
     Vary: 'Accept-Encoding',
     ...buildEntityTagHeaders(identityEntityTag),
-  });
-  response.end(body);
-};
-
-const sendConsoleSyncResponse = (
-  request: http.IncomingMessage,
-  response: http.ServerResponse,
-  body: string,
-  extraHeaders: Record<string, string> = {},
-): void => {
-  const entityTag = `"${createHash('sha256').update(body).digest('hex')}"`;
-  if (doesIfNoneMatchMatch(request.headers['if-none-match'], entityTag)) {
-    response.writeHead(304, {
-      ETag: entityTag,
-      'Cache-Control': 'private, no-cache',
-    });
-    response.end();
-    return;
-  }
-  response.writeHead(200, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'private, no-cache',
-    ETag: entityTag,
     ...extraHeaders,
   });
   response.end(body);
 };
+
+const sendConsoleSyncResponse = async (
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  body: string,
+  extraHeaders: Record<string, string> = {},
+): Promise<void> =>
+  sendDataResponse(
+    request,
+    response,
+    200,
+    'application/json; charset=utf-8',
+    body,
+    extraHeaders,
+  );
 
 const sendReadApiJsonResponse = async (
   request: http.IncomingMessage,
@@ -1687,7 +1717,7 @@ const handleReadApi = async (
     case '/api/itembody':
       return handleItemBody(issueRepository, url);
     case '/api/comments':
-      return handleComments(issueRepository, url);
+      return handleComments(issueRepository, url, options.attachmentOutbox);
     case '/api/crossreferences':
       return handleCrossReferences(issueRepository, url);
     case '/api/prfiles':
@@ -2255,6 +2285,10 @@ const handleTokenedRequest = async (
         await handleAttachmentMedia(options, request, response, searchParams);
         return;
       }
+      if (requestPath === LOCAL_ATTACHMENT_REQUEST_PATH) {
+        await handleLocalAttachment(options, response, searchParams);
+        return;
+      }
       if (requestPath === CONNECTIVITY_PROBE_REQUEST_PATH) {
         sendJson(response, 200, { ok: true });
         return;
@@ -2360,7 +2394,7 @@ const handleTokenedRequest = async (
           sendJson(response, 400, { error: result.message });
           return;
         }
-        sendConsoleSyncResponse(
+        await sendConsoleSyncResponse(
           request,
           response,
           JSON.stringify(result.body),
@@ -2831,6 +2865,133 @@ const applyStaticFileHeaders = (
   }
 };
 
+const byteLengthOfResponseChunk = (
+  chunk: unknown,
+  encoding: BufferEncoding | undefined,
+): number => {
+  if (typeof chunk === 'string') return Buffer.byteLength(chunk, encoding);
+  if (Buffer.isBuffer(chunk) || chunk instanceof Uint8Array) {
+    return chunk.byteLength;
+  }
+  return 0;
+};
+
+const createConsoleRequestLogHandler =
+  (listener: ConsoleHttpRequestListener): ConsoleHttpRequestListener =>
+  (request, response) => {
+    const startedAt = new Date();
+    const remoteAddress = request.socket.remoteAddress;
+    const monotonicStartedAt = process.hrtime.bigint();
+    let bytesSent = 0;
+    let accessLogWritten = false;
+    const logRequest = (outcome: 'completed' | 'aborted'): void => {
+      if (accessLogWritten) return;
+      accessLogWritten = true;
+      try {
+        console.info(
+          formatConsoleRequestLogLine({
+            startedAt,
+            method: request.method ?? '',
+            pathname: redactConsoleRequestLogPathname(
+              new URL(request.url ?? '/', 'http://localhost').pathname,
+            ),
+            statusCode:
+              outcome === 'aborted' && !response.headersSent
+                ? null
+                : response.statusCode,
+            bytesSent,
+            durationMs: Math.round(
+              Number(process.hrtime.bigint() - monotonicStartedAt) / 1_000_000,
+            ),
+            remoteAddress,
+            outcome,
+          }),
+        );
+      } catch (error) {
+        console.error(
+          `consoleRequest log failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    };
+    const responseWrite = response.write.bind(response);
+    function responseWriteWithByteCount(
+      callback?: (error: Error | null | undefined) => void,
+    ): boolean;
+    function responseWriteWithByteCount(
+      chunk: Uint8Array | string,
+      callback?: (error: Error | null | undefined) => void,
+    ): boolean;
+    function responseWriteWithByteCount(
+      chunk: Uint8Array | string,
+      encoding: BufferEncoding,
+      callback?: (error: Error | null | undefined) => void,
+    ): boolean;
+    function responseWriteWithByteCount(
+      chunkOrCallback?:
+        Uint8Array | string | ((error: Error | null | undefined) => void),
+      encodingOrCallback?:
+        BufferEncoding | ((error: Error | null | undefined) => void),
+      callback?: (error: Error | null | undefined) => void,
+    ): boolean {
+      const chunk =
+        typeof chunkOrCallback === 'function' ? undefined : chunkOrCallback;
+      const result =
+        chunkOrCallback === undefined
+          ? responseWrite('')
+          : typeof chunkOrCallback === 'function'
+            ? responseWrite(chunkOrCallback)
+            : typeof encodingOrCallback === 'string'
+              ? responseWrite(chunkOrCallback, encodingOrCallback, callback)
+              : responseWrite(chunkOrCallback, encodingOrCallback);
+      bytesSent += byteLengthOfResponseChunk(
+        chunk,
+        typeof encodingOrCallback === 'string' ? encodingOrCallback : undefined,
+      );
+      return result;
+    }
+    response.write = responseWriteWithByteCount;
+    const responseEnd = response.end.bind(response);
+    function responseEndWithByteCount(
+      callback?: () => void,
+    ): http.ServerResponse;
+    function responseEndWithByteCount(
+      chunk: Uint8Array | string,
+      callback?: () => void,
+    ): http.ServerResponse;
+    function responseEndWithByteCount(
+      chunk: Uint8Array | string,
+      encoding: BufferEncoding,
+      callback?: () => void,
+    ): http.ServerResponse;
+    function responseEndWithByteCount(
+      chunkOrCallback?: Uint8Array | string | (() => void),
+      encodingOrCallback?: BufferEncoding | (() => void),
+      callback?: () => void,
+    ): http.ServerResponse {
+      const chunk =
+        typeof chunkOrCallback === 'function' ? undefined : chunkOrCallback;
+      const result =
+        typeof chunkOrCallback === 'function'
+          ? responseEnd(chunkOrCallback)
+          : chunkOrCallback === undefined
+            ? responseEnd(callback)
+            : typeof encodingOrCallback === 'string'
+              ? responseEnd(chunkOrCallback, encodingOrCallback, callback)
+              : responseEnd(chunkOrCallback, encodingOrCallback);
+      bytesSent += byteLengthOfResponseChunk(
+        chunk,
+        typeof encodingOrCallback === 'string' ? encodingOrCallback : undefined,
+      );
+      return result;
+    }
+    response.end = responseEndWithByteCount;
+    response.once('finish', () => logRequest('completed'));
+    response.once('close', () => {
+      if (!response.writableFinished) logRequest('aborted');
+    });
+    listener(request, response);
+  };
+
 const createRequestHandler = (
   options: WebServerOptions,
   secure: boolean,
@@ -2899,7 +3060,7 @@ const createRequestHandler = (
       sendInternalServerError(response);
     });
   };
-  return createConsoleHttpRequestListener({
+  const requestHandler = createConsoleHttpRequestListener({
     handleV1,
     v2: {
       accessToken: options.accessToken,
@@ -2920,10 +3081,24 @@ const createRequestHandler = (
               const binding = await options.resolveProject?.(projectCode);
               return binding?.project.id ?? null;
             },
+      resolveProject:
+        options.resolveProject === null || options.resolveProject === undefined
+          ? undefined
+          : async (projectCode) => {
+              const binding = await options.resolveProject?.(projectCode);
+              return binding?.project ?? null;
+            },
+      resolveProjectRepository:
+        options.resolveUnqueuedProjectRepository ?? null,
+      resolveUnqueuedProjectRepository:
+        options.resolveUnqueuedProjectRepository ?? null,
       resolveContentRepository: options.resolveIssueRepository ?? undefined,
+      resolveUnqueuedContentRepository:
+        options.resolveUnqueuedIssueRepository ?? undefined,
       issueRepository: options.issueRepository ?? undefined,
     },
   });
+  return createConsoleRequestLogHandler(requestHandler);
 };
 
 type ConsoleWebServer = http.Server & {
@@ -2957,6 +3132,7 @@ export const createWebServer = (
     httpsServer: null,
     renewalTimer: null,
     stopConsoleTimeTrackingSelectionSync: null,
+    stopConsoleStatusLabelSync: null,
     consoleSyncService: options.consoleSyncService,
   });
   return server;
@@ -2971,6 +3147,7 @@ type WebServerResources = {
   httpsServer: https.Server | null;
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
+  stopConsoleStatusLabelSync: (() => void) | null;
   consoleSyncService: ConsoleSyncService;
 };
 const webServerResources = new WeakMap<http.Server, WebServerResources>();
@@ -3123,6 +3300,46 @@ export const logConsoleWarmUpFailure = (error: unknown): void => {
   console.error('Console issue cache warm-up failed:', message);
 };
 
+const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 60_000;
+
+const safeStatusLabelSyncMessage = (value: unknown): string => {
+  const raw = value instanceof Error ? value.message : String(value);
+  const envTokens = [process.env.GH_TOKEN, process.env.GITHUB_TOKEN].filter(
+    (token): token is string => typeof token === 'string' && token.length > 0,
+  );
+  const withoutEnvTokens = envTokens.reduce(
+    (message, token) => message.replaceAll(token, '[redacted]'),
+    raw,
+  );
+  return withoutEnvTokens.replace(
+    /gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+/g,
+    '[redacted]',
+  );
+};
+
+const startConsoleStatusLabelSyncForWebServer = (
+  options: WebServerOptions,
+): (() => void) => {
+  const context = operationContextOf(options);
+  if (context === null) {
+    return () => undefined;
+  }
+  return startConsoleStatusLabelSyncForProjects({
+    intervalMs: CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS,
+    listPjcodes: () =>
+      options.dashboardProjectNames.filter(
+        (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
+      ),
+    context,
+    onError: (target, error) => {
+      const targetLabel = target === '' ? '' : ` for project ${target}`;
+      console.error(
+        `Console status label sync failed${targetLabel}: ${safeStatusLabelSyncMessage(error)}`,
+      );
+    },
+  });
+};
+
 export const startWebServer = async (
   options: StartWebServerOptions,
 ): Promise<http.Server> => {
@@ -3216,6 +3433,8 @@ export const startWebServer = async (
           (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
         ),
     });
+  const stopConsoleStatusLabelSync =
+    startConsoleStatusLabelSyncForWebServer(options);
   let httpsServer: https.Server | null = null;
   if (shouldScheduleCertificateRenewal(options)) {
     httpsServer = await certificateAcquisition(
@@ -3240,6 +3459,7 @@ export const startWebServer = async (
     httpsServer,
     renewalTimer,
     stopConsoleTimeTrackingSelectionSync,
+    stopConsoleStatusLabelSync,
     consoleSyncService: server.consoleSyncService,
   });
   return server;
@@ -3250,6 +3470,7 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
   if (resources?.renewalTimer !== null && resources?.renewalTimer !== undefined)
     clearInterval(resources.renewalTimer);
   resources?.stopConsoleTimeTrackingSelectionSync?.();
+  resources?.stopConsoleStatusLabelSync?.();
   const closeServer = (target: http.Server | https.Server): Promise<void> =>
     new Promise((resolve, reject) => {
       target.close((error) => (error ? reject(error) : resolve()));
