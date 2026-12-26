@@ -233,15 +233,15 @@ describe('inbound Opus check', () => {
     const cases: { title: string; expected: boolean }[] = [
       { title: generatedTitle, expected: true },
       {
-        title: `${generatedTitle}: 発注ナビのログイン認証コード`,
+        title: `${generatedTitle}: 取引先の認証コード`,
         expected: true,
       },
       { title: '判定の基準を直す（2026-12-26）', expected: true },
       { title: '判定の基準を直す', expected: false },
       { title: '判定の基準を直す（2026/12/26）', expected: false },
-      { title: '発注ナビの判定の基準を直す（2026-12-26）', expected: false },
+      { title: '取引先の判定の基準を直す（2026-12-26）', expected: false },
       { title: '判定の基準を直す（2026-12-26', expected: false },
-      { title: 'ログイン認証コードのお知らせ', expected: false },
+      { title: 'Synthetic notice', expected: false },
       { title: '', expected: false },
     ];
     for (const { title, expected } of cases)

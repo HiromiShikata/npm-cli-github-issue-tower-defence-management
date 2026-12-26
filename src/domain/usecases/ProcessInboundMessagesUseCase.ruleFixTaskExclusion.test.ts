@@ -29,7 +29,7 @@ const ruleFixTaskWithTitle = (title: string): CandidateTask => ({
 
 const ordinaryThreadTask: CandidateTask = {
   issueUrl: 'https://github.com/o/r/issues/38943',
-  title: '発注ナビの請求書を確認する',
+  title: '取引先の請求書を確認する',
   body: 'Thread record',
 };
 
@@ -37,10 +37,10 @@ const messageWith = (overrides: Partial<InboundMessage>): InboundMessage => ({
   messageId: 'm1',
   channel: 'gmail',
   conversationId: threadId,
-  senderAddress: 'info-hnavi@ml.itmedia.co.jp',
+  senderAddress: 'sender@example.com',
   senderDisplayName: null,
   sentAtIso: '2026-12-26T07:58:48Z',
-  subject: 'ログイン認証コードのお知らせ',
+  subject: 'Synthetic notice',
   body: 'Login code 135790',
   labelIds: [],
   isSentByMailbox: false,
@@ -121,7 +121,7 @@ describe('ProcessInboundMessagesUseCase never routes to a rule-fix task', () => 
     { label: 'the generated title', title: generatedTitle },
     {
       label: 'the generated title with an appended suffix',
-      title: `${generatedTitle}: 発注ナビのログイン認証コードの判定`,
+      title: `${generatedTitle}: 取引先の認証コードの判定`,
     },
   ])(
     'does not wake or offer a rule-fix task recording the thread ($label)',

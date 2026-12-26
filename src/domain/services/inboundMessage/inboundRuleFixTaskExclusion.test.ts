@@ -5,12 +5,12 @@ import { excludingRuleFixTasks } from './inboundRuleFixTaskExclusion';
 
 const ruleFixTask: CandidateTask = {
   issueUrl: 'https://github.com/o/r/issues/38942',
-  title: `${inboundRuleFixTaskTitleOf('2026-12-26T07:58:48.000Z')}: 発注ナビ`,
+  title: `${inboundRuleFixTaskTitleOf('2026-12-26T07:58:48.000Z')}: 取引先`,
   body: 'messageId: thread-m1',
 };
 const ordinaryTask: CandidateTask = {
   issueUrl: 'https://github.com/o/r/issues/38943',
-  title: '発注ナビの請求書を確認する',
+  title: '取引先の請求書を確認する',
   body: 'Thread: thread-m1',
 };
 
