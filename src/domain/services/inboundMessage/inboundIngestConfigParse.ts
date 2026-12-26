@@ -78,6 +78,14 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
   if (!/^[^/\s]+\/[^/\s]+$/.test(taskRepository)) {
     throw new Error(`${path}.taskRepository must be owner/repo`);
   }
+  const projectUrl = requiredString(raw, 'projectUrl', path);
+  if (
+    !/^https:\/\/github\.com\/(users|orgs)\/[^/]+\/projects\/[0-9]+$/.test(
+      projectUrl,
+    )
+  ) {
+    throw new Error(`${path}.projectUrl must be a GitHub Project URL`);
+  }
   const rate = raw.maxNewTasksPer10Minutes;
   if (
     rate !== undefined &&
@@ -90,6 +98,7 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
   return {
     projectCode: requiredString(raw, 'projectCode', path),
     taskRepository,
+    projectUrl,
     criteriaFilePath: requiredString(raw, 'criteriaFilePath', path),
     skipLabelIds: stringArray(raw, 'skipLabelIds', path),
     newTaskLabelNames: stringArray(raw, 'newTaskLabelNames', path),

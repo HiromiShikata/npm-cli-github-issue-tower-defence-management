@@ -30,6 +30,7 @@ import {
 import type {
   InboundTaskRepository,
   InboundTaskSearchOptions,
+  InboundTaskSearchScope,
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import { GitHubSearchPacer } from './GitHubSearchPacer';
 import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
@@ -69,6 +70,16 @@ const temporaryBodyFileOf = (body: string): string => {
 
 const removeTemporaryBodyFile = (filePath: string): void => {
   fs.rmSync(path.dirname(filePath), { recursive: true, force: true });
+};
+
+const projectQualifierOf = (projectUrl: string): string => {
+  const match =
+    /^https:\/\/github\.com\/(?:users|orgs)\/([^/]+)\/projects\/([0-9]+)$/.exec(
+      projectUrl,
+    );
+  if (match === null)
+    throw new Error('projectUrl must be a GitHub Project URL');
+  return `project:${match[1]}/${match[2]}`;
 };
 
 const issueRepositoryAndNumberOf = (
@@ -395,7 +406,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   endSearchCycle(): void {}
 
   async searchOpenTasksMentioning(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchText: string,
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]> {
@@ -404,7 +415,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const candidateLimit =
       options?.limit ?? GH_SEARCH_CANDIDATES_MAX_PER_SEARCH;
     const items = await this.searchOpenTasksByTerm(
-      taskRepository,
+      searchScope,
       searchText,
       candidateLimit,
       true,
@@ -422,7 +433,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             options?.matchAsCounterpartyName === true,
           )
         : items;
-    const recentItems = await this.recentOpenIssueItems(taskRepository);
+    const recentItems = await this.recentOpenIssueItems(
+      searchScope.taskRepository,
+    );
     const recentMatches = recentItems.filter((item) =>
       itemMentionsTerm(
         item,
@@ -438,7 +451,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   }
 
   async searchOpenTasksMentioningAny(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchTexts: string[],
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]> {
@@ -448,7 +461,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       ...(options?.includeTitle === true ? ['title', 'body'] : ['body']),
       ...(options?.includeComments === true ? ['comments'] : []),
     ];
-    const query = `repo:${taskRepository} is:issue is:open (${terms
+    const query = `${projectQualifierOf(searchScope.projectUrl)} is:issue is:open (${terms
       .map((term) => `"${term}"`)
       .join(' OR ')}) in:${searchFields.join(',')}`;
     const items = await this.searchIssueItems(
@@ -465,7 +478,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             options?.includeInboundWrittenComments === true,
           )
         : items;
-    const recentItems = await this.recentOpenIssueItems(taskRepository);
+    const recentItems = await this.recentOpenIssueItems(
+      searchScope.taskRepository,
+    );
     const recentMatches = recentItems.filter((item) =>
       terms.some((term) => itemMentionsTerm(item, term, searchInTitle)),
     );
@@ -476,16 +491,18 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   }
 
   async searchOpenTasksRecordingConversation(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     conversationId: string,
   ): Promise<CandidateTask[]> {
     if (conversationId.trim() === '') return [];
     const items = await this.searchOpenTasksByTerm(
-      taskRepository,
+      searchScope,
       conversationId,
       100,
     );
-    const recentItems = await this.recentOpenIssueItems(taskRepository);
+    const recentItems = await this.recentOpenIssueItems(
+      searchScope.taskRepository,
+    );
     const candidates = this.mergeCandidateTasks(recentItems, items);
     const matchingCandidates: CandidateTask[] = [];
     for (const candidate of candidates) {
@@ -514,12 +531,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   }
 
   async searchOpenTasksRecordingSender(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     senderAddress: string,
   ): Promise<CandidateTask[]> {
     const term = searchTermOf(senderAddress);
     if (term === '') return [];
-    const query = `repo:${taskRepository} is:issue is:open "Sender: ${term}" in:body`;
+    const query = `${projectQualifierOf(searchScope.projectUrl)} is:issue is:open "Sender: ${term}" in:body`;
     const items: SearchItem[] = [];
     for (let page = 1; page <= GITHUB_SEARCH_MAX_PAGES; page += 1) {
       const pageItems = await this.searchIssueItems(query, 100, page);
@@ -555,25 +572,25 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   }
 
   async searchOpenTasksMentioningSentMessages(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     sentMessages: SentMessage[],
     options?: { rootConversationId?: string },
   ): Promise<CandidateTask[]> {
     return this.searchOpenTasksMentioningSentMessagesInternal(
-      taskRepository,
+      searchScope,
       sentMessages,
       options?.rootConversationId,
     );
   }
 
   async searchOpenTasksMentioningConversationAfterSentMessages(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     conversationId: string,
     sentMessages: SentMessage[],
   ): Promise<CandidateTask[]> {
     if (sentMessages.length === 0 || conversationId.trim() === '') return [];
     return this.searchOpenTasksMentioningSentMessagesInternal(
-      taskRepository,
+      searchScope,
       sentMessages,
       undefined,
       conversationId,
@@ -581,7 +598,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   }
 
   private async searchOpenTasksMentioningSentMessagesInternal(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     sentMessages: SentMessage[],
     rootConversationId?: string,
     conversationId?: string,
@@ -604,7 +621,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         start + SENT_RECORD_SEARCH_BATCH_SIZE,
       );
       const items = await this.searchOpenTasksByAnyTerm(
-        taskRepository,
+        searchScope,
         [
           ...batch.map(({ sentMessageId }) => sentMessageId),
           ...(conversationId === undefined ? [] : [conversationId]),
@@ -993,7 +1010,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   }
 
   private async searchOpenTasksByTerm(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchText: string,
     perPage: number,
     searchInBody = true,
@@ -1009,7 +1026,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     ];
     const searchFieldQualifier =
       searchFields.length === 0 ? '' : ` in:${searchFields.join(',')}`;
-    const query = `repo:${taskRepository} is:issue${
+    const query = `${projectQualifierOf(searchScope.projectUrl)} is:issue${
       searchOpenOnly ? ' is:open' : ''
     } "${term}"${searchFieldQualifier}`;
     if (perPage <= 100) return this.searchIssueItems(query, perPage);
@@ -1026,13 +1043,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   }
 
   private async searchOpenTasksByAnyTerm(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchTexts: string[],
     perPage: number,
   ): Promise<SearchItem[]> {
     const terms = searchTexts.map(searchTermOf).filter((term) => term !== '');
     if (terms.length === 0) return [];
-    const query = `repo:${taskRepository} is:issue is:open (${terms.map((term) => `"${term}"`).join(' OR ')})`;
+    const query = `${projectQualifierOf(searchScope.projectUrl)} is:issue is:open (${terms.map((term) => `"${term}"`).join(' OR ')})`;
     const items: SearchItem[] = [];
     for (let page = 1; page <= GITHUB_SEARCH_MAX_PAGES; page += 1) {
       const pageItems = await this.searchIssueItems(query, perPage, page);
@@ -1366,7 +1383,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     issueRepositoryAndNumberOf(issueUrl);
     for (const bodyPart of bodyParts.slice(1))
       await this.commentOnTask(issueUrl, bodyPart);
-    this.recentOpenIssueItemsCache.delete(input.taskRepository);
+    this.recentOpenIssueItemsCache.delete(
+      taskRepositoryOf(input.taskRepository),
+    );
     return { issueUrl, title: input.title };
   }
 }

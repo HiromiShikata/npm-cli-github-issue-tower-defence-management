@@ -8,6 +8,7 @@ export type InboundNewTaskLabelRule = {
 export type InboundIngestProjectConfig = {
   projectCode: string;
   taskRepository: string;
+  projectUrl: string;
   criteriaFilePath: string;
   skipLabelIds: string[];
   newTaskLabelNames: string[];
