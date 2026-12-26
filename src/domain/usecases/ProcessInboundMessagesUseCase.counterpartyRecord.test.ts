@@ -390,6 +390,62 @@ describe('counterparty-record use case routing', () => {
     ]);
   });
 
+  it('routes away from a Story issue whose send record is later than the regular record', async () => {
+    const storyTask = owner('38763');
+    const regularTask = owner('38764');
+    const regularKeys = [
+      {
+        key: { kind: 'emailDomain' as const, value: 'client.example' },
+        recordedAtIso: '2026-12-24T07:00:00Z',
+        recipientAddress: 'person1@client.example',
+      },
+    ];
+    const storyKeys = [
+      {
+        key: { kind: 'emailDomain' as const, value: 'client.example' },
+        recordedAtIso: '2026-12-24T07:30:00Z',
+        recipientAddress: 'person1@client.example',
+      },
+    ];
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...storyTask,
+          labels: ['story'],
+          recordedCounterpartyKeys: storyKeys,
+          replies: [],
+        },
+        {
+          ...regularTask,
+          recordedCounterpartyKeys: regularKeys,
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person1@client.example',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: storyTask.issueUrl,
+    });
+
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      regularTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      storyTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: regularTask.issueUrl,
+      }),
+    ]);
+  });
+
   it('keeps routing to a Story issue when it is the only task recording the send', async () => {
     const storyTask = owner('38763');
     const actual = await executeWith({
