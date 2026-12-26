@@ -752,6 +752,39 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     expect(wakeStateRepository.updatePending).not.toHaveBeenCalled();
   });
 
+  it('wakes the plain reservations of an issue whose held comment lookup fails', async () => {
+    const heldEntry: InboundWakePending = {
+      issueUrl,
+      recordedAtIso: recordTime,
+      heldInPreparation: true,
+      messageSource,
+    };
+    const plainEntry: InboundWakePending = {
+      issueUrl,
+      recordedAtIso: '2026-12-13T11:20:00.000Z',
+    };
+    const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
+      pending: [heldEntry, plainEntry],
+      commentError: new Error('comment lookup unavailable'),
+    });
+
+    const result = await useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+
+    expect(result.woken).toHaveLength(1);
+    expect(result.failed).toEqual([
+      { issueUrl, reason: 'comment lookup unavailable' },
+    ]);
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: [plainEntry],
+      replace: [],
+    });
+  });
+
   it('keeps a Preparation reservation without consulting issue comments', async () => {
     const issueUrl = 'https://github.com/example-org/example-tasks/issues/4';
     const { useCase, issueCommentRepository, wakeStateRepository } =
