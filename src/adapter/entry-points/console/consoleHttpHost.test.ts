@@ -5,6 +5,7 @@ import * as path from 'node:path';
 import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import type { CachedProjectIssues } from '../../repositories/ProjectIssuesCacheRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import { mock } from 'jest-mock-extended';
 
 type MockApplierContext = {
@@ -364,6 +365,10 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
       resolveProject: async () => null,
       resolveProjectRepository: null,
       resolveUnqueuedContentRepository: jest.fn(),
+      attachmentRepository: mock<IssueAttachmentRepository>(),
+      isRepositoryConfigured: () => true,
+      writeLogLine: jest.fn(),
+      now: () => new Date(),
     };
     server = http.createServer(
       createConsoleHttpRequestListener({
@@ -436,6 +441,10 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
         resolveUnqueuedContentRepository: () => unqueuedContentRepository,
         resolveProjectRepository: queuedProjectRepository,
         resolveUnqueuedProjectRepository: unqueuedProjectRepository,
+        attachmentRepository: mock<IssueAttachmentRepository>(),
+        isRepositoryConfigured: () => true,
+        writeLogLine: jest.fn(),
+        now: () => new Date(),
       },
     });
 
