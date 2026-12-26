@@ -2,6 +2,11 @@ import type * as http from 'node:http';
 import type { ConsoleWebPushSubscriptionStore } from './consoleWebPushSubscriptionStore';
 import { readConsoleWebPushCurrentRevision } from './consoleWebPushRevision';
 
+const maximumSubscriptionBodyBytes = 16_384;
+const maximumP256dhCharacters = 128;
+const maximumAuthCharacters = 64;
+const maximumSubscriptionCount = 100;
+
 const allowedPushServiceHostnames = new Set([
   'fcm.googleapis.com',
   'updates.push.services.mozilla.com',
@@ -20,6 +25,13 @@ const isAllowedPushServiceEndpoint = (endpoint: string): boolean => {
     return false;
   }
 };
+const hasBoundedKeyLengths = (values: {
+  p256dh: string;
+  auth: string;
+}): boolean =>
+  values.p256dh.length <= maximumP256dhCharacters &&
+  values.auth.length <= maximumAuthCharacters;
+
 export const handleConsoleWebPushSubscriptionRequest = async (input: {
   request: http.IncomingMessage;
   response: http.ServerResponse;
@@ -40,7 +52,12 @@ export const handleConsoleWebPushSubscriptionRequest = async (input: {
 }): Promise<void> => {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(await input.readBody(input.request));
+    const rawBody = await input.readBody(input.request);
+    if (Buffer.byteLength(rawBody, 'utf-8') > maximumSubscriptionBodyBytes) {
+      input.sendJson(input.response, 413, { error: 'request body too large' });
+      return;
+    }
+    parsed = JSON.parse(rawBody);
   } catch {
     input.sendJson(input.response, 400, { error: 'invalid JSON body' });
     return;
@@ -64,10 +81,28 @@ export const handleConsoleWebPushSubscriptionRequest = async (input: {
     });
     return;
   }
-  const existing = (await input.store.list()).find(
+  if (
+    !hasBoundedKeyLengths({
+      p256dh: parsed.keys.p256dh,
+      auth: parsed.keys.auth,
+    })
+  ) {
+    input.sendJson(input.response, 400, {
+      error: 'invalid web push subscription',
+    });
+    return;
+  }
+  const subscriptions = await input.store.list();
+  const existing = subscriptions.find(
     (record) => record.endpoint === parsed.endpoint,
   );
   if (existing === undefined) {
+    if (subscriptions.length >= maximumSubscriptionCount) {
+      input.sendJson(input.response, 429, {
+        error: 'subscription limit reached',
+      });
+      return;
+    }
     await input.store.save({
       endpoint: parsed.endpoint,
       keys: { p256dh: parsed.keys.p256dh, auth: parsed.keys.auth },
