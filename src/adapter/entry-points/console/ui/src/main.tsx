@@ -55,17 +55,24 @@ if (document.readyState === 'complete') {
   window.addEventListener('load', startMermaidFramePreload);
 }
 
-const savedSubmitsHydrated = hydrateConsoleActionQueue().catch(
-  (cause: unknown) => {
+if (storedDirectDetailPrepared === null) {
+  void hydrateConsoleActionQueue().then(renderConsolePage, (cause: unknown) => {
     console.error('Failed to load the saved submits:', cause);
-  },
-);
-const storedDirectDetailPreparedSafely = storedDirectDetailPrepared.catch(
-  (cause: unknown) => {
-    console.error('Failed to prepare the stored detail:', cause);
-  },
-);
-void Promise.all([
-  savedSubmitsHydrated,
-  storedDirectDetailPreparedSafely,
-]).then(renderConsolePage);
+    renderConsolePage();
+  });
+} else {
+  const savedSubmitsHydrated = hydrateConsoleActionQueue().catch(
+    (cause: unknown) => {
+      console.error('Failed to load the saved submits:', cause);
+    },
+  );
+  const storedDirectDetailPreparedSafely = storedDirectDetailPrepared.catch(
+    (cause: unknown) => {
+      console.error('Failed to prepare the stored detail:', cause);
+    },
+  );
+  void Promise.all([
+    savedSubmitsHydrated,
+    storedDirectDetailPreparedSafely,
+  ]).then(renderConsolePage);
+}

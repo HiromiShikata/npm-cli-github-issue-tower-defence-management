@@ -72,8 +72,8 @@ export const rememberConsoleDirectDetailMedia = (
   writeStoredDirectDetailMedia(records.slice(0, MAX_ITEM_RECORDS));
 };
 
-export const prepareStoredDirectDetail = async (): Promise<void> => {
-  if (!window.location.hash.startsWith('#item/')) return;
+export const prepareStoredDirectDetail = (): Promise<void> | null => {
+  if (!window.location.hash.startsWith('#item/')) return null;
   const itemKey = decodeURIComponent(
     window.location.hash.slice('#item/'.length),
   );
@@ -81,12 +81,12 @@ export const prepareStoredDirectDetail = async (): Promise<void> => {
     (entry) => entry.itemKey === itemKey,
   );
   const pjcode = window.location.pathname.split('/')[2];
-  if (record === undefined || !pjcode) return;
+  if (record === undefined || !pjcode) return null;
   record.proxyUrls.forEach((proxyUrl) => {
     retainStoredVideo(proxyUrl);
   });
   const readers = createConsoleLocalCopyReaders();
-  await Promise.all([
+  return Promise.all([
     Promise.all([
       readers.readItemBody(record.itemUrl),
       readers.readComments(record.itemUrl),
@@ -105,5 +105,5 @@ export const prepareStoredDirectDetail = async (): Promise<void> => {
       .catch((cause: unknown) => {
         console.warn('Failed to prepare the stored lists:', cause);
       }),
-  ]);
+  ]).then(() => undefined);
 };
