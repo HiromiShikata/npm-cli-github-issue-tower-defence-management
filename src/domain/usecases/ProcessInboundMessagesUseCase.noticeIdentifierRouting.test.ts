@@ -138,6 +138,7 @@ describe('ProcessInboundMessagesUseCase notice identifier routing', () => {
 
     expect(search).toHaveBeenCalledWith(project.taskRepository, identifier, {
       includeComments: true,
+      includeInboundWrittenComments: true,
     });
     expect(comment).toHaveBeenCalledWith(
       identifierTask.issueUrl,
