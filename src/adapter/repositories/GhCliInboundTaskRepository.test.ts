@@ -5710,7 +5710,11 @@ describe('GhCliInboundTaskRepository conversation record search in comments', ()
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       const joined = args.join(' ');
       if (joined.includes('graphql'))
-        return { stdout: JSON.stringify(noBodyEditsResponse), stderr: '', exitCode: 0 };
+        return {
+          stdout: JSON.stringify(noBodyEditsResponse),
+          stderr: '',
+          exitCode: 0,
+        };
       if (joined.includes('search/issues'))
         return {
           stdout: JSON.stringify(

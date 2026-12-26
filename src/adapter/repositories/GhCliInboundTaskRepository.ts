@@ -264,9 +264,7 @@ const hasInlineSentMailThreadRecord = (
   );
   return text
     .split('\n')
-    .some(
-      (line) => /(?:^|[\s、,])To=/.test(line) && threadToken.test(line),
-    );
+    .some((line) => /(?:^|[\s、,])To=/.test(line) && threadToken.test(line));
 };
 
 const hasConversationCommentRecord = (
