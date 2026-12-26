@@ -1,7 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hydrateConsoleActionQueue } from '@/features/console/hooks/consoleActionDelivery';
-import { prepareStoredDirectDetail } from '@/features/console/lib/consoleDirectDetailMediaWarmup';
 import { consoleReloadGate } from '@/features/console/lib/consoleReloadGate';
 import { startConsoleStoredListsPreload } from '@/features/console/lib/consoleStoredListsPreload';
 import { wrapFetchWithVersionObserver } from '@/features/console/lib/consoleVersionSkew';
@@ -12,7 +11,6 @@ import './index.css';
 
 startConsoleStoredListsPreload(window.location.pathname);
 removeRetiredAirplaneModeFlag(window.localStorage);
-const storedDirectDetailPrepared = prepareStoredDirectDetail();
 
 const reloadGate = consoleReloadGate;
 window.fetch = wrapFetchWithVersionObserver(
@@ -55,24 +53,7 @@ if (document.readyState === 'complete') {
   window.addEventListener('load', startMermaidFramePreload);
 }
 
-if (storedDirectDetailPrepared === null) {
-  void hydrateConsoleActionQueue().then(renderConsolePage, (cause: unknown) => {
-    console.error('Failed to load the saved submits:', cause);
-    renderConsolePage();
-  });
-} else {
-  const savedSubmitsHydrated = hydrateConsoleActionQueue().catch(
-    (cause: unknown) => {
-      console.error('Failed to load the saved submits:', cause);
-    },
-  );
-  const storedDirectDetailPreparedSafely = storedDirectDetailPrepared.catch(
-    (cause: unknown) => {
-      console.error('Failed to prepare the stored detail:', cause);
-    },
-  );
-  void Promise.all([
-    savedSubmitsHydrated,
-    storedDirectDetailPreparedSafely,
-  ]).then(renderConsolePage);
-}
+void hydrateConsoleActionQueue().then(renderConsolePage, (cause: unknown) => {
+  console.error('Failed to load the saved submits:', cause);
+  renderConsolePage();
+});

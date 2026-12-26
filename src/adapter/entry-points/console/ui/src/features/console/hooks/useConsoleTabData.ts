@@ -432,16 +432,10 @@ export const useConsoleTabData = (
     Map<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>
   >(new Map());
   const publishedRevisions = useRef<Map<string, number>>(new Map());
-  const [visible, setVisible] = useState<ConsoleTabDataVisibleState>(() => {
-    const prepared = pjcode === null ? null : newestStoredConsoleLists(pjcode);
-    return {
-      pjcode,
-      snapshots:
-        prepared === null
-          ? emptySnapshots()
-          : snapshotsFromStored(prepared, true),
-    };
-  });
+  const [visible, setVisible] = useState<ConsoleTabDataVisibleState>(() => ({
+    pjcode,
+    snapshots: emptySnapshots(),
+  }));
   const snapshots = visible.snapshots;
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [settledTabs, setSettledTabs] = useState<
