@@ -363,13 +363,31 @@ const consoleWebPushOptionsFromConfig = (
     consoleWebPushVapidPrivateKey: vapidPrivateKey,
     consoleWebPushVapidSubject: vapidSubject,
   } = config;
+  const missingKeys = [
+    ['consoleWebPushVapidPublicKey', vapidPublicKey],
+    ['consoleWebPushVapidPrivateKey', vapidPrivateKey],
+    ['consoleWebPushVapidSubject', vapidSubject],
+  ]
+    .filter(([, value]) => typeof value !== 'string' || value.length === 0)
+    .map(([key]) => key);
+  if (missingKeys.length > 0) {
+    console.error(
+      `${missingKeys.join(', ')} is required when consoleWebPushEnabled is true`,
+    );
+    process.exit(1);
+    return undefined;
+  }
   if (
     typeof vapidPublicKey !== 'string' ||
     typeof vapidPrivateKey !== 'string' ||
     typeof vapidSubject !== 'string'
   )
     return undefined;
-  return { vapidPublicKey, vapidPrivateKey, vapidSubject };
+  return {
+    vapidPublicKey,
+    vapidPrivateKey,
+    vapidSubject,
+  };
 };
 
 type OwnerCallFileAppendOptions = {

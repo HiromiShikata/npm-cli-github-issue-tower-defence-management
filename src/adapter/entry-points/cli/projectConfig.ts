@@ -293,19 +293,6 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
     if (!isRecord(parsed)) {
       return {};
     }
-    if (parsed['consoleWebPushEnabled'] === true) {
-      for (const key of [
-        'consoleWebPushVapidPublicKey',
-        'consoleWebPushVapidPrivateKey',
-        'consoleWebPushVapidSubject',
-      ]) {
-        if (typeof parsed[key] !== 'string' || parsed[key].length === 0) {
-          throw new Error(
-            `${key} is required when consoleWebPushEnabled is true`,
-          );
-        }
-      }
-    }
     return {
       projectUrl: getStringValue(parsed, 'projectUrl'),
       manager: getStringValue(parsed, 'manager'),
