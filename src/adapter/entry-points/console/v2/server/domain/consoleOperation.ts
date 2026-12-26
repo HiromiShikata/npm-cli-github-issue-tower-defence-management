@@ -306,6 +306,8 @@ export type ConsoleOperationOutcome =
 export type ConsoleOperationLedgerOutcome =
   ConsoleOperationOutcome | { kind: 'applying' };
 
+export type ConsoleOperationUploadedAttachment = { markdown: string };
+
 export type ConsoleProjectItemAvailability =
   'available' | 'closedElsewhere' | 'notFound';
 
@@ -901,6 +903,7 @@ export const consoleOperationOutcomeDecide = (
 export type ConsoleOperationLedgerEntry = {
   operation: ConsoleOperation;
   outcome: ConsoleOperationLedgerOutcome;
+  uploadedAttachment?: ConsoleOperationUploadedAttachment;
 };
 
 export type ConsoleOperationLedger = {
@@ -955,4 +958,76 @@ export const consoleOperationLedgerRecord = (
     };
   }
   return { kind: 'operationIdConflict', ledger };
+};
+
+export type ConsoleOperationUploadedAttachmentRecordResult =
+  | { kind: 'recorded'; ledger: ConsoleOperationLedger }
+  | { kind: 'noApplyingEntry' };
+
+type ConsoleOperationLedgerEntryInput = {
+  operation: {
+    operationId: string;
+    kind: string;
+    projectItemId: string | null;
+  };
+  outcome: { kind: string };
+  uploadedAttachment?: ConsoleOperationUploadedAttachment;
+};
+
+type ConsoleOperationLedgerInput = {
+  entries: ConsoleOperationLedgerEntryInput[];
+};
+
+const isConsoleOperationLedger = (
+  ledger: ConsoleOperationLedgerInput,
+): ledger is ConsoleOperationLedger =>
+  ledger.entries.every(
+    (entry) =>
+      consoleOperationKindParse(entry.operation.kind).kind === 'parsed' &&
+      (entry.outcome.kind === 'applying' ||
+        entry.outcome.kind === 'applied' ||
+        entry.outcome.kind === 'rejected' ||
+        entry.outcome.kind === 'retryable' ||
+        entry.outcome.kind === 'unsupportedKind'),
+  );
+
+export const consoleOperationLedgerRecordUploadedAttachment = (
+  ledger: ConsoleOperationLedgerInput,
+  operation: ConsoleOperation,
+  uploadedAttachment: ConsoleOperationUploadedAttachment,
+): ConsoleOperationUploadedAttachmentRecordResult => {
+  if (!isConsoleOperationLedger(ledger)) {
+    return { kind: 'noApplyingEntry' };
+  }
+  const applyingEntry = ledger.entries.find(
+    (entry) =>
+      entry.operation.operationId === operation.operationId &&
+      entry.operation.kind === operation.kind &&
+      entry.operation.projectItemId === operation.projectItemId &&
+      entry.outcome.kind === 'applying',
+  );
+  if (applyingEntry === undefined) {
+    return { kind: 'noApplyingEntry' };
+  }
+  return {
+    kind: 'recorded',
+    ledger: {
+      entries: ledger.entries.map((entry) =>
+        entry === applyingEntry ? { ...entry, uploadedAttachment } : entry,
+      ),
+    },
+  };
+};
+
+export const consoleOperationLedgerUploadedAttachment = (
+  ledger: ConsoleOperationLedgerInput,
+  operation: ConsoleOperation,
+): ConsoleOperationUploadedAttachment | null => {
+  const entry = ledger.entries.find(
+    (entry) =>
+      entry.operation.operationId === operation.operationId &&
+      entry.operation.kind === operation.kind &&
+      entry.operation.projectItemId === operation.projectItemId,
+  );
+  return entry?.uploadedAttachment ?? null;
 };
