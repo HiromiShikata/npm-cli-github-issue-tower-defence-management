@@ -1,3 +1,9 @@
+# [2.304.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.303.1...v2.304.0) (2026-12-26)
+
+### Features
+
+* **console-v2:** connect the V2 UI to the server and start the sync worker ([#4362](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4362)) ([8fb5dc4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8fb5dc4010ab9fb42f272b7afc6aff7e719354c2))
+
 ## [2.303.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.303.0...v2.303.1) (2026-12-26)
 
 ### Performance Improvements

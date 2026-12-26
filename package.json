@@ -1,6 +1,6 @@
 {
   "name": "github-issue-tower-defence-management",
-  "version": "2.303.1",
+  "version": "2.304.0",
   "description": "",
   "main": "bin/index.js",
   "scripts": {
