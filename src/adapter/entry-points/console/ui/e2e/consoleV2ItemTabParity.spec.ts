@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
+import { expect, type Page, test } from '@playwright/test';
 import {
   CONSOLE_E2E_TAB_ITEMS,
   startConsoleE2eHarness,
