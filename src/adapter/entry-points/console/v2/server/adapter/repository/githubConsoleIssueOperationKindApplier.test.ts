@@ -585,6 +585,109 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     expect(repository.mergePullRequest).toHaveBeenCalledWith(pullRequestUrl);
   });
 
+  it('handles every approve and merge error branch', async () => {
+    const errorCases: Array<{
+      name: string;
+      approveError?: Error;
+      mergeError?: Error;
+      expectedResult:
+        | { kind: 'applied' }
+        | { kind: 'rejected'; reason: 'pullRequestNotMergeable' }
+        | { kind: 'retryable'; reason: 'githubRequestFailed' };
+      expectedMergeCalls: number;
+      expectedLogError: Error | null;
+    }> = [
+      {
+        name: 'approve HTTP 422',
+        approveError: new Error('GitHub API error: HTTP 422'),
+        expectedResult: { kind: 'applied' },
+        expectedMergeCalls: 1,
+        expectedLogError: new Error('GitHub API error: HTTP 422'),
+      },
+      {
+        name: 'approve other error',
+        approveError: new Error('GitHub API error: HTTP 500'),
+        expectedResult: { kind: 'retryable', reason: 'githubRequestFailed' },
+        expectedMergeCalls: 0,
+        expectedLogError: new Error('GitHub API error: HTTP 500'),
+      },
+      {
+        name: 'merge HTTP 409',
+        mergeError: new Error('GitHub API error: HTTP 409'),
+        expectedResult: { kind: 'applied' },
+        expectedMergeCalls: 1,
+        expectedLogError: null,
+      },
+      {
+        name: 'merge HTTP 405',
+        mergeError: new Error('GitHub API error: HTTP 405'),
+        expectedResult: { kind: 'applied' },
+        expectedMergeCalls: 1,
+        expectedLogError: null,
+      },
+      {
+        name: 'merge workflow HTTP 403',
+        mergeError: new Error('GitHub API error: HTTP 403 workflow'),
+        expectedResult: { kind: 'rejected', reason: 'pullRequestNotMergeable' },
+        expectedMergeCalls: 1,
+        expectedLogError: null,
+      },
+      {
+        name: 'merge other error',
+        mergeError: new Error('GitHub API error: HTTP 500'),
+        expectedResult: { kind: 'retryable', reason: 'githubRequestFailed' },
+        expectedMergeCalls: 1,
+        expectedLogError: new Error('GitHub API error: HTTP 500'),
+      },
+    ];
+
+    for (const errorCase of errorCases) {
+      const repository = createIssueRepositoryFake();
+      repository.getAuthenticatedUserLogin.mockResolvedValue('reviewer');
+      repository.getOpenPullRequest.mockResolvedValue({
+        url: pullRequestUrl,
+        branchName: 'main',
+        createdAt: now,
+        isDraft: false,
+        isConflicted: false,
+        mergeable: 'MERGEABLE',
+        isPassedAllCiJob: true,
+        isCiStateSuccess: true,
+        isResolvedAllReviewComments: true,
+        isBranchOutOfDate: false,
+        missingRequiredCheckNames: [],
+        reviewDecision: null,
+        ciStatusAvailability: 'AVAILABLE',
+      });
+      if (errorCase.approveError !== undefined)
+        repository.approvePullRequest.mockRejectedValue(errorCase.approveError);
+      if (errorCase.mergeError !== undefined)
+        repository.mergePullRequest.mockRejectedValue(errorCase.mergeError);
+      const context = createContext(repository);
+
+      await expect(
+        createGitHubConsoleIssueOperationKindApplier(context).apply(
+          'example',
+          createOperation('Review', {
+            kind: 'Review',
+            reviewAction: 'approveAndMerge',
+            commentBody: null,
+          }),
+        ),
+      ).resolves.toEqual(errorCase.expectedResult);
+      expect(repository.mergePullRequest).toHaveBeenCalledTimes(
+        errorCase.expectedMergeCalls,
+      );
+      if (errorCase.expectedLogError === null) {
+        expect(context.logError).not.toHaveBeenCalled();
+      } else {
+        expect(context.logError).toHaveBeenCalledWith(
+          errorCase.expectedLogError,
+        );
+      }
+    }
+  });
+
   it('applies approve and merge when a retry finds the pull request already merged', async () => {
     const repository = createIssueRepositoryFake();
     repository.getIssueOrPullRequestState.mockResolvedValue({

@@ -88,6 +88,14 @@ const request = (
     clientRequest.end(body);
   });
 
+const createWebServerWithIssueOperations = (
+  options: Parameters<typeof createWebServer>[0],
+  enabled: boolean,
+) =>
+  createWebServer(
+    Object.assign(options, { enableConsoleV2IssueOperations: enabled }),
+  );
+
 describe('createWebServer V2 operation wiring', () => {
   it('passes the configured attachment repository to an authenticated upload operation', async () => {
     const fixtureDirectory = fs.mkdtempSync(
@@ -121,29 +129,32 @@ describe('createWebServer V2 operation wiring', () => {
       project,
     });
     const isRepositoryConfigured = jest.fn().mockReturnValue(true);
-    const server = createWebServer({
-      accessToken: 'test-token',
-      uiDistDir: v1Directory,
-      v2UiDistDir: v2Directory,
-      consoleDataOutputDir: fixtureDirectory,
-      inTmuxDataDir: null,
-      dashboardDir: null,
-      dashboardDataDir: null,
-      dashboardProjectNames: [],
-      projectIssuesCacheRepository: {
-        read: jest.fn().mockResolvedValue(cachedProjectIssues),
+    const server = createWebServerWithIssueOperations(
+      {
+        accessToken: 'test-token',
+        uiDistDir: v1Directory,
+        v2UiDistDir: v2Directory,
+        consoleDataOutputDir: fixtureDirectory,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        projectIssuesCacheRepository: {
+          read: jest.fn().mockResolvedValue(cachedProjectIssues),
+        },
+        resolveProject,
+        resolveUnqueuedIssueRepository: jest
+          .fn()
+          .mockReturnValue(issueRepository),
+        resolveUnqueuedProjectRepository: jest.fn().mockReturnValue({
+          updateStoryList: jest.fn(),
+          getProject: jest.fn(),
+        }),
+        issueAttachmentRepository,
+        isRepositoryConfigured,
       },
-      resolveProject,
-      resolveUnqueuedIssueRepository: jest
-        .fn()
-        .mockReturnValue(issueRepository),
-      resolveUnqueuedProjectRepository: jest.fn().mockReturnValue({
-        updateStoryList: jest.fn(),
-        getProject: jest.fn(),
-      }),
-      issueAttachmentRepository,
-      isRepositoryConfigured,
-    });
+      true,
+    );
     await new Promise<void>((resolve) =>
       server.listen(0, '127.0.0.1', resolve),
     );
@@ -184,7 +195,7 @@ describe('createWebServer V2 operation wiring', () => {
     }
   });
 
-  it('does not write to GitHub for an operation when the console has no operation dependencies', async () => {
+  it('does not write to GitHub for an operation when V2 issue operations are disabled', async () => {
     const fixtureDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-web-server-v2-operation-'),
     );
@@ -194,40 +205,52 @@ describe('createWebServer V2 operation wiring', () => {
     fs.mkdirSync(v2Directory, { recursive: true });
     fs.writeFileSync(path.join(v1Directory, 'index.html'), 'v1-index');
     fs.writeFileSync(path.join(v2Directory, 'index.html'), 'v2-index');
+    const uploadAttachment = jest.fn().mockResolvedValue('uploaded');
+    const issueAttachmentRepository: IssueAttachmentRepository = {
+      uploadAttachment,
+    };
     const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
     const resolveProject = jest.fn().mockResolvedValue({
       pjcode: 'example',
       project,
     });
-    const server = createWebServer({
-      accessToken: 'test-token',
-      uiDistDir: v1Directory,
-      v2UiDistDir: v2Directory,
-      consoleDataOutputDir: fixtureDirectory,
-      inTmuxDataDir: null,
-      dashboardDir: null,
-      dashboardDataDir: null,
-      dashboardProjectNames: [],
-      projectIssuesCacheRepository: {
-        read: jest.fn().mockResolvedValue({
-          lastFetchedAt: '2026-12-25T00:00:00.000Z',
-          lastFullFetchAt: '2026-12-25T00:00:00.000Z',
-          project,
-          issues: [issue],
-          storyIssueUrlByOptionName: {},
-          storyOptions: [],
-          itemUpdatedAtByItemId: { [issue.itemId]: '2026-12-25T00:00:00.000Z' },
+    const server = createWebServerWithIssueOperations(
+      {
+        accessToken: 'test-token',
+        uiDistDir: v1Directory,
+        v2UiDistDir: v2Directory,
+        consoleDataOutputDir: fixtureDirectory,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        projectIssuesCacheRepository: {
+          read: jest.fn().mockResolvedValue({
+            lastFetchedAt: '2026-12-25T00:00:00.000Z',
+            lastFullFetchAt: '2026-12-25T00:00:00.000Z',
+            project,
+            issues: [issue],
+            storyIssueUrlByOptionName: {},
+            storyOptions: [],
+            itemUpdatedAtByItemId: {
+              [issue.itemId]: '2026-12-25T00:00:00.000Z',
+            },
+          }),
+        },
+        resolveProject,
+        resolveUnqueuedIssueRepository: jest
+          .fn()
+          .mockReturnValue(issueRepository),
+        resolveUnqueuedProjectRepository: jest.fn().mockReturnValue({
+          updateStoryList: jest.fn(),
+          getProject: jest.fn(),
         }),
+        issueAttachmentRepository,
+        isRepositoryConfigured: jest.fn().mockReturnValue(true),
       },
-      resolveProject,
-      resolveUnqueuedIssueRepository: jest
-        .fn()
-        .mockReturnValue(issueRepository),
-      resolveUnqueuedProjectRepository: jest.fn().mockReturnValue({
-        updateStoryList: jest.fn(),
-        getProject: jest.fn(),
-      }),
-    });
+      false,
+    );
     await new Promise<void>((resolve) =>
       server.listen(0, '127.0.0.1', resolve),
     );
@@ -237,9 +260,13 @@ describe('createWebServer V2 operation wiring', () => {
 
     const body = JSON.stringify({
       operationId: 'operation-close-1',
-      kind: 'Close',
+      kind: 'AttachmentUpload',
       projectItemId: issue.itemId,
-      value: { kind: 'Close', isClosed: true },
+      value: {
+        kind: 'AttachmentUpload',
+        fileName: 'screen.txt',
+        contentBase64: 'ZmlsZQ==',
+      },
     });
     try {
       const response = await request(
@@ -251,9 +278,9 @@ describe('createWebServer V2 operation wiring', () => {
       expect(response.statusCode).toBe(501);
       expect(JSON.parse(response.body)).toEqual({
         kind: 'unsupportedKind',
-        operationKind: 'Close',
+        operationKind: 'AttachmentUpload',
       });
-      expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+      expect(uploadAttachment).not.toHaveBeenCalled();
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
