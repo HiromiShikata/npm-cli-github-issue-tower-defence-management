@@ -31,10 +31,21 @@ export type CandidateTask = {
   mentionExcerpts?: string[];
 };
 
+export type InboundSameEventDestination = {
+  kind: 'sameEventMessage';
+  messageId: string;
+  fallbackDestination?: InboundNonSameEventDestination;
+};
+
+export type InboundNonSameEventDestination =
+  | { kind: 'newTask' }
+  | { kind: 'existingTask'; issueUrl: string }
+  | { kind: 'withoutDestination' };
+
 export type InboundDestination =
   | { kind: 'newTask' }
   | { kind: 'existingTask'; issueUrl: string }
-  | { kind: 'sameEventMessage'; messageId: string }
+  | InboundSameEventDestination
   | { kind: 'withoutDestination' };
 
 export type InboundTriageJudgement =
@@ -42,10 +53,7 @@ export type InboundTriageJudgement =
   | {
       messageId: string;
       category: 'record';
-      destination:
-        | { kind: 'existingTask'; issueUrl: string }
-        | { kind: 'sameEventMessage'; messageId: string }
-        | { kind: 'withoutDestination' };
+      destination: InboundDestination;
     }
   | {
       messageId: string;

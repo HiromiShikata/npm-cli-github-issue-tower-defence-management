@@ -513,14 +513,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   ): Promise<CandidateTask[]> {
     const marker =
       'Created from an inbound message by the inbound message ingest.';
-    const query = `repo:${taskRepository} is:issue is:open`;
-    const inboundQuery = `${query} "${marker}" in:body created:>=${createdSinceIso}`;
+    const inboundQuery = `repo:${taskRepository} is:issue is:open "${marker}" in:body created:>=${createdSinceIso}`;
     const items = await this.searchIssueItems(
-      query,
+      inboundQuery,
       10,
       undefined,
       'created',
-      inboundQuery,
     );
     return items
       .filter(
@@ -1054,7 +1052,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     perPage: number,
     page?: number,
     sort: 'updated' | 'created' = 'updated',
-    queryOverride?: string,
   ): Promise<SearchItem[]> {
     while (true) {
       await this.searchPacer.beforeRequest();
@@ -1065,7 +1062,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         'search/issues',
         '-f',
         `q=${query}`,
-        ...(queryOverride === undefined ? [] : ['-f', `q=${queryOverride}`]),
         '-f',
         `sort=${sort}`,
         '-f',
