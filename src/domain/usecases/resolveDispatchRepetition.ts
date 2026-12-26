@@ -491,10 +491,7 @@ const countDispatchesInCurrentCycle = <
         isReportOfAssignedAgent(comment.content, params.agentFieldValue),
     )
     .map((comment) => comment.content);
-  return Math.max(
-    1,
-    countTrailingNonAdvancingReports(countedReportBodies),
-  );
+  return Math.max(1, countTrailingNonAdvancingReports(countedReportBodies));
 };
 
 export const resolveDispatchRepetition = <
