@@ -205,7 +205,7 @@ export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
     if (oldestUrl !== undefined) releaseRetainedStoredVideo(oldestUrl);
   }
   const video = document.createElement('video');
-  video.preload = 'auto';
+  video.preload = 'metadata';
   video.src = proxyUrl;
   storedVideoWarmupHost.append(video);
   video.load();

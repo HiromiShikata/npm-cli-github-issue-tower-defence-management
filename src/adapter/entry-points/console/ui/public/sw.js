@@ -1,7 +1,9 @@
 const SHELL_CACHE = 'console-shell-v1';
 const IMAGE_CACHE = 'console-image-v1';
 const VIDEO_RANGE_CHUNK_SIZE = 1024 * 1024;
-const VIDEO_RANGE_CHUNK_PARAMETER = 'consoleVideoRangeStart';
+const VIDEO_RANGE_CHUNK_PATH = '/__console-video-range';
+const VIDEO_RANGE_CHUNK_KEY_PARAMETER = 'cacheKey';
+const VIDEO_RANGE_CHUNK_START_PARAMETER = 'start';
 const IMAGE_PINS_CACHE = 'console-image-pins-v1';
 const MAX_UNPROTECTED_IMAGE_ENTRIES = 300;
 const IMAGE_CACHE_SNAPSHOT_REFRESH_PUTS = 100;
@@ -159,7 +161,7 @@ const resolveByteRange = (rangeHeader, total) => {
 };
 
 const videoRangeCacheKey = (cacheKey, start) =>
-  `${cacheKey}&${VIDEO_RANGE_CHUNK_PARAMETER}=${start}`;
+  `${self.location.origin}${VIDEO_RANGE_CHUNK_PATH}?${VIDEO_RANGE_CHUNK_KEY_PARAMETER}=${encodeURIComponent(cacheKey)}&${VIDEO_RANGE_CHUNK_START_PARAMETER}=${start}`;
 
 const videoRangeChunkResponse = (body, contentType, total) =>
   new Response(body, {
@@ -289,10 +291,12 @@ const answerMediaFromCacheOrNetwork = (event, cacheKey) =>
     }
     const response = await fetchImageWithTimeout(event.request);
     if (response.ok && isVideoResponse(response)) {
+      const wholeVideo = response.clone();
+      const videoRanges = response.clone();
       event.waitUntil(
-        cache
-          .put(cacheKey, response.clone())
-          .then(() => storeVideoRangeChunks(cache, cacheKey, response.clone()))
+        Promise.resolve()
+          .then(() => storeVideoRangeChunks(cache, cacheKey, videoRanges))
+          .then(() => cache.put(cacheKey, wholeVideo))
           .then(() => trimImageCache(cache, cacheKey)),
       );
     }
@@ -490,9 +494,8 @@ const readImageCacheUrls = async (cache, addedUrl) => {
       .map((request) => request.url)
       .filter(
         (url) =>
-          !new URL(url, self.location.origin).searchParams.has(
-            VIDEO_RANGE_CHUNK_PARAMETER,
-          ),
+          new URL(url, self.location.origin).pathname !==
+          VIDEO_RANGE_CHUNK_PATH,
       );
   } else if (!imageCacheUrlSnapshot.includes(addedUrl)) {
     imageCacheUrlSnapshot.push(addedUrl);
@@ -658,7 +661,7 @@ const migrateCachedVideoRanges = async () => {
     const cacheKey = request.url;
     const parsed = new URL(cacheKey, self.location.origin);
     if (
-      parsed.searchParams.has(VIDEO_RANGE_CHUNK_PARAMETER) ||
+      parsed.pathname === VIDEO_RANGE_CHUNK_PATH ||
       parsed.pathname !== '/api/media'
     ) {
       continue;

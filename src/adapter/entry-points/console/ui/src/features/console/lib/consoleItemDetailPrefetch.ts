@@ -950,25 +950,17 @@ export const warmStoredConsoleItemVideos = async (
   const repository = new URL(itemUrl).pathname.split('/').slice(1, 3).join('/');
   const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
   const cachedMedia = await cache.keys();
-  await Promise.all(
-    cachedMedia.map(async (request) => {
-      const parsed = new URL(request.url);
-      if (
-        parsed.pathname !== '/api/media' ||
-        parsed.searchParams.get('repo') !== repository
-      )
-        return;
-      const response = await cache.match(request);
-      const source = parsed.searchParams.get('url');
-      if (
-        response === undefined ||
-        !response.headers.get('content-type')?.startsWith('video/') ||
-        source === null
-      )
-        return;
+  cachedMedia.forEach((request) => {
+    const parsed = new URL(request.url);
+    if (
+      parsed.pathname !== '/api/media' ||
+      parsed.searchParams.get('repo') !== repository
+    )
+      return;
+    const source = parsed.searchParams.get('url');
+    if (source !== null)
       retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
-    }),
-  );
+  });
   const markdownSources = await readLocalItemMarkdownSources(itemUrl);
   if (markdownSources !== null) {
     void retainStoredItemImagesForImmediateDisplay(itemUrl, markdownSources);
