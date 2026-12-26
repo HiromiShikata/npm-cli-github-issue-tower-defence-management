@@ -1,3 +1,9 @@
+## [2.305.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.0...v2.305.1) (2026-12-26)
+
+### Bug Fixes
+
+* **inbound:** classify login-related notices as work-needed in the work-need gate ([#4422](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4422)) ([6ce6434](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6ce643484ee0d10eff1ffaa02390d9dd689a3ff8))
+
 # [2.305.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.304.0...v2.305.0) (2026-12-26)
 
 ### Bug Fixes
