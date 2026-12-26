@@ -153,4 +153,35 @@ describe('useProjectItemDetailScreen', () => {
     expect(container.textContent).not.toContain('Item not found');
     root.unmount();
   });
+
+  it('sets not found when background sync reports an uncached item is missing', async () => {
+    openStore.mockResolvedValue({ close: vi.fn(), repositories: {} });
+    reload.mockReset();
+    reload.mockReturnValue(async () => ({
+      kind: 'reloaded',
+      screen: makeScreen(null),
+    }));
+    sync.mockReturnValue(async () => 'notFound');
+
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <NotFoundAwareHarness>
+          {(screen, notFound) => (
+            <output>
+              {screen?.itemDetail?.detail?.body ?? 'empty'}
+              {notFound ? 'Item not found' : ''}
+            </output>
+          )}
+        </NotFoundAwareHarness>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain('Item not found');
+    root.unmount();
+  });
 });
