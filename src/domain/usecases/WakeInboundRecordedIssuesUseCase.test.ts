@@ -820,14 +820,21 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     messageId: 'g1',
     sentAtIso: '2026-12-25T09:42:33.000Z',
   };
+  const chatSource: InboundMessageSource = {
+    channel: 'chat',
+    messageId: 'spaces/AAA/messages/M1',
+    sentAtIso: '2026-12-14T21:45:00.509647Z',
+  };
   it.each<{
     name: string;
+    messageSource: InboundMessageSource;
     reportCreatedAt: string;
     reportContent: string;
     expectedWake: boolean;
   }>([
     {
       name: 'drops a held reservation when a later report quotes the record instant',
+      messageSource: gmailSource,
       reportCreatedAt: '2026-12-25T11:11:00.000Z',
       reportContent:
         'From: :robot: worker\n```json\n{"status":"done"}\n```\n> example-company example-name 2026-12-25T09:42:33Z: reply sent',
@@ -835,32 +842,51 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     },
     {
       name: 'wakes a held reservation when a later report does not quote the record instant',
+      messageSource: gmailSource,
       reportCreatedAt: '2026-12-25T11:11:00.000Z',
       reportContent: 'From: :robot: worker\n```json\n{"status":"done"}\n```',
       expectedWake: true,
     },
     {
       name: 'wakes a held reservation when a report quotes the instant but predates the record',
+      messageSource: gmailSource,
       reportCreatedAt: '2026-12-25T10:55:00.000Z',
       reportContent:
         'From: :robot: worker\n```json\n{"status":"done"}\n```\n> example-company example-name 2026-12-25T09:42:33Z: reply sent',
       expectedWake: true,
     },
-  ])('$name', async ({ reportCreatedAt, reportContent, expectedWake }) => {
+    {
+      name: 'drops a held Chat reservation when a later report quotes the verbatim record instant with microseconds',
+      messageSource: chatSource,
+      reportCreatedAt: '2026-12-25T11:11:00.000Z',
+      reportContent:
+        'From: :robot: worker\n```json\n{"status":"done"}\n```\n> example-company example-name 2026-12-14T21:45:00.509647Z: reply sent',
+      expectedWake: false,
+    },
+    {
+      name: 'drops a held Chat reservation when a later report quotes the record instant truncated to the second',
+      messageSource: chatSource,
+      reportCreatedAt: '2026-12-25T11:11:00.000Z',
+      reportContent:
+        'From: :robot: worker\n```json\n{"status":"done"}\n```\n> example-company example-name 2026-12-14T21:45:00Z: reply sent',
+      expectedWake: false,
+    },
+  ])('$name', async (testCase) => {
+    const { messageSource, reportCreatedAt, reportContent, expectedWake } =
+      testCase;
     const pending: InboundWakePending[] = [
       {
         issueUrl,
         recordedAtIso: '2026-12-25T11:10:00.000Z',
         heldInPreparation: true,
-        messageSource: gmailSource,
+        messageSource,
       },
     ];
     const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
       pending,
       comments: [
         {
-          content:
-            'Sender: sender@example.com\nSent at (UTC): 2026-12-25T09:42:33.000Z\nChannel: gmail\nConversation id: conversation-1',
+          content: `Sender: sender@example.com\nSent at (UTC): ${messageSource.sentAtIso}\nChannel: ${messageSource.channel}\nConversation id: conversation-1`,
           createdAt: new Date('2026-12-25T11:00:00.000Z'),
         },
         agentReport(reportCreatedAt, reportContent),
