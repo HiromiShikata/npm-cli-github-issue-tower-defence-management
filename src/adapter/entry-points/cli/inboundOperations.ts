@@ -286,7 +286,11 @@ export const inboundGithubRepositories = (
     readTokenSource,
   );
   return {
-    issueRepository,
+    issueRepository: {
+      ...issueRepository,
+      updateStatus: (...args: Parameters<IssueRepository['updateStatus']>) =>
+        issueRepository.updateStatus(...args).then(() => undefined),
+    },
     projectRepository,
     issueCommentRepository: new GitHubIssueCommentRepository(token),
   };
@@ -376,7 +380,11 @@ export const runWakeInboundRecordedIssues = async (
       path.join(config.operations.stateDirectoryPath, 'wake-pending.json'),
     ),
     projectRepository: deps.projectRepository,
-    issueRepository: deps.issueRepository,
+    issueRepository: {
+      ...deps.issueRepository,
+      updateStatus: (...args: Parameters<IssueRepository['updateStatus']>) =>
+        deps.issueRepository.updateStatus(...args).then(() => undefined),
+    },
     issueCommentRepository: deps.issueCommentRepository,
   }).execute({
     projectUrl: operations.projectUrl,

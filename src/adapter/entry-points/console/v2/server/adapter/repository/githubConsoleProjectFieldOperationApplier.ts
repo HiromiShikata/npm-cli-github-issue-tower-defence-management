@@ -397,8 +397,11 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               `${target.commentBody}\n\n<!-- console-operation:${operation.operationId} -->`,
             );
           if (
-            (await repository.updateStatus(target.project, stub, target.optionId)) ===
-            'skipped'
+            (await repository.updateStatus(
+              target.project,
+              stub,
+              target.optionId,
+            )) === 'skipped'
           )
             return { kind: 'rejected', reason: 'operationNotApplicable' };
           break;
@@ -409,12 +412,14 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               target.fieldId,
               stub,
             );
-          else
-            if (
-              (await repository.updateStory(target.project, stub, target.optionId)) ===
-              'skipped'
-            )
-              return { kind: 'rejected', reason: 'operationNotApplicable' };
+          else if (
+            (await repository.updateStory(
+              target.project,
+              stub,
+              target.optionId,
+            )) === 'skipped'
+          )
+            return { kind: 'rejected', reason: 'operationNotApplicable' };
           break;
         case 'Agent':
           if (
@@ -434,16 +439,15 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               target.fieldId,
               stub,
             );
-          else
-            if (
-              (await repository.updateNextActionDate(
+          else if (
+            (await repository.updateNextActionDate(
               location.url,
               target.project,
               dateValue(nextActionDate),
               location.projectItemId,
-              )) === 'skipped'
-            )
-              return { kind: 'rejected', reason: 'operationNotApplicable' };
+            )) === 'skipped'
+          )
+            return { kind: 'rejected', reason: 'operationNotApplicable' };
           break;
         }
         case 'NextActionHour': {
@@ -454,15 +458,14 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               target.fieldId,
               stub,
             );
-          else
-            if (
-              (await repository.updateNextActionHour(
+          else if (
+            (await repository.updateNextActionHour(
               target.project,
               stub,
               nextActionHour,
-              )) === 'skipped'
-            )
-              return { kind: 'rejected', reason: 'operationNotApplicable' };
+            )) === 'skipped'
+          )
+            return { kind: 'rejected', reason: 'operationNotApplicable' };
           break;
         }
         case 'DependedIssue': {
