@@ -223,8 +223,8 @@ Options for workerRequestTextRead:
   --issueUrl <url>                                 GitHub issue URL the worker session takes ownership of (required)
 ```
 
-`StartPreparationUseCase` probes dispatch capacity before moving an issue to
-Preparation by invoking `aw --print-dispatch-host-load` with a 60-second
+The local-command dispatch-host-load repository probes dispatch capacity before
+moving an issue to Preparation by invoking `aw --print-dispatch-host-load` with a 60-second
 timeout. The command prints `<host> <load1> <cpu count>` per usable dispatch
 host. A worker launch admitted by this probe receives
 `AW_CPU_LOAD_ADMITTED_HOSTS` with the space-separated names of the admitting hosts.
