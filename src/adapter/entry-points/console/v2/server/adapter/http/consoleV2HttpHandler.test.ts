@@ -128,6 +128,55 @@ describe('createConsoleV2HttpHandler authentication and routing', () => {
     );
   });
 
+  it('maps project preparation limit route errors', async () => {
+    const dependencyError = new Error('preparation limit read failed');
+    const cases = [
+      {
+        name: 'missing dependency',
+        request: requestOf('http://example.test/v2/api/projects', {
+          'x-pv-token': 'secret-token',
+        }),
+        dependencies: {},
+        expected: jsonResponse(405, { error: 'methodNotAllowed' }),
+        expectedLoggedError: undefined,
+      },
+      {
+        name: 'non-GET method',
+        request: requestOf(
+          'http://example.test/v2/api/projects',
+          { 'x-pv-token': 'secret-token' },
+          'POST',
+        ),
+        dependencies: {},
+        expected: jsonResponse(405, { error: 'methodNotAllowed' }),
+        expectedLoggedError: undefined,
+      },
+      {
+        name: 'dependency rejection',
+        request: requestOf('http://example.test/v2/api/projects', {
+          'x-pv-token': 'secret-token',
+        }),
+        dependencies: {
+          readProjectPreparationLimits: jest
+            .fn()
+            .mockRejectedValue(dependencyError),
+        },
+        expected: jsonResponse(500, { error: 'internal' }),
+        expectedLoggedError: dependencyError,
+      },
+    ];
+
+    for (const testCase of cases) {
+      const { handler, logError } = handlerOf(testCase.dependencies);
+      await expect(handler(testCase.request)).resolves.toEqual(
+        testCase.expected,
+      );
+      if (testCase.expectedLoggedError === undefined)
+        expect(logError).not.toHaveBeenCalled();
+      else expect(logError).toHaveBeenCalledWith(testCase.expectedLoggedError);
+    }
+  });
+
   it('applies authentication before route matching and maps route methods', async () => {
     const cases = [
       {
