@@ -1,6 +1,6 @@
 import type {
   CandidateTask,
-  InboundDestination,
+  InboundNonSameEventDestination,
   InboundMessage,
   InboundTriageJudgement,
 } from '../../entities/inboundMessage/InboundMessage';
@@ -48,7 +48,12 @@ export const inboundBodyExcerptOf = (body: string): string =>
     : body.slice(0, INBOUND_BODY_EXCERPT_MAX_CHARACTERS);
 
 const recentInboundTaskBodyExcerptOf = (body: string): string =>
-  body.split('\n').slice(2).join('\n').slice(0, 500);
+  (() => {
+    const lines = body.split('\n');
+    const headerIndex = lines.findIndex((line) => line.startsWith('Sender: '));
+    const bodyStart = headerIndex === -1 ? 2 : headerIndex + 6;
+    return lines.slice(bodyStart).join('\n').slice(0, 500);
+  })();
 
 export const buildInboundTriagePrompt = (input: {
   criteriaText: string;
@@ -151,7 +156,7 @@ const destinationOf = (
   category: 'action' | 'record',
   candidateIssueUrl: unknown,
   candidateUrls: ReadonlySet<string>,
-): InboundDestination | null => {
+): InboundNonSameEventDestination | null => {
   if (typeof candidateIssueUrl !== 'string') return null;
   if (category === 'action' && candidateIssueUrl === 'new') {
     return { kind: 'newTask' };
@@ -173,34 +178,43 @@ const judgementOf = (
   if (typeof messageId !== 'string') return null;
   const candidateUrls = candidateUrlsByMessageId.get(messageId);
   if (candidateUrls === undefined) return null;
-  if (
-    sameEventMessageId !== undefined &&
-    (typeof sameEventMessageId !== 'string' ||
-      sameEventMessageId === messageId ||
-      !messageIds.has(sameEventMessageId))
-  )
-    return null;
   if (category === 'ignore') {
-    if (sameEventMessageId !== undefined) return null;
     return typeof candidateIssueUrl === 'string' &&
       candidateUrls.has(candidateIssueUrl)
       ? { messageId, category: 'ignore', connectedTaskUrl: candidateIssueUrl }
       : { messageId, category: 'ignore' };
   }
+  const normalizedSameEventMessageId =
+    typeof sameEventMessageId === 'string' &&
+    sameEventMessageId !== '' &&
+    sameEventMessageId !== 'none'
+      ? sameEventMessageId
+      : undefined;
+  if (
+    normalizedSameEventMessageId !== undefined &&
+    (normalizedSameEventMessageId === messageId ||
+      !messageIds.has(normalizedSameEventMessageId))
+  )
+    return null;
   if (category === 'action') {
-    if (
-      typeof sameEventMessageId === 'string' &&
-      sameEventMessageId !== messageId &&
-      messageIds.has(sameEventMessageId)
-    )
+    if (normalizedSameEventMessageId !== undefined) {
+      const fallbackDestination =
+        candidateIssueUrl === 'new'
+          ? { kind: 'newTask' as const }
+          : typeof candidateIssueUrl === 'string'
+            ? { kind: 'existingTask' as const, issueUrl: candidateIssueUrl }
+            : null;
+      if (fallbackDestination === null) return null;
       return {
         messageId,
         category: 'action',
         destination: {
           kind: 'sameEventMessage',
-          messageId: sameEventMessageId,
+          messageId: normalizedSameEventMessageId,
+          fallbackDestination,
         },
       };
+    }
     const destination = destinationOf(
       category,
       candidateIssueUrl,
@@ -211,19 +225,36 @@ const judgementOf = (
       : { messageId, category: 'action', destination };
   }
   if (category === 'record') {
-    if (
-      typeof sameEventMessageId === 'string' &&
-      sameEventMessageId !== messageId &&
-      messageIds.has(sameEventMessageId)
-    )
-      return {
+    if (normalizedSameEventMessageId !== undefined) {
+      const fallbackDestination =
+        candidateIssueUrl === undefined ||
+        candidateIssueUrl === null ||
+        candidateIssueUrl === 'none'
+          ? { kind: 'withoutDestination' as const }
+          : typeof candidateIssueUrl === 'string'
+            ? { kind: 'existingTask' as const, issueUrl: candidateIssueUrl }
+            : null;
+      if (fallbackDestination === null) return null;
+      const judgement: InboundTriageJudgement = {
         messageId,
         category: 'record',
         destination: {
           kind: 'sameEventMessage',
-          messageId: sameEventMessageId,
+          messageId: normalizedSameEventMessageId,
+          fallbackDestination,
         },
       };
+      if (candidateIssueUrl === undefined)
+        return {
+          messageId,
+          category: 'record',
+          destination: {
+            kind: 'sameEventMessage',
+            messageId: normalizedSameEventMessageId,
+          },
+        };
+      return judgement;
+    }
     if (candidateIssueUrl === null || candidateIssueUrl === 'none')
       return {
         messageId,
@@ -299,6 +330,14 @@ export const parseInboundTriageOutput = (
     if (judgement === null || !unjudged.has(judgement.messageId)) continue;
     judgements.push(judgement);
     unjudged.delete(judgement.messageId);
+    if (
+      judgement.category === 'ignore' &&
+      isRecord(raw) &&
+      typeof raw.sameEventMessageId === 'string' &&
+      raw.sameEventMessageId !== '' &&
+      raw.sameEventMessageId !== 'none'
+    )
+      unjudged.delete(raw.sameEventMessageId);
   }
   return { judgements, unjudgedMessageIds: [...unjudged] };
 };

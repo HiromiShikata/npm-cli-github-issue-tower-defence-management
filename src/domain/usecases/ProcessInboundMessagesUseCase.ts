@@ -404,16 +404,7 @@ export class ProcessInboundMessagesUseCase {
     input: ProcessInboundMessagesInput,
   ): Promise<ProcessInboundMessagesResult> {
     const runStartedAt = (this.dependencies.clock ?? (() => new Date()))();
-    const recentInboundTasks =
-      this.dependencies.taskRepository
-        .searchOpenTasksCreatedFromInboundSince === undefined
-        ? []
-        : await this.dependencies.taskRepository.searchOpenTasksCreatedFromInboundSince(
-            input.project.taskRepository,
-            new Date(
-              runStartedAt.getTime() - 24 * 60 * 60 * 1000,
-            ).toISOString(),
-          );
+    const recentInboundTasks: CandidateTask[] = [];
     const sameEventTaskUrlByMessageId = new Map<string, string>();
     const onGithubWritten = input.onGithubWritten;
     const outcomes: InboundMessageOutcome[] = [];
@@ -446,6 +437,22 @@ export class ProcessInboundMessagesUseCase {
     ];
     const hasDuplicateDelivery =
       input.messages.length !== uniqueMessages.length;
+    const hasMessagesToTriage = uniqueMessages.some(
+      (message) =>
+        !isSkippedInboundMessage(message, input.project.skipLabelIds) &&
+        !isCalendarNotificationInboundMessage(message),
+    );
+    if (
+      hasMessagesToTriage &&
+      this.dependencies.taskRepository
+        .searchOpenTasksCreatedFromInboundSince !== undefined
+    )
+      recentInboundTasks.push(
+        ...(await this.dependencies.taskRepository.searchOpenTasksCreatedFromInboundSince(
+          input.project.taskRepository,
+          new Date(runStartedAt.getTime() - 24 * 60 * 60 * 1000).toISOString(),
+        )),
+      );
     const messageOrder = new Map(
       uniqueMessages.map((message, index) => [
         inboundMessageKeyOf(message),
@@ -2102,17 +2109,21 @@ export class ProcessInboundMessagesUseCase {
                     category: judgement.category,
                     destination: { kind: 'existingTask', issueUrl },
                   };
-                return judgement.category === 'action'
-                  ? {
-                      messageId: judgement.messageId,
-                      category: 'action',
-                      destination: { kind: 'newTask' },
-                    }
-                  : {
-                      messageId: judgement.messageId,
-                      category: 'record',
-                      destination: { kind: 'withoutDestination' },
-                    };
+                if (judgement.category === 'action')
+                  return {
+                    messageId: judgement.messageId,
+                    category: 'action' as const,
+                    destination: judgement.destination.fallbackDestination ?? {
+                      kind: 'newTask',
+                    },
+                  };
+                return {
+                  messageId: judgement.messageId,
+                  category: 'record' as const,
+                  destination: judgement.destination.fallbackDestination ?? {
+                    kind: 'withoutDestination',
+                  },
+                };
               })()
             : judgement;
         const body = await this.act(
