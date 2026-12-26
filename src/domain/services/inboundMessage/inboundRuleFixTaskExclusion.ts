@@ -9,6 +9,7 @@ const CANDIDATE_SEARCH_METHOD_NAMES: ReadonlySet<string | symbol> = new Set([
   'searchOpenTasksRecordingSender',
   'searchOpenTasksMentioningSentMessages',
   'searchOpenTasksMentioningConversationAfterSentMessages',
+  'searchOpenTasksCreatedFromInboundSince',
 ]);
 
 type RepositoryMethod = (...args: unknown[]) => unknown;

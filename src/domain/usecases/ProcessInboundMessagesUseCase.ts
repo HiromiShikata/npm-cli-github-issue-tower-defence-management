@@ -403,7 +403,6 @@ export class ProcessInboundMessagesUseCase {
   private async executeWithinCycle(
     input: ProcessInboundMessagesInput,
   ): Promise<ProcessInboundMessagesResult> {
-    const runStartedAt = (this.dependencies.clock ?? (() => new Date()))();
     const recentInboundTasks: CandidateTask[] = [];
     const sameEventTaskUrlByMessageId = new Map<string, string>();
     const onGithubWritten = input.onGithubWritten;
@@ -437,22 +436,28 @@ export class ProcessInboundMessagesUseCase {
     ];
     const hasDuplicateDelivery =
       input.messages.length !== uniqueMessages.length;
-    const hasMessagesToTriage = uniqueMessages.some(
+    const messagesToTriage = uniqueMessages.filter(
       (message) =>
         !isSkippedInboundMessage(message, input.project.skipLabelIds) &&
         !isCalendarNotificationInboundMessage(message),
     );
     if (
-      hasMessagesToTriage &&
+      messagesToTriage.length > 0 &&
       this.dependencies.taskRepository
         .searchOpenTasksCreatedFromInboundSince !== undefined
-    )
+    ) {
+      // Tasks created up to 24 hours before the earliest message of this run can
+      // be the earlier notification of an event this run notifies again.
+      const earliestSentAtMs = Math.min(
+        ...messagesToTriage.map((message) => Date.parse(message.sentAtIso)),
+      );
       recentInboundTasks.push(
         ...(await this.dependencies.taskRepository.searchOpenTasksCreatedFromInboundSince(
           input.project.taskRepository,
-          new Date(runStartedAt.getTime() - 24 * 60 * 60 * 1000).toISOString(),
+          new Date(earliestSentAtMs - 24 * 60 * 60 * 1000).toISOString(),
         )),
       );
+    }
     const messageOrder = new Map(
       uniqueMessages.map((message, index) => [
         inboundMessageKeyOf(message),
@@ -912,8 +917,8 @@ export class ProcessInboundMessagesUseCase {
         aiItems,
         INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
       );
+      const earlierBatchesCompletion = previousBatchCompletion;
       const triagePromises = triageBatches.map(async (batch) => {
-        await previousBatchCompletion;
         const previousTurn = githubWriteTurn;
         let releaseTurn: () => void = () => undefined;
         githubWriteTurn = new Promise<void>((resolve) => {
@@ -947,6 +952,7 @@ export class ProcessInboundMessagesUseCase {
             },
             recentInboundTasks,
             sameEventTaskUrlByMessageId,
+            () => earlierBatchesCompletion,
           );
         } finally {
           releaseTurn();
@@ -1755,6 +1761,7 @@ export class ProcessInboundMessagesUseCase {
     acquireGithubTurn?: () => Promise<() => void>,
     recentInboundTasks: CandidateTask[] = [],
     sameEventTaskUrlByMessageId: Map<string, string> = new Map(),
+    awaitEarlierBatches: () => Promise<void> = async () => undefined,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     let judgements: InboundTriageJudgement[];
@@ -1763,7 +1770,10 @@ export class ProcessInboundMessagesUseCase {
       inboundMessageKeyOf(item.message),
     );
     onTriageStarted(triageMessageKeys);
-    try {
+    const runTriageOnce = async (): Promise<{
+      judgements: InboundTriageJudgement[];
+      unjudgedMessageIds: string[];
+    }> => {
       const run = await this.dependencies.triageRepository.runTriage({
         model: input.triageModel,
         prompt: buildInboundTriagePrompt({
@@ -1776,11 +1786,17 @@ export class ProcessInboundMessagesUseCase {
         inputTokens: run.inputTokens,
         outputTokens: run.outputTokens,
       });
-      ({ judgements, unjudgedMessageIds } = parseInboundTriageOutput(
-        run.rawText,
-        aiItems,
-        recentInboundTasks,
-      ));
+      return parseInboundTriageOutput(run.rawText, aiItems, recentInboundTasks);
+    };
+    try {
+      const recentTaskCountInPrompt = recentInboundTasks.length;
+      ({ judgements, unjudgedMessageIds } = await runTriageOnce());
+      // Earlier batches of this run may create tasks while this batch is being
+      // judged. Those tasks are the same-run candidates a later notification of
+      // their event must be recorded on, so the judgement is repeated with them.
+      await awaitEarlierBatches();
+      if (recentInboundTasks.length !== recentTaskCountInPrompt)
+        ({ judgements, unjudgedMessageIds } = await runTriageOnce());
     } catch (error) {
       const reason = errorReasonOf(error);
       for (const item of aiItems) {
@@ -2089,6 +2105,15 @@ export class ProcessInboundMessagesUseCase {
           outcomes,
         );
       }
+    }
+    for (const [
+      judgementIndex,
+      orderedJudgement,
+    ] of orderedJudgements.entries()) {
+      orderedJudgements[judgementIndex] =
+        judgements.find(
+          (judgement) => judgement.messageId === orderedJudgement.messageId,
+        ) ?? orderedJudgement;
     }
     for (const judgement of orderedJudgements) {
       const message = messageById.get(judgement.messageId);

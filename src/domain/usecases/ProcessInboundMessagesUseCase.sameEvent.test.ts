@@ -103,7 +103,7 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
     );
   });
 
-  it('waits for the previous batch write and lists same-run tasks in the next prompt', async () => {
+  it('judges a batch again with the tasks an earlier batch of the same run created', async () => {
     const createdTasks: Array<{ issueUrl: string; title: string }> = [];
     const createTask = jest.fn(async () => {
       const task = {
@@ -133,6 +133,18 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
           outputTokens: 1,
         };
       }
+      if (prompts.length === 2) {
+        // Judged before the first batch wrote its task: this judgement is discarded.
+        return {
+          rawText: JSON.stringify({
+            judgements: [
+              { messageId: 'd', category: 'action', candidateIssueUrl: 'new' },
+            ],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      }
       const issueUrl = createdTasks[0]?.issueUrl ?? 'new';
       return {
         rawText: JSON.stringify({
@@ -151,8 +163,9 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
       taskRepository: repositoryOf({ createTask, commentOnTask }),
     });
 
-    expect(prompts).toHaveLength(2);
-    expect(prompts[1]).toContain(createdTasks[0].issueUrl);
+    expect(prompts).toHaveLength(3);
+    expect(prompts[1]).not.toContain(createdTasks[0].issueUrl);
+    expect(prompts[2]).toContain(createdTasks[0].issueUrl);
     expect(commentOnTask).toHaveBeenCalledWith(
       createdTasks[0].issueUrl,
       expect.stringContaining('Payment of 12.34'),
@@ -168,10 +181,10 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
     };
     const createTask = jest.fn(async () => recentTask);
     const commentOnTask = jest.fn(async () => undefined);
-    const searchOpenTasksCreatedFromInboundSince = jest.fn(async () => [
-      recentTask,
-    ]);
-    const runTriage = jest.fn(async () => ({
+    const searchOpenTasksCreatedFromInboundSince = jest.fn(
+      async (_repositoryUrl: string, _createdSinceIso: string) => [recentTask],
+    );
+    const runTriage = jest.fn(async (_input: { prompt: string }) => ({
       rawText: JSON.stringify({
         judgements: [
           {
@@ -184,8 +197,6 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
       inputTokens: 1,
       outputTokens: 1,
     }));
-    const before = Date.now();
-
     await executeWith({
       messages: [message('only')],
       runTriage,
@@ -195,21 +206,12 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
         searchOpenTasksCreatedFromInboundSince,
       }),
     });
-    const after = Date.now();
-    const createdSinceIso = (
-      searchOpenTasksCreatedFromInboundSince.mock.calls as unknown as Array<
-        [string, string]
-      >
-    )[0][1];
-    const createdSince = Date.parse(createdSinceIso);
+    const createdSinceIso =
+      searchOpenTasksCreatedFromInboundSince.mock.calls[0][1];
 
     expect(searchOpenTasksCreatedFromInboundSince).toHaveBeenCalledTimes(1);
-    expect(createdSince).toBeGreaterThanOrEqual(before - 24 * 60 * 60 * 1000);
-    expect(createdSince).toBeLessThanOrEqual(after - 24 * 60 * 60 * 1000);
-    expect(
-      (runTriage.mock.calls as unknown as Array<[{ prompt: string }]>)[0][0]
-        .prompt,
-    ).toContain(recentTask.issueUrl);
+    expect(createdSinceIso).toBe('2026-12-24T00:00:00.000Z');
+    expect(runTriage.mock.calls[0][0].prompt).toContain(recentTask.issueUrl);
     expect(commentOnTask).toHaveBeenCalledWith(
       recentTask.issueUrl,
       expect.stringContaining('Payment of 12.34'),
@@ -223,7 +225,7 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
       title: 'Payment task',
     }));
     const commentOnTask = jest.fn(async () => undefined);
-    const runTriage = jest.fn(async () => ({
+    const runTriage = jest.fn(async (_input: { prompt: string }) => ({
       rawText: JSON.stringify({
         judgements: [
           {
@@ -245,10 +247,7 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
     });
 
     expect(runTriage).toHaveBeenCalledTimes(2);
-    expect(
-      (runTriage.mock.calls as unknown as Array<[{ prompt: string }]>)[1][0]
-        .prompt,
-    ).toContain('could not be parsed');
+    expect(runTriage.mock.calls[1][0].prompt).toContain('could not be parsed');
     expect(createTask).not.toHaveBeenCalled();
     expect(commentOnTask).not.toHaveBeenCalled();
   });
@@ -275,8 +274,11 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
       inputTokens: 1,
       outputTokens: 1,
     }));
-    const taskRepository = repositoryOf({ createTask, commentOnTask });
-    taskRepository.searchOpenTasksMentioning = jest.fn(async () => [candidate]);
+    const taskRepository = repositoryOf({
+      createTask,
+      commentOnTask,
+      searchOpenTasksCreatedFromInboundSince: jest.fn(async () => [candidate]),
+    });
 
     await executeWith({
       messages: [message('first'), message('second')],
