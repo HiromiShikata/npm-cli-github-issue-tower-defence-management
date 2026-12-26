@@ -73,6 +73,15 @@ const Harness = ({
   return children(screen);
 };
 
+const NotFoundAwareHarness = ({
+  children,
+}: {
+  children: (screen: ScreenData | null, notFound: boolean) => ReactNode;
+}) => {
+  const state = useProjectItemDetailScreen('project', 'item');
+  return children(state.screen, state.notFound);
+};
+
 import { useProjectItemDetailScreen } from './useProjectItemDetailScreen';
 
 describe('useProjectItemDetailScreen', () => {
@@ -110,6 +119,38 @@ describe('useProjectItemDetailScreen', () => {
 
     expect(container.textContent).toBe('empty');
     expect(reload).toHaveBeenCalledTimes(1);
+    root.unmount();
+  });
+
+  it('keeps the stored detail on screen when background sync reports not found', async () => {
+    openStore.mockResolvedValue({ close: vi.fn(), repositories: {} });
+    reload.mockReset();
+    reload.mockReturnValue(async () => ({
+      kind: 'reloaded',
+      screen: makeScreen('Stored detail'),
+    }));
+    sync.mockReturnValue(async () => 'notFound');
+
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <NotFoundAwareHarness>
+          {(screen, notFound) => (
+            <output>
+              {screen?.itemDetail?.detail?.body ?? 'empty'}
+              {notFound ? 'Item not found' : ''}
+            </output>
+          )}
+        </NotFoundAwareHarness>,
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain('Stored detail');
+    expect(container.textContent).not.toContain('Item not found');
     root.unmount();
   });
 });
