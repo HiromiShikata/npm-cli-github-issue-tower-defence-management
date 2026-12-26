@@ -216,7 +216,7 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
     );
   });
 
-  it('propagates a README fetch failure', async () => {
+  it('returns null for a README fetch failure', async () => {
     const fetchError = new Error('README fetch failed');
     const reader = createTdpmConsoleProjectSettingsReader({
       consoleProjectConfigDirectory: null,
@@ -227,6 +227,27 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
 
     await expect(
       reader.readMaximumPreparingIssuesCount('UMINO-1', projectUrl),
-    ).rejects.toBe(fetchError);
+    ).resolves.toBeNull();
+  });
+
+  it('warns when a README fetch fails', async () => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const reader = createTdpmConsoleProjectSettingsReader({
+        consoleProjectConfigDirectory: null,
+        readmeCacheOf: () => ({ getSingle: jest.fn(), setSingle: jest.fn() }),
+        resolveGithubToken: jest.fn().mockReturnValue('github-token'),
+        fetchReadme: jest
+          .fn()
+          .mockRejectedValue(new Error('README fetch failed')),
+      });
+
+      await expect(
+        reader.readMaximumPreparingIssuesCount('UMINO-1', projectUrl),
+      ).resolves.toBeNull();
+      expect(warnSpy).toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
