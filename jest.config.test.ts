@@ -100,7 +100,6 @@ describe('jest.config.js project split between the blocking test run and the liv
       listedTestFilePaths.map((filePath) => path.basename(filePath)),
     ).toEqual([
       'GraphqlProjectItemRepository.integration.test.ts',
-      // The applier live test writes only to GitHub project 49 and is intentionally in this project.
       'githubConsoleProjectFieldOperationApplier.integration.test.ts',
     ]);
   });
