@@ -310,10 +310,10 @@ const completedBodyRetryOutcomeOf = (
 };
 
 const taskBodyRecordsConversationAndSender = (
-  body: string | undefined,
+  body: string | null,
   message: InboundMessage,
 ): boolean => {
-  if (body === undefined || message.conversationId.length === 0) return false;
+  if (body === null || message.conversationId.length === 0) return false;
   const lines = body.split('\n').map((line) => line.trim());
   return (
     lines.includes(`Conversation id: ${message.conversationId}`) &&
@@ -1541,7 +1541,7 @@ export class ProcessInboundMessagesUseCase {
       ...identifierMatchedIssueUrls,
       ...threadMatchedWithRootSentRecords
         .filter((task) =>
-          taskBodyRecordsConversationAndSender(task.body, message),
+          taskBodyRecordsConversationAndSender(task.body ?? null, message),
         )
         .map((task) => task.issueUrl),
     ]);
