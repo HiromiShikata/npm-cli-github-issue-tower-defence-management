@@ -169,15 +169,42 @@ test.describe('V2 header parity acceptance criteria', () => {
       await openProject(page);
       const selector = page.getByRole('combobox', { name: 'Console version' });
       await expect(selector).toBeVisible();
-      await expect
-        .poll(() =>
-          selector.evaluate((element) => ({
-            clipped: element.scrollWidth > element.clientWidth,
-            insideHeader:
-              element.getBoundingClientRect().right <= window.innerWidth,
-          })),
-        )
-        .toEqual({ clipped: false, insideHeader: true });
+      const metrics = await selector.evaluate((element) => {
+        const style = window.getComputedStyle(element);
+        const rect = element.getBoundingClientRect();
+        const topRow = document.querySelector('header')?.firstElementChild;
+        if (!topRow) throw new Error('header top row missing');
+        const topRowRect = topRow.getBoundingClientRect();
+        const fontSize = Number.parseFloat(style.fontSize);
+        const computedLineHeight = Number.parseFloat(style.lineHeight);
+        const lineBoxHeight = Number.isNaN(computedLineHeight)
+          ? fontSize
+          : computedLineHeight;
+        return {
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+          scrollHeight: element.scrollHeight,
+          clientHeight: element.clientHeight,
+          boundingBoxHeight: rect.height,
+          boundingBoxTop: rect.top,
+          boundingBoxBottom: rect.bottom,
+          topRowTop: topRowRect.top,
+          topRowBottom: topRowRect.bottom,
+          insideViewport: rect.right <= window.innerWidth,
+          lineBoxHeight,
+          fontSize,
+        };
+      });
+      expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth);
+      expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
+      expect(metrics.boundingBoxTop).toBeGreaterThanOrEqual(metrics.topRowTop);
+      expect(metrics.boundingBoxBottom).toBeLessThanOrEqual(
+        metrics.topRowBottom,
+      );
+      expect(metrics.insideViewport).toBe(true);
+      expect(metrics.boundingBoxHeight).toBeGreaterThanOrEqual(
+        Math.max(metrics.lineBoxHeight, metrics.fontSize),
+      );
       await expect(selector.locator('xpath=..')).toHaveJSProperty(
         'nextElementSibling',
         null,
