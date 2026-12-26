@@ -419,7 +419,10 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       ],
       comments: [
         recordComment('2026-12-13T11:00:00.000Z'),
-        agentReport('2026-12-13T11:11:00.000Z'),
+        agentReport(
+          '2026-12-13T11:11:00.000Z',
+          'From: :robot: worker\n```json\n{"status":"done"}\n```\n> example-company example-name 2026-12-13T10:00:00Z: reply sent',
+        ),
       ],
       expectedWake: false,
     },
@@ -471,7 +474,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       expectedWake: true,
     },
     {
-      name: 'drops a held reservation when a later report does not quote the record',
+      name: 'wakes a held reservation when a later report does not quote the record',
       pending: [
         {
           issueUrl,
@@ -487,7 +490,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
           'From: :robot: worker\n```json\n{"unrelated":true}\n```',
         ),
       ],
-      expectedWake: false,
+      expectedWake: true,
     },
   ])('$name', async ({ pending, comments, expectedWake }) => {
     const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
@@ -791,7 +794,10 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       pending: [retained],
       comments: [
         recordComment('2026-12-13T11:00:00.000Z'),
-        agentReport('2026-12-13T11:11:00.000Z'),
+        agentReport(
+          '2026-12-13T11:11:00.000Z',
+          'From: :robot: worker\n```json\n{"status":"done"}\n```\n> example-company example-name 2026-12-13T10:00:00Z: reply sent',
+        ),
       ],
     });
     const result = await awaiting.useCase.execute({
@@ -809,40 +815,71 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     });
   });
 
-  it('drops a held reservation for a later result-JSON report even when the report does not reference the record', async () => {
-    const pending = inputPendingFor(issueUrl);
-    const preparation = makeWakeUseCase({
-      issue: { url: issueUrl, status: 'Preparation' },
+  const gmailSource: InboundMessageSource = {
+    channel: 'gmail',
+    messageId: 'g1',
+    sentAtIso: '2026-12-25T09:42:33.000Z',
+  };
+  it.each<{
+    name: string;
+    reportCreatedAt: string;
+    reportContent: string;
+    expectedWake: boolean;
+  }>([
+    {
+      name: 'drops a held reservation when a later report quotes the record instant',
+      reportCreatedAt: '2026-12-25T11:11:00.000Z',
+      reportContent:
+        'From: :robot: worker\n```json\n{"status":"done"}\n```\n> example-company example-name 2026-12-25T09:42:33Z: reply sent',
+      expectedWake: false,
+    },
+    {
+      name: 'wakes a held reservation when a later report does not quote the record instant',
+      reportCreatedAt: '2026-12-25T11:11:00.000Z',
+      reportContent: 'From: :robot: worker\n```json\n{"status":"done"}\n```',
+      expectedWake: true,
+    },
+    {
+      name: 'wakes a held reservation when a report quotes the instant but predates the record',
+      reportCreatedAt: '2026-12-25T10:55:00.000Z',
+      reportContent:
+        'From: :robot: worker\n```json\n{"status":"done"}\n```\n> example-company example-name 2026-12-25T09:42:33Z: reply sent',
+      expectedWake: true,
+    },
+  ])('$name', async ({ reportCreatedAt, reportContent, expectedWake }) => {
+    const pending: InboundWakePending[] = [
+      {
+        issueUrl,
+        recordedAtIso: '2026-12-25T11:10:00.000Z',
+        heldInPreparation: true,
+        messageSource: gmailSource,
+      },
+    ];
+    const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
       pending,
-    });
-    await preparation.useCase.execute({
-      projectUrl,
-      nowIso: '2026-12-13T12:00:00.000Z',
-      dryRun: false,
-    });
-    const retained: InboundWakePending = {
-      ...pending[0],
-      heldInPreparation: true,
-    };
-    const awaiting = makeWakeUseCase({
-      pending: [retained],
       comments: [
-        recordComment('2026-12-13T11:00:00.000Z'),
-        agentReport('2026-12-13T11:11:00.000Z'),
+        {
+          content:
+            'Sender: sender@example.com\nSent at (UTC): 2026-12-25T09:42:33.000Z\nChannel: gmail\nConversation id: conversation-1',
+          createdAt: new Date('2026-12-25T11:00:00.000Z'),
+        },
+        agentReport(reportCreatedAt, reportContent),
       ],
     });
-    const result = await awaiting.useCase.execute({
+    const result = await useCase.execute({
       projectUrl,
-      nowIso: '2026-12-13T13:00:00.000Z',
+      nowIso: '2026-12-25T12:00:00.000Z',
       dryRun: false,
     });
-    expect(result.woken).toEqual([]);
-    expect(result.skipped).toEqual([
-      { issueUrl, reason: 'agentReportAfterRecord' },
-    ]);
-    expect(awaiting.issueRepository.updateStatus).not.toHaveBeenCalled();
-    expect(awaiting.wakeStateRepository.updatePending).toHaveBeenCalledWith({
-      remove: [retained],
+    expect(result.woken).toHaveLength(expectedWake ? 1 : 0);
+    expect(result.skipped).toEqual(
+      expectedWake ? [] : [{ issueUrl, reason: 'agentReportAfterRecord' }],
+    );
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(
+      expectedWake ? 1 : 0,
+    );
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: pending,
       replace: [],
     });
   });
