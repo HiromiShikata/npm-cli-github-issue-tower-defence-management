@@ -699,8 +699,11 @@ export const createGithubConsoleProjectOperationApplier = (
   };
 };
 
-const parseProjectReadmeConfig = (readme: string): { maximumPreparingIssuesCount?: number } => {
-  const match = /<details>\s*<summary>config<\/summary>([\s\S]*?)<\/details>/i.exec(readme);
+const parseProjectReadmeConfig = (
+  readme: string,
+): { maximumPreparingIssuesCount?: number } => {
+  const match =
+    /<details>\s*<summary>config<\/summary>([\s\S]*?)<\/details>/i.exec(readme);
   if (!match) return {};
   const parsed: unknown = YAML.parse(match[1].trim());
   if (!isRecord(parsed)) return {};
@@ -713,7 +716,10 @@ const setProjectReadmeMaxPreparingIssuesCount = (
   readme: string,
   count: number,
 ): string => {
-  const match = /(<details>\s*<summary>config<\/summary>)([\s\S]*?)(<\/details>)/i.exec(readme);
+  const match =
+    /(<details>\s*<summary>config<\/summary>)([\s\S]*?)(<\/details>)/i.exec(
+      readme,
+    );
   if (!match) {
     return `${readme}\n<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: ${count}\n</details>\n`;
   }
@@ -738,14 +744,18 @@ const fetchProjectReadme = async (
     query: `query ProjectReadme($owner: String!, $number: Int!) { organization(login: $owner) { projectV2(number: $number) { readme } } user(login: $owner) { projectV2(number: $number) { readme } } }`,
     variables: { owner, number },
   });
-  if (!response.ok) throw new Error(`GraphQL request failed: HTTP ${response.status}`);
+  if (!response.ok)
+    throw new Error(`GraphQL request failed: HTTP ${response.status}`);
   const body: unknown = await response.json();
   if (!isRecord(body) || !isRecord(body.data))
     throw new Error('GitHub GraphQL response has an unexpected shape');
   const data = body.data;
   const organization = isRecord(data.organization) ? data.organization : null;
   const user = isRecord(data.user) ? data.user : null;
-  const organizationProject = organization && isRecord(organization.projectV2) ? organization.projectV2 : null;
+  const organizationProject =
+    organization && isRecord(organization.projectV2)
+      ? organization.projectV2
+      : null;
   const userProject = user && isRecord(user.projectV2) ? user.projectV2 : null;
   const readme = organizationProject?.readme ?? userProject?.readme;
   if (typeof readme === 'string' || readme === null) return readme;
@@ -762,7 +772,8 @@ const updateProjectV2Readme = async (
     query: `mutation UpdateProjectV2Readme($projectId: ID!, $readme: String!) { updateProjectV2(input: { projectId: $projectId, readme: $readme }) { projectV2 { id } } }`,
     variables: { projectId, readme },
   });
-  if (!response.ok) throw new Error(`Failed to update project README: HTTP ${response.status}`);
+  if (!response.ok)
+    throw new Error(`Failed to update project README: HTTP ${response.status}`);
 };
 
 export const createGithubProjectReadmeGateway = (
