@@ -6,6 +6,7 @@ import type {
 } from '../../entities/inboundMessage/InboundMessage';
 import { trackerKeyOf } from './inboundCandidateSearchTerms';
 import { eligibleCandidatesOf } from './inboundCandidateTaskMatch';
+import { INBOUND_TASK_COMMENT_HEADER_LABELS } from './inboundTaskComment';
 import { meetingNameOfInboundMessage } from './inboundMeetingNotes';
 import { occurrenceDateInSubjectOf } from './inboundOccurrenceDate';
 
@@ -52,7 +53,13 @@ const recentInboundTaskBodyExcerptOf = (body: string): string =>
     const lines = body.split('\n');
     const headerIndex = lines.findIndex((line) => line.startsWith('Sender: '));
     const bodyStart = headerIndex === -1 ? 2 : headerIndex + 6;
-    return lines.slice(bodyStart).join('\n').slice(0, 500);
+    // The sent time tells a notification of another sign-in or payment apart from
+    // the one the task records, so it stays in the excerpt with the body.
+    const sentAtLine = lines.find((line) =>
+      line.startsWith(`${INBOUND_TASK_COMMENT_HEADER_LABELS[1]}: `),
+    );
+    const excerpt = lines.slice(bodyStart).join('\n').slice(0, 500);
+    return sentAtLine === undefined ? excerpt : `${sentAtLine}\n${excerpt}`;
   })();
 
 export const buildInboundTriagePrompt = (input: {
@@ -100,7 +107,7 @@ export const buildInboundTriagePrompt = (input: {
     'Output only a JSON object, with no prose and no code fence, shaped as:',
     '{"judgements":[{"messageId":"<id>","category":"action|record|ignore","candidateIssueUrl":"<candidate URL, or new for action, or null for record without candidate>","sameEventMessageId":"<another message of this batch, when applicable>"}]}',
     'Give exactly one judgement per messageId listed.',
-    'Name another message of this batch in sameEventMessageId only when both messages notify the same event (the same payment: same amount and time; the same booking; the same case; or the same sign-in or authentication), even from different senders; otherwise omit it.',
+    'Name another message of this batch in sameEventMessageId only when both messages notify the same event (the same payment: same amount and time; the same booking; the same case; or the same sign-in or authentication, such as a sign-in notice and the token or code issued for that same sign-in), even from different senders; otherwise omit it.',
     `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the open tasks mentioning the conversation, followed by the most recently updated open tasks mentioning a platform identifier, a case identifier, the counterparty term or the extra term (the sender display name for a chat message, or the first phone number in the subject). A task sharing only the sender address is listed only when it waits for a follow-up from that sender, and is marked accordingly; record the message on that task only when it is the follow-up that task waits for, and judge a message about a different matter as if that task were not listed. Thread matches come first; the remaining candidates are balanced across the identifier, counterparty and extra-term matches. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`,
     `Meeting-notes notices may list up to ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE * 2} candidate tasks to include appended name matches.`,
     'A task that shares only the sender address with the message is never listed, because a sender address alone does not link a message to a task, except for the waiting follow-up route described above.',
@@ -121,7 +128,7 @@ export const buildInboundTriagePrompt = (input: {
     promptLines.push(
       '',
       '## Recent inbound tasks',
-      'These are tasks created from inbound messages in this run or in the previous 24 hours. record a message on one of these tasks only when the message notifies the same event as that task (same payment: same amount and time; same booking; same case; or the same sign-in or authentication), even from a different sender; a different event, including another payment to the same merchant, is judged as if these tasks were not listed.',
+      'These are tasks created from inbound messages in this run or in the previous 24 hours. record a message on one of these tasks only when the message notifies the same event as that task (same payment: same amount and time; same booking; same case; or the same sign-in or authentication, such as a sign-in notice and the token or code issued for that same sign-in), even from a different sender; a different event, including another payment to the same merchant, is judged as if these tasks were not listed.',
       ...input.recentInboundTasks.map(
         (task) =>
           `- ${task.issueUrl} ${truncateCharacters(task.title, INBOUND_TRIAGE_CANDIDATE_TITLE_MAX_CHARACTERS)}\n  body: ${recentInboundTaskBodyExcerptOf(task.body ?? '')}`,
@@ -201,7 +208,9 @@ const judgementOf = (
       const fallbackDestination =
         candidateIssueUrl === 'new'
           ? { kind: 'newTask' as const }
-          : typeof candidateIssueUrl === 'string'
+          : typeof candidateIssueUrl === 'string' &&
+              (candidateUrls.has(candidateIssueUrl) ||
+                recentTaskUrls.has(candidateIssueUrl))
             ? { kind: 'existingTask' as const, issueUrl: candidateIssueUrl }
             : null;
       if (fallbackDestination === null) return null;
@@ -231,7 +240,9 @@ const judgementOf = (
         candidateIssueUrl === null ||
         candidateIssueUrl === 'none'
           ? { kind: 'withoutDestination' as const }
-          : typeof candidateIssueUrl === 'string'
+          : typeof candidateIssueUrl === 'string' &&
+              (candidateUrls.has(candidateIssueUrl) ||
+                recentTaskUrls.has(candidateIssueUrl))
             ? { kind: 'existingTask' as const, issueUrl: candidateIssueUrl }
             : null;
       if (fallbackDestination === null) return null;

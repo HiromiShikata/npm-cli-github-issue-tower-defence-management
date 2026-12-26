@@ -43,6 +43,10 @@ class FakeTaskRepository implements InboundTaskRepository {
     this.calls.push('searchOpenTasksMentioningConversationAfterSentMessages');
     return this.results;
   }
+  async searchOpenTasksCreatedFromInboundSince(): Promise<CandidateTask[]> {
+    this.calls.push('searchOpenTasksCreatedFromInboundSince');
+    return this.results;
+  }
   async findTaskByExactTitleUpdatedSince(): Promise<CandidateTask | null> {
     this.calls.push('findTaskByExactTitleUpdatedSince');
     return ruleFixTask;
@@ -86,6 +90,14 @@ const searchCalls: {
     name: 'searchOpenTasksMentioningSentMessages',
     search: (repository) =>
       repository.searchOpenTasksMentioningSentMessages?.('o/r', []),
+  },
+  {
+    name: 'searchOpenTasksCreatedFromInboundSince',
+    search: (repository) =>
+      repository.searchOpenTasksCreatedFromInboundSince?.(
+        'o/r',
+        '2026-12-25T00:00:00.000Z',
+      ),
   },
   {
     name: 'searchOpenTasksMentioningConversationAfterSentMessages',
