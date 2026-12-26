@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Comment } from '../../domain/Comment';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem } from '../../domain/ProjectItem';
@@ -9,6 +9,10 @@ import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
 import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
 import { createInMemoryClock } from '../../usecase/inMemoryClock';
+import {
+  type PendingOperationDraft,
+  pendingOperationCreate,
+} from '../../usecase/pendingOperationCreate';
 import type { ScreenData } from '../../usecase/screenData';
 import { screenSnapshotRead } from '../../usecase/screenSnapshotRead';
 import { screenSnapshotReload } from '../../usecase/screenSnapshotReload';
@@ -698,56 +702,188 @@ describe('dexieLocalStore', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('completes one realistic submit path under 50 milliseconds', async () => {
-    const items = Array.from({ length: 1347 }, (_, index) => ({
-      ...item(`item-${index}`),
-      title: `Project item ${String(index).padStart(4, '0')} with a realistic cached title containing useful board context`,
-      nextActionDate: index % 3 === 0 ? date('2026-12-25T00:00:00Z') : null,
-      dependedIssueUrls:
-        index % 5 === 0
-          ? [`https://github.com/example/project/issues/${index}`]
-          : index % 7 === 0
-            ? [
-                'https://github.com/example/project/issues/1',
-                'https://github.com/example/project/issues/2',
-              ]
-            : [],
-    }));
-    const stories = Array.from({ length: 65 }, (_, index) =>
-      story(`story-${index}`),
-    );
-    await store.repositories.projectItemRepository.replaceAll(
-      'project-a',
-      items,
-    );
-    await store.repositories.storyRepository.replaceAll('project-a', stories);
-    for (let index = 0; index < 8; index += 1)
-      await store.repositories.pendingOperationRepository.save(
-        'project-a',
-        operation(`pending-${index}`, `2026-12-24T00:00:0${index}Z`),
+  it('redraws a submit of a 1347-item board from a fixed set of local-store requests', async () => {
+    const runSubmit = async () => {
+      const transactions: string[] = [];
+      const originalTransaction = IDBDatabase.prototype.transaction;
+      vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(
+        function (
+          this: IDBDatabase,
+          storeNames: string | Iterable<string>,
+          mode?: IDBTransactionMode,
+          options?: IDBTransactionOptions,
+        ) {
+          transactions.push(
+            `${typeof storeNames === 'string' ? storeNames : Array.from(storeNames).join(',')}:${mode ?? 'readonly'}`,
+          );
+          return originalTransaction.call(this, storeNames, mode, options);
+        },
       );
-    const startedAt = performance.now();
-    const loadedStories =
-      await store.repositories.storyRepository.listByProject('project-a');
-    const loadedItems =
-      await store.repositories.projectItemRepository.listByProject('project-a');
-    const loadedOperations =
-      await store.repositories.pendingOperationRepository.listByProject(
-        'project-a',
+      const localStore = await dexieOpenLocalStore({
+        indexedDB: new IDBFactory(),
+      });
+      const items = Array.from({ length: 1347 }, (_, index) =>
+        item(`item-${index}`),
       );
-    await store.repositories.pendingOperationRepository.save(
-      'project-a',
-      operation('submit-operation', '2026-12-24T00:00:09Z'),
+      const stories = Array.from({ length: 65 }, (_, index) =>
+        story(`story-${index}`),
+      );
+      await localStore.repositories.projectRepository.save(
+        project('project-a'),
+      );
+      await localStore.repositories.syncCursorRepository.save(
+        cursor('project-a'),
+      );
+      await localStore.repositories.screenSnapshotRepository.save({
+        ...screen(),
+        items,
+        stories,
+      });
+      await localStore.repositories.projectItemRepository.replaceAll(
+        'project-a',
+        items,
+      );
+      await localStore.repositories.storyRepository.replaceAll(
+        'project-a',
+        stories,
+      );
+      for (let index = 0; index < 8; index += 1)
+        await localStore.repositories.pendingOperationRepository.save(
+          'project-a',
+          operation(`pending-${index}`, `2026-12-24T00:00:0${index}Z`),
+        );
+
+      const requests: string[] = [];
+      transactions.length = 0;
+      const requestMethods = [
+        'add',
+        'clear',
+        'count',
+        'delete',
+        'get',
+        'getAll',
+        'getAllKeys',
+        'getKey',
+        'openCursor',
+        'openKeyCursor',
+        'put',
+      ] as const;
+      for (const method of requestMethods) {
+        const originalMethod = IDBObjectStore.prototype[method];
+        vi.spyOn(IDBObjectStore.prototype, method).mockImplementation(function (
+          this: IDBObjectStore,
+          ...arguments_: never[]
+        ) {
+          requests.push(`${this.name}:${method}`);
+          return Reflect.apply(originalMethod, this, arguments_);
+        });
+      }
+      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+      const xhrSpy = vi.fn();
+      const webSocketSpy = vi.fn();
+      const eventSourceSpy = vi.fn();
+      vi.stubGlobal('XMLHttpRequest', xhrSpy);
+      vi.stubGlobal('WebSocket', webSocketSpy);
+      vi.stubGlobal('EventSource', eventSourceSpy);
+      let result: Awaited<
+        ReturnType<ReturnType<typeof pendingOperationCreate>>
+      > | null = null;
+      let fetchCallCount = 0;
+      try {
+        result = await pendingOperationCreate({
+          localStore: localStore.repositories,
+          clock: createInMemoryClock(),
+        })({
+          pjcode: 'project-a',
+          screenUrl: '/projects/project-a/TodoByHuman',
+          draft: {
+            operationId: 'submit-operation',
+            kind: 'Status',
+            projectItemId: 'item-0',
+            value: { statusName: 'Done', commentBody: null },
+          } satisfies PendingOperationDraft,
+        });
+      } finally {
+        fetchCallCount = fetchSpy.mock.calls.length;
+        vi.restoreAllMocks();
+        vi.unstubAllGlobals();
+      }
+      const persisted =
+        await localStore.repositories.screenSnapshotRepository.load(
+          '/projects/project-a/TodoByHuman',
+        );
+      const pendingOperations =
+        await localStore.repositories.pendingOperationRepository.listByProject(
+          'project-a',
+        );
+      localStore.close();
+      if (result === null) throw new Error('Submit did not return a result');
+      return {
+        result,
+        persisted,
+        pendingOperations,
+        transactions,
+        requests,
+        fetchCallCount,
+        xhrCallCount: xhrSpy.mock.calls.length,
+        webSocketCallCount: webSocketSpy.mock.calls.length,
+        eventSourceCallCount: eventSourceSpy.mock.calls.length,
+      };
+    };
+
+    const outcome = await runSubmit();
+    const expectedTransactions = [
+      'pendingOperations:readonly',
+      'projects:readonly',
+      'pendingOperations:readwrite',
+      'syncCursors:readonly',
+      'screenSnapshots:readonly',
+      'stories:readonly',
+      'projectItems:readonly',
+      'pendingOperations:readonly',
+      'screenSnapshots:readwrite',
+      'screenSnapshots:readonly',
+      'pendingOperations:readonly',
+    ];
+    const expectedRequests = [
+      'pendingOperations:get',
+      'projects:get',
+      'pendingOperations:put',
+      'syncCursors:get',
+      'screenSnapshots:get',
+      'stories:getAll',
+      'projectItems:getAll',
+      'pendingOperations:getAll',
+      'screenSnapshots:put',
+    ];
+    expect(outcome.transactions).toEqual(expectedTransactions);
+    expect(outcome.requests).toEqual(expectedRequests);
+    expect(outcome.fetchCallCount).toBe(0);
+    expect(outcome.xhrCallCount).toBe(0);
+    expect(outcome.webSocketCallCount).toBe(0);
+    expect(outcome.eventSourceCallCount).toBe(0);
+    expect(outcome.result.kind).toBe('created');
+    if (outcome.result.kind !== 'created') throw new Error('Submit failed');
+    expect(outcome.result.screen.items).toHaveLength(1347);
+    expect(outcome.result.screen.stories).toHaveLength(65);
+    expect(outcome.result.screen.items[0]?.status).toBe('Done');
+    expect(outcome.pendingOperations).toHaveLength(9);
+    expect(
+      outcome.pendingOperations.map(({ operationId }) => operationId),
+    ).toEqual(
+      expect.arrayContaining([
+        'pending-0',
+        'pending-1',
+        'pending-2',
+        'pending-3',
+        'pending-4',
+        'pending-5',
+        'pending-6',
+        'pending-7',
+        'submit-operation',
+      ]),
     );
-    await store.repositories.screenSnapshotRepository.save({
-      ...screen(),
-      stories: loadedStories,
-      items: loadedItems,
-    });
-    const elapsedMs = performance.now() - startedAt;
-    expect(loadedStories).toHaveLength(65);
-    expect(loadedItems).toHaveLength(1347);
-    expect(loadedOperations).toHaveLength(8);
-    expect(elapsedMs).toBeLessThan(50);
+    expect(outcome.result.screen.snapshot).toEqual(outcome.persisted?.snapshot);
+    expect(outcome.persisted).toEqual(outcome.result.screen);
   });
 });
