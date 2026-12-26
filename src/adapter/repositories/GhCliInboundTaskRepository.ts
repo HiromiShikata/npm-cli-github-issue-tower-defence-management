@@ -28,7 +28,11 @@ import type {
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import { GitHubSearchPacer } from './GitHubSearchPacer';
 import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
-import { projectSearchQualifierOf } from '../../domain/services/projectSearchQualifierOf';
+import {
+  type ProjectBoardOwnerField,
+  projectBoardOf,
+  projectSearchQualifierOf,
+} from '../../domain/services/projectSearchQualifierOf';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
@@ -50,6 +54,87 @@ const isMentionedAtOrAfterSentMessage = (
 export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
   INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
 export const RECENT_OPEN_ISSUE_WINDOW_MS = 10 * 60 * 1000;
+export const BOARD_RECENT_ITEMS_MAX_PAGES = 30;
+
+const boardRecentItemsQueryOf = (
+  ownerField: ProjectBoardOwnerField,
+): string => `query InboundBoardRecentItems($owner: String!, $number: Int!, $searchQuery: String!, $after: String) {
+  ${ownerField}(login: $owner) {
+    projectV2(number: $number) {
+      items(first: 100, after: $after, query: $searchQuery) {
+        pageInfo { hasNextPage endCursor }
+        nodes { content { __typename ... on Issue { url title body state createdAt updatedAt } } }
+      }
+    }
+  }
+}`;
+
+type BoardIssue = {
+  url: string;
+  title: string;
+  body: string | null;
+  state: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+type BoardItemsPage = {
+  hasNextPage: boolean;
+  endCursor: string | null;
+  issues: BoardIssue[];
+};
+
+const unexpectedBoardResponseError = (label: string): Error =>
+  new Error(`project board response has an unexpected shape at ${label}`);
+
+const recordOf = (value: unknown, label: string): Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    throw unexpectedBoardResponseError(label);
+  const record: Record<string, unknown> = { ...value };
+  return record;
+};
+
+const stringOf = (value: unknown, label: string): string => {
+  if (typeof value !== 'string') throw unexpectedBoardResponseError(label);
+  return value;
+};
+
+const boardItemsPageOf = (
+  stdout: string,
+  ownerField: ProjectBoardOwnerField,
+): BoardItemsPage => {
+  const data = recordOf(recordOf(JSON.parse(stdout), 'root').data, 'data');
+  const owner = recordOf(data[ownerField], ownerField);
+  const project = recordOf(owner.projectV2, 'projectV2');
+  const items = recordOf(project.items, 'items');
+  const pageInfo = recordOf(items.pageInfo, 'pageInfo');
+  if (typeof pageInfo.hasNextPage !== 'boolean')
+    throw unexpectedBoardResponseError('pageInfo.hasNextPage');
+  if (!Array.isArray(items.nodes))
+    throw unexpectedBoardResponseError('items.nodes');
+  const issues = items.nodes.flatMap((node: unknown): BoardIssue[] => {
+    const content = recordOf(node, 'items.nodes[]').content;
+    if (typeof content !== 'object' || content === null) return [];
+    const issue = recordOf(content, 'content');
+    if (issue.__typename !== 'Issue') return [];
+    return [
+      {
+        url: stringOf(issue.url, 'content.url'),
+        title: stringOf(issue.title, 'content.title'),
+        body: issue.body === null ? null : stringOf(issue.body, 'content.body'),
+        state: stringOf(issue.state, 'content.state'),
+        createdAt: stringOf(issue.createdAt, 'content.createdAt'),
+        updatedAt: stringOf(issue.updatedAt, 'content.updatedAt'),
+      },
+    ];
+  });
+  return {
+    hasNextPage: pageInfo.hasNextPage,
+    endCursor:
+      typeof pageInfo.endCursor === 'string' ? pageInfo.endCursor : null,
+    issues,
+  };
+};
 
 const issueUrlPattern =
   /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/(\d+)$/;
@@ -418,9 +503,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             options?.matchAsCounterpartyName === true,
           )
         : items;
-    const recentItems = await this.recentOpenIssueItems(
-      searchScope.taskRepository,
-    );
+    const recentItems = await this.recentOpenIssueItems(searchScope);
     const recentMatches = recentItems.filter((item) =>
       itemMentionsTerm(
         item,
@@ -463,9 +546,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             options?.includeInboundWrittenComments === true,
           )
         : items;
-    const recentItems = await this.recentOpenIssueItems(
-      searchScope.taskRepository,
-    );
+    const recentItems = await this.recentOpenIssueItems(searchScope);
     const recentMatches = recentItems.filter((item) =>
       terms.some((term) => itemMentionsTerm(item, term, searchInTitle)),
     );
@@ -485,9 +566,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       conversationId,
       100,
     );
-    const recentItems = await this.recentOpenIssueItems(
-      searchScope.taskRepository,
-    );
+    const recentItems = await this.recentOpenIssueItems(searchScope);
     const candidates = this.mergeCandidateTasks(recentItems, items);
     const matchingCandidates: CandidateTask[] = [];
     for (const candidate of candidates) {
@@ -1116,13 +1195,80 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   }
 
   private async recentOpenIssueItems(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
   ): Promise<SearchItem[]> {
-    const cached = this.recentOpenIssueItemsCache.get(taskRepository);
+    const cacheKey = JSON.stringify([
+      searchScope.taskRepository,
+      searchScope.projectUrl,
+    ]);
+    const cached = this.recentOpenIssueItemsCache.get(cacheKey);
     if (cached !== undefined) return cached;
-    const listing = this.loadRecentOpenIssueItems(taskRepository);
-    this.recentOpenIssueItemsCache.set(taskRepository, listing);
+    const listing = Promise.all([
+      this.loadRecentOpenIssueItems(searchScope.taskRepository),
+      this.loadBoardRecentOpenIssueItems(searchScope.projectUrl),
+    ]).then(([repositoryItems, boardItems]) => [
+      ...repositoryItems,
+      ...boardItems,
+    ]);
+    this.recentOpenIssueItemsCache.set(cacheKey, listing);
     return listing;
+  }
+
+  private async loadBoardRecentOpenIssueItems(
+    projectUrl: string,
+  ): Promise<SearchItem[]> {
+    const board = projectBoardOf(projectUrl);
+    const since = new Date(
+      this.clock().getTime() - RECENT_OPEN_ISSUE_WINDOW_MS,
+    );
+    const searchQuery = `is:issue is:open updated:>=${since.toISOString().slice(0, 10)}`;
+    const items: SearchItem[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < BOARD_RECENT_ITEMS_MAX_PAGES; page += 1) {
+      const result = await this.commandRunner.runCommand('gh', [
+        'api',
+        'graphql',
+        '-f',
+        `query=${boardRecentItemsQueryOf(board.ownerField)}`,
+        '-f',
+        `owner=${board.owner}`,
+        '-F',
+        `number=${board.number}`,
+        '-f',
+        `searchQuery=${searchQuery}`,
+        ...(after === null ? [] : ['-f', `after=${after}`]),
+      ]);
+      if (result.exitCode !== 0) {
+        const message = failureMessageOf('gh api graphql', result);
+        if (isSearchRateLimitStderr(result.stderr))
+          throw new InboundSearchRateLimitError(
+            message,
+            rateLimitResetEpochSecondsOf(result.stderr) ??
+              (await this.rateLimitResetEpochSeconds('core')),
+          );
+        throw new Error(message);
+      }
+      const itemsPage = boardItemsPageOf(result.stdout, board.ownerField);
+      for (const issue of itemsPage.issues) {
+        if (
+          issue.state === 'OPEN' &&
+          Date.parse(issue.updatedAt) >= since.getTime()
+        )
+          items.push({
+            htmlUrl: issue.url,
+            title: issue.title,
+            state: 'open',
+            hasBody: true,
+            body: issue.body,
+            createdAtIso: issue.createdAt,
+          });
+      }
+      if (!itemsPage.hasNextPage) return items;
+      after = itemsPage.endCursor;
+    }
+    throw new Error(
+      `project board recent-item listing has more than ${BOARD_RECENT_ITEMS_MAX_PAGES} pages of items`,
+    );
   }
 
   private async loadRecentOpenIssueItems(
@@ -1282,7 +1428,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     issueRepositoryAndNumberOf(issueUrl);
     for (const bodyPart of bodyParts.slice(1))
       await this.commentOnTask(issueUrl, bodyPart);
-    this.recentOpenIssueItemsCache.delete(input.taskRepository);
+    this.recentOpenIssueItemsCache.clear();
     return { issueUrl, title: input.title };
   }
 }

@@ -6,6 +6,37 @@ import {
   GitHubSearchPacer,
 } from './GitHubSearchPacer';
 
+const isBoardRecentItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const boardEmptyResult = {
+  stdout: JSON.stringify({
+    data: {
+      user: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+      organization: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+    },
+  }),
+  stderr: '',
+  exitCode: 0,
+};
+
 describe('GitHubSearchPacer', () => {
   it('reserves request starts at the configured interval', async () => {
     let currentTime = 0;
@@ -76,6 +107,7 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     const searchStartTimes: number[] = [];
     const runner: LocalCommandRunner = {
       runCommand: jest.fn(async (_program, args) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.includes('search/issues')) {
           searchStartTimes.push(now());
           return {
@@ -156,6 +188,7 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
       let searchAttempts = 0;
       const runner: LocalCommandRunner = {
         runCommand: jest.fn(async (_program, args) => {
+          if (isBoardRecentItemsCall(args)) return boardEmptyResult;
           if (args.includes('rate_limit')) {
             return {
               stdout: `${resetAtEpochSeconds}\n`,
@@ -201,6 +234,7 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     const searchCalls: string[][] = [];
     const runner: LocalCommandRunner = {
       runCommand: jest.fn(async (_program, args) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.includes('search/issues')) {
           searchCalls.push(args);
           if (searchCalls.length <= 25)
@@ -246,6 +280,7 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     const searchCalls: string[][] = [];
     const runner: LocalCommandRunner = {
       runCommand: jest.fn(async (_program, args) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.includes('search/issues')) searchCalls.push(args);
         return {
           stdout: '',
