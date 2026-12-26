@@ -321,6 +321,7 @@ test('shows a cached production-size detail video within 200 ms on direct naviga
     const directDetailUrl = page.url();
     expect(new URL(directDetailUrl).hash).toMatch(/^#item\/.+/);
     console.log(`production-opened-detail-url: ${directDetailUrl}`);
+    await page.goto('about:blank');
     await page.goto(directDetailUrl, { waitUntil: 'commit' });
     await expect(page.locator('.console-detail-body video')).toHaveCount(1);
     const directElapsedMs = await readNavigationFirstFrameElapsedMs(page);
