@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
+import { rememberConsoleDirectDetailMedia } from '../../lib/consoleDirectDetailMediaWarmup';
 import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { colorFromEnum } from '../../logic/colors';
@@ -179,6 +180,20 @@ export const ConsoleItemDetail = ({
     loadingMediaReleaseRef.current?.();
     loadingMediaReleaseRef.current = null;
   }, [bodyIsLoading, commentsAreLoading]);
+  useEffect(() => {
+    if (bodyIsLoading || commentsAreLoading) return;
+    void rememberConsoleDirectDetailMedia(item.projectItemId, item.url, [
+      body,
+      ...comments.map((comment) => comment.body),
+    ]);
+  }, [
+    body,
+    bodyIsLoading,
+    comments,
+    commentsAreLoading,
+    item.projectItemId,
+    item.url,
+  ]);
   const resolvedState = state?.state ?? 'open';
   const merged = state?.merged ?? false;
   const resolvedStateReason = state?.stateReason ?? '';
