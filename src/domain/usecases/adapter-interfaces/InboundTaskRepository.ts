@@ -17,6 +17,10 @@ export interface InboundTaskRepository {
     searchText: string,
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]>;
+  searchOpenTasksCreatedFromInboundSince?(
+    taskRepository: string,
+    createdSinceIso: string,
+  ): Promise<CandidateTask[]>;
   searchOpenTasksMentioningAny?(
     taskRepository: string,
     searchTexts: string[],

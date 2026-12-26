@@ -47,6 +47,17 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
       conversationId,
     );
   }
+  searchOpenTasksCreatedFromInboundSince(
+    taskRepository: string,
+    createdSinceIso: string,
+  ): Promise<CandidateTask[]> {
+    if (this.reader.searchOpenTasksCreatedFromInboundSince === undefined)
+      return Promise.resolve([]);
+    return this.reader.searchOpenTasksCreatedFromInboundSince(
+      taskRepository,
+      createdSinceIso,
+    );
+  }
   searchOpenTasksRecordingSender(
     taskRepository: string,
     senderAddress: string,
