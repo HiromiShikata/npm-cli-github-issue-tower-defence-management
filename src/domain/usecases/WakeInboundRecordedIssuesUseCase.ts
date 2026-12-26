@@ -67,8 +67,10 @@ export class WakeInboundRecordedIssuesUseCase {
     private readonly dependencies: {
       wakeStateRepository: {
         readPending(): Promise<InboundWakePending[]>;
-        writePending(entries: InboundWakePending[]): Promise<void>;
-        removePending?(entries: InboundWakePending[]): Promise<void>;
+        updatePending(input: {
+          remove: InboundWakePending[];
+          replace: InboundWakePending[];
+        }): Promise<void>;
       };
       projectRepository: {
         findProjectIdByUrl(projectUrl: string): Promise<string | null>;
@@ -232,32 +234,21 @@ export class WakeInboundRecordedIssuesUseCase {
       }
     }
     if (!input.dryRun) {
-      const retained = [
-        ...split.notDue,
-        ...split.due
-          .filter(
-            (entry) =>
-              failedUrls.has(entry.issueUrl) ||
-              preparationUrls.has(entry.issueUrl),
-          )
-          .map((entry) =>
-            preparationUrls.has(entry.issueUrl)
-              ? { ...entry, heldInPreparation: true as const }
-              : entry,
-          ),
-      ];
-      const removed = split.due.filter(
+      const remove = split.due.filter(
         (entry) =>
           !failedUrls.has(entry.issueUrl) &&
           !preparationUrls.has(entry.issueUrl),
       );
-      if (removed.length === 0 && !preparationUrls.size) return result;
-      if (
-        this.dependencies.wakeStateRepository.removePending &&
-        !preparationUrls.size
-      )
-        await this.dependencies.wakeStateRepository.removePending(removed);
-      else await this.dependencies.wakeStateRepository.writePending(retained);
+      const replace: InboundWakePending[] = [];
+      for (const entry of split.due) {
+        if (preparationUrls.has(entry.issueUrl))
+          replace.push({ ...entry, heldInPreparation: true });
+      }
+      if (remove.length || replace.length)
+        await this.dependencies.wakeStateRepository.updatePending({
+          remove,
+          replace,
+        });
     }
     return result;
   }
