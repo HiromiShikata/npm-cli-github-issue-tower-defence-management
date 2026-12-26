@@ -43,6 +43,7 @@ module.exports = {
         '/src/adapter/entry-points/console/v2/ui/',
         '/scripts/typescript/',
         '/src/adapter/repositories/issue/GraphqlProjectItemRepository.integration.test.ts',
+        '/src/adapter/repositories/ClaudeCliInboundWorkNeedGateRepository.integration.test.ts',
       ],
     },
     {
@@ -57,6 +58,7 @@ module.exports = {
       transformIgnorePatterns: ['<rootDir>/node_modules/(?!(ky|commander)/)'],
       testMatch: [
         '<rootDir>/src/adapter/repositories/issue/GraphqlProjectItemRepository.integration.test.ts',
+        '<rootDir>/src/adapter/repositories/ClaudeCliInboundWorkNeedGateRepository.integration.test.ts',
       ],
     },
     {

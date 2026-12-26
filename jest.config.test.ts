@@ -89,16 +89,23 @@ describe('jest.config.js project split between the blocking test run and the liv
     expect(listedTestFileNames).not.toContain(
       'GraphqlProjectItemRepository.integration.test.ts',
     );
+    expect(listedTestFileNames).not.toContain(
+      'ClaudeCliInboundWorkNeedGateRepository.integration.test.ts',
+    );
   });
 
-  it('lists exactly GraphqlProjectItemRepository.integration.test.ts when selecting the backend-live-integration project', () => {
+  it('lists exactly the live-credentialed integration test files when selecting the backend-live-integration project', () => {
     const listedTestFilePaths = runJestListTests([
       'backend-live-integration',
     ]).filter(isTestFilePath);
 
-    expect(listedTestFilePaths).toHaveLength(1);
-    expect(path.basename(listedTestFilePaths[0])).toBe(
-      'GraphqlProjectItemRepository.integration.test.ts',
+    expect(
+      listedTestFilePaths.map((filePath) => path.basename(filePath)).sort(),
+    ).toEqual(
+      [
+        'ClaudeCliInboundWorkNeedGateRepository.integration.test.ts',
+        'GraphqlProjectItemRepository.integration.test.ts',
+      ].sort(),
     );
   });
 
