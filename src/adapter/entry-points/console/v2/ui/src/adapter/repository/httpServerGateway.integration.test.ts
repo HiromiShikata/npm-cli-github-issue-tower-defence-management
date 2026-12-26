@@ -3,15 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { createConsoleV2HttpHandler } from '../../../../server/adapter/http/consoleV2HttpHandler';
 import { createConsoleV2NodeHttpServer } from '../../../../server/adapter/http/consoleV2NodeHttpServer';
 import type { ConsoleChangeLog } from '../../../../server/domain/consoleChangeLog';
+import type { ConsoleOperation } from '../../../../server/domain/consoleOperation';
 import type { ConsoleProject } from '../../../../server/domain/consoleProject';
 import type { ConsoleProjectItem } from '../../../../server/domain/consoleProjectItem';
 import type { ConsoleStory } from '../../../../server/domain/consoleStory';
 import { consoleChangeLogReadChangesAfter } from '../../../../server/usecase/consoleChangeLogReadChangesAfter';
 import { consoleChangeLogReadFullSnapshot } from '../../../../server/usecase/consoleChangeLogReadFullSnapshot';
-import {
-  createHttpServerGateway,
-  ServerGatewayContractError,
-} from './httpServerGateway';
+import type { ConsoleOperationApplyResult } from '../../../../server/usecase/consoleOperationApply';
+import { createHttpServerGateway } from './httpServerGateway';
 import { createSseServerChangeStream } from './sseServerChangeStream';
 
 const listen = async (server: http.Server): Promise<number> => {
@@ -31,6 +30,10 @@ const createServerFixture = async (
     githubProjectUrl: 'https://github.com/example/known',
   },
   stories: ConsoleStory[] = [],
+  operationApply?: (
+    projectCode: string,
+    operation: ConsoleOperation,
+  ) => Promise<ConsoleOperationApplyResult>,
 ) => {
   const logs = new Map<string, ConsoleChangeLog>();
   if (changeLog) logs.set(changeLog.projectCode, changeLog);
@@ -72,6 +75,7 @@ const createServerFixture = async (
     streamPollIntervalMilliseconds: 1,
     waitMilliseconds: async () => undefined,
     logError: () => undefined,
+    operationApply,
   });
   const server = createConsoleV2NodeHttpServer({
     handle: handler,
@@ -221,22 +225,54 @@ describe('V2 server adapter integration', () => {
     }
   });
 
-  it('documents the missing operation route as a contract error', async () => {
-    const fixture = await createServerFixture([]);
-    try {
-      const gateway = createHttpServerGateway({
-        baseUrl: `http://127.0.0.1:${fixture.port}`,
-        fetch: authenticatedFetch,
-      });
-      const result = gateway.submitOperation('known', {
-        operationId: 'op-1',
-        projectItemId: 'item-1',
-        value: { kind: 'Close', isClosed: true },
-      });
-      await expect(result).rejects.toBeInstanceOf(ServerGatewayContractError);
-      await expect(result).rejects.toThrow('404');
-    } finally {
-      await fixture.close();
+  it('submits operations through the real server and returns its outcome', async () => {
+    const cases: ReadonlyArray<{
+      outcome: ConsoleOperationApplyResult;
+      expected: { kind: 'applied' } | { kind: 'rejected'; reason: string };
+    }> = [
+      { outcome: { kind: 'applied' }, expected: { kind: 'applied' } },
+      {
+        outcome: { kind: 'rejected', reason: 'projectItemClosedElsewhere' },
+        expected: {
+          kind: 'rejected',
+          reason: 'projectItemClosedElsewhere',
+        },
+      },
+    ];
+
+    for (const testCase of cases) {
+      let receivedOperation: ConsoleOperation | undefined;
+      const fixture = await createServerFixture(
+        [],
+        undefined,
+        undefined,
+        [],
+        async (_projectCode, operation) => {
+          receivedOperation = operation;
+          return testCase.outcome;
+        },
+      );
+      try {
+        const gateway = createHttpServerGateway({
+          baseUrl: `http://127.0.0.1:${fixture.port}`,
+          fetch: authenticatedFetch,
+        });
+        await expect(
+          gateway.submitOperation('known', {
+            operationId: 'op-1',
+            projectItemId: 'item-1',
+            value: { kind: 'Close', isClosed: true },
+          }),
+        ).resolves.toEqual(testCase.expected);
+        expect(receivedOperation).toEqual({
+          operationId: 'op-1',
+          projectItemId: 'item-1',
+          kind: 'Close',
+          value: { kind: 'Close', isClosed: true },
+        });
+      } finally {
+        await fixture.close();
+      }
     }
   });
 
