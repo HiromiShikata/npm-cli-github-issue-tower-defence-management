@@ -1410,7 +1410,7 @@ export class ApiV3CheerioRestIssueRepository
       await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
         status: statusOption?.name ?? null,
       });
-    return outcome;
+    if (outcome === 'skipped') return 'skipped';
   };
 
   convertProjectItemToIssue = (item: ProjectItem): Issue => {

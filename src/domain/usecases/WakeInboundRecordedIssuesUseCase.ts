@@ -53,7 +53,7 @@ export class WakeInboundRecordedIssuesUseCase {
           project: unknown,
           issue: unknown,
           statusId: string,
-        ): Promise<void>;
+        ): Promise<unknown>;
         clearProjectField(
           project: unknown,
           fieldId: string,
