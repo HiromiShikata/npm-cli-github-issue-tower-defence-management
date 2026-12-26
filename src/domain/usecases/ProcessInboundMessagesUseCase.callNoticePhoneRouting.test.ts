@@ -188,7 +188,7 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     expect(fakes.findTaskByExactTitleUpdatedSince).not.toHaveBeenCalled();
   });
 
-  it('does not enable inbound-written comments for a platform identifier search', async () => {
+  it('enables inbound-written comments for a platform identifier search', async () => {
     const fakes = await run({
       inbound: {
         ...callNotice,
@@ -201,12 +201,12 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
       project.taskRepository,
       '123456',
-      { includeComments: true },
+      { includeComments: true, includeInboundWrittenComments: true },
     );
     expect(fakes.searchOpenTasksMentioning).not.toHaveBeenCalledWith(
       project.taskRepository,
       '123456',
-      { includeComments: true, includeInboundWrittenComments: true },
+      { includeComments: true },
     );
   });
 
