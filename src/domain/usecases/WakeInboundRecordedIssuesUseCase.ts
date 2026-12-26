@@ -166,6 +166,7 @@ export class WakeInboundRecordedIssuesUseCase {
     };
     const failedUrls = new Set<string>();
     const preparationUrls = new Set<string>();
+    const heldLookupFailedUrls = new Set<string>();
     const seen = new Set<string>();
     for (const entry of split.due) {
       if (seen.has(entry.issueUrl)) continue;
@@ -199,11 +200,23 @@ export class WakeInboundRecordedIssuesUseCase {
             dueEntry.heldInPreparation &&
             Boolean(dueEntry.messageSource?.sentAtIso),
         );
-        const comments: unknown[] = needsComments
-          ? await this.dependencies.issueCommentRepository.getCommentsFromIssue(
-              { url: entry.issueUrl },
-            )
-          : [];
+        let comments: unknown[] = [];
+        if (needsComments) {
+          try {
+            comments =
+              await this.dependencies.issueCommentRepository.getCommentsFromIssue(
+                { url: entry.issueUrl },
+              );
+          } catch (error) {
+            heldLookupFailedUrls.add(entry.issueUrl);
+            result.failed.push({
+              issueUrl: entry.issueUrl,
+              reason: reasonOf(error),
+            });
+            if (dueEntries.every((dueEntry) => dueEntry.heldInPreparation))
+              continue;
+          }
+        }
         const canDrop = dueEntries.every((dueEntry) => {
           if (!dueEntry.heldInPreparation) return false;
           const recordTime = recordCommentTimeOf(
@@ -267,7 +280,10 @@ export class WakeInboundRecordedIssuesUseCase {
       const remove = split.due.filter(
         (entry) =>
           !failedUrls.has(entry.issueUrl) &&
-          !preparationUrls.has(entry.issueUrl),
+          !preparationUrls.has(entry.issueUrl) &&
+          !(
+            entry.heldInPreparation && heldLookupFailedUrls.has(entry.issueUrl)
+          ),
       );
       const replace: InboundWakePending[] = [];
       for (const entry of split.due) {
