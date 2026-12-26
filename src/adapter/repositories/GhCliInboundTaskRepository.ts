@@ -112,6 +112,7 @@ const sendTimeIsoOf = (
   text: string,
   commentCreatedAtIso: string,
 ): string | null => {
+  if (/^Sent at \(UTC\): /m.test(text)) return null;
   const commentCreatedAt = Date.parse(commentCreatedAtIso);
   const timestamps = [
     ...text.matchAll(new RegExp(UTC_ISO_TIMESTAMP_PATTERN, 'g')),
@@ -122,7 +123,11 @@ const sendTimeIsoOf = (
     if (text.match(UTC_ISO_TIMESTAMP_PATTERN) === null) return null;
     return commentCreatedAtIso;
   }
-  return timestamps[timestamps.length - 1];
+  return timestamps.reduce((latestTimestamp, timestamp) =>
+    Date.parse(timestamp) > Date.parse(latestTimestamp)
+      ? timestamp
+      : latestTimestamp,
+  );
 };
 
 const sendRecordCounterpartyKeysOf = (
