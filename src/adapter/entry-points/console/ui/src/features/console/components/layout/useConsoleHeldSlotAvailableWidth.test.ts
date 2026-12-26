@@ -101,6 +101,33 @@ describe('useConsoleHeldSlotAvailableWidth', () => {
         expected: 164,
       },
       {
+        name: 'the version selector bound is measured at 412 px',
+        input: {
+          barWidth: 412,
+          controls: [{ left: 100, top: 27, width: 48, height: 16 }],
+          versionSelector: { left: 348, top: 4, width: 56, height: 28 },
+        },
+        expected: 192,
+      },
+      {
+        name: 'the version selector bound is measured at 411 px',
+        input: {
+          barWidth: 411,
+          controls: [{ left: 100, top: 27, width: 48, height: 16 }],
+          versionSelector: { left: 347, top: 4, width: 56, height: 28 },
+        },
+        expected: 191,
+      },
+      {
+        name: 'the version selector bound is measured at 1280 px',
+        input: {
+          barWidth: 1280,
+          controls: [{ left: 600, top: 27, width: 48, height: 16 }],
+          versionSelector: { left: 1216, top: 4, width: 56, height: 28 },
+        },
+        expected: 560,
+      },
+      {
         name: 'a control further left does not change the bound',
         input: {
           barWidth: 411,
