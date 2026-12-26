@@ -112,4 +112,48 @@ describe('console web push HTTP contract', () => {
       expect.objectContaining({ statusCode: 200, body: { ok: true } }),
     );
   });
+
+  it('returns the VAPID public key from the enabled projects endpoint', async () => {
+    const response = await request(server, 'GET', '/api/projects');
+
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toEqual(
+      expect.objectContaining({ webPushVapidPublicKey: 'fake-public-key' }),
+    );
+  });
+
+  it('keeps the projects response and subscription route unchanged when disabled', async () => {
+    const disabledServer = await startWebServer({
+      accessToken: token,
+      uiDistDir: path.join(dataDirectory, 'ui-dist-disabled'),
+      consoleDataOutputDir: dataDirectory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository: mock<IssueRepository>(),
+      resolveProject: async () => null,
+      isPjcodeConfigured: () => false,
+      port: 0,
+    });
+
+    try {
+      const projects = await request(disabledServer, 'GET', '/api/projects');
+      expect(projects.statusCode).toBe(200);
+      expect(projects.body).not.toHaveProperty('webPushVapidPublicKey');
+
+      const subscription = await request(
+        disabledServer,
+        'PUT',
+        '/api/web-push-subscriptions',
+        {
+          endpoint: 'https://push.example/subscription',
+          keys: { p256dh: 'key', auth: 'auth' },
+        },
+      );
+      expect(subscription.statusCode).toBe(404);
+    } finally {
+      await stopWebServer(disabledServer);
+    }
+  });
 });
