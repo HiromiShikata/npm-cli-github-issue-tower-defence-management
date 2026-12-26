@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PendingOperation } from './PendingOperation';
+import type { PendingOperation, PendingOperationValue } from './PendingOperation';
 import type { ProjectItem } from './ProjectItem';
 import { overlayProjectItemWithPendingOperations } from './ProjectItemOverlay';
 
@@ -23,7 +23,7 @@ const item: ProjectItem = {
 
 const valueOperation = (
   operationId: string,
-  kind: Extract<PendingOperation, { value: unknown }>['kind'],
+  kind: PendingOperationValue['kind'],
   value: Extract<PendingOperation, { value: unknown }>['value'],
   state: PendingOperation['state'] = 'Queued',
   projectItemId = 'item-1',
@@ -278,7 +278,7 @@ describe('ProjectItemOverlay', () => {
 
   it('leaves value-carrying non-field operations unchanged', () => {
     const cases: Array<{
-      kind: PendingOperationKind;
+      kind: PendingOperationValue['kind'];
       value: Extract<PendingOperation, { value: unknown }>['value'];
     }> = [
       {
