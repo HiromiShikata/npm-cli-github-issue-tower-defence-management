@@ -839,6 +839,25 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     return mentionDecidingBodies;
   }
 
+  private async issueBodyOf(htmlUrl: string): Promise<string | null> {
+    const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      `repos/${repository}/issues/${number}`,
+    ]);
+    if (result.exitCode !== 0)
+      throw new Error(failureMessageOf('gh issue lookup', result));
+    const parsed: unknown = JSON.parse(result.stdout);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      !('body' in parsed) ||
+      (typeof parsed.body !== 'string' && parsed.body !== null)
+    )
+      throw new Error('gh issue lookup returned an unexpected shape');
+    return parsed.body;
+  }
+
   private async issueCommentsOf(htmlUrl: string): Promise<SearchComment[]> {
     const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
     const result = await this.commandRunner.runCommand('gh', [
@@ -1224,18 +1243,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     message: InboundMessage,
   ): Promise<boolean> {
     const header = inboundTaskCommentHeaderOf(message);
-    const { repository } = issueRepositoryAndNumberOf(issueUrl);
-    const items = await this.searchIssueItems(
-      `repo:${repository} is:issue "${searchTermOf(message.senderAddress)}"`,
-      100,
-    );
-    if (
-      items.some(
-        (item) =>
-          item.htmlUrl === issueUrl && (item.body ?? '').includes(header),
-      )
-    )
-      return true;
+    const body = await this.issueBodyOf(issueUrl);
+    if (body !== null && body.includes(header)) return true;
     const comments = await this.issueCommentsOf(issueUrl);
     return comments.some((comment) => comment.body.includes(header));
   }
