@@ -1,3 +1,13 @@
+# [2.303.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.302.2...v2.303.0) (2026-12-26)
+
+### Bug Fixes
+
+* **console-v2:** draw the header rejected count from the pinned screen snapshot ([#4343](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4343)) ([d7b2d34](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d7b2d34ac7839f20585987fe0e7f19ca3844e84a))
+
+### Features
+
+* **console-v2:** deliver project patches and generated time from the read use cases ([#4379](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4379)) ([f4a70fb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f4a70fb491d1de1ca9ce6fa9079a5a03fac097b2))
+
 ## [2.302.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.302.1...v2.302.2) (2026-12-26)
 
 ### Bug Fixes
