@@ -62,6 +62,15 @@ export const createLocalStorageCacheConsoleProjectItemSource = (input: {
         pjcode: projectCode,
         name: cached.project.name,
         githubProjectUrl: cached.project.url,
+        ...(cached.project.agent === null
+          ? {}
+          : {
+              agentOptions: cached.project.agent.options.map((option) => ({
+                agentOptionId: option.id,
+                name: option.name,
+                color: option.color,
+              })),
+            }),
       },
       stories,
       projectItems,

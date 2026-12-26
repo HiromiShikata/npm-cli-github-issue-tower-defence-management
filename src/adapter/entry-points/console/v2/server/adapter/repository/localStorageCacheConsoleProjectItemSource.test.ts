@@ -210,6 +210,50 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
     });
   });
 
+  it('maps the cached agent field options to project agent options', async () => {
+    const source = createLocalStorageCacheConsoleProjectItemSource({
+      resolveProjectId: async () => 'project-1',
+      projectIssuesCacheReader: {
+        read: async () =>
+          cached(
+            [],
+            {},
+            {
+              ...project,
+              agent: {
+                name: 'Agent',
+                fieldId: 'agent-field-id',
+                options: [
+                  {
+                    id: 'agent-a',
+                    name: 'Agent A',
+                    color: 'BLUE',
+                    description: '',
+                  },
+                  {
+                    id: 'agent-b',
+                    name: 'Agent B',
+                    color: 'GREEN',
+                    description: '',
+                  },
+                ],
+              },
+            },
+          ),
+      },
+    });
+
+    await expect(source.readCurrent('UMINO-1')).resolves.toMatchObject({
+      kind: 'found',
+      project: {
+        agentOptions: [
+          { agentOptionId: 'agent-a', name: 'Agent A', color: 'BLUE' },
+          { agentOptionId: 'agent-b', name: 'Agent B', color: 'GREEN' },
+        ],
+      },
+    });
+  });
+
   it('returns no stories for a story-less project', async () => {
     const source = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => 'project-1',

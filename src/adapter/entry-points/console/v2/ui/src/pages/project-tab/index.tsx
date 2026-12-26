@@ -1,9 +1,15 @@
-import { useParams } from '@tanstack/react-router';
+import { useLocation, useParams } from '@tanstack/react-router';
 import { parseProjectTabName } from '../../domain/ProjectTabUrlSegment';
+import { StoryTabPage } from './stories';
 
 export const ProjectTabPage = () => {
-  const { tabSegment } = useParams({ strict: false }) as {
+  const { pjcode, tabSegment } = useParams({ strict: false }) as {
+    pjcode?: string;
     tabSegment?: string;
   };
-  return <h2>{parseProjectTabName(tabSegment ?? '') ?? 'Not found'}</h2>;
+  const screenUrl = useLocation({ select: (location) => location.pathname });
+  const tabName = parseProjectTabName(tabSegment ?? '');
+  if (tabName === 'Stories')
+    return <StoryTabPage pjcode={pjcode ?? ''} screenUrl={screenUrl} />;
+  return <h2>{tabName ?? 'Not found'}</h2>;
 };

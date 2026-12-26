@@ -12,7 +12,11 @@ import {
   PENDING_OPERATION_VALUE_KINDS,
   PROJECT_TARGETED_PENDING_OPERATION_KINDS,
 } from '../../domain/PendingOperation';
-import type { Project } from '../../domain/Project';
+import type {
+  Project,
+  ProjectAgentOption,
+  ProjectStatusOption,
+} from '../../domain/Project';
 import type { ProjectItem, ProjectItemKind } from '../../domain/ProjectItem';
 import { PROJECT_ITEM_KINDS } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
@@ -91,6 +95,8 @@ const string = (value: unknown): string => {
   if (typeof value !== 'string') throw new Error('Malformed row');
   return value;
 };
+const optionalString = (value: unknown): string | undefined =>
+  value === undefined ? undefined : string(value);
 const number = (value: unknown): number => {
   if (typeof value !== 'number' || !Number.isFinite(value))
     throw new Error('Malformed row');
@@ -113,6 +119,30 @@ const nullableIsoToDate = (value: unknown): Date | null =>
 const strings = (value: unknown): string[] => {
   if (!Array.isArray(value)) throw new Error('Malformed row');
   return value.map(string);
+};
+const projectStatusOptions = (
+  value: unknown,
+): ProjectStatusOption[] | undefined => {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error('Malformed row');
+  return value.map((entry) => {
+    const option = record(entry);
+    return { name: string(option.name), color: string(option.color) };
+  });
+};
+const projectAgentOptions = (
+  value: unknown,
+): ProjectAgentOption[] | undefined => {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error('Malformed row');
+  return value.map((entry) => {
+    const option = record(entry);
+    return {
+      agentOptionId: string(option.agentOptionId),
+      name: string(option.name),
+      color: string(option.color),
+    };
+  });
 };
 const oneOf = <T extends string>(value: unknown, values: readonly T[]): T => {
   const candidate = string(value);
@@ -169,6 +199,9 @@ export const fromProjectRow = (row: ProjectRow): Project => {
     pjcode: string(value.pjcode),
     name: string(value.name),
     githubProjectUrl: string(value.githubProjectUrl),
+    statusOptions: projectStatusOptions(value.statusOptions),
+    nameWithOwner: optionalString(value.nameWithOwner),
+    agentOptions: projectAgentOptions(value.agentOptions),
   };
 };
 

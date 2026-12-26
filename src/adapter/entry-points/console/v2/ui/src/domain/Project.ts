@@ -2,6 +2,7 @@ export type Project = {
   pjcode: string;
   name: string;
   githubProjectUrl: string;
+  nameWithOwner?: string;
   assigneeLogin?: string;
   visibleAssigneeLogins?: string[];
   workflowBlockerStoryName?: string | null;
@@ -15,6 +16,7 @@ export type ProjectStatusOption = {
 };
 
 export type ProjectAgentOption = {
+  agentOptionId: string;
   name: string;
   color: string;
 };
