@@ -23,11 +23,12 @@ export const startConsoleWebPushPolling = (input: {
   let send: ReturnType<typeof createConsoleWebPushSend> | null = null;
   let running = false;
   const timer = setInterval(() => {
+    if (running) return;
+    running = true;
     void (async () => {
-      const records = await input.store.list();
-      if (running || records.length === 0) return;
-      running = true;
       try {
+        const records = await input.store.list();
+        if (records.length === 0) return;
         send ??= createConsoleWebPushSend(input.options);
         let currentRevision: number;
         try {
@@ -38,9 +39,7 @@ export const startConsoleWebPushPolling = (input: {
           });
         } catch (error) {
           input.onError(error);
-          currentRevision = Math.max(
-            ...records.map((record) => record.lastSentRevision + 1),
-          );
+          return;
         }
         await notifyConsoleWebPushSubscriptions({
           store: input.store,
@@ -53,7 +52,7 @@ export const startConsoleWebPushPolling = (input: {
       } finally {
         running = false;
       }
-    })().catch(input.onError);
+    })();
   }, CONSOLE_WEB_PUSH_POLL_INTERVAL_MS);
   timer.unref();
   return timer;

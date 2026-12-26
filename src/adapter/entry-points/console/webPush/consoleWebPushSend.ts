@@ -13,7 +13,7 @@ export const createConsoleWebPushSend = (
   const requestOptions = {
     urgency: 'high',
     topic: 'tdpm-console-sync',
-    TTL: 300,
+    TTL: 86400,
   } as const;
   return (subscription, payload) =>
     webPush
