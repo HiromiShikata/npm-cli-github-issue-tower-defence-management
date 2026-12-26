@@ -9,6 +9,37 @@ import type {
 } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 import { ingestInboundMessages } from './ingestInboundMessages';
 
+const isBoardRecentItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const boardEmptyResult = {
+  stdout: JSON.stringify({
+    data: {
+      user: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+      organization: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+    },
+  }),
+  stderr: '',
+  exitCode: 0,
+};
+
 describe('ingestInboundMessages', () => {
   let directory: string;
 
@@ -342,6 +373,7 @@ describe('ingestInboundMessages', () => {
       ].join('\n'),
     );
     const runCommand = jest.fn(async (command: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (command === 'gh' && args[0] === 'issue') {
         return {
           exitCode: 0,
@@ -511,6 +543,7 @@ describe('ingestInboundMessages', () => {
     category: 'action' | 'ignore' = 'action',
   ) => ({
     runCommand: jest.fn(async (command: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (command === 'gh' && args[0] === 'issue')
         return {
           exitCode: 0,
@@ -726,6 +759,7 @@ describe('ingestInboundMessages', () => {
     if (!runCommand)
       throw new Error('command runner implementation is missing');
     commandRunner.runCommand.mockImplementation(async (command, args) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (command === 'claude') {
         reservationRepository.update((current) => ({
           recentNewTaskCreatedAtIso: [

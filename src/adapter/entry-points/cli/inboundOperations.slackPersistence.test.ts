@@ -175,6 +175,7 @@ const createCommandRunner = (
       ) {
         return { stdout: '{}', stderr: '', exitCode: 0 };
       }
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
     },
   );
@@ -253,6 +254,37 @@ const pendingWithIssueUrls = (
   )
     throw new Error('unexpected wake state shape');
   return { pending: value.pending };
+};
+
+const isBoardRecentItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const boardEmptyResult = {
+  stdout: JSON.stringify({
+    data: {
+      user: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+      organization: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+    },
+  }),
+  stderr: '',
+  exitCode: 0,
 };
 
 describe('runIngestSlackInboundMessages persistence', () => {
@@ -641,6 +673,7 @@ test('reuses the existing channel cursor when a message fails', async () => {
   const base = createCommandRunner();
   let claudeCallCount = 0;
   const runCommand = jest.fn(async (program: string, args: string[]) => {
+    if (isBoardRecentItemsCall(args)) return boardEmptyResult;
     if (program === 'claude') claudeCallCount += 1;
     if (program === 'claude' && claudeCallCount <= 2)
       return {
@@ -852,6 +885,7 @@ test('AC-J a Slack run that would create more than 5 new tasks in 10 minutes cre
   }));
   const createdIssueUrls: string[] = [];
   const runCommand = jest.fn(async (program: string, args: string[]) => {
+    if (isBoardRecentItemsCall(args)) return boardEmptyResult;
     if (program === 'claude')
       return {
         stdout: JSON.stringify({
@@ -922,6 +956,7 @@ test('keeps a rate-limited Slack message unread for the next poll', async () => 
     user: 'U1EXAMPLE',
   }));
   const runCommand = jest.fn(async (program: string, args: string[]) => {
+    if (isBoardRecentItemsCall(args)) return boardEmptyResult;
     if (program === 'claude')
       return {
         stdout: JSON.stringify({
