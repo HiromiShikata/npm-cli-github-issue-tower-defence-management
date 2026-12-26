@@ -74,12 +74,14 @@ type Setup = {
   status?: { status: string | null; isClosed: boolean } | null;
   readStatusError?: Error;
   ownerReplyCandidates?: CandidateTask[];
+  ownerHeldTask?: CandidateTask;
   searchError?: Error;
   createTaskError?: Error;
   withOwnerReplyDependencies?: boolean;
 };
 
 const buildUseCase = (setup: Setup) => {
+  const heldTask = setup.ownerHeldTask ?? ownerHeldTask;
   const processed = new Set<string>();
   const comment = jest.fn(async (_url: string, _body: string) => undefined);
   const createTask = jest.fn(async (_input: { body: string }) => {
@@ -95,7 +97,7 @@ const buildUseCase = (setup: Setup) => {
         if (setup.searchError) throw setup.searchError;
         return setup.ownerReplyCandidates ?? [];
       }
-      return text === '09012345678' ? [otherTask, ownerHeldTask] : [];
+      return text === '09012345678' ? [otherTask, heldTask] : [];
     },
   );
   const readIssueStatus = jest.fn(async (_url: string) => {
@@ -176,6 +178,31 @@ const execute = (
 };
 
 describe('ProcessInboundMessagesUseCase owner reply task at receipt', () => {
+  it('searches owner reply tasks in the owner-held issue repository', async () => {
+    const ownerHeldTaskInOtherRepository: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/other-repo/issues/11',
+      title: 'owner held in another repository',
+    };
+    const { built } = await execute(
+      {
+        rawTriageText: actionJudgement(
+          'm1',
+          ownerHeldTaskInOtherRepository.issueUrl,
+        ),
+        ownerHeldTask: ownerHeldTaskInOtherRepository,
+      },
+      [message('m1')],
+    );
+
+    expect(built.search).toHaveBeenCalledWith(
+      {
+        taskRepository: 'example-owner/other-repo',
+        projectUrl: project.projectUrl,
+      },
+      expect.stringContaining('inbound-owner-reply-thread'),
+    );
+  });
+
   it.each(['Todo by human', 'In Tmux by human'])(
     'creates one owner reply task in the recorded issue repository when the recorded issue is %s',
     async (status) => {
