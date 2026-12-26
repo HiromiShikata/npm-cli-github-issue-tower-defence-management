@@ -119,18 +119,24 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
       expected: null,
     },
   ])('$name', async ({ value, fetchedReadme, expected }) => {
-    const getSingle = jest.fn().mockResolvedValue(value);
+    const getSingle = jest
+      .fn<Promise<unknown>, [string]>()
+      .mockResolvedValue(value);
     const projectUrl = 'https://github.com/users/owner/projects/1';
-    const fetchReadme = jest.fn().mockImplementation(
-      async (
-        _projectUrl: string,
-        _token: string,
-        cacheRepository: { getSingle: (key: string) => unknown },
-      ) => {
-        await cacheRepository.getSingle(projectReadmeDiskCacheKey(projectUrl));
-        return fetchedReadme;
-      },
-    );
+    const fetchReadme = jest
+      .fn()
+      .mockImplementation(
+        async (
+          _projectUrl: string,
+          _token: string,
+          cacheRepository: { getSingle: (key: string) => unknown },
+        ) => {
+          await cacheRepository.getSingle(
+            projectReadmeDiskCacheKey(projectUrl),
+          );
+          return fetchedReadme;
+        },
+      );
     const resolveGithubToken = jest.fn().mockReturnValue('github-token');
     const reader = createTdpmConsoleProjectSettingsReader({
       consoleProjectConfigDirectory: null,
@@ -146,18 +152,26 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
       projectReadmeDiskCacheKey(projectUrl),
     );
     expect(resolveGithubToken).toHaveBeenCalledWith('owner');
+    const setSingleMatcher: unknown = expect.any(Function);
     expect(fetchReadme).toHaveBeenCalledWith(
       projectUrl,
       'github-token',
-      expect.objectContaining({ getSingle, setSingle: expect.any(Function) }),
+      expect.objectContaining({
+        getSingle,
+        setSingle: setSingleMatcher,
+      }),
     );
   });
 
   it('fetches a stale cache entry', async () => {
-    const getSingle = jest.fn().mockResolvedValue({ fetchedAtMs: 1, readme: 'old' });
-    const fetchReadme = jest.fn().mockResolvedValue(
-      '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
-    );
+    const getSingle = jest
+      .fn()
+      .mockResolvedValue({ fetchedAtMs: 1, readme: 'old' });
+    const fetchReadme = jest
+      .fn()
+      .mockResolvedValue(
+        '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
+      );
     const reader = createTdpmConsoleProjectSettingsReader({
       consoleProjectConfigDirectory: null,
       readmeCacheOf: () => ({ getSingle, setSingle: jest.fn() }),

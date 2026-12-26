@@ -307,10 +307,10 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
     await new LocalStorageCacheRepository(
       new LocalStorageRepository(),
       projectCacheDirectory('side-project'),
-    ).setSingle(
-      projectReadmeDiskCacheKey(cachedProjectIssues.project.url),
-      { fetchedAtMs: Date.now(), readme: null },
-    );
+    ).setSingle(projectReadmeDiskCacheKey(cachedProjectIssues.project.url), {
+      fetchedAtMs: Date.now(),
+      readme: null,
+    });
     const projectIssuesCacheRepository: Pick<
       ProjectIssuesCacheRepository,
       'read'

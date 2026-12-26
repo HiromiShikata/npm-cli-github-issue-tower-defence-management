@@ -304,14 +304,11 @@ describe('createWebServer V2 routing', () => {
     await new LocalStorageCacheRepository(
       new LocalStorageRepository(),
       projectCacheDirectory('side-project'),
-    ).setSingle(
-      projectReadmeDiskCacheKey(cachedProjectIssues.project.url),
-      {
-        fetchedAtMs: Date.now(),
-        readme:
-          '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
-      },
-    );
+    ).setSingle(projectReadmeDiskCacheKey(cachedProjectIssues.project.url), {
+      fetchedAtMs: Date.now(),
+      readme:
+        '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
+    });
     const options = {
       accessToken: 'test-token',
       uiDistDir: v1Directory,
