@@ -260,6 +260,21 @@ const isInboundStageTimingInput = (
   typeof value.receivedAtIso === 'string' &&
   (value.historyFetchedAtIso === null ||
     typeof value.historyFetchedAtIso === 'string') &&
+  (value.pullStartedAtIso === undefined ||
+    value.pullStartedAtIso === null ||
+    typeof value.pullStartedAtIso === 'string') &&
+  (value.pullEndedAtIso === undefined ||
+    value.pullEndedAtIso === null ||
+    typeof value.pullEndedAtIso === 'string') &&
+  (value.lockAcquiredAtIso === undefined ||
+    value.lockAcquiredAtIso === null ||
+    typeof value.lockAcquiredAtIso === 'string') &&
+  (value.candidateSearchStartedAtIso === undefined ||
+    value.candidateSearchStartedAtIso === null ||
+    typeof value.candidateSearchStartedAtIso === 'string') &&
+  (value.candidateSearchEndedAtIso === undefined ||
+    value.candidateSearchEndedAtIso === null ||
+    typeof value.candidateSearchEndedAtIso === 'string') &&
   (value.triageStartedAtIso === null ||
     typeof value.triageStartedAtIso === 'string') &&
   (value.triageEndedAtIso === null ||
@@ -285,6 +300,7 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
     const fakes = harness();
     await fakes.useCase.handleGmailDeliveries([gmailDelivery()]);
     const line = parsedLine(fakes.lines);
+    const lineRecord = line as unknown as Record<string, unknown>;
     expect(line).toEqual(
       expect.objectContaining({
         source: 'gmail',
@@ -293,6 +309,11 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
       }),
     );
     expect(typeof line.historyFetchedAtIso).toBe('string');
+    expect(typeof lineRecord.pullStartedAtIso).toBe('string');
+    expect(typeof lineRecord.pullEndedAtIso).toBe('string');
+    expect(typeof lineRecord.lockAcquiredAtIso).toBe('string');
+    expect(typeof lineRecord.candidateSearchStartedAtIso).toBe('string');
+    expect(typeof lineRecord.candidateSearchEndedAtIso).toBe('string');
     expect(typeof line.triageStartedAtIso).toBe('string');
     expect(typeof line.triageEndedAtIso).toBe('string');
     const ordered = [
@@ -338,8 +359,20 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
     const fakes = harness({ skipLabel: true });
     await fakes.useCase.handleGmailDeliveries([gmailDelivery()]);
     const line = parsedLine(fakes.lines);
+    const lineRecord = line as unknown as Record<string, unknown>;
     expect(line.triageStartedAtIso).toBeNull();
     expect(line.triageEndedAtIso).toBeNull();
+    for (const field of [
+      'pullStartedAtIso',
+      'pullEndedAtIso',
+      'lockAcquiredAtIso',
+      'candidateSearchStartedAtIso',
+      'candidateSearchEndedAtIso',
+    ]) {
+      expect(
+        typeof lineRecord[field] === 'string' || lineRecord[field] === null,
+      ).toBe(true);
+    }
   });
 
   it('continues processing when the stage timing writer fails', async () => {

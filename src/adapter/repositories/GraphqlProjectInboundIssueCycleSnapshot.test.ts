@@ -408,4 +408,41 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
       'issue repository cannot read a single issue',
     );
   });
+
+  it('refreshes one issue without loading the project when no project load exists', async () => {
+    const fake = fakeProjectWith();
+    const snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
+      projectUrl,
+      githubRepositories: () => fake.repositories,
+    });
+    snapshot.beginCycle();
+
+    await expect(snapshot.refreshIssue(issueUrls[0])).resolves.toEqual(
+      issue(issueUrls[0]),
+    );
+
+    expect(fake.getIssueByUrl).toHaveBeenCalledWith(issueUrls[0], {
+      bypassCache: true,
+    });
+    expect(fake.getAllIssues).not.toHaveBeenCalled();
+  });
+
+  it('keeps an issue outside the project absent when refreshing without a project load', async () => {
+    const fake = fakeProjectWith();
+    const snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
+      projectUrl,
+      githubRepositories: () => fake.repositories,
+    });
+    snapshot.beginCycle();
+
+    await expect(
+      snapshot.refreshIssue('https://github.com/o/r/issues/not-in-project'),
+    ).resolves.toBeNull();
+
+    expect(fake.getIssueByUrl).toHaveBeenCalledWith(
+      'https://github.com/o/r/issues/not-in-project',
+      { bypassCache: true },
+    );
+    expect(fake.getAllIssues).not.toHaveBeenCalled();
+  });
 });
