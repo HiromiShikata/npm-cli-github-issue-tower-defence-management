@@ -102,8 +102,8 @@ describe('writeInTmuxByHumanData', () => {
 
   const file = (name: string): string => path.join(outDir, name);
 
-  it('writes the four per-project files and the four index files without producing any v5 files', () => {
-    writeInTmuxByHumanData(baseParams(outDir));
+  it('writes the four per-project files and the four index files without producing any v5 files', async () => {
+    await writeInTmuxByHumanData(baseParams(outDir));
     for (const name of [
       'demo.json',
       'demo.v2.json',
@@ -120,15 +120,15 @@ describe('writeInTmuxByHumanData', () => {
     expect(fs.existsSync(file('index.v5.json'))).toBe(false);
   });
 
-  it('writes pretty-printed JSON ending with a trailing newline', () => {
-    writeInTmuxByHumanData(baseParams(outDir));
+  it('writes pretty-printed JSON ending with a trailing newline', async () => {
+    await writeInTmuxByHumanData(baseParams(outDir));
     const raw = fs.readFileSync(file('demo.json'), 'utf8');
     expect(raw.endsWith('\n')).toBe(true);
     expect(raw).toContain('\n  ');
   });
 
-  it('writes the v1 shape with a flat url string array', () => {
-    writeInTmuxByHumanData(baseParams(outDir));
+  it('writes the v1 shape with a flat url string array', async () => {
+    await writeInTmuxByHumanData(baseParams(outDir));
     expect(readJson(file('demo.json'))).toEqual([
       {
         story: 'Story Alpha',
@@ -137,8 +137,8 @@ describe('writeInTmuxByHumanData', () => {
     ]);
   });
 
-  it('writes the v2 shape with url and title objects', () => {
-    writeInTmuxByHumanData(baseParams(outDir));
+  it('writes the v2 shape with url and title objects', async () => {
+    await writeInTmuxByHumanData(baseParams(outDir));
     expect(readJson(file('demo.v2.json'))).toEqual([
       {
         story: 'Story Alpha',
@@ -149,8 +149,8 @@ describe('writeInTmuxByHumanData', () => {
     ]);
   });
 
-  it('writes the v3 document with overviewUrl and a token-free console url', () => {
-    writeInTmuxByHumanData(baseParams(outDir));
+  it('writes the v3 document with overviewUrl and a token-free console url', async () => {
+    await writeInTmuxByHumanData(baseParams(outDir));
     expect(readJson(file('demo.v3.json'))).toEqual({
       version: 3,
       overviewUrl: 'https://github.com/orgs/demo/projects/1',
@@ -166,8 +166,8 @@ describe('writeInTmuxByHumanData', () => {
     });
   });
 
-  it('writes the v4 document with the token-bearing console url and derived new issue url', () => {
-    writeInTmuxByHumanData(baseParams(outDir));
+  it('writes the v4 document with the token-bearing console url and derived new issue url', async () => {
+    await writeInTmuxByHumanData(baseParams(outDir));
     expect(readJson(file('demo.v4.json'))).toEqual({
       version: 4,
       overviewUrl: 'https://github.com/orgs/demo/projects/1',
@@ -230,8 +230,8 @@ describe('writeInTmuxByHumanData', () => {
     ]);
   });
 
-  it('overrides the repo segment of the v4 new issue url when newIssueRepo is passed', () => {
-    writeInTmuxByHumanData({
+  it('overrides the repo segment of the v4 new issue url when newIssueRepo is passed', async () => {
+    await writeInTmuxByHumanData({
       ...baseParams(outDir),
       newIssueRepo: 'other-repo',
     });
@@ -241,9 +241,9 @@ describe('writeInTmuxByHumanData', () => {
     });
   });
 
-  it('writes index files listing configured projects whose per-project file exists', () => {
+  it('writes index files listing configured projects whose per-project file exists', async () => {
     fs.writeFileSync(file('globex.json'), '[]\n');
-    writeInTmuxByHumanData({
+    await writeInTmuxByHumanData({
       ...baseParams(outDir),
       inTmuxProjectOrder: ['demo', 'globex', 'initech'],
     });
@@ -260,8 +260,8 @@ describe('writeInTmuxByHumanData', () => {
     });
   });
 
-  it('builds the v4 index path from the output dir basename and the token', () => {
-    writeInTmuxByHumanData(baseParams(outDir));
+  it('builds the v4 index path from the output dir basename and the token', async () => {
+    await writeInTmuxByHumanData(baseParams(outDir));
     const basename = path.basename(outDir);
     expect(readJson(file('index.v4.json'))).toEqual({
       version: 4,
@@ -271,8 +271,8 @@ describe('writeInTmuxByHumanData', () => {
     });
   });
 
-  it('skips the v4 file and the v4 index when the token is unset but still writes v1, v2, v3 and v1-v3 index', () => {
-    writeInTmuxByHumanData({
+  it('skips the v4 file and the v4 index when the token is unset but still writes v1, v2, v3 and v1-v3 index', async () => {
+    await writeInTmuxByHumanData({
       ...baseParams(outDir),
       inTmuxConsoleToken: undefined,
     });
@@ -285,8 +285,8 @@ describe('writeInTmuxByHumanData', () => {
     expect(fs.existsSync(file('index.v4.json'))).toBe(false);
   });
 
-  it('skips the v3 and v4 files when the console base url is unset', () => {
-    writeInTmuxByHumanData({
+  it('skips the v3 and v4 files when the console base url is unset', async () => {
+    await writeInTmuxByHumanData({
       ...baseParams(outDir),
       inTmuxConsoleBaseUrl: undefined,
     });
@@ -296,32 +296,38 @@ describe('writeInTmuxByHumanData', () => {
     expect(fs.existsSync(file('demo.v4.json'))).toBe(false);
   });
 
-  it('skips the index files when the project order is empty', () => {
-    writeInTmuxByHumanData({ ...baseParams(outDir), inTmuxProjectOrder: [] });
+  it('skips the index files when the project order is empty', async () => {
+    await writeInTmuxByHumanData({
+      ...baseParams(outDir),
+      inTmuxProjectOrder: [],
+    });
     expect(fs.existsSync(file('demo.json'))).toBe(true);
     expect(fs.existsSync(file('index.json'))).toBe(false);
   });
 
-  it('does not leave a temp file behind after writing', () => {
-    writeInTmuxByHumanData(baseParams(outDir));
+  it('does not leave a temp file behind after writing', async () => {
+    await writeInTmuxByHumanData(baseParams(outDir));
     expect(fs.existsSync(`${file('demo.json')}.tmp`)).toBe(false);
   });
 
-  it('is a no-op when the output dir is unset', () => {
-    writeInTmuxByHumanData({
+  it('is a no-op when the output dir is unset', async () => {
+    await writeInTmuxByHumanData({
       ...baseParams(outDir),
       inTmuxDataOutputDir: undefined,
     });
     expect(fs.readdirSync(outDir)).toHaveLength(0);
   });
 
-  it('is a no-op when pjcode is unset', () => {
-    writeInTmuxByHumanData({ ...baseParams(outDir), pjcode: '' });
+  it('is a no-op when pjcode is unset', async () => {
+    await writeInTmuxByHumanData({ ...baseParams(outDir), pjcode: '' });
     expect(fs.readdirSync(outDir)).toHaveLength(0);
   });
 
-  it('is a no-op when the assignee login is unset', () => {
-    writeInTmuxByHumanData({ ...baseParams(outDir), assigneeLogin: null });
+  it('is a no-op when the assignee login is unset', async () => {
+    await writeInTmuxByHumanData({
+      ...baseParams(outDir),
+      assigneeLogin: null,
+    });
     expect(fs.readdirSync(outDir)).toHaveLength(0);
   });
 });

@@ -216,7 +216,8 @@ describe('inTmuxByHumanListRefresher', () => {
     jest.useFakeTimers();
     const onError = jest.fn();
     const fetchLiveIssueStates = jest.fn(async (urls: readonly string[]) => {
-      if (urls.includes(keptUrl)) throw new Error('first binding failed');
+      if (urls.some((url) => url === keptUrl))
+        throw new Error('first binding failed');
       return new Map(urls.map((url) => [url, state(url)]));
     });
     seedFiles(dataDir);
