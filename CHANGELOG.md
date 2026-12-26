@@ -1,3 +1,9 @@
+## [2.305.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.2...v2.305.3) (2026-12-26)
+
+### Bug Fixes
+
+* **inbound:** keep header-less thread match for a task recording the same sender ([#4425](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4425)) ([82b7ef6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/82b7ef67c6d2f8ae7b39bdb371598d9714e8d33f))
+
 ## [2.305.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.1...v2.305.2) (2026-12-26)
 
 ### Bug Fixes
