@@ -343,7 +343,9 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
         findProjectIdByUrl: jest.fn(async () => 'P1'),
         getProject: jest.fn(async () => ({
           id: 'P1',
-          status: { statuses: [{ id: 'awaiting', name: 'Awaiting Workspace' }] },
+          status: {
+            statuses: [{ id: 'awaiting', name: 'Awaiting Workspace' }],
+          },
           nextActionHour: null,
           nextActionDate: null,
         })),
@@ -351,7 +353,12 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       issueRepository,
       issueCommentRepository,
     });
-    return { useCase, wakeStateRepository, issueRepository, issueCommentRepository };
+    return {
+      useCase,
+      wakeStateRepository,
+      issueRepository,
+      issueCommentRepository,
+    };
   };
 
   it('handles report and reservation combinations for non-Preparation tasks', async () => {
@@ -368,7 +375,12 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
         ],
         dryRun: false,
         expectedUpdateCount: 0,
-        expectedSkipped: [{ issueUrl: 'https://github.com/example-org/example-tasks/issues/1', reason: 'agentReportAfterRecord' }],
+        expectedSkipped: [
+          {
+            issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+            reason: 'agentReportAfterRecord',
+          },
+        ],
         expectedRemoveCount: 1,
       },
       {
@@ -421,25 +433,36 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
         ],
         dryRun: true,
         expectedUpdateCount: 0,
-        expectedSkipped: [{ issueUrl: 'https://github.com/example-org/example-tasks/issues/1', reason: 'agentReportAfterRecord' }],
+        expectedSkipped: [
+          {
+            issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+            reason: 'agentReportAfterRecord',
+          },
+        ],
         expectedRemoveCount: 0,
       },
     ];
     for (const testCase of cases) {
       const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
-      const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
-        issue: { url: issueUrl, status: 'Awaiting Owner' },
-        pending: [{ issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' }],
-        comments: testCase.comments,
-      });
+      const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase(
+        {
+          issue: { url: issueUrl, status: 'Awaiting Owner' },
+          pending: [{ issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' }],
+          comments: testCase.comments,
+        },
+      );
       const result = await useCase.execute({
         projectUrl: 'https://github.com/orgs/example/projects/1',
         nowIso: '2026-12-13T12:00:00.000Z',
         dryRun: testCase.dryRun,
       });
       expect(result.skipped).toEqual(testCase.expectedSkipped);
-      expect(issueRepository.updateStatus).toHaveBeenCalledTimes(testCase.expectedUpdateCount);
-      expect(wakeStateRepository.removePending).toHaveBeenCalledTimes(testCase.expectedRemoveCount);
+      expect(issueRepository.updateStatus).toHaveBeenCalledTimes(
+        testCase.expectedUpdateCount,
+      );
+      expect(wakeStateRepository.removePending).toHaveBeenCalledTimes(
+        testCase.expectedRemoveCount,
+      );
     }
   });
 
@@ -484,17 +507,20 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       nowIso: '2026-12-13T12:00:00.000Z',
       dryRun: false,
     });
-    expect(result.failed).toEqual([{ issueUrl, reason: 'comment lookup unavailable' }]);
+    expect(result.failed).toEqual([
+      { issueUrl, reason: 'comment lookup unavailable' },
+    ]);
     expect(issueRepository.updateStatus).not.toHaveBeenCalled();
     expect(wakeStateRepository.removePending).not.toHaveBeenCalled();
   });
 
   it('keeps a Preparation reservation without consulting issue comments', async () => {
     const issueUrl = 'https://github.com/example-org/example-tasks/issues/4';
-    const { useCase, issueCommentRepository, wakeStateRepository } = makeWakeUseCase({
-      issue: { url: issueUrl, status: 'Preparation' },
-      pending: [{ issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' }],
-    });
+    const { useCase, issueCommentRepository, wakeStateRepository } =
+      makeWakeUseCase({
+        issue: { url: issueUrl, status: 'Preparation' },
+        pending: [{ issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' }],
+      });
     const result = await useCase.execute({
       projectUrl: 'https://github.com/orgs/example/projects/1',
       nowIso: '2026-12-13T12:00:00.000Z',

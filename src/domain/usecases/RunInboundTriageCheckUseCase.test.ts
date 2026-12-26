@@ -1923,7 +1923,10 @@ describe('RunInboundTriageCheckUseCase', () => {
     const cases = [
       {
         name: 'skips an already recorded comment',
-        judgement: errorOutput('message', 'https://github.com/example-org/example-tasks/issues/1'),
+        judgement: errorOutput(
+          'message',
+          'https://github.com/example-org/example-tasks/issues/1',
+        ),
         recorded: true,
         existingTask: null,
         expectedCommentCalls: 0,
@@ -1931,7 +1934,10 @@ describe('RunInboundTriageCheckUseCase', () => {
       },
       {
         name: 'posts a comment when no record exists',
-        judgement: errorOutput('message', 'https://github.com/example-org/example-tasks/issues/1'),
+        judgement: errorOutput(
+          'message',
+          'https://github.com/example-org/example-tasks/issues/1',
+        ),
         recorded: false,
         existingTask: null,
         expectedCommentCalls: 1,
@@ -1941,7 +1947,10 @@ describe('RunInboundTriageCheckUseCase', () => {
         name: 'skips creating a task when a matching task exists',
         judgement: correctionOutput('message', 'action', null),
         recorded: false,
-        existingTask: { issueUrl: 'https://github.com/example-org/example-tasks/issues/2', title: 'existing' },
+        existingTask: {
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+          title: 'existing',
+        },
         expectedCommentCalls: 0,
         expectedCreateCalls: 0,
       },
@@ -1956,12 +1965,16 @@ describe('RunInboundTriageCheckUseCase', () => {
     ];
     for (const testCase of cases) {
       const commentOnTask = jest.fn(async () => undefined);
-      const createTask = jest.fn(async () => ({
-        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
-        title: 'created',
-      }));
+      const createTask = jest.fn(
+        async (_request: { title: string; body: string }) => ({
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+          title: 'created',
+        }),
+      );
       const inboundMessageRecordedOn = jest.fn(async () => testCase.recorded);
-      const findTaskCreatedFromInboundMessage = jest.fn(async () => testCase.existingTask);
+      const findTaskCreatedFromInboundMessage = jest.fn(
+        async () => testCase.existingTask,
+      );
       const taskRepository = {
         ...tasks,
         commentOnTask,
@@ -1970,8 +1983,14 @@ describe('RunInboundTriageCheckUseCase', () => {
         findTaskCreatedFromInboundMessage,
       };
       await checkWithCorrection(testCase.judgement, taskRepository);
-      expect(commentOnTask).toHaveBeenCalledTimes(testCase.expectedCommentCalls);
-      expect(createTask).toHaveBeenCalledTimes(testCase.expectedCreateCalls);
+      expect(commentOnTask).toHaveBeenCalledTimes(
+        testCase.expectedCommentCalls,
+      );
+      expect(
+        createTask.mock.calls.filter(([request]) =>
+          request.body.startsWith('Created from an inbound message'),
+        ),
+      ).toHaveLength(testCase.expectedCreateCalls);
     }
   });
 
@@ -1981,7 +2000,8 @@ describe('RunInboundTriageCheckUseCase', () => {
       {
         message: record.message,
         correctCategory: 'record' as const,
-        correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+        correctIssueUrl:
+          'https://github.com/example-org/example-tasks/issues/1',
         reason: 'retry comment',
       },
       {
@@ -2050,7 +2070,9 @@ describe('RunInboundTriageCheckUseCase', () => {
         write: jest.fn(),
       },
       triageLogRepository: {
-        readAll: jest.fn(async () => [makeRecord('message', '2026-12-13T01:00:00.000Z')]),
+        readAll: jest.fn(async () => [
+          makeRecord('message', '2026-12-13T01:00:00.000Z'),
+        ]),
       },
       triageRepository: {
         runTriage: jest.fn(async () => ({
@@ -2084,7 +2106,10 @@ describe('RunInboundTriageCheckUseCase', () => {
       reason: 'retry comment',
     };
     const state = {
-      read: jest.fn(async () => ({ ...initialState(), pendingFollowUps: [pendingFollowUp] })),
+      read: jest.fn(async () => ({
+        ...initialState(),
+        pendingFollowUps: [pendingFollowUp],
+      })),
       write: jest.fn(),
     };
     const taskRepository = {
@@ -2108,9 +2133,13 @@ describe('RunInboundTriageCheckUseCase', () => {
       dryRun: false,
       checkFingerprint: 'test-fingerprint',
     });
-    expect(result).toEqual(expect.objectContaining({
-      failedFollowUps: [{ messageId: 'lookup-error', reason: 'record lookup unavailable' }],
-    }));
+    expect(result).toEqual(
+      expect.objectContaining({
+        failedFollowUps: [
+          { messageId: 'lookup-error', reason: 'record lookup unavailable' },
+        ],
+      }),
+    );
     expect(state.write).toHaveBeenLastCalledWith(
       expect.objectContaining({ pendingFollowUps: [pendingFollowUp] }),
     );

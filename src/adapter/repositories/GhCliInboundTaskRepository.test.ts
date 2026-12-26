@@ -168,7 +168,11 @@ describe('GhCliInboundTaskRepository', () => {
           body: `Intro\n${inboundHeader}`,
         },
       ],
-      { '1': [{ body: 'No matching header', created_at: '2026-12-13T01:00:00Z' }] },
+      {
+        '1': [
+          { body: 'No matching header', created_at: '2026-12-13T01:00:00Z' },
+        ],
+      },
     );
     const repository = new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
@@ -176,11 +180,26 @@ describe('GhCliInboundTaskRepository', () => {
       undefined,
       noWaitGitHubSearchPacer,
     );
-    await expect(repository.inboundMessageRecordedOn?.(issueUrl, inboundMessage)).resolves.toBe(true);
+    await expect(
+      repository.inboundMessageRecordedOn?.(issueUrl, inboundMessage),
+    ).resolves.toBe(true);
 
     const noMatchRunner = repositorySearchRunner(
-      [{ html_url: issueUrl, title: 'Unrecorded issue', body: 'Sender: someone@example.com' }],
-      { '1': [{ body: 'Sender: someone@example.com', created_at: '2026-12-13T01:00:00Z' }] },
+      [
+        {
+          html_url: issueUrl,
+          title: 'Unrecorded issue',
+          body: 'Sender: someone@example.com',
+        },
+      ],
+      {
+        '1': [
+          {
+            body: 'Sender: someone@example.com',
+            created_at: '2026-12-13T01:00:00Z',
+          },
+        ],
+      },
     );
     const noMatchRepository = new GhCliInboundTaskRepository(
       { runCommand: noMatchRunner, spawnInteractive: () => undefined },
@@ -188,7 +207,9 @@ describe('GhCliInboundTaskRepository', () => {
       undefined,
       noWaitGitHubSearchPacer,
     );
-    await expect(noMatchRepository.inboundMessageRecordedOn?.(issueUrl, inboundMessage)).resolves.toBe(false);
+    await expect(
+      noMatchRepository.inboundMessageRecordedOn?.(issueUrl, inboundMessage),
+    ).resolves.toBe(false);
   });
 
   it('finds a matching issue by exact inbound title and complete header across states', async () => {
@@ -198,7 +219,9 @@ describe('GhCliInboundTaskRepository', () => {
         html_url: 'https://github.com/example-org/example-tasks/pull/1',
         title,
         body: inboundHeader,
-        pull_request: { url: 'https://api.github.com/repos/example-org/example-tasks/pulls/1' },
+        pull_request: {
+          url: 'https://api.github.com/repos/example-org/example-tasks/pulls/1',
+        },
         state: 'open',
       },
       {
@@ -220,7 +243,7 @@ describe('GhCliInboundTaskRepository', () => {
         state: 'open',
       },
     ];
-    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
+    const runCommand = jest.fn(async (_program: string, _args: string[]) => ({
       stdout: JSON.stringify(items),
       stderr: '',
       exitCode: 0,

@@ -8,6 +8,7 @@ import {
   splitWakePendingDue,
   wakeDecisionOf,
 } from '../services/inboundMessage/inboundWakeSelection';
+import { hasAgentReportPrefix, isAgentReportBody } from './isAgentReportBody';
 export type WakeInboundRecordedIssuesResult = {
   woken: {
     issueUrl: string;
@@ -21,6 +22,18 @@ export type WakeInboundRecordedIssuesResult = {
 };
 const reasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+const isAgentReportAfter = (comment: unknown, recordedAtIso: string): boolean =>
+  typeof comment === 'object' &&
+  comment !== null &&
+  'content' in comment &&
+  typeof comment.content === 'string' &&
+  'createdAt' in comment &&
+  comment.createdAt instanceof Date &&
+  comment.createdAt.getTime() > Date.parse(recordedAtIso) &&
+  hasAgentReportPrefix(comment.content) &&
+  isAgentReportBody(comment.content);
+
 export class WakeInboundRecordedIssuesUseCase {
   constructor(
     private readonly dependencies: {
@@ -59,6 +72,9 @@ export class WakeInboundRecordedIssuesUseCase {
           fieldId: string,
           issue: unknown,
         ): Promise<void>;
+      };
+      issueCommentRepository?: {
+        getCommentsFromIssue(issue: { url: string }): Promise<unknown[]>;
       };
     },
   ) {}
@@ -126,6 +142,28 @@ export class WakeInboundRecordedIssuesUseCase {
         continue;
       }
       try {
+        const dueEntries = split.due.filter(
+          (dueEntry) => dueEntry.issueUrl === entry.issueUrl,
+        );
+        const comments =
+          this.dependencies.issueCommentRepository === undefined
+            ? []
+            : await this.dependencies.issueCommentRepository.getCommentsFromIssue(
+                { url: entry.issueUrl },
+              );
+        if (
+          dueEntries.every((dueEntry) =>
+            comments.some((comment) =>
+              isAgentReportAfter(comment, dueEntry.recordedAtIso),
+            ),
+          )
+        ) {
+          result.skipped.push({
+            issueUrl: entry.issueUrl,
+            reason: 'agentReportAfterRecord',
+          });
+          continue;
+        }
         if (!input.dryRun) {
           await this.dependencies.issueRepository.updateStatus(
             project,
@@ -174,6 +212,7 @@ export class WakeInboundRecordedIssuesUseCase {
           !failedUrls.has(entry.issueUrl) &&
           !preparationUrls.has(entry.issueUrl),
       );
+      if (removed.length === 0) return result;
       if (this.dependencies.wakeStateRepository.removePending)
         await this.dependencies.wakeStateRepository.removePending(removed);
       else await this.dependencies.wakeStateRepository.writePending(retained);

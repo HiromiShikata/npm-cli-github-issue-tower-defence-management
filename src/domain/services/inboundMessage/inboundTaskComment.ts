@@ -11,7 +11,7 @@ export const INBOUND_TASK_COMMENT_HEADER_LABELS = [
 export const inboundMessageKeyOf = (message: InboundMessage): string =>
   `${message.channel}:${message.messageId}`;
 
-const inboundTaskCommentHeaderOf = (message: InboundMessage): string =>
+export const inboundTaskCommentHeaderOf = (message: InboundMessage): string =>
   [
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[0]}: ${message.senderAddress}`,
     `${INBOUND_TASK_COMMENT_HEADER_LABELS[1]}: ${message.sentAtIso}`,
