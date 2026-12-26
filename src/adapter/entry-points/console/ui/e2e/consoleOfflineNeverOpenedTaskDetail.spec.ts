@@ -194,6 +194,7 @@ test('stores and opens every never-opened actionable task detail offline', async
       FIXTURE_COMMENT,
     );
   } finally {
+    await page.context().unrouteAll({ behavior: 'ignoreErrors' });
     await page.context().setOffline(false);
     await harness.stop();
   }

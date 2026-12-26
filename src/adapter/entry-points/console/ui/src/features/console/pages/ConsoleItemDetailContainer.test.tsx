@@ -252,6 +252,41 @@ const DurableSubmitQueueHarness = ({
 };
 
 describe('ConsoleItemDetailContainer', () => {
+  it('remembers the current location and attachment URLs after detail attachments render', async () => {
+    localStorage.clear();
+    const attachmentUrl =
+      'https://github.com/user-attachments/assets/container-image';
+    const rendered = render(
+      <ConsoleItemDetailContainer
+        tab="todo-by-human"
+        item={issueItem}
+        caches={buildCaches({ body: attachmentUrl })}
+        operations={buildOperations()}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        onQueueAction={jest.fn()}
+        pjcode="acme"
+      />,
+    );
+
+    await waitFor(() => {
+      expect(localStorage.getItem('console-opened-item-v1')).not.toBeNull();
+    });
+    expect(
+      JSON.parse(localStorage.getItem('console-opened-item-v1') ?? '{}'),
+    ).toEqual(
+      expect.objectContaining({
+        locationHash: window.location.hash,
+        itemUrl: issueItem.url,
+        attachmentUrls: [attachmentUrl],
+      }),
+    );
+    rendered.unmount();
+  });
   it('records a pending-upload Comment before claim or draft clearing can fail', () => {
     unsentCommentSendStorage.recordUnsentCommentSend.mockClear();
     const { getByPlaceholderText, getByText } = render(

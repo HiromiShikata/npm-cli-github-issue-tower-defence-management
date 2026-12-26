@@ -122,12 +122,25 @@ test('shows cached detail and comment images within 200ms of reveal after reload
       'https://github.com/user-attachments/assets/priority-4000-0';
     await expect
       .poll(
-        () => readCachedImageUrls(page, [itemImageUrl, COMMENT_IMAGE_URL]),
+        async () => ({
+          cachedImageUrls: await readCachedImageUrls(page, [
+            itemImageUrl,
+            COMMENT_IMAGE_URL,
+          ]),
+          signatureCount: await page.evaluate(() => {
+            const signatures = JSON.parse(
+              localStorage.getItem('console-item-detail-signatures') ?? '{}',
+            ) as Record<string, string>;
+            return Object.keys(signatures).filter(
+              (key) => !key.startsWith('essentials:'),
+            ).length;
+          }),
+        }),
         {
           timeout: 90_000,
         },
       )
-      .toBe(2);
+      .toEqual({ cachedImageUrls: 2, signatureCount: 8 });
 
     const storedRequests = harness.loadStats().consoleServerRequestsByPath;
     const storedAttachmentKindRequests = attachmentKindRequests;

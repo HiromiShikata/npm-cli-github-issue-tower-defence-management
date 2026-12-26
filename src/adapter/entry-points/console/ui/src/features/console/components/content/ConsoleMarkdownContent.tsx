@@ -295,26 +295,34 @@ const ConsoleMarkdownHtmlBlock = ({
     mountMediaReleaseRef.current?.();
     mountMediaReleaseRef.current =
       sharedConsoleRequestPriorityGate.beginForegroundMedia();
-    container.innerHTML = html;
+    const template = document.createElement('template');
+    template.innerHTML = html;
     const foregroundMediaReleases: Array<() => void> = [];
-    container.querySelectorAll('video').forEach((video) => {
+    const retainedSlots: Array<[Element, HTMLVideoElement]> = [];
+    template.content.querySelectorAll('video').forEach((video) => {
       const proxyUrl = video.getAttribute('src');
-      const retainedVideo =
-        proxyUrl === null ? null : lookupRetainedStoredVideo(proxyUrl);
-      if (retainedVideo !== null) {
-        for (const attribute of Array.from(retainedVideo.attributes)) {
-          if (attribute.name !== 'src') {
-            retainedVideo.removeAttribute(attribute.name);
-          }
+      if (proxyUrl === null) return;
+      const retainedVideo = lookupRetainedStoredVideo(proxyUrl);
+      if (retainedVideo === null) return;
+      const slot = document.createElement('span');
+      video.replaceWith(slot);
+      for (const attribute of Array.from(retainedVideo.attributes)) {
+        if (attribute.name !== 'src') {
+          retainedVideo.removeAttribute(attribute.name);
         }
-        for (const attribute of video.attributes) {
-          if (attribute.name !== 'src') {
-            retainedVideo.setAttribute(attribute.name, attribute.value);
-          }
-        }
-        video.replaceWith(retainedVideo);
       }
-      const displayedVideo = retainedVideo ?? video;
+      for (const attribute of video.attributes) {
+        if (attribute.name !== 'src') {
+          retainedVideo.setAttribute(attribute.name, attribute.value);
+        }
+      }
+      retainedSlots.push([slot, retainedVideo]);
+    });
+    container.replaceChildren(template.content);
+    for (const [slot, retainedVideo] of retainedSlots) {
+      slot.replaceWith(retainedVideo);
+    }
+    container.querySelectorAll('video').forEach((displayedVideo) => {
       recordVideoShownWhenLoaded(displayedVideo);
       const releaseForegroundMedia =
         sharedConsoleRequestPriorityGate.beginForegroundMedia();
