@@ -350,6 +350,17 @@ ${JSON.stringify({
 });
 
 describe('buildInboundTriagePrompt', () => {
+  it('keeps per-message candidates and omits a batch task section', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [{ message: message('m1'), candidates: [taskA] }],
+    });
+
+    expect(prompt).toContain(taskA.issueUrl);
+    expect(prompt).toContain(taskA.title);
+    expect(prompt).not.toContain('## Recent inbound tasks');
+  });
+
   it('states the ISO meeting date and that a task may prepare or follow the meeting', () => {
     const prompt = buildInboundTriagePrompt({
       criteriaText: 'CRITERIA-TEXT',
