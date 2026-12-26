@@ -989,64 +989,73 @@ describe('consoleOperationCreate', () => {
 });
 
 describe('consoleOperationKindParse', () => {
-  it('parses every client and server operation name from the contract', () => {
-    const operationKindNames = [
-      'Review',
-      'SetNextActionDate',
-      'SetStory',
-      'SetAgent',
-      'SetStatus',
-      'SetInTmuxByHuman',
-      'Close',
-      'OkAndAwaitingWorkspace',
-      'DeleteAllComments',
-      'DeleteStory',
-      'SetDependedIssueUrl',
-      'Status',
-      'Story',
-      'Triage',
-      'Comment',
-      'Agent',
-      'NextActionDate',
-      'NextActionHour',
-      'DependedIssue',
-      'InTmuxByHuman',
-      'DeleteComment',
-    ] as const;
-
-    for (const operationKindName of operationKindNames) {
-      expect(consoleOperationKindParse(operationKindName)).not.toEqual({
-        kind: 'unknownOperationKind',
-      });
-    }
-  });
-
-  it('returns the ambiguous candidates for SetNextActionDate', () => {
-    expect(consoleOperationKindParse('SetNextActionDate')).toEqual({
-      kind: 'ambiguousOperationKind',
-      candidates: ['NextActionDate', 'NextActionHour'],
-    });
-  });
-
-  it('parses aliases to their canonical operation kinds', () => {
+  it('rejects every removed client operation name', () => {
     const cases: ReadonlyArray<{
       value: string;
       expected: ConsoleOperationKindParseResult;
     }> = [
-      {
-        value: 'OkAndAwaitingWorkspace',
-        expected: { kind: 'parsed', operationKind: 'Status' },
-      },
-      {
-        value: 'DeleteComment',
-        expected: { kind: 'parsed', operationKind: 'DeleteAllComments' },
-      },
+      'SetStatus',
+      'SetStory',
+      'SetAgent',
+      'SetNextActionDate',
+      'SetInTmuxByHuman',
+      'SetDependedIssueUrl',
+      'OkAndAwaitingWorkspace',
+      'DeleteComment',
+    ].map((value) => ({
+      value,
+      expected: { kind: 'unknownOperationKind' },
+    }));
+
+    for (const testCase of cases) {
+      expect({
+        value: testCase.value,
+        result: consoleOperationKindParse(testCase.value),
+      }).toEqual({
+        value: testCase.value,
+        result: testCase.expected,
+      });
+    }
+  });
+
+  it('parses every canonical operation name', () => {
+    const cases: ReadonlyArray<{
+      value: ConsoleOperationKindName;
+      expected: ConsoleOperationKindParseResult;
+    }> = consoleOperationKinds.map((value) => ({
+      value,
+      expected: { kind: 'parsed', operationKind: value },
+    }));
+
+    for (const testCase of cases) {
+      expect({
+        value: testCase.value,
+        result: consoleOperationKindParse(testCase.value),
+      }).toEqual({
+        value: testCase.value,
+        result: testCase.expected,
+      });
+    }
+  });
+
+  it('returns unknown for unrecognized operation names', () => {
+    const cases: ReadonlyArray<{
+      value: string;
+      expected: ConsoleOperationKindParseResult;
+    }> = [
+      { value: '', expected: { kind: 'unknownOperationKind' } },
+      { value: 'status', expected: { kind: 'unknownOperationKind' } },
+      { value: 'Unknown', expected: { kind: 'unknownOperationKind' } },
     ];
 
     for (const testCase of cases) {
-      expect(consoleOperationKindParse(testCase.value)).toEqual(
-        testCase.expected,
-      );
+      expect({
+        value: testCase.value,
+        result: consoleOperationKindParse(testCase.value),
+      }).toEqual({
+        value: testCase.value,
+        result: testCase.expected,
+      });
     }
   });
 

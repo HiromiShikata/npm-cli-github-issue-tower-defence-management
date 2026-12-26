@@ -1,36 +1,9 @@
-export const PENDING_OPERATION_KINDS = [
-  'Review',
-  'SetNextActionDate',
-  'SetStory',
-  'SetAgent',
-  'SetStatus',
-  'SetInTmuxByHuman',
-  'Close',
-  'OkAndAwaitingWorkspace',
-  'DeleteAllComments',
-  'DeleteStory',
-  'SetDependedIssueUrl',
-] as const;
-
-export type PendingOperationKind =
-  | (typeof PENDING_OPERATION_KINDS)[number]
-  | (typeof PENDING_OPERATION_VALUE_KINDS)[number];
 export const PENDING_OPERATION_STATES = [
   'Queued',
   'Sending',
   'Rejected',
 ] as const;
 export type PendingOperationState = (typeof PENDING_OPERATION_STATES)[number];
-
-export type ProjectItemFieldChange =
-  | { field: 'status'; status: string }
-  | { field: 'storyOptionId'; storyOptionId: string | null }
-  | { field: 'agent'; agent: string | null }
-  | { field: 'nextActionDate'; nextActionDate: Date | null }
-  | { field: 'nextActionHour'; nextActionHour: number | null }
-  | { field: 'isClosed'; isClosed: boolean }
-  | { field: 'dependedIssueUrls'; dependedIssueUrls: string[] }
-  | { field: 'none' };
 
 const pendingOperationValueKinds = [
   'Status',
@@ -67,6 +40,7 @@ const pendingOperationValueKinds = [
 ] as const;
 export const PENDING_OPERATION_VALUE_KINDS: readonly (typeof pendingOperationValueKinds)[number][] =
   pendingOperationValueKinds;
+export type PendingOperationKind = (typeof pendingOperationValueKinds)[number];
 
 export const PROJECT_TARGETED_PENDING_OPERATION_KINDS = [
   'DeleteStory',
@@ -240,66 +214,15 @@ type ProjectPendingOperationFields = Omit<
 
 export type PendingOperation = PendingOperationFields &
   (
-    | { kind: 'Review'; change: { field: 'none' }; value?: never }
-    | {
-        kind: 'SetNextActionDate';
-        change:
-          | { field: 'nextActionDate'; nextActionDate: Date | null }
-          | { field: 'nextActionHour'; nextActionHour: number | null };
-        value?: never;
-      }
-    | {
-        kind: 'SetStory' | 'DeleteStory';
-        change: { field: 'storyOptionId'; storyOptionId: string | null };
-        value?: never;
-      }
-    | {
-        kind: 'SetAgent';
-        change: { field: 'agent'; agent: string | null };
-        value?: never;
-      }
-    | {
-        kind: 'SetStatus';
-        change: { field: 'status'; status: string };
-        value?: never;
-      }
-    | {
-        kind: 'SetInTmuxByHuman';
-        change: { field: 'status'; status: string };
-        value?: never;
-      }
-    | {
-        kind: 'Close';
-        change: { field: 'isClosed'; isClosed: boolean };
-        value?: never;
-      }
-    | {
-        kind: 'OkAndAwaitingWorkspace';
-        change: { field: 'status'; status: 'Awaiting Workspace' };
-        value?: never;
-      }
-    | { kind: 'DeleteAllComments'; change: { field: 'none' }; value?: never }
-    | {
-        kind: 'SetDependedIssueUrl';
-        change: { field: 'dependedIssueUrls'; dependedIssueUrls: string[] };
-        value?: never;
-      }
-    | {
-        kind: PendingOperationKind;
-        change: ProjectItemFieldChange;
-        value?: never;
-      }
     | {
         [Kind in keyof PendingOperationValueShapeMap]: {
           kind: Kind;
           value: Omit<Extract<PendingOperationValue, { kind: Kind }>, 'kind'>;
-          change?: never;
         };
       }[keyof PendingOperationValueShapeMap]
     | {
         kind: PendingOperationKind;
         value: Omit<PendingOperationValue, 'kind'>;
-        change?: never;
       }
   );
 
