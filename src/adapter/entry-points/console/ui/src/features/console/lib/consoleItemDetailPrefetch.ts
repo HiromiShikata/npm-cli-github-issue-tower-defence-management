@@ -2,9 +2,7 @@ import { prefetchAttachmentKinds } from '../hooks/useAttachmentKinds';
 import type { ConsoleTabName } from '../logic/types';
 import {
   buildAttachmentMediaUrl,
-  CONSOLE_IMAGE_CACHE_NAME,
   collectBareAttachmentUrls,
-  readStoredVideoAttachmentKind,
 } from './attachmentMedia';
 import {
   CONSOLE_SERVER_REACHABLE_EVENT,
@@ -20,10 +18,10 @@ import {
 } from './consoleApi';
 import {
   extractProxyableImageUrlsFromMarkdown,
-  hasStoredImageCopy,
   sharedConsoleImagePrefetcher,
 } from './consoleImagePrefetch';
 import {
+  readConsoleItemDetailMemory,
   seedConsoleItemDetailBodyMemory,
   seedConsoleItemDetailMemory,
 } from './consoleItemDetailMemory';
@@ -711,6 +709,7 @@ export const createItemDetailPrefetcher = (options: {
     try {
       const markdownSources = await readLocalMarkdownSources(target);
       if (markdownSources !== null) {
+        storedItemMarkdownSources.set(target.url, markdownSources);
         const body = markdownSources[0];
         if (body !== undefined) {
           seedConsoleItemDetailBodyMemory(target.url, body);
@@ -795,9 +794,9 @@ export const createItemDetailPrefetcher = (options: {
           (left.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) -
           (right.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN),
       );
-      for (const target of orderedTargets) {
-        await rememberLocalMarkdownSources(target);
-      }
+      await Promise.all(
+        orderedTargets.map((target) => rememberLocalMarkdownSources(target)),
+      );
     },
     pause: (): void => {
       paused = true;
@@ -852,6 +851,8 @@ export const setItemDetailPrefetchNetworkFailureHandler = (
   networkFailureHandler = handler;
 };
 
+const storedItemMarkdownSources = new Map<string, string[]>();
+
 const sharedPrefetcher = createItemDetailPrefetcher({
   client: createConsoleApiClient({ localCopyFallback: false }),
   signatureStore: localStorageSignatureStore,
@@ -864,6 +865,7 @@ const sharedPrefetcher = createItemDetailPrefetcher({
     networkFailureHandler?.();
   },
   onMarkdownFetched: (itemUrl, markdownSources) => {
+    storedItemMarkdownSources.set(itemUrl, markdownSources);
     sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
     const attachmentUrls = markdownSources.flatMap((source) =>
       collectBareAttachmentUrls(source),
@@ -883,29 +885,7 @@ const sharedPrefetcher = createItemDetailPrefetcher({
 const RETAINED_IMAGE_LIMIT = 50;
 const retainedImages: HTMLImageElement[] = [];
 const retainedImageUrls = new Set<string>();
-const storedMediaSourcesByRepository = new Map<string, string[]>();
 let imageWarmupTail = Promise.resolve();
-
-const loadStoredMediaSources = async (): Promise<void> => {
-  if (typeof caches === 'undefined') return;
-  const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
-  const sourcesByRepository = new Map<string, string[]>();
-  for (const request of await cache.keys()) {
-    const parsed = new URL(request.url);
-    if (parsed.pathname !== '/api/media') continue;
-    const repository = parsed.searchParams.get('repo');
-    const source = parsed.searchParams.get('url');
-    if (repository === null || source === null) continue;
-    const sources = sourcesByRepository.get(repository) ?? [];
-    if (!sources.includes(source)) sources.push(source);
-    sourcesByRepository.set(repository, sources);
-  }
-  sourcesByRepository.forEach((sources, repository) => {
-    storedMediaSourcesByRepository.set(repository, sources);
-  });
-};
-
-void loadStoredMediaSources();
 
 const retainStoredItemImagesForImmediateDisplay = async (
   itemUrl: string,
@@ -916,7 +896,6 @@ const retainStoredItemImagesForImmediateDisplay = async (
   )) {
     const proxyUrl = buildImageProxyUrl(source, itemUrl);
     if (retainedImageUrls.has(proxyUrl)) continue;
-    if (!(await hasStoredImageCopy(proxyUrl))) continue;
     if (retainedImages.length >= RETAINED_IMAGE_LIMIT) return;
     const image = new Image();
     image.src = proxyUrl;
@@ -968,34 +947,27 @@ export const warmStoredConsoleItemDetails = async (
 export const warmStoredConsoleItemVideos = async (
   itemUrl: string,
 ): Promise<void> => {
-  if (typeof caches === 'undefined') return;
-  const repository = new URL(itemUrl).pathname.split('/').slice(1, 3).join('/');
-  const knownSources = storedMediaSourcesByRepository.get(repository);
-  if (knownSources !== undefined) {
-    knownSources.forEach((source) => {
-      retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
-    });
+  let markdownSources = storedItemMarkdownSources.get(itemUrl) ?? null;
+  if (markdownSources === null) {
+    const memory = readConsoleItemDetailMemory(itemUrl);
+    if (memory?.body !== undefined) {
+      markdownSources = [
+        memory.body,
+        ...(memory.comments?.map((comment) => comment.body) ?? []),
+      ];
+      storedItemMarkdownSources.set(itemUrl, markdownSources);
+    }
   }
-  const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
-  const cachedMedia = await cache.keys();
-  cachedMedia.forEach((request) => {
-    const parsed = new URL(request.url);
-    if (
-      parsed.pathname !== '/api/media' ||
-      parsed.searchParams.get('repo') !== repository
-    )
-      return;
-    const source = parsed.searchParams.get('url');
-    if (source !== null)
-      retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
-  });
-  const markdownSources = await readLocalItemMarkdownSources(itemUrl);
+  if (markdownSources === null) {
+    markdownSources = await readLocalItemMarkdownSources(itemUrl);
+    if (markdownSources !== null) {
+      storedItemMarkdownSources.set(itemUrl, markdownSources);
+    }
+  }
   if (markdownSources !== null) {
     void retainStoredItemImagesForImmediateDisplay(itemUrl, markdownSources);
     for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {
-      if ((await readStoredVideoAttachmentKind(source, itemUrl)) === 'video') {
-        retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
-      }
+      retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
     }
   }
 };

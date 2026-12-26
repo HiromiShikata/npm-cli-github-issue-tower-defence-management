@@ -24,10 +24,10 @@ export const ConsoleItemSummary = ({
   onSelect,
 }: ConsoleListItemRowProps) => {
   const warmStoredMedia = (): void => {
-    pauseConsoleItemDetailPrefetch();
     void warmStoredConsoleItemVideos(item.url).catch((cause: unknown) => {
       console.warn(`Failed to warm stored media for ${item.url}:`, cause);
     });
+    pauseConsoleItemDetailPrefetch();
   };
 
   return (
