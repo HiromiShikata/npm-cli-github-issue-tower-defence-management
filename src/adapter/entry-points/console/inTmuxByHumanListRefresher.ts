@@ -12,6 +12,12 @@ type FetchLiveIssueStates = (
   issueUrls: readonly string[],
 ) => Promise<ReadonlyMap<string, InTmuxByHumanLiveIssueState | null>>;
 
+export type InTmuxListRefresherBinding = {
+  pjcode: string;
+  projectId: string;
+  ghToken: () => string;
+};
+
 type ListFile = { name: string; content: string; value: unknown };
 
 const parseJson = (filePath: string, content: string): unknown => {
@@ -101,6 +107,48 @@ const writeChangedFile = (filePath: string, value: unknown): void => {
   fs.renameSync(temporaryPath, filePath);
 };
 
+export const createInTmuxListRefresherBindingsResolver = (input: {
+  pjcodeToProjectUrl: Readonly<Record<string, string>>;
+  resolveProject: (
+    pjcode: string,
+  ) => Promise<{ project: { id: string } } | null>;
+  resolveGithubTokenByProjectUrl: (projectUrl: string) => string;
+  onError: (message: string) => void;
+}) => {
+  const bindingByPjcode = new Map<string, InTmuxListRefresherBinding>();
+  return async (): Promise<ReadonlyArray<InTmuxListRefresherBinding>> => {
+    const bindings = await Promise.all(
+      Object.entries(input.pjcodeToProjectUrl).map(
+        async ([pjcode, projectUrl]) => {
+          const cachedBinding = bindingByPjcode.get(pjcode);
+          if (cachedBinding !== undefined) return cachedBinding;
+          try {
+            const binding = await input.resolveProject(pjcode);
+            if (binding === null) return null;
+            const resolvedBinding: InTmuxListRefresherBinding = {
+              pjcode,
+              projectId: binding.project.id,
+              ghToken: () => input.resolveGithubTokenByProjectUrl(projectUrl),
+            };
+            bindingByPjcode.set(pjcode, resolvedBinding);
+            return resolvedBinding;
+          } catch (error: unknown) {
+            input.onError(
+              `Failed to resolve console project ${pjcode}: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+            return null;
+          }
+        },
+      ),
+    );
+    return bindings.filter(
+      (binding): binding is InTmuxListRefresherBinding => binding !== null,
+    );
+  };
+};
+
 export const refreshInTmuxByHumanListFiles = async (input: {
   dataDir: string;
   pjcode: string;
@@ -175,13 +223,7 @@ export const refreshInTmuxByHumanListFiles = async (input: {
 
 export const startInTmuxByHumanListRefresher = (input: {
   dataDir: string;
-  resolveBindings: () => Promise<
-    ReadonlyArray<{
-      pjcode: string;
-      projectId: string;
-      ghToken: () => string;
-    }>
-  >;
+  resolveBindings: () => Promise<ReadonlyArray<InTmuxListRefresherBinding>>;
   intervalMs: number;
   onError: (message: string) => void;
   fetchLiveIssueStates?: FetchLiveIssueStates;
