@@ -295,21 +295,22 @@ const ConsoleMarkdownHtmlBlock = ({
     mountMediaReleaseRef.current?.();
     mountMediaReleaseRef.current =
       sharedConsoleRequestPriorityGate.beginForegroundMedia();
-    container.innerHTML = html;
+    const template = document.createElement('template');
+    template.innerHTML = html;
     const foregroundMediaReleases: Array<() => void> = [];
-    container.querySelectorAll('video').forEach((video) => {
+    template.content.querySelectorAll('video').forEach((video) => {
       const proxyUrl = video.getAttribute('src');
       const retainedVideo =
         proxyUrl === null ? null : lookupRetainedStoredVideo(proxyUrl);
       if (retainedVideo !== null) {
-        for (const attribute of Array.from(retainedVideo.attributes)) {
-          if (attribute.name !== 'src') {
-            retainedVideo.removeAttribute(attribute.name);
+        for (const attribute of video.attributes) {
+          if (retainedVideo.getAttribute(attribute.name) !== attribute.value) {
+            retainedVideo.setAttribute(attribute.name, attribute.value);
           }
         }
-        for (const attribute of video.attributes) {
-          if (attribute.name !== 'src') {
-            retainedVideo.setAttribute(attribute.name, attribute.value);
+        for (const attribute of Array.from(retainedVideo.attributes)) {
+          if (attribute.name !== 'src' && !video.hasAttribute(attribute.name)) {
+            retainedVideo.removeAttribute(attribute.name);
           }
         }
         video.replaceWith(retainedVideo);
@@ -332,6 +333,7 @@ const ConsoleMarkdownHtmlBlock = ({
       if (displayedVideo.readyState >= 2) releaseWhenLoaded();
       foregroundMediaReleases.push(releaseForegroundMedia);
     });
+    container.replaceChildren(template.content);
     const nextImageMounts = collectImageMounts(container);
     pendingImageMountsRef.current = nextImageMounts;
     setImageMounts(nextImageMounts);

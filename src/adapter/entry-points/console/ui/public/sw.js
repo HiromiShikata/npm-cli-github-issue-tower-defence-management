@@ -5,6 +5,7 @@ const VIDEO_RANGE_CHUNK_SIZE = 256 * 1024;
 const VIDEO_RANGE_CHUNK_PATH = '/__console-video-range';
 const VIDEO_RANGE_CHUNK_KEY_PARAMETER = 'cacheKey';
 const VIDEO_RANGE_CHUNK_START_PARAMETER = 'start';
+const videoRangeConversionPromises = new Map();
 const IMAGE_PINS_CACHE = 'console-image-pins-v1';
 const MAX_UNPROTECTED_IMAGE_ENTRIES = 300;
 const IMAGE_CACHE_SNAPSHOT_REFRESH_PUTS = 100;
@@ -177,6 +178,11 @@ const videoRangeChunkResponse = (body, contentType, total) =>
 
 const storeVideoRangeChunks = async (cache, cacheKey, response) => {
   const contentType = response.headers.get('content-type') ?? 'video/mp4';
+  const contentLength = Number(response.headers.get('content-length'));
+  const totalSize =
+    Number.isSafeInteger(contentLength) && contentLength > 0
+      ? contentLength
+      : null;
   const reader = response.body?.getReader();
   if (reader === undefined) {
     const body = await response.arrayBuffer();
@@ -190,7 +196,7 @@ const storeVideoRangeChunks = async (cache, cacheKey, response) => {
         videoRangeChunkResponse(
           body.slice(start, start + VIDEO_RANGE_CHUNK_SIZE),
           contentType,
-          body.byteLength,
+          totalSize ?? body.byteLength,
         ),
       );
     }
@@ -202,7 +208,7 @@ const storeVideoRangeChunks = async (cache, cacheKey, response) => {
   const writeChunk = async (body) => {
     await cache.put(
       videoRangeCacheKey(cacheKey, start),
-      videoRangeChunkResponse(body, contentType, total),
+      videoRangeChunkResponse(body, contentType, totalSize ?? 0),
     );
     start += body.byteLength;
   };
@@ -220,23 +226,20 @@ const storeVideoRangeChunks = async (cache, cacheKey, response) => {
     }
   }
   if (pending.byteLength > 0) await writeChunk(pending);
-  const keys = await cache.keys();
-  await Promise.all(
-    keys
-      .filter((request) => request.url.includes(encodeURIComponent(cacheKey)))
-      .map(async (request) => {
-        const chunk = await cache.match(request);
-        if (chunk === undefined) return;
-        await cache.put(
-          request,
-          videoRangeChunkResponse(
-            await chunk.arrayBuffer(),
-            contentType,
-            total,
-          ),
-        );
-      }),
-  );
+  if (totalSize !== null && total !== totalSize) {
+    throw new Error(`Cached video size mismatch for ${cacheKey}`);
+  }
+};
+
+const ensureVideoRangeChunks = (cacheKey, response) => {
+  const existing = videoRangeConversionPromises.get(cacheKey);
+  if (existing !== undefined) return existing;
+  const promise = caches
+    .open(VIDEO_RANGE_CACHE)
+    .then((cache) => storeVideoRangeChunks(cache, cacheKey, response))
+    .finally(() => videoRangeConversionPromises.delete(cacheKey));
+  videoRangeConversionPromises.set(cacheKey, promise);
+  return promise;
 };
 
 const readResponseByteRange = async (response, start, end) => {
@@ -289,7 +292,8 @@ const answerMediaRangeFromCache = (event, request, rangeHeader, cacheKey) =>
         ? chunkTotal
         : Number.isSafeInteger(contentLength) && contentLength > 0
           ? contentLength
-          : (await cached.clone().blob()).size;
+          : null;
+    if (total === null) return fetch(request, {});
     const range = resolveByteRange(rangeHeader, total);
     if (range === null) {
       return new Response(null, {
@@ -304,7 +308,9 @@ const answerMediaRangeFromCache = (event, request, rangeHeader, cacheKey) =>
     );
     if (rangeChunk === undefined) {
       event.waitUntil(
-        storeVideoRangeChunks(rangeCache, cacheKey, cached.clone()),
+        ensureVideoRangeChunks(cacheKey, cached.clone()).catch((cause) => {
+          console.warn('Failed to store cached video ranges:', cause);
+        }),
       );
     }
     const responseEnd = Math.min(
@@ -344,14 +350,14 @@ const answerMediaFromCacheOrNetwork = (event, cacheKey) =>
     if (response.ok && isVideoResponse(response)) {
       const wholeVideo = response.clone();
       const videoRanges = response.clone();
-      const rangeCachePromise = caches.open(VIDEO_RANGE_CACHE);
       event.waitUntil(
-        rangeCachePromise
-          .then((rangeCache) =>
-            storeVideoRangeChunks(rangeCache, cacheKey, videoRanges),
-          )
-          .then(() => cache.put(cacheKey, wholeVideo))
-          .then(() => trimImageCache(cache, cacheKey)),
+        cache
+          .put(cacheKey, wholeVideo)
+          .then(() => ensureVideoRangeChunks(cacheKey, videoRanges))
+          .then(() => trimImageCache(cache, cacheKey))
+          .catch((cause) => {
+            console.warn('Failed to store cached video:', cause);
+          }),
       );
     }
     return response;
@@ -362,7 +368,13 @@ const deleteVideoRangeChunks = async (cacheKey) => {
   const keys = await cache.keys();
   await Promise.all(
     keys
-      .filter((request) => request.url.includes(encodeURIComponent(cacheKey)))
+      .filter((request) => {
+        const url = new URL(request.url);
+        return (
+          url.pathname === VIDEO_RANGE_CHUNK_PATH &&
+          url.searchParams.get(VIDEO_RANGE_CHUNK_KEY_PARAMETER) === cacheKey
+        );
+      })
       .map((request) => cache.delete(request)),
   );
 };
@@ -721,30 +733,6 @@ const precacheAppShell = async () => {
   await pruneStaleHashedBundles(cache, bundleUrls);
 };
 
-const migrateCachedVideoRanges = async () => {
-  const cache = await caches.open(IMAGE_CACHE);
-  const rangeCache = await caches.open(VIDEO_RANGE_CACHE);
-  const requests = await cache.keys();
-  for (const request of requests) {
-    const cacheKey = request.url;
-    const parsed = new URL(cacheKey, self.location.origin);
-    if (
-      parsed.pathname === VIDEO_RANGE_CHUNK_PATH ||
-      parsed.pathname !== '/api/media'
-    ) {
-      continue;
-    }
-    const cached = await cache.match(request);
-    if (cached === undefined || !isVideoResponse(cached)) continue;
-    if (
-      (await rangeCache.match(videoRangeCacheKey(cacheKey, 0))) !== undefined
-    ) {
-      continue;
-    }
-    await storeVideoRangeChunks(rangeCache, cacheKey, cached);
-  }
-};
-
 self.addEventListener('install', (event) => {
   event.waitUntil(precacheAppShell());
   self.skipWaiting();
@@ -752,18 +740,16 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    migrateCachedVideoRanges().then(() =>
-      caches
-        .delete(RETIRED_AIRPLANE_CACHE)
-        .then(() => caches.keys())
-        .then((names) =>
-          Promise.all(
-            names
-              .filter((name) => !PRESERVED_CACHES.includes(name))
-              .map((name) => caches.delete(name)),
-          ),
+    caches
+      .delete(RETIRED_AIRPLANE_CACHE)
+      .then(() => caches.keys())
+      .then((names) =>
+        Promise.all(
+          names
+            .filter((name) => !PRESERVED_CACHES.includes(name))
+            .map((name) => caches.delete(name)),
         ),
-    ),
+      ),
   );
   self.clients.claim();
 });

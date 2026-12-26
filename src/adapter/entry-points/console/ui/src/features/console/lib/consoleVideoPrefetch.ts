@@ -168,17 +168,16 @@ export const recordVideoShownWhenLoaded = (video: HTMLVideoElement): void => {
 export const takeRetainedStoredVideo = (
   proxyUrl: string,
 ): HTMLVideoElement | null => {
-  const video = retainedStoredVideos.get(proxyUrl) ?? null;
-  if (video !== null) retainedStoredVideos.delete(proxyUrl);
+  const key = storedMediaCacheKeyOf(proxyUrl) ?? proxyUrl;
+  const video = retainedStoredVideos.get(key) ?? null;
+  if (video !== null) retainedStoredVideos.delete(key);
   return video;
 };
 
 export const lookupRetainedStoredVideo = (
   proxyUrl: string,
-): HTMLVideoElement | null => retainedStoredVideos.get(proxyUrl) ?? null;
-
-const itemUrlOfProxyUrl = (proxyUrl: string): string | null =>
-  new URL(proxyUrl, window.location.href).searchParams.get('itemUrl');
+): HTMLVideoElement | null =>
+  retainedStoredVideos.get(storedMediaCacheKeyOf(proxyUrl) ?? proxyUrl) ?? null;
 
 const releaseRetainedStoredVideo = (url: string): void => {
   const video = retainedStoredVideos.get(url);
@@ -191,24 +190,24 @@ const releaseRetainedStoredVideo = (url: string): void => {
 };
 
 export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
-  const retainedVideo = retainedStoredVideos.get(proxyUrl);
-  if (retainedVideo !== undefined) return retainedVideo;
-  const itemUrl = itemUrlOfProxyUrl(proxyUrl);
-  for (const url of [...retainedStoredVideos.keys()]) {
-    if (itemUrlOfProxyUrl(url) !== itemUrl) releaseRetainedStoredVideo(url);
+  const key = storedMediaCacheKeyOf(proxyUrl) ?? proxyUrl;
+  const retainedVideo = retainedStoredVideos.get(key);
+  if (retainedVideo !== undefined) {
+    retainedStoredVideos.delete(key);
+    retainedStoredVideos.set(key, retainedVideo);
+    return retainedVideo;
   }
-  if (
-    itemUrl === null &&
-    retainedStoredVideos.size >= RETAINED_STORED_VIDEO_LIMIT
-  ) {
-    const oldestUrl = retainedStoredVideos.keys().next().value;
-    if (oldestUrl !== undefined) releaseRetainedStoredVideo(oldestUrl);
+  while (retainedStoredVideos.size >= RETAINED_STORED_VIDEO_LIMIT) {
+    const oldestKey = retainedStoredVideos.keys().next().value;
+    if (oldestKey === undefined) break;
+    releaseRetainedStoredVideo(oldestKey);
   }
   const video = document.createElement('video');
+  video.controls = true;
   video.preload = 'auto';
   video.src = proxyUrl;
   storedVideoWarmupHost.append(video);
   video.load();
-  retainedStoredVideos.set(proxyUrl, video);
+  retainedStoredVideos.set(key, video);
   return video;
 };

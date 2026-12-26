@@ -536,21 +536,24 @@ export const useConsoleTabData = (
       });
       if (cancelled || stored === null) return;
       rememberStoredConsoleLists(stored);
+      await Promise.all(
+        CONSOLE_TABS.flatMap((tab) => {
+          const storedTab = stored.tabs[tab.name];
+          return storedTab === undefined
+            ? []
+            : [
+                warmStoredConsoleItemDetails(
+                  buildConsoleTabPayload(storedTab),
+                  tab.name,
+                ),
+              ];
+        }),
+      );
       const outcome = publish(
         snapshotsFromStored(stored, true),
         stored.revision,
       );
       if (outcome === 'published') reportHydration('published', true);
-      for (const tab of CONSOLE_TABS) {
-        const storedTab = stored.tabs[tab.name];
-        if (storedTab === undefined) continue;
-        void warmStoredConsoleItemDetails(
-          buildConsoleTabPayload(storedTab),
-          tab.name,
-        ).catch((cause: unknown) =>
-          console.warn('Failed to warm stored console item details:', cause),
-        );
-      }
     };
 
     const syncFromServer = async (): Promise<void> => {
