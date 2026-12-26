@@ -209,6 +209,36 @@ describe('pendingOperationSendQueue', () => {
       await localStore.pendingOperationRepository.find('p', 'b'),
     ).toMatchObject({ state: 'Rejected', rejectionReason: 'bad' });
   });
+
+  it('saves rejected operations and sends every later queued operation', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.pendingOperationRepository.save('p', operation('a'));
+    await localStore.pendingOperationRepository.save('p', operation('b'));
+    const gateway = createInMemoryServerGateway({
+      submissions: [
+        { kind: 'rejected', reason: 'cannot apply' },
+        { kind: 'applied' },
+      ],
+    });
+
+    await expect(
+      pendingOperationSendQueue({ localStore, serverGateway: gateway })('p'),
+    ).resolves.toEqual({
+      kind: 'sent',
+      appliedOperationIds: ['b'],
+      rejectedOperationIds: ['a'],
+      unreachedOperationId: null,
+    });
+    expect(
+      gateway.calls.submitOperation.map(([, sent]) => sent.operationId),
+    ).toEqual(['a', 'b']);
+    expect(
+      await localStore.pendingOperationRepository.find('p', 'a'),
+    ).toMatchObject({ state: 'Rejected', rejectionReason: 'cannot apply' });
+    expect(
+      await localStore.pendingOperationRepository.find('p', 'b'),
+    ).toBeUndefined();
+  });
   it('stops at notReached and leaves the current and later operations queued', async () => {
     const localStore = createInMemoryLocalStore();
     for (const id of ['a', 'b'])
@@ -252,6 +282,62 @@ describe('pendingOperationSendQueue', () => {
     expect(
       await localStore.pendingOperationRepository.find('p', 'a'),
     ).toMatchObject({ state: 'Queued' });
+  });
+
+  it('continues unrelated item groups and aggregates failures while preserving later same-group operations', async () => {
+    const localStore = createInMemoryLocalStore();
+    const saveOperation = async (
+      operationId: string,
+      projectItemId: string | null,
+      createdAt: string,
+    ) =>
+      localStore.pendingOperationRepository.save('p', {
+        ...operation(operationId),
+        projectItemId,
+        createdAt: new Date(createdAt),
+      });
+    await saveOperation('a', 'item-1', '2026-12-24T00:00:01Z');
+    await saveOperation('b', 'item-2', '2026-12-24T00:00:02Z');
+    await saveOperation('c', 'item-1', '2026-12-24T00:00:03Z');
+    await saveOperation('d', null, '2026-12-24T00:00:04Z');
+    await saveOperation('e', null, '2026-12-24T00:00:05Z');
+    await saveOperation('f', 'item-3', '2026-12-24T00:00:06Z');
+    const firstError = new Error('item-1 unavailable');
+    const secondError = new Error('project unavailable');
+    const gateway = createInMemoryServerGateway({
+      submissions: [
+        () => {
+          throw firstError;
+        },
+        { kind: 'applied' },
+        () => {
+          throw secondError;
+        },
+        { kind: 'applied' },
+      ],
+    });
+
+    const result = pendingOperationSendQueue({
+      localStore,
+      serverGateway: gateway,
+    })('p');
+    await expect(result).rejects.toMatchObject({
+      name: 'AggregateError',
+      errors: [firstError, secondError],
+    });
+    expect(
+      gateway.calls.submitOperation.map(([, sent]) => sent.operationId),
+    ).toEqual(['a', 'b', 'd', 'f']);
+    for (const operationId of ['a', 'c', 'd', 'e'])
+      expect(
+        await localStore.pendingOperationRepository.find('p', operationId),
+      ).toMatchObject({ state: 'Queued' });
+    expect(
+      await localStore.pendingOperationRepository.find('p', 'b'),
+    ).toBeUndefined();
+    expect(
+      await localStore.pendingOperationRepository.find('p', 'f'),
+    ).toBeUndefined();
   });
   it('skips Rejected operations without submitting them', async () => {
     const localStore = createInMemoryLocalStore();

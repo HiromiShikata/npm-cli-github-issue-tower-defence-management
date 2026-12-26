@@ -332,6 +332,25 @@ describe('createHttpServerGateway submitOperation', () => {
     },
   );
 
+  it.each([
+    [400, { error: 'invalidOperation' }, 'invalidOperation'],
+    [404, { kind: 'unknownProject' }, 'unknownProject'],
+    [409, { kind: 'operationIdConflict' }, 'operationIdConflict'],
+    [501, { kind: 'unsupportedKind' }, 'unsupportedKind'],
+  ])(
+    'maps operation verdict status %s to a rejected result',
+    async (status, body, reason) => {
+      const { gateway } = createGateway([response(status, body)]);
+      await expect(
+        gateway.submitOperation('P', {
+          operationId: 'op-1',
+          projectItemId: 'item-1',
+          value: { kind: 'Close', isClosed: true },
+        }),
+      ).resolves.toEqual({ kind: 'rejected', reason });
+    },
+  );
+
   it('sends the operation id as the body value and idempotency key', async () => {
     const { gateway, requests } = createGateway([
       response(200, { kind: 'applied' }),
@@ -374,7 +393,7 @@ describe('createHttpServerGateway submitOperation', () => {
     ).resolves.toEqual({ kind: 'notReached' });
   });
 
-  it.each([405, 422])(
+  it.each([401, 405, 500])(
     'throws for operation status %s outside the server contract',
     async (status) => {
       const { gateway } = createGateway([response(status, {})]);
@@ -387,4 +406,15 @@ describe('createHttpServerGateway submitOperation', () => {
       ).rejects.toThrow(String(status));
     },
   );
+
+  it('throws for a 200 response with an invalid operation body', async () => {
+    const { gateway } = createGateway([response(200, { kind: 'unknown' })]);
+    await expect(
+      gateway.submitOperation('P', {
+        operationId: 'op-1',
+        projectItemId: 'item-1',
+        value: { kind: 'Close', isClosed: true },
+      }),
+    ).rejects.toBeInstanceOf(ServerGatewayContractError);
+  });
 });
