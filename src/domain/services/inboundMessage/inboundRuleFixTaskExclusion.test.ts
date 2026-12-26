@@ -1,0 +1,104 @@
+import type { CandidateTask } from '../../entities/inboundMessage/InboundMessage';
+import type { InboundTaskRepository } from '../../usecases/adapter-interfaces/InboundTaskRepository';
+import { inboundRuleFixTaskTitleOf } from './inboundOpusCheck';
+import { excludingRuleFixTasks } from './inboundRuleFixTaskExclusion';
+
+const ruleFixTask: CandidateTask = {
+  issueUrl: 'https://github.com/o/r/issues/38942',
+  title: `${inboundRuleFixTaskTitleOf('2026-12-26T07:58:48.000Z')}: 発注ナビ`,
+  body: 'messageId: thread-m1',
+};
+const ordinaryTask: CandidateTask = {
+  issueUrl: 'https://github.com/o/r/issues/38943',
+  title: '発注ナビの請求書を確認する',
+  body: 'Thread: thread-m1',
+};
+
+const searchMethodNames = [
+  'searchOpenTasksMentioning',
+  'searchOpenTasksMentioningAny',
+  'searchOpenTasksRecordingConversation',
+  'searchOpenTasksRecordingSender',
+  'searchOpenTasksMentioningSentMessages',
+  'searchOpenTasksMentioningConversationAfterSentMessages',
+] as const;
+
+class FakeTaskRepository implements InboundTaskRepository {
+  readonly calls: string[] = [];
+  constructor(private readonly results: CandidateTask[]) {}
+  async searchOpenTasksMentioning(): Promise<CandidateTask[]> {
+    this.calls.push('searchOpenTasksMentioning');
+    return this.results;
+  }
+  async searchOpenTasksMentioningAny(): Promise<CandidateTask[]> {
+    this.calls.push('searchOpenTasksMentioningAny');
+    return this.results;
+  }
+  async searchOpenTasksRecordingConversation(): Promise<CandidateTask[]> {
+    this.calls.push('searchOpenTasksRecordingConversation');
+    return this.results;
+  }
+  async searchOpenTasksRecordingSender(): Promise<CandidateTask[]> {
+    this.calls.push('searchOpenTasksRecordingSender');
+    return this.results;
+  }
+  async searchOpenTasksMentioningSentMessages(): Promise<CandidateTask[]> {
+    this.calls.push('searchOpenTasksMentioningSentMessages');
+    return this.results;
+  }
+  async searchOpenTasksMentioningConversationAfterSentMessages(): Promise<
+    CandidateTask[]
+  > {
+    this.calls.push('searchOpenTasksMentioningConversationAfterSentMessages');
+    return this.results;
+  }
+  async findTaskByExactTitleUpdatedSince(): Promise<CandidateTask | null> {
+    this.calls.push('findTaskByExactTitleUpdatedSince');
+    return ruleFixTask;
+  }
+  async commentOnTask(): Promise<void> {
+    this.calls.push('commentOnTask');
+  }
+  async createTask(): Promise<CandidateTask> {
+    this.calls.push('createTask');
+    return ordinaryTask;
+  }
+}
+
+describe('excludingRuleFixTasks', () => {
+  it.each(searchMethodNames)(
+    '%s never returns a rule-fix task and keeps ordinary tasks',
+    async (method) => {
+      const repository = new FakeTaskRepository([ruleFixTask, ordinaryTask]);
+      const wrapped = excludingRuleFixTasks(repository);
+      const found = await wrapped[method]('o/r', 'thread-m1');
+      expect(found).toEqual([ordinaryTask]);
+    },
+  );
+
+  it('returns a rule-fix task unchanged from a non-search method', async () => {
+    const repository = new FakeTaskRepository([]);
+    const wrapped = excludingRuleFixTasks(repository);
+    expect(
+      await wrapped.findTaskByExactTitleUpdatedSince({
+        taskRepository: 'o/r',
+        title: ruleFixTask.title,
+        updatedSinceIso: '2026-12-26T00:00:00.000Z',
+      }),
+    ).toEqual(ruleFixTask);
+  });
+
+  it('keeps optional methods absent when the repository does not define them', () => {
+    const repository = new FakeTaskRepository([]);
+    const wrapped = excludingRuleFixTasks(repository);
+    expect(wrapped.taskRecordsConversation).toBeUndefined();
+    expect(wrapped.searchOpenTasksMentioningAny).toBeDefined();
+  });
+
+  it('forwards writes to the wrapped repository', async () => {
+    const repository = new FakeTaskRepository([]);
+    const wrapped = excludingRuleFixTasks(repository);
+    await wrapped.commentOnTask(ordinaryTask.issueUrl, 'body');
+    expect(repository.calls).toEqual(['commentOnTask']);
+  });
+});
