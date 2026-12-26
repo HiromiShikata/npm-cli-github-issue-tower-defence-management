@@ -59,7 +59,9 @@ const seedV2FromHarnessSnapshot = async (page: Page, baseUrl: string) => {
     ['28415d6c', 'regular / workflow improvement', 'GRAY'],
     ['a3b9c4d2', 'regular / WORKFLOW BLOCKER', 'RED'],
   ] as const;
-  const storyIdByName = new Map(storyNames.map(([id, name]) => [name, id]));
+  const storyIdByName = new Map<string, string>(
+    storyNames.map(([id, name]) => [name, id]),
+  );
   const tabStatuses: Record<string, string> = {
     'todo-by-human': 'Todo by human',
     prs: 'Awaiting Owner',
@@ -137,7 +139,7 @@ const seedV2FromHarnessSnapshot = async (page: Page, baseUrl: string) => {
           for (const item of projectItems)
             transaction
               .objectStore('projectItems')
-              .put({ pjcode: code, ...item });
+              .put({ ...item, pjcode: code });
           transaction.objectStore('syncCursors').put({
             pjcode: code,
             revision: 1,
