@@ -290,12 +290,24 @@ describe('pendingOperationSendQueue', () => {
       operationId: string,
       projectItemId: string | null,
       createdAt: string,
-    ) =>
-      localStore.pendingOperationRepository.save('p', {
+    ) => {
+      if (projectItemId === null)
+        return localStore.pendingOperationRepository.save('p', {
+          operationId,
+          kind: 'ProjectMaximumPreparingIssues',
+          projectItemId: null,
+          value: { maximumPreparingIssuesCount: 1 },
+          state: 'Queued',
+          attemptCount: 0,
+          rejectionReason: null,
+          createdAt: new Date(createdAt),
+        });
+      return localStore.pendingOperationRepository.save('p', {
         ...operation(operationId),
         projectItemId,
         createdAt: new Date(createdAt),
       });
+    };
     await saveOperation('a', 'item-1', '2026-12-24T00:00:01Z');
     await saveOperation('b', 'item-2', '2026-12-24T00:00:02Z');
     await saveOperation('c', 'item-1', '2026-12-24T00:00:03Z');
