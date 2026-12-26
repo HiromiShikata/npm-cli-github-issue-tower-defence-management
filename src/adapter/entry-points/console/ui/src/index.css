@@ -87,15 +87,6 @@ body {
   z-index: 1;
 }
 
-.console-tabbar-top:has(.console-tab-held-slot) .console-tab-version-selector {
-  display: none;
-}
-
-.console-tabbar-top:has(.console-tab-held-slot)::after {
-  content: '';
-  flex: 0 0 56px;
-}
-
 .console-version-selector {
   position: relative;
   display: block;
@@ -200,6 +191,11 @@ body {
   padding: 0 8px;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+}
+
+.console-tabbar-top[data-held-slot-placement='tab-row']
+  ~ .console-tabbar-bottom {
+  border-right: var(--held-slot-tab-row-reserved-width, 0px) solid #161b22;
 }
 
 .console-tab {
@@ -4429,13 +4425,18 @@ body {
 .console-tab-held-slot {
   position: absolute;
   top: calc(env(safe-area-inset-top, 0px) + 4px);
-  right: 4px;
+  right: var(--held-slot-top-row-right, 4px);
   z-index: 2;
   display: flex;
   justify-content: flex-end;
   align-items: center;
   box-sizing: border-box;
   max-width: var(--held-slot-available-width, 100%);
+}
+
+.console-tabbar-top[data-held-slot-placement='tab-row'] .console-tab-held-slot {
+  top: var(--held-slot-tab-row-top);
+  right: 4px;
 }
 
 .console-tab-held-slot .console-offline-bar {
