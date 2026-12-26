@@ -6533,7 +6533,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
     await repository.searchOpenTasksMentioning(
       {
         taskRepository: 'example-org/example-tasks',
-        projectUrl: 'https://github.com/users/example-org/projects/7',
+        projectUrl: 'https://github.com/orgs/example-org/projects/7',
       },
       'term',
     );
@@ -6624,7 +6624,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
       ).searchOpenTasksMentioning(
         {
           taskRepository: 'example-org/example-tasks',
-          projectUrl: 'https://github.com/users/example-org/projects/7',
+          projectUrl: 'https://github.com/example-org/example-tasks',
         },
         'term',
       ),
