@@ -49,6 +49,7 @@ import {
   isNetworkError,
 } from '../lib/consoleApi';
 import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
+import { rememberOpenedItemAttachments } from '../lib/consoleOpenedItemMedia';
 import { runWhenConsoleForegroundIdle } from '../lib/consoleRequestPriorityGate';
 import { buildImageProxyUrl } from '../lib/imageProxy';
 import {
@@ -1402,6 +1403,15 @@ export const ConsoleItemDetailContainer = ({
     [...new Set(attachmentUrls)],
     item.url,
   );
+  const attachmentUrlList = [...new Set(attachmentUrls)].join('\n');
+  useEffect(() => {
+    if (attachmentUrlList === '') return;
+    rememberOpenedItemAttachments({
+      locationHash: window.location.hash,
+      itemUrl: item.url,
+      attachmentUrls: attachmentUrlList.split('\n'),
+    });
+  }, [attachmentUrlList, item.url]);
   const currentNextActionDate =
     item.nextActionDate === null ? null : item.nextActionDate.slice(0, 10);
   const appliedReactivationTriggerOverlay =

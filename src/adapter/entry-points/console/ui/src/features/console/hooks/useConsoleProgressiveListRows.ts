@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { startTransition, useEffect, useState } from 'react';
 
 const CONSOLE_LIST_INITIAL_ROW_COUNT = 12;
 
@@ -30,7 +30,9 @@ export const useConsoleProgressiveListRows = <Row>(rows: Row[]): Row[] => {
     let timerId: number | null = null;
     const completeRows = () => {
       timerId = window.setTimeout(() => {
-        setIsCompleted(true);
+        startTransition(() => {
+          setIsCompleted(true);
+        });
       }, 0);
     };
 

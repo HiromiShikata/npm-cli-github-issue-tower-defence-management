@@ -61,6 +61,25 @@ describe('formatRelativeTime', () => {
     expect(result).not.toContain('2025');
   });
 
+  it.each([
+    ['2026-05-01T12:00:00.000Z', 'May 1'],
+    ['2025-12-01T12:00:00.000Z', 'Dec 1, 2025'],
+  ])(
+    'does not call the date formatter for dates older than 30 days: %s',
+    (iso, expected) => {
+      const toLocaleDateString = jest.spyOn(
+        Date.prototype,
+        'toLocaleDateString',
+      );
+      try {
+        expect(formatRelativeTime(iso, now)).toBe(expected);
+        expect(toLocaleDateString).not.toHaveBeenCalled();
+      } finally {
+        toLocaleDateString.mockRestore();
+      }
+    },
+  );
+
   it('returns an empty string for an invalid date', () => {
     expect(formatRelativeTime('nonsense', now)).toBe('');
   });

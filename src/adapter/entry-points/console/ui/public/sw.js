@@ -341,25 +341,19 @@ const replaceClientImagePins = async (clientId, keys) => {
 };
 
 const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
-  const releaseKeys = new Set(
-    [...releasedKeys].filter((key) => !addKeys.has(key)),
-  );
   const pins = await caches.open(IMAGE_PINS_CACHE);
-  const groupPins = (await readImagePins(pins)).filter(
-    (pin) => pin.clientId === pinGroupId,
-  );
-  const groupImageKeys = new Set(groupPins.map((pin) => pin.imageKey));
   await Promise.all(
-    groupPins
-      .filter((pin) => releaseKeys.has(pin.imageKey))
-      .map((pin) => pins.delete(pin.request)),
+    Array.from(releasedKeys)
+      .filter((key) => !addKeys.has(key))
+      .map((key) => pins.delete(buildImagePinUrl(pinGroupId, key))),
   );
   await Promise.all(
-    Array.from(addKeys)
-      .filter((key) => !groupImageKeys.has(key))
-      .map((key) =>
-        pins.put(buildImagePinUrl(pinGroupId, key), new Response(null)),
-      ),
+    Array.from(addKeys).map(async (key) => {
+      const pinUrl = buildImagePinUrl(pinGroupId, key);
+      if ((await pins.match(pinUrl)) === undefined) {
+        await pins.put(pinUrl, new Response(null));
+      }
+    }),
   );
 };
 
