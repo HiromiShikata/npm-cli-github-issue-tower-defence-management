@@ -1,6 +1,110 @@
 import { expect, type Page, test } from '@playwright/test';
 
-const openProject = async (page: Page) => {
+type SeedProject = {
+  pjcode: string;
+  name: string;
+  githubProjectUrl: string;
+  assigneeLogin?: string;
+  workflowBlockerStoryName?: string | null;
+};
+
+type SeedProjectItem = {
+  pjcode: string;
+  projectItemId: string;
+  kind: 'Issue' | 'PullRequest';
+  number: number;
+  title: string;
+  status: string | null;
+  storyOptionId: string | null;
+  agent: string | null;
+  nextActionDate: string | null;
+  nextActionHour: number | null;
+  updatedAt: string;
+  isClosed: boolean;
+  assigneeLogins: string[];
+  dependedIssueUrls: string[];
+  statusLabelTargetStatus: string | null;
+  hasStatusLabelMismatch: boolean;
+};
+
+const seedDatabase = async (
+  page: Page,
+  seed: {
+    projects?: SeedProject[];
+    stories?: Array<{
+      pjcode: string;
+      storyOptionId: string;
+      name: string;
+      color: string;
+      description: string;
+      order: number;
+    }>;
+    items?: SeedProjectItem[];
+  },
+) => {
+  await page.evaluate(async (value) => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('tdpm-console-v2');
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        const stores: Record<string, string | string[]> = {
+          projects: 'pjcode',
+          stories: ['pjcode', 'storyOptionId'],
+          projectItems: ['pjcode', 'projectItemId'],
+          projectItemDetails: 'projectItemId',
+          comments: ['projectItemId', 'commentId'],
+          pendingOperations: ['pjcode', 'operationId'],
+          syncCursors: 'pjcode',
+          screenSnapshots: 'screenUrl',
+          projectPreparationLimitLists: 'id',
+        };
+        for (const [name, keyPath] of Object.entries(stores)) {
+          if (!database.objectStoreNames.contains(name))
+            database.createObjectStore(name, { keyPath });
+        }
+      };
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction(
+          ['projects', 'stories', 'projectItems'],
+          'readwrite',
+        );
+        transaction.objectStore('projects').clear();
+        transaction.objectStore('stories').clear();
+        transaction.objectStore('projectItems').clear();
+        for (const project of value.projects ?? [])
+          transaction.objectStore('projects').put(project);
+        for (const story of value.stories ?? [])
+          transaction.objectStore('stories').put(story);
+        for (const item of value.items ?? [])
+          transaction.objectStore('projectItems').put(item);
+        transaction.oncomplete = () => {
+          database.close();
+          resolve();
+        };
+        transaction.onerror = () => reject(transaction.error);
+      };
+    });
+  }, seed);
+};
+
+const openProject = async (
+  page: Page,
+  options: {
+    generatedAt?: string;
+    projects?: SeedProject[];
+    stories?: Array<{
+      pjcode: string;
+      storyOptionId: string;
+      name: string;
+      color: string;
+      description: string;
+      order: number;
+    }>;
+    items?: SeedProjectItem[];
+  } = {},
+) => {
   await page.goto('/v2/icon.svg');
   await page.evaluate(() => {
     localStorage.setItem('tdpm-console-version', 'v2');
@@ -8,7 +112,7 @@ const openProject = async (page: Page) => {
       'tdpm-timer-settings',
       JSON.stringify({
         timerMode: true,
-        projectMinutes: { acme: 30, beta: 30 },
+        projectMinutes: { acme: 30 },
       }),
     );
     localStorage.setItem(
@@ -19,7 +123,29 @@ const openProject = async (page: Page) => {
       'consoleProjectTimerStart',
       JSON.stringify({ pjcode: 'acme', startedAtMs: Date.now() }),
     );
+    sessionStorage.removeItem('console-snapshot-generated-at-seen');
   });
+  await seedDatabase(page, {
+    projects: options.projects ?? [
+      {
+        pjcode: 'acme',
+        name: 'Acme project',
+        githubProjectUrl: 'https://github.com/example/acme',
+        assigneeLogin: 'owner',
+      },
+    ],
+    stories: options.stories,
+    items: options.items,
+  });
+  if (options.generatedAt !== undefined) {
+    await page.evaluate((generatedAt) => {
+      localStorage.setItem('console-snapshot-generated-at', generatedAt);
+    }, options.generatedAt);
+  } else {
+    await page.evaluate(() =>
+      localStorage.removeItem('console-snapshot-generated-at'),
+    );
+  }
   await page.goto('/v2/projects/acme/queued');
 };
 
@@ -100,51 +226,207 @@ test.describe('V2 header parity acceptance criteria', () => {
         {
           kind: 'TimerSettings',
           timerMode: true,
-          projectMinutes: { acme: 30, beta: 30 },
+          projectMinutes: { acme: 30 },
         },
       ]);
   });
 
-  test('AC4 renders snapshot age and the generatedAt title, including the no-generatedAt V1 state', async ({
+  test('AC3b saves timer settings without overwriting the project row', async ({
     page,
   }) => {
-    await openProject(page);
-    const snapshot = page.getByTestId('console-snapshot-age');
-    await expect(snapshot).toContainText('snapshot:');
-    await expect(snapshot).toHaveAttribute('title', '2026-06-18T01:22:09.000Z');
-    await page.evaluate(() =>
-      localStorage.removeItem('console-snapshot-generated-at'),
-    );
-    await page.reload();
-    await expect(page.getByTestId('console-snapshot-age')).toHaveCount(0);
+    const project = {
+      pjcode: 'acme',
+      name: 'Persisted Acme name',
+      githubProjectUrl: 'https://github.com/example/persisted-acme',
+    };
+    await openProject(page, { projects: [project] });
+    await page.getByRole('button', { name: 'Timer', exact: true }).click();
+    await page
+      .getByRole('dialog', { name: 'Timer' })
+      .getByRole('button', {
+        name: 'Save and Close',
+      })
+      .click();
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const database = await new Promise<IDBDatabase>((resolve, reject) => {
+            const request = indexedDB.open('tdpm-console-v2');
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          const row = await new Promise<unknown>((resolve, reject) => {
+            const request = database
+              .transaction('projects')
+              .objectStore('projects')
+              .get('acme');
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          database.close();
+          return row;
+        }),
+      )
+      .toMatchObject(project);
   });
 
-  test('AC5 exposes the project selector and terminal project list', async ({
+  test('AC4 renders seeded snapshot age and preserves the absent V1 state', async ({
     page,
   }) => {
-    await openProject(page);
+    const generatedAt = '2026-12-25T01:22:09.000Z';
+    await openProject(page, { generatedAt });
+    const snapshot = page.getByTestId('console-snapshot-age');
+    await expect(snapshot).toContainText('snapshot:');
+    await expect(snapshot).toHaveAttribute('title', generatedAt);
+    await page.goto('/v2/icon.svg');
+    await page.evaluate(() => {
+      localStorage.removeItem('console-snapshot-generated-at');
+      sessionStorage.removeItem('console-snapshot-generated-at-seen');
+    });
+    await page.goto('/v2/projects/acme/queued');
+    await expect(page.getByTestId('console-snapshot-age')).toHaveCount(0);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          localStorage.getItem('console-snapshot-generated-at'),
+        ),
+      )
+      .toBeNull();
+  });
+
+  test('AC5 exposes exactly the seeded project list and no invented project', async ({
+    page,
+  }) => {
+    await openProject(page, {
+      projects: [
+        {
+          pjcode: 'acme',
+          name: 'Acme project',
+          githubProjectUrl: 'https://github.com/example/acme',
+        },
+        {
+          pjcode: 'gamma',
+          name: 'Gamma project',
+          githubProjectUrl: 'https://github.com/example/gamma',
+        },
+      ],
+    });
     await expect(
       page.getByRole('button', { name: 'Select project' }),
     ).toContainText('acme');
     await page.getByRole('button', { name: 'Select project' }).click();
-    await expect(page.getByRole('menu')).toContainText('acme');
-    await expect(page.getByRole('menu')).toContainText('beta');
+    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText([
+      'acme',
+      'gamma',
+    ]);
+    await expect(page.getByRole('menu')).not.toContainText('beta');
+    await page.goto('/v2/icon.svg');
+    await seedDatabase(page, { projects: [] });
+    await page.goto('/v2/projects/acme/queued');
+    await page.getByRole('button', { name: 'Select project' }).click();
+    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveCount(0);
   });
 
-  test('AC6 opens the snapshot project URL in a new tab', async ({ page }) => {
-    await openProject(page);
-    const projectLink = page.getByRole('link', { name: 'Open GitHub project' });
-    await expect(projectLink).toHaveAttribute(
-      'href',
-      'https://github.com/orgs/HiromiShikata/projects/1',
-    );
-    await expect(projectLink).toHaveAttribute('target', '_blank');
-  });
-
-  test('AC7 preserves tab order, badges, and V1 zero-count visibility rules', async ({
+  test('AC6 opens each seeded snapshot project URL in a new tab', async ({
     page,
   }) => {
-    await openProject(page);
+    const firstUrl = 'https://github.com/example/first-project';
+    const secondUrl = 'https://github.com/example/second-project';
+    await openProject(page, {
+      projects: [{ pjcode: 'acme', name: 'First', githubProjectUrl: firstUrl }],
+    });
+    const projectLink = page.getByRole('link', { name: 'Open GitHub project' });
+    await expect(projectLink).toHaveAttribute('href', firstUrl);
+    await expect(projectLink).toHaveAttribute('target', '_blank');
+    await page.goto('/v2/icon.svg');
+    await seedDatabase(page, {
+      projects: [
+        { pjcode: 'acme', name: 'Second', githubProjectUrl: secondUrl },
+      ],
+    });
+    await page.goto('/v2/projects/acme/queued');
+    await expect(projectLink).toHaveAttribute('href', secondUrl);
+    await page.goto('/v2/icon.svg');
+    await seedDatabase(page, { projects: [] });
+    await page.goto('/v2/projects/acme/queued');
+    await expect(projectLink).toHaveCount(0);
+  });
+
+  test('AC7 shows tab membership counts and hides inactive zero-count tabs', async ({
+    page,
+  }) => {
+    const baseItem = {
+      kind: 'Issue' as const,
+      number: 1,
+      title: 'item',
+      agent: null,
+      nextActionDate: null,
+      nextActionHour: null,
+      updatedAt: '2026-12-25T00:00:00.000Z',
+      isClosed: false,
+      assigneeLogins: ['owner'],
+      dependedIssueUrls: [],
+      statusLabelTargetStatus: null,
+      hasStatusLabelMismatch: false,
+    };
+    await openProject(page, {
+      projects: [
+        {
+          pjcode: 'acme',
+          name: 'Acme project',
+          githubProjectUrl: 'https://github.com/example/acme',
+          assigneeLogin: 'owner',
+          workflowBlockerStoryName: 'Never matches',
+        },
+      ],
+      stories: [
+        {
+          pjcode: 'acme',
+          storyOptionId: 'story-1',
+          name: 'Story one',
+          color: 'BLUE',
+          description: 'Story',
+          order: 1,
+        },
+      ],
+      items: [
+        {
+          ...baseItem,
+          pjcode: 'acme',
+          projectItemId: 'todo',
+          status: 'Todo',
+          storyOptionId: null,
+        },
+        {
+          ...baseItem,
+          pjcode: 'acme',
+          projectItemId: 'awaiting',
+          status: 'Awaiting Owner',
+          storyOptionId: null,
+        },
+        {
+          ...baseItem,
+          pjcode: 'acme',
+          projectItemId: 'failed',
+          status: 'Failed Preparation',
+          storyOptionId: null,
+        },
+        {
+          ...baseItem,
+          pjcode: 'acme',
+          projectItemId: 'queued',
+          status: 'Preparation',
+          storyOptionId: null,
+        },
+        {
+          ...baseItem,
+          pjcode: 'acme',
+          projectItemId: 'story',
+          status: 'Other',
+          storyOptionId: 'story-1',
+        },
+      ],
+    });
     const tabs = page.getByRole('navigation', { name: 'Console tabs' });
     await expect(tabs).toContainText('Todo by human');
     await expect(tabs).toContainText('Awaiting Owner');
@@ -152,10 +434,29 @@ test.describe('V2 header parity acceptance criteria', () => {
     await expect(tabs).toContainText('Workflow Blocker');
     await expect(tabs).toContainText('Queued');
     await expect(tabs).toContainText('Stories');
-    await expect(tabs.locator('[data-testid="console-tab-badge"]')).toHaveCount(
-      6,
-    );
-    await expect(tabs.locator('[data-tab="TodoByHuman"]')).toBeVisible();
+    await expect(
+      tabs.locator(
+        '[data-tab="TodoByHuman"] [data-testid="console-tab-badge"]',
+      ),
+    ).toHaveText('1');
+    await expect(
+      tabs.locator(
+        '[data-tab="AwaitingOwner"] [data-testid="console-tab-badge"]',
+      ),
+    ).toHaveText('1');
+    await expect(
+      tabs.locator(
+        '[data-tab="FailedPreparation"] [data-testid="console-tab-badge"]',
+      ),
+    ).toHaveText('1');
+    await expect(
+      tabs.locator('[data-tab="Queued"] [data-testid="console-tab-badge"]'),
+    ).toHaveText('1');
+    await expect(
+      tabs.locator('[data-tab="Stories"] [data-testid="console-tab-badge"]'),
+    ).toHaveText('1');
+    await expect(tabs.locator('[data-tab="WorkflowBlocker"]')).toHaveCount(0);
+    await expect(tabs.locator('[data-tab="Queued"]')).toBeVisible();
   });
 
   test('AC8 keeps the version selector right-most, visible, and un-clipped at desktop and mobile widths', async ({
