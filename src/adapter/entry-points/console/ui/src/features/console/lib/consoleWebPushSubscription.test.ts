@@ -13,7 +13,7 @@ const pushSubscription = (applicationServerKey: ArrayBuffer | null) => ({
   options: { applicationServerKey },
   unsubscribe: jest.fn(async () => true),
   toJSON: () => ({
-    endpoint: 'https://push.example/subscription',
+    endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
     keys: { p256dh: 'p256dh', auth: 'auth' },
   }),
 });
@@ -45,7 +45,7 @@ describe('subscribeConsoleWebPush', () => {
     );
     expect(saveSubscription).toHaveBeenCalledWith(
       expect.objectContaining({
-        endpoint: 'https://push.example/subscription',
+        endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
       }),
     );
   });

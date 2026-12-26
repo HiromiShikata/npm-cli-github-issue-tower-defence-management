@@ -32,7 +32,7 @@ describe('createConsoleWebPushSend', () => {
 
     await send(
       {
-        endpoint: 'https://push.example/subscription',
+        endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
         keys: { p256dh: 'fake-p256dh', auth: 'fake-auth' },
       },
       '42',
@@ -44,7 +44,7 @@ describe('createConsoleWebPushSend', () => {
       options.vapidPrivateKey,
     );
     expect(capturedSubscription).toEqual({
-      endpoint: 'https://push.example/subscription',
+      endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
       keys: { p256dh: 'fake-p256dh', auth: 'fake-auth' },
     });
     expect(capturedPayload).toBe('42');

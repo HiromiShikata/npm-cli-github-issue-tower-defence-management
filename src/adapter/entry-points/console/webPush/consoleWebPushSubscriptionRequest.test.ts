@@ -1,3 +1,5 @@
+import * as http from 'node:http';
+import { Socket } from 'node:net';
 import { handleConsoleWebPushSubscriptionRequest } from './consoleWebPushSubscriptionRequest';
 import type { ConsoleWebPushSubscriptionStore } from './consoleWebPushSubscriptionStore';
 
@@ -14,8 +16,8 @@ const requestInput = (body: unknown) => {
     statuses,
     store,
     input: {
-      request: {} as never,
-      response: {} as never,
+      request: new http.IncomingMessage(new Socket()),
+      response: new http.ServerResponse(new http.IncomingMessage(new Socket())),
       readBody: jest.fn(async () => JSON.stringify(body)),
       sendJson: jest.fn((_response, status: number) => {
         statuses.push(status);
