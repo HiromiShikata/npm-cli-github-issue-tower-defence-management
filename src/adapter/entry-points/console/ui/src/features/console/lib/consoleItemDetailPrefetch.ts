@@ -3,6 +3,7 @@ import type { ConsoleTabName } from '../logic/types';
 import {
   buildAttachmentMediaUrl,
   collectBareAttachmentUrls,
+  readStoredVideoAttachmentKind,
 } from './attachmentMedia';
 import {
   CONSOLE_SERVER_REACHABLE_EVENT,
@@ -32,6 +33,7 @@ import {
 } from './consoleRequestPriorityGate';
 import {
   prefetchAttachmentVideos,
+  RETAINED_STORED_VIDEO_LIMIT,
   retainStoredVideo,
 } from './consoleVideoPrefetch';
 import { buildImageProxyUrl } from './imageProxy';
@@ -794,9 +796,9 @@ export const createItemDetailPrefetcher = (options: {
           (left.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) -
           (right.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN),
       );
-      await Promise.all(
-        orderedTargets.map((target) => rememberLocalMarkdownSources(target)),
-      );
+      for (const target of orderedTargets) {
+        await rememberLocalMarkdownSources(target);
+      }
     },
     pause: (): void => {
       paused = true;
@@ -944,9 +946,9 @@ export const warmStoredConsoleItemDetails = async (
   );
 };
 
-export const warmStoredConsoleItemVideos = async (
+const readStoredItemMarkdownSources = async (
   itemUrl: string,
-): Promise<void> => {
+): Promise<string[] | null> => {
   let markdownSources = storedItemMarkdownSources.get(itemUrl) ?? null;
   if (markdownSources === null) {
     const memory = readConsoleItemDetailMemory(itemUrl);
@@ -964,6 +966,37 @@ export const warmStoredConsoleItemVideos = async (
       storedItemMarkdownSources.set(itemUrl, markdownSources);
     }
   }
+  return markdownSources;
+};
+
+export const warmStoredPendingConsoleItemVideos = async (
+  itemUrls: readonly string[],
+): Promise<void> => {
+  let retainedCount = 0;
+  for (const itemUrl of itemUrls) {
+    if (retainedCount >= RETAINED_STORED_VIDEO_LIMIT) return;
+    const markdownSources = await readStoredItemMarkdownSources(itemUrl);
+    if (markdownSources === null) continue;
+    const sources = markdownSources.flatMap(collectBareAttachmentUrls);
+    const kinds = await Promise.all(
+      sources.map((source) => readStoredVideoAttachmentKind(source, itemUrl)),
+    );
+    sources.forEach((source, index) => {
+      if (
+        kinds[index] !== 'video' ||
+        retainedCount >= RETAINED_STORED_VIDEO_LIMIT
+      )
+        return;
+      retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
+      retainedCount += 1;
+    });
+  }
+};
+
+export const warmStoredConsoleItemVideos = async (
+  itemUrl: string,
+): Promise<void> => {
+  const markdownSources = await readStoredItemMarkdownSources(itemUrl);
   if (markdownSources !== null) {
     void retainStoredItemImagesForImmediateDisplay(itemUrl, markdownSources);
     for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {

@@ -103,7 +103,7 @@ import {
   buildBoardImageGroups,
   buildBoardItemUrls,
 } from '../lib/consoleImagePrefetch';
-import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
+import { warmStoredPendingConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../lib/consoleTimings';
 import {
@@ -1572,19 +1572,26 @@ export const ConsolePage = () => {
   );
 
   useConsoleDetailPrefetch(caches, selectedItem, pendingItems);
-  const nextOpenedItemUrl =
-    selectedItem === null ? (pendingItems[0]?.url ?? null) : null;
+  const nextOpenedItemUrls = useMemo(
+    () =>
+      selectedItem === null
+        ? [
+            ...new Set([
+              ...pendingItems.map((pendingItem) => pendingItem.url),
+              ...allBoardItemUrls,
+            ]),
+          ]
+        : [],
+    [selectedItem, pendingItems, allBoardItemUrls],
+  );
   useEffect(() => {
-    if (nextOpenedItemUrl === null) return;
-    void warmStoredConsoleItemVideos(nextOpenedItemUrl).catch(
+    if (nextOpenedItemUrls.length === 0) return;
+    void warmStoredPendingConsoleItemVideos(nextOpenedItemUrls).catch(
       (cause: unknown) => {
-        console.warn(
-          `Failed to warm stored videos for ${nextOpenedItemUrl}:`,
-          cause,
-        );
+        console.warn('Failed to warm stored videos of pending items:', cause);
       },
     );
-  }, [nextOpenedItemUrl]);
+  }, [nextOpenedItemUrls]);
   useConsoleImageProtection(
     allBoardItemUrls,
     selectedItem,

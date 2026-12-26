@@ -94,7 +94,7 @@ export const prefetchAttachmentVideos = async (
   }
 };
 
-const RETAINED_STORED_VIDEO_LIMIT = 8;
+export const RETAINED_STORED_VIDEO_LIMIT = 8;
 const retainedStoredVideos = new Map<string, HTMLVideoElement>();
 const storedVideoWarmupHost = document.createElement('div');
 storedVideoWarmupHost.style.position = 'fixed';
@@ -179,6 +179,9 @@ export const lookupRetainedStoredVideo = (
 ): HTMLVideoElement | null =>
   retainedStoredVideos.get(storedMediaCacheKeyOf(proxyUrl) ?? proxyUrl) ?? null;
 
+const itemUrlOfProxyUrl = (proxyUrl: string): string | null =>
+  new URL(proxyUrl, window.location.href).searchParams.get('itemUrl');
+
 const releaseRetainedStoredVideo = (url: string): void => {
   const video = retainedStoredVideos.get(url);
   if (video === undefined) return;
@@ -197,10 +200,14 @@ export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
     retainedStoredVideos.set(key, retainedVideo);
     return retainedVideo;
   }
+  const itemUrl = itemUrlOfProxyUrl(proxyUrl);
   while (retainedStoredVideos.size >= RETAINED_STORED_VIDEO_LIMIT) {
-    const oldestKey = retainedStoredVideos.keys().next().value;
-    if (oldestKey === undefined) break;
-    releaseRetainedStoredVideo(oldestKey);
+    const evictableEntry = [...retainedStoredVideos.entries()].find(
+      ([, video]) =>
+        itemUrl === null || itemUrlOfProxyUrl(video.src) !== itemUrl,
+    );
+    if (evictableEntry === undefined) break;
+    releaseRetainedStoredVideo(evictableEntry[0]);
   }
   const video = document.createElement('video');
   video.controls = true;

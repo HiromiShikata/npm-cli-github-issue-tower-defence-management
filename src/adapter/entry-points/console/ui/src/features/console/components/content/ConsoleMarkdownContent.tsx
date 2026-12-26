@@ -297,14 +297,17 @@ const ConsoleMarkdownHtmlBlock = ({
       sharedConsoleRequestPriorityGate.beginForegroundMedia();
     const template = document.createElement('template');
     template.innerHTML = html;
-    const foregroundMediaReleases: Array<() => void> = [];
+    const retainedVideoSlots = new Map<Element, HTMLVideoElement>();
     template.content.querySelectorAll('video').forEach((video) => {
       const proxyUrl = video.getAttribute('src');
       const retainedVideo =
         proxyUrl === null ? null : lookupRetainedStoredVideo(proxyUrl);
       if (retainedVideo !== null) {
         for (const attribute of video.attributes) {
-          if (retainedVideo.getAttribute(attribute.name) !== attribute.value) {
+          if (
+            attribute.name !== 'src' &&
+            retainedVideo.getAttribute(attribute.name) !== attribute.value
+          ) {
             retainedVideo.setAttribute(attribute.name, attribute.value);
           }
         }
@@ -313,9 +316,17 @@ const ConsoleMarkdownHtmlBlock = ({
             retainedVideo.removeAttribute(attribute.name);
           }
         }
-        video.replaceWith(retainedVideo);
+        const slot = document.createElement('span');
+        video.replaceWith(slot);
+        retainedVideoSlots.set(slot, retainedVideo);
       }
-      const displayedVideo = retainedVideo ?? video;
+    });
+    container.replaceChildren(template.content);
+    retainedVideoSlots.forEach((retainedVideo, slot) => {
+      slot.replaceWith(retainedVideo);
+    });
+    const foregroundMediaReleases: Array<() => void> = [];
+    container.querySelectorAll('video').forEach((displayedVideo) => {
       recordVideoShownWhenLoaded(displayedVideo);
       const releaseForegroundMedia =
         sharedConsoleRequestPriorityGate.beginForegroundMedia();
@@ -333,7 +344,6 @@ const ConsoleMarkdownHtmlBlock = ({
       if (displayedVideo.readyState >= 2) releaseWhenLoaded();
       foregroundMediaReleases.push(releaseForegroundMedia);
     });
-    container.replaceChildren(template.content);
     const nextImageMounts = collectImageMounts(container);
     pendingImageMountsRef.current = nextImageMounts;
     setImageMounts(nextImageMounts);

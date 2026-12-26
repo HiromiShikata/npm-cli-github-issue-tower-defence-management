@@ -23,10 +23,7 @@ import {
   forgetInFlightConsoleListRequests,
   listSyncInFlight,
 } from '../lib/consoleInFlightRequests';
-import {
-  enqueueConsoleItemDetailPrefetch,
-  warmStoredConsoleItemDetails,
-} from '../lib/consoleItemDetailPrefetch';
+import { enqueueConsoleItemDetailPrefetch } from '../lib/consoleItemDetailPrefetch';
 import {
   readConsoleLastRefreshAt,
   writeConsoleLastRefreshAt,
@@ -536,19 +533,6 @@ export const useConsoleTabData = (
       });
       if (cancelled || stored === null) return;
       rememberStoredConsoleLists(stored);
-      await Promise.all(
-        CONSOLE_TABS.flatMap((tab) => {
-          const storedTab = stored.tabs[tab.name];
-          return storedTab === undefined
-            ? []
-            : [
-                warmStoredConsoleItemDetails(
-                  buildConsoleTabPayload(storedTab),
-                  tab.name,
-                ),
-              ];
-        }),
-      );
       const outcome = publish(
         snapshotsFromStored(stored, true),
         stored.revision,

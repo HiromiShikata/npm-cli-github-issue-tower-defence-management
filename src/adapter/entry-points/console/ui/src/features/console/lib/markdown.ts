@@ -391,3 +391,25 @@ export const splitMarkdownSegments = (
 
 export const hasMermaidFence = (source: string): boolean =>
   /```mermaid\s*\n/.test(source) || MERMAID_FENCE.test(source.trim());
+
+const MARKDOWN_RENDERER_WARMUP_SOURCE =
+  'https://github.com/user-attachments/assets/console-markdown-warmup\n\n![warmup](<https://github.com/user-attachments/assets/console-markdown-warmup-image>) [warmup](https://github.com/o/r/issues/1)';
+
+if (typeof window !== 'undefined') {
+  setTimeout(() => {
+    renderMarkdownToSafeHtml(
+      MARKDOWN_RENDERER_WARMUP_SOURCE,
+      { owner: 'o', repo: 'r' },
+      0,
+      {
+        itemUrl: 'https://github.com/o/r/issues/1',
+        kinds: new Map([
+          [
+            'https://github.com/user-attachments/assets/console-markdown-warmup',
+            'video',
+          ],
+        ]),
+      },
+    );
+  }, 0);
+}
