@@ -1,3 +1,9 @@
+## [2.306.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.306.0...v2.306.1) (2026-12-26)
+
+### Bug Fixes
+
+* **inbound:** drop wake reservations answered by agent reports and skip duplicate follow-up records ([#4421](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4421)) ([e8d4232](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e8d42320e3625e573a3902bdbc18c478fcce0f06))
+
 # [2.306.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.4...v2.306.0) (2026-12-26)
 
 ### Bug Fixes
