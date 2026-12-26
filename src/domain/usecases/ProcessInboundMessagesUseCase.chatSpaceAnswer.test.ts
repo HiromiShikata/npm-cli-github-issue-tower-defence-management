@@ -64,7 +64,10 @@ const harness = (args: {
     outputTokens: 1,
   }));
   const searchOpenTasksMentioning = jest.fn(
-    async (_repository: string, searchText: string) => {
+    async (
+      _repository: { taskRepository: string; projectUrl: string },
+      searchText: string,
+    ) => {
       if (searchText === args.candidateFailureSearchText)
         throw new Error('candidate search unavailable');
       return [];

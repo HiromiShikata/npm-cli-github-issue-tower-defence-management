@@ -68,13 +68,18 @@ const buildUseCase = (input: {
     created.push(createdTask);
     return { issueUrl: createdTask.issueUrl, title: createdTask.title };
   });
-  const search = jest.fn(async (_repo: string, text: string) => {
-    if (text.includes('inbound-owner-reply-thread'))
-      return input.searchReturnsCreatedTasks
-        ? created.filter((task) => (task.summary ?? '').includes(text))
-        : [];
-    return text === '09012345678' ? [otherTask, ownerHeldTask] : [];
-  });
+  const search = jest.fn(
+    async (
+      _repo: { taskRepository: string; projectUrl: string },
+      text: string,
+    ) => {
+      if (text.includes('inbound-owner-reply-thread'))
+        return input.searchReturnsCreatedTasks
+          ? created.filter((task) => (task.summary ?? '').includes(text))
+          : [];
+      return text === '09012345678' ? [otherTask, ownerHeldTask] : [];
+    },
+  );
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: search,
     searchOpenTasksRecordingConversation: jest.fn(async () => []),

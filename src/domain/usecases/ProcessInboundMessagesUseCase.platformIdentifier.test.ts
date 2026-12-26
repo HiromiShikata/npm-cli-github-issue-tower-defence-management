@@ -121,7 +121,11 @@ describe('ProcessInboundMessagesUseCase platform identifier candidates', () => {
 
   it('offers the task that recorded the identifier in its comments and records the notice there', async () => {
     const search = jest.fn(
-      async (_repository: string, term: string, options?: unknown) =>
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        term: string,
+        options?: unknown,
+      ) =>
         term === '12345678' &&
         typeof options === 'object' &&
         options !== null &&
@@ -146,7 +150,7 @@ describe('ProcessInboundMessagesUseCase platform identifier candidates', () => {
   it('does not search for an identifier when the notice carries none', async () => {
     const search = jest.fn(
       async (
-        _repository: string,
+        _repository: { taskRepository: string; projectUrl: string },
         _term: string,
         _options?: unknown,
       ): Promise<CandidateTask[]> => [],

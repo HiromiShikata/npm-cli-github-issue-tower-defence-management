@@ -112,8 +112,10 @@ const run = (
 describe('ProcessInboundMessagesUseCase delivery-failure original thread lookup', () => {
   it('records a delivery failure on the task for the original Gmail thread', async () => {
     const recordingSearch = jest.fn(
-      async (_repository: string, text: string) =>
-        text === 'thread-original-1' ? [task] : [],
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        text: string,
+      ) => (text === 'thread-original-1' ? [task] : []),
     );
     const threadIdOfRfcMessageId = jest
       .fn()
@@ -140,8 +142,10 @@ describe('ProcessInboundMessagesUseCase delivery-failure original thread lookup'
 
   it('records an unjudged delivery failure on the task for the original Gmail thread', async () => {
     const recordingSearch = jest.fn(
-      async (_repository: string, text: string) =>
-        text === 'thread-original-1' ? [task] : [],
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        text: string,
+      ) => (text === 'thread-original-1' ? [task] : []),
     );
     const threadIdOfRfcMessageId = jest
       .fn()
@@ -200,8 +204,10 @@ describe('ProcessInboundMessagesUseCase delivery-failure original thread lookup'
 
   it('records a delivery failure using the Message-ID in original header text', async () => {
     const recordingSearch = jest.fn(
-      async (_repository: string, text: string) =>
-        text === 'thread-original-1' ? [task] : [],
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        text: string,
+      ) => (text === 'thread-original-1' ? [task] : []),
     );
     const threadIdOfRfcMessageId = jest
       .fn()

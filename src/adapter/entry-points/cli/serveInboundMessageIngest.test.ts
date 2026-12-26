@@ -163,7 +163,7 @@ const fakes = (
     threadId: string,
   ) => Promise<SentMessage[]> = async () => [],
   searchOpenTasksMentioningSentMessages: (
-    taskRepository: string,
+    searchScope: { taskRepository: string; projectUrl: string },
     sentMessages: SentMessage[],
   ) => Promise<CandidateTask[]> = async () => [],
 ) => {

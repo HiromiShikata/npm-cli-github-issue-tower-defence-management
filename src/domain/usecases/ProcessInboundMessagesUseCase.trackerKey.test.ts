@@ -129,8 +129,11 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
     },
   ])('$name', async ({ keyTasks, triageTask, expectedCommentCalls }) => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repository: string, term: string) =>
-        term === 'PROJ-374' ? keyTasks : [wrongTask],
+      search: jest.fn(
+        async (
+          _repository: { taskRepository: string; projectUrl: string },
+          term: string,
+        ) => (term === 'PROJ-374' ? keyTasks : [wrongTask]),
       ),
       triage: jest.fn(async (_request: { model: string; prompt: string }) => ({
         rawText: JSON.stringify({
@@ -162,8 +165,11 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
       body: 'sample body',
     };
     const fakes = fakesWith({
-      search: jest.fn(async (_repository: string, term: string) =>
-        term === 'PROJ-374' ? [titleMatchedTask] : [],
+      search: jest.fn(
+        async (
+          _repository: { taskRepository: string; projectUrl: string },
+          term: string,
+        ) => (term === 'PROJ-374' ? [titleMatchedTask] : []),
       ),
     });
 

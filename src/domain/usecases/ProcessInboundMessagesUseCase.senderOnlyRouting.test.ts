@@ -79,7 +79,7 @@ const noSearchResults = async (): Promise<CandidateTask[]> => [];
 const runIngest = async (options: {
   messages?: InboundMessage[];
   searchOpenTasksMentioning?: (
-    repository: string,
+    repository: { taskRepository: string; projectUrl: string },
     text: string,
   ) => Promise<CandidateTask[]>;
   searchOpenTasksRecordingConversation?: () => Promise<CandidateTask[]>;
@@ -142,7 +142,7 @@ const runIngest = async (options: {
 };
 
 const searchOnlyBySender = async (
-  _repository: string,
+  _repository: { taskRepository: string; projectUrl: string },
   text: string,
 ): Promise<CandidateTask[]> =>
   text === NOTES_BOT_ADDRESS ? [unrelatedTask] : [];

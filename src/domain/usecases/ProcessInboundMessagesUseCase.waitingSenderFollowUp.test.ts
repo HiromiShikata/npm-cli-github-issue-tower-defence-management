@@ -312,7 +312,10 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       body: 'Waiting task body without the company name.',
     };
     const termSearch = jest.fn(
-      async (_repository: string, term: string): Promise<CandidateTask[]> =>
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        term: string,
+      ): Promise<CandidateTask[]> =>
         term === '株式会社サンプルハウジング' ? [task] : [],
     );
     const fakes = fakesWith(
@@ -358,8 +361,10 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       body: `Contact: ${contactAddress}`,
     };
     const termSearch = jest.fn(
-      async (_repository: string, term: string): Promise<CandidateTask[]> =>
-        term === contactAddress ? [task] : [],
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        term: string,
+      ): Promise<CandidateTask[]> => (term === contactAddress ? [task] : []),
     );
     const fakes = fakesWith(
       'action',
@@ -400,7 +405,10 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       body: 'Waiting task comment writes the name without a space.',
     };
     const termSearch = jest.fn(
-      async (_repository: string, term: string): Promise<CandidateTask[]> =>
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        term: string,
+      ): Promise<CandidateTask[]> =>
         term === 'サンプルハウジング' ? [task] : [],
     );
     const fakes = fakesWith(
@@ -439,7 +447,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
   it('does not search a generic display name equal to the sender address', async () => {
     const termSearch = jest.fn(
       async (
-        _repository: string,
+        _repository: { taskRepository: string; projectUrl: string },
         _term: string,
         _options?: { includeComments?: boolean },
       ): Promise<CandidateTask[]> => [],
@@ -511,7 +519,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       };
       const termSearch = jest.fn(
         async (
-          _repository: string,
+          _repository: { taskRepository: string; projectUrl: string },
           searchTerm: string,
         ): Promise<CandidateTask[]> => (searchTerm === term ? [task] : []),
       );

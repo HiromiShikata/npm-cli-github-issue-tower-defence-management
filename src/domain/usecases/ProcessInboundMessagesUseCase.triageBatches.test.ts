@@ -58,7 +58,7 @@ describe('ProcessInboundMessagesUseCase triage batches', () => {
     const taskRepository: InboundTaskRepository = {
       searchOpenTasksMentioning: async () => [],
       searchOpenTasksMentioningAny: async (
-        _repository: string,
+        _repository: { taskRepository: string; projectUrl: string },
         identifiers: string[],
       ) => {
         events.push(`search ${identifiers.join(',')}`);

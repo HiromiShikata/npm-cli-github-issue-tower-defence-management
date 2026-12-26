@@ -181,7 +181,10 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
 
       await expect(
         pacedRepository(runner, pacer).searchOpenTasksMentioning(
-          'o/r',
+          {
+            taskRepository: 'o/r',
+            projectUrl: 'https://github.com/users/o/projects/7',
+          },
           'thread-1',
         ),
       ).resolves.toBeDefined();

@@ -120,7 +120,10 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
   it('searches extracted names but does not add general words', async () => {
     const fakes = fakesWith(['AcmeLedger']);
     fakes.search.mockImplementation(
-      async (_repository: string, name: string) =>
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        name: string,
+      ) =>
         name === 'AcmeLedger'
           ? [nameTask]
           : [
@@ -166,7 +169,10 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
     fakes.recordingSearch.mockResolvedValue([]);
     fakes.taskRecordsConversation.mockResolvedValue(true);
     fakes.search.mockImplementation(
-      async (_repository: string, searchText: string) =>
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        searchText: string,
+      ) =>
         searchText === 'AcmeLedger'
           ? [nameTask]
           : searchText === 'Sample Sender'
@@ -174,8 +180,10 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
             : [],
     );
     fakes.anySearch.mockImplementation(
-      async (_repository: string, searchTexts: string[]) =>
-        searchTexts.includes('AcmeLedger') ? [nameTask] : [],
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        searchTexts: string[],
+      ) => (searchTexts.includes('AcmeLedger') ? [nameTask] : []),
     );
 
     await execute(fakes, {
@@ -290,8 +298,11 @@ const continuationFakesWith = (
   continuationRawText: string,
 ) => {
   const fakes = fakesWith();
-  fakes.search.mockImplementation(async (_repository: string, name: string) =>
-    name === 'AcmeLedger' ? [nameTask] : [],
+  fakes.search.mockImplementation(
+    async (
+      _repository: { taskRepository: string; projectUrl: string },
+      name: string,
+    ) => (name === 'AcmeLedger' ? [nameTask] : []),
   );
   fakes.triage.mockImplementation(async ({ prompt }) => {
     if (prompt === buildInboundDistinctiveNamesPrompt(chatMessage))

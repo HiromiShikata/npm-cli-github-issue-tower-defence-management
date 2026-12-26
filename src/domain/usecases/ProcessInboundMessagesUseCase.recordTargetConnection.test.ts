@@ -54,11 +54,16 @@ const runWith = async ({
   counterpartyTasks = [],
   subject = inboundMessage.subject,
 }: RunOptions) => {
-  const search = jest.fn(async (_repository: string, term: string) => {
-    if (term === '12345678') return mentioningTasks;
-    if (term === 'Example Service') return counterpartyTasks;
-    return [];
-  });
+  const search = jest.fn(
+    async (
+      _repository: { taskRepository: string; projectUrl: string },
+      term: string,
+    ) => {
+      if (term === '12345678') return mentioningTasks;
+      if (term === 'Example Service') return counterpartyTasks;
+      return [];
+    },
+  );
   const comment = jest.fn(async () => undefined);
   let triagePrompt = '';
   const triage = jest.fn(async ({ prompt }: { prompt: string }) => {

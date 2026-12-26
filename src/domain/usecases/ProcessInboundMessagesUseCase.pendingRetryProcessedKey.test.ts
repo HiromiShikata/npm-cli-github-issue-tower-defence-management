@@ -57,8 +57,10 @@ const actionOnExistingTaskTriage = () =>
 
 const repositoriesOf = (processed: Set<string>) => {
   const searchOpenTasksMentioning = jest.fn(
-    async (_repository: string, term: string) =>
-      term === 'ABC-1' ? [existingTask] : [],
+    async (
+      _repository: { taskRepository: string; projectUrl: string },
+      term: string,
+    ) => (term === 'ABC-1' ? [existingTask] : []),
   );
   const createTask = jest.fn(async () => existingTask);
   const commentOnTask = jest.fn(async () => undefined);
