@@ -189,6 +189,47 @@ describe('writeInTmuxByHumanData', () => {
     });
   });
 
+  it('removes an issue that is no longer In Tmux by human at write time', async () => {
+    await writeInTmuxByHumanData({
+      ...baseParams(outDir),
+      liveIssueStatesOf: async (issueUrls) =>
+        new Map(
+          issueUrls.map((url) => [
+            url,
+            { url, isClosed: false, statusName: 'Awaiting Workspace' },
+          ]),
+        ),
+    });
+
+    expect(readJson(file('demo.json'))).toEqual([]);
+    expect(readJson(file('demo.v2.json'))).toEqual([]);
+  });
+
+  it('keeps a newly In Tmux by human issue when the live resolver confirms it', async () => {
+    await writeInTmuxByHumanData({
+      ...baseParams(outDir),
+      liveIssueStatesOf: async (issueUrls) =>
+        new Map(
+          issueUrls.map((url) => [
+            url,
+            { url, isClosed: false, statusName: 'In Tmux by human' },
+          ]),
+        ),
+    });
+
+    expect(readJson(file('demo.json'))).toEqual([
+      { story: 'Story Alpha', urls: ['https://github.com/demo/repo/issues/1'] },
+    ]);
+  });
+
+  it('keeps the existing write behavior when no live resolver is supplied', async () => {
+    await writeInTmuxByHumanData(baseParams(outDir));
+
+    expect(readJson(file('demo.json'))).toEqual([
+      { story: 'Story Alpha', urls: ['https://github.com/demo/repo/issues/1'] },
+    ]);
+  });
+
   it('overrides the repo segment of the v4 new issue url when newIssueRepo is passed', () => {
     writeInTmuxByHumanData({
       ...baseParams(outDir),
