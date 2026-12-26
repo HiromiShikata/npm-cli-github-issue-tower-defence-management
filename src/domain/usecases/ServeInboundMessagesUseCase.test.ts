@@ -4596,8 +4596,9 @@ describe('ServeInboundMessagesUseCase', () => {
     ]);
     releaseCandidateSearch();
     expect(laterStartResult).toBe('started');
+    expect(writtenMessages).toEqual(['m2']);
     await Promise.all([firstCycle, secondCycle]);
-    expect(writtenMessages).toEqual(['m1', 'm2']);
+    expect(writtenMessages).toEqual(['m2', 'm1']);
     expect(fakes.deps.pushSubscription.acknowledge).toHaveBeenCalledTimes(2);
   });
 
