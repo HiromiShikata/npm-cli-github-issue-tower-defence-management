@@ -1,17 +1,17 @@
 import type http from 'node:http';
 import { describe, expect, it } from 'vitest';
-import { createConsoleV2HttpHandler } from '../../../../server/adapter/http/consoleV2HttpHandler';
-import { createConsoleV2NodeHttpServer } from '../../../../server/adapter/http/consoleV2NodeHttpServer';
-import type { ConsoleChangeLog } from '../../../../server/domain/consoleChangeLog';
-import type { ConsoleOperation } from '../../../../server/domain/consoleOperation';
-import type { ConsoleProject } from '../../../../server/domain/consoleProject';
-import type { ConsoleProjectItem } from '../../../../server/domain/consoleProjectItem';
-import type { ConsoleStory } from '../../../../server/domain/consoleStory';
-import { consoleChangeLogReadChangesAfter } from '../../../../server/usecase/consoleChangeLogReadChangesAfter';
-import { consoleChangeLogReadFullSnapshot } from '../../../../server/usecase/consoleChangeLogReadFullSnapshot';
-import type { ConsoleOperationApplyResult } from '../../../../server/usecase/consoleOperationApply';
-import { createHttpServerGateway } from './httpServerGateway';
-import { createSseServerChangeStream } from './sseServerChangeStream';
+import { createHttpServerGateway } from '../../../ui/src/adapter/repository/httpServerGateway';
+import { createSseServerChangeStream } from '../../../ui/src/adapter/repository/sseServerChangeStream';
+import type { ConsoleChangeLog } from '../../domain/consoleChangeLog';
+import type { ConsoleOperation } from '../../domain/consoleOperation';
+import type { ConsoleProject } from '../../domain/consoleProject';
+import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
+import type { ConsoleStory } from '../../domain/consoleStory';
+import { consoleChangeLogReadChangesAfter } from '../../usecase/consoleChangeLogReadChangesAfter';
+import { consoleChangeLogReadFullSnapshot } from '../../usecase/consoleChangeLogReadFullSnapshot';
+import type { ConsoleOperationApplyResult } from '../../usecase/consoleOperationApply';
+import { createConsoleV2HttpHandler } from './consoleV2HttpHandler';
+import { createConsoleV2NodeHttpServer } from './consoleV2NodeHttpServer';
 
 const listen = async (server: http.Server): Promise<number> => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));

@@ -43,6 +43,9 @@ jobs:
       - name: Run changed unit tests
         working-directory: src/adapter/entry-points/console/v2/ui
         run: npx vitest run --changed "${{ github.event.pull_request.base.sha || github.event.before }}"
+      - name: Run server contract test
+        working-directory: src/adapter/entry-points/console/v2/ui
+        run: npx vitest run --root .. server/adapter/http/httpServerGateway.integration.test.ts
       - name: Build
         working-directory: src/adapter/entry-points/console/v2/ui
         run: npm run build
