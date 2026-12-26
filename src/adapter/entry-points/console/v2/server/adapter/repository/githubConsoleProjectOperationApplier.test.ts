@@ -170,6 +170,7 @@ const makeDependencies = (
       (_projectUrl: string) => projectRepository,
     ),
     resolveContentRepository: jest.fn((_issueUrl: string) => issueRepository),
+    repositoryNameWithOwner: 'owner/repository',
     projectReadmeGateway: {
       fetchReadme: jest.fn(
         async (_project) =>
@@ -335,6 +336,24 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
       callbackProject,
     );
     expect(callbackProject?.story?.stories).toEqual(expect.any(Array));
+  });
+
+  it('resolves story issue operations through the configured repository', async () => {
+    const dependencies = makeDependencies();
+    const applier = createGithubConsoleProjectOperationApplier(dependencies);
+
+    await applier.apply(
+      'acme',
+      operation('StoryRename', {
+        kind: 'StoryRename',
+        storyOptionId: 'story-a',
+        newName: 'Renamed',
+      }),
+    );
+
+    expect(dependencies.resolveContentRepository).toHaveBeenCalledWith(
+      'https://github.com/owner/repository/issues/0',
+    );
   });
 
   it.each([

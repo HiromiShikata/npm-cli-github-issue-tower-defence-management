@@ -40,6 +40,9 @@ type RejectionReason = Extract<
   { kind: 'rejected' }
 >['reason'];
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
 export type ConsoleProjectOperationApplierDependencies = {
   resolveProject: (projectCode: string) => Promise<Project | null>;
   isProjectCodeConfigured: (projectCode: string) => boolean;
@@ -57,7 +60,7 @@ export type ConsoleProjectOperationApplierDependencies = {
     | 'closeIssueByUrl'
     | 'clearProjectField'
   >;
-  repositoryNameWithOwner?: string;
+  repositoryNameWithOwner: string;
   projectReadmeGateway: {
     fetchReadme: (project: Project) => Promise<string | null>;
     updateReadme: (project: Project, readme: string) => Promise<void>;
@@ -108,15 +111,9 @@ const projectOwner = (projectUrl: string): string | null =>
     projectUrl,
   )?.[1] ?? null;
 const issueProxyUrl = (
-  project: Project,
-  repositoryNameWithOwner?: string,
-): string => {
-  const [owner, repositoryName] = repositoryNameWithOwner?.split('/') ?? [
-    projectOwner(project.url) ?? '',
-    '',
-  ];
-  return `https://github.com/${owner}/${repositoryName || owner}/issues/0`;
-};
+  _project: Project,
+  repositoryNameWithOwner: string,
+): string => `https://github.com/${repositoryNameWithOwner}/issues/0`;
 const sameList = (left: FieldOption[], right: FieldOption[]): boolean =>
   left.every((story, index) => story === right[index]);
 const changedProject = (

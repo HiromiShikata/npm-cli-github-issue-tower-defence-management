@@ -6,6 +6,7 @@ import type { ConsoleProjectItemLocator } from '../../usecase/adapter-interface/
 
 export type GitHubConsoleOperationApplierContext = {
   resolveProject: (projectCode: string) => Promise<Project | null>;
+  repositoryNameWithOwner: string;
   resolveContentRepository: (url: string) => IssueRepository;
   resolveProjectRepository:
     | ((
