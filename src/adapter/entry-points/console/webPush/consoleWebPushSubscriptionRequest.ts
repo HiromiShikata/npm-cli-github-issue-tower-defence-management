@@ -6,7 +6,11 @@ export const handleConsoleWebPushSubscriptionRequest = async (input: {
   request: http.IncomingMessage;
   response: http.ServerResponse;
   readBody: (request: http.IncomingMessage) => Promise<string>;
-  sendJson: (response: http.ServerResponse, status: number, body: unknown) => void;
+  sendJson: (
+    response: http.ServerResponse,
+    status: number,
+    body: unknown,
+  ) => void;
   store: ConsoleWebPushSubscriptionStore;
   dataDirectory: string;
   projectCodes: readonly string[];
@@ -37,7 +41,9 @@ export const handleConsoleWebPushSubscriptionRequest = async (input: {
     typeof parsed.keys.p256dh !== 'string' ||
     typeof parsed.keys.auth !== 'string'
   ) {
-    input.sendJson(input.response, 400, { error: 'invalid web push subscription' });
+    input.sendJson(input.response, 400, {
+      error: 'invalid web push subscription',
+    });
     return;
   }
   const existing = (await input.store.list()).find(

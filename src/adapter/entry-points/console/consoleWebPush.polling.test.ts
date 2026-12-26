@@ -15,7 +15,9 @@ jest.mock(
   { virtual: true },
 );
 
-const webPush = jest.mocked(jest.requireMock<typeof import('web-push')>('web-push'));
+const webPush = jest.mocked(
+  jest.requireMock<typeof import('web-push')>('web-push'),
+);
 
 describe('console web push polling', () => {
   it('reports a revision read failure without sending a push', async () => {
@@ -67,10 +69,7 @@ describe('console web push polling', () => {
     const dataDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-web-push-polling-'),
     );
-    const subscriptionDirectory = path.join(
-      dataDirectory,
-      'console-web-push',
-    );
+    const subscriptionDirectory = path.join(dataDirectory, 'console-web-push');
     fs.mkdirSync(subscriptionDirectory, { recursive: true });
     fs.writeFileSync(
       path.join(subscriptionDirectory, 'subscriptions.json'),
@@ -125,7 +124,9 @@ describe('console web push polling', () => {
           .setImmediate(resolve);
       });
       expect(webPush.sendNotification).toHaveBeenCalledWith(
-        expect.objectContaining({ endpoint: 'https://push.example/subscription' }),
+        expect.objectContaining({
+          endpoint: 'https://push.example/subscription',
+        }),
         expect.stringMatching(/^\d+$/),
         expect.anything(),
       );

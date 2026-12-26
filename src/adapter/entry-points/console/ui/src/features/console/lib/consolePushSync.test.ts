@@ -18,7 +18,12 @@ describe('handleConsolePush', () => {
     });
     const fetch = jest.fn(async () => {
       return new Response(
-        JSON.stringify({ revision: 4, mode: 'full', tabs: {}, removedTabs: [] }),
+        JSON.stringify({
+          revision: 4,
+          mode: 'full',
+          tabs: {},
+          removedTabs: [],
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     });
@@ -78,7 +83,12 @@ describe('handleConsolePush', () => {
     const fetch = jest.fn(async (input: RequestInfo | URL) => {
       if (String(input).includes(firstProjectCode)) throw new Error('offline');
       return new Response(
-        JSON.stringify({ revision: 8, mode: 'full', tabs: {}, removedTabs: [] }),
+        JSON.stringify({
+          revision: 8,
+          mode: 'full',
+          tabs: {},
+          removedTabs: [],
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     });
@@ -90,9 +100,7 @@ describe('handleConsolePush', () => {
 
     await expect(
       readStoredConsoleLists(secondProjectCode, undefined, indexedDB),
-    ).resolves.toEqual(
-      expect.objectContaining({ revision: 8 }),
-    );
+    ).resolves.toEqual(expect.objectContaining({ revision: 8 }));
     expect(fetch).toHaveBeenCalledWith(
       `/projects/${secondProjectCode}/lists?since=7`,
       expect.objectContaining({ credentials: 'same-origin' }),

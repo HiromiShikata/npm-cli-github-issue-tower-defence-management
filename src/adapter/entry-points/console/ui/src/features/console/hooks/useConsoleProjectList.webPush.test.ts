@@ -45,7 +45,9 @@ describe('useConsoleProjectList web push activation', () => {
     jest.restoreAllMocks();
   });
 
-  const setWebPushEnvironment = (pushManager: object | undefined): (() => void) => {
+  const setWebPushEnvironment = (
+    pushManager: object | undefined,
+  ): (() => void) => {
     const notificationDescriptor = Object.getOwnPropertyDescriptor(
       globalThis,
       'Notification',
@@ -72,12 +74,20 @@ describe('useConsoleProjectList web push activation', () => {
     });
     return () => {
       if (notificationDescriptor) {
-        Object.defineProperty(globalThis, 'Notification', notificationDescriptor);
+        Object.defineProperty(
+          globalThis,
+          'Notification',
+          notificationDescriptor,
+        );
       } else {
         Reflect.deleteProperty(globalThis, 'Notification');
       }
       if (serviceWorkerDescriptor) {
-        Object.defineProperty(navigator, 'serviceWorker', serviceWorkerDescriptor);
+        Object.defineProperty(
+          navigator,
+          'serviceWorker',
+          serviceWorkerDescriptor,
+        );
       } else {
         Reflect.deleteProperty(navigator, 'serviceWorker');
       }

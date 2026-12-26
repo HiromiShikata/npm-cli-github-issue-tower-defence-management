@@ -70,7 +70,9 @@ export class FileSystemConsoleWebPushSubscriptionStore implements ConsoleWebPush
     await current;
   }
 
-  private async write(records: ConsoleWebPushSubscriptionRecord[]): Promise<void> {
+  private async write(
+    records: ConsoleWebPushSubscriptionRecord[],
+  ): Promise<void> {
     await fs.promises.mkdir(path.dirname(this.filePath), { recursive: true });
     const temporaryPath = `${this.filePath}.${process.pid}.tmp`;
     await fs.promises.writeFile(temporaryPath, JSON.stringify(records));
