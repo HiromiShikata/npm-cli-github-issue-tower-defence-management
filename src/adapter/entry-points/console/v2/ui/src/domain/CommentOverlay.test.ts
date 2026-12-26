@@ -30,7 +30,7 @@ const deleteAllCommentsOperation = (
   operationId: `${state}-${projectItemId}`,
   kind: 'DeleteAllComments',
   projectItemId,
-  change: { field: 'none' },
+  value: {},
   state,
   attemptCount: 0,
   rejectionReason: null,
@@ -39,9 +39,9 @@ const deleteAllCommentsOperation = (
 
 const setStatusOperation: PendingOperation = {
   operationId: 'queued-status-item-1',
-  kind: 'SetStatus',
+  kind: 'Status',
   projectItemId: 'item-1',
-  change: { field: 'status', status: 'Preparation' },
+  value: { statusName: 'Preparation', commentBody: null },
   state: 'Queued',
   attemptCount: 0,
   rejectionReason: null,

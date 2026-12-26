@@ -145,6 +145,23 @@ const changeLog = {
   ],
 };
 
+const changeLogWithProjectChange = {
+  ...changeLog,
+  entries: [
+    {
+      revision: 1,
+      change: {
+        kind: 'upsertProject' as const,
+        project: {
+          pjcode: 'UMINO-1',
+          name: 'Project',
+          githubProjectUrl: 'https://github.com/users/owner/projects/1',
+        },
+      },
+    },
+  ],
+};
+
 const operationLedger = {
   entries: [
     {
@@ -185,6 +202,7 @@ describe('parseStoredRecordJson', () => {
 describe('stored record guards', () => {
   it('accepts valid change logs, ledgers, and project item lists', () => {
     expect(isConsoleChangeLog(changeLog)).toBe(true);
+    expect(isConsoleChangeLog(changeLogWithProjectChange)).toBe(true);
     expect(isConsoleOperationLedger(operationLedger)).toBe(true);
     expect(isConsoleProjectItemList([projectItem])).toBe(true);
   });
