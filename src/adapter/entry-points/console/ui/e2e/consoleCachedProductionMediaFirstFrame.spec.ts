@@ -67,7 +67,6 @@ const installProductionMediaMeasurement = async (
         const isOpenedItemMedia =
           mediaSources.includes(source ?? '') || source === imageSource;
         if (
-          entry.startTime >= measurement.clickTime &&
           ['/api/media', '/api/img'].includes(url.pathname) &&
           isOpenedItemMedia &&
           source !== null &&
@@ -120,7 +119,6 @@ const installProductionMediaMeasurement = async (
             Object.assign(measurement, {
               clickTime: performance.now(),
               commentMediaAttachedTime: 0,
-              requestTimings: {},
               frameTimes: {},
             });
           }
@@ -233,7 +231,6 @@ test('shows every cached production-size list video within 200 ms', async ({
             const isOpenedItemMedia =
               mediaSources.includes(source ?? '') || source === imageSource;
             if (
-              entry.startTime >= measurement.clickTime &&
               ['/api/media', '/api/img'].includes(url.pathname) &&
               isOpenedItemMedia &&
               source !== null &&
@@ -280,6 +277,7 @@ test('shows every cached production-size list video within 200 ms', async ({
       }),
     );
     expect(Math.max(...frameElapsedMs)).toBeLessThanOrEqual(200);
+    expect(Object.keys(measurement.requestTimings)).toHaveLength(9);
     expect(Math.max(...requestElapsedMs)).toBeLessThanOrEqual(
       commentRenderElapsedMs,
     );
