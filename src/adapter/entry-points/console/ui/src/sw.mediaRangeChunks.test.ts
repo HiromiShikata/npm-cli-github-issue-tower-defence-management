@@ -29,16 +29,21 @@ const cacheKey = (sourceUrl: string, repository: string): string =>
 const createHarness = (body: Uint8Array) => {
   const listeners: Record<string, (event: FetchEvent) => void> = {};
   const stores = new Map<string, Map<string, Response>>();
+  let rangeChunkPutCount = 0;
   const openCache = jest.fn(async (name: string) => {
     const entries = stores.get(name) ?? new Map<string, Response>();
     stores.set(name, entries);
     return {
       keys: jest.fn(async () => [...entries.keys()].map((url) => ({ url }))),
-      match: jest.fn(async (request: string | { url: string }) =>
-        entries.get(typeof request === 'string' ? request : request.url),
-      ),
+      match: jest.fn(async (request: string | { url: string }) => {
+        const response = entries.get(
+          typeof request === 'string' ? request : request.url,
+        );
+        return response?.clone();
+      }),
       put: jest.fn(
         async (request: string | { url: string }, response: Response) => {
+          if (name === 'console-video-range-v1') rangeChunkPutCount += 1;
           entries.set(
             typeof request === 'string' ? request : request.url,
             response,
@@ -80,7 +85,7 @@ const createHarness = (body: Uint8Array) => {
     console,
   });
   vm.runInContext(source, context);
-  return { listeners, stores };
+  return { listeners, stores, rangeChunkPutCount: () => rangeChunkPutCount };
 };
 
 const dispatch = async (
@@ -151,5 +156,28 @@ describe('service worker cached video range chunks', () => {
         entry.includes(encodeURIComponent(cacheKey(secondSource, 'o/rx'))),
       ),
     ).toHaveLength(1);
+  });
+
+  it('converts a whole-only cached video once for repeated Range requests', async () => {
+    const body = Uint8Array.from({ length: 4096 }, (_, index) => index % 251);
+    const harness = createHarness(body);
+    const sourceUrl = mediaSource('parallel-whole-only');
+    const repository = 'owner/repository';
+    const wholeStore = new Map<string, Response>();
+    harness.stores.set('console-image-v1', wholeStore);
+    wholeStore.set(
+      cacheKey(sourceUrl, repository),
+      new Response(body, {
+        headers: {
+          'content-type': 'video/mp4',
+          'content-length': String(body.byteLength),
+        },
+      }) as unknown as Response,
+    );
+
+    await dispatch(harness, proxyUrl(sourceUrl, repository), 'bytes=0-127');
+    await dispatch(harness, proxyUrl(sourceUrl, repository), 'bytes=2048-2175');
+
+    expect(harness.rangeChunkPutCount()).toBe(1);
   });
 });
