@@ -62,6 +62,28 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
 };
 
 const assertHeaderControlsAreOperable = async (page: Page) => {
+  const selector = page.locator('.console-tab-version-selector');
+  const selectorButton = page.getByRole('button', { name: 'Console version' });
+  await expect(selector).toBeVisible();
+  await expect(selectorButton).toBeEnabled();
+  const selectorBox = await requireBox(selector);
+  const topBox = await requireBox(page.locator('.console-tabbar-top'));
+  expect(selectorBox.x + selectorBox.width).toBeGreaterThanOrEqual(
+    topBox.x + topBox.width - 16,
+  );
+  const selectorHit = await page.evaluate(() => {
+    const button = document.querySelector<HTMLElement>(
+      '.console-tab-version-selector button',
+    );
+    if (button === null) return false;
+    const box = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      box.left + box.width / 2,
+      box.top + box.height / 2,
+    );
+    return hit !== null && button.contains(hit);
+  });
+  expect(selectorHit).toBe(true);
   const results = await page.evaluate(() => {
     const assertControlsAtScrollPosition = (
       selector: '.console-tabbar-bottom' | '.console-tabbar-top',
@@ -108,7 +130,26 @@ const assertHeaderControlsAreOperable = async (page: Page) => {
     if (bottom === null || top === null) {
       throw new Error('Console tab bars are missing');
     }
+    const tabResults = [
+      ...bottom.querySelectorAll<HTMLElement>('.console-tab'),
+    ].map((tab) => {
+      tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const tabBox = tab.getBoundingClientRect();
+      const bar = document.querySelector<HTMLElement>('.console-offline-bar');
+      if (bar === null) return false;
+      const barBox = bar.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        tabBox.left + tabBox.width / 2,
+        tabBox.top + tabBox.height / 2,
+      );
+      return (
+        hit !== null &&
+        tab.contains(hit) &&
+        (tabBox.right <= barBox.left || tabBox.left >= barBox.right)
+      );
+    });
     return [
+      ...tabResults,
       ...assertControlsAtScrollPosition(
         '.console-tabbar-bottom',
         '.console-tab',
@@ -144,7 +185,7 @@ const assertHeaderControlsAreOperable = async (page: Page) => {
 const summaryWidthTier = (page: Page): 'narrow' | 'mobile' | 'wide' => {
   const width = page.viewportSize()?.width;
   if (width === 360) return 'narrow';
-  return width === 411 ? 'mobile' : 'wide';
+  return width === 411 || width === 412 || width === 768 ? 'mobile' : 'wide';
 };
 
 const offlineSummaryWithOneQueued = (page: Page): string | RegExp =>
@@ -218,16 +259,43 @@ const assertIndicatorLayout = async (
   expect(indicator.x + indicator.width).toBeLessThanOrEqual(
     viewport?.width ?? 0,
   );
-  expect(indicator.x + indicator.width).toBeGreaterThanOrEqual(
+  const selector = await requireBox(
+    page.locator('.console-tab-version-selector'),
+  );
+  expect(selector.x + selector.width).toBeGreaterThanOrEqual(
     (viewport?.width ?? 0) - 16,
   );
   expect(summary.x).toBeGreaterThanOrEqual(0);
   expect(summary.x + summary.width).toBeLessThanOrEqual(viewport?.width ?? 0);
-  expect(indicator.y + indicator.height).toBeLessThanOrEqual(bottom.y);
-  expect(indicator.y).toBeGreaterThanOrEqual(top.y);
-  expect(indicator.y + indicator.height).toBeLessThanOrEqual(
-    top.y + top.height,
-  );
+  if ((viewport?.width ?? 0) <= 412) {
+    expect(indicator.y).toBeGreaterThanOrEqual(bottom.y);
+    expect(indicator.y + indicator.height).toBeLessThanOrEqual(
+      bottom.y + bottom.height,
+    );
+    const tabViewportEndsBeforeIndicator = await page.evaluate(() => {
+      const bottomElement = document.querySelector<HTMLElement>(
+        '.console-tabbar-bottom',
+      );
+      const bar = document.querySelector<HTMLElement>('.console-offline-bar');
+      if (bottomElement === null || bar === null) return false;
+      return (
+        bottomElement.getBoundingClientRect().left +
+          bottomElement.clientLeft +
+          bottomElement.clientWidth <=
+        bar.getBoundingClientRect().left
+      );
+    });
+    expect(tabViewportEndsBeforeIndicator).toBe(true);
+  } else {
+    expect(indicator.x + indicator.width).toBeLessThanOrEqual(selector.x);
+    expect(selector.x - (indicator.x + indicator.width)).toBeLessThanOrEqual(
+      16,
+    );
+    expect(indicator.y).toBeGreaterThanOrEqual(top.y);
+    expect(indicator.y + indicator.height).toBeLessThanOrEqual(
+      top.y + top.height,
+    );
+  }
   await assertHeaderControlsAreOperable(page);
   await assertIndicatorClearsClickableHeaderControls(page);
 };
@@ -418,6 +486,46 @@ test.describe('offline submit indicator header placement', () => {
     });
 
     test('keeps offline, flushing, and failed submit states in the header without shifting the issue view', async ({
+      page,
+      context,
+    }) => {
+      const harness = await startConsoleE2eHarness({
+        fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+      });
+      try {
+        await runHeaderPlacementScenario(page, context, harness);
+      } finally {
+        await harness.stop();
+      }
+    });
+  });
+
+  test.describe('small mobile viewport', () => {
+    test.use({
+      viewport: { width: 412, height: 850 },
+      hasTouch: true,
+      isMobile: true,
+    });
+
+    test('keeps the offline summary and queued count in the tab row', async ({
+      page,
+      context,
+    }) => {
+      const harness = await startConsoleE2eHarness({
+        fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+      });
+      try {
+        await runHeaderPlacementScenario(page, context, harness);
+      } finally {
+        await harness.stop();
+      }
+    });
+  });
+
+  test.describe('tablet viewport', () => {
+    test.use({ viewport: { width: 768, height: 850 } });
+
+    test('keeps the indicator separate from the selector and visible tabs', async ({
       page,
       context,
     }) => {
