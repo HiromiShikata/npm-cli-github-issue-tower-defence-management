@@ -185,9 +185,6 @@ const ItemTabRowView = memo(
                     · opened {row.openedRelative}
                   </span>
                 )}
-                {row.status && (
-                  <Badge text={row.status} colorName={row.statusColor} />
-                )}
               </span>
               {(row.nextActionDate ||
                 row.nextActionHour !== null ||
