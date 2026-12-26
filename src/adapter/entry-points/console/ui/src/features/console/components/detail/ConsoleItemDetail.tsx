@@ -212,6 +212,7 @@ export const ConsoleItemDetail = ({
     commitsAreLoading || commitsError !== null ? null : commits.length;
   const descriptionInitiallyCollapsed =
     (bodyIsLoading && commentsAreLoading) ||
+    (bodyIsReadingStoredCopy && commentsAreReadingStoredCopy) ||
     (commentsError === null && bodyError === null && comments.length > 0);
   const formatReferenceFallbackText = (
     url: string,
@@ -461,6 +462,11 @@ export const ConsoleItemDetail = ({
             <p className="console-detail-body-loading">
               Loading description...
             </p>
+          ) : body.length === 0 &&
+            (commentsAreLoading ||
+              bodyIsReadingStoredCopy ||
+              commentsAreReadingStoredCopy) ? (
+            <div className="console-detail-body-reading-stored-copy" />
           ) : (
             <ConsoleMarkdownContent
               body={body}
