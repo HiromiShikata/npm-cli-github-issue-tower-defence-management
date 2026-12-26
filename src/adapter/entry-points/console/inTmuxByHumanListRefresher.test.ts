@@ -198,7 +198,11 @@ describe('inTmuxByHumanListRefresher', () => {
       dataDir,
       resolveBindings: () =>
         Promise.resolve([
-          { pjcode: 'demo', projectId: 'project-1', ghToken: () => 'test-token' },
+          {
+            pjcode: 'demo',
+            projectId: 'project-1',
+            ghToken: () => 'test-token',
+          },
         ]),
       intervalMs: 1000,
       onError,
@@ -223,7 +227,11 @@ describe('inTmuxByHumanListRefresher', () => {
       dataDir,
       resolveBindings: () =>
         Promise.resolve([
-          { pjcode: 'demo', projectId: 'project-1', ghToken: () => 'test-token' },
+          {
+            pjcode: 'demo',
+            projectId: 'project-1',
+            ghToken: () => 'test-token',
+          },
         ]),
       intervalMs: 1000,
       onError,
@@ -247,9 +255,14 @@ describe('inTmuxByHumanListRefresher', () => {
     seedFiles(dataDir);
     const controller = startInTmuxByHumanListRefresher({
       dataDir,
-      resolveBindings: () => Promise.resolve([
-        { pjcode: 'demo', projectId: 'project-1', ghToken: () => 'test-token' },
-      ]),
+      resolveBindings: () =>
+        Promise.resolve([
+          {
+            pjcode: 'demo',
+            projectId: 'project-1',
+            ghToken: () => 'test-token',
+          },
+        ]),
       intervalMs: 1000,
       onError: () => undefined,
       fetchLiveIssueStates,
@@ -277,14 +290,19 @@ describe('inTmuxByHumanListRefresher', () => {
     );
     const controller = startInTmuxByHumanListRefresher({
       dataDir,
-      resolveBindings: () => Promise.resolve([
-        { pjcode: 'demo', projectId: 'project-1', ghToken: () => 'test-token' },
-        {
-          pjcode: 'other',
-          projectId: 'project-2',
-          ghToken: () => 'test-token',
-        },
-      ]),
+      resolveBindings: () =>
+        Promise.resolve([
+          {
+            pjcode: 'demo',
+            projectId: 'project-1',
+            ghToken: () => 'test-token',
+          },
+          {
+            pjcode: 'other',
+            projectId: 'project-2',
+            ghToken: () => 'test-token',
+          },
+        ]),
       intervalMs: 1000,
       onError,
       fetchLiveIssueStates,
@@ -310,20 +328,21 @@ describe('inTmuxByHumanListRefresher', () => {
     );
     const controller = startInTmuxByHumanListRefresher({
       dataDir,
-      resolveBindings: () => Promise.resolve([
-        {
-          pjcode: 'demo',
-          projectId: 'project-1',
-          ghToken: () => {
-            throw new Error('missing project token');
+      resolveBindings: () =>
+        Promise.resolve([
+          {
+            pjcode: 'demo',
+            projectId: 'project-1',
+            ghToken: () => {
+              throw new Error('missing project token');
+            },
           },
-        },
-        {
-          pjcode: 'other',
-          projectId: 'project-2',
-          ghToken: () => 'test-token',
-        },
-      ]),
+          {
+            pjcode: 'other',
+            projectId: 'project-2',
+            ghToken: () => 'test-token',
+          },
+        ]),
       intervalMs: 1000,
       onError,
       fetchLiveIssueStates,
