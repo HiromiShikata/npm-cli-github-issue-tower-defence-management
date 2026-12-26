@@ -3,7 +3,10 @@ import os from 'os';
 import path from 'path';
 import { WakeInboundRecordedIssuesUseCase } from './WakeInboundRecordedIssuesUseCase';
 import { NodeFileInboundWakeStateRepository } from '../../adapter/repositories/NodeFileInboundWakeStateRepository';
-import type { InboundWakePending } from '../entities/inboundMessage/InboundTriageRecord';
+import type {
+  InboundMessageSource,
+  InboundWakePending,
+} from '../entities/inboundMessage/InboundTriageRecord';
 describe('WakeInboundRecordedIssuesUseCase', () => {
   it('does not wake a destination-free pending entry', async () => {
     const updateStatus = jest.fn(async () => undefined);
@@ -311,8 +314,8 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
   const projectUrl = 'https://github.com/orgs/example/projects/1';
   const recordTime = '2026-12-13T11:10:00.000Z';
   const sentAtIso = '2026-12-13T10:00:00.000Z';
-  const messageSource = {
-    channel: 'slack' as const,
+  const messageSource: InboundMessageSource = {
+    channel: 'slack',
     messageId: 'm1',
     sentAtIso,
   };
@@ -393,7 +396,12 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     { issueUrl: pendingIssueUrl, recordedAtIso: recordTime, messageSource },
   ];
 
-  it.each([
+  it.each<{
+    name: string;
+    pending: InboundWakePending[];
+    comments: unknown[];
+    expectedWake: boolean;
+  }>([
     {
       name: 'drops a held reservation after a report later than its record',
       pending: [
@@ -402,7 +410,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
           recordedAtIso: recordTime,
           heldInPreparation: true,
           messageSource,
-        } as InboundWakePending,
+        },
       ],
       comments: [
         recordComment('2026-12-13T11:00:00.000Z'),
@@ -417,7 +425,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
           issueUrl,
           recordedAtIso: recordTime,
           messageSource,
-        } as InboundWakePending,
+        },
       ],
       comments: [
         recordComment('2026-12-13T11:00:00.000Z'),
@@ -433,7 +441,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
           recordedAtIso: recordTime,
           heldInPreparation: true,
           messageSource,
-        } as InboundWakePending,
+        },
       ],
       comments: [
         agentReport('2026-12-13T11:05:00.000Z'),
@@ -449,7 +457,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
           recordedAtIso: recordTime,
           heldInPreparation: true,
           messageSource,
-        } as InboundWakePending,
+        },
       ],
       comments: [
         agentReport('2026-12-13T12:01:00.000Z'),
@@ -465,7 +473,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
           recordedAtIso: recordTime,
           heldInPreparation: true,
           messageSource,
-        } as InboundWakePending,
+        },
       ],
       comments: [
         recordComment('2026-12-13T11:00:00.000Z'),
@@ -496,7 +504,11 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     expect(wakeStateRepository.removePending).toHaveBeenCalledWith(pending);
   });
 
-  it.each([
+  it.each<{
+    name: string;
+    pending: InboundWakePending[];
+    comments: unknown[];
+  }>([
     {
       name: 'missing sentAtIso',
       pending: [
@@ -505,7 +517,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
           recordedAtIso: recordTime,
           heldInPreparation: true,
           messageSource: { channel: 'slack', messageId: 'm1' },
-        } as InboundWakePending,
+        },
       ],
       comments: [agentReport('2026-12-13T11:11:00.000Z')],
     },
@@ -517,7 +529,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
           recordedAtIso: recordTime,
           heldInPreparation: true,
           messageSource,
-        } as InboundWakePending,
+        },
       ],
       comments: [
         recordComment('2026-12-13T11:00:00.000Z', {
@@ -545,7 +557,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
   });
 
   it('wakes and removes every reservation in a mixed held and unheld issue', async () => {
-    const pending = [
+    const pending: InboundWakePending[] = [
       {
         issueUrl,
         recordedAtIso: recordTime,
@@ -557,7 +569,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
         recordedAtIso: '2026-12-13T11:20:00.000Z',
         messageSource: { ...messageSource, messageId: 'm2' },
       },
-    ] as InboundWakePending[];
+    ];
     const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
       pending,
       comments: [
@@ -682,10 +694,10 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       nowIso: '2026-12-13T12:00:00.000Z',
       dryRun: false,
     });
-    const retained = {
+    const retained: InboundWakePending = {
       ...pending[0],
       heldInPreparation: true,
-    } as InboundWakePending;
+    };
     const awaiting = makeWakeUseCase({
       pending: [retained],
       comments: [

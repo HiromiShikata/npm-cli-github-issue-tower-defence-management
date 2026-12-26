@@ -92,7 +92,7 @@ describe('inbound records', () => {
           channel: 'slack',
           messageId: 'm-1',
           sentAtIso: '2026-12-13T00:00:00.000Z',
-        } as InboundMessageSource,
+        },
       },
       {
         reason: 'threadMatchedWoken',
@@ -101,7 +101,7 @@ describe('inbound records', () => {
           channel: 'slack',
           messageId: 'm-2',
           sentAtIso: '2026-12-13T00:00:00.000Z',
-        } as InboundMessageSource,
+        },
       },
       {
         reason: 'ownerReplyTaskRouted',
@@ -110,7 +110,7 @@ describe('inbound records', () => {
           channel: 'slack',
           messageId: 'm-3',
           sentAtIso: '2026-12-13T00:00:00.000Z',
-        } as InboundMessageSource,
+        },
       },
     ];
     const outcomes: InboundMessageOutcome[] = [
