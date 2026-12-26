@@ -5,6 +5,8 @@ import {
   consoleOperationKinds,
   consoleOperationRejectionReasons,
   consoleOperationLedgerRecord,
+  consoleOperationLedgerRecordUploadedAttachment,
+  consoleOperationLedgerUploadedAttachment,
   consoleOperationOutcomeDecide,
   consoleOperationValueParse,
   consoleOperationValueFieldNames,
@@ -13,6 +15,7 @@ import type {
   ConsoleOperation,
   ConsoleOperationCreation,
   ConsoleOperationLedger,
+  ConsoleOperationUploadedAttachment,
   ConsoleOperationOutcome,
   ConsoleOperationValue,
   ConsoleProjectItemAvailability,
@@ -1221,5 +1224,140 @@ describe('consoleOperationLedgerRecord', () => {
         appliedOutcome,
       ),
     ).toEqual({ kind: 'operationIdConflict', ledger: applyingLedger });
+  });
+});
+
+describe('consoleOperationLedgerUploadedAttachment', () => {
+  const operation: ConsoleOperation = {
+    operationId: 'operation-attachment',
+    kind: 'AttachmentUpload',
+    projectItemId: 'item-attachment',
+  };
+  const uploadedAttachment: ConsoleOperationUploadedAttachment = {
+    markdown: '![example](https://example.com/example.png)',
+  };
+
+  it('records an uploaded attachment only on the matching applying entry', () => {
+    const unrelatedEntry: ConsoleOperationLedger['entries'][number] = {
+      operation: {
+        ...operation,
+        operationId: 'operation-unrelated',
+      },
+      outcome: { kind: 'applying' },
+    };
+    const ledger: ConsoleOperationLedger = {
+      entries: [unrelatedEntry, { operation, outcome: { kind: 'applying' } }],
+    };
+
+    expect(
+      consoleOperationLedgerRecordUploadedAttachment(
+        ledger,
+        operation,
+        uploadedAttachment,
+      ),
+    ).toEqual({
+      kind: 'recorded',
+      ledger: {
+        entries: [
+          unrelatedEntry,
+          { operation, outcome: { kind: 'applying' }, uploadedAttachment },
+        ],
+      },
+    });
+    expect(ledger).toEqual({
+      entries: [unrelatedEntry, { operation, outcome: { kind: 'applying' } }],
+    });
+  });
+
+  it.each([
+    {
+      name: 'does not find a missing entry',
+      ledger: { entries: [] },
+    },
+    {
+      name: 'does not update a settled entry',
+      ledger: {
+        entries: [{ operation, outcome: { kind: 'applied' } }],
+      },
+    },
+    {
+      name: 'does not update an entry with a different kind',
+      ledger: {
+        entries: [
+          {
+            operation: { ...operation, kind: 'Comment' },
+            outcome: { kind: 'applying' },
+          },
+        ],
+      },
+    },
+    {
+      name: 'does not update an entry with a different project item',
+      ledger: {
+        entries: [
+          {
+            operation: { ...operation, projectItemId: 'item-other' },
+            outcome: { kind: 'applying' },
+          },
+        ],
+      },
+    },
+  ])('$name', ({ ledger }) => {
+    expect(
+      consoleOperationLedgerRecordUploadedAttachment(
+        ledger,
+        operation,
+        uploadedAttachment,
+      ),
+    ).toEqual({ kind: 'noApplyingEntry' });
+    expect(consoleOperationLedgerUploadedAttachment(ledger, operation)).toBe(
+      null,
+    );
+  });
+
+  it('returns the uploaded attachment for the matching operation only', () => {
+    const ledger: ConsoleOperationLedger = {
+      entries: [
+        {
+          operation: { ...operation, operationId: 'operation-other' },
+          outcome: { kind: 'applying' },
+          uploadedAttachment,
+        },
+        { operation, outcome: { kind: 'applying' }, uploadedAttachment },
+      ],
+    };
+
+    expect(consoleOperationLedgerUploadedAttachment(ledger, operation)).toEqual(
+      uploadedAttachment,
+    );
+    expect(
+      consoleOperationLedgerUploadedAttachment(ledger, {
+        ...operation,
+        kind: 'Comment',
+      }),
+    ).toBe(null);
+  });
+
+  it('drops the attachment when settling and keeps it when applying again', () => {
+    const ledger: ConsoleOperationLedger = {
+      entries: [
+        { operation, outcome: { kind: 'applying' }, uploadedAttachment },
+      ],
+    };
+
+    expect(
+      consoleOperationLedgerRecord(ledger, operation, { kind: 'applied' }),
+    ).toEqual({
+      kind: 'recorded',
+      ledger: { entries: [{ operation, outcome: { kind: 'applied' } }] },
+      outcome: { kind: 'applied' },
+    });
+    expect(
+      consoleOperationLedgerRecord(ledger, operation, { kind: 'applying' }),
+    ).toEqual({
+      kind: 'alreadyRecorded',
+      ledger,
+      outcome: { kind: 'applying' },
+    });
   });
 });
