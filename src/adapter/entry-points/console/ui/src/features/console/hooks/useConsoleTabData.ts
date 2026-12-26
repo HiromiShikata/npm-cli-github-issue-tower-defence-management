@@ -45,6 +45,7 @@ import {
   newestStoredConsoleLists,
   rememberStoredConsoleLists,
 } from '../lib/consoleStoredListsMemory';
+import { takeConsoleStoredListsPreload } from '../lib/consoleStoredListsPreload';
 import {
   CONSOLE_LIST_READ_TIMEOUT_MS,
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
@@ -514,20 +515,21 @@ export const useConsoleTabData = (
     const reportHydration = (
       phase: ClientDiagnosticListHydrationPhase,
       storedRevisionPresent?: boolean,
+      elapsedMs?: number,
     ): void => {
       recordClientDiagnostic({
         type: 'list_hydration_progress',
         phase,
-        elapsedMs: Date.now() - startedAt,
+        elapsedMs: elapsedMs ?? Date.now() - startedAt,
         storedRevisionPresent,
         activeTab: parseTabFromPath(window.location.pathname) ?? 'none',
       });
     };
 
     const showCachedLists = async (): Promise<void> => {
-      const stored = await readStoredConsoleLists(
-        activeProjectCode,
-        reportHydration,
+      const stored = await (
+        takeConsoleStoredListsPreload(activeProjectCode, reportHydration) ??
+        readStoredConsoleLists(activeProjectCode, reportHydration)
       ).catch((cause: unknown) => {
         console.error('Failed to read the device copy of the lists', cause);
         return null;
