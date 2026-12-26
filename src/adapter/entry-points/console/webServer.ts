@@ -2236,6 +2236,11 @@ const handleTokenedRequest = async (
         dataDirectory: options.consoleDataOutputDir,
         actionStoreDirectory: options.consoleActionStoreDir,
       });
+      const syncService = options.consoleSyncService;
+      if (syncService === undefined) {
+        sendJson(response, 500, { error: 'console sync service unavailable' });
+        return;
+      }
       await handleConsoleWebPushSubscriptionRequest({
         request,
         response,
@@ -2244,9 +2249,7 @@ const handleTokenedRequest = async (
         store,
         dataDirectory: options.consoleDataOutputDir,
         projectCodes: options.dashboardProjectNames,
-        readLists: options.consoleSyncService?.readLists.bind(
-          options.consoleSyncService,
-        ) ?? (() => ({ kind: 'unavailable', body: null })),
+        readLists: syncService.readLists.bind(syncService),
       });
       return;
     }

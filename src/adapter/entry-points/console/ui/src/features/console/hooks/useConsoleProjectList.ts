@@ -107,34 +107,23 @@ export const useConsoleProjectList = (
           setWorkflowAgentOptions(result.workflowAgentOptions);
           setActionableCounts(result.actionableCounts);
           if (result.webPushVapidPublicKey !== undefined) {
-            const notification =
-              'Notification' in globalThis
-                ? Notification
-                : {
-                    permission: 'denied' as NotificationPermission,
-                    requestPermission:
-                      async (): Promise<NotificationPermission> => 'denied',
-                  };
-            const serviceWorkerReady =
-              'serviceWorker' in navigator
-                ? navigator.serviceWorker.ready
-                : Promise.resolve({
-                    pushManager: {
-                      subscribe: async (): Promise<never> => {
-                        throw new Error('PushManager is unavailable');
-                      },
-                    },
-                  });
             enableConsoleWebPush();
-            void subscribeConsoleWebPush({
-              vapidPublicKey: result.webPushVapidPublicKey,
-              notification,
-              serviceWorkerReady,
-              storage: window.localStorage,
-              saveSubscription: saveConsoleWebPushSubscription,
-            }).catch((cause: unknown) =>
-              console.warn('Console web push subscription failed:', cause),
-            );
+            if (
+              'Notification' in globalThis &&
+              'serviceWorker' in navigator &&
+              'PushManager' in window &&
+              window.PushManager !== undefined
+            ) {
+              void subscribeConsoleWebPush({
+                vapidPublicKey: result.webPushVapidPublicKey,
+                notification: Notification,
+                serviceWorkerReady: navigator.serviceWorker.ready,
+                storage: window.localStorage,
+                saveSubscription: saveConsoleWebPushSubscription,
+              }).catch((cause: unknown) =>
+                console.warn('Console web push subscription failed:', cause),
+              );
+            }
           }
           failedAttemptsRef.current = 0;
           setHasLoaded(true);

@@ -363,13 +363,26 @@ const consoleWebPushOptionsFromConfig = (
     consoleWebPushVapidPrivateKey: vapidPrivateKey,
     consoleWebPushVapidSubject: vapidSubject,
   } = config;
-  const missingKeys = [
-    ['consoleWebPushVapidPublicKey', vapidPublicKey],
-    ['consoleWebPushVapidPrivateKey', vapidPrivateKey],
-    ['consoleWebPushVapidSubject', vapidSubject],
-  ]
-    .filter(([, value]) => typeof value !== 'string' || value.length === 0)
-    .map(([key]) => key);
+  const missingKeys: string[] = [];
+  const requireConfigString = (key: string, value: unknown): string => {
+    if (typeof value !== 'string' || value.length === 0) {
+      missingKeys.push(key);
+      return '';
+    }
+    return value;
+  };
+  const validVapidPublicKey = requireConfigString(
+    'consoleWebPushVapidPublicKey',
+    vapidPublicKey,
+  );
+  const validVapidPrivateKey = requireConfigString(
+    'consoleWebPushVapidPrivateKey',
+    vapidPrivateKey,
+  );
+  const validVapidSubject = requireConfigString(
+    'consoleWebPushVapidSubject',
+    vapidSubject,
+  );
   if (missingKeys.length > 0) {
     console.error(
       `${missingKeys.join(', ')} is required when consoleWebPushEnabled is true`,
@@ -377,16 +390,10 @@ const consoleWebPushOptionsFromConfig = (
     process.exit(1);
     return undefined;
   }
-  if (
-    typeof vapidPublicKey !== 'string' ||
-    typeof vapidPrivateKey !== 'string' ||
-    typeof vapidSubject !== 'string'
-  )
-    return undefined;
   return {
-    vapidPublicKey,
-    vapidPrivateKey,
-    vapidSubject,
+    vapidPublicKey: validVapidPublicKey,
+    vapidPrivateKey: validVapidPrivateKey,
+    vapidSubject: validVapidSubject,
   };
 };
 
