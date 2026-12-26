@@ -474,6 +474,24 @@ describe('GhCliInboundTaskRepository', () => {
       expected: true,
     },
     {
+      name: 'records an agent-written sent-mail line with the Gmail thread id inline',
+      comment: [
+        'From: :robot: general (claude-opus-5-5)',
+        '',
+        '- メール: To=recipient@example.com、Cc=cc@example.com、件名=Re: synthetic subject、Gmail スレッド ID=thread-001、返信先 Message-ID=<synthetic@mail.example.com>',
+      ].join('\n'),
+      expected: true,
+    },
+    {
+      name: 'does not record an inline thread id on a line without a recipient',
+      comment: [
+        'From: :robot: general (claude-opus-5-5)',
+        '',
+        '- メール: 件名=Re: synthetic subject、Gmail スレッド ID=thread-001',
+      ].join('\n'),
+      expected: false,
+    },
+    {
       name: 'does not record an investigation sentence with a send row',
       comment: [
         'From: :robot: general (claude-opus-5-5)',
@@ -1746,7 +1764,7 @@ describe('GhCliInboundTaskRepository', () => {
       'GET',
       'search/issues',
       '-f',
-      'q=repo:o/r is:issue is:open "thread-1" in:body',
+      'q=repo:o/r is:issue is:open "thread-1" in:body,comments',
       '-f',
       'sort=updated',
       '-f',
@@ -3487,7 +3505,7 @@ describe('GhCliInboundTaskRepository', () => {
     ]);
     expect(runCommand.mock.calls[0][1]).toEqual(
       expect.arrayContaining([
-        `q=repo:o/r is:issue is:open "${conversationId}" in:body`,
+        `q=repo:o/r is:issue is:open "${conversationId}" in:body,comments`,
       ]),
     );
   });
@@ -5682,5 +5700,64 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
       }),
     ).resolves.toEqual([]);
     expect(searchCallCount).toBe(2);
+  });
+});
+
+describe('GhCliInboundTaskRepository conversation record search in comments', () => {
+  const assigneeLogin = 'hs-test-login';
+  it('finds an open task whose conversation record is only in a comment and was not recently updated', async () => {
+    const conversationId = 'thread-042';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      const joined = args.join(' ');
+      if (joined.includes('graphql'))
+        return { stdout: JSON.stringify(noBodyEditsResponse), stderr: '', exitCode: 0 };
+      if (joined.includes('search/issues'))
+        return {
+          stdout: JSON.stringify(
+            joined.includes('in:body,comments')
+              ? {
+                  total_count: 1,
+                  items: [
+                    {
+                      html_url: 'https://github.com/o/r/issues/38',
+                      title: 'Synthetic waiting task',
+                      state: 'open',
+                      body: 'No conversation id in body',
+                      created_at: '2026-12-01T00:00:00Z',
+                    },
+                  ],
+                }
+              : { total_count: 0, items: [] },
+          ),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (joined.includes('/comments'))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: [
+                'From: :robot: general (claude-opus-5-5)',
+                '',
+                '- メール: To=recipient@example.com、件名=Re: synthetic subject、Gmail スレッド ID=thread-042',
+              ].join('\n'),
+              created_at: '2026-12-01T00:01:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const runner = { runCommand, spawnInteractive: () => undefined };
+    const result = await new GhCliInboundTaskRepository(
+      runner,
+      assigneeLogin,
+      undefined,
+      noWaitGitHubSearchPacer,
+    ).searchOpenTasksRecordingConversation('o/r', conversationId);
+    expect(result.map((task) => task.issueUrl)).toEqual([
+      'https://github.com/o/r/issues/38',
+    ]);
   });
 });
