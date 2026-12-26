@@ -1384,7 +1384,11 @@ export class ApiV3CheerioRestIssueRepository
     project: Project,
     issue: Issue,
     statusId: string,
-  ) => Promise<ProjectFieldWriteOutcome | void> = async (project, issue, statusId) => {
+  ) => Promise<ProjectFieldWriteOutcome | void> = async (
+    project,
+    issue,
+    statusId,
+  ) => {
     let outcome: ProjectFieldWriteOutcome;
     try {
       outcome = await this.graphqlProjectItemRepository.updateProjectField(
@@ -1399,6 +1403,7 @@ export class ApiV3CheerioRestIssueRepository
         project,
         issue.itemId,
       );
+      throw error;
     }
     const statusOption = project.status.statuses.find((s) => s.id === statusId);
     if (outcome === 'applied')
@@ -2338,7 +2343,7 @@ export class ApiV3CheerioRestIssueRepository
         project.id,
         issueUrl,
       ));
-    let outcome: ProjectFieldWriteOutcome = 'skipped';
+    let outcome: ProjectFieldWriteOutcome;
     try {
       outcome = await this.graphqlProjectItemRepository.updateProjectField(
         project.id,
@@ -2347,11 +2352,12 @@ export class ApiV3CheerioRestIssueRepository
         { singleSelectOptionId: agentOptionId },
       );
     } catch (error) {
-      return await this.evictAndThrowStaleProjectItemErrorOrRethrow(
+      await this.evictAndThrowStaleProjectItemErrorOrRethrow(
         error,
         project,
         projectItemId,
       );
+      throw error;
     }
     if (outcome === 'applied') {
       const agentOption = project.agent.options.find(
@@ -2405,7 +2411,7 @@ export class ApiV3CheerioRestIssueRepository
     if (!itemId) {
       return 'skipped';
     }
-    let outcome: ProjectFieldWriteOutcome = 'skipped';
+    let outcome: ProjectFieldWriteOutcome;
     try {
       outcome = await this.graphqlProjectItemRepository.updateProjectField(
         project.id,
@@ -2419,6 +2425,7 @@ export class ApiV3CheerioRestIssueRepository
         project,
         itemId,
       );
+      throw error;
     }
     if (outcome === 'applied')
       await this.applyIssueFieldsToLaterReads(project.id, itemId, {
@@ -2439,7 +2446,7 @@ export class ApiV3CheerioRestIssueRepository
     const value = option
       ? { singleSelectOptionId: option.id }
       : { number: hour };
-    let outcome: ProjectFieldWriteOutcome = 'skipped';
+    let outcome: ProjectFieldWriteOutcome;
     try {
       outcome = await this.graphqlProjectItemRepository.updateProjectField(
         project.id,
@@ -2453,6 +2460,7 @@ export class ApiV3CheerioRestIssueRepository
         project,
         issue.itemId,
       );
+      throw error;
     }
     if (outcome === 'applied')
       await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
@@ -2465,7 +2473,7 @@ export class ApiV3CheerioRestIssueRepository
     issue: Issue,
     storyOptionId: string,
   ): Promise<ProjectFieldWriteOutcome | void> => {
-    let outcome: ProjectFieldWriteOutcome = 'skipped';
+    let outcome: ProjectFieldWriteOutcome;
     try {
       outcome = await this.graphqlProjectItemRepository.updateProjectField(
         project.id,
@@ -2479,6 +2487,7 @@ export class ApiV3CheerioRestIssueRepository
         project,
         issue.itemId,
       );
+      throw error;
     }
     if (outcome !== 'applied') return outcome;
     const storyName = project.story.stories.find(
