@@ -577,7 +577,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       10,
     );
     const readChangesAfter = consoleChangeLogReadChangesAfter(
-      { changeLogRepository },
+      { changeLogRepository, projectItemRecordRepository, projectItemSource },
       10,
     );
     const { createConsoleV2HttpHandler } =
