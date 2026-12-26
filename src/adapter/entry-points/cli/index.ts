@@ -357,6 +357,7 @@ type ServeWebOptions = {
   dashboardDataDir?: string;
   dashboardProjectNames?: string;
   fleetConfigFilePath?: string;
+  enableConsoleV2IssueOperations?: boolean;
 };
 
 const consoleWebPushOptionsFromConfig = (
@@ -1851,16 +1852,19 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     resolveUnqueuedIssueRepository: rawResolveIssueRepository,
     resolveProject,
     isPjcodeConfigured,
-    isRepositoryConfigured: (owner, repository) =>
-      resolveProjectName(owner, repository) !== null,
+    isRepositoryConfigured: options.enableConsoleV2IssueOperations
+      ? (owner, repository) => resolveProjectName(owner, repository) !== null
+      : undefined,
     resolveProjectRepository,
     resolveUnqueuedProjectRepository: rawResolveProjectRepository,
     invalidateProject,
     updateProjectCacheEntry,
-    issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(
-      new NodeLocalCommandRunner(),
-      resolveGithubTokenForItemUrl,
-    ),
+    issueAttachmentRepository: options.enableConsoleV2IssueOperations
+      ? new LocalCommandIssueAttachmentRepository(
+          new NodeLocalCommandRunner(),
+          resolveGithubTokenForItemUrl,
+        )
+      : undefined,
     issueTitleStateCache: new IssueTitleStateCache(),
     pullRequestStatusCache: new PullRequestStatusCache(),
     consoleErrorReporter,
@@ -1984,6 +1988,10 @@ const addServeWebOptions = (command: Command): Command =>
       `Port for the web HTTP server (default: ${DEFAULT_WEB_PORT})`,
     )
     .option('--httpsPort <port>', 'Port for the opt-in HTTPS server')
+    .option(
+      '--enableConsoleV2IssueOperations',
+      'Enable console V2 issue operation writes',
+    )
     .option(
       '--acmeIpAddress <ipv4>',
       "IPv4 address for the Let's Encrypt certificate",

@@ -3075,6 +3075,10 @@ const createRequestHandler = (
       resolveUnqueuedContentRepository:
         options.resolveUnqueuedIssueRepository ?? undefined,
       issueRepository: options.issueRepository ?? undefined,
+      attachmentRepository: options.issueAttachmentRepository ?? undefined,
+      isRepositoryConfigured: options.isRepositoryConfigured ?? undefined,
+      writeLogLine: (line) => console.log(line),
+      now: () => new Date(),
     },
   });
   return createConsoleRequestLogHandler(requestHandler);
