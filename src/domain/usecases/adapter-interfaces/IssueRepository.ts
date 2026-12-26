@@ -203,7 +203,7 @@ export interface IssueRepository {
     fieldId: string,
     issue: Issue,
     text: string,
-  ) => Promise<void>;
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   updateStory: (
     project: Project & { story: NonNullable<Project['story']> },
     issue: Issue,
@@ -223,7 +223,7 @@ export interface IssueRepository {
     project: Project,
     fieldId: string,
     issue: Issue,
-  ) => Promise<void>;
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   createComment: (issue: Issue, commentBody: string) => Promise<void>;
   updateLabels: (issue: Issue, labels: Issue['labels']) => Promise<void>;
   removeLabel: (issue: Issue, label: Label) => Promise<void>;
@@ -318,7 +318,7 @@ export interface IssueRepository {
     project: Project,
     issue: Issue,
     dependedIssueUrl: string | null,
-  ) => Promise<void>;
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   setIssueAgentField: (
     issueUrl: string,
     project: Project,

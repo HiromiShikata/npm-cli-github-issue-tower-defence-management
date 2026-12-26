@@ -45,7 +45,7 @@ export type GraphqlProjectRepositories = {
       project: GraphqlProjectSource,
       fieldId: string,
       issue: GraphqlProjectIssueSource,
-    ): Promise<void>;
+    ): Promise<unknown>;
   };
 };
 

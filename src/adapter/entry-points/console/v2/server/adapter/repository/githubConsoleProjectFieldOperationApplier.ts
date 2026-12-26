@@ -382,20 +382,14 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
     const issue = await repository.get(location.url, project);
     if (issue === null || issue.itemId !== location.projectItemId)
       return { kind: 'rejected', reason: 'projectItemNotFound' };
+    if (resolution.target.kind === 'Status' && issue.isClosed)
+      return { kind: 'rejected', reason: 'projectItemClosedElsewhere' };
     const stub = itemStub(location);
     try {
       const target = resolution.target;
       switch (target.kind) {
         case 'Status':
         case 'InTmuxByHuman':
-          if (
-            target.commentBody !== null &&
-            !(await hasMarker(repository, location.url, operation.operationId))
-          )
-            await repository.createCommentByUrl(
-              location.url,
-              `${target.commentBody}\n\n<!-- console-operation:${operation.operationId} -->`,
-            );
           if (
             (await repository.updateStatus(
               target.project,
@@ -404,15 +398,26 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
             )) === 'skipped'
           )
             return { kind: 'rejected', reason: 'operationNotApplicable' };
+          if (
+            target.commentBody !== null &&
+            !(await hasMarker(repository, location.url, operation.operationId))
+          )
+            await repository.createCommentByUrl(
+              location.url,
+              `${target.commentBody}\n\n<!-- console-operation:${operation.operationId} -->`,
+            );
           break;
         case 'Story':
-          if (target.optionId === null)
-            await repository.clearProjectField(
-              target.project,
-              target.fieldId,
-              stub,
-            );
-          else if (
+          if (target.optionId === null) {
+            if (
+              (await repository.clearProjectField(
+                target.project,
+                target.fieldId,
+                stub,
+              )) === 'skipped'
+            )
+              return { kind: 'rejected', reason: 'operationNotApplicable' };
+          } else if (
             (await repository.updateStory(
               target.project,
               stub,
@@ -433,13 +438,16 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
           break;
         case 'NextActionDate': {
           const nextActionDate = target.nextActionDate;
-          if (nextActionDate === null)
-            await repository.clearProjectField(
-              target.project,
-              target.fieldId,
-              stub,
-            );
-          else if (
+          if (nextActionDate === null) {
+            if (
+              (await repository.clearProjectField(
+                target.project,
+                target.fieldId,
+                stub,
+              )) === 'skipped'
+            )
+              return { kind: 'rejected', reason: 'operationNotApplicable' };
+          } else if (
             (await repository.updateNextActionDate(
               location.url,
               target.project,
@@ -452,13 +460,16 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
         }
         case 'NextActionHour': {
           const nextActionHour = target.nextActionHour;
-          if (nextActionHour === null)
-            await repository.clearProjectField(
-              target.project,
-              target.fieldId,
-              stub,
-            );
-          else if (
+          if (nextActionHour === null) {
+            if (
+              (await repository.clearProjectField(
+                target.project,
+                target.fieldId,
+                stub,
+              )) === 'skipped'
+            )
+              return { kind: 'rejected', reason: 'operationNotApplicable' };
+          } else if (
             (await repository.updateNextActionHour(
               target.project,
               stub,
@@ -477,11 +488,14 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               ...target.dependedIssueUrls,
             ]),
           ];
-          await repository.replaceDependedIssueUrlField(
-            target.project,
-            stub,
-            urls.length === 0 ? null : urls.join(','),
-          );
+          if (
+            (await repository.replaceDependedIssueUrlField(
+              target.project,
+              stub,
+              urls.length === 0 ? null : urls.join(','),
+            )) === 'skipped'
+          )
+            return { kind: 'rejected', reason: 'operationNotApplicable' };
           break;
         }
       }
