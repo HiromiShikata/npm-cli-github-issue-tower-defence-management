@@ -116,6 +116,9 @@ const assertHeaderPlacement = async (
   });
   expect(selectorHit).toBe(true);
   if ((viewport?.width ?? 0) <= 412) {
+    expect(indicatorBox.x + indicatorBox.width).toBeGreaterThanOrEqual(
+      (viewport?.width ?? 0) - 16,
+    );
     const bottomBox = await requireBox(page.locator('.console-tabbar-bottom'));
     expect(indicatorBox.y).toBeGreaterThanOrEqual(bottomBox.y);
     expect(indicatorBox.y + indicatorBox.height).toBeLessThanOrEqual(
