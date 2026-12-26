@@ -43,6 +43,20 @@ const safeExternalHref = (target: string): string | null => {
     .toLowerCase();
   return /^(https:|mailto:)/.test(normalized) ? target : null;
 };
+const parseNextActionDate = (value: string): Date | null | undefined => {
+  if (value.length === 0) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return undefined;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+    ? date
+    : undefined;
+};
 const inlineMarkdown = (text: string): ReactNode[] => {
   const tokens =
     /(!?\[[^\]]+\]\([^)]*\)|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_)/g;
@@ -787,14 +801,17 @@ export const ProjectItemDetailView = ({
             <button
               type="button"
               onClick={() => {
+                const nextActionDate = parseNextActionDate(triggerDate);
+                if (nextActionDate === undefined) {
+                  setLocalNotice('Invalid Next Action Date');
+                  return;
+                }
                 announce({
                   type: 'SaveReactivationTrigger',
                   dependedIssueUrls: triggerUrl
                     ? [triggerUrl]
                     : item.dependedIssueUrls,
-                  nextActionDate: triggerDate
-                    ? new Date(`${triggerDate}T00:00:00Z`)
-                    : null,
+                  nextActionDate,
                   nextActionHour: item.nextActionHour,
                 });
                 setShowTrigger(false);

@@ -1,5 +1,9 @@
+/** @vitest-environment jsdom */
+
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PullRequestMergeStatus } from '../../../../domain/PullRequestContent';
 import type { ScreenData } from '../../../../usecase/screenData';
 import { ProjectItemDetailView } from './ProjectItemDetailView';
@@ -78,6 +82,70 @@ const makeScreen = (options?: {
 });
 
 describe('ProjectItemDetailView', () => {
+  it.each([
+    { date: '2026-13-45', shouldSubmit: false },
+    { date: '2026-02-30', shouldSubmit: false },
+    { date: 'not-a-date', shouldSubmit: false },
+    { date: '2026-12-30', shouldSubmit: true },
+  ])(
+    'validates the Next Action Date before saving: $date',
+    async ({ date, shouldSubmit }) => {
+      const onSubmit = vi.fn(async () => true);
+      const container = document.createElement('div');
+      document.body.append(container);
+      const root = createRoot(container);
+
+      await act(async () => {
+        root.render(
+          <ProjectItemDetailView
+            screen={makeScreen()}
+            projectItemId="item"
+            foldSettings={{ oldestCount: 2, latestCount: 2 }}
+            onSubmit={onSubmit}
+            notice={null}
+          />,
+        );
+      });
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[aria-label="Reactivation Trigger"]',
+          )
+          ?.click();
+      });
+      const dateField = container.querySelector<HTMLInputElement>(
+        '[aria-label="Next Action Date"]',
+      );
+      expect(dateField).not.toBeNull();
+      await act(async () => {
+        if (dateField) {
+          const valueSetter = Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            'value',
+          )?.set;
+          valueSetter?.call(dateField, date);
+          dateField.dispatchEvent(new Event('input', { bubbles: true }));
+          dateField.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+      await act(async () => {
+        Array.from(container.querySelectorAll('button'))
+          .find((button) => button.textContent === 'Save')
+          ?.click();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      });
+
+      expect(onSubmit).toHaveBeenCalledTimes(shouldSubmit ? 1 : 0);
+      if (!shouldSubmit) {
+        expect(container.querySelector('[role="status"]')?.textContent).toBe(
+          'Invalid Next Action Date',
+        );
+      }
+      root.unmount();
+      container.remove();
+    },
+  );
+
   it.each([
     { commentCount: 0, expanded: true },
     { commentCount: 1, expanded: false },
