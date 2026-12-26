@@ -414,7 +414,7 @@ const isReportOfAssignedAgent = (
 const countTrailingNonAdvancingReports = (reportBodies: string[]): number => {
   const seenUrls = new Set<string>();
   const seenLines = new Set<string>();
-  const advancingFlags = reportBodies.map((reportBody, reportIndex) => {
+  const advancingFlags = reportBodies.map((reportBody) => {
     const reportUrls = extractReportUrls(reportBody);
     const reportLines = extractReportLineKeys(reportBody);
     const hasNewUrl = reportUrls.some((url) => !seenUrls.has(url));
@@ -423,10 +423,11 @@ const countTrailingNonAdvancingReports = (reportBodies: string[]): number => {
     ).size;
     reportUrls.forEach((url) => seenUrls.add(url));
     reportLines.forEach((line) => seenLines.add(line));
-    return reportIndex > 0 && (hasNewUrl || newLineCount >= 2);
+    return hasNewUrl || newLineCount >= 2;
   });
-  const latestAdvancingReportIndex = advancingFlags.lastIndexOf(true);
-  return advancingFlags.length - latestAdvancingReportIndex - 1;
+  return advancingFlags[advancingFlags.length - 1] === false
+    ? reportBodies.length
+    : 1;
 };
 
 const countDispatchesInCurrentCycle = <
