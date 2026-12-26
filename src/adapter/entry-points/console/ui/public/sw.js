@@ -350,13 +350,19 @@ const answerMediaFromCacheOrNetwork = (event, cacheKey) =>
     if (response.ok && isVideoResponse(response)) {
       const wholeVideo = response.clone();
       const videoRanges = response.clone();
+      const storePromise = cache.put(cacheKey, wholeVideo);
       event.waitUntil(
-        cache
-          .put(cacheKey, wholeVideo)
-          .then(() => ensureVideoRangeChunks(cacheKey, videoRanges))
+        storePromise
           .then(() => trimImageCache(cache, cacheKey))
           .catch((cause) => {
             console.warn('Failed to store cached video:', cause);
+          }),
+      );
+      event.waitUntil(
+        storePromise
+          .then(() => ensureVideoRangeChunks(cacheKey, videoRanges))
+          .catch((cause) => {
+            console.warn('Failed to store cached video ranges:', cause);
           }),
       );
     }
