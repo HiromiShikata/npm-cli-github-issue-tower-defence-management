@@ -200,11 +200,6 @@ const harnessCreate = (
   };
 };
 
-const workerLaunchCalls = (harness: ReturnType<typeof harnessCreate>) =>
-  harness.localCommandRunner.runCommand.mock.calls.filter(
-    ([, args]) => args[0] !== '--print-dispatch-host-load',
-  );
-
 describe('StartPreparationUseCase.run aw launch with the seven constructor arguments', () => {
   let consoleSpies: jest.SpyInstance[];
 
@@ -239,7 +234,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
     });
     const runFinishedAtMilliseconds = Date.now();
 
-    expect(workerLaunchCalls(harness)).toEqual([
+    expect(harness.localCommandRunner.runCommand.mock.calls).toEqual([
       [
         'aw',
         [
@@ -264,7 +259,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
       ],
     ]);
     const dispatchStartedAtMilliseconds =
-      workerLaunchCalls(harness).map(([, awArguments]) =>
+      harness.localCommandRunner.runCommand.mock.calls.map(([, awArguments]) =>
         new Date(
           awArguments[awArguments.indexOf('--dispatchStartedAt') + 1],
         ).getTime(),
@@ -296,14 +291,8 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
       harness.issueRepository.updateStatus.mock.invocationCallOrder[0];
     const reserveOrder =
       harness.reserveTokenLaunchSlot.mock.invocationCallOrder[0];
-    const workerLaunchCallIndex =
-      harness.localCommandRunner.runCommand.mock.calls.findIndex(
-        ([, args]) => args[0] === CANDIDATE_ISSUE_URL,
-      );
     const awOrder =
-      harness.localCommandRunner.runCommand.mock.invocationCallOrder[
-        workerLaunchCallIndex
-      ];
+      harness.localCommandRunner.runCommand.mock.invocationCallOrder[0];
     expect(updateStatusOrder).toBeLessThan(awOrder);
     expect(reserveOrder).toBeLessThan(awOrder);
   });
@@ -330,7 +319,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
 
     expect(harness.reserveTokenLaunchSlot).not.toHaveBeenCalled();
     expect(harness.ensureObservable).not.toHaveBeenCalled();
-    expect(workerLaunchCalls(harness)).toEqual([
+    expect(harness.localCommandRunner.runCommand.mock.calls).toEqual([
       [
         'aw',
         expect.arrayContaining([
@@ -360,7 +349,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
       normalConcurrentLimit: 6,
     });
 
-    expect(workerLaunchCalls(harness)).toEqual([
+    expect(harness.localCommandRunner.runCommand.mock.calls).toEqual([
       [
         'aw',
         expect.arrayContaining([
@@ -376,7 +365,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
         },
       ],
     ]);
-    expect(workerLaunchCalls(harness)[0][1][2]).toBe(
+    expect(harness.localCommandRunner.runCommand.mock.calls[0][1][2]).toBe(
       'claude-sonnet-5-5[1m]',
     );
     expect(harness.reserveTokenLaunchSlot).toHaveBeenCalledTimes(1);
@@ -445,7 +434,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
 
     expect(harness.reserveTokenLaunchSlot).not.toHaveBeenCalled();
     expect(harness.ensureObservable).not.toHaveBeenCalled();
-    expect(workerLaunchCalls(harness)).toEqual([
+    expect(harness.localCommandRunner.runCommand.mock.calls).toEqual([
       [
         'aw',
         expect.arrayContaining([
@@ -505,7 +494,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
       ['https://github.com/user/repo/issues/4', '2'],
     ]);
     expect(harness.reserveTokenLaunchSlot).not.toHaveBeenCalled();
-    expect(workerLaunchCalls(harness)).toEqual([
+    expect(harness.localCommandRunner.runCommand.mock.calls).toEqual([
       [
         'aw',
         expect.arrayContaining([
@@ -552,7 +541,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
       ),
     ).toEqual([[codexIssue.url, '2']]);
     expect(harness.reserveTokenLaunchSlot).not.toHaveBeenCalled();
-    expect(workerLaunchCalls(harness)).toEqual([
+    expect(harness.localCommandRunner.runCommand.mock.calls).toEqual([
       [
         'aw',
         expect.arrayContaining([codexIssue.url, 'zz-future-model-1']),
@@ -578,7 +567,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
       normalConcurrentLimit: 6,
     });
 
-    expect(workerLaunchCalls(harness)).toHaveLength(0);
+    expect(harness.localCommandRunner.runCommand.mock.calls).toHaveLength(0);
   });
 });
 
@@ -618,7 +607,7 @@ describe('StartPreparationUseCase.run aw spawn environment for the run-on:main-m
 
     await harness.useCase.run(runParameters);
 
-    const calls = workerLaunchCalls(harness);
+    const calls = harness.localCommandRunner.runCommand.mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toBe('aw');
     expect(calls[0][2]).toBeUndefined();
@@ -629,7 +618,7 @@ describe('StartPreparationUseCase.run aw spawn environment for the run-on:main-m
 
     await harness.useCase.run(runParameters);
 
-    const calls = workerLaunchCalls(harness);
+    const calls = harness.localCommandRunner.runCommand.mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toBe('aw');
     expect(calls[0][2]).toEqual({
@@ -650,7 +639,7 @@ describe('StartPreparationUseCase.run aw spawn environment for the run-on:main-m
 
     await harness.useCase.run(runParameters);
 
-    const calls = workerLaunchCalls(harness);
+    const calls = harness.localCommandRunner.runCommand.mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toBe('aw');
     expect(calls[0][2]).toEqual({ env: { AW_RUN_LOCAL_ONLY: '1' } });
@@ -671,7 +660,7 @@ describe('StartPreparationUseCase.run aw spawn environment for the run-on:main-m
 
       await harness.useCase.run(runParameters);
 
-      const calls = workerLaunchCalls(harness);
+      const calls = harness.localCommandRunner.runCommand.mock.calls;
       expect({ label, calls: calls.length, options: calls[0]?.[2] }).toEqual({
         label,
         calls: 1,

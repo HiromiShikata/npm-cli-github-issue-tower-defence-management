@@ -135,15 +135,11 @@ export const createHarness = (
   issueRepository.removeIssueFromProjectCache.mockResolvedValue(undefined);
   issueRepository.appendIssueToProjectCache.mockResolvedValue(undefined);
   const localCommandRunner: Mocked<LocalCommandRunner> = {
-    runCommand: jest.fn().mockImplementation(async (_command, args) =>
-      args[0] === '--print-dispatch-host-load'
-        ? { stdout: 'local 1 4\n', stderr: '', exitCode: 0 }
-        : {
-            stdout: '',
-            stderr: '',
-            exitCode: exitCodes.shift() ?? 0,
-          },
-    ),
+    runCommand: jest.fn().mockImplementation(async () => ({
+      stdout: '',
+      stderr: '',
+      exitCode: exitCodes.shift() ?? 0,
+    })),
     spawnInteractive: jest.fn(),
   };
   const projectRepository: Mocked<
@@ -207,11 +203,9 @@ describe('StartPreparationUseCase unchanged aw exit behaviour', () => {
     async ({ exitCode, expectedStatuses, expectedSpawnCount }) => {
       const harness = createHarness([exitCode, 0]);
       await harness.useCase.run(parameters);
-      expect(
-        harness.localCommandRunner.runCommand.mock.calls.filter(
-          ([, args]) => args[0] !== '--print-dispatch-host-load',
-        ),
-      ).toHaveLength(expectedSpawnCount);
+      expect(harness.localCommandRunner.runCommand.mock.calls).toHaveLength(
+        expectedSpawnCount,
+      );
       expect(
         harness.issueRepository.updateStatus.mock.calls.map((call) => call[2]),
       ).toEqual(expectedStatuses);
