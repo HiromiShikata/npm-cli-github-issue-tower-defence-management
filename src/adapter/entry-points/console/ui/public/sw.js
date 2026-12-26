@@ -231,12 +231,25 @@ const storeVideoRangeChunks = async (cache, cacheKey, response) => {
   }
 };
 
+const deleteStoredVideoRangeChunks = async (cache, cacheKey) => {
+  for (
+    let start = 0;
+    await cache.delete(videoRangeCacheKey(cacheKey, start));
+    start += VIDEO_RANGE_CHUNK_SIZE
+  );
+};
+
 const ensureVideoRangeChunks = (cacheKey, response) => {
   const existing = videoRangeConversionPromises.get(cacheKey);
   if (existing !== undefined) return existing;
   const promise = caches
     .open(VIDEO_RANGE_CACHE)
-    .then((cache) => storeVideoRangeChunks(cache, cacheKey, response))
+    .then((cache) =>
+      storeVideoRangeChunks(cache, cacheKey, response).catch(async (cause) => {
+        await deleteStoredVideoRangeChunks(cache, cacheKey);
+        throw cause;
+      }),
+    )
     .finally(() => videoRangeConversionPromises.delete(cacheKey));
   videoRangeConversionPromises.set(cacheKey, promise);
   return promise;
@@ -281,18 +294,7 @@ const answerMediaRangeFromCache = (event, request, rangeHeader, cacheKey) =>
   caches.open(IMAGE_CACHE).then(async (cache) => {
     const cached = await cache.match(cacheKey);
     if (cached === undefined || !isVideoResponse(cached)) {
-      const response = await fetch(request, {});
-      if (response.ok && response.status === 200 && isVideoResponse(response)) {
-        event.waitUntil(
-          cache
-            .put(cacheKey, response.clone())
-            .then(() => trimImageCache(cache, cacheKey))
-            .catch((cause) => {
-              console.warn('Failed to store ranged video:', cause);
-            }),
-        );
-      }
-      return response;
+      return fetch(request, {});
     }
     const rangeCache = await caches.open(VIDEO_RANGE_CACHE);
     const contentLength = Number(cached.headers.get('content-length'));
@@ -304,7 +306,6 @@ const answerMediaRangeFromCache = (event, request, rangeHeader, cacheKey) =>
         : Number.isSafeInteger(contentLength) && contentLength > 0
           ? contentLength
           : (await cached.clone().blob()).size;
-    if (total === null) return fetch(request, {});
     const range = resolveByteRange(rangeHeader, total);
     if (range === null) {
       return new Response(null, {
@@ -381,18 +382,10 @@ const answerMediaFromCacheOrNetwork = (event, cacheKey) =>
   });
 
 const deleteVideoRangeChunks = async (cacheKey) => {
-  const cache = await caches.open(VIDEO_RANGE_CACHE);
-  const keys = await cache.keys();
-  await Promise.all(
-    keys
-      .filter((request) => {
-        const url = new URL(request.url);
-        return (
-          url.pathname === VIDEO_RANGE_CHUNK_PATH &&
-          url.searchParams.get(VIDEO_RANGE_CHUNK_KEY_PARAMETER) === cacheKey
-        );
-      })
-      .map((request) => cache.delete(request)),
+  await Promise.allSettled([videoRangeConversionPromises.get(cacheKey)]);
+  await deleteStoredVideoRangeChunks(
+    await caches.open(VIDEO_RANGE_CACHE),
+    cacheKey,
   );
 };
 
@@ -637,13 +630,12 @@ const runImageCacheTrim = async (cache, addedUrl) => {
     unprotectedRemaining -= 1;
     const evictedResponse = cache.match(url);
     await cache.delete(url);
-    if (new URL(url, self.location.origin).pathname === '/api/media') {
-      await deleteVideoRangeChunks(url);
-    }
     const restorable = await evictedResponse;
     if (restorable && isImageKeyProtected(url)) {
       await cache.put(url, restorable);
       evictedUrls.delete(url);
+    } else if (new URL(url, self.location.origin).pathname === '/api/media') {
+      await deleteVideoRangeChunks(url);
     }
   }
   if (imageCacheUrlSnapshot !== null) {

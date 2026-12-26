@@ -155,8 +155,8 @@ export type ItemDetailSignatureStore = {
 export type ItemDetailPrefetcher = {
   enqueue: (targets: ItemDetailPrefetchTarget[]) => Promise<void>;
   warmStored: (targets: ItemDetailPrefetchTarget[]) => Promise<void>;
-  pause: () => void;
-  resume: () => void;
+  pause: (reason?: 'offline' | 'row') => void;
+  resume: (reason?: 'offline' | 'row') => void;
   resumeAfterNetworkFailure: () => void;
   flush: () => void;
   pendingCount: () => number;
@@ -322,7 +322,8 @@ export const createItemDetailPrefetcher = (options: {
     stage === 'essentials'
       ? Math.min(ESSENTIALS_REQUEST_COUNT, concurrency)
       : 1;
-  let paused = false;
+  const pauseReasons = new Set<'offline' | 'row'>();
+  const isPaused = (): boolean => pauseReasons.size > 0;
   let networkPaused = false;
   let networkRetryTimer: ReturnType<typeof setTimeout> | undefined;
   let networkRetryFailures = 0;
@@ -347,7 +348,7 @@ export const createItemDetailPrefetcher = (options: {
   const resumeAfterNetworkFailure = (): void => {
     if (!networkPaused) return;
     networkPaused = false;
-    paused = false;
+    pauseReasons.delete('offline');
     networkRetryFailures = 0;
     if (networkRetryTimer !== undefined) {
       clearTimeout(networkRetryTimer);
@@ -382,7 +383,7 @@ export const createItemDetailPrefetcher = (options: {
       networkRetryTimer = undefined;
       if (!networkPaused) return;
       networkPaused = false;
-      paused = false;
+      pauseReasons.delete('offline');
       for (const [url, deferred] of deferredNetworkTargets) {
         const retryCount = reconnectRetryCounts.get(url) ?? 0;
         if (retryCount >= RECONNECT_RETRY_LIMIT) {
@@ -486,8 +487,8 @@ export const createItemDetailPrefetcher = (options: {
           networkFailureCounts.delete(target.url);
           deferredNetworkTargets.set(target.url, { target, stage, cause });
           networkPaused = true;
-          if (!paused) {
-            paused = true;
+          if (!isPaused()) {
+            pauseReasons.add('offline');
             onNetworkFailure();
           }
           scheduleNetworkRetry();
@@ -495,8 +496,8 @@ export const createItemDetailPrefetcher = (options: {
         }
         queues[stage].push(target);
         networkPaused = true;
-        if (!paused) {
-          paused = true;
+        if (!isPaused()) {
+          pauseReasons.add('offline');
           onNetworkFailure();
         }
         scheduleNetworkRetry();
@@ -559,7 +560,7 @@ export const createItemDetailPrefetcher = (options: {
 
   const pump = (): void => {
     while (
-      !paused &&
+      !isPaused() &&
       inFlightWeight < concurrency &&
       queues.essentials.length + queues.remainder.length > 0
     ) {
@@ -711,7 +712,7 @@ export const createItemDetailPrefetcher = (options: {
     try {
       const markdownSources = await readLocalMarkdownSources(target);
       if (markdownSources !== null) {
-        storedItemMarkdownSources.set(target.url, markdownSources);
+        rememberStoredItemMarkdownSources(target.url, markdownSources);
         const body = markdownSources[0];
         if (body !== undefined) {
           seedConsoleItemDetailBodyMemory(target.url, body);
@@ -800,8 +801,8 @@ export const createItemDetailPrefetcher = (options: {
         await rememberLocalMarkdownSources(target);
       }
     },
-    pause: (): void => {
-      paused = true;
+    pause: (reason = 'offline'): void => {
+      pauseReasons.add(reason);
       const interrupted = [...active.values()].filter(
         (entry) => !entry.storePending,
       );
@@ -819,8 +820,8 @@ export const createItemDetailPrefetcher = (options: {
     flush: (): void => {
       if (completedSinceSave > 0) saveSignatures();
     },
-    resume: (): void => {
-      paused = false;
+    resume: (reason = 'offline'): void => {
+      pauseReasons.delete(reason);
       pump();
     },
     resumeAfterNetworkFailure,
@@ -854,6 +855,19 @@ export const setItemDetailPrefetchNetworkFailureHandler = (
 };
 
 const storedItemMarkdownSources = new Map<string, string[]>();
+const STORED_ITEM_MARKDOWN_SOURCE_LIMIT = 200;
+const rememberStoredItemMarkdownSources = (
+  itemUrl: string,
+  markdownSources: string[],
+): void => {
+  storedItemMarkdownSources.delete(itemUrl);
+  storedItemMarkdownSources.set(itemUrl, markdownSources);
+  while (storedItemMarkdownSources.size > STORED_ITEM_MARKDOWN_SOURCE_LIMIT) {
+    const oldestItemUrl = storedItemMarkdownSources.keys().next().value;
+    if (oldestItemUrl === undefined) return;
+    storedItemMarkdownSources.delete(oldestItemUrl);
+  }
+};
 
 const sharedPrefetcher = createItemDetailPrefetcher({
   client: createConsoleApiClient({ localCopyFallback: false }),
@@ -867,7 +881,7 @@ const sharedPrefetcher = createItemDetailPrefetcher({
     networkFailureHandler?.();
   },
   onMarkdownFetched: (itemUrl, markdownSources) => {
-    storedItemMarkdownSources.set(itemUrl, markdownSources);
+    rememberStoredItemMarkdownSources(itemUrl, markdownSources);
     sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
     const attachmentUrls = markdownSources.flatMap((source) =>
       collectBareAttachmentUrls(source),
@@ -957,39 +971,58 @@ const readStoredItemMarkdownSources = async (
         memory.body,
         ...(memory.comments?.map((comment) => comment.body) ?? []),
       ];
-      storedItemMarkdownSources.set(itemUrl, markdownSources);
+      if (memory.comments !== undefined) {
+        rememberStoredItemMarkdownSources(itemUrl, markdownSources);
+      }
     }
   }
   if (markdownSources === null) {
     markdownSources = await readLocalItemMarkdownSources(itemUrl);
     if (markdownSources !== null) {
-      storedItemMarkdownSources.set(itemUrl, markdownSources);
+      rememberStoredItemMarkdownSources(itemUrl, markdownSources);
     }
   }
   return markdownSources;
 };
 
+const readStoredVideoProxyUrls = async (
+  itemUrl: string,
+  markdownSources: string[],
+): Promise<string[]> => {
+  const sources = markdownSources.flatMap(collectBareAttachmentUrls);
+  const kinds = await Promise.all(
+    sources.map((source) => readStoredVideoAttachmentKind(source, itemUrl)),
+  );
+  return sources
+    .filter((_, index) => kinds[index] === 'video')
+    .map((source) => buildAttachmentMediaUrl(source, itemUrl));
+};
+
+let pendingVideoWarmupGeneration = 0;
+
 export const warmStoredPendingConsoleItemVideos = async (
   itemUrls: readonly string[],
 ): Promise<void> => {
+  pendingVideoWarmupGeneration += 1;
+  const generation = pendingVideoWarmupGeneration;
   let retainedCount = 0;
   for (const itemUrl of itemUrls) {
-    if (retainedCount >= RETAINED_STORED_VIDEO_LIMIT) return;
+    if (
+      retainedCount >= RETAINED_STORED_VIDEO_LIMIT ||
+      generation !== pendingVideoWarmupGeneration
+    )
+      return;
     const markdownSources = await readStoredItemMarkdownSources(itemUrl);
     if (markdownSources === null) continue;
-    const sources = markdownSources.flatMap(collectBareAttachmentUrls);
-    const kinds = await Promise.all(
-      sources.map((source) => readStoredVideoAttachmentKind(source, itemUrl)),
-    );
-    sources.forEach((source, index) => {
-      if (
-        kinds[index] !== 'video' ||
-        retainedCount >= RETAINED_STORED_VIDEO_LIMIT
-      )
-        return;
-      retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
+    const proxyUrls = await readStoredVideoProxyUrls(itemUrl, markdownSources);
+    if (generation !== pendingVideoWarmupGeneration) return;
+    for (const proxyUrl of proxyUrls.slice(
+      0,
+      RETAINED_STORED_VIDEO_LIMIT - retainedCount,
+    )) {
+      retainStoredVideo(proxyUrl);
       retainedCount += 1;
-    });
+    }
   }
 };
 
@@ -999,8 +1032,11 @@ export const warmStoredConsoleItemVideos = async (
   const markdownSources = await readStoredItemMarkdownSources(itemUrl);
   if (markdownSources !== null) {
     void retainStoredItemImagesForImmediateDisplay(itemUrl, markdownSources);
-    for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {
-      retainStoredVideo(buildAttachmentMediaUrl(source, itemUrl));
+    for (const proxyUrl of await readStoredVideoProxyUrls(
+      itemUrl,
+      markdownSources,
+    )) {
+      retainStoredVideo(proxyUrl);
     }
   }
 };
@@ -1011,6 +1047,14 @@ export const resumeConsoleItemDetailPrefetch = (): void => {
 
 export const pauseConsoleItemDetailPrefetch = (): void => {
   sharedPrefetcher.pause();
+};
+
+export const resumeConsoleItemDetailPrefetchForRow = (): void => {
+  sharedPrefetcher.resume('row');
+};
+
+export const pauseConsoleItemDetailPrefetchForRow = (): void => {
+  sharedPrefetcher.pause('row');
 };
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {

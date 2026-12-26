@@ -57,22 +57,7 @@ const downloadVideo = async (
     });
     try {
       const response = await fetchUrl(proxyUrl, controller.signal);
-      const body = await response.blob();
-      const cacheKey = storedMediaCacheKeyOf(proxyUrl);
-      if (response.ok && cacheKey !== null && typeof caches !== 'undefined') {
-        const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
-        await cache.put(
-          cacheKey,
-          new Response(body, {
-            status: response.status,
-            headers: {
-              'Content-Type':
-                response.headers.get('content-type') ?? 'video/mp4',
-              'Content-Length': String(body.size),
-            },
-          }),
-        );
-      }
+      await response.blob();
     } catch (cause: unknown) {
       if (!foregroundStarted) {
         console.warn('Failed to prefetch an attachment video:', cause);
