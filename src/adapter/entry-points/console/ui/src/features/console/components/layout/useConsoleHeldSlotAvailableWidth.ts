@@ -39,13 +39,16 @@ export const measureHeldSlotAvailableWidthPx = (bar: HTMLElement): number => {
 
 export const applyHeldSlotAvailableWidth = (bar: HTMLElement): void => {
   const heldSlot = bar.querySelector<HTMLElement>('.console-tab-held-slot');
-  const tabBar = bar.parentElement;
+  const tabBar = bar.parentElement?.parentElement;
+  const tabRow = tabBar?.querySelector<HTMLElement>('.console-tabbar-bottom');
   if (bar.getBoundingClientRect().width === 0) {
     bar.style.removeProperty(HELD_SLOT_AVAILABLE_WIDTH_PROPERTY);
     bar.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
     bar.style.removeProperty(HELD_SLOT_TAB_ROW_TOP_PROPERTY);
     bar.style.removeProperty(HELD_SLOT_TOP_ROW_RIGHT_PROPERTY);
     tabBar?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
+    tabRow?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
+    tabRow?.style.removeProperty('border-right');
     delete bar.dataset.heldSlotTight;
     delete bar.dataset.heldSlotNarrow;
     delete bar.dataset.heldSlotPlacement;
@@ -73,7 +76,7 @@ export const applyHeldSlotAvailableWidth = (bar: HTMLElement): void => {
       ? barBox.right - selectorBox.left + HELD_SLOT_EDGE_GAP_PX
       : HELD_SLOT_EDGE_GAP_PX;
   bar.style.setProperty(HELD_SLOT_TOP_ROW_RIGHT_PROPERTY, `${topRowRight}px`);
-  if (tabBar !== null) {
+  if (tabBar !== null && tabBar !== undefined) {
     const tabBarBox = tabBar.getBoundingClientRect();
     bar.style.setProperty(
       HELD_SLOT_TAB_ROW_TOP_PROPERTY,
@@ -85,6 +88,8 @@ export const applyHeldSlotAvailableWidth = (bar: HTMLElement): void => {
     bar.style.removeProperty(HELD_SLOT_TAB_ROW_TOP_PROPERTY);
     bar.style.removeProperty(HELD_SLOT_TOP_ROW_RIGHT_PROPERTY);
     tabBar?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
+    tabRow?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
+    tabRow?.style.removeProperty('border-right');
     delete bar.dataset.heldSlotPlacement;
     return;
   }
@@ -92,12 +97,23 @@ export const applyHeldSlotAvailableWidth = (bar: HTMLElement): void => {
   bar.dataset.heldSlotPlacement = placement;
   if (placement === 'tab-row') {
     const heldSlotBox = heldSlot.getBoundingClientRect();
+    const reservedWidth = `${Math.max(
+      0,
+      heldSlotBox.width + HELD_SLOT_EDGE_GAP_PX,
+    )}px`;
     tabBar?.style.setProperty(
       HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY,
-      `${Math.max(0, barBox.right - heldSlotBox.left)}px`,
+      reservedWidth,
     );
+    tabRow?.style.setProperty(
+      HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY,
+      reservedWidth,
+    );
+    tabRow?.style.setProperty('border-right', `${reservedWidth} solid #161b22`);
   } else {
     tabBar?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
+    tabRow?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
+    tabRow?.style.removeProperty('border-right');
   }
 };
 
@@ -119,6 +135,12 @@ export const useConsoleHeldSlotAvailableWidth = (
         bar.parentElement?.style.removeProperty(
           HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY,
         );
+        bar.parentElement
+          ?.querySelector<HTMLElement>('.console-tabbar-bottom')
+          ?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
+        bar.parentElement
+          ?.querySelector<HTMLElement>('.console-tabbar-bottom')
+          ?.style.removeProperty('border-right');
         delete bar.dataset.heldSlotTight;
         delete bar.dataset.heldSlotNarrow;
         delete bar.dataset.heldSlotPlacement;

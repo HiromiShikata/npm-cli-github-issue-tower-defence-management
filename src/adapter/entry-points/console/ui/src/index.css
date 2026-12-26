@@ -4435,8 +4435,11 @@ body {
 }
 
 .console-tabbar-top[data-held-slot-placement='tab-row'] .console-tab-held-slot {
+  position: absolute;
   top: var(--held-slot-tab-row-top);
   right: 4px;
+  width: max-content;
+  max-width: calc(100% - 8px);
 }
 
 .console-tab-held-slot .console-offline-bar {
@@ -4472,6 +4475,26 @@ body {
   .console-tab-held-slot
   .console-offline-bar-narrow-hide {
   display: none;
+}
+
+@media (min-width: 361px) and (max-width: 412px) {
+  .console-tabbar-top[data-held-slot-placement='tab-row'][data-held-slot-tight='true']
+    .console-tab-held-slot
+    .console-offline-bar-hide-when-tight {
+    display: block;
+  }
+
+  .console-tabbar-top[data-held-slot-placement='tab-row'][data-held-slot-tight='true']
+    .console-tab-held-slot
+    .console-offline-bar-show-when-tight {
+    display: none;
+  }
+
+  .console-tabbar-top[data-held-slot-placement='tab-row'][data-held-slot-tight='true']
+    .console-tab-held-slot
+    .console-offline-bar-narrow-hide {
+    display: inline;
+  }
 }
 
 .console-tab-held-slot .console-offline-bar {
