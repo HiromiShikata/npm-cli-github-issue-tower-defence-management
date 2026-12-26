@@ -11,6 +11,7 @@ import {
   hasStoredImageCopy,
   hasStoredImageCopySynchronously,
 } from '../../lib/consoleImagePrefetch';
+import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import { CONSOLE_MARKDOWN_IMAGE_PLACEHOLDER_DELAY_MS } from '../../lib/consoleTimings';
 import { ConsoleMarkdownImageFrame } from './ConsoleMarkdownImageFrame';
 
@@ -37,6 +38,7 @@ export const ConsoleMarkdownImage = ({
   const attemptRef = useRef(0);
   const [insideLink, setInsideLink] = useState(false);
   const [isPlaceholderDue, setIsPlaceholderDue] = useState(false);
+  const foregroundMediaReleaseRef = useRef<(() => void) | null>(null);
   const [hasStoredCopy, setHasStoredCopy] = useState<boolean | null>(() =>
     hasStoredImageCopySynchronously(src) ? true : null,
   );
@@ -120,12 +122,25 @@ export const ConsoleMarkdownImage = ({
   }, [startAttempt]);
 
   useLayoutEffect(() => {
+    foregroundMediaReleaseRef.current =
+      sharedConsoleRequestPriorityGate.beginForegroundMedia();
     const image = imageRef.current;
     if (image?.complete === true && image.naturalWidth > 0) {
+      foregroundMediaReleaseRef.current?.();
+      foregroundMediaReleaseRef.current = null;
       setStatus('loaded');
     }
     setInsideLink(anchorRef.current?.parentElement?.closest('a') != null);
+    return () => {
+      foregroundMediaReleaseRef.current?.();
+      foregroundMediaReleaseRef.current = null;
+    };
   }, []);
+
+  const releaseForegroundMedia = (): void => {
+    foregroundMediaReleaseRef.current?.();
+    foregroundMediaReleaseRef.current = null;
+  };
 
   const opensInNewTab = status === 'loaded' && !insideLink;
   const requestedSrc =
@@ -158,9 +173,17 @@ export const ConsoleMarkdownImage = ({
           alt={alt}
           width={width ?? undefined}
           height={height ?? undefined}
+          fetchPriority="high"
+          loading="eager"
           hidden={status !== 'loaded'}
-          onLoad={() => setStatus('loaded')}
-          onError={() => setStatus('failed')}
+          onLoad={() => {
+            releaseForegroundMedia();
+            setStatus('loaded');
+          }}
+          onError={() => {
+            releaseForegroundMedia();
+            setStatus('failed');
+          }}
         />
       </a>
     </>

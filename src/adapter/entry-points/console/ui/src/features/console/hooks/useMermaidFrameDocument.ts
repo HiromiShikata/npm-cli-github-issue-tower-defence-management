@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { runWhenConsoleForegroundIdle } from '../lib/consoleRequestPriorityGate';
 import {
   loadMermaidFrameDocument,
   readLoadedMermaidFrameDocument,
@@ -26,17 +27,22 @@ export const useMermaidFrameDocument = (): MermaidFrameDocumentState => {
           : currentFrameDocument,
       );
     });
-    void loadMermaidFrameDocument().then((document) => {
-      setFrameDocument((currentFrameDocument) => {
-        if (currentFrameDocument.status !== 'pending') {
-          return currentFrameDocument;
-        }
-        return document === null
-          ? { status: 'failed' }
-          : { status: 'ready', document };
+    const cancelLoad = runWhenConsoleForegroundIdle(() => {
+      void loadMermaidFrameDocument().then((document) => {
+        setFrameDocument((currentFrameDocument) => {
+          if (currentFrameDocument.status !== 'pending') {
+            return currentFrameDocument;
+          }
+          return document === null
+            ? { status: 'failed' }
+            : { status: 'ready', document };
+        });
       });
     });
-    return unsubscribe;
+    return () => {
+      cancelLoad();
+      unsubscribe();
+    };
   }, []);
 
   return frameDocument;

@@ -1747,6 +1747,7 @@ export const startConsoleE2eHarness = async (options?: {
   itemBody?: string;
   commentBody?: string;
   mediaResponse?: { body: Buffer; contentType: string };
+  mediaResponseDelayMs?: number;
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
   getIssueOrPullRequestComments?: (url?: string) => Promise<IssueComment[]>;
@@ -2087,6 +2088,9 @@ export const startConsoleE2eHarness = async (options?: {
           const endImageFetch = load.beginImageFetch();
           try {
             if (options?.mediaResponse !== undefined) {
+              await new Promise<void>((resolve) =>
+                setTimeout(resolve, options.mediaResponseDelayMs ?? 0),
+              );
               return {
                 status: 200,
                 contentType: options.mediaResponse.contentType,
