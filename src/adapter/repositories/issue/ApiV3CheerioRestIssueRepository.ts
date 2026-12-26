@@ -1406,10 +1406,9 @@ export class ApiV3CheerioRestIssueRepository
       throw error;
     }
     const statusOption = project.status.statuses.find((s) => s.id === statusId);
-    if (outcome === 'applied')
-      await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
-        status: statusOption?.name ?? null,
-      });
+    await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
+      status: statusOption?.name ?? null,
+    });
     if (outcome === 'skipped') return 'skipped';
   };
 
@@ -2276,7 +2275,7 @@ export class ApiV3CheerioRestIssueRepository
     project: Project,
     issue: Issue,
     dependedIssueUrl: string | null,
-  ): Promise<void> => {
+  ): Promise<ProjectFieldWriteOutcome | void> => {
     const dependedIssueUrlField = project.dependedIssueUrlSeparatedByComma;
     if (!dependedIssueUrlField) {
       return;
@@ -2297,12 +2296,14 @@ export class ApiV3CheerioRestIssueRepository
       'update',
     );
     try {
-      await this.graphqlProjectItemRepository.updateProjectTextField(
-        project.id,
-        dependedIssueUrlField.fieldId,
-        issue.itemId,
-        dependedIssueUrl,
-      );
+      const outcome =
+        await this.graphqlProjectItemRepository.updateProjectTextField(
+          project.id,
+          dependedIssueUrlField.fieldId,
+          issue.itemId,
+          dependedIssueUrl,
+        );
+      if (outcome === 'skipped') return 'skipped';
     } catch (error) {
       await this.evictAndThrowStaleProjectItemErrorOrRethrow(
         error,
@@ -2607,7 +2608,7 @@ export class ApiV3CheerioRestIssueRepository
     project: Project,
     fieldId: string,
     issue: Issue,
-  ): Promise<void> => {
+  ): Promise<ProjectFieldWriteOutcome | void> => {
     await this.logDependedIssueUrlFieldWriteLiveItemIdCrossCheck(
       project,
       fieldId,
@@ -2616,11 +2617,12 @@ export class ApiV3CheerioRestIssueRepository
       'clear',
     );
     try {
-      await this.graphqlProjectItemRepository.clearProjectField(
+      const outcome = await this.graphqlProjectItemRepository.clearProjectField(
         project.id,
         fieldId,
         issue.itemId,
       );
+      if (outcome === 'skipped') return 'skipped';
     } catch (error) {
       await this.evictAndThrowStaleProjectItemErrorOrRethrow(
         error,
@@ -2696,7 +2698,7 @@ export class ApiV3CheerioRestIssueRepository
     fieldId: string,
     issue: Issue,
     text: string,
-  ): Promise<void> => {
+  ): Promise<ProjectFieldWriteOutcome | void> => {
     await this.logDependedIssueUrlFieldWriteLiveItemIdCrossCheck(
       project,
       fieldId,
@@ -2705,12 +2707,14 @@ export class ApiV3CheerioRestIssueRepository
       'update',
     );
     try {
-      await this.graphqlProjectItemRepository.updateProjectTextField(
-        project.id,
-        fieldId,
-        issue.itemId,
-        text,
-      );
+      const outcome =
+        await this.graphqlProjectItemRepository.updateProjectTextField(
+          project.id,
+          fieldId,
+          issue.itemId,
+          text,
+        );
+      if (outcome === 'skipped') return 'skipped';
     } catch (error) {
       await this.evictAndThrowStaleProjectItemErrorOrRethrow(
         error,
