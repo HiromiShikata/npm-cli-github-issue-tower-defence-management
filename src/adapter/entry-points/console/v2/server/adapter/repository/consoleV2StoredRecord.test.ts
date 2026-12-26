@@ -218,6 +218,33 @@ describe('stored record guards', () => {
     expect(isConsoleOperationLedger(applyingLedger)).toBe(true);
   });
 
+  it.each([
+    'projectItemClosedElsewhere',
+    'projectItemNotFound',
+    'projectNotConfigured',
+    'operationValueInvalid',
+    'storyFieldMissing',
+    'storyOptionNotFound',
+    'storyMoveNotPossible',
+    'workflowManagementStoryNotDeletable',
+  ])('accepts rejected ledgers with reason %s', (reason) => {
+    expect(
+      isConsoleOperationLedger({
+        entries: [
+          {
+            operation: {
+              operationId: `operation-${reason}`,
+              kind: 'StoryAdd',
+              value: operationValueByKind.StoryAdd,
+              projectItemId: null,
+            },
+            outcome: { kind: 'rejected', reason },
+          },
+        ],
+      }),
+    ).toBe(true);
+  });
+
   it('rejects schema mismatches', () => {
     const cases: unknown[] = [
       { ...changeLog, retainedEntryLimit: 0 },

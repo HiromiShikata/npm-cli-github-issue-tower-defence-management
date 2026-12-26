@@ -285,6 +285,12 @@ export const consoleOperationRejectionReasons: readonly [
   'projectFieldOptionNotFound',
   'pullRequestNotMergeable',
   'operationNotApplicable',
+  'projectNotConfigured',
+  'operationValueInvalid',
+  'storyFieldMissing',
+  'storyOptionNotFound',
+  'storyMoveNotPossible',
+  'workflowManagementStoryNotDeletable',
 ] = [
   'projectItemClosedElsewhere',
   'projectItemNotFound',
@@ -292,10 +298,21 @@ export const consoleOperationRejectionReasons: readonly [
   'projectFieldOptionNotFound',
   'pullRequestNotMergeable',
   'operationNotApplicable',
+  'projectNotConfigured',
+  'operationValueInvalid',
+  'storyFieldMissing',
+  'storyOptionNotFound',
+  'storyMoveNotPossible',
+  'workflowManagementStoryNotDeletable',
 ];
 
 export type ConsoleOperationRejectionReason =
   (typeof consoleOperationRejectionReasons)[number];
+
+export const isConsoleOperationRejectionReason = (
+  value: unknown,
+): value is ConsoleOperationRejectionReason =>
+  consoleOperationRejectionReasons.some((reason) => reason === value);
 
 export type ConsoleOperationOutcome =
   | { kind: 'applied' }
