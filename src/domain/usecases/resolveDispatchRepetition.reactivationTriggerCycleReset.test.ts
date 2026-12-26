@@ -35,7 +35,7 @@ Hourly check: no actionable change found this cycle, rescheduled for the next ho
     createdAt: TEST_COMMENT_CREATED_AT,
   });
 
-  it("pins current behavior: repeated periodic-check reports with no human or escalation comment in between reach the dispatch loop threshold (documents today's over-counting, unfixed code)", () => {
+  it('repeated periodic-check reports that add no new text reach the dispatch loop threshold as a trailing run of non-advancing reports', () => {
     const comments: TestComment[] = [
       periodicCheckReport(
         'media-patrol',
