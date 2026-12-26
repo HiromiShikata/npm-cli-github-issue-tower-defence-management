@@ -14,15 +14,6 @@ const ordinaryTask: CandidateTask = {
   body: 'Thread: thread-m1',
 };
 
-const searchMethodNames = [
-  'searchOpenTasksMentioning',
-  'searchOpenTasksMentioningAny',
-  'searchOpenTasksRecordingConversation',
-  'searchOpenTasksRecordingSender',
-  'searchOpenTasksMentioningSentMessages',
-  'searchOpenTasksMentioningConversationAfterSentMessages',
-] as const;
-
 class FakeTaskRepository implements InboundTaskRepository {
   readonly calls: string[] = [];
   constructor(private readonly results: CandidateTask[]) {}
@@ -65,14 +56,55 @@ class FakeTaskRepository implements InboundTaskRepository {
   }
 }
 
+const searchCalls: {
+  name: string;
+  search: (
+    repository: InboundTaskRepository,
+  ) => Promise<CandidateTask[]> | undefined;
+}[] = [
+  {
+    name: 'searchOpenTasksMentioning',
+    search: (repository) =>
+      repository.searchOpenTasksMentioning('o/r', 'thread-m1'),
+  },
+  {
+    name: 'searchOpenTasksMentioningAny',
+    search: (repository) =>
+      repository.searchOpenTasksMentioningAny?.('o/r', ['thread-m1']),
+  },
+  {
+    name: 'searchOpenTasksRecordingConversation',
+    search: (repository) =>
+      repository.searchOpenTasksRecordingConversation('o/r', 'thread-m1'),
+  },
+  {
+    name: 'searchOpenTasksRecordingSender',
+    search: (repository) =>
+      repository.searchOpenTasksRecordingSender?.('o/r', 'sender@example.com'),
+  },
+  {
+    name: 'searchOpenTasksMentioningSentMessages',
+    search: (repository) =>
+      repository.searchOpenTasksMentioningSentMessages?.('o/r', []),
+  },
+  {
+    name: 'searchOpenTasksMentioningConversationAfterSentMessages',
+    search: (repository) =>
+      repository.searchOpenTasksMentioningConversationAfterSentMessages?.(
+        'o/r',
+        'thread-m1',
+        [],
+      ),
+  },
+];
+
 describe('excludingRuleFixTasks', () => {
-  it.each(searchMethodNames)(
-    '%s never returns a rule-fix task and keeps ordinary tasks',
-    async (method) => {
+  it.each(searchCalls)(
+    '$name never returns a rule-fix task and keeps ordinary tasks',
+    async ({ search }) => {
       const repository = new FakeTaskRepository([ruleFixTask, ordinaryTask]);
       const wrapped = excludingRuleFixTasks(repository);
-      const found = await wrapped[method]('o/r', 'thread-m1');
-      expect(found).toEqual([ordinaryTask]);
+      expect(await search(wrapped)).toEqual([ordinaryTask]);
     },
   );
 
@@ -91,8 +123,8 @@ describe('excludingRuleFixTasks', () => {
   it('keeps optional methods absent when the repository does not define them', () => {
     const repository = new FakeTaskRepository([]);
     const wrapped = excludingRuleFixTasks(repository);
-    expect(wrapped.taskRecordsConversation).toBeUndefined();
-    expect(wrapped.searchOpenTasksMentioningAny).toBeDefined();
+    expect('taskRecordsConversation' in wrapped).toBe(false);
+    expect('searchOpenTasksMentioningAny' in wrapped).toBe(true);
   });
 
   it('forwards writes to the wrapped repository', async () => {

@@ -16,6 +16,7 @@ import {
   type InboundSkipReason,
 } from '../services/inboundMessage/inboundMessageSkip';
 import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
+import { excludingRuleFixTasks } from '../services/inboundMessage/inboundRuleFixTaskExclusion';
 import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
 import {
   isDeliveryFailureInboundMessage,
@@ -363,9 +364,14 @@ type InboundCandidateResult = {
 };
 
 export class ProcessInboundMessagesUseCase {
-  constructor(
-    private readonly dependencies: ProcessInboundMessagesDependencies,
-  ) {}
+  private readonly dependencies: ProcessInboundMessagesDependencies;
+
+  constructor(dependencies: ProcessInboundMessagesDependencies) {
+    this.dependencies = {
+      ...dependencies,
+      taskRepository: excludingRuleFixTasks(dependencies.taskRepository),
+    };
+  }
 
   private readonly digestIssueUrlByDate = new Map<string, string>();
 

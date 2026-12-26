@@ -79,24 +79,22 @@ const run = (
       { sentMessageId: 'sent-1', sentAtIso: '2026-12-25T00:00:00Z' },
     ]),
     triageRepository: {
-      runTriage: jest.fn(
-        async (input: { model: string; prompt: string }) => {
-          prompts.push(input.prompt);
-          return {
-            rawText: JSON.stringify({
-              judgements: [
-                {
-                  messageId: 'm1',
-                  category: 'action',
-                  candidateIssueUrl: judgedIssueUrl,
-                },
-              ],
-            }),
-            inputTokens: 1,
-            outputTokens: 1,
-          };
-        },
-      ),
+      runTriage: jest.fn(async (input: { model: string; prompt: string }) => {
+        prompts.push(input.prompt);
+        return {
+          rawText: JSON.stringify({
+            judgements: [
+              {
+                messageId: 'm1',
+                category: 'action',
+                candidateIssueUrl: judgedIssueUrl,
+              },
+            ],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      }),
     },
     taskRepository,
     processedStateRepository: {

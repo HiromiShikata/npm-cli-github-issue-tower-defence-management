@@ -232,7 +232,10 @@ describe('inbound Opus check', () => {
     );
     const cases: { title: string; expected: boolean }[] = [
       { title: generatedTitle, expected: true },
-      { title: `${generatedTitle}: 発注ナビのログイン認証コード`, expected: true },
+      {
+        title: `${generatedTitle}: 発注ナビのログイン認証コード`,
+        expected: true,
+      },
       { title: '判定の基準を直す（2026-12-26）', expected: true },
       { title: '判定の基準を直す', expected: false },
       { title: '判定の基準を直す（2026/12/26）', expected: false },

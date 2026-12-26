@@ -143,6 +143,10 @@ export const parseInboundOpusCheckOutput = (
 };
 export const inboundRuleFixTaskTitleOf = (nowIso: string): string =>
   `判定の基準を直す（${nowIso.slice(0, 10)}）`;
+const INBOUND_RULE_FIX_TASK_TITLE_PATTERN =
+  /^判定の基準を直す（\d{4}-\d{2}-\d{2}）/;
+export const isInboundRuleFixTaskTitle = (title: string): boolean =>
+  INBOUND_RULE_FIX_TASK_TITLE_PATTERN.test(title);
 export const inboundRuleFixTaskBodyOf = (input: {
   errors: InboundOpusError[];
   recordsByMessageId: ReadonlyMap<string, InboundTriageRecord>;
