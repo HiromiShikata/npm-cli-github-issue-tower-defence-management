@@ -64,4 +64,35 @@ describe('FileSystemConsoleWebPushSubscriptionStore', () => {
       record('https://push.example/two'),
     ]);
   });
+
+  it('preserves concurrent saves and a concurrent delete', async () => {
+    const store = new FileSystemConsoleWebPushSubscriptionStore(
+      path.join(directory, 'subscriptions.json'),
+    );
+    const record = (endpoint: string) => ({
+      endpoint,
+      keys: { p256dh: 'key', auth: 'auth' },
+      lastSentRevision: 1,
+      lastSentAt: null,
+    });
+    await store.save(record('https://push.example/remove'));
+
+    await Promise.all([
+      store.save(record('https://push.example/one')),
+      store.save(record('https://push.example/two')),
+      store.save(record('https://push.example/three')),
+      store.delete('https://push.example/remove'),
+    ]);
+
+    await expect(store.list()).resolves.toEqual(
+      expect.arrayContaining([
+        record('https://push.example/one'),
+        record('https://push.example/two'),
+        record('https://push.example/three'),
+      ]),
+    );
+    await expect(store.list()).resolves.not.toEqual(
+      expect.arrayContaining([record('https://push.example/remove')]),
+    );
+  });
 });

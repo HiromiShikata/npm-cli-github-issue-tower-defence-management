@@ -49,12 +49,12 @@ describe('console web push configuration', () => {
   ])(
     'fails with the missing key name when enabled without %s',
     (missingKey) => {
-      const values = {
+      const values: Record<string, string> = {
         consoleWebPushVapidPublicKey: 'fake-public-key',
         consoleWebPushVapidPrivateKey: 'fake-private-key',
         consoleWebPushVapidSubject: 'mailto:test@example.com',
       };
-      delete values[missingKey as keyof typeof values];
+      delete values[missingKey];
 
       expect(() =>
         load(

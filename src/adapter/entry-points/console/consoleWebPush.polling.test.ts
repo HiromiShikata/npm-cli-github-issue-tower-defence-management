@@ -14,9 +14,7 @@ jest.mock(
   { virtual: true },
 );
 
-const webPush = jest.requireMock('web-push') as {
-  sendNotification: jest.Mock;
-};
+const webPush = jest.mocked(jest.requireMock<typeof import('web-push')>('web-push'));
 
 describe('console web push polling', () => {
   it('sends the current list revision to a stored subscription after a list change', async () => {
