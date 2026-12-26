@@ -2,10 +2,42 @@ import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner
 import { GhCliInboundTaskRepository } from '../../adapter/repositories/GhCliInboundTaskRepository';
 import { GitHubSearchPacer } from '../../adapter/repositories/GitHubSearchPacer';
 
+const isBoardRecentItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const boardEmptyResult = {
+  stdout: JSON.stringify({
+    data: {
+      user: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+      organization: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+    },
+  }),
+  stderr: '',
+  exitCode: 0,
+};
+
 describe('ProcessInboundMessagesUseCase cycle task listing', () => {
   it('shows a task created by an earlier batch to a later batch search', async () => {
     let listingCalls = 0;
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues')) {
         return {
           stdout: JSON.stringify({ total_count: 0, items: [] }),
