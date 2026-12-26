@@ -2,6 +2,7 @@ import {
   createHarness,
   parameters,
 } from './StartPreparationUseCase.awExitCodeBehaviour.test';
+import type { Project } from '../entities/Project';
 
 const ISSUE_URL = 'https://github.com/user/repo/issues/1';
 
@@ -164,5 +165,194 @@ describe('StartPreparationUseCase CPU-load admission contract', () => {
       expect.objectContaining({ url: ISSUE_URL }),
       '2',
     );
+  });
+
+  it.each([
+    { load1: '12', admits: true },
+    { load1: '12.01', admits: false },
+  ])(
+    'uses cpuCount * 3 as the inclusive admission boundary for load1 $load1',
+    async ({ load1, admits }) => {
+      const harness = createHarness([0]);
+      harness.localCommandRunner.runCommand.mockImplementation(
+        async (command, args) =>
+          command === 'aw' && args[0] === '--print-dispatch-host-load'
+            ? { stdout: `local ${load1} 4\n`, stderr: '', exitCode: 0 }
+            : { stdout: '', stderr: '', exitCode: 0 },
+      );
+
+      await harness.useCase.run({
+        ...parameters,
+        onlyIssueUrls: new Set([ISSUE_URL]),
+      });
+
+      const awCalls = harness.localCommandRunner.runCommand.mock.calls.filter(
+        ([command, args]) => command === 'aw' && args[0] === ISSUE_URL,
+      );
+      expect(awCalls).toHaveLength(admits ? 1 : 0);
+      if (admits) {
+        expect(awCalls[0][2]).toEqual(
+          expect.objectContaining({
+            env: expect.objectContaining({ AW_CPU_LOAD_ADMITTED: '1' }),
+          }),
+        );
+      }
+    },
+  );
+
+  it('admits when any printed dispatch host is at or below its threshold', async () => {
+    const harness = createHarness([0]);
+    harness.localCommandRunner.runCommand.mockImplementation(
+      async (command, args) =>
+        command === 'aw' && args[0] === '--print-dispatch-host-load'
+          ? {
+              stdout: 'delegated-a 13 4\ndelegated-b 12 4\n',
+              stderr: '',
+              exitCode: 0,
+            }
+          : { stdout: '', stderr: '', exitCode: 0 },
+    );
+
+    await harness.useCase.run({
+      ...parameters,
+      onlyIssueUrls: new Set([ISSUE_URL]),
+    });
+
+    expect(harness.localCommandRunner.runCommand).toHaveBeenNthCalledWith(
+      1,
+      'aw',
+      ['--print-dispatch-host-load'],
+      expect.objectContaining({ timeout: 60000 }),
+    );
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls.some(
+        ([command, args, options]) =>
+          command === 'aw' &&
+          args[0] === ISSUE_URL &&
+          options?.env?.AW_CPU_LOAD_ADMITTED === '1',
+      ),
+    ).toBe(true);
+  });
+
+  it('skips later refused candidates for the same target but probes a main-machine candidate', async () => {
+    const harness = createHarness([0]);
+    const storyMap = await harness.issueRepository.getStoryObjectMap(
+      {} as Project,
+    );
+    const story = storyMap.get('Default Story')!;
+    const mainMachineIssue = {
+      ...story.issues[1],
+      url: 'https://github.com/user/repo/issues/3',
+      number: 3,
+      itemId: 'item-3',
+      labels: ['category:impl', 'run-on:main-machine'],
+    };
+    story.issues.push(mainMachineIssue);
+    harness.issueRepository.get.mockImplementation(
+      async (url) => story.issues.find((issue) => issue.url === url) ?? null,
+    );
+    harness.issueRepository.getIssueByUrl.mockImplementation(
+      async (url) => story.issues.find((issue) => issue.url === url) ?? null,
+    );
+    harness.localCommandRunner.runCommand.mockImplementation(
+      async (command, args) =>
+        command === 'aw' && args[0] === '--print-dispatch-host-load'
+          ? { stdout: 'local 13 4\n', stderr: '', exitCode: 0 }
+          : { stdout: '', stderr: '', exitCode: 0 },
+    );
+
+    await harness.useCase.run({
+      ...parameters,
+      maximumPreparingIssuesCount: 3,
+      onlyIssueUrls: new Set(story.issues.map((issue) => issue.url)),
+    });
+
+    const probeCalls = harness.localCommandRunner.runCommand.mock.calls.filter(
+      ([command, args]) =>
+        command === 'aw' && args[0] === '--print-dispatch-host-load',
+    );
+    expect(probeCalls).toHaveLength(2);
+    expect(probeCalls[0][2]).toEqual(expect.objectContaining({ env: {} }));
+    expect(probeCalls[1][2]).toEqual(
+      expect.objectContaining({ env: { AW_RUN_LOCAL_ONLY: '1' } }),
+    );
+  });
+
+  it('measures an admitted reading again for the next candidate', async () => {
+    const harness = createHarness([0]);
+    let probeCount = 0;
+    harness.localCommandRunner.runCommand.mockImplementation(
+      async (command, args) =>
+        command === 'aw' && args[0] === '--print-dispatch-host-load'
+          ? {
+              stdout: `${probeCount++ === 0 ? 'local 1 4' : 'local 13 4'}\n`,
+              stderr: '',
+              exitCode: 0,
+            }
+          : { stdout: '', stderr: '', exitCode: 0 },
+    );
+
+    await harness.useCase.run({ ...parameters });
+
+    const probeCalls = harness.localCommandRunner.runCommand.mock.calls.filter(
+      ([command, args]) =>
+        command === 'aw' && args[0] === '--print-dispatch-host-load',
+    );
+    expect(probeCalls).toHaveLength(2);
+  });
+
+  it('proceeds without AW_CPU_LOAD_ADMITTED when the probe has unparsable output', async () => {
+    const harness = createHarness([0]);
+    harness.localCommandRunner.runCommand.mockImplementationOnce(
+      async (command, args) =>
+        command === 'aw' && args[0] === '--print-dispatch-host-load'
+          ? { stdout: 'not a host reading\n', stderr: '', exitCode: 0 }
+          : { stdout: '', stderr: '', exitCode: 0 },
+    );
+    await harness.useCase.run({
+      ...parameters,
+      onlyIssueUrls: new Set([ISSUE_URL]),
+    });
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls.filter(
+        ([command, args]) =>
+          command === 'aw' && args[0] === '--print-dispatch-host-load',
+      ),
+    ).toHaveLength(1);
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls.some(
+        ([command, args, options]) =>
+          command === 'aw' &&
+          args[0] === ISSUE_URL &&
+          !options?.env?.AW_CPU_LOAD_ADMITTED,
+      ),
+    ).toBe(true);
+  });
+
+  it('proceeds without AW_CPU_LOAD_ADMITTED when the probe throws', async () => {
+    const harness = createHarness([0]);
+    harness.localCommandRunner.runCommand
+      .mockRejectedValueOnce(new Error('probe unavailable'))
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
+
+    await harness.useCase.run({
+      ...parameters,
+      onlyIssueUrls: new Set([ISSUE_URL]),
+    });
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls.filter(
+        ([command, args]) =>
+          command === 'aw' && args[0] === '--print-dispatch-host-load',
+      ),
+    ).toHaveLength(1);
+
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls.some(
+        ([command, args, options]) =>
+          command === 'aw' &&
+          args[0] === ISSUE_URL &&
+          !options?.env?.AW_CPU_LOAD_ADMITTED,
+      ),
+    ).toBe(true);
   });
 });
