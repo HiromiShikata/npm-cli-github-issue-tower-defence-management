@@ -1819,24 +1819,6 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     onError: (message) =>
       console.error(`Failed to refresh in-tmux-by-human list: ${message}`),
   });
-  const consoleWebPush: ConsoleWebPushOptions | undefined =
-    config.consoleWebPushEnabled === true
-      ? (() => {
-          const vapidPublicKey = config.consoleWebPushVapidPublicKey;
-          const vapidPrivateKey = config.consoleWebPushVapidPrivateKey;
-          const vapidSubject = config.consoleWebPushVapidSubject;
-          if (
-            typeof vapidPublicKey !== 'string' ||
-            typeof vapidPrivateKey !== 'string' ||
-            typeof vapidSubject !== 'string'
-          ) {
-            throw new Error(
-              'console web push VAPID configuration is incomplete',
-            );
-          }
-          return { vapidPublicKey, vapidPrivateKey, vapidSubject };
-        })()
-      : undefined;
   const consoleWebPush = consoleWebPushOptionsFromConfig(config);
 
   await startWebServer({
