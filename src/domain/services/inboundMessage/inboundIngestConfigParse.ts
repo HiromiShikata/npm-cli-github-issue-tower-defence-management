@@ -4,6 +4,7 @@ import type {
   InboundNewTaskLabelRule,
 } from '../../entities/inboundMessage/InboundIngestConfig';
 import { parseInboundWorkNeedGateConfig } from './inboundWorkNeedGateConfigParse';
+import { projectSearchQualifierOf } from '../projectSearchQualifierOf';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -79,11 +80,9 @@ const projectOf = (raw: unknown, path: string): InboundIngestProjectConfig => {
     throw new Error(`${path}.taskRepository must be owner/repo`);
   }
   const projectUrl = requiredString(raw, 'projectUrl', path);
-  if (
-    !/^https:\/\/github\.com\/(users|orgs)\/[^/]+\/projects\/[0-9]+$/.test(
-      projectUrl,
-    )
-  ) {
+  try {
+    projectSearchQualifierOf(projectUrl);
+  } catch {
     throw new Error(`${path}.projectUrl must be a GitHub Project URL`);
   }
   const rate = raw.maxNewTasksPer10Minutes;
