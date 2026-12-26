@@ -288,8 +288,11 @@ export const inboundGithubRepositories = (
   return {
     issueRepository: {
       ...issueRepository,
-      updateStatus: (...args: Parameters<IssueRepository['updateStatus']>) =>
-        issueRepository.updateStatus(...args).then(() => undefined),
+      updateStatus: async (
+        ...args: Parameters<IssueRepository['updateStatus']>
+      ) => {
+        await issueRepository.updateStatus(...args);
+      },
     },
     projectRepository,
     issueCommentRepository: new GitHubIssueCommentRepository(token),
@@ -382,8 +385,11 @@ export const runWakeInboundRecordedIssues = async (
     projectRepository: deps.projectRepository,
     issueRepository: {
       ...deps.issueRepository,
-      updateStatus: (...args: Parameters<IssueRepository['updateStatus']>) =>
-        deps.issueRepository.updateStatus(...args).then(() => undefined),
+      updateStatus: async (
+        ...args: Parameters<IssueRepository['updateStatus']>
+      ) => {
+        await deps.issueRepository.updateStatus(...args);
+      },
     },
     issueCommentRepository: deps.issueCommentRepository,
   }).execute({
