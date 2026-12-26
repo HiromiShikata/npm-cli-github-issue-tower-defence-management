@@ -33,21 +33,22 @@ const request = (
       (response) => {
         const chunks: Uint8Array[] = [];
         response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
-        response.on('end', () =>
-          resolve({
-            statusCode: response.statusCode ?? 0,
-            body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<
-              string,
-              unknown
-            >,
-          }),
-        );
+        response.on('end', () => {
+          const parsed: unknown = JSON.parse(
+            Buffer.concat(chunks).toString('utf8'),
+          );
+          if (!isRecord(parsed)) throw new Error('response body is not an object');
+          resolve({ statusCode: response.statusCode ?? 0, body: parsed });
+        });
       },
     );
     request.on('error', reject);
     request.end(payload);
   });
 };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 describe('console web push HTTP contract', () => {
   let dataDirectory: string;

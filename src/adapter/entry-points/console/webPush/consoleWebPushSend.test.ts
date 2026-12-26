@@ -1,5 +1,6 @@
 import { createConsoleWebPushSend } from './consoleWebPushSend';
 import type { ConsoleWebPushOptions } from './consoleWebPushOptions';
+import type { PushSubscription, RequestOptions } from 'web-push';
 
 jest.mock('web-push', () => ({
   setVapidDetails: jest.fn(),
@@ -8,10 +9,24 @@ jest.mock('web-push', () => ({
 
 describe('createConsoleWebPushSend', () => {
   it('configures VAPID and sends a high-urgency bounded notification', async () => {
-    const webPush = jest.requireMock('web-push') as {
-      setVapidDetails: jest.Mock;
-      sendNotification: jest.Mock;
-    };
+    const webPush = jest.mocked(
+      jest.requireMock<typeof import('web-push')>('web-push'),
+    );
+    let capturedSubscription: PushSubscription | undefined;
+    let capturedPayload: string | Buffer | null | undefined;
+    let capturedRequestOptions: RequestOptions | undefined;
+    webPush.sendNotification.mockImplementation(
+      (
+        subscription,
+        payload,
+        requestOptions: RequestOptions | undefined,
+      ) => {
+        capturedSubscription = subscription;
+        capturedPayload = payload;
+        capturedRequestOptions = requestOptions;
+        return Promise.resolve({ statusCode: 201, body: '', headers: {} });
+      },
+    );
     const options: ConsoleWebPushOptions = {
       vapidPublicKey: 'fake-public-key',
       vapidPrivateKey: 'fake-private-key',
@@ -32,15 +47,13 @@ describe('createConsoleWebPushSend', () => {
       options.vapidPublicKey,
       options.vapidPrivateKey,
     );
-    expect(webPush.sendNotification).toHaveBeenCalledWith(
-      {
-        endpoint: 'https://push.example/subscription',
-        keys: { p256dh: 'fake-p256dh', auth: 'fake-auth' },
-      },
-      '42',
-      expect.objectContaining({ urgency: 'high', topic: expect.any(String) }),
-    );
-    const requestOptions = webPush.sendNotification.mock.calls[0][2];
-    expect(requestOptions.ttl).toBeGreaterThan(0);
+    expect(capturedSubscription).toEqual({
+      endpoint: 'https://push.example/subscription',
+      keys: { p256dh: 'fake-p256dh', auth: 'fake-auth' },
+    });
+    expect(capturedPayload).toBe('42');
+    expect(capturedRequestOptions?.urgency).toBe('high');
+    expect(capturedRequestOptions?.topic).toEqual(expect.any(String));
+    expect(capturedRequestOptions?.TTL).toBeGreaterThan(0);
   });
 });
