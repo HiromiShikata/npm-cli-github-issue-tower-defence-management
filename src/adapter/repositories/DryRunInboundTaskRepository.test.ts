@@ -24,12 +24,18 @@ describe('DryRunInboundTaskRepository', () => {
 
     await expect(
       repository.searchOpenTasksRecordingSender(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         'sender@example.com',
       ),
     ).resolves.toEqual(candidates);
     expect(searchOpenTasksRecordingSender).toHaveBeenCalledWith(
-      'example-org/example-tasks',
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
       'sender@example.com',
     );
   });
@@ -49,7 +55,10 @@ describe('DryRunInboundTaskRepository', () => {
 
     await expect(
       repository.searchOpenTasksRecordingSender(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         'sender@example.com',
       ),
     ).resolves.toEqual([]);
@@ -68,14 +77,26 @@ describe('DryRunInboundTaskRepository', () => {
       reader,
       intendedActions: actions,
     });
-    await r.searchOpenTasksMentioning('example-org/example-tasks', 'sender');
+    await r.searchOpenTasksMentioning(
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
+      'sender',
+    );
     await r.searchOpenTasksRecordingConversation(
-      'example-org/example-tasks',
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
       'conversation-1',
     );
     await expect(
       r.findTaskByExactTitleUpdatedSince({
-        taskRepository: 'example-org/example-tasks',
+        taskRepository: {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         title: 'digest',
         updatedSinceIso: '2026-12-13T00:00:00Z',
       }),
@@ -85,7 +106,9 @@ describe('DryRunInboundTaskRepository', () => {
       'body',
     );
     const createdWithSummary = await r.createTask({
-      taskRepository: 'example-org/example-tasks',
+      taskRepository: {
+        taskRepository: 'example-org/example-tasks',
+      },
       title: 'title',
       body: 'body',
       labelNames: ['inbound-message'],
@@ -93,7 +116,10 @@ describe('DryRunInboundTaskRepository', () => {
     const { summary, ...created } = createdWithSummary;
     expect(reader.searchOpenTasksMentioning).toHaveBeenCalled();
     expect(reader.searchOpenTasksRecordingConversation).toHaveBeenCalledWith(
-      'example-org/example-tasks',
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
       'conversation-1',
     );
     expect(reader.commentOnTask).not.toHaveBeenCalled();
@@ -128,12 +154,18 @@ describe('DryRunInboundTaskRepository', () => {
     });
     await expect(
       withSearch.searchOpenTasksMentioningSentMessages(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         sentMessages,
       ),
     ).resolves.toEqual([awaiting]);
     expect(reader.searchOpenTasksMentioningSentMessages).toHaveBeenCalledWith(
-      'example-org/example-tasks',
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
       sentMessages,
     );
     const withoutSearch = new DryRunInboundTaskRepository({
@@ -142,7 +174,10 @@ describe('DryRunInboundTaskRepository', () => {
     });
     await expect(
       withoutSearch.searchOpenTasksMentioningSentMessages(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         sentMessages,
       ),
     ).resolves.toEqual([]);
@@ -167,13 +202,18 @@ describe('DryRunInboundTaskRepository', () => {
 
     await expect(
       r.findTaskByExactTitleUpdatedSince({
-        taskRepository: 'example-org/example-tasks',
+        taskRepository: {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         title: 'digest',
         updatedSinceIso: '2026-12-13T00:00:00Z',
       }),
     ).resolves.toBe(task);
     expect(reader.findTaskByExactTitleUpdatedSince).toHaveBeenCalledWith({
-      taskRepository: 'example-org/example-tasks',
+      taskRepository: {
+        taskRepository: 'example-org/example-tasks',
+      },
       title: 'digest',
       updatedSinceIso: '2026-12-13T00:00:00Z',
     });
@@ -192,9 +232,16 @@ describe('DryRunInboundTaskRepository', () => {
       intendedActions: [],
     });
 
-    await r.searchOpenTasksMentioning('o/r', 'PROJ-374', {
-      includeTitle: true,
-    });
+    await r.searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'PROJ-374',
+      {
+        includeTitle: true,
+      },
+    );
 
     expect(reader.searchOpenTasksMentioning).toHaveBeenCalledWith(
       'o/r',

@@ -19,6 +19,7 @@ type MentionedCandidateTask = CandidateTask & {
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -139,16 +140,13 @@ it('records a reply on every task that sent or recorded the conversation 2.5 hou
   expect(sentMessagesOfThread).toHaveBeenCalledWith(
     inboundReply.conversationId,
   );
-  expect(searchOpenTasksMentioningSentMessages).toHaveBeenCalledWith(
-    project.taskRepository,
-    [
-      { sentMessageId: 'message0000000001', sentAtIso: '2026-12-20T00:00:00Z' },
-      { sentMessageId: 'message0000000002', sentAtIso: '2026-12-20T01:00:00Z' },
-    ],
-  );
+  expect(searchOpenTasksMentioningSentMessages).toHaveBeenCalledWith(project, [
+    { sentMessageId: 'message0000000001', sentAtIso: '2026-12-20T00:00:00Z' },
+    { sentMessageId: 'message0000000002', sentAtIso: '2026-12-20T01:00:00Z' },
+  ]);
   expect(
     searchOpenTasksMentioningConversationAfterSentMessages,
-  ).toHaveBeenCalledWith(project.taskRepository, inboundReply.conversationId, [
+  ).toHaveBeenCalledWith(project, inboundReply.conversationId, [
     { sentMessageId: 'message0000000001', sentAtIso: '2026-12-20T00:00:00Z' },
     { sentMessageId: 'message0000000002', sentAtIso: '2026-12-20T01:00:00Z' },
   ]);

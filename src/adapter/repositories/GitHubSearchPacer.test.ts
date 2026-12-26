@@ -94,8 +94,20 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     };
     const repository = pacedRepository(runner, pacer);
 
-    await repository.searchOpenTasksMentioning('o/r', 'thread-1');
-    await repository.searchOpenTasksMentioning('o/r', 'thread-1');
+    await repository.searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
+    await repository.searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
 
     expect(searchStartTimes).toHaveLength(2);
     expect(searchStartTimes[1] - searchStartTimes[0]).toBeGreaterThanOrEqual(
@@ -208,7 +220,13 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     const result = await pacedRepository(
       runner,
       pacer,
-    ).searchOpenTasksMentioning('o/r', 'thread-1');
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
 
     expect(searchCalls).toHaveLength(26);
     for (const args of searchCalls) expect(args).toEqual(searchCalls[0]);
@@ -236,7 +254,13 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     };
 
     const error = await pacedRepository(runner, pacer)
-      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      )
       .catch((caught: unknown) => caught);
 
     expect(searchCalls).toHaveLength(1);

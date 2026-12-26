@@ -26,8 +26,20 @@ describe('GhCliInboundTaskRepository open-issue cycle snapshot', () => {
     );
 
     await Promise.all([
-      repository.searchOpenTasksMentioning('example/tasks', 'first'),
-      repository.searchOpenTasksMentioning('example/tasks', 'second'),
+      repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        'first',
+      ),
+      repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        'second',
+      ),
     ]);
 
     const openIssueListings = commands.filter((args) =>

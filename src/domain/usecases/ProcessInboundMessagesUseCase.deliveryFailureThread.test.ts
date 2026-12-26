@@ -11,6 +11,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: [],
@@ -122,10 +123,7 @@ describe('ProcessInboundMessagesUseCase delivery-failure original thread lookup'
     const result = await testRun.execute(message('bounce-1'));
 
     expect(threadIdOfRfcMessageId).toHaveBeenCalledWith('original@example.com');
-    expect(recordingSearch).toHaveBeenCalledWith(
-      project.taskRepository,
-      'thread-original-1',
-    );
+    expect(recordingSearch).toHaveBeenCalledWith(project, 'thread-original-1');
     expect(testRun.comment).toHaveBeenCalledWith(
       task.issueUrl,
       expect.any(String),
@@ -235,10 +233,7 @@ describe('ProcessInboundMessagesUseCase delivery-failure original thread lookup'
     );
 
     expect(threadIdOfRfcMessageId).toHaveBeenCalledWith('original@example.com');
-    expect(recordingSearch).toHaveBeenCalledWith(
-      project.taskRepository,
-      'thread-original-1',
-    );
+    expect(recordingSearch).toHaveBeenCalledWith(project, 'thread-original-1');
     expect(testRun.comment).toHaveBeenCalledWith(
       task.issueUrl,
       expect.any(String),

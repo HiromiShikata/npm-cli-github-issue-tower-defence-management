@@ -114,16 +114,13 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
       },
     };
     const snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
-      projectUrl: 'https://github.com/example/tasks',
       githubRepositories: () => repositories,
     });
     const status = new GraphqlProjectInboundIssueStatusRepository({
-      projectUrl: 'https://github.com/example/tasks',
       githubRepositories: () => repositories,
       snapshot,
     });
     const nextAction = new GraphqlProjectInboundNextActionRepository({
-      projectUrl: 'https://github.com/example/tasks',
       githubRepositories: () => repositories,
       snapshot,
     });
@@ -526,6 +523,7 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
     project: {
       projectCode: 'example',
       taskRepository: 'example/tasks',
+      projectUrl: 'https://github.com/users/example/projects/7',
       criteriaFilePath: '/tmp/criteria',
       skipLabelIds: [],
       newTaskLabelNames: [],

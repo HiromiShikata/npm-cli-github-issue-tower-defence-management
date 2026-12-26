@@ -174,6 +174,7 @@ const harness = (
     project: {
       projectCode: 'example',
       taskRepository: 'example/tasks',
+      projectUrl: 'https://github.com/users/example/projects/7',
       criteriaFilePath: 'criteria.md',
       skipLabelIds: options.skipLabel ? ['SKIP_LABEL'] : [],
       newTaskLabelNames: [],

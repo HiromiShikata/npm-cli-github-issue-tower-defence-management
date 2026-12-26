@@ -85,9 +85,16 @@ describe('GhCliInboundTaskRepository hash-written identifier mentions', () => {
           spawnInteractive: () => undefined,
         } satisfies LocalCommandRunner,
         assigneeLogin,
-      ).searchOpenTasksMentioning('example/tasks', term, {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        term,
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example/tasks/issues/1',

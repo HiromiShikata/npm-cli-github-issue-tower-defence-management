@@ -15,6 +15,7 @@ import {
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: [],
@@ -122,7 +123,7 @@ describe('ProcessInboundMessagesUseCase sent-thread reply routing', () => {
     const result = await testRun.execute(inboundMessage());
 
     expect(testRun.recordingSearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'thread-sent-1',
     );
     expect(testRun.comment).toHaveBeenCalledWith(

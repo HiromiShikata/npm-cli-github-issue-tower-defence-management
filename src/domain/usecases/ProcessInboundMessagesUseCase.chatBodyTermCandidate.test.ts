@@ -12,6 +12,7 @@ import { buildInboundDistinctiveNamesPrompt } from '../services/inboundMessage/i
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -134,17 +135,17 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
 
     expect(fakes.search).toHaveBeenCalledTimes(1);
     expect(fakes.search).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'AcmeLedger',
       expect.anything(),
     );
     expect(fakes.search).not.toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'invoice',
       expect.anything(),
     );
     expect(fakes.search).not.toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'status',
       expect.anything(),
     );
@@ -207,7 +208,7 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
     await execute(fakes, { ...chatMessage, conversationId: 'spaces/AAA' });
 
     expect(fakes.search).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'AcmeLedger',
       expect.anything(),
     );

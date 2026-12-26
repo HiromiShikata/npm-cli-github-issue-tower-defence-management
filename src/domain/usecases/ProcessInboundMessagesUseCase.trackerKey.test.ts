@@ -14,6 +14,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -148,12 +149,9 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
 
     await run(fakes);
 
-    expect(fakes.search).toHaveBeenNthCalledWith(
-      1,
-      project.taskRepository,
-      'PROJ-374',
-      { includeTitle: true },
-    );
+    expect(fakes.search).toHaveBeenNthCalledWith(1, project, 'PROJ-374', {
+      includeTitle: true,
+    });
     expect(fakes.comment.mock.calls).toEqual(expectedCommentCalls);
   });
 

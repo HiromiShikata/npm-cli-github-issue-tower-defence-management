@@ -163,7 +163,10 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       repository.searchOpenTasksRecordingSender(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         'sender@example.com',
       ),
     ).resolves.toEqual([
@@ -180,7 +183,7 @@ describe('GhCliInboundTaskRepository', () => {
       'GET',
       'search/issues',
       '-f',
-      'q=repo:example-org/example-tasks is:issue is:open "Sender: sender@example.com" in:body',
+      'q=project:example-org/7 is:issue is:open "Sender: sender@example.com" in:body',
       '-f',
       'sort=updated',
       '-f',
@@ -223,7 +226,10 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       repository.searchOpenTasksRecordingSender(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         'sender@example.com',
       ),
     ).resolves.toEqual([
@@ -241,7 +247,7 @@ describe('GhCliInboundTaskRepository', () => {
       'GET',
       'search/issues',
       '-f',
-      'q=repo:example-org/example-tasks is:issue is:open "Sender: sender@example.com" in:body',
+      'q=project:example-org/7 is:issue is:open "Sender: sender@example.com" in:body',
       '-f',
       'sort=updated',
       '-f',
@@ -257,7 +263,7 @@ describe('GhCliInboundTaskRepository', () => {
       'GET',
       'search/issues',
       '-f',
-      'q=repo:example-org/example-tasks is:issue is:open "Sender: sender@example.com" in:body',
+      'q=project:example-org/7 is:issue is:open "Sender: sender@example.com" in:body',
       '-f',
       'sort=updated',
       '-f',
@@ -288,7 +294,10 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       repository.searchOpenTasksRecordingSender(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         'sender@example.com',
       ),
     ).resolves.toHaveLength(1);
@@ -313,7 +322,10 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       repository.searchOpenTasksRecordingSender(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         'sender@example.com',
       ),
     ).rejects.toThrow(
@@ -670,12 +682,18 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioning('o/r', 'thread-1');
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
     expect(tasks).toEqual([
       { issueUrl: 'https://github.com/o/r/issues/7', title: 'Task 7' },
     ]);
     expect(runCommand.mock.calls[0][1]).toContain(
-      'q=repo:o/r is:issue is:open "thread-1" in:body',
+      'q=project:o/7 is:issue is:open "thread-1" in:body',
     );
     expect(runCommand.mock.calls[0][1]).not.toContain('in:comments');
   });
@@ -694,7 +712,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', 'thread-1'),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toHaveLength(10);
 
     const searchCalls = runCommand.mock.calls.filter(([, args]) =>
@@ -733,7 +757,14 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioning('o/r', 'QZX', { limit: 1000 });
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'QZX',
+      { limit: 1000 },
+    );
 
     expect(tasks).toHaveLength(230);
     expect(tasks.map(({ issueUrl }) => issueUrl)).toEqual(
@@ -763,10 +794,17 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioning('o/r', '12345678', { includeComments: true });
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      '12345678',
+      { includeComments: true },
+    );
 
     expect(runCommand.mock.calls[0][1]).toContain(
-      'q=repo:o/r is:issue is:open "12345678" in:body,comments',
+      'q=project:o/7 is:issue is:open "12345678" in:body,comments',
     );
   });
 
@@ -824,9 +862,16 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioning('example/tasks', '12345678', {
-          includeComments: true,
-        }),
+        ).searchOpenTasksMentioning(
+          {
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
+          },
+          '12345678',
+          {
+            includeComments: true,
+          },
+        ),
       ).resolves.toEqual(expected);
     },
   );
@@ -857,10 +902,17 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example/tasks', '09000000001', {
-        includeComments: true,
-        includeInboundWrittenComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        '09000000001',
+        {
+          includeComments: true,
+          includeInboundWrittenComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example/tasks/issues/1',
@@ -898,10 +950,17 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioning('example/tasks', '09000000001', {
-          includeComments: true,
-          includeInboundWrittenComments: true,
-        }),
+        ).searchOpenTasksMentioning(
+          {
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
+          },
+          '09000000001',
+          {
+            includeComments: true,
+            includeInboundWrittenComments: true,
+          },
+        ),
       ).resolves.toEqual([
         {
           issueUrl: 'https://github.com/example/tasks/issues/1',
@@ -939,9 +998,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example/tasks', '09000000001', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        '09000000001',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([]);
   });
 
@@ -981,12 +1047,18 @@ describe('GhCliInboundTaskRepository', () => {
       );
       return useAnySearch
         ? repository.searchOpenTasksMentioningAny(
-            'example/tasks',
+            {
+              taskRepository: 'example/tasks',
+              projectUrl: 'https://github.com/users/example/projects/7',
+            },
             [identifier],
             options,
           )
         : repository.searchOpenTasksMentioning(
-            'example/tasks',
+            {
+              taskRepository: 'example/tasks',
+              projectUrl: 'https://github.com/users/example/projects/7',
+            },
             identifier,
             options,
           );
@@ -1042,7 +1114,14 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioning('o/r', 'PROJ-374', { includeTitle: true });
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'PROJ-374',
+      { includeTitle: true },
+    );
 
     expect(runCommand).toHaveBeenNthCalledWith(1, 'gh', [
       'api',
@@ -1050,7 +1129,7 @@ describe('GhCliInboundTaskRepository', () => {
       'GET',
       'search/issues',
       '-f',
-      'q=repo:o/r is:issue is:open "PROJ-374" in:title,body',
+      'q=project:o/7 is:issue is:open "PROJ-374" in:title,body',
       '-f',
       'sort=updated',
       '-f',
@@ -1082,7 +1161,14 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', 'PROJ-374', { includeTitle: true }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'PROJ-374',
+        { includeTitle: true },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/374',
@@ -1171,11 +1257,18 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioning('example/tasks', term, {
-          includeTitle: true,
-          includeComments: true,
-          matchAsCounterpartyName: true,
-        }),
+        ).searchOpenTasksMentioning(
+          {
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
+          },
+          term,
+          {
+            includeTitle: true,
+            includeComments: true,
+            matchAsCounterpartyName: true,
+          },
+        ),
       ).resolves.toEqual(
         expected
           ? [
@@ -1283,7 +1376,13 @@ describe('GhCliInboundTaskRepository', () => {
       noWaitGitHubSearchPacer,
     );
     await expect(
-      repository.searchOpenTasksMentioning('o/r', 'thread-1'),
+      repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual(expected);
   });
 
@@ -1297,7 +1396,13 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       clock,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioning('o/r', 'thread-1');
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
     expect(runCommand.mock.calls[1]).toEqual([
       'gh',
       [
@@ -1421,7 +1526,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', 'thread-1'),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/8',
@@ -1462,7 +1573,13 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioning('o/r', 'thread-1');
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
     expect(result[0]?.summary).toBe(
       '- Deliver the synthetic report to Example Counterparty by 2026-12-31',
     );
@@ -1540,7 +1657,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', 'thread-1');
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      );
       expect({ name, summary: result[0]?.summary }).toEqual({
         name,
         summary: expectedSummary,
@@ -1562,7 +1685,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', 'x'),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'x',
+      ),
     ).resolves.toEqual(
       items.map(({ html_url: issueUrl, title }) => ({ issueUrl, title })),
     );
@@ -1587,19 +1716,33 @@ describe('GhCliInboundTaskRepository', () => {
     );
 
     await expect(
-      repository.searchOpenTasksMentioning('o/r', 'Atlas', {
-        includeTitle: true,
-        limit: 100,
-      }),
+      repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'Atlas',
+        {
+          includeTitle: true,
+          limit: 100,
+        },
+      ),
     ).resolves.toHaveLength(25);
     expect(runCommand.mock.calls[0][1]).toEqual(
       expect.arrayContaining(['sort=updated', 'order=desc', 'per_page=100']),
     );
 
     await expect(
-      repository.searchOpenTasksMentioning('o/r', 'Atlas', {
-        includeTitle: true,
-      }),
+      repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'Atlas',
+        {
+          includeTitle: true,
+        },
+      ),
     ).resolves.toHaveLength(10);
     expect(runCommand.mock.calls[2][1]).toEqual(
       expect.arrayContaining(['sort=updated', 'order=desc', 'per_page=10']),
@@ -1614,7 +1757,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', '  '),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        '  ',
+      ),
     ).toEqual([]);
     expect(runCommand).not.toHaveBeenCalled();
   });
@@ -1627,7 +1776,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksRecordingConversation('o/r', '  \r\n'),
+      ).searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        '  \r\n',
+      ),
     ).resolves.toEqual([]);
     expect(runCommand).not.toHaveBeenCalled();
   });
@@ -1668,7 +1823,10 @@ describe('GhCliInboundTaskRepository', () => {
           undefined,
           noWaitGitHubSearchPacer,
         ).searchOpenTasksRecordingConversation(
-          'example/tasks',
+          {
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
+          },
           'spaces/AAA/threads/T1',
         ),
       ).resolves.toEqual(expected);
@@ -1731,7 +1889,13 @@ describe('GhCliInboundTaskRepository', () => {
       noWaitGitHubSearchPacer,
     );
     await expect(
-      repository.searchOpenTasksRecordingConversation('o/r', 'thread-1'),
+      repository.searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/1',
@@ -1746,7 +1910,7 @@ describe('GhCliInboundTaskRepository', () => {
       'GET',
       'search/issues',
       '-f',
-      'q=repo:o/r is:issue is:open "thread-1" in:body',
+      'q=project:o/7 is:issue is:open "thread-1" in:body',
       '-f',
       'sort=updated',
       '-f',
@@ -1822,9 +1986,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
-        { sentMessageId, sentAtIso: '2026-12-18T15:00:00Z' },
-      ]),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        [{ sentMessageId, sentAtIso: '2026-12-18T15:00:00Z' }],
+      ),
     ).resolves.toEqual([
       {
         issueUrl: searchItems[0].html_url,
@@ -1895,9 +2063,13 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioningSentMessages('example/tasks', [
-          { sentMessageId, sentAtIso: '2026-12-19T00:00:00Z' },
-        ]),
+        ).searchOpenTasksMentioningSentMessages(
+          {
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
+          },
+          [{ sentMessageId, sentAtIso: '2026-12-19T00:00:00Z' }],
+        ),
       ).resolves.toEqual(expected);
     },
   );
@@ -1971,7 +2143,10 @@ describe('GhCliInboundTaskRepository', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningConversationAfterSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         threadId,
         sentMessages,
       ),
@@ -2008,7 +2183,10 @@ describe('GhCliInboundTaskRepository', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningConversationAfterSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         '   ',
         sentMessages,
       ),
@@ -2059,7 +2237,10 @@ describe('GhCliInboundTaskRepository', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningConversationAfterSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         threadId,
         [
           {
@@ -2104,7 +2285,10 @@ describe('GhCliInboundTaskRepository', () => {
       mentionExcerpts?: string[];
     }> =
       await repository.searchOpenTasksMentioningConversationAfterSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         threadId,
         [{ sentMessageId, sentAtIso: '2026-12-20T00:00:00Z' }],
       );
@@ -2115,7 +2299,10 @@ describe('GhCliInboundTaskRepository', () => {
       title: string;
       mentionExcerpts?: string[];
     }> = await repository.searchOpenTasksMentioningSentMessages(
-      'example/tasks',
+      {
+        taskRepository: 'example/tasks',
+        projectUrl: 'https://github.com/users/example/projects/7',
+      },
       [{ sentMessageId, sentAtIso: '2026-12-20T00:00:00Z' }],
     );
     expect(sentMessageTasks).toHaveLength(1);
@@ -2166,9 +2353,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('o/r', [
-        { sentMessageId, sentAtIso: '2026-12-18T15:00:00Z' },
-      ]),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        [{ sentMessageId, sentAtIso: '2026-12-18T15:00:00Z' }],
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/7',
@@ -2200,7 +2391,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', 'PROJECTA-374'),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'PROJECTA-374',
+      ),
     ).resolves.toEqual([
       expect.objectContaining({
         issueUrl: 'https://github.com/o/r/issues/374',
@@ -2323,12 +2520,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: 'a1b2c3d4e5f60001',
-          sentAtIso: '2026-12-18T15:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: 'a1b2c3d4e5f60001',
+            sentAtIso: '2026-12-18T15:00:00Z',
+          },
+        ],
+      ),
     ).resolves.toEqual(expected);
   });
 
@@ -2394,10 +2597,22 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioningSentMessages('example/tasks', [
-      { sentMessageId: 'a1b2c3d4e5f60001', sentAtIso: '2026-12-18T15:00:00Z' },
-      { sentMessageId: 'a1b2c3d4e5f60002', sentAtIso: '2026-12-18T15:00:00Z' },
-    ]);
+    ).searchOpenTasksMentioningSentMessages(
+      {
+        taskRepository: 'example/tasks',
+        projectUrl: 'https://github.com/users/example/projects/7',
+      },
+      [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-18T15:00:00Z',
+        },
+        {
+          sentMessageId: 'a1b2c3d4e5f60002',
+          sentAtIso: '2026-12-18T15:00:00Z',
+        },
+      ],
+    );
 
     expect(result).toEqual(
       expect.arrayContaining([
@@ -2474,9 +2689,13 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioningSentMessages('o/r', [
-          { sentMessageId, sentAtIso: '2026-12-19T00:00:00Z' },
-        ]),
+        ).searchOpenTasksMentioningSentMessages(
+          {
+            taskRepository: 'o/r',
+            projectUrl: 'https://github.com/users/o/projects/7',
+          },
+          [{ sentMessageId, sentAtIso: '2026-12-19T00:00:00Z' }],
+        ),
       ).resolves.toEqual([
         {
           issueUrl: 'https://github.com/o/r/issues/40',
@@ -2537,12 +2756,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: 'a1b2c3d4e5f60001',
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: 'a1b2c3d4e5f60001',
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).resolves.toEqual(expected);
   });
 
@@ -2587,12 +2812,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: 'a1b2c3d4e5f60001',
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: 'a1b2c3d4e5f60001',
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example/tasks/issues/106',
@@ -2939,12 +3170,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: snapshotSentId,
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]);
+        [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      );
       expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
     },
   );
@@ -3061,12 +3298,18 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        ).searchOpenTasksMentioningSentMessages(
           {
-            sentMessageId: snapshotSentId,
-            sentAtIso: '2026-12-20T00:00:00Z',
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
           },
-        ]);
+          [
+            {
+              sentMessageId: snapshotSentId,
+              sentAtIso: '2026-12-20T00:00:00Z',
+            },
+          ],
+        );
 
         expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
         if (expectedWarning === null)
@@ -3179,12 +3422,18 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        ).searchOpenTasksMentioningSentMessages(
           {
-            sentMessageId: snapshotSentId,
-            sentAtIso: '2026-12-20T00:00:00Z',
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
           },
-        ]);
+          [
+            {
+              sentMessageId: snapshotSentId,
+              sentAtIso: '2026-12-20T00:00:00Z',
+            },
+          ],
+        );
 
         expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
         expect(consoleWarnSpy.mock.calls).toEqual(
@@ -3217,12 +3466,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: snapshotSentId,
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example/tasks/issues/110',
@@ -3248,12 +3503,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: snapshotSentId,
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).rejects.toThrow('returned no edit nodes for a non-zero totalCount');
   });
 
@@ -3278,12 +3539,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: snapshotSentId,
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).rejects.toThrow(
       'gh issue body edit lookup returned no userContentEdits page',
     );
@@ -3307,12 +3574,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: snapshotSentId,
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).rejects.toThrow();
   });
 
@@ -3347,12 +3620,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: 'a1b2c3d4e5f60003',
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: 'a1b2c3d4e5f60003',
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).rejects.toThrow();
     expect(
       runCommand.mock.calls.some(([, args]) => args.includes('graphql')),
@@ -3413,12 +3692,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: 'a1b2c3d4e5f60001',
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: 'a1b2c3d4e5f60001',
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example/tasks/issues/107',
@@ -3437,7 +3722,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('o/r', []),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        [],
+      ),
     ).resolves.toEqual([]);
     expect(runCommand).not.toHaveBeenCalled();
   });
@@ -3476,7 +3767,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksRecordingConversation('o/r', conversationId),
+      ).searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        conversationId,
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/1002',
@@ -3487,7 +3784,7 @@ describe('GhCliInboundTaskRepository', () => {
     ]);
     expect(runCommand.mock.calls[0][1]).toEqual(
       expect.arrayContaining([
-        `q=repo:o/r is:issue is:open "${conversationId}" in:body`,
+        `q=project:o/7 is:issue is:open "${conversationId}" in:body`,
       ]),
     );
   });
@@ -3519,7 +3816,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksRecordingConversation('o/r', 'thread-2'),
+      ).searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-2',
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/25',
@@ -3552,7 +3855,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksRecordingConversation('o/r', 'thread-1'),
+      ).searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual([]);
     expect(runCommand).toHaveBeenCalledTimes(3);
   });
@@ -3585,7 +3894,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksRecordingConversation('o/r', 'thread-1'),
+      ).searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual([
       {
         issueUrl: searchItems[0].html_url,
@@ -3604,7 +3919,13 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksRecordingConversation('o/r', 'thread-1');
+    ).searchOpenTasksRecordingConversation(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
     const query = runCommand.mock.calls[0][1].find((arg) =>
       arg.startsWith('q='),
     );
@@ -3635,7 +3956,13 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksRecordingConversation('o/r', 'thread-1');
+    ).searchOpenTasksRecordingConversation(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
     expect(runCommand).toHaveBeenCalledTimes(2);
   });
 
@@ -3653,7 +3980,13 @@ describe('GhCliInboundTaskRepository', () => {
       noWaitGitHubSearchPacer,
     );
     await expect(
-      searchRepository.searchOpenTasksRecordingConversation('o/r', 'thread-1'),
+      searchRepository.searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).rejects.toThrow(
       'gh search failed with exit code 1: gh: Validation Failed (HTTP 422) <redacted>',
     );
@@ -4339,9 +4672,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-owner/example-repo',
+          projectUrl: 'https://github.com/users/example-owner/projects/7',
+        },
+        '1234567',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example-owner/example-repo/issues/9001',
@@ -4390,9 +4730,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-owner/example-repo',
+          projectUrl: 'https://github.com/users/example-owner/projects/7',
+        },
+        '1234567',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example-owner/example-repo/issues/9002',
@@ -4441,9 +4788,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-owner/example-repo',
+          projectUrl: 'https://github.com/users/example-owner/projects/7',
+        },
+        '1234567',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example-owner/example-repo/issues/9004',
@@ -4526,9 +4880,16 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-          includeComments: true,
-        }),
+        ).searchOpenTasksMentioning(
+          {
+            taskRepository: 'example-owner/example-repo',
+            projectUrl: 'https://github.com/users/example-owner/projects/7',
+          },
+          '1234567',
+          {
+            includeComments: true,
+          },
+        ),
       ).resolves.toEqual(
         expected
           ? [
@@ -4583,9 +4944,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-owner/example-repo',
+          projectUrl: 'https://github.com/users/example-owner/projects/7',
+        },
+        '1234567',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example-owner/example-repo/issues/9005',
@@ -4634,9 +5002,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-owner/example-repo',
+          projectUrl: 'https://github.com/users/example-owner/projects/7',
+        },
+        '1234567',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example-owner/example-repo/issues/9007',
@@ -4680,9 +5055,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-owner/example-repo',
+          projectUrl: 'https://github.com/users/example-owner/projects/7',
+        },
+        '1234567',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example-owner/example-repo/issues/9003',
@@ -4733,9 +5115,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
-        { sentMessageId: 'sent-001', sentAtIso: '2026-12-19T00:00:00Z' },
-      ]),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        [{ sentMessageId: 'sent-001', sentAtIso: '2026-12-19T00:00:00Z' }],
+      ),
     ).resolves.toEqual([
       {
         issueUrl: searchItems[0].html_url,
@@ -4838,9 +5224,16 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioning('example-owner/example-repo', '12345678', {
-          includeComments: true,
-        }),
+        ).searchOpenTasksMentioning(
+          {
+            taskRepository: 'example-owner/example-repo',
+            projectUrl: 'https://github.com/users/example-owner/projects/7',
+          },
+          '12345678',
+          {
+            includeComments: true,
+          },
+        ),
       ).resolves.toEqual([
         {
           issueUrl: 'https://github.com/example-owner/example-repo/issues/9007',
@@ -4919,7 +5312,13 @@ describe('GhCliInboundTaskRepository search failures', () => {
         assigneeLogin,
         undefined,
         searchPacer,
-      ).searchOpenTasksMentioning('o/r', 'thread-1'),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual([]);
     expect(
       runCommand.mock.calls.filter(([, args]) => args.includes('rate_limit')),
@@ -4980,7 +5379,13 @@ describe('GhCliInboundTaskRepository search failures', () => {
         assigneeLogin,
         undefined,
         searchPacer,
-      ).searchOpenTasksMentioning('o/r', 'thread-1'),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual([]);
     expect(searchArguments).toHaveLength(2);
     expect(searchArguments[1]).toEqual(searchArguments[0]);
@@ -4997,7 +5402,13 @@ describe('GhCliInboundTaskRepository search failures', () => {
       undefined,
       noWaitGitHubSearchPacer,
     )
-      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      )
       .catch((caught: unknown) => caught);
     expect(error).not.toBeInstanceOf(InboundSearchRateLimitError);
     expect(String(error)).toContain(
@@ -5026,7 +5437,13 @@ describe('GhCliInboundTaskRepository search failures', () => {
       undefined,
       noWaitGitHubSearchPacer,
     )
-      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      )
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(InboundSearchRateLimitError);
     expect(searchRateLimitErrorOf(error).resetAtEpochSeconds).toBe(
@@ -5053,7 +5470,13 @@ describe('GhCliInboundTaskRepository search failures', () => {
       undefined,
       noWaitGitHubSearchPacer,
     )
-      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      )
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(InboundSearchRateLimitError);
@@ -5286,9 +5709,13 @@ describe('GhCliInboundTaskRepository sent-record comment lookup failures', () =>
         undefined,
         noWaitGitHubSearchPacer,
       )
-        .searchOpenTasksMentioningSentMessages('example/tasks', [
-          { sentMessageId, sentAtIso: '2026-12-18T15:46:46Z' },
-        ])
+        .searchOpenTasksMentioningSentMessages(
+          {
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
+          },
+          [{ sentMessageId, sentAtIso: '2026-12-18T15:46:46Z' }],
+        )
         .catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(Error);
       expect(error instanceof InboundSearchRateLimitError).toBe(rateLimited);
@@ -5323,7 +5750,13 @@ describe('GhCliInboundTaskRepository sent-record search batching', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        sentMessages,
+      ),
     ).resolves.toEqual([]);
 
     const searchCalls = runCommand.mock.calls.filter(([, args]) =>
@@ -5370,7 +5803,13 @@ describe('GhCliInboundTaskRepository sent-record search paging', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        sentMessages,
+      ),
     ).resolves.toEqual([]);
     const searchCalls = runCommand.mock.calls.filter(([, args]) =>
       args.includes('search/issues'),
@@ -5387,7 +5826,13 @@ describe('GhCliInboundTaskRepository sent-record search paging', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        sentMessages,
+      ),
     ).rejects.toThrow('more than 1000 results');
   });
 });
@@ -5424,7 +5869,10 @@ describe('GhCliInboundTaskRepository root sent-message records', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         [{ sentMessageId: 'T', sentAtIso: '2026-12-19T00:00:00Z' }],
         { rootConversationId: 'T' },
       ),
@@ -5449,7 +5897,10 @@ describe('GhCliInboundTaskRepository root sent-message records', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         [{ sentMessageId: 'T', sentAtIso: '2026-12-19T00:00:00Z' }],
         { rootConversationId: 'T' },
       ),
@@ -5467,7 +5918,10 @@ describe('GhCliInboundTaskRepository root sent-message records', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         [{ sentMessageId: 'S', sentAtIso: '2026-12-19T00:00:00Z' }],
         { rootConversationId: 'T' },
       ),
@@ -5493,9 +5947,16 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
       'hs-test-login',
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioningAny('o/r', ['123456', '234567', '345678'], {
-      includeComments: true,
-    });
+    ).searchOpenTasksMentioningAny(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      ['123456', '234567', '345678'],
+      {
+        includeComments: true,
+      },
+    );
 
     const searchCalls = runCommand.mock.calls.filter(([, args]) =>
       args.includes('search/issues'),
@@ -5503,7 +5964,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
     expect(searchCalls).toHaveLength(1);
     const args = searchCalls[0][1];
     expect(args).toContain(
-      'q=repo:o/r is:issue is:open ("123456" OR "234567" OR "345678") in:body,comments',
+      'q=project:o/7 is:issue is:open ("123456" OR "234567" OR "345678") in:body,comments',
     );
   });
 
@@ -5544,9 +6005,16 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningAny('example/tasks', ['123456', '234567'], {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioningAny(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        ['123456', '234567'],
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual(expected);
   });
 
@@ -5582,9 +6050,16 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningAny('example/tasks', [identifier], {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioningAny(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        [identifier],
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([]);
 
     const withInboundComments = repositorySearchRunner(
@@ -5600,10 +6075,17 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningAny('example/tasks', [identifier], {
-        includeComments: true,
-        includeInboundWrittenComments: true,
-      }),
+      ).searchOpenTasksMentioningAny(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        [identifier],
+        {
+          includeComments: true,
+          includeInboundWrittenComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example/tasks/issues/9',
@@ -5642,9 +6124,16 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningAny('o/r', ['123456', '234567'], {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioningAny(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        ['123456', '234567'],
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/12',
@@ -5677,10 +6166,176 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningAny('o/r', ['123456', '234567'], {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioningAny(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        ['123456', '234567'],
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([]);
     expect(searchCallCount).toBe(2);
+  });
+
+  it('uses the board qualifier for every open-task search method', async () => {
+    const runCommand = repositorySearchRunner([]);
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      'hs-test-login',
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+    const scope = {
+      taskRepository: 'example-org/example-tasks',
+      projectUrl: 'https://github.com/users/example-org/projects/7',
+    };
+    await repository.searchOpenTasksMentioning(scope, 'term');
+    await repository.searchOpenTasksMentioningAny(scope, ['term', 'other']);
+    await repository.searchOpenTasksRecordingConversation(
+      scope,
+      'conversation-1',
+    );
+    await repository.searchOpenTasksRecordingSender(
+      scope,
+      'sender@example.com',
+    );
+    await repository.searchOpenTasksMentioningSentMessages(scope, [
+      { sentMessageId: '0123456789abcdef', sentAtIso: '2026-12-20T00:00:00Z' },
+    ]);
+    await repository.searchOpenTasksMentioningConversationAfterSentMessages(
+      scope,
+      'conversation-1',
+      [
+        {
+          sentMessageId: '0123456789abcdef',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ],
+    );
+    const searchArguments = runCommand.mock.calls
+      .map(([, args]) => args)
+      .filter((args) => args.includes('search/issues'));
+    expect(searchArguments.length).toBeGreaterThanOrEqual(6);
+    for (const args of searchArguments) {
+      expect(args.find((arg) => arg.startsWith('q='))).toMatch(
+        /^q=project:example-org\/7 /,
+      );
+      expect(
+        args.some((arg) => arg.startsWith('q=') && arg.includes('repo:')),
+      ).toBe(false);
+    }
+  });
+
+  it('derives the board qualifier from an organization project URL', async () => {
+    const runCommand = repositorySearchRunner([]);
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      'hs-test-login',
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+    await repository.searchOpenTasksMentioning(
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
+      'term',
+    );
+    expect(runCommand.mock.calls[0]?.[1]).toContain(
+      'q=project:example-org/7 is:issue is:open "term" in:body',
+    );
+  });
+
+  it('returns a board candidate URL and reads comments from its repository', async () => {
+    const runCommand = repositorySearchRunner(
+      [
+        {
+          html_url: 'https://github.com/example-org/other-repo/issues/5',
+          title: 'Other repository task',
+          body: 'No term in the body',
+        },
+      ],
+      {
+        '5': [
+          {
+            body: 'term in a human comment',
+            created_at: '2026-12-20T00:00:00Z',
+          },
+        ],
+      },
+    );
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      'hs-test-login',
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+    await expect(
+      repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
+        'term',
+        { includeComments: true },
+      ),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        issueUrl: 'https://github.com/example-org/other-repo/issues/5',
+      }),
+    ]);
+    expect(runCommand).toHaveBeenCalledWith(
+      'gh',
+      expect.arrayContaining([
+        'repos/example-org/other-repo/issues/5/comments',
+      ]),
+    );
+  });
+
+  it('keeps recent open issue listing scoped to the task repository', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify({ total_count: 0, items: [] }),
+    );
+    await new GhCliInboundTaskRepository(
+      runner,
+      'hs-test-login',
+      () => new Date('2026-12-26T00:00:00Z'),
+      noWaitGitHubSearchPacer,
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
+      'term',
+    );
+    expect(runCommand.mock.calls.map(([, args]) => args)).toEqual(
+      expect.arrayContaining([
+        expect.arrayContaining([
+          'repos/example-org/example-tasks/issues?state=open&since=2026-12-19T00:00:00.000Z&per_page=100',
+        ]),
+      ]),
+    );
+  });
+
+  it('rejects an invalid board project URL without falling back to repo search', async () => {
+    const runCommand = repositorySearchRunner([]);
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        'hs-test-login',
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
+        'term',
+      ),
+    ).rejects.toThrow(Error);
+    expect(runCommand).not.toHaveBeenCalled();
   });
 });
