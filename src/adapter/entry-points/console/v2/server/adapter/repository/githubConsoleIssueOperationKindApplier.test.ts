@@ -1469,6 +1469,178 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     expect(repository.createNewIssue).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps another operation settled while saving an attachment outcome', async () => {
+    const repository = createIssueRepositoryFake();
+    const attachmentRepository = createAttachmentRepositoryFake();
+    attachmentRepository.uploadAttachment.mockResolvedValue('![a](url)');
+    const operation = createOperation('AttachmentUpload', {
+      kind: 'AttachmentUpload',
+      fileName: 'a.txt',
+      contentBase64: 'YQ==',
+    });
+    const otherOperation = {
+      ...createOperation(
+        'CreateTaskStatus',
+        {
+          kind: 'CreateTaskStatus',
+          nameWithOwner: 'example/repository',
+          title: 'Task',
+        },
+        null,
+      ),
+      operationId: 'operation-2',
+    };
+    const firstContext = createContext(repository);
+    firstContext.attachmentRepository = attachmentRepository;
+    const secondContext = createContext(repository);
+    secondContext.attachmentRepository = attachmentRepository;
+    let ledger: ConsoleOperationLedger = { entries: [] };
+    let loadCount = 0;
+    let releaseAttachmentLedgerLoad!: () => void;
+    const attachmentLedgerLoadReleased = new Promise<void>((resolve) => {
+      releaseAttachmentLedgerLoad = resolve;
+    });
+    let attachmentLedgerSnapshotReady!: () => void;
+    const attachmentLedgerLoadReady = new Promise<void>((resolve) => {
+      attachmentLedgerSnapshotReady = resolve;
+    });
+    const operationLedgerRepository = {
+      load: async () => {
+        loadCount += 1;
+        if (loadCount === 3) {
+          const snapshot = ledger;
+          attachmentLedgerSnapshotReady();
+          await attachmentLedgerLoadReleased;
+          return snapshot;
+        }
+        return ledger;
+      },
+      save: async (
+        _projectCode: string,
+        nextLedger: ConsoleOperationLedger,
+      ) => {
+        ledger = nextLedger;
+      },
+    };
+    firstContext.operationLedgerRepository = operationLedgerRepository;
+    secondContext.operationLedgerRepository = operationLedgerRepository;
+    const createDependencies = (context: ReturnType<typeof createContext>) => ({
+      operationApplier: consoleOperationDispatcher([
+        createGitHubConsoleIssueOperationKindApplier(context),
+      ]),
+      operationLedgerRepository,
+      projectItemSource: {
+        readCurrent: jest.fn().mockResolvedValue({
+          kind: 'found' as const,
+          projectItems: [],
+        }),
+      },
+      changeLogRepository: {
+        load: jest.fn().mockResolvedValue(undefined),
+        save: jest.fn().mockResolvedValue(undefined),
+      },
+    });
+
+    const firstApply = consoleOperationApply(createDependencies(firstContext));
+    const firstResult = firstApply('example', operation);
+    await attachmentLedgerLoadReady;
+
+    const secondResult = consoleOperationApply(
+      createDependencies(secondContext),
+    )('example', otherOperation);
+    await expect(secondResult).resolves.toEqual({ kind: 'applied' });
+    releaseAttachmentLedgerLoad();
+    await expect(firstResult).resolves.toEqual({ kind: 'applied' });
+
+    expect(ledger.entries).toEqual([
+      { operation, outcome: { kind: 'applied' } },
+      { operation: otherOperation, outcome: { kind: 'applied' } },
+    ]);
+    await expect(
+      consoleOperationApply(createDependencies(secondContext))(
+        'example',
+        otherOperation,
+      ),
+    ).resolves.toEqual({ kind: 'applied' });
+  });
+
+  it('does not create a second issue when replayed after 25 hours', async () => {
+    const repository = createIssueRepositoryFake();
+    repository.listIssuesCreatedSince.mockImplementation(
+      async ({ createdNotBeforeMs }: { createdNotBeforeMs: number }) =>
+        createdNotBeforeMs <= now.getTime()
+          ? [
+              {
+                url: 'https://github.com/example/repository/issues/14',
+                title: 'New issue',
+                number: '14',
+                body: `Body\n${marker}`,
+              },
+            ]
+          : [],
+    );
+    let currentTime = now;
+    const firstAddStarted = new Promise<void>((resolve) => {
+      repository.addIssueToProject.mockImplementationOnce(async () => {
+        resolve();
+        await new Promise<void>(() => undefined);
+      });
+    });
+    const context = createContext(repository);
+    context.now = jest.fn(() => currentTime);
+    const operation = createOperation(
+      'CreateIssue',
+      {
+        kind: 'CreateIssue',
+        nameWithOwner: 'example/repository',
+        title: 'New issue',
+        body: 'Body',
+        storyName: 'Operations',
+        agentOptionId: 'agent-1',
+        referenceUrl: itemUrl,
+      },
+      null,
+    );
+    let ledger: ConsoleOperationLedger = { entries: [] };
+    const operationLedgerRepository = {
+      load: async () => ledger,
+      save: async (
+        _projectCode: string,
+        nextLedger: ConsoleOperationLedger,
+      ) => {
+        ledger = nextLedger;
+      },
+    };
+    const createDependencies = () => ({
+      operationApplier: consoleOperationDispatcher([
+        createGitHubConsoleIssueOperationKindApplier(context),
+      ]),
+      operationLedgerRepository,
+      projectItemSource: {
+        readCurrent: jest.fn().mockResolvedValue({
+          kind: 'found' as const,
+          projectItems: [],
+        }),
+      },
+      changeLogRepository: {
+        load: jest.fn().mockResolvedValue(undefined),
+        save: jest.fn().mockResolvedValue(undefined),
+      },
+    });
+
+    const firstApply = consoleOperationApply(createDependencies())(
+      'example',
+      operation,
+    );
+    await firstAddStarted;
+    currentTime = new Date(now.getTime() + 25 * 60 * 60 * 1000);
+
+    await expect(
+      consoleOperationApply(createDependencies())('example', operation),
+    ).resolves.toEqual({ kind: 'applied' });
+    expect(repository.createNewIssue).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects missing status options and unknown story names', async () => {
     const repository = createIssueRepositoryFake();
     const context = createContext(repository);
