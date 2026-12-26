@@ -17,8 +17,8 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     Object.defineProperty(pendingEntry, 'issueUrl', { value: null });
     const wakeState = {
       readPending: jest.fn(async () => [pendingEntry]),
-      removePending: jest.fn(async () => undefined),
-      writePending: jest.fn(),
+      updatePending: jest.fn(async () => undefined),
+      writePending: jest.fn(async () => undefined),
     };
     const useCase = new WakeInboundRecordedIssuesUseCase({
       wakeStateRepository: wakeState,
@@ -55,8 +55,8 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
         { issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' },
         { issueUrl, recordedAtIso: '2026-12-13T11:49:00.000Z' },
       ]),
-      removePending: jest.fn(async () => undefined),
-      writePending: jest.fn(),
+      updatePending: jest.fn(async () => undefined),
+      writePending: jest.fn(async () => undefined),
     };
     const issueRepository = {
       getAllIssues: jest.fn(async () => ({
@@ -107,10 +107,13 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       },
     ]);
     expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
-    expect(wakeState.removePending).toHaveBeenCalledWith([
-      { issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' },
-      { issueUrl, recordedAtIso: '2026-12-13T11:49:00.000Z' },
-    ]);
+    expect(wakeState.updatePending).toHaveBeenCalledWith({
+      remove: [
+        { issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' },
+        { issueUrl, recordedAtIso: '2026-12-13T11:49:00.000Z' },
+      ],
+      replace: [],
+    });
   });
 
   it('defers Preparation and removes other skipped due entries', async () => {
@@ -183,7 +186,8 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     }));
     const wakeState = {
       readPending: jest.fn(async () => pending),
-      writePending: jest.fn(),
+      updatePending: jest.fn(async () => undefined),
+      writePending: jest.fn(async () => undefined),
     };
     const project = {
       id: 'P1',
@@ -240,9 +244,10 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     ]);
     expect(issues.updateStatus).toHaveBeenCalledTimes(2);
     expect(issues.clearProjectField).toHaveBeenCalledTimes(4);
-    expect(wakeState.writePending).toHaveBeenCalledWith([
-      { ...pending[0], heldInPreparation: true },
-    ]);
+    expect(wakeState.updatePending).toHaveBeenCalledWith({
+      remove: [],
+      replace: [{ ...pending[0], heldInPreparation: true }],
+    });
   });
 
   it('does not remove entries appended while waking issues', async () => {
@@ -345,7 +350,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
   }) => {
     const wakeStateRepository = {
       readPending: jest.fn(async () => input.pending),
-      removePending: jest.fn(async () => undefined),
+      updatePending: jest.fn(async () => undefined),
       writePending: jest.fn(async () => undefined),
     };
     const issueRepository = {
@@ -501,7 +506,10 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     expect(issueRepository.updateStatus).toHaveBeenCalledTimes(
       expectedWake ? 1 : 0,
     );
-    expect(wakeStateRepository.removePending).toHaveBeenCalledWith(pending);
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: pending,
+      replace: [],
+    });
   });
 
   it.each<{
@@ -553,7 +561,10 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     expect(result.woken).toHaveLength(1);
     expect(result.skipped).toEqual([]);
     expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
-    expect(wakeStateRepository.removePending).toHaveBeenCalledWith(pending);
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: pending,
+      replace: [],
+    });
   });
 
   it('wakes and removes every reservation in a mixed held and unheld issue', async () => {
@@ -585,7 +596,82 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     expect(result.woken).toHaveLength(1);
     expect(result.skipped).toEqual([]);
     expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
-    expect(wakeStateRepository.removePending).toHaveBeenCalledWith(pending);
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: pending,
+      replace: [],
+    });
+  });
+
+  it('applies removals and flags in one locked update and calls the state repository once', async () => {
+    const wokenIssueUrl =
+      'https://github.com/example-org/example-tasks/issues/10';
+    const preparationIssueUrl =
+      'https://github.com/example-org/example-tasks/issues/11';
+    const wokenEntry: InboundWakePending = {
+      issueUrl: wokenIssueUrl,
+      recordedAtIso: recordTime,
+    };
+    const preparationEntry: InboundWakePending = {
+      issueUrl: preparationIssueUrl,
+      recordedAtIso: recordTime,
+    };
+    const wakeStateRepository = {
+      readPending: jest.fn(async () => [wokenEntry, preparationEntry]),
+      updatePending: jest.fn(async () => undefined),
+      writePending: jest.fn(async () => undefined),
+    };
+    const issueRepository = {
+      getAllIssues: jest.fn(async () => ({
+        issues: [
+          {
+            url: wokenIssueUrl,
+            status: 'Icebox',
+            isClosed: false,
+            isPr: false,
+            nextActionHour: null,
+            nextActionDate: null,
+          },
+          {
+            url: preparationIssueUrl,
+            status: 'Preparation',
+            isClosed: false,
+            isPr: false,
+            nextActionHour: null,
+            nextActionDate: null,
+          },
+        ],
+      })),
+      updateStatus: jest.fn(async () => undefined),
+      clearProjectField: jest.fn(async () => undefined),
+    };
+    const useCase = new WakeInboundRecordedIssuesUseCase({
+      wakeStateRepository,
+      projectRepository: {
+        findProjectIdByUrl: jest.fn(async () => 'P1'),
+        getProject: jest.fn(async () => ({
+          id: 'P1',
+          status: {
+            statuses: [{ id: 'awaiting', name: 'Awaiting Workspace' }],
+          },
+          nextActionHour: null,
+          nextActionDate: null,
+        })),
+      },
+      issueRepository,
+      issueCommentRepository: { getCommentsFromIssue: jest.fn(async () => []) },
+    });
+
+    await useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledTimes(1);
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: [wokenEntry],
+      replace: [{ ...preparationEntry, heldInPreparation: true }],
+    });
   });
 
   it('reports comment lookup failures and retains the reservation', async () => {
@@ -604,7 +690,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       { issueUrl, reason: 'comment lookup unavailable' },
     ]);
     expect(issueRepository.updateStatus).not.toHaveBeenCalled();
-    expect(wakeStateRepository.removePending).not.toHaveBeenCalled();
+    expect(wakeStateRepository.updatePending).not.toHaveBeenCalled();
   });
 
   it('keeps a Preparation reservation without consulting issue comments', async () => {
@@ -620,14 +706,16 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       dryRun: false,
     });
     expect(result.skipped).toEqual([{ issueUrl, reason: 'preparation' }]);
-    expect(wakeStateRepository.removePending).not.toHaveBeenCalled();
-    expect(wakeStateRepository.writePending).toHaveBeenCalledWith([
-      {
-        issueUrl,
-        recordedAtIso: '2026-12-13T11:10:00.000Z',
-        heldInPreparation: true,
-      },
-    ]);
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: [],
+      replace: [
+        {
+          issueUrl,
+          recordedAtIso: '2026-12-13T11:10:00.000Z',
+          heldInPreparation: true,
+        },
+      ],
+    });
     expect(issueCommentRepository.getCommentsFromIssue).not.toHaveBeenCalled();
   });
 
@@ -642,9 +730,10 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       nowIso: '2026-12-13T12:00:00.000Z',
       dryRun: false,
     });
-    expect(first.wakeStateRepository.writePending).toHaveBeenCalledWith([
-      { ...pending[0], heldInPreparation: true },
-    ]);
+    expect(first.wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: [],
+      replace: [{ ...pending[0], heldInPreparation: true }],
+    });
     const dryRun = makeWakeUseCase({
       issue: { url: issueUrl, status: 'Preparation' },
       pending,
@@ -654,7 +743,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       nowIso: '2026-12-13T12:00:00.000Z',
       dryRun: true,
     });
-    expect(dryRun.wakeStateRepository.writePending).not.toHaveBeenCalled();
+    expect(dryRun.wakeStateRepository.updatePending).not.toHaveBeenCalled();
   });
 
   it('flags only the due reservations of a Preparation task and keeps a not-yet-due sibling unflagged', async () => {
@@ -677,10 +766,10 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       dryRun: false,
     });
 
-    expect(wakeStateRepository.writePending).toHaveBeenCalledWith([
-      notDue,
-      { ...due, heldInPreparation: true },
-    ]);
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: [],
+      replace: [{ ...due, heldInPreparation: true }],
+    });
   });
 
   it('drops a held reservation after it is retained through Preparation', async () => {
@@ -714,8 +803,9 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     expect(result.skipped).toEqual([
       { issueUrl, reason: 'agentReportAfterRecord' },
     ]);
-    expect(awaiting.wakeStateRepository.removePending).toHaveBeenCalledWith([
-      retained,
-    ]);
+    expect(awaiting.wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: [retained],
+      replace: [],
+    });
   });
 });

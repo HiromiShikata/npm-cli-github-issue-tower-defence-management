@@ -61,6 +61,86 @@ describe('NodeFileInboundWakeStateRepository', () => {
     }
   });
 
+  it('updatePending removes matching keys, replaces matching keys, and keeps other entries in order', async () => {
+    const directoryPath = await createTemporaryStateDirectory('wake-update-');
+    try {
+      const stateFilePath = path.join(directoryPath, 'state.json');
+      const repository = new NodeFileInboundWakeStateRepository(stateFilePath);
+      const firstEntry = {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+        recordedAtIso: '2026-12-13T00:00:00.000Z',
+      };
+      const removedEntry = {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+        recordedAtIso: '2026-12-13T00:00:00.000Z',
+      };
+      const otherEntry = {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
+        recordedAtIso: '2026-12-13T00:00:00.000Z',
+      };
+      await fs.promises.writeFile(
+        stateFilePath,
+        JSON.stringify({ pending: [firstEntry, removedEntry, otherEntry] }),
+      );
+
+      await repository.updatePending({
+        remove: [removedEntry],
+        replace: [{ ...firstEntry, heldInPreparation: true }],
+      });
+
+      expect(await repository.readPending()).toEqual([
+        { ...firstEntry, heldInPreparation: true },
+        otherEntry,
+      ]);
+    } finally {
+      await removeTemporaryStateDirectory(directoryPath);
+    }
+  });
+
+  it('updatePending keeps an entry appended while it waits for the file lock', async () => {
+    const directoryPath = await createTemporaryStateDirectory(
+      'wake-update-contention-',
+    );
+    try {
+      const stateFilePath = path.join(directoryPath, 'state.json');
+      const repository = new NodeFileInboundWakeStateRepository(stateFilePath);
+      const removedEntry = {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+        recordedAtIso: '2026-12-13T00:00:00.000Z',
+      };
+      const retainedEntry = {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+        recordedAtIso: '2026-12-13T00:00:00.000Z',
+      };
+      const appendedEntry = {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
+        recordedAtIso: '2026-12-13T00:00:00.000Z',
+      };
+      await fs.promises.writeFile(
+        stateFilePath,
+        JSON.stringify({ pending: [removedEntry, retainedEntry] }),
+      );
+
+      await Promise.all([
+        repository.updatePending({ remove: [removedEntry], replace: [] }),
+        repository.appendPending([appendedEntry]),
+      ]);
+
+      const pendingEntries = await repository.readPending();
+      expect(
+        pendingEntries
+          .sort((left, right) => left.issueUrl.localeCompare(right.issueUrl))
+          .map((entry) => entry.issueUrl),
+      ).toEqual(
+        [retainedEntry, appendedEntry]
+          .sort((left, right) => left.issueUrl.localeCompare(right.issueUrl))
+          .map((entry) => entry.issueUrl),
+      );
+    } finally {
+      await removeTemporaryStateDirectory(directoryPath);
+    }
+  });
+
   it('propagates an update error and releases the lock', async () => {
     const directoryPath = await createTemporaryStateDirectory('wake-error-');
     try {
