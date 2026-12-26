@@ -92,9 +92,7 @@ test('stores a project, requests durable storage, syncs after reconnect, and ele
 
   await context.setOffline(true);
   await context.setOffline(false);
-  await expect
-    .poll(() => changesRequestCount, { timeout: 10000 })
-    .toBeGreaterThan(1);
+  await expect.poll(() => changesRequestCount).toBeGreaterThan(1);
 
   const secondPage = await context.newPage();
   await secondPage.goto('/v2/projects/demo/todo-by-human');
