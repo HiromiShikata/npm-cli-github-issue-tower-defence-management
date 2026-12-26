@@ -188,6 +188,56 @@ describe('inTmuxByHumanListRefresher', () => {
     );
   });
 
+  it('reports invalid JSON and leaves the list file unchanged', async () => {
+    jest.useFakeTimers();
+    const onError = jest.fn();
+    const filePath = path.join(dataDir, 'demo.json');
+    const originalContent = '{invalid json';
+    fs.writeFileSync(filePath, originalContent);
+    const controller = startInTmuxByHumanListRefresher({
+      dataDir,
+      resolveBindings: () =>
+        Promise.resolve([
+          { pjcode: 'demo', projectId: 'project-1', ghToken: () => 'test-token' },
+        ]),
+      intervalMs: 1000,
+      onError,
+    });
+
+    await jest.advanceTimersByTimeAsync(1000);
+
+    expect(onError).toHaveBeenCalledWith(
+      expect.stringContaining('Failed to parse JSON list file'),
+    );
+    expect(fs.readFileSync(filePath, 'utf8')).toBe(originalContent);
+    controller.stop();
+  });
+
+  it('reports a list file with the wrong shape and leaves it unchanged', async () => {
+    jest.useFakeTimers();
+    const onError = jest.fn();
+    const filePath = path.join(dataDir, 'demo.json');
+    const originalContent = JSON.stringify({ story: 'Alpha', urls: [] });
+    fs.writeFileSync(filePath, originalContent);
+    const controller = startInTmuxByHumanListRefresher({
+      dataDir,
+      resolveBindings: () =>
+        Promise.resolve([
+          { pjcode: 'demo', projectId: 'project-1', ghToken: () => 'test-token' },
+        ]),
+      intervalMs: 1000,
+      onError,
+    });
+
+    await jest.advanceTimersByTimeAsync(1000);
+
+    expect(onError).toHaveBeenCalledWith(
+      expect.stringContaining('Invalid in-tmux-by-human list file'),
+    );
+    expect(fs.readFileSync(filePath, 'utf8')).toBe(originalContent);
+    controller.stop();
+  });
+
   it('refreshes each binding on the interval and stop clears future refreshes', async () => {
     jest.useFakeTimers();
     const fetchLiveIssueStates = jest.fn(
@@ -197,9 +247,9 @@ describe('inTmuxByHumanListRefresher', () => {
     seedFiles(dataDir);
     const controller = startInTmuxByHumanListRefresher({
       dataDir,
-      bindings: [
+      resolveBindings: () => Promise.resolve([
         { pjcode: 'demo', projectId: 'project-1', ghToken: () => 'test-token' },
-      ],
+      ]),
       intervalMs: 1000,
       onError: () => undefined,
       fetchLiveIssueStates,
@@ -227,14 +277,14 @@ describe('inTmuxByHumanListRefresher', () => {
     );
     const controller = startInTmuxByHumanListRefresher({
       dataDir,
-      bindings: [
+      resolveBindings: () => Promise.resolve([
         { pjcode: 'demo', projectId: 'project-1', ghToken: () => 'test-token' },
         {
           pjcode: 'other',
           projectId: 'project-2',
           ghToken: () => 'test-token',
         },
-      ],
+      ]),
       intervalMs: 1000,
       onError,
       fetchLiveIssueStates,
@@ -260,7 +310,7 @@ describe('inTmuxByHumanListRefresher', () => {
     );
     const controller = startInTmuxByHumanListRefresher({
       dataDir,
-      bindings: [
+      resolveBindings: () => Promise.resolve([
         {
           pjcode: 'demo',
           projectId: 'project-1',
@@ -273,7 +323,7 @@ describe('inTmuxByHumanListRefresher', () => {
           projectId: 'project-2',
           ghToken: () => 'test-token',
         },
-      ],
+      ]),
       intervalMs: 1000,
       onError,
       fetchLiveIssueStates,
@@ -282,6 +332,74 @@ describe('inTmuxByHumanListRefresher', () => {
     await jest.advanceTimersByTimeAsync(1000);
     expect(fetchLiveIssueStates).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledWith('missing project token');
+    controller.stop();
+  });
+
+  it('refreshes a binding when it first appears in a later tick', async () => {
+    jest.useFakeTimers();
+    const binding = {
+      pjcode: 'demo',
+      projectId: 'project-1',
+      ghToken: () => 'test-token',
+    };
+    const resolveBindings = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([binding]);
+    const fetchLiveIssueStates = jest.fn(
+      async (urls: readonly string[]) =>
+        new Map(urls.map((url) => [url, state(url)])),
+    );
+    seedFiles(dataDir);
+    const controller = startInTmuxByHumanListRefresher({
+      dataDir,
+      resolveBindings,
+      intervalMs: 1000,
+      onError: () => undefined,
+      fetchLiveIssueStates,
+    });
+
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(fetchLiveIssueStates).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1000);
+
+    expect(resolveBindings).toHaveBeenCalledTimes(2);
+    expect(fetchLiveIssueStates).toHaveBeenCalledTimes(1);
+    controller.stop();
+  });
+
+  it('reports a binding resolution failure and refreshes on the next tick', async () => {
+    jest.useFakeTimers();
+    const binding = {
+      pjcode: 'demo',
+      projectId: 'project-1',
+      ghToken: () => 'test-token',
+    };
+    const resolveBindings = jest
+      .fn()
+      .mockRejectedValueOnce(new Error('binding resolution failed'))
+      .mockResolvedValue([binding]);
+    const onError = jest.fn();
+    const fetchLiveIssueStates = jest.fn(
+      async (urls: readonly string[]) =>
+        new Map(urls.map((url) => [url, state(url)])),
+    );
+    seedFiles(dataDir);
+    const controller = startInTmuxByHumanListRefresher({
+      dataDir,
+      resolveBindings,
+      intervalMs: 1000,
+      onError,
+      fetchLiveIssueStates,
+    });
+
+    await jest.advanceTimersByTimeAsync(1000);
+    expect(onError).toHaveBeenCalledWith('binding resolution failed');
+    expect(fetchLiveIssueStates).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1000);
+
+    expect(resolveBindings).toHaveBeenCalledTimes(2);
+    expect(fetchLiveIssueStates).toHaveBeenCalledTimes(1);
     controller.stop();
   });
 });

@@ -120,4 +120,18 @@ describe('fetchInTmuxByHumanLiveIssueStates', () => {
       }),
     ).rejects.toThrow('permission denied');
   });
+
+  it.each([null, 'invalid response', 42, false])(
+    'rejects a non-object GraphQL response with the invalid response error',
+    async (response) => {
+      await expect(
+        fetchInTmuxByHumanLiveIssueStates({
+          ghToken: 'test-token',
+          issueUrls: [issueUrl(1)],
+          projectId: 'target-project',
+          postGraphql: async () => response,
+        }),
+      ).rejects.toThrow('Invalid GitHub GraphQL response');
+    },
+  );
 });
