@@ -88,17 +88,29 @@ describe('inbound records', () => {
       {
         reason: 'actionOnExistingTask',
         issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
-        messageSource: { channel: 'slack', messageId: 'm-1' },
+        messageSource: {
+          channel: 'slack',
+          messageId: 'm-1',
+          sentAtIso: '2026-12-13T00:00:00.000Z',
+        } as InboundMessageSource,
       },
       {
         reason: 'threadMatchedWoken',
         issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
-        messageSource: { channel: 'slack', messageId: 'm-2' },
+        messageSource: {
+          channel: 'slack',
+          messageId: 'm-2',
+          sentAtIso: '2026-12-13T00:00:00.000Z',
+        } as InboundMessageSource,
       },
       {
         reason: 'ownerReplyTaskRouted',
         issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
-        messageSource: { channel: 'slack', messageId: 'm-3' },
+        messageSource: {
+          channel: 'slack',
+          messageId: 'm-3',
+          sentAtIso: '2026-12-13T00:00:00.000Z',
+        } as InboundMessageSource,
       },
     ];
     const outcomes: InboundMessageOutcome[] = [

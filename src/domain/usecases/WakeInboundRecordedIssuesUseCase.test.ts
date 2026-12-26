@@ -3,6 +3,7 @@ import os from 'os';
 import path from 'path';
 import { WakeInboundRecordedIssuesUseCase } from './WakeInboundRecordedIssuesUseCase';
 import { NodeFileInboundWakeStateRepository } from '../../adapter/repositories/NodeFileInboundWakeStateRepository';
+import type { InboundWakePending } from '../entities/inboundMessage/InboundTriageRecord';
 describe('WakeInboundRecordedIssuesUseCase', () => {
   it('does not wake a destination-free pending entry', async () => {
     const updateStatus = jest.fn(async () => undefined);
@@ -34,6 +35,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
         updateStatus,
         clearProjectField: jest.fn(async () => undefined),
       },
+      issueCommentRepository: { getCommentsFromIssue: jest.fn(async () => []) },
     });
     const result = await useCase.execute({
       projectUrl: 'https://github.com/orgs/example/projects/1',
@@ -83,6 +85,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
         })),
       },
       issueRepository,
+      issueCommentRepository: { getCommentsFromIssue: jest.fn(async () => []) },
     });
 
     const result = await useCase.execute({
@@ -209,6 +212,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       wakeStateRepository: wakeState,
       projectRepository: projects,
       issueRepository: issues,
+      issueCommentRepository: { getCommentsFromIssue: jest.fn(async () => []) },
     }).execute({
       projectUrl: 'https://github.com/orgs/example/projects/1',
       nowIso: '2026-12-13T16:00:00.000Z',
@@ -233,7 +237,9 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     ]);
     expect(issues.updateStatus).toHaveBeenCalledTimes(2);
     expect(issues.clearProjectField).toHaveBeenCalledTimes(4);
-    expect(wakeState.writePending).toHaveBeenCalledWith([pending[0]]);
+    expect(wakeState.writePending).toHaveBeenCalledWith([
+      { ...pending[0], heldInPreparation: true },
+    ]);
   });
 
   it('does not remove entries appended while waking issues', async () => {
@@ -285,6 +291,9 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
           })),
         },
         issueRepository,
+        issueCommentRepository: {
+          getCommentsFromIssue: jest.fn(async () => []),
+        },
       });
       await useCase.execute({
         projectUrl: 'https://github.com/orgs/example/projects/1',
@@ -298,8 +307,28 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     }
   });
 
+  const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+  const projectUrl = 'https://github.com/orgs/example/projects/1';
+  const recordTime = '2026-12-13T11:10:00.000Z';
+  const sentAtIso = '2026-12-13T10:00:00.000Z';
+  const messageSource = {
+    channel: 'slack' as const,
+    messageId: 'm1',
+    sentAtIso,
+  };
+  const recordComment = (createdAt: string, source = messageSource) => ({
+    content: `Channel: ${source.channel}\nSent at (UTC): ${source.sentAtIso}`,
+    createdAt: new Date(createdAt),
+  });
+  const agentReport = (
+    createdAt: string,
+    content = 'From: :robot: worker\n```json\n{}\n```',
+  ) => ({
+    content,
+    createdAt: new Date(createdAt),
+  });
   const makeWakeUseCase = (input: {
-    issue: {
+    issue?: {
       url: string;
       status: string;
       isClosed?: boolean;
@@ -307,7 +336,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       nextActionHour?: number | null;
       nextActionDate?: Date | null;
     };
-    pending: { issueUrl: string; recordedAtIso: string }[];
+    pending: InboundWakePending[];
     comments?: unknown[];
     commentError?: Error;
   }) => {
@@ -320,11 +349,11 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       getAllIssues: jest.fn(async () => ({
         issues: [
           {
-            ...input.issue,
-            isClosed: input.issue.isClosed ?? false,
-            isPr: input.issue.isPr ?? false,
-            nextActionHour: input.issue.nextActionHour ?? null,
-            nextActionDate: input.issue.nextActionDate ?? null,
+            ...(input.issue ?? { url: issueUrl, status: 'Awaiting Owner' }),
+            isClosed: input.issue?.isClosed ?? false,
+            isPr: input.issue?.isPr ?? false,
+            nextActionHour: input.issue?.nextActionHour ?? null,
+            nextActionDate: input.issue?.nextActionDate ?? null,
           },
         ],
       })),
@@ -360,139 +389,191 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       issueCommentRepository,
     };
   };
+  const inputPendingFor = (pendingIssueUrl: string): InboundWakePending[] => [
+    { issueUrl: pendingIssueUrl, recordedAtIso: recordTime, messageSource },
+  ];
 
-  it('handles report and reservation combinations for non-Preparation tasks', async () => {
-    const cases = [
-      {
-        name: 'removes a reservation answered by a later agent report',
-        comments: [
-          {
-            author: 'agent',
-            content: 'From: :robot: worker\n```json\n{}\n```',
-            createdAt: new Date('2026-12-13T11:11:00.000Z'),
-            updatedAt: new Date('2026-12-13T11:11:00.000Z'),
-          },
-        ],
-        dryRun: false,
-        expectedUpdateCount: 0,
-        expectedSkipped: [
-          {
-            issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
-            reason: 'agentReportAfterRecord',
-          },
-        ],
-        expectedRemoveCount: 1,
-      },
-      {
-        name: 'wakes a reservation without a later report',
-        comments: [],
-        dryRun: false,
-        expectedUpdateCount: 1,
-        expectedSkipped: [],
-        expectedRemoveCount: 1,
-      },
-      {
-        name: 'wakes when the report predates the reservation',
-        comments: [
-          {
-            author: 'agent',
-            content: 'From: :robot: worker\n```json\n{}\n```',
-            createdAt: new Date('2026-12-13T11:09:00.000Z'),
-            updatedAt: new Date('2026-12-13T11:09:00.000Z'),
-          },
-        ],
-        dryRun: false,
-        expectedUpdateCount: 1,
-        expectedSkipped: [],
-        expectedRemoveCount: 1,
-      },
-      {
-        name: 'wakes when a later comment is not an agent report',
-        comments: [
-          {
-            author: 'human',
-            content: 'A human note',
-            createdAt: new Date('2026-12-13T11:11:00.000Z'),
-            updatedAt: new Date('2026-12-13T11:11:00.000Z'),
-          },
-        ],
-        dryRun: false,
-        expectedUpdateCount: 1,
-        expectedSkipped: [],
-        expectedRemoveCount: 1,
-      },
-      {
-        name: 'does not write during a dry run for a qualifying report',
-        comments: [
-          {
-            author: 'agent',
-            content: 'From: :robot: worker\n```json\n{}\n```',
-            createdAt: new Date('2026-12-13T11:11:00.000Z'),
-            updatedAt: new Date('2026-12-13T11:11:00.000Z'),
-          },
-        ],
-        dryRun: true,
-        expectedUpdateCount: 0,
-        expectedSkipped: [
-          {
-            issueUrl: 'https://github.com/example-org/example-tasks/issues/1',
-            reason: 'agentReportAfterRecord',
-          },
-        ],
-        expectedRemoveCount: 0,
-      },
-    ];
-    for (const testCase of cases) {
-      const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
-      const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase(
-        {
-          issue: { url: issueUrl, status: 'Awaiting Owner' },
-          pending: [{ issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' }],
-          comments: testCase.comments,
-        },
-      );
-      const result = await useCase.execute({
-        projectUrl: 'https://github.com/orgs/example/projects/1',
-        nowIso: '2026-12-13T12:00:00.000Z',
-        dryRun: testCase.dryRun,
-      });
-      expect(result.skipped).toEqual(testCase.expectedSkipped);
-      expect(issueRepository.updateStatus).toHaveBeenCalledTimes(
-        testCase.expectedUpdateCount,
-      );
-      expect(wakeStateRepository.removePending).toHaveBeenCalledTimes(
-        testCase.expectedRemoveCount,
-      );
-    }
-  });
-
-  it('wakes an issue once when one of two reservations has a later report', async () => {
-    const issueUrl = 'https://github.com/example-org/example-tasks/issues/2';
-    const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
-      issue: { url: issueUrl, status: 'Todo' },
+  it.each([
+    {
+      name: 'drops a held reservation after a report later than its record',
       pending: [
-        { issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' },
-        { issueUrl, recordedAtIso: '2026-12-13T11:20:00.000Z' },
+        {
+          issueUrl,
+          recordedAtIso: recordTime,
+          heldInPreparation: true,
+          messageSource,
+        } as InboundWakePending,
       ],
       comments: [
-        {
-          author: 'agent',
-          content: 'From: :robot: worker\n```json\n{}\n```',
-          createdAt: new Date('2026-12-13T11:15:00.000Z'),
-          updatedAt: new Date('2026-12-13T11:15:00.000Z'),
-        },
+        recordComment('2026-12-13T11:00:00.000Z'),
+        agentReport('2026-12-13T11:11:00.000Z'),
       ],
+      expectedWake: false,
+    },
+    {
+      name: 'wakes an unheld reservation despite a report later than its record',
+      pending: [
+        {
+          issueUrl,
+          recordedAtIso: recordTime,
+          messageSource,
+        } as InboundWakePending,
+      ],
+      comments: [
+        recordComment('2026-12-13T11:00:00.000Z'),
+        agentReport('2026-12-13T11:11:00.000Z'),
+      ],
+      expectedWake: true,
+    },
+    {
+      name: 'wakes when the report is before the record even after the run starts',
+      pending: [
+        {
+          issueUrl,
+          recordedAtIso: recordTime,
+          heldInPreparation: true,
+          messageSource,
+        } as InboundWakePending,
+      ],
+      comments: [
+        agentReport('2026-12-13T11:05:00.000Z'),
+        recordComment('2026-12-13T11:10:00.000Z'),
+      ],
+      expectedWake: true,
+    },
+    {
+      name: 'wakes when the report is after the run starts but before the record',
+      pending: [
+        {
+          issueUrl,
+          recordedAtIso: recordTime,
+          heldInPreparation: true,
+          messageSource,
+        } as InboundWakePending,
+      ],
+      comments: [
+        agentReport('2026-12-13T12:01:00.000Z'),
+        recordComment('2026-12-13T12:02:00.000Z'),
+      ],
+      expectedWake: true,
+    },
+    {
+      name: 'drops a held reservation when a later report does not quote the record',
+      pending: [
+        {
+          issueUrl,
+          recordedAtIso: recordTime,
+          heldInPreparation: true,
+          messageSource,
+        } as InboundWakePending,
+      ],
+      comments: [
+        recordComment('2026-12-13T11:00:00.000Z'),
+        agentReport(
+          '2026-12-13T11:11:00.000Z',
+          'From: :robot: worker\n```json\n{"unrelated":true}\n```',
+        ),
+      ],
+      expectedWake: false,
+    },
+  ])('$name', async ({ pending, comments, expectedWake }) => {
+    const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
+      pending,
+      comments,
     });
-    await useCase.execute({
-      projectUrl: 'https://github.com/orgs/example/projects/1',
+    const result = await useCase.execute({
+      projectUrl,
       nowIso: '2026-12-13T12:00:00.000Z',
       dryRun: false,
     });
+    expect(result.woken).toHaveLength(expectedWake ? 1 : 0);
+    expect(result.skipped).toEqual(
+      expectedWake ? [] : [{ issueUrl, reason: 'agentReportAfterRecord' }],
+    );
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(
+      expectedWake ? 1 : 0,
+    );
+    expect(wakeStateRepository.removePending).toHaveBeenCalledWith(pending);
+  });
+
+  it.each([
+    {
+      name: 'missing sentAtIso',
+      pending: [
+        {
+          issueUrl,
+          recordedAtIso: recordTime,
+          heldInPreparation: true,
+          messageSource: { channel: 'slack', messageId: 'm1' },
+        } as InboundWakePending,
+      ],
+      comments: [agentReport('2026-12-13T11:11:00.000Z')],
+    },
+    {
+      name: 'missing matching record comment',
+      pending: [
+        {
+          issueUrl,
+          recordedAtIso: recordTime,
+          heldInPreparation: true,
+          messageSource,
+        } as InboundWakePending,
+      ],
+      comments: [
+        recordComment('2026-12-13T11:00:00.000Z', {
+          channel: 'slack',
+          messageId: 'm1',
+          sentAtIso: 'other',
+        }),
+        agentReport('2026-12-13T11:11:00.000Z'),
+      ],
+    },
+  ])('wakes a held reservation with $name', async ({ pending, comments }) => {
+    const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
+      pending,
+      comments,
+    });
+    const result = await useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+    expect(result.woken).toHaveLength(1);
+    expect(result.skipped).toEqual([]);
     expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
-    expect(wakeStateRepository.removePending).toHaveBeenCalledWith([
-      { issueUrl, recordedAtIso: '2026-12-13T11:10:00.000Z' },
-      { issueUrl, recordedAtIso: '2026-12-13T11:20:00.000Z' },
-    ]);
+    expect(wakeStateRepository.removePending).toHaveBeenCalledWith(pending);
+  });
+
+  it('wakes and removes every reservation in a mixed held and unheld issue', async () => {
+    const pending = [
+      {
+        issueUrl,
+        recordedAtIso: recordTime,
+        heldInPreparation: true,
+        messageSource,
+      },
+      {
+        issueUrl,
+        recordedAtIso: '2026-12-13T11:20:00.000Z',
+        messageSource: { ...messageSource, messageId: 'm2' },
+      },
+    ] as InboundWakePending[];
+    const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
+      pending,
+      comments: [
+        recordComment('2026-12-13T11:00:00.000Z'),
+        agentReport('2026-12-13T11:11:00.000Z'),
+      ],
+    });
+    const result = await useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+    expect(result.woken).toHaveLength(1);
+    expect(result.skipped).toEqual([]);
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
+    expect(wakeStateRepository.removePending).toHaveBeenCalledWith(pending);
   });
 
   it('reports comment lookup failures and retains the reservation', async () => {
@@ -528,6 +609,71 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     });
     expect(result.skipped).toEqual([{ issueUrl, reason: 'preparation' }]);
     expect(wakeStateRepository.removePending).not.toHaveBeenCalled();
+    expect(wakeStateRepository.writePending).toHaveBeenCalledWith([
+      { ...inputPendingFor(issueUrl)[0], heldInPreparation: true },
+    ]);
     expect(issueCommentRepository.getCommentsFromIssue).not.toHaveBeenCalled();
+  });
+
+  it('persists heldInPreparation for a due Preparation reservation and does not persist on dry run', async () => {
+    const pending = inputPendingFor(issueUrl);
+    const first = makeWakeUseCase({
+      issue: { url: issueUrl, status: 'Preparation' },
+      pending,
+    });
+    await first.useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+    expect(first.wakeStateRepository.writePending).toHaveBeenCalledWith([
+      { ...pending[0], heldInPreparation: true },
+    ]);
+    const dryRun = makeWakeUseCase({
+      issue: { url: issueUrl, status: 'Preparation' },
+      pending,
+    });
+    await dryRun.useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: true,
+    });
+    expect(dryRun.wakeStateRepository.writePending).not.toHaveBeenCalled();
+  });
+
+  it('drops a held reservation after it is retained through Preparation', async () => {
+    const pending = inputPendingFor(issueUrl);
+    const preparation = makeWakeUseCase({
+      issue: { url: issueUrl, status: 'Preparation' },
+      pending,
+    });
+    await preparation.useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T12:00:00.000Z',
+      dryRun: false,
+    });
+    const retained = {
+      ...pending[0],
+      heldInPreparation: true,
+    } as InboundWakePending;
+    const awaiting = makeWakeUseCase({
+      pending: [retained],
+      comments: [
+        recordComment('2026-12-13T11:00:00.000Z'),
+        agentReport('2026-12-13T11:11:00.000Z'),
+      ],
+    });
+    const result = await awaiting.useCase.execute({
+      projectUrl,
+      nowIso: '2026-12-13T13:00:00.000Z',
+      dryRun: false,
+    });
+    expect(result.woken).toEqual([]);
+    expect(result.skipped).toEqual([
+      { issueUrl, reason: 'agentReportAfterRecord' },
+    ]);
+    expect(awaiting.wakeStateRepository.removePending).toHaveBeenCalledWith([
+      retained,
+    ]);
   });
 });
