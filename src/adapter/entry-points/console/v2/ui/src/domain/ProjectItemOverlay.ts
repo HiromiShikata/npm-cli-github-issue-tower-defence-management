@@ -1,32 +1,5 @@
-import type {
-  ProjectItemFieldChange,
-  ProjectOrItemPendingOperation,
-} from './PendingOperation';
+import type { ProjectOrItemPendingOperation } from './PendingOperation';
 import type { ProjectItem } from './ProjectItem';
-
-export const applyProjectItemFieldChange = (
-  item: ProjectItem,
-  change: ProjectItemFieldChange,
-): ProjectItem => {
-  switch (change.field) {
-    case 'status':
-      return { ...item, status: change.status };
-    case 'storyOptionId':
-      return { ...item, storyOptionId: change.storyOptionId };
-    case 'agent':
-      return { ...item, agent: change.agent };
-    case 'nextActionDate':
-      return { ...item, nextActionDate: change.nextActionDate };
-    case 'nextActionHour':
-      return { ...item, nextActionHour: change.nextActionHour };
-    case 'isClosed':
-      return { ...item, isClosed: change.isClosed };
-    case 'dependedIssueUrls':
-      return { ...item, dependedIssueUrls: change.dependedIssueUrls };
-    case 'none':
-      return item;
-  }
-};
 
 const applyPendingOperation = (
   item: ProjectItem,
@@ -86,8 +59,7 @@ const applyPendingOperation = (
         return item;
     }
   }
-  if (!('change' in operation)) return item;
-  return applyProjectItemFieldChange(item, operation.change);
+  return item;
 };
 
 export const overlayProjectItemWithPendingOperations = (

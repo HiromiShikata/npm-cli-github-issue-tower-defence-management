@@ -3263,6 +3263,10 @@ body {
   contain-intrinsic-size: auto 1523px;
 }
 
+.console-story-task-list-content-visibility {
+  content-visibility: auto;
+}
+
 .console-queued-list-row-content-visibility {
   content-visibility: auto;
   contain-intrinsic-size: auto 32px;

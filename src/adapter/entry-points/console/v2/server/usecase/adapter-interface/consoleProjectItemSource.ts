@@ -8,6 +8,7 @@ export type ConsoleProjectItemSourceResult =
       project: ConsoleProject;
       stories: ConsoleStory[];
       projectItems: ConsoleProjectItem[];
+      generatedAt?: string;
     }
   | { kind: 'found'; projectItems: ConsoleProjectItem[] }
   | { kind: 'unknownProject' };

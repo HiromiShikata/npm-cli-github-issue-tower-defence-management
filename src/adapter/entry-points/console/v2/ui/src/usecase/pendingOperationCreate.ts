@@ -1,4 +1,5 @@
 import type { PendingOperationValue } from '../domain/PendingOperation';
+import type { Project } from '../domain/Project';
 import {
   advanceScreenSnapshot,
   pinScreenSnapshot,
@@ -23,6 +24,52 @@ export type PendingOperationCreateResult =
   | { kind: 'created'; screen: ScreenData }
   | { kind: 'duplicateOperationId'; operationId: string }
   | { kind: 'projectNotCached'; pjcode: string };
+
+export const pendingOperationScreenRedraw =
+  ({ localStore, clock }: PendingOperationCreateDependencies) =>
+  async ({
+    pjcode,
+    screenUrl,
+    project,
+    itemDetailProjectItemId,
+  }: {
+    pjcode: string;
+    screenUrl: string;
+    project: Project;
+    itemDetailProjectItemId?: string;
+  }): Promise<ScreenData> => {
+    const now = clock.now();
+    const latestRevision =
+      (await localStore.syncCursorRepository.load(pjcode))?.revision ?? 0;
+    const storedScreen =
+      await localStore.screenSnapshotRepository.load(screenUrl);
+    const baseSnapshot =
+      storedScreen?.snapshot ??
+      pinScreenSnapshot(screenUrl, latestRevision, now);
+    const snapshot = advanceScreenSnapshot(
+      baseSnapshot,
+      'Submit',
+      latestRevision,
+      now,
+    );
+    const stories = await localStore.storyRepository.listByProject(pjcode);
+    const items = await localStore.projectItemRepository.listByProject(pjcode);
+    const pendingOperations =
+      await localStore.pendingOperationRepository.listByProject(pjcode);
+    const itemDetail = itemDetailProjectItemId
+      ? await screenItemDetailLoad(localStore)(itemDetailProjectItemId)
+      : undefined;
+    const screen = screenDataBuild(
+      snapshot,
+      project,
+      stories,
+      items,
+      pendingOperations,
+      itemDetail,
+    );
+    await localStore.screenSnapshotRepository.save(screen);
+    return screen;
+  };
 
 export const pendingOperationCreate =
   ({ localStore, clock }: PendingOperationCreateDependencies) =>
@@ -54,35 +101,11 @@ export const pendingOperationCreate =
       createdAt: clock.now(),
     };
     await localStore.pendingOperationRepository.save(pjcode, operation);
-    const now = clock.now();
-    const latestRevision =
-      (await localStore.syncCursorRepository.load(pjcode))?.revision ?? 0;
-    const storedScreen =
-      await localStore.screenSnapshotRepository.load(screenUrl);
-    const baseSnapshot =
-      storedScreen?.snapshot ??
-      pinScreenSnapshot(screenUrl, latestRevision, now);
-    const snapshot = advanceScreenSnapshot(
-      baseSnapshot,
-      'Submit',
-      latestRevision,
-      now,
-    );
-    const stories = await localStore.storyRepository.listByProject(pjcode);
-    const items = await localStore.projectItemRepository.listByProject(pjcode);
-    const pendingOperations =
-      await localStore.pendingOperationRepository.listByProject(pjcode);
-    const itemDetail = itemDetailProjectItemId
-      ? await screenItemDetailLoad(localStore)(itemDetailProjectItemId)
-      : undefined;
-    const screen = screenDataBuild(
-      snapshot,
+    const screen = await pendingOperationScreenRedraw({ localStore, clock })({
+      pjcode,
+      screenUrl,
       project,
-      stories,
-      items,
-      pendingOperations,
-      itemDetail,
-    );
-    await localStore.screenSnapshotRepository.save(screen);
+      itemDetailProjectItemId,
+    });
     return { kind: 'created', screen };
   };

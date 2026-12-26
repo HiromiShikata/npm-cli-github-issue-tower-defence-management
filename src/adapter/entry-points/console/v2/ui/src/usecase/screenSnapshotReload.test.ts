@@ -27,6 +27,16 @@ describe('screenSnapshotReload', () => {
     const clock = createInMemoryClock();
     await localStore.projectRepository.save(project);
     await localStore.projectItemRepository.replaceAll('p', [item]);
+    await localStore.pendingOperationRepository.save('p', {
+      operationId: 'rejected',
+      kind: 'Status',
+      projectItemId: 'i',
+      value: { statusName: 'Done', commentBody: null },
+      state: 'Rejected',
+      attemptCount: 1,
+      rejectionReason: 'invalid',
+      createdAt: clock.now(),
+    });
     const result = await screenSnapshotReload({ localStore, clock })({
       pjcode: 'p',
       screenUrl: '/p',
@@ -36,6 +46,7 @@ describe('screenSnapshotReload', () => {
       screen: {
         snapshot: { screenUrl: '/p', revision: 0 },
         items: [{ status: 'old' }],
+        rejectedOperationCount: 1,
       },
     });
     expect(await localStore.screenSnapshotRepository.load('/p')).toEqual(

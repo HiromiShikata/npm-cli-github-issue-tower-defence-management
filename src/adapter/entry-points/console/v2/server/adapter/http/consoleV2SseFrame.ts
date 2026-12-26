@@ -10,3 +10,6 @@ export const consoleV2SseResyncFrame = (
   reason: string,
 ): string =>
   `event: resync\ndata: ${JSON.stringify({ latestRevision, reason })}\n\n`;
+
+export const consoleV2SseGeneratedFrame = (generatedAt: string): string =>
+  `event: generated\ndata: ${JSON.stringify({ generatedAt })}\n\n`;

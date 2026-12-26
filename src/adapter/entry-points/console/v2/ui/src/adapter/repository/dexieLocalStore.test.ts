@@ -8,8 +8,12 @@ import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
 import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
+import { createInMemoryClock } from '../../usecase/inMemoryClock';
 import type { ScreenData } from '../../usecase/screenData';
+import { screenSnapshotRead } from '../../usecase/screenSnapshotRead';
+import { screenSnapshotReload } from '../../usecase/screenSnapshotReload';
 import { dexieOpenLocalStore } from './dexieLocalStore';
+import { DexieLocalStoreDatabase } from './dexieLocalStoreDatabase';
 
 type LocalStore = Awaited<ReturnType<typeof dexieOpenLocalStore>>;
 const date = (value: string) => new Date(value);
@@ -82,6 +86,7 @@ const screen = (): ScreenData => ({
   project: project('project-a'),
   stories: [story('story-a')],
   items: [item('item-a')],
+  rejectedOperationCount: 0,
 });
 const ids = <T extends { projectItemId: string }>(values: T[]) =>
   values.map(({ projectItemId }) => projectItemId).sort();
@@ -95,6 +100,39 @@ describe('dexieLocalStore', () => {
     store = await dexieOpenLocalStore({ indexedDB: new IDBFactory() });
   });
   afterEach(() => store.close());
+
+  it('treats a screen snapshot row saved before the rejected count as not cached', async () => {
+    store.close();
+    const indexedDB = new IDBFactory();
+    const database = new DexieLocalStoreDatabase(indexedDB);
+    await database.open();
+    await database.projects.put(project('project-a'));
+    await database.table('screenSnapshots').put({
+      screenUrl: '/project-a/queued',
+      snapshot: {
+        screenUrl: '/project-a/queued',
+        revision: 1,
+        pinnedAt: '2026-12-24T00:00:00.000Z',
+      },
+      project: project('project-a'),
+      stories: [],
+      items: [],
+    });
+    database.close();
+
+    store = await dexieOpenLocalStore({ indexedDB });
+    await expect(
+      screenSnapshotRead({ localStore: store.repositories })(
+        '/project-a/queued',
+      ),
+    ).resolves.toEqual({ kind: 'notPinned', screenUrl: '/project-a/queued' });
+    await expect(
+      screenSnapshotReload({
+        localStore: store.repositories,
+        clock: createInMemoryClock(),
+      })({ pjcode: 'project-a', screenUrl: '/project-a/queued' }),
+    ).resolves.toMatchObject({ kind: 'reloaded' });
+  });
 
   it('loads and saves projects', async () => {
     expect(
@@ -192,6 +230,27 @@ describe('dexieLocalStore', () => {
     await expect(
       store.repositories.syncCursorRepository.load('project-a'),
     ).resolves.toEqual(patchCursor);
+  });
+  it('saves the project included in a sync patch', async () => {
+    const patchCursor = {
+      pjcode: 'project-a',
+      revision: 8,
+      lastFullSyncAt: null,
+    };
+    const updatedProject = { ...project('project-a'), name: 'Updated' };
+
+    await store.repositories.syncPatchRepository.applySyncPatch('project-a', {
+      upserts: [],
+      deletedProjectItemIds: [],
+      storyUpserts: [],
+      deletedStoryOptionIds: [],
+      project: updatedProject,
+      cursor: patchCursor,
+    });
+
+    await expect(
+      store.repositories.projectRepository.load('project-a'),
+    ).resolves.toEqual(updatedProject);
   });
   it('keeps items and cursor unchanged when a sync patch item cannot be mapped', async () => {
     const previousItems = [item('original')];

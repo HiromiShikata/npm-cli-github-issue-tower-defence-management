@@ -33,6 +33,7 @@ const screenWithItemDetail: ScreenData = {
   project,
   stories: [],
   items: [],
+  rejectedOperationCount: 0,
   itemDetail: {
     projectItemId: 'item-a',
     detail,
@@ -48,6 +49,7 @@ const screenWithoutItemDetail: ScreenData = {
   project,
   stories: [],
   items: [],
+  rejectedOperationCount: 0,
 };
 
 type LocalStore = Awaited<ReturnType<typeof dexieOpenLocalStore>>;

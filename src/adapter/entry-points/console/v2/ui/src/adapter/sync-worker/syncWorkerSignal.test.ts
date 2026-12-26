@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SyncWorkerSignal } from './syncWorkerSignal';
 import {
+  combineSyncWorkerSignalSources,
   createScopeSyncWorkerSignalSource,
   forwardVisibleAgainToSyncWorker,
   parseSyncWorkerSignal,
@@ -71,6 +72,28 @@ describe('createScopeSyncWorkerSignalSource', () => {
     expect(scope.listenerCount('message')).toBe(0);
     scope.emit('online');
     expect(signals).toEqual([{ kind: 'online' }, { kind: 'visibleAgain' }]);
+  });
+});
+
+describe('combineSyncWorkerSignalSources', () => {
+  it('forwards signals from every source and unsubscribes all sources', () => {
+    const handlers: Array<(signal: SyncWorkerSignal) => void> = [];
+    const unsubscribed: number[] = [];
+    const source = combineSyncWorkerSignalSources(
+      [0, 1].map((sourceIndex) => ({
+        subscribe: (handler: (signal: SyncWorkerSignal) => void) => {
+          handlers.push(handler);
+          return () => unsubscribed.push(sourceIndex);
+        },
+      })),
+    );
+    const signals: SyncWorkerSignal[] = [];
+    const unsubscribe = source.subscribe((signal) => signals.push(signal));
+    handlers[0]?.({ kind: 'online' });
+    handlers[1]?.({ kind: 'operationQueued' });
+    expect(signals).toEqual([{ kind: 'online' }, { kind: 'operationQueued' }]);
+    unsubscribe();
+    expect(unsubscribed).toEqual([0, 1]);
   });
 });
 

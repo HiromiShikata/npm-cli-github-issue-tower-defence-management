@@ -6,7 +6,15 @@ import {
 } from '@tanstack/react-router';
 import { createRoot } from 'react-dom/client';
 import { DexieLocalStoreDatabase } from './adapter/repository/dexieLocalStoreDatabase';
+import { requestDurableStorage } from './adapter/repository/requestDurableStorage';
 import { registerV2ShellCache } from './adapter/shell-cache/registerV2ShellCache';
+import { isProjectSyncEnabled } from './adapter/sync-worker/projectSyncFlag';
+import { startProjectSyncWorkerClient } from './adapter/sync-worker/projectSyncWorkerClient';
+import { projectCodeFromPathname } from './adapter/sync-worker/projectSyncWorkerPath';
+import {
+  createScopeSyncWorkerSignalSource,
+  forwardVisibleAgainToSyncWorker,
+} from './adapter/sync-worker/syncWorkerSignal';
 import { AppPage } from './pages/app';
 import { AppShell } from './pages/app-shell';
 import { ProjectItemDetailPage } from './pages/project-item-detail';
@@ -58,6 +66,30 @@ void new DexieLocalStoreDatabase(window.indexedDB)
   .catch((error: unknown) => {
     console.error(error);
   });
+
+const projectCode = projectCodeFromPathname(window.location.pathname);
+const projectSyncEnabled = isProjectSyncEnabled(window.localStorage);
+
+if (projectSyncEnabled) {
+  void requestDurableStorage().catch((error: unknown) => {
+    console.error(error);
+  });
+}
+
+if (projectSyncEnabled && projectCode !== null) {
+  const signalSource = createScopeSyncWorkerSignalSource(window);
+  const workerClient = startProjectSyncWorkerClient({
+    pjcode: projectCode,
+    baseUrl: window.location.origin,
+    signalSource,
+    createWorker: () =>
+      new Worker(
+        new URL('./adapter/sync-worker/syncWorkerEntry.ts', import.meta.url),
+        { type: 'module' },
+      ),
+  });
+  forwardVisibleAgainToSyncWorker(document, workerClient);
+}
 
 void registerV2ShellCache(
   'serviceWorker' in navigator ? navigator.serviceWorker : undefined,

@@ -1,39 +1,54 @@
-import { liveQuery } from 'dexie';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  counted,
   type RejectedOperationCountState,
   unavailable,
 } from '../../usecase/rejectedOperationCountState';
-import { DexieLocalStoreDatabase } from './dexieLocalStoreDatabase';
+import { dexieOpenLocalStore } from './dexieLocalStore';
+import { rejectedOperationCountWatch } from './rejectedOperationCountWatch';
 
 export const useRejectedOperationCount = (
   pjcode: string,
+  screenUrl: string,
 ): RejectedOperationCountState => {
   const [count, setCount] = useState<RejectedOperationCountState>(() =>
     unavailable('loading'),
   );
+  const previousPjcode = useRef(pjcode);
 
   useEffect(() => {
-    const database = new DexieLocalStoreDatabase(window.indexedDB);
-    const subscription = liveQuery(async () => {
-      const rows = await database.pendingOperations
-        .where('pjcode')
-        .equals(pjcode)
-        .toArray();
-      return rows.filter((row) => row.state === 'Rejected').length;
-    }).subscribe({
-      next: (value) => setCount(counted(value)),
-      error: (error) => {
+    if (previousPjcode.current !== pjcode) {
+      previousPjcode.current = pjcode;
+      setCount(unavailable('loading'));
+    }
+    let active = true;
+    let stop: (() => void) | undefined;
+    let store: Awaited<ReturnType<typeof dexieOpenLocalStore>> | undefined;
+    void dexieOpenLocalStore()
+      .then((openedStore) => {
+        if (!active) {
+          openedStore.close();
+          return;
+        }
+        store = openedStore;
+        stop = rejectedOperationCountWatch({
+          localStore: openedStore.repositories,
+          clock: { now: () => new Date() },
+          pjcode,
+          screenUrl,
+          onChange: setCount,
+        });
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
         console.error(error);
         setCount(unavailable(error));
-      },
-    });
+      });
     return () => {
-      subscription.unsubscribe();
-      database.close();
+      active = false;
+      stop?.();
+      store?.close();
     };
-  }, [pjcode]);
+  }, [pjcode, screenUrl]);
 
   return count;
 };

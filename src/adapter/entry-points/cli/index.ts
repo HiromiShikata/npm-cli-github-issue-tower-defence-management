@@ -1761,7 +1761,6 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
 
   await startWebServer({
     accessToken,
-    dashboardOnlyAccessToken: config.dashboardOnlyConsoleAccessToken,
     previousAccessToken: previousResolution.previous,
     previousAccessTokens: previousListResolution.previous,
     uiDistDir,

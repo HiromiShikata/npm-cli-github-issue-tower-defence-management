@@ -23,6 +23,7 @@ import type {
 } from './consoleV2HttpRequest';
 import {
   consoleV2SsePatchFrame,
+  consoleV2SseGeneratedFrame,
   consoleV2SseResyncFrame,
 } from './consoleV2SseFrame';
 
@@ -120,12 +121,20 @@ const consoleV2ProjectRouteOf = (
 };
 
 const consoleV2ResultError = (
-  result: ConsoleChangeLogReadResult | { kind: 'unknownProject' },
+  result:
+    | ConsoleChangeLogReadResult
+    | ConsoleChangeLogReadChangesAfterResult
+    | { kind: 'unknownProject' },
 ): ConsoleV2HttpResponse | null => {
   if (result.kind === 'unknownProject')
     return consoleV2Error('unknownProject', 404);
   if (result.kind === 'invalidCursorRevision')
     return consoleV2Error('invalidCursor', 400);
+  if (
+    result.kind === 'invalidRetainedEntryLimit' ||
+    result.kind === 'recordedStateMissing'
+  )
+    return consoleV2Error('internal', 500);
   return null;
 };
 
@@ -215,6 +224,19 @@ export const createConsoleV2HttpHandler =
             return consoleV2Error('unknownProject', 404);
           if (result.kind === 'invalidCursorRevision')
             return consoleV2Error('invalidCursor', 400);
+          if (
+            result.kind === 'invalidRetainedEntryLimit' ||
+            result.kind === 'recordedStateMissing'
+          ) {
+            return consoleV2InternalError(dependencies, result);
+          }
+          if (
+            result.kind !== 'upToDate' &&
+            result.kind !== 'changes' &&
+            result.kind !== 'fullResyncRequired'
+          ) {
+            return consoleV2InternalError(dependencies, result);
+          }
           return consoleV2Json(200, consoleV2ChangesBodyOf(result));
         } catch (error) {
           if (error instanceof ConsoleV2InvalidProjectCodeError)
@@ -276,6 +298,12 @@ export const createConsoleV2HttpHandler =
                 );
                 return;
               }
+              if (
+                (result.kind === 'upToDate' || result.kind === 'changes') &&
+                result.generatedAt !== undefined
+              ) {
+                write(consoleV2SseGeneratedFrame(result.generatedAt));
+              }
               if (result.kind === 'changes') {
                 for (const entry of result.entries)
                   write(
@@ -293,8 +321,9 @@ export const createConsoleV2HttpHandler =
                 currentRevision,
               );
               if (
-                result.kind === 'unknownProject' ||
-                result.kind === 'invalidCursorRevision'
+                result.kind !== 'upToDate' &&
+                result.kind !== 'changes' &&
+                result.kind !== 'fullResyncRequired'
               ) {
                 dependencies.logError(
                   new Error(`console V2 change stream stopped: ${result.kind}`),
