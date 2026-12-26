@@ -61,6 +61,10 @@ type Fakes = {
   searchRecording: jest.MockedFunction<
     InboundTaskRepository['searchOpenTasksRecordingConversation']
   >;
+  mention: jest.MockedFunction<InboundTaskRepository['searchOpenTasksMentioning']>;
+  recordingSender: jest.MockedFunction<
+    NonNullable<InboundTaskRepository['searchOpenTasksRecordingSender']>
+  >;
   comment: jest.MockedFunction<InboundTaskRepository['commentOnTask']>;
   createTask: jest.MockedFunction<InboundTaskRepository['createTask']>;
   readDutiesText: jest.MockedFunction<() => string>;
@@ -102,6 +106,18 @@ const fakesWith = (
     }),
     decisionRecords,
     skippedRecords,
+    mention: jest.fn<
+      ReturnType<InboundTaskRepository['searchOpenTasksMentioning']>,
+      Parameters<InboundTaskRepository['searchOpenTasksMentioning']>
+    >(async () => []),
+    recordingSender: jest.fn<
+      ReturnType<
+        NonNullable<InboundTaskRepository['searchOpenTasksRecordingSender']>
+      >,
+      Parameters<
+        NonNullable<InboundTaskRepository['searchOpenTasksRecordingSender']>
+      >
+    >(async () => []),
     searchRecording: jest.fn<
       ReturnType<InboundTaskRepository['searchOpenTasksRecordingConversation']>,
       Parameters<InboundTaskRepository['searchOpenTasksRecordingConversation']>
@@ -130,7 +146,8 @@ const useCaseWith = (
 ) => {
   fakes.readDutiesText.mockReturnValue(dutiesText);
   const taskRepository: InboundTaskRepository = {
-    searchOpenTasksMentioning: jest.fn(async () => []),
+    searchOpenTasksMentioning: fakes.mention,
+    searchOpenTasksRecordingSender: fakes.recordingSender,
     searchOpenTasksRecordingConversation: fakes.searchRecording,
     taskRecordsConversation: jest.fn(async () => true),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
@@ -492,6 +509,96 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
       expect(gatedFakes.gate).not.toHaveBeenCalled();
       expect(gatedFakes.skippedRecords).toHaveLength(0);
       expect(gated.outcomes).toEqual(baseline.outcomes);
+    },
+  );
+});
+
+describe('work-need gate: no-work message recorded on the counterparty open task', () => {
+  const counterpartyMessage = (overrides: Partial<InboundMessage>): InboundMessage => ({
+    ...message('m1'),
+    senderAddress: 'staff@example-partner.test',
+    subject: 'Sample subject',
+    ...overrides,
+  });
+
+  const noWorkReply = {
+    text: '{"workNeeded":false,"duty":"Duty","reason":"No work"}',
+    inputTokens: 1,
+    outputTokens: 1,
+  };
+
+  it.each([
+    {
+      name: 'sender address',
+      inboundMessage: counterpartyMessage({ senderAddress: 'staff@example-partner.test' }),
+      setup: (fakes: Fakes) => fakes.recordingSender.mockResolvedValue([task]),
+    },
+    {
+      name: 'named counterparty in the subject',
+      inboundMessage: counterpartyMessage({
+        subject: '【Example株式会社】見積もりの件',
+        senderAddress: 'other@unrelated-domain.test',
+      }),
+      setup: (fakes: Fakes) =>
+        fakes.mention.mockImplementation(async (_scope, text) =>
+          text === 'Example株式会社' ? [task] : [],
+        ),
+    },
+    {
+      name: 'company domain of the sender',
+      inboundMessage: counterpartyMessage({
+        senderAddress: 'staff@example-partner.test',
+      }),
+      setup: (fakes: Fakes) =>
+        fakes.mention.mockImplementation(async (_scope, text) =>
+          text === 'example-partner.test' ? [task] : [],
+        ),
+    },
+  ])(
+    'records the message on the open task found by $name',
+    async ({ inboundMessage, setup }) => {
+      const fakes = fakesWith(noWorkReply);
+      setup(fakes);
+      const result = await run(fakes, true, [inboundMessage]);
+      expect(fakes.comment).toHaveBeenCalledTimes(1);
+      expect(fakes.comment.mock.calls[0]?.[0]).toBe(task.issueUrl);
+      expect(fakes.createTask).not.toHaveBeenCalled();
+      expect(fakes.skippedRecords).toHaveLength(0);
+      expect(result.outcomes).toEqual([
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'threadMatchedNotWoken',
+          issueUrl: task.issueUrl,
+          category: 'record',
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    {
+      name: 'free-mail sender domain is not a counterparty key',
+      senderAddress: 'person@gmail.com',
+      matchingTerm: 'gmail.com',
+    },
+    {
+      name: 'platform sender domain is not a counterparty key',
+      senderAddress: 'shop@amazon.co.jp',
+      matchingTerm: 'amazon.co.jp',
+    },
+  ])(
+    'ignores the no-work message when $name',
+    async ({ senderAddress, matchingTerm }) => {
+      const fakes = fakesWith(noWorkReply);
+      fakes.mention.mockImplementation(async (_scope, text) =>
+        text === matchingTerm ? [task] : [],
+      );
+      const result = await run(fakes, true, [
+        counterpartyMessage({ senderAddress }),
+      ]);
+      expect(fakes.comment).not.toHaveBeenCalled();
+      expect(fakes.skippedRecords).toHaveLength(1);
+      expect(result.outcomes).toEqual([{ messageKey: 'gmail:m1', outcome: 'ignored' }]);
     },
   );
 });
