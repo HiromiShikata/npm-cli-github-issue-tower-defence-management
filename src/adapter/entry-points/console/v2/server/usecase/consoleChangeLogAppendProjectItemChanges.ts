@@ -96,6 +96,23 @@ export const consoleChangeLogAppendProjectItemChanges =
         return { kind: 'recordedStateMissing' };
       }
       const recordedProjectItems = loadedRecord ?? [];
+      const recordedProjectItemsById = new Map(
+        recordedProjectItems.map((projectItem) => [
+          projectItem.projectItemId,
+          projectItem,
+        ]),
+      );
+      for (const entry of log.entries) {
+        if (entry.change.kind === 'upsert') {
+          recordedProjectItemsById.set(
+            entry.change.projectItem.projectItemId,
+            entry.change.projectItem,
+          );
+        } else if (entry.change.kind === 'delete') {
+          recordedProjectItemsById.delete(entry.change.projectItemId);
+        }
+      }
+      const effectiveRecordedProjectItems = [...recordedProjectItemsById.values()];
       const storyRecordRepository = dependencies.storyRecordRepository ?? {
         load: async () => undefined,
         save: async () => undefined,
@@ -114,7 +131,7 @@ export const consoleChangeLogAppendProjectItemChanges =
           ? consoleProjectChangesCompute(recordedProject, sourceResult.project)
           : [];
       const changes = consoleProjectItemChangesCompute(
-        recordedProjectItems,
+        effectiveRecordedProjectItems,
         sourceResult.projectItems,
       );
       const storyChanges = consoleStoryChangesCompute(

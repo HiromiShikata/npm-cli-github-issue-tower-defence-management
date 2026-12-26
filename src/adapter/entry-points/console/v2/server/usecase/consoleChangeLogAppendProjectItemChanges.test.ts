@@ -357,6 +357,38 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
     expect(fakes.savedLogs).toEqual([]);
   });
 
+  it('writes nothing when the latest persisted item change already matches the source', async () => {
+    const currentItem = { ...projectItem('item-1'), status: 'Done' as const };
+    const fakes = createFakes({
+      loadedLog: {
+        projectCode: 'project',
+        retainedEntryLimit: 5,
+        latestRevision: 2,
+        entries: [
+          { revision: 1, change: { kind: 'upsertProject', project } },
+          { revision: 2, change: { kind: 'upsert', projectItem: currentItem } },
+        ],
+      },
+      loadedRecord: [projectItem('item-1')],
+      loadedStories: stories,
+      sourceResult: {
+        kind: 'found',
+        project,
+        stories,
+        projectItems: [currentItem],
+      },
+    });
+
+    await expect(
+      consoleChangeLogAppendProjectItemChanges(fakes, 5)('project'),
+    ).resolves.toMatchObject({
+      kind: 'unchanged',
+      latestRevision: 2,
+      projectItems: [currentItem],
+    });
+    expect(fakes.savedLogs).toEqual([]);
+  });
+
   it('saves both unchanged records without adding a log entry on the second append', async () => {
     const currentItems = [projectItem('item-1')];
     const currentStories: ConsoleStory[] = [
