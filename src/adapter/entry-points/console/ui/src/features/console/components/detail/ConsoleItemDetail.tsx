@@ -185,12 +185,13 @@ export const ConsoleItemDetail = ({
     void rememberConsoleDirectDetailMedia(item.projectItemId, item.url, [
       body,
       ...comments.map((comment) => comment.body),
-    ]);
+    ], attachmentKinds);
   }, [
     body,
     bodyIsLoading,
     comments,
     commentsAreLoading,
+    attachmentKinds,
     item.projectItemId,
     item.url,
   ]);

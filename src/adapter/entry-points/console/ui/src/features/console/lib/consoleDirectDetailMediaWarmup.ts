@@ -1,8 +1,13 @@
+import { readCachedAttachmentKind } from '../hooks/useAttachmentKinds';
+import type { AttachmentKind } from './attachmentMedia';
 import {
   buildAttachmentMediaUrl,
   collectBareAttachmentUrls,
-  readStoredVideoAttachmentKind,
 } from './attachmentMedia';
+import { createConsoleLocalCopyReaders } from './consoleApi';
+import { readStoredConsoleLists } from './consoleDeviceStore';
+import { seedConsoleItemDetailMemory } from './consoleItemDetailMemory';
+import { rememberStoredConsoleLists } from './consoleStoredListsMemory';
 import { retainStoredVideo } from './consoleVideoPrefetch';
 
 const STORAGE_KEY = 'console-direct-detail-video-urls';
@@ -47,10 +52,14 @@ export const rememberConsoleDirectDetailMedia = (
   itemKey: string,
   itemUrl: string,
   markdownSources: readonly string[],
+  attachmentKinds: ReadonlyMap<string, AttachmentKind> | undefined,
 ): void => {
   const sources = [
     ...new Set(markdownSources.flatMap(collectBareAttachmentUrls)),
-  ];
+  ].filter((source) => {
+    const storedKind = readCachedAttachmentKind(itemUrl, source);
+    return attachmentKinds !== undefined && storedKind === 'video';
+  });
   const proxyUrls = sources
     .slice(0, MAX_VIDEO_URLS_PER_ITEM)
     .map((source) => buildAttachmentMediaUrl(source, itemUrl));
@@ -60,32 +69,37 @@ export const rememberConsoleDirectDetailMedia = (
   );
   records.unshift({ itemKey, itemUrl, proxyUrls });
   writeStoredDirectDetailMedia(records.slice(0, MAX_ITEM_RECORDS));
-  void Promise.all(
-    sources.map((source) => readStoredVideoAttachmentKind(source, itemUrl)),
-  )
-    .then((kinds) => {
-      const videoProxyUrls = sources
-        .filter((_, index) => kinds[index] === 'video')
-        .slice(0, MAX_VIDEO_URLS_PER_ITEM)
-        .map((source) => buildAttachmentMediaUrl(source, itemUrl));
-      const latestRecords = readStoredDirectDetailMedia().filter(
-        (record) => record.itemKey !== itemKey,
-      );
-      if (videoProxyUrls.length > 0) {
-        latestRecords.unshift({ itemKey, itemUrl, proxyUrls: videoProxyUrls });
-      }
-      writeStoredDirectDetailMedia(latestRecords.slice(0, MAX_ITEM_RECORDS));
-    })
-    .catch(() => undefined);
 };
 
-export const warmStoredDirectDetailMedia = (): void => {
-  const itemKey = decodeURIComponent(window.location.hash.slice('#item/'.length));
-  if (!window.location.hash.startsWith('#item/') || itemKey.length === 0) return;
+export const prepareStoredDirectDetail = async (): Promise<void> => {
+  if (!window.location.hash.startsWith('#item/')) return;
+  const itemKey = decodeURIComponent(
+    window.location.hash.slice('#item/'.length),
+  );
   const record = readStoredDirectDetailMedia().find(
     (entry) => entry.itemKey === itemKey,
   );
-  record?.proxyUrls.forEach((proxyUrl) => {
+  const pjcode = window.location.pathname.split('/')[2];
+  if (record === undefined || !pjcode) return;
+  record.proxyUrls.forEach((proxyUrl) => {
     retainStoredVideo(proxyUrl);
   });
+  const readers = createConsoleLocalCopyReaders();
+  void Promise.all([
+    readers.readItemBody(record.itemUrl),
+    readers.readComments(record.itemUrl),
+  ])
+    .then(([body, comments]) => {
+      if (body !== undefined && comments !== undefined)
+        seedConsoleItemDetailMemory(record.itemUrl, body, comments);
+    })
+    .catch((cause: unknown) => {
+      console.warn('Failed to prepare the stored detail:', cause);
+    });
+  try {
+    const stored = await readStoredConsoleLists(pjcode);
+    if (stored !== null) rememberStoredConsoleLists(stored);
+  } catch (cause: unknown) {
+    console.warn('Failed to prepare the stored lists:', cause);
+  }
 };
