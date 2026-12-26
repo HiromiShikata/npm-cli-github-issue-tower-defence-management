@@ -183,6 +183,31 @@ describe('loadConfigFile consoleDataOutputDir', () => {
   });
 });
 
+describe('loadConfigFile ignores removed dashboardOnlyConsoleAccessToken key', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-config-removed-dashboard-only-key-'),
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('loads the file without throwing and does not expose the key', () => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(
+      filePath,
+      "projectName: 'demo'\nconsoleAccessToken: 'current-token'\ndashboardOnlyConsoleAccessToken: 'dashboard-token'\n",
+    );
+    const config = loadConfigFile(filePath);
+    expect(config.consoleAccessToken).toBe('current-token');
+    expect('dashboardOnlyConsoleAccessToken' in config).toBe(false);
+  });
+});
+
 describe('loadConfigFile consoleAccessToken', () => {
   let dir: string;
 
