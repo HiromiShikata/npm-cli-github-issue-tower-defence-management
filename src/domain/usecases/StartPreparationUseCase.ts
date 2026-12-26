@@ -62,6 +62,7 @@ import { hasStatusLabelMismatch } from './statusLabelMismatch';
 export const NORMAL_CONCURRENT_LIMIT = 60;
 export const MAX_CONCURRENT_AW_LAUNCHES_PER_RUN = 8;
 export const DEFAULT_MAXIMUM_PREPARING_ISSUES_COUNT = 6;
+const AW_CPU_LOAD_ADMISSION_THRESHOLD = 3;
 const FIVE_HOUR_WINDOW_SECONDS = FIVE_HOUR_WINDOW_HOURS * 60 * 60;
 const SEVEN_DAY_THROTTLE_START_THRESHOLD = 0.8;
 const LLM_AGENT_LABEL_PREFIX = 'llm-agent:';
@@ -728,6 +729,7 @@ export class StartPreparationUseCase {
     const spawnedInThisRunByToken: Record<string, number> = {};
     const reservedInThisRunByToken: Record<string, number> = {};
     const pendingLaunches = new Set<Promise<void>>();
+    const refusedDispatchTargets = new Set<'local' | 'delegated'>();
     let tokenInFlightCountsRefreshed = false;
     const dispatchCycleFailures: DispatchCycleFailure[] = [];
     const blockedIssueUrls: ReadonlySet<string> =
@@ -899,6 +901,9 @@ export class StartPreparationUseCase {
     ) {
       const issue = spawnCandidateIssues[i];
       if (workerHostCredentialRejectionHolder.value !== null) break;
+      while (pendingLaunches.size >= MAX_CONCURRENT_AW_LAUNCHES_PER_RUN) {
+        await Promise.race(pendingLaunches);
+      }
       if (blockedIssueUrls.has(issue.url)) {
         console.warn(
           `Skipping ${issue.url}: depended issue URL restore failed in this cycle, so its dependencies are unknown.`,
@@ -1199,6 +1204,61 @@ export class StartPreparationUseCase {
         console.warn(
           `Skipping ${issue.url}: re-fetch shows issue is no longer eligible for spawning.`,
         );
+        continue;
+      }
+
+      const dispatchTarget = issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)
+        ? 'local'
+        : 'delegated';
+      let admittedCpuLoadHostNames: string[] | null = null;
+      if (!refusedDispatchTargets.has(dispatchTarget)) {
+        const probeEnv: Record<string, string> =
+          dispatchTarget === 'local' ? { AW_RUN_LOCAL_ONLY: '1' } : {};
+        try {
+          const probeResult = await this.localCommandRunner.runCommand(
+            'aw',
+            ['--print-dispatch-host-load'],
+            { env: probeEnv, timeout: 60000 },
+          );
+          if (probeResult.exitCode === 0) {
+            const readings = probeResult.stdout
+              .split('\n')
+              .map((line) => line.trim().split(/\s+/))
+              .filter(
+                (parts) =>
+                  parts.length === 3 &&
+                  parts[0] !== '' &&
+                  Number.isFinite(Number(parts[1])) &&
+                  Number(parts[1]) >= 0 &&
+                  Number.isInteger(Number(parts[2])) &&
+                  Number(parts[2]) > 0,
+              )
+              .map(([hostName, load1, cpuCount]) => ({
+                hostName,
+                load1: Number(load1),
+                cpuCount: Number(cpuCount),
+              }));
+            if (readings.length > 0) {
+              const admittedHostNames = readings
+                .filter(
+                  ({ load1, cpuCount }) =>
+                    load1 <= cpuCount * AW_CPU_LOAD_ADMISSION_THRESHOLD,
+                )
+                .map(({ hostName }) => hostName);
+              admittedCpuLoadHostNames = admittedHostNames;
+              if (admittedHostNames.length === 0) {
+                refusedDispatchTargets.add(dispatchTarget);
+                console.log(
+                  `Skipping ${issue.url}: dispatch hosts are above the CPU load threshold (${readings.map(({ hostName, load1, cpuCount }) => `${hostName} ${load1} ${cpuCount}`).join(', ')}).`,
+                );
+                continue;
+              }
+            }
+          }
+        } catch {
+          admittedCpuLoadHostNames = null;
+        }
+      } else {
         continue;
       }
 
@@ -1624,8 +1684,11 @@ export class StartPreparationUseCase {
       if (issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)) {
         spawnEnv = { ...spawnEnv, AW_RUN_LOCAL_ONLY: '1' };
       }
-      while (pendingLaunches.size >= MAX_CONCURRENT_AW_LAUNCHES_PER_RUN) {
-        await Promise.race(pendingLaunches);
+      if (admittedCpuLoadHostNames !== null) {
+        spawnEnv = {
+          ...spawnEnv,
+          AW_CPU_LOAD_ADMITTED_HOSTS: admittedCpuLoadHostNames.join(' '),
+        };
       }
       startedInThisRunCount++;
       if (selectedTokenName !== null) {
