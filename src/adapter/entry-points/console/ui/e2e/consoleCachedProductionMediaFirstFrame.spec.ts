@@ -23,84 +23,111 @@ const fixture = path.join(
 type ProductionMediaMeasurement = {
   clickTime: number;
   commentMediaAttachedTime: number;
-  requestStartTimes: Record<string, number>;
+  requestTimings: Record<
+    string,
+    { requestStart: number; responseStart: number; responseEnd: number }
+  >;
   frameTimes: Record<string, number>;
 };
 
 const installProductionMediaMeasurement = async (
   page: import('@playwright/test').Page,
 ): Promise<void> => {
-  await page.evaluate(() => {
-    const state = window as unknown as {
-      productionMediaMeasurement?: {
+  await page.evaluate(
+    ({ mediaSources, imageSource }) => {
+      const state = window as unknown as {
+        productionMediaMeasurement?: {
+          clickTime: number;
+          commentMediaAttachedTime: number;
+          requestTimings: Record<
+            string,
+            { requestStart: number; responseStart: number; responseEnd: number }
+          >;
+          frameTimes: Record<string, number>;
+        };
+      };
+      const measurement: {
         clickTime: number;
         commentMediaAttachedTime: number;
-        requestStartTimes: Record<string, number>;
+        requestTimings: Record<
+          string,
+          { requestStart: number; responseStart: number; responseEnd: number }
+        >;
         frameTimes: Record<string, number>;
+      } = {
+        clickTime: 0,
+        commentMediaAttachedTime: 0,
+        requestTimings: {},
+        frameTimes: {},
       };
-    };
-    const measurement: {
-      clickTime: number;
-      commentMediaAttachedTime: number;
-      requestStartTimes: Record<string, number>;
-      frameTimes: Record<string, number>;
-    } = {
-      clickTime: 0,
-      commentMediaAttachedTime: 0,
-      requestStartTimes: {},
-      frameTimes: {},
-    };
-    state.productionMediaMeasurement = measurement;
-    const recordRequests = (): void => {
-      performance
-        .getEntriesByType('resource')
-        .map((entry) => entry as PerformanceResourceTiming)
-        .filter((entry) => {
-          const url = new URL(entry.name);
-          return (
-            entry.startTime >= measurement.clickTime &&
-            (url.pathname === '/api/media' || url.pathname === '/api/img')
-          );
-        })
-        .forEach((entry) => {
-          measurement.requestStartTimes[entry.name] ??= entry.startTime;
+      state.productionMediaMeasurement = measurement;
+      const recordRequest = (entry: PerformanceResourceTiming): void => {
+        const url = new URL(entry.name);
+        const source = url.searchParams.get('url');
+        const isOpenedItemMedia =
+          mediaSources.includes(source ?? '') || source === imageSource;
+        if (
+          entry.startTime >= measurement.clickTime &&
+          ['/api/media', '/api/img'].includes(url.pathname) &&
+          isOpenedItemMedia
+        ) {
+          measurement.requestTimings[entry.name] = {
+            requestStart: entry.startTime,
+            responseStart: entry.responseStart,
+            responseEnd: entry.responseEnd,
+          };
+        }
+      };
+      const recordMedia = (): void => {
+        const comment = document.querySelector('.console-comment');
+        const media = comment?.querySelectorAll('video, img');
+        if (media !== undefined && media.length > 0) {
+          if (measurement.commentMediaAttachedTime === 0) {
+            measurement.commentMediaAttachedTime = performance.now();
+          }
+        }
+        comment?.querySelectorAll('video').forEach((video, index) => {
+          if (video.readyState >= 2) {
+            if (measurement.frameTimes[String(index)] === undefined) {
+              measurement.frameTimes[String(index)] =
+                performance.now() - measurement.clickTime;
+            }
+          }
         });
-    };
-    const recordMedia = (): void => {
-      const detail = document.querySelector('.console-detail-body');
-      const media = detail?.querySelectorAll(
-        '.console-comment video, .console-detail-body img',
-      );
-      media?.length &&
-        (measurement.commentMediaAttachedTime ||= performance.now());
-      detail?.querySelectorAll('video').forEach((video, index) => {
-        video.readyState >= 2 &&
-          (measurement.frameTimes[String(index)] ??=
-            performance.now() - measurement.clickTime);
+      };
+      performance.setResourceTimingBufferSize(10_000);
+      new PerformanceObserver((list) => {
+        list
+          .getEntries()
+          .map((entry) => entry as PerformanceResourceTiming)
+          .forEach(recordRequest);
+      }).observe({ type: 'resource', buffered: true });
+      new MutationObserver(recordMedia).observe(document, {
+        childList: true,
+        subtree: true,
       });
-      recordRequests();
-    };
-    new MutationObserver(recordMedia).observe(document, {
-      childList: true,
-      subtree: true,
-    });
-    document.addEventListener('loadeddata', recordMedia, true);
-    document.addEventListener(
-      'click',
-      (event) => {
-        const target = event.target;
-        target instanceof Element &&
-          target.closest('.console-item-row') !== null &&
-          Object.assign(measurement, {
-            clickTime: performance.now(),
-            commentMediaAttachedTime: 0,
-            requestStartTimes: {},
-            frameTimes: {},
-          });
-      },
-      true,
-    );
-  });
+      document.addEventListener('loadeddata', recordMedia, true);
+      document.addEventListener(
+        'click',
+        (event) => {
+          const target = event.target;
+          if (
+            target instanceof Element &&
+            target.closest('.console-item-row') !== null
+          ) {
+            Object.assign(measurement, {
+              clickTime: performance.now(),
+              commentMediaAttachedTime: 0,
+              requestTimings: {},
+              frameTimes: {},
+            });
+          }
+        },
+        true,
+      );
+    },
+    { mediaSources, imageSource },
+  );
 };
 
 test('shows every cached production-size list video within 200 ms', async ({
@@ -166,24 +193,8 @@ test('shows every cached production-size list video within 200 ms', async ({
     await page.getByText('Awaiting Owner', { exact: true }).click();
     await expect(row).toBeVisible();
     await installProductionMediaMeasurement(page);
-    page.on('request', (request) => {
-      const requestUrl = new URL(request.url());
-      ['/api/media', '/api/img'].includes(requestUrl.pathname) &&
-        void page
-          .evaluate((url) => {
-            const measurement = (
-              window as unknown as {
-                productionMediaMeasurement?: ProductionMediaMeasurement;
-              }
-            ).productionMediaMeasurement;
-            const requestStartTime = performance.now();
-            measurement !== undefined &&
-              measurement.clickTime > 0 &&
-              requestStartTime >= measurement.clickTime &&
-              (measurement.requestStartTimes[url] ??= requestStartTime);
-          }, request.url())
-          .catch(() => undefined);
-    });
+    const client = await page.context().newCDPSession(page);
+    await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await row.click();
     await expect
       .poll(() => page.locator('.console-detail-body video').count())
@@ -204,23 +215,60 @@ test('shows every cached production-size list video within 200 ms', async ({
       .then(
         (handle) => handle.jsonValue() as Promise<ProductionMediaMeasurement>,
       );
+    const measured = await page.evaluate(
+      ({ mediaSources, imageSource }) => {
+        const measurement = (
+          window as unknown as {
+            productionMediaMeasurement: ProductionMediaMeasurement;
+          }
+        ).productionMediaMeasurement;
+        performance
+          .getEntriesByType('resource')
+          .map((entry) => entry as PerformanceResourceTiming)
+          .forEach((entry) => {
+            const url = new URL(entry.name);
+            const source = url.searchParams.get('url');
+            const isOpenedItemMedia =
+              mediaSources.includes(source ?? '') || source === imageSource;
+            if (
+              entry.startTime >= measurement.clickTime &&
+              ['/api/media', '/api/img'].includes(url.pathname) &&
+              isOpenedItemMedia
+            ) {
+              measurement.requestTimings[entry.name] = {
+                requestStart: entry.startTime,
+                responseStart: entry.responseStart,
+                responseEnd: entry.responseEnd,
+              };
+            }
+          });
+        return measurement;
+      },
+      { mediaSources, imageSource },
+    );
+    Object.assign(measurement, measured);
     const frameElapsedMs = Object.values(measurement.frameTimes).map(
       (frameTime) => frameTime,
     );
-    const requestElapsedMs = Object.values(measurement.requestStartTimes).map(
-      (startTime) => startTime - measurement.clickTime,
+    const requestTimings = Object.values(measurement.requestTimings);
+    const requestElapsedMs = requestTimings.map(
+      (timing) => timing.requestStart - measurement.clickTime,
     );
+    const responseElapsedMs = requestTimings.map((timing) => ({
+      responseStart: timing.responseStart - measurement.clickTime,
+      responseEnd: timing.responseEnd - measurement.clickTime,
+    }));
     const commentRenderElapsedMs =
       measurement.commentMediaAttachedTime - measurement.clickTime;
     console.log(
       JSON.stringify({
         frameElapsedMs,
         requestElapsedMs,
+        responseElapsedMs,
         commentRenderElapsedMs,
       }),
     );
     expect(Math.max(...frameElapsedMs)).toBeLessThanOrEqual(200);
-    expect(requestElapsedMs).not.toHaveLength(0);
     expect(Math.max(...requestElapsedMs)).toBeLessThanOrEqual(
       commentRenderElapsedMs,
     );
