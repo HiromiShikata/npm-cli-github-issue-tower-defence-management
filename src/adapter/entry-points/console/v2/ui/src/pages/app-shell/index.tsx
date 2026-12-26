@@ -1,4 +1,9 @@
-import { Outlet, useLocation, useNavigate, useParams } from '@tanstack/react-router';
+import {
+  Outlet,
+  useLocation,
+  useNavigate,
+  useParams,
+} from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import {
   readStoredConsoleVersionValue,
