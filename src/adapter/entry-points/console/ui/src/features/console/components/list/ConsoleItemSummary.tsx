@@ -1,9 +1,9 @@
+import { warmStoredConsoleItemVideos } from '../../lib/consoleItemDetailPrefetch';
 import { badgeStyle } from '../../logic/colors';
 import { formatFullTimestamp } from '../../logic/relativeTime';
 import type { ConsoleFieldOption, ConsoleListItem } from '../../logic/types';
 import { ConsoleRelativeTime } from '../common/ConsoleRelativeTime';
 import { ConsoleItemIcon } from '../detail/ConsoleItemIcon';
-import { warmStoredConsoleItemVideos } from '../../lib/consoleItemDetailPrefetch';
 
 export type ConsoleListItemRowProps = {
   item: ConsoleListItem;
