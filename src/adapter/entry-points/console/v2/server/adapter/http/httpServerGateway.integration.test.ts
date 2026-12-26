@@ -442,12 +442,25 @@ describe('V2 server adapter integration', () => {
         kind: 'unknownProject',
       });
       await expect(gateway.readChangesAfter('known', 0)).resolves.toEqual({
-        kind: 'upToDate',
-        latestRevision: 0,
+        kind: 'changes',
+        latestRevision: 1,
+        entries: [
+          {
+            revision: 1,
+            change: {
+              kind: 'upsertProject',
+              project: {
+                pjcode: 'known',
+                name: 'Known project',
+                githubProjectUrl: 'https://github.com/example/known',
+              },
+            },
+          },
+        ],
       });
       await expect(gateway.readFullSnapshot('known')).resolves.toEqual({
         kind: 'snapshot',
-        latestRevision: 0,
+        latestRevision: 1,
         project: {
           pjcode: 'known',
           name: 'Known project',

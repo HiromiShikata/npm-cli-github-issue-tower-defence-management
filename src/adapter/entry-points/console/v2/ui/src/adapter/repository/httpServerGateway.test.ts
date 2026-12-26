@@ -109,6 +109,7 @@ describe('createHttpServerGateway readChangesAfter', () => {
             kind: 'upsert',
             projectItem: {
               ...item,
+              createdAt: new Date('2026-12-24T00:00:00.000Z'),
               nextActionDate: new Date('2026-12-25'),
               updatedAt: new Date('2026-12-25T00:00:00.000Z'),
             },
@@ -274,6 +275,7 @@ describe('createHttpServerGateway readFullSnapshot', () => {
       projectItems: [
         {
           ...item,
+          createdAt: new Date('2026-12-24T00:00:00.000Z'),
           nextActionDate: new Date('2026-12-25'),
           updatedAt: new Date('2026-12-25T00:00:00.000Z'),
         },
