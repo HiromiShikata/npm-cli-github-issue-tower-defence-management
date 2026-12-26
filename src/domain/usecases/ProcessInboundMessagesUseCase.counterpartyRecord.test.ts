@@ -593,29 +593,32 @@ describe('portal relay company-name routing', () => {
   it('routes a second portal relay reply to the send record, not an earlier received-from mention', async () => {
     const sendTask = owner('97');
     const reportTask = owner('98');
-    const companyKey = counterpartyKeysInRecordText(
-      '2026-12-25T03:58:51Z 株式会社ｗｉｄｇｅｔ 宛（ポータルのフォーム）',
+    const sendRecordText =
+      '2026-12-25T03:58:51Z 株式会社ｗｉｄｇｅｔ 宛（ポータルのフォーム）';
+    const reportRecordText =
+      '2026-12-26T00:49:04Z のポータルの「株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信」';
+    const sendRecordKeys = counterpartyKeysInRecordText(
+      sendRecordText,
       ownerDomains,
-    )[0];
-    const receivedFromKey = counterpartyKeysInRecordText(
-      '2026-12-26T00:49:04Z のポータルの「株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信」',
+    );
+    const reportRecordKeys = counterpartyKeysInRecordText(
+      reportRecordText,
       ownerDomains,
-    )[0];
+    );
+    const companyKey = sendRecordKeys[0];
     expect(companyKey).toEqual({ kind: 'companyName', value: 'widget' });
-    expect(receivedFromKey).toEqual(companyKey);
+    expect(reportRecordKeys).toEqual([]);
 
     const actual = await executeWith({
       counterpartyOwners: [],
       counterpartyRecordTasks: [
         {
           ...sendTask,
-          recordedCounterpartyKeys: [
-            {
-              key: companyKey,
-              recordedAtIso: '2026-12-25T03:58:51Z',
-              commentCreatedAtIso: '2026-12-25T03:58:51Z',
-            },
-          ],
+          recordedCounterpartyKeys: sendRecordKeys.map((key) => ({
+            key,
+            recordedAtIso: '2026-12-25T03:58:51Z',
+            commentCreatedAtIso: '2026-12-25T03:58:51Z',
+          })),
           replies: [
             {
               key: companyKey,
@@ -625,13 +628,11 @@ describe('portal relay company-name routing', () => {
         },
         {
           ...reportTask,
-          recordedCounterpartyKeys: [
-            {
-              key: receivedFromKey,
-              recordedAtIso: '2026-12-26T00:49:04Z',
-              commentCreatedAtIso: '2026-12-26T00:49:04Z',
-            },
-          ],
+          recordedCounterpartyKeys: reportRecordKeys.map((key) => ({
+            key,
+            recordedAtIso: '2026-12-26T00:49:04Z',
+            commentCreatedAtIso: '2026-12-26T00:49:04Z',
+          })),
           replies: [],
         },
       ],
