@@ -108,9 +108,21 @@ const URL_PATTERN =
 
 const UTC_ISO_TIMESTAMP_PATTERN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z/;
 
-const sendTimeIsoOf = (text: string): string | null => {
-  if (/^Sent at \(UTC\): /m.test(text)) return null;
-  return text.match(UTC_ISO_TIMESTAMP_PATTERN)?.[0] ?? null;
+const sendTimeIsoOf = (
+  text: string,
+  commentCreatedAtIso: string,
+): string | null => {
+  const commentCreatedAt = Date.parse(commentCreatedAtIso);
+  const timestamps = [
+    ...text.matchAll(new RegExp(UTC_ISO_TIMESTAMP_PATTERN, 'g')),
+  ]
+    .map((match) => match[0])
+    .filter((timestamp) => Date.parse(timestamp) <= commentCreatedAt);
+  if (timestamps.length === 0) {
+    if (text.match(UTC_ISO_TIMESTAMP_PATTERN) === null) return null;
+    return commentCreatedAtIso;
+  }
+  return timestamps[timestamps.length - 1];
 };
 
 const sendRecordCounterpartyKeysOf = (
@@ -619,7 +631,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         }));
       const recordedCounterpartyKeys: RecordedCounterpartyKey[] = [];
       for (const piece of pieces) {
-        const sendTimeIso = sendTimeIsoOf(piece.text);
+        const sendTimeIso = sendTimeIsoOf(piece.text, piece.createdAtIso);
         if (sendTimeIso === null) continue;
         for (const key of sendRecordCounterpartyKeysOf(
           piece.text,
@@ -654,11 +666,20 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             const lines = piece.text.split(/\r?\n/);
             const recipientAddress =
               lines
-                .filter((line) => /^\s*(recipient|to|宛先)\s*:/i.test(line))
+                .filter(
+                  (line) =>
+                    /^\s*(recipient|to|宛先)\s*:/i.test(line) &&
+                    !/(送信元|差出人)/.test(line) &&
+                    !/^\s*(from|sender|差出人)\s*:/i.test(line),
+                )
                 .map((line) => line.match(emailAddressPattern)?.[0])
                 .find((address) => address !== undefined) ??
               lines
-                .filter((line) => !/^\s*(from|sender|差出人)\s*:/i.test(line))
+                .filter(
+                  (line) =>
+                    !/(送信元|差出人)/.test(line) &&
+                    !/^\s*(from|sender|差出人)\s*:/i.test(line),
+                )
                 .map((line) => line.match(emailAddressPattern)?.[0])
                 .find((address) => address !== undefined);
             if (recipientAddress !== undefined)

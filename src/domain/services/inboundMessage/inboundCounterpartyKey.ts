@@ -76,15 +76,19 @@ export const SERVICE_DOMAINS: readonly string[] = [
   'tranbi.com',
   'smarusu.com',
 ];
+export const PORTAL_RELAY_DOMAINS: readonly string[] = ['e-uchina.net'];
 
 const excludedDomain = (
   domain: string,
   ownDomains: readonly string[],
 ): boolean => {
   const excluded = new Set(
-    [...PUBLIC_WEBMAIL_DOMAINS, ...SERVICE_DOMAINS, ...ownDomains].map(
-      (value) => value.toLowerCase(),
-    ),
+    [
+      ...PUBLIC_WEBMAIL_DOMAINS,
+      ...SERVICE_DOMAINS,
+      ...PORTAL_RELAY_DOMAINS,
+      ...ownDomains,
+    ].map((value) => value.toLowerCase()),
   );
   return excluded.has(domain.toLowerCase());
 };
@@ -116,9 +120,14 @@ export const counterpartyKeysOfInboundMessage = (
   if (!message.isSentByMailbox) {
     const domain = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
     if (domain !== undefined) addKey(keys, domainKey(domain, ownDomains));
+    if (
+      domain !== undefined &&
+      PORTAL_RELAY_DOMAINS.includes(domain.toLowerCase())
+    )
+      addKey(keys, portalRelayCompanyNameOf(message.subject));
   }
   const deal = message.subject.match(
-    /^売り案件No\.\s*(\d+)の交渉に新着メッセージがあります$/,
+    /^(?:売り案件\s*No\.?|案件\s*No\.?)\s*(\d+)の交渉に新着メッセージがあります$/,
   );
   if (deal !== null)
     addKey(keys, { kind: 'platformDealNumber', value: deal[1] });
@@ -145,8 +154,24 @@ const COMPANY_NAME_PATTERN =
   /(?:株式会社|有限会社|合同会社)\s*([^\s、。,，()（）「」『』【】[\]/:：]+?)(?=の|と|で|に|が|を|は|も|から|より|です|様|さん|御中|宛|へ|[\s、。,，()（）「」『』【】[\]/:：]|$)/g;
 
 const normalizedCompanyName = (raw: string): string | null => {
-  const value = raw.normalize('NFKC').replace(/\s/g, '');
+  const value = raw
+    .normalize('NFKC')
+    .replace(/\s/g, '')
+    .replace(/^(?:株式会社|有限会社)/, '')
+    .replace(/(?:株式会社|有限会社)$/, '');
   return value.length > 0 ? value : null;
+};
+
+const portalRelayCompanyNameOf = (subject: string): CounterpartyKey | null => {
+  const afterClosingBracket = subject.slice(subject.lastIndexOf('】') + 1);
+  const beforeInquiry = afterClosingBracket.split('からの')[0];
+  const withoutParenthesisedText = beforeInquiry.replace(
+    /（[^）]*）|\([^)]*\)/g,
+    '',
+  );
+  const companyName = withoutParenthesisedText.trim();
+  const value = companyName === '' ? null : normalizedCompanyName(companyName);
+  return value === null ? null : { kind: 'companyName', value };
 };
 
 const BARE_COMPANY_NAME_PATTERN =
@@ -199,7 +224,7 @@ export const counterpartyKeysInRecordText = (
       found.push({ index: match.index, key });
   }
   for (const match of text.matchAll(
-    /(?:売り案件\s*No\.?|交渉\s*(?:No\.?\s*)?)(\d{4,10})(?!\d)/g,
+    /(?:(?:売り)?案件\s*No\.?|交渉\s*(?:No\.?\s*)?)(\d{4,10})(?!\d)/g,
   ))
     if (match.index !== undefined)
       found.push({
@@ -251,6 +276,7 @@ export const counterpartyRecordOwnerIssueUrls = (
       mention.createdAt > receipt ||
       (message.channel === 'gmail' &&
         !isCallNoticeInboundMessage(message) &&
+        mention.key.startsWith('emailDomain:') &&
         mention.recipientAddress !== undefined &&
         mention.recipientAddress !== message.senderAddress.toLowerCase()) ||
       !messageKeys.has(mention.key)
