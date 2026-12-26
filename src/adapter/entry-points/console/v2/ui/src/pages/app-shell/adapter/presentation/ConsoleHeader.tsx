@@ -23,6 +23,7 @@ export type ConsoleHeaderProps = {
   selectedVersion: ConsoleVersion;
   rejectedOperationCount: RejectedOperationCountState;
   onSelectVersion: (version: ConsoleVersion) => void;
+  onOpenSettings: () => void;
 };
 
 export const ConsoleHeader = ({
@@ -31,12 +32,21 @@ export const ConsoleHeader = ({
   selectedVersion,
   rejectedOperationCount,
   onSelectVersion,
+  onOpenSettings,
 }: ConsoleHeaderProps) => (
   <header className="border-b border-[#30363d] bg-[#161b22] text-[#e6edf3]">
-    <div className="flex h-[24.1875px] items-center gap-[12px] overflow-visible px-[8px] py-[4px]">
+    <div className="flex items-center gap-[12px] overflow-visible px-[8px] py-[4px]">
       <strong className="ml-16 rounded-[4px] px-[4px] py-[2px] text-[0.8125rem] font-semibold leading-none">
         {pjcode}
       </strong>
+      <button
+        type="button"
+        aria-label="Open max settings"
+        className="console-tab-settings-button"
+        onClick={onOpenSettings}
+      >
+        ⚙
+      </button>
       <div className="ml-auto flex items-center gap-3">
         <span
           data-testid="rejected-operation-count"

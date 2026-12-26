@@ -44,6 +44,7 @@ export const Default: Story = {
     selectedVersion: 'v2',
     rejectedOperationCount: counted(2),
     onSelectVersion: () => undefined,
+    onOpenSettings: () => undefined,
   },
   render: (args: ComponentProps<typeof ConsoleHeader>) => (
     <RouterContextProvider router={router}>
