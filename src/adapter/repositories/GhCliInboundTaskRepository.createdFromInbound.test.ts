@@ -6,9 +6,9 @@ const marker = 'Created from an inbound message by the inbound message ingest.';
 
 describe('GhCliInboundTaskRepository inbound-created task search', () => {
   it('returns recent open inbound-created issues in descending creation order, limited to ten', async () => {
-    const createdAt = (daysAgo: number) =>
+    const createdAt = (hoursAgo: number) =>
       new Date(
-        Date.parse('2026-12-25T00:00:00Z') - daysAgo * 86400000,
+        Date.parse('2026-12-25T00:00:00Z') - hoursAgo * 3600000,
       ).toISOString();
     const items = [
       ...Array.from({ length: 11 }, (_, index) => ({
@@ -73,15 +73,18 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
         body: `${marker}\n\nMessage ${index + 1}`,
       })),
     );
-    expect(runCommand.mock.calls[0][1]).toEqual(
-      expect.arrayContaining([
-        'q=repo:example-org/example-tasks is:issue is:open',
-        '-f',
-        'sort=created',
-        '-f',
-        'order=desc',
-      ]),
+    const argumentsPassed = runCommand.mock.calls[0][1];
+    const queryArguments = argumentsPassed.filter((argument) =>
+      argument.startsWith('q='),
     );
-    expect(runCommand.mock.calls[0][1].join(' ')).toContain(marker);
+    expect(queryArguments).toHaveLength(1);
+    expect(queryArguments[0]).toContain('repo:example-org/example-tasks');
+    expect(queryArguments[0]).toContain('is:issue');
+    expect(queryArguments[0]).toContain('is:open');
+    expect(queryArguments[0]).toContain(`"${marker}"`);
+    expect(queryArguments[0]).toContain('in:body');
+    expect(queryArguments[0]).toContain('created:>=2026-12-24T00:00:00Z');
+    expect(argumentsPassed).toContain('sort=created');
+    expect(argumentsPassed).toContain('order=desc');
   });
 });

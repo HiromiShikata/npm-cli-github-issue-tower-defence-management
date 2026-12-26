@@ -6,6 +6,7 @@ import {
   buildInboundTriagePrompt,
   parseInboundTriageOutput,
 } from './inboundTriage';
+import { inboundNewTaskBodyOf } from './inboundTaskComment';
 
 const message = (messageId: string): InboundMessage => ({
   messageId,
@@ -113,5 +114,163 @@ describe('same-event inbound triage contract', () => {
     expect(prompt).toContain(
       'record a message on one of these tasks only when',
     );
+  });
+
+  it.each([
+    {
+      name: 'action new',
+      judgement: {
+        messageId: 'first',
+        category: 'action',
+        candidateIssueUrl: 'new',
+      },
+      expected: {
+        messageId: 'first',
+        category: 'action',
+        destination: { kind: 'newTask' },
+      },
+    },
+    {
+      name: 'record candidate',
+      judgement: {
+        messageId: 'first',
+        category: 'record',
+        candidateIssueUrl: task.issueUrl,
+      },
+      expected: {
+        messageId: 'first',
+        category: 'record',
+        destination: { kind: 'existingTask', issueUrl: task.issueUrl },
+      },
+    },
+    {
+      name: 'record without destination',
+      judgement: {
+        messageId: 'first',
+        category: 'record',
+        candidateIssueUrl: null,
+      },
+      expected: {
+        messageId: 'first',
+        category: 'record',
+        destination: { kind: 'withoutDestination' },
+      },
+    },
+    {
+      name: 'ignore',
+      judgement: { messageId: 'first', category: 'ignore' },
+      expected: { messageId: 'first', category: 'ignore' },
+    },
+  ])(
+    'treats null, none, and empty same-event values as omitted for $name',
+    ({ judgement, expected }) => {
+      const items = [{ message: message('first'), candidates: [task] }];
+      const results = [undefined, null, 'none', ''].map((sameEventMessageId) =>
+        parseInboundTriageOutput(
+          JSON.stringify({
+            judgements: [
+              sameEventMessageId === undefined
+                ? judgement
+                : { ...judgement, sameEventMessageId },
+            ],
+          }),
+          items,
+        ),
+      );
+
+      expect(results).toEqual(
+        results.map(() => ({ judgements: [expected], unjudgedMessageIds: [] })),
+      );
+    },
+  );
+
+  it('ignores same-event references on ignore judgements', () => {
+    const result = parseInboundTriageOutput(
+      JSON.stringify({
+        judgements: [
+          {
+            messageId: 'second',
+            category: 'ignore',
+            sameEventMessageId: 'first',
+          },
+        ],
+      }),
+      [
+        { message: message('first'), candidates: [] },
+        { message: message('second'), candidates: [] },
+      ],
+    );
+
+    expect(result).toEqual({
+      judgements: [{ messageId: 'second', category: 'ignore' }],
+      unjudgedMessageIds: [],
+    });
+  });
+
+  it('renders 500 characters of recent inbound message text after the headers', () => {
+    const distinctiveBody = Array.from({ length: 600 }, (_, index) =>
+      String.fromCharCode(65 + (index % 26)),
+    ).join('');
+    const distinctiveMessage = message('distinctive');
+    const recentTask = {
+      ...task,
+      body: inboundNewTaskBodyOf({
+        ...distinctiveMessage,
+        body: distinctiveBody,
+      }),
+    };
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'criteria',
+      items: [{ message: message('first'), candidates: [] }],
+      recentInboundTasks: [recentTask],
+    });
+
+    expect(prompt).toContain(distinctiveBody.slice(0, 500));
+  });
+
+  it.each([
+    { category: 'action', candidateIssueUrl: task.issueUrl },
+    { category: 'record', candidateIssueUrl: task.issueUrl },
+  ])(
+    'accepts a recent task as a $category candidate',
+    ({ category, candidateIssueUrl }) => {
+      const result = parseInboundTriageOutput(
+        JSON.stringify({
+          judgements: [{ messageId: 'first', category, candidateIssueUrl }],
+        }),
+        [{ message: message('first'), candidates: [] }],
+        [task],
+      );
+
+      expect(result).toEqual({
+        judgements: [
+          {
+            messageId: 'first',
+            category,
+            destination: { kind: 'existingTask', issueUrl: task.issueUrl },
+          },
+        ],
+        unjudgedMessageIds: [],
+      });
+    },
+  );
+
+  it('drops a candidate URL absent from both candidate lists', () => {
+    const result = parseInboundTriageOutput(
+      JSON.stringify({
+        judgements: [
+          {
+            messageId: 'first',
+            category: 'record',
+            candidateIssueUrl:
+              'https://github.com/example-org/example-tasks/issues/999',
+          },
+        ],
+      }),
+      [{ message: message('first'), candidates: [] }],
+      [task],
+    );
+
+    expect(result).toEqual({ judgements: [], unjudgedMessageIds: ['first'] });
   });
 });
