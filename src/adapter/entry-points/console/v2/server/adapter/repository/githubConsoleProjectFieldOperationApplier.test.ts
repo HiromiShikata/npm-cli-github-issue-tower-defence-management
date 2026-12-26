@@ -258,7 +258,11 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
     await expect(
       applier.apply(
         projectCode,
-        operation({ kind: 'Status', statusName: 'OK', commentBody: 'Approved' }),
+        operation({
+          kind: 'Status',
+          statusName: 'OK',
+          commentBody: 'Approved',
+        }),
       ),
     ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
     expect(setup.repository.createCommentByUrl).not.toHaveBeenCalled();
