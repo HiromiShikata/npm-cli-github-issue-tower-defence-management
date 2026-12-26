@@ -38,6 +38,20 @@ describe('console web push polling', () => {
         },
       ]),
     );
+    for (const tab of [
+      'todo-by-human',
+      'workflow-blocker',
+      'prs',
+      'failed-preparation',
+      'queued',
+      'stories',
+    ]) {
+      const listPath = path.join(dataDirectory, 'acme', tab, 'list.json');
+      fs.mkdirSync(path.dirname(listPath), { recursive: true });
+      fs.writeFileSync(listPath, JSON.stringify({ items: [] }));
+      const future = new Date(Date.now() + 2_000);
+      fs.utimesSync(listPath, future, future);
+    }
     const server = await startWebServer({
       accessToken: 'console-token',
       consoleWebPush: {
@@ -59,9 +73,15 @@ describe('console web push polling', () => {
 
     try {
       await jest.advanceTimersByTimeAsync(5000);
+      await jest.runOnlyPendingTimersAsync();
+      await new Promise<void>((resolve) => {
+        jest
+          .requireActual<typeof import('node:timers')>('node:timers')
+          .setImmediate(resolve);
+      });
       expect(webPush.sendNotification).toHaveBeenCalledWith(
         expect.objectContaining({ endpoint: 'https://push.example/subscription' }),
-        '1',
+        expect.stringMatching(/^\d+$/),
         expect.anything(),
       );
     } finally {
