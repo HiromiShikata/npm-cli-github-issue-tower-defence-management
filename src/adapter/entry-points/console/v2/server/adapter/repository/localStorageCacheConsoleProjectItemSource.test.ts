@@ -308,6 +308,36 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
     await expect(source.readCurrent('UMINO-1')).rejects.toBe(settingsError);
   });
 
+  it('returns project items and warns when the preparation limit read fails', async () => {
+    const readMaximumPreparingIssuesCount = jest
+      .fn()
+      .mockRejectedValue(new Error('README fetch failed'));
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const source = createLocalStorageCacheConsoleProjectItemSource({
+        resolveProjectId: async () => 'project-1',
+        projectIssuesCacheReader: {
+          read: async () => cached([createIssue()], { 'item-1': 'updated-at' }),
+        },
+        settingsReader: {
+          readSettings: async () => ({}),
+          readMaximumPreparingIssuesCount,
+        },
+      });
+
+      await expect(source.readCurrent('UMINO-1')).resolves.toMatchObject({
+        kind: 'found',
+        project: { maximumPreparingIssuesCount: null },
+        projectItems: [expect.objectContaining({ projectItemId: 'item-1' })],
+      });
+      expect(warnSpy).toHaveBeenCalledWith(
+        'failed to read maximum preparing issues count for UMINO-1: README fetch failed',
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it('returns no stories for a story-less project', async () => {
     const source = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => 'project-1',
