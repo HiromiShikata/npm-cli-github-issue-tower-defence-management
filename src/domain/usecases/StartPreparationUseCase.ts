@@ -42,6 +42,11 @@ import {
 } from './canonicalPullRequestSelect';
 import { ensureAgentOptionAndGetId } from './ensureAgentOptionAndGetId';
 import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
+import {
+  AW_PRIORITY_DISPATCH_ENV_NAME,
+  orderOwnerRepliedFirst,
+  ownerReplyTimeOf,
+} from './ownerReplyDispatchPriority';
 import { issueReactivationTriggerIsPending } from './issueReactivationTriggerIsPending';
 import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
 import { hasAgentReportPrefix } from './isAgentReportBody';
@@ -361,6 +366,34 @@ export class StartPreparationUseCase {
       this.recordIssueStepFailure(issueUrl, stepName, error, failures);
       return { succeeded: false };
     }
+  };
+
+  private readOwnerReplyTimeByIssueUrl = async (
+    issues: readonly Issue[],
+    isTrustedAuthor: (author: string) => boolean,
+    failures: DispatchCycleFailure[],
+  ): Promise<Map<string, Date>> => {
+    const ownerReplyTimeByIssueUrl = new Map<string, Date>();
+    for (const issue of issues) {
+      try {
+        const comments =
+          await this.issueRepository.getIssueOrPullRequestComments(issue.url, {
+            issueUpdatedAt: issue.updatedAt,
+          });
+        const repliedAt = ownerReplyTimeOf(comments, isTrustedAuthor);
+        if (repliedAt !== null) {
+          ownerReplyTimeByIssueUrl.set(issue.url, repliedAt);
+        }
+      } catch (error) {
+        this.recordIssueStepFailure(
+          issue.url,
+          'read the owner reply for dispatch priority',
+          error,
+          failures,
+        );
+      }
+    }
+    return ownerReplyTimeByIssueUrl;
   };
 
   private recordIssueStepFailure = (
@@ -782,7 +815,7 @@ export class StartPreparationUseCase {
           issue.url !== eligibleUnstoriedIssue?.url &&
           !offProjectBoardIssueUrls.has(issue.url),
       );
-    const awaitingWorkspaceIssues: Issue[] =
+    const unorderedAwaitingWorkspaceIssues: Issue[] =
       eligibleUnstoriedIssue === null
         ? [
             ...storiedAwaitingWorkspaceIssues,
@@ -793,6 +826,38 @@ export class StartPreparationUseCase {
             ...storiedAwaitingWorkspaceIssues,
             ...remainingUnstoriedAwaitingWorkspaceIssues,
           ];
+    const isOwnerTrustedAuthor = (author: string): boolean =>
+      isAuthorAuthorizedForAutoStatusCheck(author, params.allowedIssueAuthors);
+    const ownerReplyPriorityCandidates =
+      unorderedAwaitingWorkspaceIssues.filter(
+        (issue) =>
+          !runningIssueUrls.has(issue.url) &&
+          !(params.preSpawned?.issueUrls.has(issue.url) ?? false) &&
+          (params.onlyIssueUrls === undefined ||
+            params.onlyIssueUrls.has(issue.url)) &&
+          this.spawnCandidateExclusionReasonOf(
+            issue,
+            params.allowedIssueAuthors,
+            params.manager,
+            now,
+            minimumIssueAgeMs,
+          ) === null,
+      );
+    const ownerReplyTimeByIssueUrl =
+      params.allowedIssueAuthors !== null &&
+      params.allowedIssueAuthors !== undefined &&
+      params.allowedIssueAuthors.length > 0
+        ? await this.readOwnerReplyTimeByIssueUrl(
+            ownerReplyPriorityCandidates,
+            isOwnerTrustedAuthor,
+            dispatchCycleFailures,
+          )
+        : new Map<string, Date>();
+    const awaitingWorkspaceIssues: Issue[] = orderOwnerRepliedFirst(
+      unorderedAwaitingWorkspaceIssues,
+      ownerReplyTimeByIssueUrl,
+    );
+    const priorityDispatchIssueUrls = new Set(ownerReplyTimeByIssueUrl.keys());
 
     const maxConcurrentWorkers = params.maxConcurrentWorkers ?? null;
     const graphqlRateLimitFloor = params.graphqlRateLimitFloor ?? null;
@@ -1623,6 +1688,9 @@ export class StartPreparationUseCase {
       }
       if (issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)) {
         spawnEnv = { ...spawnEnv, AW_RUN_LOCAL_ONLY: '1' };
+      }
+      if (priorityDispatchIssueUrls.has(issue.url)) {
+        spawnEnv = { ...spawnEnv, [AW_PRIORITY_DISPATCH_ENV_NAME]: '1' };
       }
       while (pendingLaunches.size >= MAX_CONCURRENT_AW_LAUNCHES_PER_RUN) {
         await Promise.race(pendingLaunches);
