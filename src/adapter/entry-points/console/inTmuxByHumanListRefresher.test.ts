@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  createInTmuxListRefresherBindingsResolver,
   refreshInTmuxByHumanListFiles,
   startInTmuxByHumanListRefresher,
 } from './inTmuxByHumanListRefresher';
@@ -82,6 +83,107 @@ describe('inTmuxByHumanListRefresher', () => {
     jest.useRealTimers();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
+
+  it.each([
+    {
+      name: 'resolved binding with a lazy token getter',
+      results: [{ project: { id: 'project-1' } }],
+      expectedBindings: [{ pjcode: 'demo', projectId: 'project-1' }],
+      expectedError: null,
+      expectedResolveCalls: 1,
+      callResolverTwice: false,
+    },
+    {
+      name: 'omits null projects and retries them on the next call',
+      results: [null, { project: { id: 'project-2' } }],
+      expectedBindings: [],
+      expectedRetryBindings: [{ pjcode: 'demo', projectId: 'project-2' }],
+      expectedError: null,
+      expectedResolveCalls: 2,
+      callResolverTwice: true,
+    },
+    {
+      name: 'omits thrown projects, logs the error, and retries them',
+      results: [
+        new Error('project lookup failed'),
+        { project: { id: 'project-3' } },
+      ],
+      expectedBindings: [],
+      expectedRetryBindings: [{ pjcode: 'demo', projectId: 'project-3' }],
+      expectedError:
+        'Failed to resolve console project demo: project lookup failed',
+      expectedResolveCalls: 2,
+      callResolverTwice: true,
+    },
+    {
+      name: 'uses a cached binding without resolving it again',
+      results: [{ project: { id: 'project-4' } }],
+      expectedBindings: [{ pjcode: 'demo', projectId: 'project-4' }],
+      expectedRetryBindings: [{ pjcode: 'demo', projectId: 'project-4' }],
+      expectedError: null,
+      expectedResolveCalls: 1,
+      callResolverTwice: true,
+    },
+  ])(
+    '$name',
+    async ({
+      results,
+      expectedBindings,
+      expectedRetryBindings,
+      expectedError,
+      expectedResolveCalls,
+      callResolverTwice,
+    }) => {
+      const resolveProject = jest.fn(async () => {
+        const result = results.shift();
+        if (result instanceof Error) throw result;
+        return result ?? null;
+      });
+      const resolveGithubTokenByProjectUrl = jest.fn(() => 'github-token');
+      const onError = jest.fn();
+      const resolveBindings = createInTmuxListRefresherBindingsResolver({
+        pjcodeToProjectUrl: { demo: 'https://console.example.test/demo' },
+        resolveProject,
+        resolveGithubTokenByProjectUrl,
+        onError,
+      });
+
+      const firstBindings = await resolveBindings();
+      const secondBindings = callResolverTwice
+        ? await resolveBindings()
+        : undefined;
+
+      expect(firstBindings).toHaveLength(expectedBindings.length);
+      expect(
+        firstBindings.map(({ pjcode, projectId }) => ({ pjcode, projectId })),
+      ).toEqual(expectedBindings);
+      if (expectedRetryBindings !== undefined) {
+        expect(
+          secondBindings?.map(({ pjcode, projectId }) => ({
+            pjcode,
+            projectId,
+          })),
+        ).toEqual(expectedRetryBindings);
+      }
+      expect(resolveProject).toHaveBeenCalledTimes(expectedResolveCalls);
+      if (expectedError === null) {
+        expect(onError).not.toHaveBeenCalled();
+      } else {
+        expect(onError).toHaveBeenCalledWith(expectedError);
+      }
+
+      if (
+        expectedBindings.length === 1 &&
+        expectedBindings[0].projectId === 'project-1'
+      ) {
+        expect(resolveGithubTokenByProjectUrl).not.toHaveBeenCalled();
+        expect(firstBindings[0].ghToken()).toBe('github-token');
+        expect(resolveGithubTokenByProjectUrl).toHaveBeenCalledWith(
+          'https://console.example.test/demo',
+        );
+      }
+    },
+  );
 
   it('rewrites only files whose stale entries changed', async () => {
     seedFiles(dataDir);
