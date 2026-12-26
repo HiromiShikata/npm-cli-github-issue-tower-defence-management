@@ -1,10 +1,17 @@
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import { LocalCommandDispatchHostLoadRepository } from './LocalCommandDispatchHostLoadRepository';
 
-const createRunner = (): jest.Mocked<LocalCommandRunner> => ({
-  runCommand: jest.fn(),
-  spawnInteractive: jest.fn(),
-});
+const createRunner = () => {
+  const runCommand = jest.fn<
+    ReturnType<LocalCommandRunner['runCommand']>,
+    Parameters<LocalCommandRunner['runCommand']>
+  >();
+  const runner: LocalCommandRunner = {
+    runCommand,
+    spawnInteractive: jest.fn(),
+  };
+  return { runner, runCommand };
+};
 
 describe('LocalCommandDispatchHostLoadRepository', () => {
   it.each([
@@ -26,8 +33,8 @@ describe('LocalCommandDispatchHostLoadRepository', () => {
   ])(
     'runs aw and parses host readings',
     async ({ localOnly, output, env, expected }) => {
-      const runner = createRunner();
-      runner.runCommand.mockResolvedValue({
+      const { runner, runCommand } = createRunner();
+      runCommand.mockResolvedValue({
         stdout: output,
         stderr: '',
         exitCode: 0,
@@ -38,7 +45,7 @@ describe('LocalCommandDispatchHostLoadRepository', () => {
           { localOnly },
         ),
       ).resolves.toEqual(expected);
-      expect(runner.runCommand).toHaveBeenCalledWith(
+      expect(runCommand).toHaveBeenCalledWith(
         'aw',
         ['--print-dispatch-host-load'],
         { env, timeout: 60000 },
@@ -47,8 +54,8 @@ describe('LocalCommandDispatchHostLoadRepository', () => {
   );
 
   it('ignores malformed and invalid readings', async () => {
-    const runner = createRunner();
-    runner.runCommand.mockResolvedValue({
+    const { runner, runCommand } = createRunner();
+    runCommand.mockResolvedValue({
       stdout: 'bad\nremote NaN 4\nremote -1 4\nremote 1 0\nremote 1.5 4\n',
       stderr: '',
       exitCode: 0,
@@ -62,8 +69,8 @@ describe('LocalCommandDispatchHostLoadRepository', () => {
   });
 
   it('reports a non-zero command result', async () => {
-    const runner = createRunner();
-    runner.runCommand.mockResolvedValue({
+    const { runner, runCommand } = createRunner();
+    runCommand.mockResolvedValue({
       stdout: 'partial',
       stderr: ' ssh failed \n',
       exitCode: 7,
@@ -77,8 +84,8 @@ describe('LocalCommandDispatchHostLoadRepository', () => {
   });
 
   it('reports output with no parsable host reading', async () => {
-    const runner = createRunner();
-    runner.runCommand.mockResolvedValue({
+    const { runner, runCommand } = createRunner();
+    runCommand.mockResolvedValue({
       stdout: 'garbage\n',
       stderr: '',
       exitCode: 0,
@@ -92,9 +99,9 @@ describe('LocalCommandDispatchHostLoadRepository', () => {
   });
 
   it('propagates runner rejection', async () => {
-    const runner = createRunner();
+    const { runner, runCommand } = createRunner();
     const error = new Error('runner unavailable');
-    runner.runCommand.mockRejectedValue(error);
+    runCommand.mockRejectedValue(error);
 
     await expect(
       new LocalCommandDispatchHostLoadRepository(runner).getDispatchHostLoads({
