@@ -1,4 +1,8 @@
-import { warmStoredConsoleItemVideos } from '../../lib/consoleItemDetailPrefetch';
+import {
+  pauseConsoleItemDetailPrefetch,
+  warmStoredConsoleItemVideos,
+} from '../../lib/consoleItemDetailPrefetch';
+import { protectStoredVideoItem } from '../../lib/consoleVideoPrefetch';
 import { badgeStyle } from '../../logic/colors';
 import { formatFullTimestamp } from '../../logic/relativeTime';
 import type { ConsoleFieldOption, ConsoleListItem } from '../../logic/types';
@@ -21,6 +25,8 @@ export const ConsoleItemSummary = ({
   onSelect,
 }: ConsoleListItemRowProps) => {
   const warmStoredMedia = (): void => {
+    pauseConsoleItemDetailPrefetch();
+    protectStoredVideoItem(item.url);
     void warmStoredConsoleItemVideos(item.url).catch((cause: unknown) => {
       console.warn(`Failed to warm stored media for ${item.url}:`, cause);
     });
