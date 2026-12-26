@@ -452,14 +452,14 @@ describe('ProcessInboundMessagesUseCase', () => {
       },
     ]);
     expect(fakes.findTaskByExactTitleUpdatedSince).toHaveBeenCalledWith({
-      taskRepository: project,
+      taskRepository: project.taskRepository,
       title: '連絡の記録（宛先なし） 2026-12-13',
       updatedSinceIso: '2026-12-13T00:00:00Z',
     });
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
     expect(inboundDigestIssueBody).not.toContain('Conversation id:');
     expect(fakes.createTask).toHaveBeenCalledWith({
-      taskRepository: project,
+      taskRepository: project.taskRepository,
       title: '連絡の記録（宛先なし） 2026-12-13',
       body: inboundDigestIssueBody,
       labelNames: project.newTaskLabelNames,
@@ -1202,7 +1202,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     now = new Date('2026-12-14T00:00:00Z');
     await useCase.execute({ ...input, messages: [message('m2')] });
     expect(fakes.findTaskByExactTitleUpdatedSince).toHaveBeenNthCalledWith(2, {
-      taskRepository: project,
+      taskRepository: project.taskRepository,
       title: '連絡の記録（宛先なし） 2026-12-14',
       updatedSinceIso: '2026-12-14T00:00:00Z',
     });
@@ -2278,7 +2278,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
     expect(fakes.createTask).toHaveBeenCalledWith(
       expect.objectContaining({
-        taskRepository: project,
+        taskRepository: project.taskRepository,
         labelNames: ['inbound-message'],
       }),
     );

@@ -6255,7 +6255,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
         {
           html_url: 'https://github.com/example-org/other-repo/issues/5',
           title: 'Other repository task',
-          body: 'No term in the body',
+          body: 'Unrelated body',
         },
       ],
       {
@@ -6314,7 +6314,10 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
     expect(runCommand.mock.calls.map(([, args]) => args)).toEqual(
       expect.arrayContaining([
         expect.arrayContaining([
-          'repos/example-org/example-tasks/issues?state=open&since=2026-12-19T00:00:00.000Z&per_page=100',
+          `repos/example-org/example-tasks/issues?state=open&since=${new Date(
+            new Date('2026-12-26T00:00:00Z').getTime() -
+              RECENT_OPEN_ISSUE_WINDOW_MS,
+          ).toISOString()}&per_page=100`,
         ]),
       ]),
     );
