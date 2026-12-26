@@ -108,7 +108,7 @@ describe('ProcessInboundMessagesUseCase search fan-out', () => {
     expect(fakes.anySearch).toHaveBeenCalledWith(
       project.taskRepository,
       ['123456', '234567', '345678'],
-      { includeComments: true },
+      { includeComments: true, includeInboundWrittenComments: true },
     );
     expect(
       fakes.search.mock.calls.filter((call: unknown[]) =>
