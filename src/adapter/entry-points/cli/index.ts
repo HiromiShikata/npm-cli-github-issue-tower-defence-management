@@ -358,6 +358,24 @@ type ServeWebOptions = {
   fleetConfigFilePath?: string;
 };
 
+const consoleWebPushOptionsFromConfig = (
+  config: ConfigFile,
+): ConsoleWebPushOptions | undefined => {
+  if (config.consoleWebPushEnabled !== true) return undefined;
+  const {
+    consoleWebPushVapidPublicKey: vapidPublicKey,
+    consoleWebPushVapidPrivateKey: vapidPrivateKey,
+    consoleWebPushVapidSubject: vapidSubject,
+  } = config;
+  if (
+    typeof vapidPublicKey !== 'string' ||
+    typeof vapidPrivateKey !== 'string' ||
+    typeof vapidSubject !== 'string'
+  )
+    return undefined;
+  return { vapidPublicKey, vapidPrivateKey, vapidSubject };
+};
+
 type OwnerCallFileAppendOptions = {
   session: string;
   calledAt: string;
@@ -1794,6 +1812,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
           return { vapidPublicKey, vapidPrivateKey, vapidSubject };
         })()
       : undefined;
+  const consoleWebPush = consoleWebPushOptionsFromConfig(config);
 
   await startWebServer({
     accessToken,

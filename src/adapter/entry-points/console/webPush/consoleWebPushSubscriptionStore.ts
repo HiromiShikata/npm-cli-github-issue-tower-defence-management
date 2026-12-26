@@ -18,6 +18,8 @@ export type ConsoleWebPushSubscriptionStore = {
 };
 
 export class FileSystemConsoleWebPushSubscriptionStore implements ConsoleWebPushSubscriptionStore {
+  private operation: Promise<void> = Promise.resolve();
+
   constructor(private readonly filePath: string) {}
 
   async list(): Promise<ConsoleWebPushSubscriptionRecord[]> {
@@ -41,28 +43,60 @@ export class FileSystemConsoleWebPushSubscriptionStore implements ConsoleWebPush
   }
 
   async save(record: ConsoleWebPushSubscriptionRecord): Promise<void> {
-    const records = await this.list();
-    const index = records.findIndex(
-      (entry) => entry.endpoint === record.endpoint,
-    );
-    if (index >= 0) records[index] = record;
-    else records.push(record);
-    await fs.promises.mkdir(path.dirname(this.filePath), { recursive: true });
-    const temporaryPath = `${this.filePath}.${process.pid}.tmp`;
-    await fs.promises.writeFile(temporaryPath, JSON.stringify(records));
-    await fs.promises.rename(temporaryPath, this.filePath);
+    await this.enqueue(async () => {
+      const records = await this.list();
+      const index = records.findIndex(
+        (entry) => entry.endpoint === record.endpoint,
+      );
+      if (index >= 0) records[index] = record;
+      else records.push(record);
+      await this.write(records);
+    });
   }
 
   async delete(endpoint: string): Promise<void> {
-    const records = (await this.list()).filter(
-      (entry) => entry.endpoint !== endpoint,
-    );
+    await this.enqueue(async () => {
+      const records = (await this.list()).filter(
+        (entry) => entry.endpoint !== endpoint,
+      );
+      await this.write(records);
+    });
+  }
+
+  private async enqueue(operation: () => Promise<void>): Promise<void> {
+    const previous = this.operation;
+    const current = previous.then(operation, operation);
+    this.operation = current.catch(() => undefined);
+    await current;
+  }
+
+  private async write(records: ConsoleWebPushSubscriptionRecord[]): Promise<void> {
     await fs.promises.mkdir(path.dirname(this.filePath), { recursive: true });
     const temporaryPath = `${this.filePath}.${process.pid}.tmp`;
     await fs.promises.writeFile(temporaryPath, JSON.stringify(records));
     await fs.promises.rename(temporaryPath, this.filePath);
   }
 }
+
+const storesByOptions = new WeakMap<object, ConsoleWebPushSubscriptionStore>();
+
+export const getConsoleWebPushSubscriptionStore = (input: {
+  optionsKey: object;
+  dataDirectory: string;
+  actionStoreDirectory: string | null | undefined;
+}): ConsoleWebPushSubscriptionStore => {
+  const existing = storesByOptions.get(input.optionsKey);
+  if (existing !== undefined) return existing;
+  const store = new FileSystemConsoleWebPushSubscriptionStore(
+    path.join(
+      input.actionStoreDirectory ?? input.dataDirectory,
+      'console-web-push',
+      'subscriptions.json',
+    ),
+  );
+  storesByOptions.set(input.optionsKey, store);
+  return store;
+};
 
 const isSubscriptionRecord = (
   value: unknown,
