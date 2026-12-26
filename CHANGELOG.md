@@ -1,3 +1,13 @@
+# [2.306.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.4...v2.306.0) (2026-12-26)
+
+### Bug Fixes
+
+* **intmux:** drop in-tmux-by-human entries whose live status left the list ([#4424](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4424)) ([b7a385c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b7a385c2e1b98ad52c603b210d8d100bb79b93e5))
+
+### Features
+
+* **console-v2:** add the V2 item detail page ([#4381](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4381)) ([bcb0752](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bcb0752d4ee91fd69cb3b339e5d78d4003999ffb))
+
 ## [2.305.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.3...v2.305.4) (2026-12-26)
 
 ### Bug Fixes
