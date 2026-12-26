@@ -6,8 +6,12 @@ import type {
 export const createHttpServerGateway = (
   fetchRequest: typeof fetch,
 ): ServerGateway => ({
-  readChangesAfter: async () => ({ kind: 'upToDate', latestRevision: 0 }),
-  readFullSnapshot: async () => ({ kind: 'unknownProject' }),
+  readChangesAfter: async () => {
+    throw new Error('readChangesAfter is not implemented');
+  },
+  readFullSnapshot: async () => {
+    throw new Error('readFullSnapshot is not implemented');
+  },
   submitOperation: async (
     pjcode: string,
     operation: ServerOperationSubmitInput,
