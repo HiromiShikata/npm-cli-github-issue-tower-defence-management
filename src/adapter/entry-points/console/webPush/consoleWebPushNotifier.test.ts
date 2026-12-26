@@ -56,6 +56,28 @@ describe('notifyConsoleWebPushSubscriptions', () => {
     });
   });
 
+  it('sends when another project advanced after the last push, even though the newest project did not change', async () => {
+    const record = {
+      ...subscription('https://push.example/one'),
+      lastSentRevision: 12,
+      lastSentAt: null,
+    };
+    const { store } = storeFor([record]);
+    const send = jest.fn(async () => undefined);
+
+    await notifyConsoleWebPushSubscriptions({
+      store,
+      currentRevision: 13,
+      send,
+      now: () => 100_000,
+    });
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ endpoint: 'https://push.example/one' }),
+      '13',
+    );
+  });
+
   it.each([
     { name: 'same revision', revision: 1, lastSentAt: null },
     {
