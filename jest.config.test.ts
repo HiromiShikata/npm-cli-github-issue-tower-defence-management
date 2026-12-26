@@ -97,11 +97,15 @@ describe('jest.config.js project split between the blocking test run and the liv
     ]).filter(isTestFilePath);
 
     expect(
-      listedTestFilePaths.map((filePath) => path.basename(filePath)),
-    ).toEqual([
-      'GraphqlProjectItemRepository.integration.test.ts',
-      'githubConsoleProjectFieldOperationApplier.integration.test.ts',
-    ]);
+      listedTestFilePaths
+        .map((filePath) => path.basename(filePath))
+        .sort(),
+    ).toEqual(
+      [
+        'GraphqlProjectItemRepository.integration.test.ts',
+        'githubConsoleProjectFieldOperationApplier.integration.test.ts',
+      ].sort(),
+    );
   });
 
   it('still lists the trimmed GraphqlProjectItemRepository.test.ts and the pre-existing live-credentialed GoogleSpreadsheetRepository.integration.test.ts and KySlackRepository.test.ts when selecting the backend project', () => {
