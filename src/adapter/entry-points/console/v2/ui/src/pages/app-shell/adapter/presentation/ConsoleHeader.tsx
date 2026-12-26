@@ -34,9 +34,9 @@ export type ConsoleHeaderProps = {
   projectList?: string[];
   githubProjectUrl?: string;
   generatedAt?: string | null;
+  tabCounts?: Partial<Record<ProjectTabName, number>>;
+  isLoading?: boolean;
 };
-
-const tabBadgeCount = 0;
 
 const TimerSettingsDialog = ({
   settings,
@@ -116,16 +116,11 @@ export const ConsoleHeader = ({
   onSaveTimerSettings = async () => undefined,
   onClearTimerStart = () => undefined,
   projectList = [pjcode],
-  githubProjectUrl = '#',
+  githubProjectUrl,
   generatedAt = null,
+  tabCounts = {},
+  isLoading = false,
 }: ConsoleHeaderProps) => {
-  const resolvedTimerSettings = timerSettings;
-  const resolvedTimerStart = timerStart;
-  const resolvedTimerNow = timerNow;
-  const resolvedTimerProjectMinutes = timerProjectMinutes;
-  const resolvedSaveTimerSettings = onSaveTimerSettings;
-  const resolvedClearTimerStart = onClearTimerStart;
-  const resolvedProjectList = projectList;
   return (
     <ConsoleHeaderContent
       pjcode={pjcode}
@@ -133,15 +128,17 @@ export const ConsoleHeader = ({
       selectedVersion={selectedVersion}
       rejectedOperationCount={rejectedOperationCount}
       onSelectVersion={onSelectVersion}
-      timerSettings={resolvedTimerSettings}
-      timerStart={resolvedTimerStart}
-      timerNow={resolvedTimerNow}
-      timerProjectMinutes={resolvedTimerProjectMinutes}
-      onSaveTimerSettings={resolvedSaveTimerSettings}
-      onClearTimerStart={resolvedClearTimerStart}
-      projectList={resolvedProjectList}
+      timerSettings={timerSettings}
+      timerStart={timerStart}
+      timerNow={timerNow}
+      timerProjectMinutes={timerProjectMinutes}
+      onSaveTimerSettings={onSaveTimerSettings}
+      onClearTimerStart={onClearTimerStart}
+      projectList={projectList}
       githubProjectUrl={githubProjectUrl}
       generatedAt={generatedAt}
+      tabCounts={tabCounts}
+      isLoading={isLoading}
     />
   );
 };
@@ -157,6 +154,8 @@ type ConsoleHeaderContentProps = Omit<
   | 'projectList'
   | 'githubProjectUrl'
   | 'generatedAt'
+  | 'tabCounts'
+  | 'isLoading'
 > & {
   timerSettings: TimerSettings;
   timerStart: number | null;
@@ -165,8 +164,10 @@ type ConsoleHeaderContentProps = Omit<
   onSaveTimerSettings: (settings: TimerSettings) => Promise<void>;
   onClearTimerStart: () => void;
   projectList: string[];
-  githubProjectUrl: string;
+  githubProjectUrl?: string;
   generatedAt: string | null;
+  tabCounts: Partial<Record<ProjectTabName, number>>;
+  isLoading: boolean;
 };
 
 const ConsoleHeaderContent = ({
@@ -184,6 +185,8 @@ const ConsoleHeaderContent = ({
   projectList,
   githubProjectUrl,
   generatedAt,
+  tabCounts,
+  isLoading,
 }: ConsoleHeaderContentProps) => {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
@@ -192,6 +195,8 @@ const ConsoleHeaderContent = ({
       ? null
       : Math.max(0, timerProjectMinutes * 60000 - (timerNow - timerStart));
   const timerExpired = timerRemaining === 0 && timerStart !== null;
+  const snapshotAge =
+    generatedAt === null ? null : formatSnapshotAge(generatedAt, timerNow);
   useEffect(() => {
     if (timerStart !== null && !timerSettings.timerMode) onClearTimerStart();
   }, [timerSettings.timerMode, timerStart, onClearTimerStart]);
@@ -225,14 +230,16 @@ const ConsoleHeaderContent = ({
             ))}
           </div>
         )}
-        <a
-          href={githubProjectUrl}
-          target="_blank"
-          rel="noreferrer"
-          aria-label="Open GitHub project"
-        >
-          ↗
-        </a>
+        {githubProjectUrl && (
+          <a
+            href={githubProjectUrl}
+            target="_blank"
+            rel="noreferrer"
+            aria-label="Open GitHub project"
+          >
+            ↗
+          </a>
+        )}
         <button
           type="button"
           aria-label="Timer"
@@ -249,9 +256,12 @@ const ConsoleHeaderContent = ({
             onClose={() => setDialogOpen(false)}
           />
         )}
-        {generatedAt !== null && (
-          <span data-testid="console-snapshot-age" title={generatedAt}>
-            snapshot: {formatSnapshotAge(generatedAt, timerNow)}
+        {snapshotAge !== null && (
+          <span
+            data-testid="console-snapshot-age"
+            title={generatedAt ?? undefined}
+          >
+            snapshot: {snapshotAge}
           </span>
         )}
         <div className="ml-auto flex items-center gap-3">
@@ -303,19 +313,28 @@ const ConsoleHeaderContent = ({
         aria-label="Console tabs"
         className="flex flex-nowrap gap-0 overflow-x-auto px-2"
       >
-        {PROJECT_TAB_NAMES.map((name) => (
-          <Link
-            key={name}
-            to="/projects/$pjcode/$tabSegment"
-            params={{ pjcode, tabSegment: PROJECT_TAB_URL_SEGMENTS[name] }}
-            data-tab={name}
-            aria-current={name === tabName ? 'page' : undefined}
-            className={`flex h-[41px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-[14px] py-[10px] text-[0.8125rem] leading-[1.2] text-[#8b949e] hover:bg-[#21262d] ${name === tabName ? 'border-[#2f81f7] bg-[rgba(47,129,247,0.15)] font-bold text-[#e6edf3]' : 'border-transparent font-medium'}`}
-          >
-            {TAB_LABELS[name]}
-            <Badge data-testid="console-tab-badge">{tabBadgeCount}</Badge>
-          </Link>
-        ))}
+        {PROJECT_TAB_NAMES.map((name) => {
+          const count = tabCounts[name] ?? 0;
+          if (count === 0 && name !== tabName && !isLoading)
+            return (
+              <span key={name} aria-hidden="true" className="sr-only">
+                {TAB_LABELS[name]}
+              </span>
+            );
+          return (
+            <Link
+              key={name}
+              to="/projects/$pjcode/$tabSegment"
+              params={{ pjcode, tabSegment: PROJECT_TAB_URL_SEGMENTS[name] }}
+              data-tab={name}
+              aria-current={name === tabName ? 'page' : undefined}
+              className={`flex h-[41px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-[14px] py-[10px] text-[0.8125rem] leading-[1.2] text-[#8b949e] hover:bg-[#21262d] ${name === tabName ? 'border-[#2f81f7] bg-[rgba(47,129,247,0.15)] font-bold text-[#e6edf3]' : 'border-transparent font-medium'}`}
+            >
+              {TAB_LABELS[name]}
+              <Badge data-testid="console-tab-badge">{count}</Badge>
+            </Link>
+          );
+        })}
       </nav>
     </header>
   );
@@ -326,10 +345,12 @@ const formatRemaining = (milliseconds: number): string => {
   return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 };
 
-const formatSnapshotAge = (generatedAt: string, now: number): string => {
+const formatSnapshotAge = (generatedAt: string, now: number): string | null => {
+  const generatedAtMilliseconds = new Date(generatedAt).getTime();
+  if (Number.isNaN(generatedAtMilliseconds)) return null;
   const ageSeconds = Math.max(
     0,
-    Math.floor((now - new Date(generatedAt).getTime()) / 1000),
+    Math.floor((now - generatedAtMilliseconds) / 1000),
   );
   return ageSeconds < 60
     ? `${ageSeconds}s ago`

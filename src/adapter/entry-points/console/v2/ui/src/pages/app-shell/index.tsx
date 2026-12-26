@@ -1,5 +1,5 @@
 import { Outlet, useLocation, useParams } from '@tanstack/react-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   readStoredConsoleVersionValue,
   writeStoredConsoleVersionValue,
@@ -7,12 +7,18 @@ import {
 import { dexieOpenLocalStore } from '../../adapter/repository/dexieLocalStore';
 import { useRejectedOperationCount } from '../../adapter/repository/useRejectedOperationCount';
 import { parseConsoleVersionPreference } from '../../domain/ConsoleVersion';
+import type { Project } from '../../domain/Project';
+import {
+  isProjectItemInTab,
+  type ProjectTabName,
+} from '../../domain/ProjectTab';
 import { parseProjectTabName } from '../../domain/ProjectTabUrlSegment';
 import type { TimerSettings } from '../../domain/TimerSettings';
 import { decideConsoleVersionStartupRedirect } from '../../usecase/consoleVersionStartupRedirect';
 import { pendingOperationCreate } from '../../usecase/pendingOperationCreate';
 import { switchConsoleVersion } from '../../usecase/switchConsoleVersion';
 import { ConsoleHeader } from './adapter/presentation/ConsoleHeader';
+import { heldProjectsRead } from './adapter/repository/heldProjectCodesRead';
 
 export const AppShell = () => {
   const params = useParams({ strict: false }) as {
@@ -57,31 +63,18 @@ export const AppShell = () => {
     }
   });
   const [timerNow, setTimerNow] = useState(() => Date.now());
-  const [snapshotGeneratedAt] = useState<string | null>(() => {
-    const stored = window.localStorage.getItem('console-snapshot-generated-at');
-    if (stored !== null) return stored;
-    if (
-      window.sessionStorage.getItem('console-snapshot-generated-at-seen') !==
-      null
-    )
-      return null;
-    window.sessionStorage.setItem('console-snapshot-generated-at-seen', 'true');
-    const generatedAt = '2026-06-18T01:22:09.000Z';
-    window.localStorage.setItem('console-snapshot-generated-at', generatedAt);
-    return generatedAt;
-  });
+  const [snapshotGeneratedAt] = useState<string | null>(() =>
+    window.localStorage.getItem('console-snapshot-generated-at'),
+  );
   const timerProjectMinutes = timerSettings.projectMinutes[pjcode] ?? 30;
   const [localStore, setLocalStore] = useState<Awaited<
     ReturnType<typeof dexieOpenLocalStore>
   > | null>(null);
-  const fallbackProject = useMemo(
-    () => ({
-      pjcode,
-      name: pjcode,
-      githubProjectUrl: 'https://github.com/orgs/HiromiShikata/projects/1',
-    }),
-    [pjcode],
-  );
+  const [project, setProject] = useState<Project | undefined>(undefined);
+  const [projectList, setProjectList] = useState<string[]>([]);
+  const [tabCounts, setTabCounts] = useState<
+    Partial<Record<ProjectTabName, number>>
+  >({});
 
   useEffect(() => {
     let active = true;
@@ -93,6 +86,51 @@ export const AppShell = () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (!localStore || pjcode === '') return;
+    let active = true;
+    void Promise.all([
+      localStore.repositories.storyRepository.listByProject(pjcode),
+      localStore.repositories.projectItemRepository.listByProject(pjcode),
+      heldProjectsRead(),
+    ]).then(([stories, items, heldProjects]) => {
+      if (!active) return;
+      const loadedProject = heldProjects.find(
+        (candidate) => candidate.pjcode === pjcode,
+      );
+      setProject(loadedProject);
+      setProjectList(heldProjects.map((candidate) => candidate.pjcode));
+      const context = {
+        assigneeLogin: loadedProject?.assigneeLogin ?? '',
+        workflowBlockerStoryName:
+          loadedProject?.workflowBlockerStoryName ?? null,
+        stories,
+        now: new Date(),
+      };
+      setTabCounts(
+        Object.fromEntries(
+          (
+            [
+              'TodoByHuman',
+              'AwaitingOwner',
+              'FailedPreparation',
+              'WorkflowBlocker',
+              'Queued',
+              'Stories',
+            ] as const
+          ).map((tab) => [
+            tab,
+            items.filter((item) => isProjectItemInTab(tab, item, context))
+              .length,
+          ]),
+        ),
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [localStore, pjcode]);
 
   useEffect(() => {
     if (timerStart === null) return;
@@ -107,7 +145,6 @@ export const AppShell = () => {
     );
     setTimerSettings(settings);
     if (localStore && pjcode !== '') {
-      await localStore.repositories.projectRepository.save(fallbackProject);
       await pendingOperationCreate({
         localStore: localStore.repositories,
         clock: { now: () => new Date() },
@@ -163,13 +200,11 @@ export const AppShell = () => {
           window.localStorage.removeItem('consoleProjectTimerStart');
           setTimerStart(null);
         }}
-        projectList={
-          Object.keys(timerSettings.projectMinutes).length > 0
-            ? Object.keys(timerSettings.projectMinutes)
-            : [pjcode, 'beta']
-        }
-        githubProjectUrl={fallbackProject.githubProjectUrl}
+        projectList={projectList}
+        githubProjectUrl={project?.githubProjectUrl}
         generatedAt={snapshotGeneratedAt}
+        tabCounts={tabCounts}
+        isLoading={localStore === null || project === undefined}
       />
       <main className="flex-1 text-[#e6edf3]">
         <Outlet />
