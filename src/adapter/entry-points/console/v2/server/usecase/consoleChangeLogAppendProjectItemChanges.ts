@@ -112,7 +112,9 @@ export const consoleChangeLogAppendProjectItemChanges =
           recordedProjectItemsById.delete(entry.change.projectItemId);
         }
       }
-      const effectiveRecordedProjectItems = [...recordedProjectItemsById.values()];
+      const effectiveRecordedProjectItems = [
+        ...recordedProjectItemsById.values(),
+      ];
       const storyRecordRepository = dependencies.storyRecordRepository ?? {
         load: async () => undefined,
         save: async () => undefined,
