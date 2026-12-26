@@ -1,5 +1,5 @@
 import type http from 'node:http';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it } from '@jest/globals';
 import { createHttpServerGateway } from '../../../ui/src/adapter/repository/httpServerGateway';
 import { createSseServerChangeStream } from '../../../ui/src/adapter/repository/sseServerChangeStream';
 import type { ConsoleChangeLog } from '../../domain/consoleChangeLog';
@@ -107,7 +107,15 @@ const createNetworkEventSource = (token: string) => (url: string | URL) => {
     (event: { lastEventId?: string }) => void
   >();
   let closed = false;
-  const source = {
+  const source: {
+    addEventListener: (
+      type: string,
+      listener: (event: { lastEventId?: string }) => void,
+    ) => void;
+    close: () => void;
+    readyState: number;
+    onerror: (() => void) | null;
+  } = {
     addEventListener: (
       type: string,
       listener: (event: { lastEventId?: string }) => void,
@@ -116,7 +124,7 @@ const createNetworkEventSource = (token: string) => (url: string | URL) => {
       closed = true;
     },
     readyState: 1,
-    onerror: null as (() => void) | null,
+    onerror: null,
   };
   void fetch(url, { headers: { 'x-pv-token': token } })
     .then(async (result) => {
