@@ -83,7 +83,7 @@ describe('projectItemDetailSync', () => {
 
       await expect(
         projectItemDetailSync(gateway, localStore)('project-a', 'item-a'),
-      ).resolves.toBe('notReached');
+      ).resolves.toBe(result.kind);
       await expect(
         localStore.projectItemDetailRepository.find('item-a'),
       ).resolves.toEqual(detail);
