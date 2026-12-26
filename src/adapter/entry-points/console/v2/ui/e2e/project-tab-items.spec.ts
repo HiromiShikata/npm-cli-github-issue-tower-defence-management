@@ -18,16 +18,6 @@ const itemStatuses = [
   },
 ] as const;
 
-const v1StatusBadge = {
-  padding: '0px 6px',
-  fontSize: '11.25px',
-  lineHeight: 'normal',
-  borderRadius: '6px',
-  borderColor: 'rgb(56, 139, 253)',
-  backgroundColor: 'rgba(56, 139, 253, 0.1)',
-  color: 'rgb(56, 139, 253)',
-};
-
 const v1AwaitingOwnerGaps = {
   summaryToAction: 0,
   actionToStoryBorder: 0,
@@ -762,20 +752,14 @@ test('matches V1 status badge presentation', async ({ page }) => {
   await page.goto(`/v2/projects/${projectCode}`);
   await openTab(page, 'Todo by human', 'todo', 'Alpha Delivery Story');
 
-  const badge = page
-    .locator('[data-item-id="item-todo-00"]')
-    .locator('.console-item-status-badge');
-  await expect(badge).toHaveCount(1);
-  await expect(badge).toHaveCSS('padding', v1StatusBadge.padding);
-  await expect(badge).toHaveCSS('font-size', v1StatusBadge.fontSize);
-  await expect(badge).toHaveCSS('line-height', v1StatusBadge.lineHeight);
-  await expect(badge).toHaveCSS('border-radius', v1StatusBadge.borderRadius);
-  await expect(badge).toHaveCSS('border-color', v1StatusBadge.borderColor);
-  await expect(badge).toHaveCSS(
-    'background-color',
-    v1StatusBadge.backgroundColor,
+  const row = page.locator('[data-item-id="item-todo-00"]');
+  // V1 has no visible status text or status badge styling to compare.
+  await expect(row.locator('.console-item-status-badge')).toHaveCount(0);
+  await expect(row).not.toContainText('Todo by human');
+  await expect(row.locator('svg[role="img"]').first()).toHaveCSS(
+    'fill',
+    'rgb(63, 185, 80)',
   );
-  await expect(badge).toHaveCSS('color', v1StatusBadge.color);
 });
 
 test('matches V1 Awaiting Owner vertical gaps', async ({ page }) => {
@@ -848,11 +832,19 @@ test('matches V1 item tab font sizes at a 1280px viewport', async ({
   await page.goto(`/v2/projects/${projectCode}`);
   await openTab(page, 'Awaiting Owner', 'awaiting', 'Beta Operations Story');
 
-  await expect(
-    page.locator(
-      '[data-item-id="item-awaiting-00"] .console-item-status-badge',
-    ),
-  ).toHaveCSS('font-size', '19.5px');
+  const row = page.locator('[data-item-id="item-awaiting-00"]');
+  await expect(row.locator('.console-item-title')).toHaveCSS(
+    'font-size',
+    '23.5638px',
+  );
+  await expect(row.locator('.console-item-sub')).toHaveCSS(
+    'font-size',
+    '20.3138px',
+  );
+  await expect(row.locator('.console-item-pill').first()).toHaveCSS(
+    'font-size',
+    '17.875px',
+  );
   await expect(page.locator('.console-group-count')).toHaveCSS(
     'font-size',
     '19.5px',
