@@ -210,6 +210,56 @@ describe('counterparty keys in record text', () => {
       );
     }
   });
+
+  it('ignores company names describing an inbound message and keeps send destinations', () => {
+    const cases = [
+      {
+        name: 'from directly',
+        text: '株式会社ｗｉｄｇｅｔからのお問い合わせの返信',
+        expected: [],
+      },
+      {
+        name: 'from after a full-width parenthesised reading',
+        text: '株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信',
+        expected: [],
+      },
+      {
+        name: 'from after a half-width parenthesised reading',
+        text: '株式会社widget (Widget)からのお問い合わせの返信',
+        expected: [],
+      },
+      {
+        name: 'from with an alternate particle',
+        text: '株式会社ｗｉｄｇｅｔよりお問い合わせ',
+        expected: [],
+      },
+      {
+        name: 'destination with 宛',
+        text: '株式会社ｗｉｄｇｅｔ 宛（ポータルのフォーム）',
+        expected: [{ kind: 'companyName', value: 'widget' }],
+      },
+      {
+        name: 'destination with へ',
+        text: '株式会社ｗｉｄｇｅｔへ',
+        expected: [{ kind: 'companyName', value: 'widget' }],
+      },
+      {
+        name: 'destination with に',
+        text: '株式会社ｗｉｄｇｅｔに送信',
+        expected: [{ kind: 'companyName', value: 'widget' }],
+      },
+      {
+        name: 'company name in a table cell',
+        text: '| 株式会社ｗｉｄｇｅｔ | ポータル |',
+        expected: [{ kind: 'companyName', value: 'widget' }],
+      },
+    ];
+
+    for (const testCase of cases)
+      expect(counterpartyKeysInRecordText(testCase.text, ownDomains)).toEqual(
+        testCase.expected,
+      );
+  });
 });
 
 describe('counterparty record owner resolution', () => {

@@ -11,6 +11,7 @@ import type {
 } from './adapter-interfaces/InboundTriageRepository';
 import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
 import type { CounterpartyRecordTask } from '../services/inboundMessage/inboundCounterpartyKey';
+import { counterpartyKeysInRecordText } from '../services/inboundMessage/inboundCounterpartyKey';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
 type CounterpartyRecordTaskFixture = CounterpartyRecordTask & {
@@ -585,6 +586,72 @@ describe('portal relay company-name routing', () => {
     );
     expect(actual.commentOnTask).not.toHaveBeenCalledWith(
       relayAddressTask.issueUrl,
+      expect.any(String),
+    );
+  });
+
+  it('routes a second portal relay reply to the send record, not an earlier received-from mention', async () => {
+    const sendTask = owner('97');
+    const reportTask = owner('98');
+    const companyKey = counterpartyKeysInRecordText(
+      '2026-12-25T03:58:51Z 株式会社ｗｉｄｇｅｔ 宛（ポータルのフォーム）',
+      ownerDomains,
+    )[0];
+    const receivedFromKey = counterpartyKeysInRecordText(
+      '2026-12-26T00:49:04Z のポータルの「株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信」',
+      ownerDomains,
+    )[0];
+    expect(companyKey).toEqual({ kind: 'companyName', value: 'widget' });
+    expect(receivedFromKey).toEqual(companyKey);
+
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...sendTask,
+          recordedCounterpartyKeys: [
+            {
+              key: companyKey,
+              recordedAtIso: '2026-12-25T03:58:51Z',
+              commentCreatedAtIso: '2026-12-25T03:58:51Z',
+            },
+          ],
+          replies: [
+            {
+              key: companyKey,
+              repliedAtIso: '2026-12-25T04:30:00Z',
+            },
+          ],
+        },
+        {
+          ...reportTask,
+          recordedCounterpartyKeys: [
+            {
+              key: receivedFromKey,
+              recordedAtIso: '2026-12-26T00:49:04Z',
+              commentCreatedAtIso: '2026-12-26T00:49:04Z',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'reply@e-uchina.net',
+        sentAtIso: '2026-12-26T01:00:00Z',
+        subject:
+          '【ポータル】株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.triageRun).not.toHaveBeenCalled();
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      sendTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      reportTask.issueUrl,
       expect.any(String),
     );
   });
