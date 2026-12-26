@@ -1223,6 +1223,14 @@ defaultAgentName: readme-agent
       expect(getInTmuxProjectOrderArg()).toEqual(['alpha', 'beta']);
     });
 
+    it('passes a live issue state resolver to the in-tmux writer', async () => {
+      const handler = new HandleScheduledEventUseCaseHandler();
+      await handler.handle('config.yml', false);
+
+      const call = MockedWriteInTmuxByHumanData.mock.calls[0];
+      expect(call?.[0].liveIssueStatesOf).toEqual(expect.any(Function));
+    });
+
     it('should fall back to the config value when the override argument is omitted', async () => {
       jest.mocked(fs.readFileSync).mockReturnValue(
         YAML.stringify({
