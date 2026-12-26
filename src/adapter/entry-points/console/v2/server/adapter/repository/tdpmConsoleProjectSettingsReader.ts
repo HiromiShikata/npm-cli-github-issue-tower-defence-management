@@ -4,10 +4,15 @@ import {
 } from '../../../../../cli/consoleListsProjectSettings';
 import { parseProjectReadmeConfig } from '../../../../../cli/projectConfig';
 import type { LocalStorageCacheRepository } from '../../../../../../repositories/LocalStorageCacheRepository';
-import {
-  extractProjectOwner,
-  type ConsoleGithubTokenResolver,
-} from '../../../../consoleGithubTokenResolver';
+
+type ConsoleGithubTokenResolver = (repositoryOwner: string) => string;
+
+const projectOwnerOf = (projectUrl: string): string | null => {
+  const match = projectUrl.match(
+    /^https:\/\/github\.com\/(?:orgs|users)\/([A-Za-z0-9._-]+)\/projects\/\d+/,
+  );
+  return match ? match[1] : null;
+};
 
 export type ConsoleProjectSettingsFields = {
   assigneeLogin?: string;
@@ -68,7 +73,7 @@ export const createTdpmConsoleProjectSettingsReader = (input: {
     };
   },
   readMaximumPreparingIssuesCount: async (pjcode, projectUrl) => {
-    const projectOwner = extractProjectOwner(projectUrl);
+    const projectOwner = projectOwnerOf(projectUrl);
     if (projectOwner === null)
       throw new Error(
         `cannot determine project owner from project URL ${projectUrl}`,
