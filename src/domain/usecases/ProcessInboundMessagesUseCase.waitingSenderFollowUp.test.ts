@@ -12,6 +12,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-org/example-tasks',
+  projectUrl: 'https://github.com/users/example-org/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -311,7 +312,10 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       body: 'Waiting task body without the company name.',
     };
     const termSearch = jest.fn(
-      async (_repository: string, term: string): Promise<CandidateTask[]> =>
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        term: string,
+      ): Promise<CandidateTask[]> =>
         term === '株式会社サンプルハウジング' ? [task] : [],
     );
     const fakes = fakesWith(
@@ -343,7 +347,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     );
     expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
     expect(termSearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       '株式会社サンプルハウジング',
       expect.objectContaining({ includeComments: true }),
     );
@@ -357,8 +361,10 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       body: `Contact: ${contactAddress}`,
     };
     const termSearch = jest.fn(
-      async (_repository: string, term: string): Promise<CandidateTask[]> =>
-        term === contactAddress ? [task] : [],
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        term: string,
+      ): Promise<CandidateTask[]> => (term === contactAddress ? [task] : []),
     );
     const fakes = fakesWith(
       'action',
@@ -386,7 +392,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     );
     expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
     expect(termSearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       contactAddress,
       expect.objectContaining({ includeComments: true }),
     );
@@ -399,7 +405,10 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       body: 'Waiting task comment writes the name without a space.',
     };
     const termSearch = jest.fn(
-      async (_repository: string, term: string): Promise<CandidateTask[]> =>
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        term: string,
+      ): Promise<CandidateTask[]> =>
         term === 'サンプルハウジング' ? [task] : [],
     );
     const fakes = fakesWith(
@@ -424,12 +433,12 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
     expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
     expect(termSearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'サンプル ハウジング',
       expect.objectContaining({ includeComments: true }),
     );
     expect(termSearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'サンプルハウジング',
       expect.objectContaining({ includeComments: true }),
     );
@@ -438,7 +447,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
   it('does not search a generic display name equal to the sender address', async () => {
     const termSearch = jest.fn(
       async (
-        _repository: string,
+        _repository: { taskRepository: string; projectUrl: string },
         _term: string,
         _options?: { includeComments?: boolean },
       ): Promise<CandidateTask[]> => [],
@@ -510,7 +519,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       };
       const termSearch = jest.fn(
         async (
-          _repository: string,
+          _repository: { taskRepository: string; projectUrl: string },
           searchTerm: string,
         ): Promise<CandidateTask[]> => (searchTerm === term ? [task] : []),
       );
@@ -849,15 +858,11 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
         expect.any(String),
       );
       expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
-      expect(fakes.mentionSearch).toHaveBeenCalledWith(
-        project.taskRepository,
-        term,
-        {
-          includeTitle: true,
-          includeComments: true,
-          matchAsCounterpartyName: true,
-        },
-      );
+      expect(fakes.mentionSearch).toHaveBeenCalledWith(project, term, {
+        includeTitle: true,
+        includeComments: true,
+        matchAsCounterpartyName: true,
+      });
     },
   );
 });

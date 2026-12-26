@@ -2,11 +2,43 @@ import type { LocalCommandRunner } from '../../domain/usecases/adapter-interface
 import { GhCliInboundTaskRepository } from './GhCliInboundTaskRepository';
 import { GitHubSearchPacer } from './GitHubSearchPacer';
 
+const isBoardRecentItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const boardEmptyResult = {
+  stdout: JSON.stringify({
+    data: {
+      user: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+      organization: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+    },
+  }),
+  stderr: '',
+  exitCode: 0,
+};
+
 describe('GhCliInboundTaskRepository open-issue cycle snapshot', () => {
   it('lists recent open issues once while resolving multiple candidate searches in one cycle', async () => {
     const commands: string[][] = [];
     const runner: LocalCommandRunner = {
       runCommand: jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         commands.push(args);
         if (args.includes('search/issues'))
           return {
@@ -26,8 +58,20 @@ describe('GhCliInboundTaskRepository open-issue cycle snapshot', () => {
     );
 
     await Promise.all([
-      repository.searchOpenTasksMentioning('example/tasks', 'first'),
-      repository.searchOpenTasksMentioning('example/tasks', 'second'),
+      repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        'first',
+      ),
+      repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        'second',
+      ),
     ]);
 
     const openIssueListings = commands.filter((args) =>

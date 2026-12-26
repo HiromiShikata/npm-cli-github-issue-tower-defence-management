@@ -6,6 +6,7 @@ const project = (
 ): InboundIngestProjectConfig => ({
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/etc/example/criteria.md',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],

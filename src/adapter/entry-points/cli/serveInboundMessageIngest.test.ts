@@ -163,7 +163,7 @@ const fakes = (
     threadId: string,
   ) => Promise<SentMessage[]> = async () => [],
   searchOpenTasksMentioningSentMessages: (
-    taskRepository: string,
+    searchScope: { taskRepository: string; projectUrl: string },
     sentMessages: SentMessage[],
   ) => Promise<CandidateTask[]> = async () => [],
 ) => {
@@ -650,9 +650,18 @@ describe('serveInboundMessageIngest', () => {
       ),
     ).rejects.toThrow(/consecutive authentication failures/);
     expect(sentMessagesInThread).toHaveBeenCalledWith('t1');
-    expect(searchSentMessages).toHaveBeenCalledWith(expect.any(String), [
-      { sentMessageId: '0123456789abcdef', sentAtIso: '2026-12-18T15:46:46Z' },
-    ]);
+    expect(searchSentMessages).toHaveBeenCalledWith(
+      expect.objectContaining({
+        taskRepository: 'example/tasks',
+        projectUrl: 'https://github.com/orgs/example/projects/1',
+      }),
+      [
+        {
+          sentMessageId: '0123456789abcdef',
+          sentAtIso: '2026-12-18T15:46:46Z',
+        },
+      ],
+    );
   });
 
   it('reloads the criteria file between processing batches', async () => {

@@ -17,6 +17,7 @@ const CHAT_SPACE_NAME = 'spaces/AAAAexample1';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -93,7 +94,7 @@ const runIngest = async (options: {
   message?: InboundMessage;
   mentioningTasks?: CandidateTask[];
   searchMentioning?: (
-    repository: string,
+    repository: { taskRepository: string; projectUrl: string },
     text: string,
   ) => Promise<CandidateTask[]>;
   recordingTasks?: CandidateTask[];
@@ -135,12 +136,16 @@ const runIngest = async (options: {
   const createTask = jest.fn(async () => createdTask);
   const searchOpenTasksMentioning = jest.fn(
     options.searchMentioning ??
-      (async (_repository: string, text: string) =>
-        text === CHAT_SPACE_NAME ? (options.mentioningTasks ?? []) : []),
+      (async (
+        _repository: { taskRepository: string; projectUrl: string },
+        text: string,
+      ) => (text === CHAT_SPACE_NAME ? (options.mentioningTasks ?? []) : [])),
   );
   const searchOpenTasksRecordingConversation = jest.fn(
-    async (_repository: string, spaceName: string) =>
-      spaceName === CHAT_SPACE_NAME ? (options.recordingTasks ?? []) : [],
+    async (
+      _repository: { taskRepository: string; projectUrl: string },
+      spaceName: string,
+    ) => (spaceName === CHAT_SPACE_NAME ? (options.recordingTasks ?? []) : []),
   );
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning,
@@ -248,7 +253,7 @@ describe('ProcessInboundMessagesUseCase Chat notification email routing', () => 
         });
 
       expect(searchOpenTasksMentioning).toHaveBeenCalledWith(
-        project.taskRepository,
+        project,
         CHAT_SPACE_NAME,
       );
       expect(commentOnTask).toHaveBeenCalledWith(
@@ -282,7 +287,7 @@ describe('ProcessInboundMessagesUseCase Chat notification email routing', () => 
     });
 
     expect(searchOpenTasksRecordingConversation).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       CHAT_SPACE_NAME,
     );
     expect(commentOnTask).toHaveBeenCalledWith(
@@ -334,5 +339,28 @@ describe('ProcessInboundMessagesUseCase Chat notification email routing', () => 
     );
     expect(commentOnTask.mock.calls[0]?.[1]).toContain('Conversation id:');
     expect(createTask).not.toHaveBeenCalled();
+  });
+
+  it('records a matching task from another repository on the board', async () => {
+    const boardTask = {
+      issueUrl: 'https://github.com/o/other-repo/issues/88',
+      title: 'Board task in another repository',
+      body: `A board task records ${CHAT_SPACE_NAME}.`,
+    };
+    const { result, searchOpenTasksMentioning, commentOnTask, createTask } =
+      await runIngest({ mentioningTasks: [boardTask] });
+
+    expect(searchOpenTasksMentioning).toHaveBeenCalledWith(
+      project,
+      CHAT_SPACE_NAME,
+    );
+    expect(commentOnTask).toHaveBeenCalledWith(
+      boardTask.issueUrl,
+      expect.any(String),
+    );
+    expect(createTask).not.toHaveBeenCalled();
+    expect(result.outcomes[0]).toEqual(
+      expect.objectContaining({ issueUrl: boardTask.issueUrl }),
+    );
   });
 });

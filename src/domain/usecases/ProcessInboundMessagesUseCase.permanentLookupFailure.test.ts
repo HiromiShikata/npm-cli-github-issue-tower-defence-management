@@ -11,6 +11,7 @@ import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 const project: InboundIngestProjectConfig = {
   projectCode: 'placeholder',
   taskRepository: 'placeholder/tasks',
+  projectUrl: 'https://github.com/users/placeholder/projects/7',
   criteriaFilePath: '/placeholder',
   skipLabelIds: [],
   newTaskLabelNames: ['placeholder'],

@@ -10,6 +10,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -56,8 +57,10 @@ const actionOnExistingTaskTriage = () =>
 
 const repositoriesOf = (processed: Set<string>) => {
   const searchOpenTasksMentioning = jest.fn(
-    async (_repository: string, term: string) =>
-      term === 'ABC-1' ? [existingTask] : [],
+    async (
+      _repository: { taskRepository: string; projectUrl: string },
+      term: string,
+    ) => (term === 'ABC-1' ? [existingTask] : []),
   );
   const createTask = jest.fn(async () => existingTask);
   const commentOnTask = jest.fn(async () => undefined);

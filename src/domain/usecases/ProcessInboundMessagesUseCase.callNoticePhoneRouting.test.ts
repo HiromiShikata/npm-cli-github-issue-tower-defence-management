@@ -12,6 +12,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -72,7 +73,7 @@ const run = async ({
 }: RunOptions = {}) => {
   const searchOpenTasksMentioning = jest.fn(
     async (
-      _repository: string,
+      _repository: { taskRepository: string; projectUrl: string },
       searchText: string,
       options?: {
         includeComments?: boolean;
@@ -151,7 +152,7 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     const fakes = await run({ mentioningTasks: [task] });
 
     expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       phoneNumber,
       { includeComments: true, includeInboundWrittenComments: true },
     );
@@ -176,7 +177,7 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     });
 
     expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       phoneNumber,
       { includeComments: true, includeInboundWrittenComments: true },
     );
@@ -199,12 +200,12 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     });
 
     expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       '123456',
       { includeComments: true, includeInboundWrittenComments: true },
     );
     expect(fakes.searchOpenTasksMentioning).not.toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       '123456',
       { includeComments: true },
     );
@@ -238,7 +239,7 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     });
 
     expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       phoneNumber,
     );
     expect(fakes.commentOnTask).toHaveBeenCalledWith(
@@ -264,7 +265,7 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     });
 
     expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       phoneNumber,
     );
     expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
@@ -282,7 +283,7 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
     });
 
     expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       phoneNumber,
       { includeComments: true, includeInboundWrittenComments: true },
     );

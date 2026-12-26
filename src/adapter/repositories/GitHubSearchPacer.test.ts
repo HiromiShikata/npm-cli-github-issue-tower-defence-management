@@ -6,6 +6,37 @@ import {
   GitHubSearchPacer,
 } from './GitHubSearchPacer';
 
+const isBoardRecentItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const boardEmptyResult = {
+  stdout: JSON.stringify({
+    data: {
+      user: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+      organization: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+    },
+  }),
+  stderr: '',
+  exitCode: 0,
+};
+
 describe('GitHubSearchPacer', () => {
   it('reserves request starts at the configured interval', async () => {
     let currentTime = 0;
@@ -76,6 +107,7 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     const searchStartTimes: number[] = [];
     const runner: LocalCommandRunner = {
       runCommand: jest.fn(async (_program, args) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.includes('search/issues')) {
           searchStartTimes.push(now());
           return {
@@ -94,8 +126,20 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     };
     const repository = pacedRepository(runner, pacer);
 
-    await repository.searchOpenTasksMentioning('o/r', 'thread-1');
-    await repository.searchOpenTasksMentioning('o/r', 'thread-1');
+    await repository.searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
+    await repository.searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
 
     expect(searchStartTimes).toHaveLength(2);
     expect(searchStartTimes[1] - searchStartTimes[0]).toBeGreaterThanOrEqual(
@@ -144,6 +188,7 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
       let searchAttempts = 0;
       const runner: LocalCommandRunner = {
         runCommand: jest.fn(async (_program, args) => {
+          if (isBoardRecentItemsCall(args)) return boardEmptyResult;
           if (args.includes('rate_limit')) {
             return {
               stdout: `${resetAtEpochSeconds}\n`,
@@ -169,7 +214,10 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
 
       await expect(
         pacedRepository(runner, pacer).searchOpenTasksMentioning(
-          'o/r',
+          {
+            taskRepository: 'o/r',
+            projectUrl: 'https://github.com/users/o/projects/7',
+          },
           'thread-1',
         ),
       ).resolves.toBeDefined();
@@ -186,6 +234,7 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     const searchCalls: string[][] = [];
     const runner: LocalCommandRunner = {
       runCommand: jest.fn(async (_program, args) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.includes('search/issues')) {
           searchCalls.push(args);
           if (searchCalls.length <= 25)
@@ -208,7 +257,13 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     const result = await pacedRepository(
       runner,
       pacer,
-    ).searchOpenTasksMentioning('o/r', 'thread-1');
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
 
     expect(searchCalls).toHaveLength(26);
     for (const args of searchCalls) expect(args).toEqual(searchCalls[0]);
@@ -225,6 +280,7 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     const searchCalls: string[][] = [];
     const runner: LocalCommandRunner = {
       runCommand: jest.fn(async (_program, args) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.includes('search/issues')) searchCalls.push(args);
         return {
           stdout: '',
@@ -236,7 +292,13 @@ describe('GhCliInboundTaskRepository GitHub search pacing', () => {
     };
 
     const error = await pacedRepository(runner, pacer)
-      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      )
       .catch((caught: unknown) => caught);
 
     expect(searchCalls).toHaveLength(1);

@@ -12,6 +12,7 @@ const NOTES_BOT_ADDRESS = 'notes-bot@example.com';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -78,7 +79,7 @@ const noSearchResults = async (): Promise<CandidateTask[]> => [];
 const runIngest = async (options: {
   messages?: InboundMessage[];
   searchOpenTasksMentioning?: (
-    repository: string,
+    repository: { taskRepository: string; projectUrl: string },
     text: string,
   ) => Promise<CandidateTask[]>;
   searchOpenTasksRecordingConversation?: () => Promise<CandidateTask[]>;
@@ -141,7 +142,7 @@ const runIngest = async (options: {
 };
 
 const searchOnlyBySender = async (
-  _repository: string,
+  _repository: { taskRepository: string; projectUrl: string },
   text: string,
 ): Promise<CandidateTask[]> =>
   text === NOTES_BOT_ADDRESS ? [unrelatedTask] : [];

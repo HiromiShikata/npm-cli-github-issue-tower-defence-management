@@ -14,6 +14,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -128,8 +129,11 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
     },
   ])('$name', async ({ keyTasks, triageTask, expectedCommentCalls }) => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repository: string, term: string) =>
-        term === 'PROJ-374' ? keyTasks : [wrongTask],
+      search: jest.fn(
+        async (
+          _repository: { taskRepository: string; projectUrl: string },
+          term: string,
+        ) => (term === 'PROJ-374' ? keyTasks : [wrongTask]),
       ),
       triage: jest.fn(async (_request: { model: string; prompt: string }) => ({
         rawText: JSON.stringify({
@@ -148,12 +152,9 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
 
     await run(fakes);
 
-    expect(fakes.search).toHaveBeenNthCalledWith(
-      1,
-      project.taskRepository,
-      'PROJ-374',
-      { includeTitle: true },
-    );
+    expect(fakes.search).toHaveBeenNthCalledWith(1, project, 'PROJ-374', {
+      includeTitle: true,
+    });
     expect(fakes.comment.mock.calls).toEqual(expectedCommentCalls);
   });
 
@@ -164,8 +165,11 @@ describe('ProcessInboundMessagesUseCase tracker key destination', () => {
       body: 'sample body',
     };
     const fakes = fakesWith({
-      search: jest.fn(async (_repository: string, term: string) =>
-        term === 'PROJ-374' ? [titleMatchedTask] : [],
+      search: jest.fn(
+        async (
+          _repository: { taskRepository: string; projectUrl: string },
+          term: string,
+        ) => (term === 'PROJ-374' ? [titleMatchedTask] : []),
       ),
     });
 

@@ -174,6 +174,7 @@ const harness = (
     project: {
       projectCode: 'example',
       taskRepository: 'example/tasks',
+      projectUrl: 'https://github.com/users/example/projects/7',
       criteriaFilePath: 'criteria.md',
       skipLabelIds: options.skipLabel ? ['SKIP_LABEL'] : [],
       newTaskLabelNames: [],
@@ -382,7 +383,7 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
   it('keeps task repository class instance methods when processing a message', async () => {
     class FakeTaskRepository implements InboundTaskRepository {
       async searchOpenTasksMentioning(
-        _taskRepository: string,
+        _taskRepository: { taskRepository: string; projectUrl: string },
         _searchText: string,
         _options?: InboundTaskSearchOptions,
       ): Promise<CandidateTask[]> {
@@ -390,7 +391,7 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
       }
 
       async searchOpenTasksRecordingConversation(
-        _taskRepository: string,
+        _taskRepository: { taskRepository: string; projectUrl: string },
         _conversationId: string,
       ): Promise<CandidateTask[]> {
         return [];

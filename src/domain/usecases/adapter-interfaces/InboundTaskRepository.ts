@@ -1,6 +1,11 @@
 import type { CandidateTask } from '../../entities/inboundMessage/InboundMessage';
 import type { SentMessage } from '../../services/inboundMessage/inboundSentMessageOwner';
 
+export type InboundTaskSearchScope = {
+  taskRepository: string;
+  projectUrl: string;
+};
+
 export type InboundTaskSearchOptions = {
   limit?: number;
   includeTitle?: boolean;
@@ -13,30 +18,30 @@ export interface InboundTaskRepository {
   beginSearchCycle?(): void;
   endSearchCycle?(): void;
   searchOpenTasksMentioning(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchText: string,
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]>;
   searchOpenTasksMentioningAny?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchTexts: string[],
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]>;
   searchOpenTasksRecordingConversation(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     conversationId: string,
   ): Promise<CandidateTask[]>;
   searchOpenTasksRecordingSender?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     senderAddress: string,
   ): Promise<CandidateTask[]>;
   searchOpenTasksMentioningSentMessages?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     sentMessages: SentMessage[],
     options?: { rootConversationId?: string },
   ): Promise<CandidateTask[]>;
   searchOpenTasksMentioningConversationAfterSentMessages?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     conversationId: string,
     sentMessages: SentMessage[],
   ): Promise<CandidateTask[]>;

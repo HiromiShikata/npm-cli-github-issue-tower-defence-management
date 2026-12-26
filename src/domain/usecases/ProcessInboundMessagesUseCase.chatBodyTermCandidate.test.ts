@@ -12,6 +12,7 @@ import { buildInboundDistinctiveNamesPrompt } from '../services/inboundMessage/i
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -119,7 +120,10 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
   it('searches extracted names but does not add general words', async () => {
     const fakes = fakesWith(['AcmeLedger']);
     fakes.search.mockImplementation(
-      async (_repository: string, name: string) =>
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        name: string,
+      ) =>
         name === 'AcmeLedger'
           ? [nameTask]
           : [
@@ -134,17 +138,17 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
 
     expect(fakes.search).toHaveBeenCalledTimes(1);
     expect(fakes.search).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'AcmeLedger',
       expect.anything(),
     );
     expect(fakes.search).not.toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'invoice',
       expect.anything(),
     );
     expect(fakes.search).not.toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'status',
       expect.anything(),
     );
@@ -165,7 +169,10 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
     fakes.recordingSearch.mockResolvedValue([]);
     fakes.taskRecordsConversation.mockResolvedValue(true);
     fakes.search.mockImplementation(
-      async (_repository: string, searchText: string) =>
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        searchText: string,
+      ) =>
         searchText === 'AcmeLedger'
           ? [nameTask]
           : searchText === 'Sample Sender'
@@ -173,8 +180,10 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
             : [],
     );
     fakes.anySearch.mockImplementation(
-      async (_repository: string, searchTexts: string[]) =>
-        searchTexts.includes('AcmeLedger') ? [nameTask] : [],
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        searchTexts: string[],
+      ) => (searchTexts.includes('AcmeLedger') ? [nameTask] : []),
     );
 
     await execute(fakes, {
@@ -207,7 +216,7 @@ describe('ProcessInboundMessagesUseCase distinctive chat names', () => {
     await execute(fakes, { ...chatMessage, conversationId: 'spaces/AAA' });
 
     expect(fakes.search).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'AcmeLedger',
       expect.anything(),
     );
@@ -289,8 +298,11 @@ const continuationFakesWith = (
   continuationRawText: string,
 ) => {
   const fakes = fakesWith();
-  fakes.search.mockImplementation(async (_repository: string, name: string) =>
-    name === 'AcmeLedger' ? [nameTask] : [],
+  fakes.search.mockImplementation(
+    async (
+      _repository: { taskRepository: string; projectUrl: string },
+      name: string,
+    ) => (name === 'AcmeLedger' ? [nameTask] : []),
   );
   fakes.triage.mockImplementation(async ({ prompt }) => {
     if (prompt === buildInboundDistinctiveNamesPrompt(chatMessage))
