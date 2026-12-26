@@ -200,6 +200,7 @@ export const dexieOpenLocalStore = async (
           'rw',
           database.projectItems,
           database.stories,
+          database.projects,
           database.syncCursors,
           async () => {
             const itemRows = patch.upserts.map((item) =>
@@ -219,6 +220,8 @@ export const dexieOpenLocalStore = async (
             await database.projectItems.bulkDelete(deletedItemKeys);
             await database.stories.bulkPut(storyRows);
             await database.stories.bulkDelete(deletedStoryKeys);
+            if (patch.project)
+              await database.projects.put(toProjectRow(patch.project));
             await database.syncCursors.put(cursorRow);
           },
         ),

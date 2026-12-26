@@ -49,6 +49,7 @@ const requestToPromise = <T>(request: IDBRequest<T>): Promise<T> =>
 export type ConsoleListHydrationPhaseReporter = (
   phase: ClientDiagnosticListHydrationPhase,
   storedRevisionPresent?: boolean,
+  elapsedMs?: number,
 ) => void;
 
 export const readStoredConsoleLists = async (

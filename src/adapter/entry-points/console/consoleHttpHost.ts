@@ -87,10 +87,6 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
           baseDirectory: input.v2.changeLogBaseDirectory,
           fileSystem: createNodeFsConsoleDurableFileSystem(),
         });
-  const readChangesAfter =
-    changeLogRepository === null
-      ? async () => ({ kind: 'unknownProject' as const })
-      : consoleChangeLogReadChangesAfter({ changeLogRepository });
   const projectIssuesCacheReader = {
     read: async (projectId: string) => {
       const existing = projectIssuesCacheRepositoryByProjectId.get(projectId);
@@ -157,25 +153,30 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       changeLogRepository,
     });
   };
-  const readFullSnapshot =
+  const appendDependencies =
     changeLogRepository === null || input.v2.changeLogBaseDirectory === null
-      ? async () => ({ kind: 'unknownProject' as const })
-      : consoleChangeLogReadFullSnapshot(
-          {
-            changeLogRepository,
-            projectItemRecordRepository:
-              createNodeFsConsoleProjectItemRecordRepository({
-                baseDirectory: input.v2.changeLogBaseDirectory,
-                fileSystem: createNodeFsConsoleDurableFileSystem(),
-              }),
-            storyRecordRepository: createNodeFsConsoleStoryRecordRepository({
+      ? null
+      : {
+          changeLogRepository,
+          projectItemRecordRepository:
+            createNodeFsConsoleProjectItemRecordRepository({
               baseDirectory: input.v2.changeLogBaseDirectory,
               fileSystem: createNodeFsConsoleDurableFileSystem(),
             }),
-            projectItemSource,
-          },
-          1000,
-        );
+          storyRecordRepository: createNodeFsConsoleStoryRecordRepository({
+            baseDirectory: input.v2.changeLogBaseDirectory,
+            fileSystem: createNodeFsConsoleDurableFileSystem(),
+          }),
+          projectItemSource,
+        };
+  const readChangesAfter =
+    appendDependencies === null
+      ? async () => ({ kind: 'unknownProject' as const })
+      : consoleChangeLogReadChangesAfter(appendDependencies, 1000);
+  const readFullSnapshot =
+    appendDependencies === null
+      ? async () => ({ kind: 'unknownProject' as const })
+      : consoleChangeLogReadFullSnapshot(appendDependencies, 1000);
   const v2Handler = createHandler({
     accessToken: input.v2.accessToken,
     readChangesAfter,

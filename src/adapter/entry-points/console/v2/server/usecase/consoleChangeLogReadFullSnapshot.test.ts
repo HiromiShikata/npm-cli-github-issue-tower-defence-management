@@ -1,4 +1,7 @@
-import type { ConsoleChangeLog } from '../domain/consoleChangeLog';
+import type {
+  ConsoleChangeLog,
+  ConsoleLogChange,
+} from '../domain/consoleChangeLog';
 import type { ConsoleProjectItem } from '../domain/consoleProjectItem';
 import type { ConsoleStory } from '../domain/consoleStory';
 import type { ConsoleChangeLogAppendDependencies } from './consoleChangeLogAppendProjectItemChanges';
@@ -43,7 +46,7 @@ const stories: ConsoleStory[] = [
 const dependencies = (
   source: ConsoleProjectItemSource,
 ): ConsoleChangeLogAppendDependencies => {
-  const logs: ConsoleChangeLog[] = [];
+  const logs: ConsoleChangeLog<ConsoleLogChange>[] = [];
   const changeLogRepository: ConsoleChangeLogRepository = {
     load: async () => undefined,
     save: async (log) => {
@@ -68,23 +71,28 @@ const dependencies = (
 
 describe('consoleChangeLogReadFullSnapshot', () => {
   it('returns a snapshot after appending the current item set', async () => {
+    const generatedAt = '2026-12-25T00:00:00Z';
+    const readCurrent = jest.fn(async () => ({
+      kind: 'found' as const,
+      project,
+      stories,
+      projectItems: [item],
+      generatedAt,
+    }));
     const source: ConsoleProjectItemSource = {
-      readCurrent: async () => ({
-        kind: 'found',
-        project,
-        stories,
-        projectItems: [item],
-      }),
+      readCurrent,
     };
     await expect(
       consoleChangeLogReadFullSnapshot(dependencies(source), 3)('project'),
     ).resolves.toEqual({
       kind: 'snapshot',
-      latestRevision: 1 + stories.length,
+      latestRevision: 2 + stories.length,
       project,
       stories,
       projectItems: [item],
+      generatedAt,
     });
+    expect(readCurrent).toHaveBeenCalledTimes(1);
   });
 
   it('passes through unknownProject and invalidRetainedEntryLimit', async () => {

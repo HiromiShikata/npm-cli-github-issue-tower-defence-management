@@ -452,7 +452,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const searchInTitle = options?.includeTitle === true;
     const filteredItems =
       options?.includeComments === true
-        ? await this.filterItemsMentioningAnyTerm(items, terms, searchInTitle)
+        ? await this.filterItemsMentioningAnyTerm(
+            items,
+            terms,
+            searchInTitle,
+            options?.includeInboundWrittenComments === true,
+          )
         : items;
     const recentItems = await this.recentOpenIssueItems(taskRepository);
     const recentMatches = recentItems.filter((item) =>

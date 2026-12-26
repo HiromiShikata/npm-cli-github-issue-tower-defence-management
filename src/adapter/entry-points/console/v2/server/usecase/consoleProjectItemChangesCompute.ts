@@ -19,7 +19,14 @@ export const consoleProjectItemEquals = (
   left.assigneeLogins.join('\0') === right.assigneeLogins.join('\0') &&
   left.dependedIssueUrls.join('\0') === right.dependedIssueUrls.join('\0') &&
   left.statusLabelTargetStatus === right.statusLabelTargetStatus &&
-  left.hasStatusLabelMismatch === right.hasStatusLabelMismatch;
+  left.hasStatusLabelMismatch === right.hasStatusLabelMismatch &&
+  left.url === right.url &&
+  left.repositoryNameWithOwner === right.repositoryNameWithOwner &&
+  (left.labels ?? []).join('\0') === (right.labels ?? []).join('\0') &&
+  (left.relatedOpenPullRequestUrls ?? []).join('\0') ===
+    (right.relatedOpenPullRequestUrls ?? []).join('\0') &&
+  left.createdAt === right.createdAt &&
+  left.executiveSummary === right.executiveSummary;
 
 export const consoleProjectItemChangesCompute = (
   recordedProjectItems: ConsoleProjectItem[],

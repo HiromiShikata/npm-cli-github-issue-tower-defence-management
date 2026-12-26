@@ -141,6 +141,7 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
         const nextStories = [...nextStoriesById.values()].filter(
           (story) => !deletedStoryIds.has(story.storyOptionId),
         );
+        if (patch.project) projects.set(pjcode, patch.project);
         items.set(pjcode, nextItems);
         stories.set(pjcode, nextStories);
         cursors.set(pjcode, patch.cursor);

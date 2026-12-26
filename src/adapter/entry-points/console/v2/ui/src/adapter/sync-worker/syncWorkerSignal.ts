@@ -1,4 +1,5 @@
-export type SyncWorkerSignal = { kind: 'online' } | { kind: 'visibleAgain' };
+export type SyncWorkerSignal =
+  { kind: 'online' } | { kind: 'visibleAgain' } | { kind: 'operationQueued' };
 export type SyncWorkerSignalSource = {
   subscribe: (handler: (signal: SyncWorkerSignal) => void) => () => void;
 };
@@ -12,7 +13,12 @@ export const parseSyncWorkerSignal = (
   if (typeof value !== 'object' || value === null || !('kind' in value))
     return null;
   const kind = value.kind;
-  if (kind === 'online' || kind === 'visibleAgain') return { kind };
+  if (
+    kind === 'online' ||
+    kind === 'visibleAgain' ||
+    kind === 'operationQueued'
+  )
+    return { kind };
   return null;
 };
 
@@ -42,6 +48,19 @@ export const createScopeSyncWorkerSignalSource = (
     return () => {
       scope.removeEventListener('online', onlineHandler);
       scope.removeEventListener('message', messageHandler);
+    };
+  },
+});
+
+export const combineSyncWorkerSignalSources = (
+  sources: readonly SyncWorkerSignalSource[],
+): SyncWorkerSignalSource => ({
+  subscribe: (handler) => {
+    const unsubscribes = sources.map((source) => source.subscribe(handler));
+    return () => {
+      unsubscribes.forEach((unsubscribe) => {
+        unsubscribe();
+      });
     };
   },
 });

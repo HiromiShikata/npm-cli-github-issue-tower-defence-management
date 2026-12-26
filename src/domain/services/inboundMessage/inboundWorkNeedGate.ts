@@ -1,14 +1,12 @@
 export const INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT =
   'You classify inbound messages. Output only the JSON object the user prompt asks for, with no prose and no code fence.';
 export const INBOUND_WORK_NEED_GATE_BODY_MAX_CHARACTERS = 2000;
-export const INBOUND_WORK_NEED_GATE_EXCLUDED_SKILL_NAMES: readonly string[] = [
-  'suspicious-access-notification-triage',
-];
 export const INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE =
   '次の連絡を読み、社内の誰か（志方様かエージェント）が、この連絡が届かなければ行わない作業をする必要があるかを判定してください。' +
   '会社の決まった仕事は、下の一覧（スキル名: 読み込む条件）にあります。' +
   '連絡がいずれかの仕事の条件に当たり、その仕事に新しい作業（記帳、登録、承諾、返信、判断、支払い、修正など）を生むときと、相手が返事や判断を待っているときは、作業が要ります。' +
-  '社内の誰かの操作の結果として届いた連絡は、その操作の続きの作業（招待の承諾、支払いの記帳など）が残るときだけ作業が要り、操作が行われたことを確かめるだけの連絡（認証コード、ログインの知らせ、受付の控え）は作業が要りません。広告と案内も作業が要りません。ただし、会社が利用しているサービスの障害、緊急メンテナンス、機能の停止や対応終了の知らせは、広告と案内ではなく、使う側の対応を判断するため作業が要ります。\n' +
+  '社内の誰かの操作の結果として届いた連絡は、その操作の続きの作業（招待の承諾、支払いの記帳など）が残るときだけ作業が要り、操作が行われたことを確かめるだけの連絡（受付の控えなど）は作業が要りません。広告と案内も作業が要りません。ただし、会社が利用しているサービスの障害、緊急メンテナンス、機能の停止や対応終了の知らせは、広告と案内ではなく、使う側の対応を判断するため作業が要ります。' +
+  'ログイン関連の自動通知（認証コード、確認コード、ワンタイムコード、サインインするためだけのリンク、ログインの試みや新しい端末からのログインの知らせ、ログインのブロックや失敗、パスワード再設定、セキュリティ警告）は、本文が利用者の入力や確認だけを求めるように読めても、必ず作業が要ります。その仕事は suspicious-access-notification-triage です。\n' +
   'JSON だけを返してください: {"workNeeded": true か false, "duty": "当たる仕事のスキル名、返信待ちなら reply、なければ none", "reason": "60 文字以内の理由"}\n' +
   '送り主: {sender}\n件名: {subject}\n本文: {body}';
 
@@ -30,13 +28,7 @@ export type InboundWorkNeedGateReply =
 export const buildInboundWorkNeedGateDuties = (
   sources: readonly InboundWorkNeedGateDutySource[],
 ): string =>
-  sources
-    .filter(
-      (source) =>
-        !INBOUND_WORK_NEED_GATE_EXCLUDED_SKILL_NAMES.includes(source.name),
-    )
-    .map((source) => `${source.name}: ${source.description}`)
-    .join('\n');
+  sources.map((source) => `${source.name}: ${source.description}`).join('\n');
 
 export const buildInboundWorkNeedGateSystemPrompt = (
   duties: string,

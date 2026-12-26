@@ -1,3 +1,4 @@
+import type { Project } from '../domain/Project';
 import { reconcileProjectItemsWithServer } from '../domain/SyncReconciliation';
 import type { Clock } from './adapter-interface/clock';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
@@ -63,6 +64,7 @@ export const projectItemApplyPatch =
       string,
       (typeof result.entries)[number]['change']
     >();
+    let project: Project | undefined;
     for (const entry of result.entries) {
       if (entry.change.kind === 'upsert' || entry.change.kind === 'delete') {
         const projectItemId =
@@ -70,12 +72,17 @@ export const projectItemApplyPatch =
             ? entry.change.projectItem.projectItemId
             : entry.change.projectItemId;
         latestItemChangesByProjectItemId.set(projectItemId, entry.change);
-      } else {
+      } else if (
+        entry.change.kind === 'upsertStory' ||
+        entry.change.kind === 'deleteStory'
+      ) {
         const storyOptionId =
           entry.change.kind === 'upsertStory'
             ? entry.change.story.storyOptionId
             : entry.change.storyOptionId;
         latestStoryChangesByStoryOptionId.set(storyOptionId, entry.change);
+      } else {
+        project = entry.change.project;
       }
     }
     const survivingItemChanges = [...latestItemChangesByProjectItemId.values()];
@@ -107,6 +114,7 @@ export const projectItemApplyPatch =
       (entry) => entry.change.kind === 'delete',
     ).length;
     await localStore.syncPatchRepository.applySyncPatch(pjcode, {
+      project,
       upserts: reconciledUpsertedItems,
       deletedProjectItemIds,
       storyUpserts,

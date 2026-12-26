@@ -5,6 +5,8 @@ import {
   consoleOperationKinds,
   consoleOperationRejectionReasons,
   consoleOperationLedgerRecord,
+  consoleOperationLedgerRecordUploadedAttachment,
+  consoleOperationLedgerUploadedAttachment,
   consoleOperationOutcomeDecide,
   consoleOperationValueParse,
   consoleOperationValueFieldNames,
@@ -13,6 +15,7 @@ import type {
   ConsoleOperation,
   ConsoleOperationCreation,
   ConsoleOperationLedger,
+  ConsoleOperationUploadedAttachment,
   ConsoleOperationOutcome,
   ConsoleOperationValue,
   ConsoleProjectItemAvailability,
@@ -989,64 +992,73 @@ describe('consoleOperationCreate', () => {
 });
 
 describe('consoleOperationKindParse', () => {
-  it('parses every client and server operation name from the contract', () => {
-    const operationKindNames = [
-      'Review',
-      'SetNextActionDate',
-      'SetStory',
-      'SetAgent',
-      'SetStatus',
-      'SetInTmuxByHuman',
-      'Close',
-      'OkAndAwaitingWorkspace',
-      'DeleteAllComments',
-      'DeleteStory',
-      'SetDependedIssueUrl',
-      'Status',
-      'Story',
-      'Triage',
-      'Comment',
-      'Agent',
-      'NextActionDate',
-      'NextActionHour',
-      'DependedIssue',
-      'InTmuxByHuman',
-      'DeleteComment',
-    ] as const;
-
-    for (const operationKindName of operationKindNames) {
-      expect(consoleOperationKindParse(operationKindName)).not.toEqual({
-        kind: 'unknownOperationKind',
-      });
-    }
-  });
-
-  it('returns the ambiguous candidates for SetNextActionDate', () => {
-    expect(consoleOperationKindParse('SetNextActionDate')).toEqual({
-      kind: 'ambiguousOperationKind',
-      candidates: ['NextActionDate', 'NextActionHour'],
-    });
-  });
-
-  it('parses aliases to their canonical operation kinds', () => {
+  it('rejects every removed client operation name', () => {
     const cases: ReadonlyArray<{
       value: string;
       expected: ConsoleOperationKindParseResult;
     }> = [
-      {
-        value: 'OkAndAwaitingWorkspace',
-        expected: { kind: 'parsed', operationKind: 'Status' },
-      },
-      {
-        value: 'DeleteComment',
-        expected: { kind: 'parsed', operationKind: 'DeleteAllComments' },
-      },
+      'SetStatus',
+      'SetStory',
+      'SetAgent',
+      'SetNextActionDate',
+      'SetInTmuxByHuman',
+      'SetDependedIssueUrl',
+      'OkAndAwaitingWorkspace',
+      'DeleteComment',
+    ].map((value) => ({
+      value,
+      expected: { kind: 'unknownOperationKind' },
+    }));
+
+    for (const testCase of cases) {
+      expect({
+        value: testCase.value,
+        result: consoleOperationKindParse(testCase.value),
+      }).toEqual({
+        value: testCase.value,
+        result: testCase.expected,
+      });
+    }
+  });
+
+  it('parses every canonical operation name', () => {
+    const cases: ReadonlyArray<{
+      value: ConsoleOperationKindName;
+      expected: ConsoleOperationKindParseResult;
+    }> = consoleOperationKinds.map((value) => ({
+      value,
+      expected: { kind: 'parsed', operationKind: value },
+    }));
+
+    for (const testCase of cases) {
+      expect({
+        value: testCase.value,
+        result: consoleOperationKindParse(testCase.value),
+      }).toEqual({
+        value: testCase.value,
+        result: testCase.expected,
+      });
+    }
+  });
+
+  it('returns unknown for unrecognized operation names', () => {
+    const cases: ReadonlyArray<{
+      value: string;
+      expected: ConsoleOperationKindParseResult;
+    }> = [
+      { value: '', expected: { kind: 'unknownOperationKind' } },
+      { value: 'status', expected: { kind: 'unknownOperationKind' } },
+      { value: 'Unknown', expected: { kind: 'unknownOperationKind' } },
     ];
 
     for (const testCase of cases) {
-      expect(consoleOperationKindParse(testCase.value)).toEqual(
-        testCase.expected,
-      );
+      expect({
+        value: testCase.value,
+        result: consoleOperationKindParse(testCase.value),
+      }).toEqual({
+        value: testCase.value,
+        result: testCase.expected,
+      });
     }
   });
 
@@ -1212,5 +1224,140 @@ describe('consoleOperationLedgerRecord', () => {
         appliedOutcome,
       ),
     ).toEqual({ kind: 'operationIdConflict', ledger: applyingLedger });
+  });
+});
+
+describe('consoleOperationLedgerUploadedAttachment', () => {
+  const operation: ConsoleOperation = {
+    operationId: 'operation-attachment',
+    kind: 'AttachmentUpload',
+    projectItemId: 'item-attachment',
+  };
+  const uploadedAttachment: ConsoleOperationUploadedAttachment = {
+    markdown: '![example](https://example.com/example.png)',
+  };
+
+  it('records an uploaded attachment only on the matching applying entry', () => {
+    const unrelatedEntry: ConsoleOperationLedger['entries'][number] = {
+      operation: {
+        ...operation,
+        operationId: 'operation-unrelated',
+      },
+      outcome: { kind: 'applying' },
+    };
+    const ledger: ConsoleOperationLedger = {
+      entries: [unrelatedEntry, { operation, outcome: { kind: 'applying' } }],
+    };
+
+    expect(
+      consoleOperationLedgerRecordUploadedAttachment(
+        ledger,
+        operation,
+        uploadedAttachment,
+      ),
+    ).toEqual({
+      kind: 'recorded',
+      ledger: {
+        entries: [
+          unrelatedEntry,
+          { operation, outcome: { kind: 'applying' }, uploadedAttachment },
+        ],
+      },
+    });
+    expect(ledger).toEqual({
+      entries: [unrelatedEntry, { operation, outcome: { kind: 'applying' } }],
+    });
+  });
+
+  it.each<{ name: string; ledger: ConsoleOperationLedger }>([
+    {
+      name: 'does not find a missing entry',
+      ledger: { entries: [] },
+    },
+    {
+      name: 'does not update a settled entry',
+      ledger: {
+        entries: [{ operation, outcome: { kind: 'applied' } }],
+      },
+    },
+    {
+      name: 'does not update an entry with a different kind',
+      ledger: {
+        entries: [
+          {
+            operation: { ...operation, kind: 'Comment' },
+            outcome: { kind: 'applying' },
+          },
+        ],
+      },
+    },
+    {
+      name: 'does not update an entry with a different project item',
+      ledger: {
+        entries: [
+          {
+            operation: { ...operation, projectItemId: 'item-other' },
+            outcome: { kind: 'applying' },
+          },
+        ],
+      },
+    },
+  ])('$name', ({ ledger }) => {
+    expect(
+      consoleOperationLedgerRecordUploadedAttachment(
+        ledger,
+        operation,
+        uploadedAttachment,
+      ),
+    ).toEqual({ kind: 'noApplyingEntry' });
+    expect(consoleOperationLedgerUploadedAttachment(ledger, operation)).toBe(
+      null,
+    );
+  });
+
+  it('returns the uploaded attachment for the matching operation only', () => {
+    const ledger: ConsoleOperationLedger = {
+      entries: [
+        {
+          operation: { ...operation, operationId: 'operation-other' },
+          outcome: { kind: 'applying' },
+          uploadedAttachment,
+        },
+        { operation, outcome: { kind: 'applying' }, uploadedAttachment },
+      ],
+    };
+
+    expect(consoleOperationLedgerUploadedAttachment(ledger, operation)).toEqual(
+      uploadedAttachment,
+    );
+    expect(
+      consoleOperationLedgerUploadedAttachment(ledger, {
+        ...operation,
+        kind: 'Comment',
+      }),
+    ).toBe(null);
+  });
+
+  it('drops the attachment when settling and keeps it when applying again', () => {
+    const ledger: ConsoleOperationLedger = {
+      entries: [
+        { operation, outcome: { kind: 'applying' }, uploadedAttachment },
+      ],
+    };
+
+    expect(
+      consoleOperationLedgerRecord(ledger, operation, { kind: 'applied' }),
+    ).toEqual({
+      kind: 'recorded',
+      ledger: { entries: [{ operation, outcome: { kind: 'applied' } }] },
+      outcome: { kind: 'applied' },
+    });
+    expect(
+      consoleOperationLedgerRecord(ledger, operation, { kind: 'applying' }),
+    ).toEqual({
+      kind: 'alreadyRecorded',
+      ledger,
+      outcome: { kind: 'applying' },
+    });
   });
 });
