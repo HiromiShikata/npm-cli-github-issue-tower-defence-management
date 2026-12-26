@@ -1,3 +1,4 @@
+import YAML from 'yaml';
 import {
   buildStoryListWithNew,
   FIELD_OPTION_COLORS,
@@ -10,13 +11,8 @@ import { buildStoryObjectMap } from '../../../../../../../domain/entities/StoryO
 import type { ConsoleTimeTrackingSettings } from '../../../../../../../domain/usecases/ConsoleTimeTrackingSelectionApplyUseCase';
 import type { IssueRepository } from '../../../../../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../../../../../domain/usecases/adapter-interfaces/ProjectRepository';
-import {
-  fetchProjectReadme,
-  parseProjectReadmeConfig,
-  setProjectReadmeMaxPreparingIssuesCount,
-  updateProjectV2Readme,
-} from '../../../../../cli/projectConfig';
-import { runStoryWriteExclusively } from '../../../../../cli/storyWriteQueue';
+import { fetchGithubGraphql } from '../../../../../../repositories/githubGraphqlClient';
+import { runStoryWriteExclusively } from './storyWriteQueue';
 import type {
   ConsoleOperationApplicationState,
   ConsoleOperationKindApplier,
@@ -704,6 +700,72 @@ export const createGithubConsoleProjectOperationApplier = (
     apply,
     readApplicationState,
   };
+};
+
+const parseProjectReadmeConfig = (readme: string): { maximumPreparingIssuesCount?: number } => {
+  const match = /<details>\s*<summary>config<\/summary>([\s\S]*?)<\/details>/i.exec(readme);
+  if (!match) return {};
+  const parsed: unknown = YAML.parse(match[1].trim());
+  if (!isRecord(parsed)) return {};
+  return typeof parsed.maximumPreparingIssuesCount === 'number'
+    ? { maximumPreparingIssuesCount: parsed.maximumPreparingIssuesCount }
+    : {};
+};
+
+const setProjectReadmeMaxPreparingIssuesCount = (
+  readme: string,
+  count: number,
+): string => {
+  const match = /(<details>\s*<summary>config<\/summary>)([\s\S]*?)(<\/details>)/i.exec(readme);
+  if (!match) {
+    return `${readme}\n<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: ${count}\n</details>\n`;
+  }
+  const parsed: unknown = YAML.parse(match[2].trim());
+  const config = isRecord(parsed) ? parsed : {};
+  config.maximumPreparingIssuesCount = count;
+  return readme.replace(
+    /(<details>\s*<summary>config<\/summary>)([\s\S]*?)(<\/details>)/i,
+    `${match[1]}\n${YAML.stringify(config).trimEnd()}\n${match[3]}`,
+  );
+};
+
+const fetchProjectReadme = async (
+  projectUrl: string,
+  token: string,
+): Promise<string | null> => {
+  const parts = projectUrl.split('/');
+  const owner = parts[parts.length - 3];
+  const number = Number(parts[parts.length - 1]);
+  const response = await fetchGithubGraphql({
+    ghToken: token,
+    query: `query ProjectReadme($owner: String!, $number: Int!) { organization(login: $owner) { projectV2(number: $number) { readme } } user(login: $owner) { projectV2(number: $number) { readme } } }`,
+    variables: { owner, number },
+  });
+  if (!response.ok) throw new Error(`GraphQL request failed: HTTP ${response.status}`);
+  const body: unknown = await response.json();
+  if (!isRecord(body) || !isRecord(body.data))
+    throw new Error('GitHub GraphQL response has an unexpected shape');
+  const data = body.data;
+  const organization = isRecord(data.organization) ? data.organization : null;
+  const user = isRecord(data.user) ? data.user : null;
+  const organizationProject = organization && isRecord(organization.projectV2) ? organization.projectV2 : null;
+  const userProject = user && isRecord(user.projectV2) ? user.projectV2 : null;
+  const readme = organizationProject?.readme ?? userProject?.readme;
+  if (typeof readme === 'string' || readme === null) return readme;
+  throw new Error('GitHub GraphQL response did not resolve the project README');
+};
+
+const updateProjectV2Readme = async (
+  projectId: string,
+  readme: string,
+  token: string,
+): Promise<void> => {
+  const response = await fetchGithubGraphql({
+    ghToken: token,
+    query: `mutation UpdateProjectV2Readme($projectId: ID!, $readme: String!) { updateProjectV2(input: { projectId: $projectId, readme: $readme }) { projectV2 { id } } }`,
+    variables: { projectId, readme },
+  });
+  if (!response.ok) throw new Error(`Failed to update project README: HTTP ${response.status}`);
 };
 
 export const createGithubProjectReadmeGateway = (

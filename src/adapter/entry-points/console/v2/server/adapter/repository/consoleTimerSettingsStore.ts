@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import type { ConsoleTimeTrackingSettings } from '../../../domain/usecases/ConsoleTimeTrackingSelectionApplyUseCase';
+import type { ConsoleTimeTrackingSettings } from '../../../../../../domain/usecases/ConsoleTimeTrackingSelectionApplyUseCase';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
