@@ -1,5 +1,4 @@
 import webPush from 'web-push';
-import type { RequestOptions } from 'web-push';
 import type { ConsoleWebPushOptions } from './consoleWebPushOptions';
 import type { ConsoleWebPushSend } from './consoleWebPushNotifier';
 
@@ -11,12 +10,11 @@ export const createConsoleWebPushSend = (
     options.vapidPublicKey,
     options.vapidPrivateKey,
   );
-  const requestOptions: RequestOptions & { ttl: number } = {
+  const requestOptions = {
     urgency: 'high',
     topic: 'tdpm-console-sync',
     TTL: 300,
-    ttl: 300,
-  };
+  } as const;
   return (subscription, payload) =>
     webPush
       .sendNotification(subscription, payload, requestOptions)

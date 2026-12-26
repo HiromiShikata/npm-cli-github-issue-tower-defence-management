@@ -15,36 +15,46 @@ export const handleConsolePush = async (input: {
     options: NotificationOptions,
   ) => Promise<void>;
 }): Promise<void> => {
-  let failure: unknown;
+  const failures: unknown[] = [];
   try {
     for (const pjcode of await listStoredConsoleProjectCodes(input.indexedDb)) {
-      const stored = await readStoredConsoleLists(
-        pjcode,
-        undefined,
-        input.indexedDb,
-      );
-      await syncConsoleProjectLists({
-        pjcode,
-        knownStored: stored,
-        writeStored: (value) => writeStoredConsoleLists(value),
-        fetchLists: async (projectCode, since, signal) => {
-          const response = await input.fetch(
-            `/projects/${projectCode}/lists?since=${since ?? ''}`,
-            { credentials: 'same-origin', signal },
-          );
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          return response.json();
-        },
-        signal: new AbortController().signal,
-      });
+      try {
+        const stored = await readStoredConsoleLists(
+          pjcode,
+          undefined,
+          input.indexedDb,
+        );
+        await syncConsoleProjectLists({
+          pjcode,
+          knownStored: stored,
+          writeStored: (value) => writeStoredConsoleLists(value),
+          fetchLists: async (projectCode, since, signal) => {
+            const response = await input.fetch(
+              `/projects/${projectCode}/lists?since=${since ?? ''}`,
+              { credentials: 'same-origin', signal },
+            );
+            if (response.ok === false) throw new Error(`HTTP ${response.status}`);
+            return response.json();
+          },
+          signal: new AbortController().signal,
+        });
+      } catch (error) {
+        failures.push(error);
+      }
     }
   } catch (error) {
-    failure = error;
+    failures.push(error);
   }
   await input.showNotification('TDPM console', {
     tag: CONSOLE_PUSH_NOTIFICATION_TAG,
     silent: true,
-    body: 'Console lists were updated.',
+    body: 'Open the console to see the lists.',
   });
-  if (failure !== undefined) throw failure;
+  if (failures.length > 0) {
+    const firstFailure = failures[0];
+    throw new AggregateError(
+      failures,
+      firstFailure instanceof Error ? firstFailure.message : 'Console push sync failed',
+    );
+  }
 };

@@ -5,12 +5,9 @@ import * as https from 'https';
 import * as path from 'path';
 import YAML from 'yaml';
 import * as zlib from 'zlib';
-import { createConsoleWebPushSend } from './webPush/consoleWebPushSend';
-import {
-  CONSOLE_WEB_PUSH_POLL_INTERVAL_MS,
-  notifyConsoleWebPushSubscriptions,
-} from './webPush/consoleWebPushNotifier';
-import { FileSystemConsoleWebPushSubscriptionStore } from './webPush/consoleWebPushSubscriptionStore';
+import { getConsoleWebPushSubscriptionStore } from './webPush/consoleWebPushSubscriptionStore';
+import { handleConsoleWebPushSubscriptionRequest } from './webPush/consoleWebPushSubscriptionRequest';
+import { startConsoleWebPushPolling } from './webPush/consoleWebPushPolling';
 import type { ConsoleWebPushOptions } from './webPush/consoleWebPushOptions';
 import { Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
@@ -2228,66 +2225,29 @@ const handleTokenedRequest = async (
   const method = (request.method ?? 'GET').toUpperCase();
 
   if (requestPath.startsWith('/api/')) {
-    if (requestPath === '/api/web-push-subscriptions' && method === 'PUT') {
-      if (
-        options.consoleWebPush == null ||
-        options.consoleDataOutputDir === null
-      ) {
-        sendJson(response, 404, { error: 'Not Found' });
-        return;
-      }
-      const parsed = parseRequestBody(await readRequestBody(request));
-      const endpoint = parsed?.endpoint;
-      const keys = parsed?.keys;
-      if (
-        typeof endpoint !== 'string' ||
-        !endpoint.startsWith('https://') ||
-        !isRecord(keys) ||
-        typeof keys.p256dh !== 'string' ||
-        typeof keys.auth !== 'string'
-      ) {
-        sendJson(response, 400, { error: 'invalid web push subscription' });
-        return;
-      }
-      const store = new FileSystemConsoleWebPushSubscriptionStore(
-        path.join(
-          options.consoleActionStoreDir ?? options.consoleDataOutputDir,
-          'console-web-push',
-          'subscriptions.json',
-        ),
-      );
-      const subscriptionKeys = { p256dh: keys.p256dh, auth: keys.auth };
-      const existing = (await store.list()).find(
-        (record) => record.endpoint === endpoint,
-      );
-      if (existing === undefined) {
-        let revision = 0;
-        const syncService = options.consoleSyncService;
-        if (syncService !== undefined) {
-          for (const pjcode of options.dashboardProjectNames) {
-            const result = syncService.readLists(
-              options.consoleDataOutputDir,
-              pjcode,
-              null,
-            );
-            if (
-              result.kind === 'ok' &&
-              isRecord(result.body) &&
-              typeof result.body.revision === 'number'
-            )
-              revision = Math.max(revision, result.body.revision);
-          }
-        }
-        await store.save({
-          endpoint,
-          keys: subscriptionKeys,
-          lastSentRevision: revision,
-          lastSentAt: null,
-        });
-      } else {
-        await store.save({ ...existing, keys: subscriptionKeys });
-      }
-      sendJson(response, 200, { ok: true });
+    if (
+      requestPath === '/api/web-push-subscriptions' &&
+      method === 'PUT' &&
+      options.consoleWebPush != null &&
+      options.consoleDataOutputDir !== null
+    ) {
+      const store = getConsoleWebPushSubscriptionStore({
+        optionsKey: options,
+        dataDirectory: options.consoleDataOutputDir,
+        actionStoreDirectory: options.consoleActionStoreDir,
+      });
+      await handleConsoleWebPushSubscriptionRequest({
+        request,
+        response,
+        readBody: readRequestBody,
+        sendJson,
+        store,
+        dataDirectory: options.consoleDataOutputDir,
+        projectCodes: options.dashboardProjectNames,
+        readLists: options.consoleSyncService?.readLists.bind(
+          options.consoleSyncService,
+        ) ?? (() => ({ kind: 'unavailable', body: null })),
+      });
       return;
     }
     if (requestPath === CLIENT_DIAGNOSTICS_REQUEST_PATH && method === 'POST') {
@@ -3451,58 +3411,25 @@ export const startWebServer = async (
         );
       }, CERTIFICATE_RENEWAL_INTERVAL_MS)
     : null;
-  let consoleWebPushRunning = false;
   const consoleWebPushTimer =
-    options.consoleWebPush == null
+    options.consoleWebPush == null || options.consoleDataOutputDir === null
       ? null
-      : setInterval(() => {
-          void (async () => {
-            if (consoleWebPushRunning || options.consoleDataOutputDir === null)
-              return;
-            consoleWebPushRunning = true;
-            try {
-              const store = new FileSystemConsoleWebPushSubscriptionStore(
-                path.join(
-                  options.consoleActionStoreDir ?? options.consoleDataOutputDir,
-                  'console-web-push',
-                  'subscriptions.json',
-                ),
-              );
-              if ((await store.list()).length === 0) return;
-              let currentRevision = 0;
-              for (const pjcode of options.dashboardProjectNames) {
-                const result = server.consoleSyncService.readLists(
-                  options.consoleDataOutputDir,
-                  pjcode,
-                  null,
-                );
-                if (
-                  result.kind === 'ok' &&
-                  isRecord(result.body) &&
-                  typeof result.body.revision === 'number'
-                )
-                  currentRevision = Math.max(
-                    currentRevision,
-                    result.body.revision,
-                  );
-              }
-              const webPushOptions = options.consoleWebPush;
-              if (webPushOptions === null || webPushOptions === undefined)
-                return;
-              await notifyConsoleWebPushSubscriptions({
-                store,
-                currentRevision,
-                send: createConsoleWebPushSend(webPushOptions),
-                now: Date.now,
-              });
-            } catch (error) {
-              console.error('Console web push notification failed:', error);
-            } finally {
-              consoleWebPushRunning = false;
-            }
-          })();
-        }, CONSOLE_WEB_PUSH_POLL_INTERVAL_MS);
-  consoleWebPushTimer?.unref();
+      : startConsoleWebPushPolling({
+          options: options.consoleWebPush,
+          store: getConsoleWebPushSubscriptionStore({
+            optionsKey: options,
+            dataDirectory: options.consoleDataOutputDir,
+            actionStoreDirectory: options.consoleActionStoreDir,
+          }),
+          dataDirectory: options.consoleDataOutputDir,
+          projectCodes: options.dashboardProjectNames,
+          readLists: server.consoleSyncService.readLists.bind(
+            server.consoleSyncService,
+          ),
+          now: Date.now,
+          onError: (error) =>
+            console.error('Console web push notification failed:', error),
+        });
   renewalTimer?.unref();
   webServerResources.set(server, {
     httpsServer,
