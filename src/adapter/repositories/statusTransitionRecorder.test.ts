@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { StatusTransitionRecord } from '../../domain/entities/StatusTransition';
 import type { IssueStatusSnapshot } from '../../domain/usecases/issueStatusSnapshotOf';
 import { postGithubGraphqlJson } from './githubGraphqlClient';
+import { fetchGithubRateLimitJson } from './githubRateLimitQuota';
 import {
   createStatusTransitionRecorder,
   statusTransitionLogFilePathOf,
@@ -14,7 +15,13 @@ jest.mock('./githubGraphqlClient', () => ({
   postGithubGraphqlJson: jest.fn(),
 }));
 
+jest.mock('./githubRateLimitQuota', () => ({
+  ...jest.requireActual('./githubRateLimitQuota'),
+  fetchGithubRateLimitJson: jest.fn(),
+}));
+
 const postGraphqlMock = jest.mocked(postGithubGraphqlJson);
+const fetchRateLimitMock = jest.mocked(fetchGithubRateLimitJson);
 
 const projectName = 'example-project';
 const projectId = 'PVT_example_1';
@@ -80,6 +87,10 @@ beforeEach(async () => {
   previousXdgCacheHome = process.env.XDG_CACHE_HOME;
   process.env.XDG_CACHE_HOME = cacheHome;
   postGraphqlMock.mockReset();
+  fetchRateLimitMock.mockReset();
+  fetchRateLimitMock.mockResolvedValue({
+    resources: { core: { remaining: 5000 }, graphql: { remaining: 5000 } },
+  });
   consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 
@@ -392,4 +403,74 @@ test('when the remaining GraphQL requests fall below the floor, the remaining is
   });
   expect(postGraphqlMock).toHaveBeenCalledTimes(1);
   expect(await readSyncStatePendingUrls()).toEqual([otherIssueUrl]);
+});
+
+test('a cycle that starts below the quota floor makes no timeline query and a later refilled cycle fetches pending issues', async () => {
+  fetchRateLimitMock
+    .mockResolvedValueOnce({
+      resources: { core: { remaining: 5000 }, graphql: { remaining: 499 } },
+    })
+    .mockResolvedValueOnce({
+      resources: { core: { remaining: 5000 }, graphql: { remaining: 5000 } },
+    });
+  postGraphqlMock
+    .mockResolvedValueOnce({ data: timelineData(5000, []) })
+    .mockResolvedValueOnce({ data: timelineData(5000, []) });
+  const recorder = createRecorder({ rateLimitFloor: 500 });
+
+  const firstRun = await recorder.recordChangedIssueUrls({
+    candidateIssueUrls: [issueUrl, otherIssueUrl],
+    issues: issueSnapshotsOf([issueUrl, otherIssueUrl]),
+    projectId,
+  });
+  const secondRun = await recorder.recordChangedIssueUrls({
+    candidateIssueUrls: [],
+    issues: [],
+    projectId,
+  });
+
+  expect({
+    firstRun,
+    secondRun,
+    timelineQueryCount: postGraphqlMock.mock.calls.length,
+    pendingUrls: await readSyncStatePendingUrls(),
+  }).toEqual({
+    firstRun: {
+      appendedCount: 0,
+      stoppedForRateLimit: true,
+      pendingIssueUrls: [issueUrl, otherIssueUrl],
+    },
+    secondRun: {
+      appendedCount: 0,
+      stoppedForRateLimit: false,
+      pendingIssueUrls: [],
+    },
+    timelineQueryCount: 2,
+    pendingUrls: [],
+  });
+});
+
+test('an unreadable quota lets the recorder query the timeline', async () => {
+  fetchRateLimitMock.mockResolvedValueOnce({ invalid: true });
+  postGraphqlMock.mockResolvedValueOnce({ data: timelineData(5000, []) });
+
+  const result = await createRecorder({
+    rateLimitFloor: 500,
+  }).recordChangedIssueUrls({
+    candidateIssueUrls: [issueUrl],
+    issues: issueSnapshotsOf([issueUrl]),
+    projectId,
+  });
+
+  expect({
+    result,
+    timelineQueryCount: postGraphqlMock.mock.calls.length,
+  }).toEqual({
+    result: {
+      appendedCount: 0,
+      stoppedForRateLimit: false,
+      pendingIssueUrls: [],
+    },
+    timelineQueryCount: 1,
+  });
 });

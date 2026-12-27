@@ -259,7 +259,10 @@ describe('HandleScheduledEventUseCase status transition recording', () => {
         append: async () => undefined,
       },
       syncStateRepository: syncState.repository,
-    });
+      rateLimitRepository: {
+        getRemainingRequestCount: async () => null,
+      },
+    } as ConstructorParameters<typeof RecordIssueStatusTransitionsUseCase>[0]);
     const recorder: ChangedIssueStatusTransitionRecorder = {
       recordChangedIssueUrls: async (input) => {
         recordedInputs.push(input);
@@ -307,7 +310,6 @@ describe('HandleScheduledEventUseCase status transition recording', () => {
           [issueUrlOf(2)]: { status: 'Preparation', statusEnteredAt: null },
           [issueUrlOf(3)]: { status: 'Awaiting Owner', statusEnteredAt: null },
         },
-        lastGraphqlRemainingCount: 4000,
       },
     });
   });

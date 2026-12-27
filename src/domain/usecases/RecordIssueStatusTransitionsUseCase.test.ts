@@ -4,6 +4,7 @@ import type {
   StatusTransitionSyncState,
   StatusTransitionSyncStateRepository,
 } from './adapter-interfaces/StatusTransitionSyncStateRepository';
+import type { GitHubGraphqlRateLimitRepository } from './adapter-interfaces/GitHubGraphqlRateLimitRepository';
 
 type RunInput = Parameters<RecordIssueStatusTransitionsUseCase['run']>[0];
 type StatusSnapshot = RunInput['issues'][number];
@@ -87,12 +88,17 @@ const useCaseWith = (fixture: {
   responses: Record<string, CannedResponse>;
   initialLogRecords: StatusTransitionRecord[];
   initialState: StatusTransitionSyncState;
+  rateLimitCounts?: Array<number | null>;
 }) => {
   const fetchedIssueUrls: string[] = [];
   const storedLogRecords: StatusTransitionRecord[] = [
     ...fixture.initialLogRecords,
   ];
   const syncState = inMemorySyncStateRepository(fixture.initialState);
+  const rateLimitCounts = [...(fixture.rateLimitCounts ?? [null])];
+  const rateLimitRepository: GitHubGraphqlRateLimitRepository = {
+    getRemainingRequestCount: async () => rateLimitCounts.shift() ?? null,
+  };
   const useCase = new RecordIssueStatusTransitionsUseCase({
     transitionRepository: {
       fetchStatusTransitionsOfIssue: async (url: string) => {
@@ -122,7 +128,8 @@ const useCaseWith = (fixture: {
       },
     },
     syncStateRepository: syncState.repository,
-  });
+    rateLimitRepository,
+  } as ConstructorParameters<typeof RecordIssueStatusTransitionsUseCase>[0]);
   return { useCase, fetchedIssueUrls, storedLogRecords, syncState };
 };
 
@@ -623,7 +630,6 @@ const runFailureScenario = async (scenario: FailureScenario) => {
       initialState: {
         pendingIssueUrls: [],
         statusByIssueUrl: {},
-        lastGraphqlRemainingCount: null,
       },
     });
 
@@ -644,94 +650,6 @@ const runFailureScenario = async (scenario: FailureScenario) => {
   };
 };
 
-type StartFloorScenario = {
-  name: string;
-  lastGraphqlRemainingCount: number | null;
-  candidateIssueUrls: string[];
-  persistedPendingIssueUrls: string[];
-  responses: Record<string, CannedResponse>;
-  expected: {
-    fetchedIssueUrls: string[];
-    stoppedForRateLimit: boolean;
-    pendingIssueUrls: string[];
-  };
-};
-
-const startFloorScenarios: StartFloorScenario[] = [
-  {
-    name: 'a stored remaining count of 499 below floor 500 stops before any fetch',
-    lastGraphqlRemainingCount: 499,
-    candidateIssueUrls: [issueUrl(1), issueUrl(2)],
-    persistedPendingIssueUrls: [issueUrl(5)],
-    responses: { [issueUrl(1)]: ok([r1], 4000), [issueUrl(2)]: ok([r2], 4000) },
-    expected: {
-      fetchedIssueUrls: [],
-      stoppedForRateLimit: true,
-      pendingIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(5)],
-    },
-  },
-  {
-    name: 'a stored remaining count of 500 with floor 500 does not stop',
-    lastGraphqlRemainingCount: 500,
-    candidateIssueUrls: [issueUrl(1), issueUrl(2)],
-    persistedPendingIssueUrls: [],
-    responses: { [issueUrl(1)]: ok([r1], 4000), [issueUrl(2)]: ok([r2], 4000) },
-    expected: {
-      fetchedIssueUrls: [issueUrl(1), issueUrl(2)],
-      stoppedForRateLimit: false,
-      pendingIssueUrls: [],
-    },
-  },
-  {
-    name: 'a stored remaining count of null with floor 500 does not stop',
-    lastGraphqlRemainingCount: null,
-    candidateIssueUrls: [issueUrl(1), issueUrl(2)],
-    persistedPendingIssueUrls: [],
-    responses: { [issueUrl(1)]: ok([r1], 4000), [issueUrl(2)]: ok([r2], 4000) },
-    expected: {
-      fetchedIssueUrls: [issueUrl(1), issueUrl(2)],
-      stoppedForRateLimit: false,
-      pendingIssueUrls: [],
-    },
-  },
-];
-
-type PersistedRemainingCountScenario = {
-  name: string;
-  startingRemainingCount: number | null;
-  candidateIssueUrls: string[];
-  responses: Record<string, CannedResponse>;
-  expectedRemainingCount: number | null;
-};
-
-const persistedRemainingCountScenarios: PersistedRemainingCountScenario[] = [
-  {
-    name: 'the written count is the remaining count of the last successful fetch',
-    startingRemainingCount: 700,
-    candidateIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
-    responses: {
-      [issueUrl(1)]: ok([r1], 600),
-      [issueUrl(2)]: fail,
-      [issueUrl(3)]: ok([r3], 10),
-    },
-    expectedRemainingCount: 10,
-  },
-  {
-    name: 'a run with no successful fetch keeps the count it started with',
-    startingRemainingCount: 700,
-    candidateIssueUrls: [issueUrl(1)],
-    responses: { [issueUrl(1)]: fail },
-    expectedRemainingCount: 700,
-  },
-  {
-    name: 'a run with no successful fetch keeps a null count it started with',
-    startingRemainingCount: null,
-    candidateIssueUrls: [issueUrl(1)],
-    responses: { [issueUrl(1)]: fail },
-    expectedRemainingCount: null,
-  },
-];
-
 describe('RecordIssueStatusTransitionsUseCase', () => {
   test('fetches one issue per call, appends only new records, keeps failed and unfetched issues pending, and stops at the rate-limit floor', async () => {
     const results = [];
@@ -743,7 +661,6 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
           initialState: {
             pendingIssueUrls: scenario.persistedPendingIssueUrls,
             statusByIssueUrl: {},
-            lastGraphqlRemainingCount: null,
           },
         });
 
@@ -795,7 +712,6 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
         initialState: {
           pendingIssueUrls: scenario.persistedPendingIssueUrls,
           statusByIssueUrl: scenario.persistedStatusByIssueUrl,
-          lastGraphqlRemainingCount: null,
         },
       });
 
@@ -850,11 +766,13 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
         read: async () => ({
           pendingIssueUrls: [],
           statusByIssueUrl: {},
-          lastGraphqlRemainingCount: null,
         }),
         write: async () => undefined,
       },
-    });
+      rateLimitRepository: {
+        getRemainingRequestCount: async () => null,
+      },
+    } as ConstructorParameters<typeof RecordIssueStatusTransitionsUseCase>[0]);
 
     const result = await useCase.run({
       candidateIssueUrls: [issueUrl(1), issueUrl(2)],
@@ -888,11 +806,13 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
         read: async () => ({
           pendingIssueUrls: [],
           statusByIssueUrl: {},
-          lastGraphqlRemainingCount: null,
         }),
         write: async () => undefined,
       },
-    });
+      rateLimitRepository: {
+        getRemainingRequestCount: async () => null,
+      },
+    } as ConstructorParameters<typeof RecordIssueStatusTransitionsUseCase>[0]);
 
     await expect(
       useCase.run({
@@ -940,77 +860,119 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
     expect(run.fetchedIssueUrls).toHaveLength(2);
   });
 
-  test('the stored remaining count decides before the first fetch whether the run starts', async () => {
-    const results = [];
-    for (const scenario of startFloorScenarios) {
-      const { useCase, fetchedIssueUrls } = useCaseWith({
-        responses: scenario.responses,
-        initialLogRecords: [],
-        initialState: {
-          pendingIssueUrls: scenario.persistedPendingIssueUrls,
-          statusByIssueUrl: {},
-          lastGraphqlRemainingCount: scenario.lastGraphqlRemainingCount,
-        },
-      });
+  test('a cycle that starts below the floor makes no timeline query and leaves every issue pending', async () => {
+    const { useCase, fetchedIssueUrls } = useCaseWith({
+      responses: {
+        [issueUrl(1)]: ok([r1], 4000),
+        [issueUrl(2)]: ok([r2], 4000),
+      },
+      initialLogRecords: [],
+      initialState: { pendingIssueUrls: [], statusByIssueUrl: {} },
+      rateLimitCounts: [499],
+    });
 
-      const result = await useCase.run({
-        candidateIssueUrls: scenario.candidateIssueUrls,
-        issues: [],
-        graphqlRateLimitFloor: 500,
-        projectId,
-      });
+    const result = await useCase.run({
+      candidateIssueUrls: [issueUrl(1), issueUrl(2)],
+      issues: [],
+      graphqlRateLimitFloor: 500,
+      projectId,
+    });
 
-      results.push({
-        case: scenario.name,
-        fetchedIssueUrls,
-        stoppedForRateLimit: result.stoppedForRateLimit,
-        pendingIssueUrls: result.pendingIssueUrls,
-      });
-    }
-
-    expect(results).toEqual(
-      startFloorScenarios.map((scenario) => ({
-        case: scenario.name,
-        fetchedIssueUrls: scenario.expected.fetchedIssueUrls,
-        stoppedForRateLimit: scenario.expected.stoppedForRateLimit,
-        pendingIssueUrls: scenario.expected.pendingIssueUrls,
-      })),
-    );
+    expect({
+      fetchedIssueUrls,
+      stoppedForRateLimit: result.stoppedForRateLimit,
+      pendingIssueUrls: result.pendingIssueUrls,
+    }).toEqual({
+      fetchedIssueUrls: [],
+      stoppedForRateLimit: true,
+      pendingIssueUrls: [issueUrl(1), issueUrl(2)],
+    });
   });
 
-  test('the written sync state holds the remaining count of the last successful fetch, or the starting count when no fetch succeeded', async () => {
-    const results = [];
-    for (const scenario of persistedRemainingCountScenarios) {
-      const { useCase, syncState } = useCaseWith({
-        responses: scenario.responses,
-        initialLogRecords: [],
-        initialState: {
-          pendingIssueUrls: [],
-          statusByIssueUrl: {},
-          lastGraphqlRemainingCount: scenario.startingRemainingCount,
+  test('a later cycle fetches pending issues after the quota has refilled', async () => {
+    const syncState = inMemorySyncStateRepository({
+      pendingIssueUrls: [],
+      statusByIssueUrl: {},
+    });
+    const fetchedIssueUrls: string[] = [];
+    const rateLimitCounts = [499, 5000];
+    const useCase = new RecordIssueStatusTransitionsUseCase({
+      transitionRepository: {
+        fetchStatusTransitionsOfIssue: async (url: string) => {
+          fetchedIssueUrls.push(url);
+          return {
+            transitions: [],
+            remainingGraphqlRequestCount: 5000,
+          };
         },
-      });
+      },
+      transitionLog: {
+        readAll: async () => [],
+        append: async () => undefined,
+      },
+      syncStateRepository: syncState.repository,
+      rateLimitRepository: {
+        getRemainingRequestCount: async () => rateLimitCounts.shift() ?? null,
+      },
+    } as ConstructorParameters<typeof RecordIssueStatusTransitionsUseCase>[0]);
 
-      await useCase.run({
-        candidateIssueUrls: scenario.candidateIssueUrls,
-        issues: [],
-        graphqlRateLimitFloor: 500,
-        projectId,
-      });
+    const firstRun = await useCase.run({
+      candidateIssueUrls: [issueUrl(1), issueUrl(2)],
+      issues: [],
+      graphqlRateLimitFloor: 500,
+      projectId,
+    });
+    const secondRun = await useCase.run({
+      candidateIssueUrls: [],
+      issues: [],
+      graphqlRateLimitFloor: 500,
+      projectId,
+    });
 
-      const lastWrittenState =
-        syncState.writtenStates[syncState.writtenStates.length - 1];
-      results.push({
-        case: scenario.name,
-        lastGraphqlRemainingCount: lastWrittenState?.lastGraphqlRemainingCount,
-      });
-    }
+    expect({
+      firstRun: {
+        stoppedForRateLimit: firstRun.stoppedForRateLimit,
+        pendingIssueUrls: firstRun.pendingIssueUrls,
+      },
+      secondRun: {
+        stoppedForRateLimit: secondRun.stoppedForRateLimit,
+        pendingIssueUrls: secondRun.pendingIssueUrls,
+      },
+      fetchedIssueUrls,
+    }).toEqual({
+      firstRun: {
+        stoppedForRateLimit: true,
+        pendingIssueUrls: [issueUrl(1), issueUrl(2)],
+      },
+      secondRun: {
+        stoppedForRateLimit: false,
+        pendingIssueUrls: [],
+      },
+      fetchedIssueUrls: [issueUrl(1), issueUrl(2)],
+    });
+  });
 
-    expect(results).toEqual(
-      persistedRemainingCountScenarios.map((scenario) => ({
-        case: scenario.name,
-        lastGraphqlRemainingCount: scenario.expectedRemainingCount,
-      })),
-    );
+  test('an unreadable quota does not prevent fetching', async () => {
+    const { useCase, fetchedIssueUrls } = useCaseWith({
+      responses: { [issueUrl(1)]: ok([r1], 4000) },
+      initialLogRecords: [],
+      initialState: { pendingIssueUrls: [], statusByIssueUrl: {} },
+      rateLimitCounts: [null],
+    });
+
+    const result = await useCase.run({
+      candidateIssueUrls: [issueUrl(1)],
+      issues: [],
+      graphqlRateLimitFloor: 500,
+      projectId,
+    });
+
+    expect({
+      fetchedIssueUrls,
+      stoppedForRateLimit: result.stoppedForRateLimit,
+    }).toEqual({
+      fetchedIssueUrls: [issueUrl(1)],
+      stoppedForRateLimit: false,
+    });
   });
 });
