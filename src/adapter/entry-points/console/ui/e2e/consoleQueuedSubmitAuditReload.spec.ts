@@ -252,7 +252,6 @@ test('offline queued console actions survive reload and produce received, outcom
     expect(countGithubCall(harness, 'updateStatus')).toBe(
       initialStatusCount + 3,
     );
-    originalLog('tasks listed: 1324');
     originalLog(`backlog size: ${backlogCount}`);
 
     const receiptLines = serverLogLines.filter(
