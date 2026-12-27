@@ -3,12 +3,28 @@ import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { mock } from 'jest-mock-extended';
-import type { LiveSessionRepository } from '../../../domain/usecases/adapter-interfaces/LiveSessionRepository';
+import type {
+  LiveSessionCreateResult,
+  LiveSessionRepository,
+} from '../../../domain/usecases/adapter-interfaces/LiveSessionRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { CONSOLE_REQUEST_BODY_MAX_BYTES } from './consoleRequestBody';
 import { startWebServer, stopWebServer } from './webServer';
 
 const token = 'console-request-body-test-token';
+
+class RecordingLiveSessionRepository implements LiveSessionRepository {
+  readonly calls: string[] = [];
+
+  createFromSdpOffer(sdpOffer: string): Promise<LiveSessionCreateResult> {
+    this.calls.push(sdpOffer);
+    return Promise.resolve({
+      type: 'created',
+      sdpAnswer: 'ANSWER-SDP',
+      sessionId: 'live_request_body_test',
+    });
+  }
+}
 
 const postRaw = (
   server: http.Server,
@@ -98,7 +114,7 @@ describe('console HTTP request body limit', () => {
 
   it('answers an oversized SDP offer on the live sessions route with HTTP 413 before relaying it', async () => {
     await stopWebServer(server);
-    const liveSessionRepository = mock<LiveSessionRepository>();
+    const liveSessionRepository = new RecordingLiveSessionRepository();
     server = await startWebServer({
       accessToken: token,
       uiDistDir: path.join(dataDirectory, 'ui-dist'),
@@ -127,7 +143,7 @@ describe('console HTTP request body limit', () => {
       error: 'request body is too large',
     });
     expect(result.connection).toBe('close');
-    expect(liveSessionRepository.createFromSdpOffer).not.toHaveBeenCalled();
+    expect(liveSessionRepository.calls).toEqual([]);
   });
 
   it('still parses a normal authenticated body and reaches the operation handler', async () => {
