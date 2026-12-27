@@ -5,8 +5,6 @@ import {
 import {
   type ClientDiagnosticFields,
   type ClientDiagnosticSource,
-  createSubmitRemovalAuditRecord,
-  flushSubmitRemovalAudits,
   recordClientDiagnostic,
 } from '../lib/clientDiagnostics';
 import {
@@ -23,6 +21,10 @@ import {
 } from '../lib/durableSubmitQueueStore';
 import { loadHeldAttachmentRetryTime } from '../lib/heldAttachmentRetryStorage';
 import { assertNoUnfinishedUploadPlaceholderInRequest } from '../lib/pendingUploads';
+import {
+  createSubmitRemovalAuditRecord,
+  flushSubmitRemovalAudits,
+} from '../lib/submitRemovalAudit';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
 import {
   failedSubmitAutoRetryDelayMs,
@@ -500,33 +502,14 @@ export const updatePersistedRequestBody = (
 export type PersistedSubmitRemovalReason =
   'delivered' | 'undone' | 'discarded' | 'handed_back' | 'unspecified';
 
-/**
- * The only path that deletes a row from the durable send queue. The row and
- * its audit record are deleted and written in one IndexedDB transaction.
- */
 const removeSubmitRowWithAudit = (
   id: string,
   reason: PersistedSubmitRemovalReason | 'storybook_replaced',
 ): Promise<void> => {
-  const audit =
-    typeof createSubmitRemovalAuditRecord === 'function'
-      ? createSubmitRemovalAuditRecord(id, reason)
-      : {
-          id: `audit-${id}-${Date.now()}-${Math.random()}`,
-          type: 'submit_removal_audit' as const,
-          actionId: id,
-          reason,
-          at: new Date().toISOString(),
-          pageLoadId: 'unknown',
-          bundleVersion: 'unknown',
-        };
+  const audit = createSubmitRemovalAuditRecord(id, reason);
   const removal = durableSubmitQueueStore.removeAction(id, audit);
   removal.then(
-    () => {
-      if (typeof flushSubmitRemovalAudits === 'function') {
-        void flushSubmitRemovalAudits();
-      }
-    },
+    () => void flushSubmitRemovalAudits(),
     () => undefined,
   );
   return removal;
