@@ -1533,6 +1533,126 @@ describe('RunInboundTriageCheckUseCase', () => {
       checkFingerprint: 'test-fingerprint',
     });
 
+  it.each([
+    {
+      name: 'drops a correction for the task created by action triage',
+      issueCreatedByTriage: true,
+      recordIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      correctCategory: 'record' as const,
+      correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      expectedErrors: 0,
+      expectedFollowUps: [],
+      expectedCommentCalls: 0,
+      expectedCreateCalls: 0,
+      expectedRuleFixTaskTitle: null,
+    },
+    {
+      name: 'keeps a correction for a different pre-existing task',
+      issueCreatedByTriage: true,
+      recordIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      correctCategory: 'record' as const,
+      correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/12',
+      expectedErrors: 1,
+      expectedFollowUps: [
+        {
+          messageId: 'message',
+          kind: 'commentOnTask' as const,
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/12',
+        },
+      ],
+      expectedCommentCalls: 1,
+      expectedCreateCalls: 1,
+      expectedRuleFixTaskTitle: '2026-12-13',
+    },
+    {
+      name: 'keeps a correction for an unmarked existing-task record',
+      issueCreatedByTriage: false,
+      recordIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      correctCategory: 'record' as const,
+      correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      expectedErrors: 1,
+      expectedFollowUps: [
+        {
+          messageId: 'message',
+          kind: 'commentOnTask' as const,
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+        },
+      ],
+      expectedCommentCalls: 1,
+      expectedCreateCalls: 1,
+      expectedRuleFixTaskTitle: '2026-12-13',
+    },
+    {
+      name: 'keeps an ignore correction for a created task',
+      issueCreatedByTriage: true,
+      recordIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      correctCategory: 'ignore' as const,
+      correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      expectedErrors: 1,
+      expectedFollowUps: [{ messageId: 'message', kind: 'none' as const }],
+      expectedCommentCalls: 0,
+      expectedCreateCalls: 1,
+      expectedRuleFixTaskTitle: '2026-12-13',
+    },
+  ])('$name', async (testCase) => {
+    const record = {
+      ...makeRecord('message', '2026-12-13T01:00:00.000Z'),
+      issueUrl: testCase.recordIssueUrl,
+      ...(testCase.issueCreatedByTriage
+        ? { issueCreatedByTriage: true as const }
+        : {}),
+    };
+    const commentOnTask = jest.fn(async () => undefined);
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/13',
+      title: 'rule fix',
+    }));
+    const taskRepository = { ...tasks, commentOnTask, createTask };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      },
+      triageLogRepository: { readAll: jest.fn(async () => [record]) },
+      triageRepository: {
+        runTriage: jest.fn(async () => ({
+          rawText: correctionOutput(
+            'message',
+            testCase.correctCategory,
+            testCase.correctIssueUrl,
+          ),
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      },
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        followUps: testCase.expectedFollowUps,
+        ruleFixTaskTitle:
+          testCase.expectedRuleFixTaskTitle === null
+            ? null
+            : expect.stringContaining(testCase.expectedRuleFixTaskTitle),
+      }),
+    );
+    if (result.kind !== 'checked') return;
+    expect(result.errors).toHaveLength(testCase.expectedErrors);
+    expect(result.failedFollowUps).toEqual([]);
+    expect(commentOnTask).toHaveBeenCalledTimes(testCase.expectedCommentCalls);
+    expect(createTask).toHaveBeenCalledTimes(testCase.expectedCreateCalls);
+  });
+
   it('creates no message task and posts no comment for a record correction with no issue URL', async () => {
     const record = makeRecord('message', '2026-12-13T01:00:00.000Z');
     const taskRepository = {

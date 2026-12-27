@@ -30,6 +30,10 @@ const recordWithBody = (id: string, body: string): InboundTriageRecord => ({
   ...record(id),
   message: { ...record(id).message, body },
 });
+const createdRecord = (id: string): InboundTriageRecord => ({
+  ...record(id),
+  issueCreatedByTriage: true,
+});
 const promptBytesFor = (item: InboundTriageRecord): number =>
   new TextEncoder().encode(
     buildInboundOpusCheckPrompt({
@@ -43,6 +47,45 @@ const messageIdsIn = (batches: InboundTriageRecord[][]): string[] =>
 const documentedErrorExample =
   '{"messageId":"m1","correctCategory":"action","correctIssueUrl":"https://github.com/example-org/example-tasks/issues/1","reason":"wrong"}';
 describe('inbound Opus check', () => {
+  it.each([
+    {
+      name: 'legacy record',
+      item: record('legacy'),
+      expected:
+        'You verify inbound message triage.\nRules:\nRULES\nCriteria:\nCRITERIA\nFor each record:\nmessageId: legacy\nchannel: slack\nsender: slack:U1\nsentAt: 2026-12-13T00:00:00.000Z\nsubject: subject\nbody: body\nHaiku category: action\nlinked issue: https://github.com/example-org/example-tasks/issues/1\nOutput only JSON, no prose, no code fence, as a JSON array shaped as:\n[{"messageId":"<id>","correctCategory":"action|record|ignore","correctIssueUrl":"https://github.com/<owner>/<repo>/issues/<n>","reason":"<non-empty explanation>"}]\nEach error item must be an object with exactly the four keys messageId, correctCategory, correctIssueUrl, reason\nmessageId must be one of the messageId values listed above\ncorrectCategory: one of action | record | ignore\ncorrectIssueUrl: null or a GitHub issue URL https://github.com/<owner>/<repo>/issues/<n>\ncorrectCategory record with correctIssueUrl null means a notice that needs nothing and has no destination; correctCategory action with correctIssueUrl null means a new task is needed.\nExample: [{"messageId":"m1","correctCategory":"action","correctIssueUrl":"https://github.com/example-org/example-tasks/issues/1","reason":"wrong"}]\nIf there are no errors, output [] only.',
+    },
+    {
+      name: 'non-created record',
+      item: {
+        ...record('non-created'),
+        category: 'record' as const,
+        issueUrl: null,
+      },
+      expected:
+        'You verify inbound message triage.\nRules:\nRULES\nCriteria:\nCRITERIA\nFor each record:\nmessageId: non-created\nchannel: slack\nsender: slack:U1\nsentAt: 2026-12-13T00:00:00.000Z\nsubject: subject\nbody: body\nHaiku category: record\nlinked issue: none\nOutput only JSON, no prose, no code fence, as a JSON array shaped as:\n[{"messageId":"<id>","correctCategory":"action|record|ignore","correctIssueUrl":"https://github.com/<owner>/<repo>/issues/<n>","reason":"<non-empty explanation>"}]\nEach error item must be an object with exactly the four keys messageId, correctCategory, correctIssueUrl, reason\nmessageId must be one of the messageId values listed above\ncorrectCategory: one of action | record | ignore\ncorrectIssueUrl: null or a GitHub issue URL https://github.com/<owner>/<repo>/issues/<n>\ncorrectCategory record with correctIssueUrl null means a notice that needs nothing and has no destination; correctCategory action with correctIssueUrl null means a new task is needed.\nExample: [{"messageId":"m1","correctCategory":"action","correctIssueUrl":"https://github.com/example-org/example-tasks/issues/1","reason":"wrong"}]\nIf there are no errors, output [] only.',
+    },
+  ])('keeps the current prompt byte-for-byte for a $name', ({ item, expected }) => {
+    expect(
+      buildInboundOpusCheckPrompt({
+        rulesText: 'RULES',
+        criteriaText: 'CRITERIA',
+        records: [item],
+      }),
+    ).toBe(expected);
+  });
+
+  it('annotates an issue created by the Haiku action triage', () => {
+    expect(
+      buildInboundOpusCheckPrompt({
+        rulesText: 'RULES',
+        criteriaText: 'CRITERIA',
+        records: [createdRecord('created')],
+      }),
+    ).toContain(
+      'linked issue: https://github.com/example-org/example-tasks/issues/1 (created by the Haiku action triage of this message; it did not exist when this message was triaged, so it is not a candidate task)',
+    );
+  });
+
   it('puts rules, criteria, all record fields, and JSON-only instruction in the prompt', () => {
     const prompt = buildInboundOpusCheckPrompt({
       rulesText: 'RULES',
