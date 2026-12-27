@@ -538,6 +538,7 @@ describe('work-need gate: no-work message recorded on the counterparty open task
         senderAddress: 'staff@example-partner.test',
       }),
       setup: (fakes: Fakes) => fakes.recordingSender.mockResolvedValue([task]),
+      matchingTask: task,
     },
     {
       name: 'named counterparty in the subject',
@@ -545,26 +546,31 @@ describe('work-need gate: no-work message recorded on the counterparty open task
         subject: '【Example株式会社】見積もりの件',
         senderAddress: 'other@unrelated-domain.test',
       }),
-      setup: (fakes: Fakes) =>
+      setup: (fakes: Fakes, matchingTask: CandidateTask) =>
         fakes.mention.mockImplementation(async (_scope, text) =>
-          text === 'Example株式会社' ? [task] : [],
+          text === 'Example株式会社' ? [matchingTask] : [],
         ),
+      matchingTask: { ...task, title: 'Example株式会社の確認' },
     },
     {
       name: 'company domain of the sender',
       inboundMessage: counterpartyMessage({
         senderAddress: 'staff@example-partner.test',
       }),
-      setup: (fakes: Fakes) =>
+      setup: (fakes: Fakes, matchingTask: CandidateTask) =>
         fakes.mention.mockImplementation(async (_scope, text) =>
-          text === 'example-partner.test' ? [task] : [],
+          text === 'example-partner.test' ? [matchingTask] : [],
         ),
+      matchingTask: {
+        ...task,
+        body: '連絡先ドメイン: example-partner.test',
+      },
     },
   ])(
     'records the message on the open task found by $name',
-    async ({ inboundMessage, setup }) => {
+    async ({ inboundMessage, setup, matchingTask }) => {
       const fakes = fakesWith(noWorkReply);
-      setup(fakes);
+      setup(fakes, matchingTask);
       const result = await run(fakes, true, [inboundMessage]);
       expect(fakes.comment).toHaveBeenCalledTimes(1);
       expect(fakes.comment.mock.calls[0]?.[0]).toBe(task.issueUrl);
@@ -596,7 +602,13 @@ describe('work-need gate: no-work message recorded on the counterparty open task
         senderAddress: 'other@unrelated-domain.test',
         subject: '株式会社テストアルファの件',
       }),
-      setup: (fakes: Fakes) => fakes.mention.mockResolvedValue([task]),
+      setup: (fakes: Fakes) =>
+        fakes.mention.mockResolvedValue([
+          {
+            ...task,
+            title: '株式会社テストアルファ other@unrelated-domain.test の確認',
+          },
+        ]),
       expectedRecorded: true,
     },
     {
@@ -605,7 +617,13 @@ describe('work-need gate: no-work message recorded on the counterparty open task
         senderAddress: 'other@unrelated-domain.test',
         body: '株式会社テストアルファについて',
       }),
-      setup: (fakes: Fakes) => fakes.mention.mockResolvedValue([task]),
+      setup: (fakes: Fakes) =>
+        fakes.mention.mockResolvedValue([
+          {
+            ...task,
+            body: '株式会社テストアルファについて。連絡先: other@unrelated-domain.test',
+          },
+        ]),
       expectedRecorded: true,
     },
     {
