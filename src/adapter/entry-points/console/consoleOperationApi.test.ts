@@ -11820,6 +11820,86 @@ describe('consoleOperationApi', () => {
       await outcome.response.backgroundTask;
     });
 
+    it('answers sort by color while a later reorder batch is waiting', async () => {
+      const baseProject = projectWithOrderedStories();
+      let releaseFirstReorderWrite: () => void = () => undefined;
+      const firstReorderWriteGate = new Promise<FieldOption[]>((resolve) => {
+        releaseFirstReorderWrite = () =>
+          resolve(baseProject.story?.stories ?? []);
+      });
+      let releaseSecondReorderWrite: () => void = () => undefined;
+      const secondReorderWriteGate = new Promise<FieldOption[]>((resolve) => {
+        releaseSecondReorderWrite = () =>
+          resolve(baseProject.story?.stories ?? []);
+      });
+      const updateStoryList = jest
+        .fn<
+          ReturnType<ProjectRepository['updateStoryList']>,
+          Parameters<ProjectRepository['updateStoryList']>
+        >()
+        .mockReturnValueOnce(firstReorderWriteGate)
+        .mockReturnValueOnce(secondReorderWriteGate)
+        .mockImplementation(async (_project, stories) =>
+          stories.map((story) => ({
+            ...story,
+            id: story.id ?? 'generated-option',
+          })),
+        );
+      const projectRepository = {
+        updateStoryList,
+        getProject: jest.fn().mockResolvedValue(baseProject),
+      };
+      const storyWriteContext = contextWithProjectRepository(
+        () => projectRepository,
+        baseProject,
+      );
+      const firstReorder = handleReorderStory(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_b',
+        direction: 'up',
+      });
+      for (
+        let attempt = 0;
+        attempt < 10 && updateStoryList.mock.calls.length < 1;
+        attempt += 1
+      ) {
+        await Promise.resolve();
+      }
+      const secondReorder = handleReorderStory(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_c',
+        direction: 'up',
+      });
+      releaseFirstReorderWrite();
+      await firstReorder;
+      for (
+        let attempt = 0;
+        attempt < 10 && updateStoryList.mock.calls.length < 2;
+        attempt += 1
+      ) {
+        await Promise.resolve();
+      }
+      expect(updateStoryList).toHaveBeenCalledTimes(2);
+
+      const sort = handleSortStoriesByColor(storyWriteContext, {
+        pjcode: 'acme',
+      });
+      const outcome = await Promise.race([
+        sort.then((response) => ({ kind: 'responded' as const, response })),
+        new Promise<{ kind: 'timedOut' }>((resolve) =>
+          setTimeout(() => resolve({ kind: 'timedOut' }), 50),
+        ),
+      ]);
+      expect(outcome.kind).toBe('responded');
+      releaseSecondReorderWrite();
+      await secondReorder;
+      if (outcome.kind === 'responded') {
+        await outcome.response.backgroundTask;
+      } else {
+        await sort;
+      }
+    });
+
     it('answers story color immediately while a reorder write is pending', async () => {
       const baseProject = projectWithOrderedStories();
       let releaseReorderWrite: () => void = () => undefined;
