@@ -540,7 +540,7 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ todo: 1, qc: 2, ws: 4, dep: 1 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toBe('🟢ac  1  2  0  0  4  1  0  0  0  0  0  ?  ?');
+    ).toBe('🟢ac  1  2  0  0  4  1  0  0  0  0  0');
   });
 
   it('renders non-zero story color counts in the color columns', () => {
@@ -550,7 +550,7 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ humanPendingRed: 8, humanPendingYellow: 3 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toBe('🟢ac  0  0  0  0  0  0  8  3  0  0  0  ?  ?');
+    ).toBe('🟢ac  0  0  0  0  0  0  8  3  0  0  0');
   });
 
   it('caps a story color count above 99 at 99', () => {
@@ -610,7 +610,7 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ blocker: 2 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toContain('🔴  ?  ?');
+    ).toContain('🔴');
     expect(
       formatProjectRowLine({
         code: 'ac',
@@ -638,21 +638,21 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ qc: 10 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toContain('🟡  ?  ?');
+    ).toContain('🟡');
     expect(
       formatProjectRowLine({
         code: 'ac',
         row: projectRow({ fail: 3 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toContain('🟡  ?  ?');
+    ).toContain('🟡');
     expect(
       formatProjectRowLine({
         code: 'ac',
         row: projectRow({ qc: 9, fail: 2 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toContain('🟢  ?  ?');
+    ).toContain('🟢');
   });
 
   it('keeps present and absent rows within the code point width budget at maximum values', () => {
@@ -738,7 +738,7 @@ describe('formatProjectRowLine', () => {
         },
         nowMs,
       ),
-    ).toBe('🟢ac  0  0  0  0  0  0  0  0  0  0  0  ?  ?');
+    ).toBe('🟢ac  0  0  0  0  0  0  0  0  0  0  0');
   });
 
   it('omits elapsed time when nowMs is not provided', () => {
@@ -749,7 +749,7 @@ describe('formatProjectRowLine', () => {
         closeEventCounts: noCloseEvents,
         rowCapturedAt: '2026-06-26T12:00:00.000Z',
       }),
-    ).toBe('🟢ac  0  0  0  0  0  0  0  0  0  0  0  ?  ?');
+    ).toBe('🟢ac  0  0  0  0  0  0  0  0  0  0  0');
   });
 });
 
@@ -862,7 +862,7 @@ describe('formatTokenRowLine', () => {
         prep: 2,
         hum: 1,
       },
-      expected: '🟢ce 12 5d00h00  2 1  0  0  ?  ?',
+      expected: '🟢ce 12 5d00h00  2 1  0  0',
     },
     {
       name: 'uses the last two characters of the name and caps utilization at 99',
@@ -910,7 +910,7 @@ describe('formatTokenRowLine', () => {
         prep: 2,
         hum: 1,
       },
-      expected: '🟢ce  ? 1d00h00  2 1  0  0  ?  ?',
+      expected: '🟢ce  ? 1d00h00  2 1  0  0',
     },
     {
       name: 'renders a zero reset as the zero countdown',
@@ -922,7 +922,7 @@ describe('formatTokenRowLine', () => {
         prep: 2,
         hum: 1,
       },
-      expected: '🟢ce 12 0d00h00  2 1  0  0  ?  ?',
+      expected: '🟢ce 12 0d00h00  2 1  0  0',
     },
     {
       name: 'caps prep at 99 when above 99',
@@ -934,7 +934,7 @@ describe('formatTokenRowLine', () => {
         prep: 100,
         hum: 0,
       },
-      expected: '🟢ce 12 1d00h00 99 0  0  0  ?  ?',
+      expected: '🟢ce 12 1d00h00 99 0  0  0',
     },
     {
       name: 'caps hum at 99 when above 99',
@@ -946,7 +946,7 @@ describe('formatTokenRowLine', () => {
         prep: 0,
         hum: 100,
       },
-      expected: '🟢ce 12 1d00h00  0 99  0  0  ?  ?',
+      expected: '🟢ce 12 1d00h00  0 99  0  0',
     },
   ];
 
@@ -1145,8 +1145,8 @@ describe('ComposeDashboardUseCase', () => {
   it('sorts token rows by seven day reset ascending with null resets last', () => {
     const output = new ComposeDashboardUseCase().run(representativeInput);
     const bobIndex = output.indexOf('⚪ob');
-    const aliceIndex = output.indexOf('🟢ce  ?  ?');
-    const carolIndex = output.indexOf('🟡xx  ?  ?');
+    const aliceIndex = output.indexOf('🟢ce');
+    const carolIndex = output.indexOf('🟡xx');
     expect(bobIndex).toBeLessThan(aliceIndex);
     expect(aliceIndex).toBeLessThan(carolIndex);
   });
@@ -1453,7 +1453,7 @@ describe('approved token layout', () => {
         codexSubagentCount: 0,
       }),
     );
-    expect(row).toBe('🟢v2 15 3d07h30  8 0  2  0  ?  ?');
+    expect(row).toBe('🟢v2 15 3d07h30  8 0  2  0');
     expect(formatTokenSectionHeaderLine()).toBe('     7d   reset pp h sa sx');
   });
 });
@@ -1562,7 +1562,7 @@ describe('per-token subagent dashboard columns', () => {
     {
       name: 'renders Claude and Codex subagent counts',
       token: { name: 'alpha', claudeSubagentCount: 6, codexSubagentCount: 3 },
-      expected: '🟢ha  0 0d00h00  0 0  6  3  ?  ?',
+      expected: '🟢ha  0 0d00h00  0 0  6  3',
     },
     {
       name: 'caps subagent counts at 99',
@@ -1571,7 +1571,7 @@ describe('per-token subagent dashboard columns', () => {
         claudeSubagentCount: 150,
         codexSubagentCount: 100,
       },
-      expected: '🟢ha  0 0d00h00  0 0 99 99  ?  ?',
+      expected: '🟢ha  0 0d00h00  0 0 99 99',
     },
     {
       name: 'renders a dash in a Claude subagent column whose count is unavailable',
@@ -1580,7 +1580,7 @@ describe('per-token subagent dashboard columns', () => {
         claudeSubagentCount: null,
         codexSubagentCount: 3,
       },
-      expected: '🟢ha  0 0d00h00  0 0  -  3  ?  ?',
+      expected: '🟢ha  0 0d00h00  0 0  -  3',
     },
     {
       name: 'renders a dash in a Codex subagent column whose count is unavailable',
@@ -1589,7 +1589,7 @@ describe('per-token subagent dashboard columns', () => {
         claudeSubagentCount: 6,
         codexSubagentCount: null,
       },
-      expected: '🟢ha  0 0d00h00  0 0  6  -  ?  ?',
+      expected: '🟢ha  0 0d00h00  0 0  6  -',
     },
   ])('$name', ({ token, expected }) => {
     expect(formatTokenRowLine(tokenStatus(token))).toBe(expected);
