@@ -45,6 +45,12 @@ import {
   inboundReadTokenSourceOf,
 } from './inboundOperations';
 import { runScheduleInboundInterimReply } from './inboundInterimReply';
+import {
+  backfillStatusTransitionsOfIssues,
+  parseBackfillSince,
+  renderStatusTransitionCsvOfFile,
+} from './statusTransitionCommands';
+import { createStatusTransitionRecorder } from '../../repositories/statusTransitionRecorder';
 import { serveInboundMessageIngest } from './serveInboundMessageIngest';
 import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
 import { WorkerSessionEndClassifyUseCase } from '../../../domain/usecases/WorkerSessionEndClassifyUseCase';
@@ -2158,6 +2164,107 @@ program
       console.error(diagnostic);
       process.exit(1);
     }
+  });
+
+program
+  .command('backfillStatusTransitions')
+  .description(
+    'Record the status transitions, fetched from GitHub, of the project issues whose createdAt or updatedAt is on or after a UTC date. Issues already in the status transition log are not appended again. Prints the selected count, appended count, rate-limit stop flag and pending issue URLs as JSON.',
+  )
+  .requiredOption(
+    '--configFilePath <path>',
+    'Path to config file for tower defence management (projectUrl and optional projectName)',
+  )
+  .requiredOption(
+    '--since <YYYY-MM-DD>',
+    'UTC calendar date; issues created or updated on or after its midnight are backfilled',
+  )
+  .action(async (options: { configFilePath: string; since: string }) => {
+    let since: string;
+    try {
+      since = parseBackfillSince(options.since);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exit(1);
+    }
+    const token = process.env.GH_TOKEN;
+    if (!token) {
+      console.error('GH_TOKEN environment variable is required');
+      process.exit(1);
+    }
+    const configFileValues = loadConfigFile(options.configFilePath);
+    const projectUrl = configFileValues.projectUrl;
+    if (!projectUrl) {
+      console.error('projectUrl is required in the config file');
+      process.exit(1);
+    }
+    const projectName = configFileValues.projectName ?? 'default';
+    const localStorageRepository = new LocalStorageRepository();
+    const cachePath = projectCacheDirectory(projectName);
+    const localStorageCacheRepository = new LocalStorageCacheRepository(
+      localStorageRepository,
+      cachePath,
+    );
+    const githubRepositoryParams = buildGithubRepositoryParams(
+      localStorageRepository,
+      token,
+    );
+    const readTokenSource = createGithubAppReadTokenSource(
+      configFileValues.githubAppPrivateKeyPaths ?? [],
+    );
+    const projectRepository = new GraphqlProjectRepository(
+      ...githubRepositoryParams,
+      localStorageCacheRepository,
+    );
+    const issueRepository = new ApiV3CheerioRestIssueRepository(
+      new ApiV3IssueRepository(...githubRepositoryParams, readTokenSource),
+      new RestIssueRepository(...githubRepositoryParams, readTokenSource),
+      new GraphqlProjectItemRepository(...githubRepositoryParams),
+      localStorageCacheRepository,
+      projectRepository,
+      new SystemDateRepository(),
+      ...githubRepositoryParams,
+      realSleep,
+      readTokenSource,
+    );
+    const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
+    if (!projectId) {
+      console.error(`No project found for projectUrl ${projectUrl}`);
+      process.exit(1);
+    }
+    const { issues } = await issueRepository.getAllIssues(projectId);
+    const recorder = createStatusTransitionRecorder({
+      projectName,
+      ghToken: token,
+      loadGraphqlRateLimitFloor: () =>
+        loadPreparationWorkerSettings(resolveFleetConfigFilePath(null))
+          .graphqlRateLimitFloor,
+    });
+    const { selectedIssueUrls, result } =
+      await backfillStatusTransitionsOfIssues({
+        issues,
+        since,
+        recorder,
+        projectId,
+      });
+    process.stdout.write(
+      `${JSON.stringify({ since, selectedIssueCount: selectedIssueUrls.length, ...result }, null, 2)}\n`,
+    );
+  });
+
+program
+  .command('aggregateStatusTransitions')
+  .description(
+    'Read one status transition log file and print the per-UTC-day Preparation summary as CSV. Makes no GitHub API call.',
+  )
+  .requiredOption(
+    '--filePath <path>',
+    'JSON Lines status transition log, e.g. <cache base>/tdpm/cache/{projectName}/status-transitions.jsonl',
+  )
+  .action(async (options: { filePath: string }) => {
+    process.stdout.write(
+      await renderStatusTransitionCsvOfFile(options.filePath),
+    );
   });
 
 program
