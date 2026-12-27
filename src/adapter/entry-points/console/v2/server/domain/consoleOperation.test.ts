@@ -246,7 +246,7 @@ describe('consoleOperationValueFieldNames', () => {
       DependedIssue: ['dependedIssueUrls', 'replaceExisting'],
       InTmuxByHuman: [],
       Close: ['isClosed', 'closeReason'],
-      Review: ['reviewAction', 'commentBody'],
+      Review: ['reviewAction', 'commentBody', 'displayedHeadSha'],
       Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
       Comment: ['commentBody'],
       DeleteAllComments: [],

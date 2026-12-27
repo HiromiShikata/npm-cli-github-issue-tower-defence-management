@@ -98,6 +98,8 @@ Commands:
   selectOauthToken [options]            Print one rate-limit-aware Claude Code OAuth token to stdout (pipeable; read-only)
   selectLiveSessionOauthToken [options] Print one Claude Code OAuth token chosen for a new live interactive session (7d reset soonest first, with the sessions needed to drain the 7d window deciding among tokens under their limit; --sessionName keeps the previous dispatch token within one hour of its recorded end and records only the chosen token fingerprint)
   countInTmuxByHumanSessionsPerToken [options]  Print, per OAuth token, the count of live "In Tmux by human" interactive sessions using that token (read-only)
+  backfillStatusTransitions [options]   Record the status transitions, fetched from GitHub, of the project issues created or updated on or after a UTC date
+  aggregateStatusTransitions [options]  Print the per-UTC-day Preparation summary of a status transition log file as CSV (reads no GitHub API)
   killTmuxSession [options]             Cleanly kill a tmux session by running tmux kill-session and stopping its cl-*.scope systemd --user unit
   attachOrCreate [options]              Attach to an existing registered tmux session for the issue URL, or create a new one
   ownerCallFileAppend [options]         Append one owner call to the per-session owner call file (writes nothing to stdout)
@@ -1121,6 +1123,83 @@ Per message, the command first skips messages that were sent by the mailbox or c
 Google Chat notification emails from `chat-noreply@google.com` with a Chat link are associated with the linked `spaces/<id>`. Their open-task candidates include tasks whose body records that space as a whole token and tasks with a structured conversation record; other Gmail messages retain normal Gmail-thread routing, including the waiting follow-up searches described above. The whole inbound body is recorded: bodies over 65,536 characters are posted as consecutive parts, with a new task containing the issue body and later parts as comments, and each later part repeats the header lines. Bodies are passed to `gh` through a temporary file. The triage prompt excerpt remains limited to 2,000 characters.
 
 This command does not yet receive messages from Gmail, Google Chat or Slack, and it does not yet wake existing tasks or run the scheduled re-check of the triage criteria. Those are separate changes.
+
+## Status transition history
+
+The scheduled cycle records each Status change of the project issues into a JSON Lines log, so the time an issue spends in each Status can be measured afterwards. The log keeps only the transitions of the configured project, and concurrent writers do not duplicate rows. All times in the log and in the summary are UTC.
+
+### File location
+
+- `<cache base>/tdpm/cache/{projectName}/status-transitions.jsonl` is the status transition log. `<cache base>` is `$XDG_CACHE_HOME` when that variable is set, otherwise `~/.cache`. `{projectName}` is the `projectName` config value, and `default` when it is unset.
+- `<cache base>/tdpm/cache/{projectName}/status-transition-sync-state.json` holds the issue URLs whose timelines are not yet fetched (`pendingIssueUrls`) and the status snapshot of each issue as of the last recording (`statusByIssueUrl`: its Status and status-entered time). The cycle maintains it; do not edit it.
+
+Each line of the log is one JSON object with four fields:
+
+- `issueUrl`: the GitHub URL of the issue.
+- `fromStatus`: the Status before the change.
+- `toStatus`: the Status after the change.
+- `transitionedAt`: the UTC time GitHub reports for the change, in ISO 8601 form.
+
+```json
+{
+  "issueUrl": "https://github.com/example-owner/example-repo/issues/12",
+  "fromStatus": "Awaiting Owner",
+  "toStatus": "Preparation",
+  "transitionedAt": "2026-01-05T10:00:00Z"
+}
+```
+
+A record already in the log is never appended again, so the log holds each change once.
+
+### Recording in each cycle
+
+The status snapshot kept in the sync-state file holds the Status and the status-entered time of every issue as of the last recording; after each cycle refreshes the issues, an issue is changed when its Status or status-entered time differs from that snapshot, or when the snapshot has no entry for it. The timeline of each changed issue is fetched from GitHub, and the records not yet in the log are appended. A failed fetch is logged, the issue stays pending, and the rest of the cycle continues.
+
+### GraphQL rate-limit stop
+
+Each timeline fetch reports the GraphQL `remaining` count of the current rate-limit window. Before fetching a further issue, the cycle stops when the count from the previous successful fetch is below the `graphqlRateLimitFloor` value of the `preparationWorker` section in the fleet config file (default `500`, the same floor as the worker spawn gate). The first fetch of a cycle always runs. Issues not fetched in that cycle, and issues whose fetch failed, stay in the pending list and are fetched in a later cycle after that cycle's changed issues.
+
+### Backfill
+
+`backfillStatusTransitions` fetches the timelines of the existing project issues whose `createdAt` or `updatedAt` is on or after the given UTC date, so the log covers changes made before the cycle started recording. Pull requests are skipped. It uses the same log, sync state and rate-limit floor as the cycle.
+
+```bash
+npx github-issue-tower-defence-management backfillStatusTransitions --configFilePath ./preparator-config.yml --since 2026-01-01
+```
+
+### Daily summary
+
+`aggregateStatusTransitions` reads only the file given by `--filePath` and prints a CSV with one row per UTC day on which at least one issue entered `Preparation`.
+
+```bash
+npx github-issue-tower-defence-management aggregateStatusTransitions --filePath ~/.cache/tdpm/cache/default/status-transitions.jsonl > status-transitions-summary.csv
+```
+
+| Column                                   | Definition                                                                                                                                                                                                                                                                             |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `day`                                    | UTC calendar day, `YYYY-MM-DD`, of the entries counted in the row.                                                                                                                                                                                                                     |
+| `preparationEntryCount`                  | Number of transitions into `Preparation` on that day.                                                                                                                                                                                                                                  |
+| `reEntryCount`                           | Of those entries, the number that are not the first entry into `Preparation` of their issue.                                                                                                                                                                                           |
+| `preparationIntervalMedianMinutes`       | Median, in minutes, of the time from each entry on that day to the next transition out of `Preparation` after it. Entries without such a transition are excluded; empty when none remain.                                                                                              |
+| `firstPreparationToHandoffMedianMinutes` | Median, in minutes, of the time from the first entry into `Preparation` of each issue whose first entry is on that day to the first later transition into `Awaiting Owner`, `Awaiting Quality Check` or `Done`. Issues without such a transition are excluded; empty when none remain. |
+
+A median over an even number of values is the mean of the two middle values, so a column can hold a decimal part such as `1.5`. An empty cell means that no value was available for the median.
+
+```csv
+day,preparationEntryCount,reEntryCount,preparationIntervalMedianMinutes,firstPreparationToHandoffMedianMinutes
+2026-01-05,3,2,30,20
+2026-01-06,1,0,1.5,
+```
+
+```text
+Options for backfillStatusTransitions:
+  --configFilePath <path>                          Path to config file for tower defence management (required); its projectUrl selects the project and its projectName selects the log file
+  --since <YYYY-MM-DD>                             UTC calendar date (required); an issue created or updated on or after 00:00 UTC of that day is fetched. A value that is not a real calendar date exits with status 1
+  GH_TOKEN environment variable                    GitHub token used for the GraphQL requests (required)
+
+Options for aggregateStatusTransitions:
+  --filePath <path>                                JSON Lines status transition log to summarize (required); no other file is read and no GitHub request is made
+```
 
 ## Contributing
 

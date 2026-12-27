@@ -69,6 +69,12 @@ import {
 } from './isTransientApiError';
 import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
 import { hasStatusLabelMismatch } from './statusLabelMismatch';
+import { selectStatusChangedIssueUrls } from './selectStatusChangedIssueUrls';
+import {
+  issueStatusSnapshotOf,
+  type IssueStatusSnapshot,
+} from './issueStatusSnapshotOf';
+import type { StatusTransitionSyncStateRepository } from './adapter-interfaces/StatusTransitionSyncStateRepository';
 
 export class ProjectNotFoundError extends Error {
   constructor(message: string) {
@@ -137,6 +143,17 @@ type OperationFailure = {
   error: unknown;
 };
 
+export type ChangedIssueStatusTransitionRecorder = {
+  recordChangedIssueUrls: (input: {
+    candidateIssueUrls: string[];
+    issues: IssueStatusSnapshot[];
+    projectId: Project['id'];
+    graphqlRateLimitFloor: number;
+  }) => Promise<unknown>;
+};
+
+const DEFAULT_STATUS_TRANSITION_GRAPHQL_RATE_LIMIT_FLOOR = 500;
+
 export class HandleScheduledEventUseCase {
   constructor(
     readonly projectRequiredFieldCreateUseCase: ProjectRequiredFieldCreateUseCase,
@@ -174,7 +191,44 @@ export class HandleScheduledEventUseCase {
     readonly issueRepository: IssueRepository,
     readonly issueAgentCommentWakeUseCase: IssueAgentCommentWakeUseCase,
     private readonly sleep: Sleep = realSleep,
+    readonly statusTransitionRecorder: ChangedIssueStatusTransitionRecorder | null = null,
+    readonly statusTransitionSyncStateRepository: StatusTransitionSyncStateRepository | null = null,
   ) {}
+
+  private async recordStatusTransitionsOfIssues(
+    recorder: ChangedIssueStatusTransitionRecorder,
+    syncStateRepository: StatusTransitionSyncStateRepository,
+    input: {
+      projectId: Project['id'];
+      loadGraphqlRateLimitFloor: () => number;
+      issues: Issue[];
+    },
+  ): Promise<void> {
+    try {
+      const issueStatuses = input.issues.map(issueStatusSnapshotOf);
+      const storedState = await syncStateRepository.read();
+      const candidateIssueUrls = selectStatusChangedIssueUrls({
+        issues: issueStatuses,
+        statusByIssueUrl: storedState.statusByIssueUrl,
+      });
+      if (
+        candidateIssueUrls.length === 0 &&
+        storedState.pendingIssueUrls.length === 0
+      ) {
+        return;
+      }
+      await recorder.recordChangedIssueUrls({
+        candidateIssueUrls,
+        issues: issueStatuses,
+        projectId: input.projectId,
+        graphqlRateLimitFloor: input.loadGraphqlRateLimitFloor(),
+      });
+    } catch (error) {
+      console.error(
+        `[HandleScheduledEvent] Failed to record status transitions: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
 
   run = async (input: {
     projectName: string;
@@ -218,6 +272,7 @@ export class HandleScheduledEventUseCase {
     thresholdForAutoReject?: number;
     thresholdForDispatchLoop?: number;
     queryToAddProjectEnabled?: boolean;
+    loadStatusTransitionGraphqlRateLimitFloor?: () => number;
     queryToAddProject?: string | null;
     queryToAddManagerAssignedIssues?: string | null;
     addManagerAssignedIssuesFromAnyAuthor?: boolean;
@@ -275,6 +330,9 @@ export class HandleScheduledEventUseCase {
       );
     }
     const now: Date = await this.dateRepository.now();
+    const statusTransitionRecorder = this.statusTransitionRecorder;
+    const statusTransitionSyncStateRepository =
+      this.statusTransitionSyncStateRepository;
     const {
       issues: fetchedIssues,
       project,
@@ -314,6 +372,22 @@ export class HandleScheduledEventUseCase {
       pullRequestProjectItems.length > 0
         ? fetchedIssues.filter((issue) => issue.isPr !== true)
         : fetchedIssues;
+    if (
+      statusTransitionRecorder !== null &&
+      statusTransitionSyncStateRepository !== null
+    ) {
+      await this.recordStatusTransitionsOfIssues(
+        statusTransitionRecorder,
+        statusTransitionSyncStateRepository,
+        {
+          projectId,
+          loadGraphqlRateLimitFloor:
+            input.loadStatusTransitionGraphqlRateLimitFloor ??
+            (() => DEFAULT_STATUS_TRANSITION_GRAPHQL_RATE_LIMIT_FLOOR),
+          issues,
+        },
+      );
+    }
     const storyIssues: StoryObjectMap = await this.storyIssues({
       project,
       issues,

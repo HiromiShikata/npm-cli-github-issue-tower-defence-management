@@ -627,6 +627,7 @@ export type LiveSessionCloser = {
 export type WebServerOptions = {
   accessToken: string;
   requestBodyMaxBytes?: number;
+  enableConsoleV2IssueOperations?: boolean;
   listenHost?: string;
   previousAccessToken?: PreviousConsoleAccessToken | null;
   previousAccessTokens?: PreviousConsoleAccessToken[];
@@ -3075,6 +3076,16 @@ const createRequestHandler = (
       resolveUnqueuedContentRepository:
         options.resolveUnqueuedIssueRepository ?? undefined,
       issueRepository: options.issueRepository ?? undefined,
+      attachmentRepository:
+        options.enableConsoleV2IssueOperations === true
+          ? (options.issueAttachmentRepository ?? undefined)
+          : undefined,
+      isRepositoryConfigured:
+        options.enableConsoleV2IssueOperations === true
+          ? (options.isRepositoryConfigured ?? undefined)
+          : undefined,
+      writeLogLine: (line) => console.log(line),
+      now: () => new Date(),
     },
   });
   return createConsoleRequestLogHandler(requestHandler);

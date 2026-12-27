@@ -9,9 +9,27 @@ import {
   consoleOperationKinds,
   consoleOperationKindTargetsProject,
   consoleOperationRejectionReasons,
+  consoleOperationValueParse,
   type ConsoleOperationKindName,
   type ConsoleOperationValue,
 } from '../../domain/consoleOperation';
+
+const parsedApproveAndMergeValue = (
+  displayedHeadSha: string,
+): ConsoleOperationValue => {
+  const parsed = consoleOperationValueParse({
+    kind: 'Review',
+    reviewAction: 'approveAndMerge',
+    commentBody: null,
+    displayedHeadSha,
+  });
+  if (parsed.kind !== 'parsed') {
+    throw new Error(
+      'an approveAndMerge with a 40-character head SHA must parse',
+    );
+  }
+  return parsed.value;
+};
 
 const operationValueByKind: Record<
   ConsoleOperationKindName,
@@ -26,11 +44,9 @@ const operationValueByKind: Record<
   DependedIssue: { kind: 'DependedIssue', dependedIssueUrls: [] },
   InTmuxByHuman: { kind: 'InTmuxByHuman' },
   Close: { kind: 'Close', isClosed: false },
-  Review: {
-    kind: 'Review',
-    reviewAction: 'approveAndMerge',
-    commentBody: null,
-  },
+  Review: parsedApproveAndMergeValue(
+    '0123456789abcdef0123456789abcdef01234567',
+  ),
   Triage: { kind: 'Triage', triageAction: 'unnecessary', commentBody: null },
   ClientDiagnosticsBatch: {
     kind: 'ClientDiagnosticsBatch',
