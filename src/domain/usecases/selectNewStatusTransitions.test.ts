@@ -9,7 +9,12 @@ const transition = (
   fromStatus: string,
   toStatus: string,
   transitionedAt: string,
-): StatusTransitionRecord => ({ issueUrl, fromStatus, toStatus, transitionedAt });
+): StatusTransitionRecord => ({
+  issueUrl,
+  fromStatus,
+  toStatus,
+  transitionedAt,
+});
 
 const recordA1 = transition(
   issueUrlA,
@@ -58,36 +63,70 @@ const cases: {
     name: 'same status pair at a different transitionedAt is a new record',
     existing: [recordA1],
     fetched: [
-      transition(issueUrlA, 'Awaiting Owner', 'Preparation', '2026-01-05T10:00:01Z'),
+      transition(
+        issueUrlA,
+        'Awaiting Owner',
+        'Preparation',
+        '2026-01-05T10:00:01Z',
+      ),
     ],
     expected: [
-      transition(issueUrlA, 'Awaiting Owner', 'Preparation', '2026-01-05T10:00:01Z'),
+      transition(
+        issueUrlA,
+        'Awaiting Owner',
+        'Preparation',
+        '2026-01-05T10:00:01Z',
+      ),
     ],
   },
   {
     name: 'same transitionedAt and toStatus with a different fromStatus is a new record',
     existing: [recordA1],
-    fetched: [transition(issueUrlA, 'Done', 'Preparation', '2026-01-05T10:00:00Z')],
-    expected: [transition(issueUrlA, 'Done', 'Preparation', '2026-01-05T10:00:00Z')],
+    fetched: [
+      transition(issueUrlA, 'Done', 'Preparation', '2026-01-05T10:00:00Z'),
+    ],
+    expected: [
+      transition(issueUrlA, 'Done', 'Preparation', '2026-01-05T10:00:00Z'),
+    ],
   },
   {
     name: 'same transitionedAt and fromStatus with a different toStatus is a new record',
     existing: [recordA1],
     fetched: [
-      transition(issueUrlA, 'Awaiting Owner', 'Awaiting Workspace', '2026-01-05T10:00:00Z'),
+      transition(
+        issueUrlA,
+        'Awaiting Owner',
+        'Awaiting Workspace',
+        '2026-01-05T10:00:00Z',
+      ),
     ],
     expected: [
-      transition(issueUrlA, 'Awaiting Owner', 'Awaiting Workspace', '2026-01-05T10:00:00Z'),
+      transition(
+        issueUrlA,
+        'Awaiting Owner',
+        'Awaiting Workspace',
+        '2026-01-05T10:00:00Z',
+      ),
     ],
   },
   {
     name: 'same fields on a different issue is a new record',
     existing: [recordA1],
     fetched: [
-      transition(issueUrlB, 'Awaiting Owner', 'Preparation', '2026-01-05T10:00:00Z'),
+      transition(
+        issueUrlB,
+        'Awaiting Owner',
+        'Preparation',
+        '2026-01-05T10:00:00Z',
+      ),
     ],
     expected: [
-      transition(issueUrlB, 'Awaiting Owner', 'Preparation', '2026-01-05T10:00:00Z'),
+      transition(
+        issueUrlB,
+        'Awaiting Owner',
+        'Preparation',
+        '2026-01-05T10:00:00Z',
+      ),
     ],
   },
   {

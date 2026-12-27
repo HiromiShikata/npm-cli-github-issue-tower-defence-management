@@ -41,7 +41,9 @@ describe('NodeFileStatusSyncStateRepository', () => {
     const filePath = path.join(directory, 'nested', 'sync-state.json');
     const repository = new NodeFileStatusSyncStateRepository(filePath);
     const state = {
-      pendingIssueUrls: ['https://github.com/example-owner/example-repo/issues/3'],
+      pendingIssueUrls: [
+        'https://github.com/example-owner/example-repo/issues/3',
+      ],
     };
 
     await repository.write(state);
@@ -55,7 +57,9 @@ describe('NodeFileStatusSyncStateRepository', () => {
     const repository = new NodeFileStatusSyncStateRepository(filePath);
 
     await repository.write({
-      pendingIssueUrls: ['https://github.com/example-owner/example-repo/issues/1'],
+      pendingIssueUrls: [
+        'https://github.com/example-owner/example-repo/issues/1',
+      ],
     });
     await repository.write({ pendingIssueUrls: [] });
 

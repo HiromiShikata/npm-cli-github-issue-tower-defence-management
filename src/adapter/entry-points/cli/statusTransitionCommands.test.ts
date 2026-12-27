@@ -50,7 +50,13 @@ const issueOf = (input: {
 });
 
 const recorderFakeOf = (
-  outcome: { resolve: unknown } | { reject: Error },
+  outcome:
+    | {
+        resolve: Awaited<
+          ReturnType<StatusTransitionRecorder['recordChangedIssueUrls']>
+        >;
+      }
+    | { reject: Error },
 ): { recorder: StatusTransitionRecorder; recordedUrlLists: string[][] } => {
   const recordedUrlLists: string[][] = [];
   return {
@@ -61,9 +67,7 @@ const recorderFakeOf = (
         if ('reject' in outcome) {
           throw outcome.reject;
         }
-        return outcome.resolve as Awaited<
-          ReturnType<StatusTransitionRecorder['recordChangedIssueUrls']>
-        >;
+        return outcome.resolve;
       },
     },
   };

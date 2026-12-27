@@ -56,7 +56,10 @@ describe('NodeFileStatusTransitionLog', () => {
       },
     ];
     for (const testCase of cases) {
-      const filePath = path.join(directory, `read-${cases.indexOf(testCase)}.jsonl`);
+      const filePath = path.join(
+        directory,
+        `read-${cases.indexOf(testCase)}.jsonl`,
+      );
       await writeFile(filePath, testCase.content, 'utf8');
       const result = await new NodeFileStatusTransitionLog(filePath).readAll();
       expect({ case: testCase.name, result }).toEqual({
@@ -73,7 +76,12 @@ describe('NodeFileStatusTransitionLog', () => {
   });
 
   test('append creates missing parent directories and writes one JSON line per record with a trailing newline', async () => {
-    const filePath = path.join(directory, 'nested', 'deeper', 'transitions.jsonl');
+    const filePath = path.join(
+      directory,
+      'nested',
+      'deeper',
+      'transitions.jsonl',
+    );
     const log = new NodeFileStatusTransitionLog(filePath);
 
     await log.append([recordOne, recordTwo]);

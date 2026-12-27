@@ -43,7 +43,11 @@ const expectedRecord = (
 });
 
 const firstNode = node('2026-01-05T10:00:00Z', 'Awaiting Owner', 'Preparation');
-const secondNode = node('2026-01-05T11:00:00Z', 'Preparation', 'Awaiting Owner');
+const secondNode = node(
+  '2026-01-05T11:00:00Z',
+  'Preparation',
+  'Awaiting Owner',
+);
 const thirdNode = node('2026-01-06T09:00:00Z', 'Awaiting Owner', 'Done');
 
 const issueNumbersOf = (query: string): string[] =>

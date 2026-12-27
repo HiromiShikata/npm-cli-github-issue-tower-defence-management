@@ -54,7 +54,10 @@ const successNodes = [
 
 let cacheHome: string;
 let previousXdgCacheHome: string | undefined;
-let consoleErrorSpy: jest.SpyInstance;
+let consoleErrorSpy: jest.SpyInstance<
+  void,
+  [message?: unknown, ...optionalParams: unknown[]]
+>;
 
 beforeEach(async () => {
   cacheHome = await mkdtemp(
@@ -87,13 +90,38 @@ const createRecorder = (input: {
       input.loadGraphqlRateLimitFloor ?? (() => input.rateLimitFloor ?? 100),
   });
 
+const isStringArray = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === 'string');
+
+const isStatusTransitionRecord = (
+  value: unknown,
+): value is StatusTransitionRecord =>
+  typeof value === 'object' &&
+  value !== null &&
+  'issueUrl' in value &&
+  typeof value.issueUrl === 'string' &&
+  'fromStatus' in value &&
+  typeof value.fromStatus === 'string' &&
+  'toStatus' in value &&
+  typeof value.toStatus === 'string' &&
+  'transitionedAt' in value &&
+  typeof value.transitionedAt === 'string';
+
 const readSyncStatePendingUrls = async (): Promise<string[]> => {
   const content = await readFile(
     statusTransitionSyncStateFilePathOf(projectName),
     'utf8',
   );
-  return (JSON.parse(content) as { pendingIssueUrls: string[] })
-    .pendingIssueUrls;
+  const state: unknown = JSON.parse(content);
+  if (
+    typeof state !== 'object' ||
+    state === null ||
+    !('pendingIssueUrls' in state) ||
+    !isStringArray(state.pendingIssueUrls)
+  ) {
+    throw new Error(`Unexpected sync state: ${content}`);
+  }
+  return state.pendingIssueUrls;
 };
 
 const readLogRecords = async (): Promise<StatusTransitionRecord[]> => {
@@ -104,7 +132,13 @@ const readLogRecords = async (): Promise<StatusTransitionRecord[]> => {
   return content
     .split('\n')
     .filter((line) => line !== '')
-    .map((line) => JSON.parse(line) as StatusTransitionRecord);
+    .map((line) => {
+      const record: unknown = JSON.parse(line);
+      if (!isStatusTransitionRecord(record)) {
+        throw new Error(`Unexpected log record: ${line}`);
+      }
+      return record;
+    });
 };
 
 const logFileExists = async (): Promise<boolean> =>
@@ -210,7 +244,7 @@ test('a GraphQL failure of one issue is logged, the issue stays pending, and not
   for (const testCase of graphqlFailureCases) {
     postGraphqlMock.mockReset();
     consoleErrorSpy.mockClear();
-    postGraphqlMock.mockResolvedValueOnce(testCase.response as never);
+    postGraphqlMock.mockResolvedValueOnce(testCase.response);
     const result = await createRecorder({}).recordChangedIssueUrls([issueUrl]);
     outcomes.push({
       name: testCase.name,
@@ -220,7 +254,7 @@ test('a GraphQL failure of one issue is logged, the issue stays pending, and not
         String(call[0]).includes(testCase.expectedMessage),
       ).length,
       requestedTokens: postGraphqlMock.mock.calls.map(
-        (call) => (call[0] as { ghToken: string }).ghToken,
+        (call) => call[0].ghToken,
       ),
       logFileExists: await logFileExists(),
     });
@@ -244,7 +278,7 @@ test('a GraphQL failure of one issue is logged, the issue stays pending, and not
 test('a successful fetch appends its status transitions to the log and clears the pending state', async () => {
   postGraphqlMock.mockResolvedValueOnce({
     data: timelineData(4990, successNodes),
-  } as never);
+  });
 
   const result = await createRecorder({}).recordChangedIssueUrls([issueUrl]);
 
@@ -273,7 +307,7 @@ test('a successful fetch appends its status transitions to the log and clears th
 test('when the remaining GraphQL requests fall below the floor, the remaining issues are left pending', async () => {
   postGraphqlMock.mockResolvedValueOnce({
     data: timelineData(4990, successNodes),
-  } as never);
+  });
 
   const result = await createRecorder({
     rateLimitFloor: 5000,

@@ -4,7 +4,10 @@ import { RecordIssueStatusTransitionsUseCase } from './RecordIssueStatusTransiti
 const issueUrl = (issueNumber: number): string =>
   `https://github.com/example-owner/example-repo/issues/${issueNumber}`;
 
-const record = (issueNumber: number, minute: number): StatusTransitionRecord => ({
+const record = (
+  issueNumber: number,
+  minute: number,
+): StatusTransitionRecord => ({
   issueUrl: issueUrl(issueNumber),
   fromStatus: 'Awaiting Owner',
   toStatus: 'Preparation',
@@ -15,7 +18,6 @@ const r1 = record(1, 0);
 const r1Later = record(1, 1);
 const r2 = record(2, 0);
 const r3 = record(3, 0);
-const r5 = record(5, 0);
 
 type CannedResponse =
   | { kind: 'ok'; transitions: StatusTransitionRecord[]; remaining: number }
