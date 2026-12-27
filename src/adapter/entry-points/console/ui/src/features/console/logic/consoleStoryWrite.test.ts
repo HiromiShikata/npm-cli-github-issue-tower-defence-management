@@ -79,6 +79,11 @@ describe('applyConsoleStoryWrite', () => {
       ],
     },
     {
+      name: 'changes the identified story color',
+      write: { type: 'color', storyOptionId: 'blue', color: 'GREEN' },
+      expected: [stories[0], { ...stories[1], color: 'GREEN' }, stories[2]],
+    },
+    {
       name: 'leaves the list unchanged for an unknown story id',
       write: { type: 'delete', storyOptionId: 'missing' },
       expected: stories,

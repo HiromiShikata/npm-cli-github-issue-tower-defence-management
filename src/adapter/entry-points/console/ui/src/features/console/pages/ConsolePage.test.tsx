@@ -509,6 +509,121 @@ describe('ConsolePage queued story writes', () => {
       jest.useRealTimers();
     }
   });
+
+  it('restores the original description after undoing a later edit following a color response without descriptions', async () => {
+    jest.useFakeTimers();
+    try {
+      let releaseColor: () => void = () => undefined;
+      let releaseDescription: () => void = () => undefined;
+      const fetchMock = jest.fn(
+        async (url: string, init?: RequestInit): Promise<Response> => {
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          if (listMatch !== null) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () =>
+                listMatch[1] === 'stories'
+                  ? storyListPayload
+                  : listPayload(listMatch[1]),
+            } as Response;
+          }
+          if (url === '/api/projects') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ pjcodes: ['acme'] }),
+            } as Response;
+          }
+          if (url === '/api/storycolor' && init?.method === 'POST') {
+            await new Promise<void>((resolve) => {
+              releaseColor = resolve;
+            });
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                ok: true,
+                stories: [
+                  {
+                    id: 'st-red',
+                    name: 'Red story',
+                    color: 'GREEN',
+                  },
+                  {
+                    id: 'st-blue',
+                    name: 'Blue story',
+                    color: 'BLUE',
+                  },
+                ],
+              }),
+            } as Response;
+          }
+          if (url === '/api/storydescription' && init?.method === 'POST') {
+            await new Promise<void>((resolve) => {
+              releaseDescription = resolve;
+            });
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({}),
+            } as Response;
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ body: '# body' }),
+          } as Response;
+        },
+      );
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const view = await renderStories();
+
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
+      fireEvent.click(view.getByRole('button', { name: 'GREEN' }));
+
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Edit description' }));
+      fireEvent.change(view.getByPlaceholderText('Story description'), {
+        target: { value: 'Updated description' },
+      });
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+      });
+      await waitFor(() => {
+        expect(
+          fetchMock.mock.calls.some(
+            ([url, request]) =>
+              url === '/api/storycolor' && request?.method === 'POST',
+          ),
+        ).toBe(true);
+      });
+
+      await act(async () => {
+        releaseColor();
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      await waitFor(() => {
+        expect(
+          fetchMock.mock.calls.some(
+            ([url, request]) =>
+              url === '/api/storydescription' && request?.method === 'POST',
+          ),
+        ).toBe(true);
+      });
+
+      const undoButtons = view.getAllByRole('button', { name: 'Undo' });
+      fireEvent.click(undoButtons[undoButtons.length - 1]);
+      expect(view.getByText('Red description')).toBeInTheDocument();
+      expect(view.queryByText('Updated description')).toBeNull();
+      releaseDescription();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 afterEach(async () => {
