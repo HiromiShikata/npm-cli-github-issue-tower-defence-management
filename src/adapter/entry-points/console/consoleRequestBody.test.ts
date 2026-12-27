@@ -1,5 +1,4 @@
 import { Readable } from 'node:stream';
-import { GITHUB_VIDEO_ATTACHMENT_LIMIT_BYTES } from '../../repositories/videoAttachmentSplitter';
 import {
   CONSOLE_REQUEST_BODY_MAX_BYTES,
   readBoundedRequestBody,
@@ -54,9 +53,21 @@ describe('readBoundedRequestBody', () => {
     expect(stream.readableEnded).toBe(true);
   });
 
-  it('allows a base64 encoding of the largest single attachment part within the default limit', () => {
-    const largestBase64Length =
-      Math.ceil(GITHUB_VIDEO_ATTACHMENT_LIMIT_BYTES / 3) * 4;
-    expect(largestBase64Length).toBeLessThan(CONSOLE_REQUEST_BODY_MAX_BYTES);
+  it('is at least the largest JSON string a browser can build, so every console UI request fits', () => {
+    const maxJavaScriptStringLength = 2 ** 29 - 24;
+    expect(CONSOLE_REQUEST_BODY_MAX_BYTES).toBeGreaterThanOrEqual(
+      maxJavaScriptStringLength,
+    );
+  });
+
+  it('propagates a stream error instead of resolving', async () => {
+    const failing = new Readable({
+      read() {
+        this.destroy(new Error('connection reset'));
+      },
+    });
+    await expect(readBoundedRequestBody(failing, 8)).rejects.toThrow(
+      'connection reset',
+    );
   });
 });

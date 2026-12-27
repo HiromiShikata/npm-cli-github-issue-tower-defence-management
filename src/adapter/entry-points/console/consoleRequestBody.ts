@@ -1,6 +1,8 @@
 import type { Readable } from 'node:stream';
 
-export const CONSOLE_REQUEST_BODY_MAX_BYTES = 160 * 1024 * 1024;
+// The console UI builds each request body as one JSON string, and a JavaScript string
+// cannot exceed 2^29 - 24 characters, so no body the UI can send is 512 MiB or larger.
+export const CONSOLE_REQUEST_BODY_MAX_BYTES = 512 * 1024 * 1024;
 
 export type BoundedRequestBody =
   { ok: true; raw: string } | { ok: false; reason: 'too_large' };
