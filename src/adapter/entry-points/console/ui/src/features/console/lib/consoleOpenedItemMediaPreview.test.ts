@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
+
 import {
   CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
   consoleOpenedItemMediaPreviewBeforeBundle,
@@ -15,6 +19,29 @@ const records = (media: ConsoleOpenedItemMediaPageRecord['media']): string =>
     },
   ]);
 
+const uninstrumentedPreviewSource = (): string => {
+  const source = fs.readFileSync(
+    path.join(__dirname, 'consoleOpenedItemMediaPreview.ts'),
+    'utf8',
+  );
+  const transpiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const exports: {
+    consoleOpenedItemMediaPreviewBeforeBundle?: (
+      storageKey: string,
+      previewId: string,
+    ) => void;
+  } = {};
+  new Function('exports', transpiled)(exports);
+  if (exports.consoleOpenedItemMediaPreviewBeforeBundle === undefined) {
+    throw new Error(
+      'consoleOpenedItemMediaPreviewBeforeBundle was not exported',
+    );
+  }
+  return exports.consoleOpenedItemMediaPreviewBeforeBundle.toString();
+};
+
 describe('console opened item media preview', () => {
   beforeEach(() => {
     document.body.innerHTML = '<main id="root"></main>';
@@ -30,7 +57,7 @@ describe('console opened item media preview', () => {
     const evaluate = new Function(
       'storageKey',
       'previewId',
-      `(${consoleOpenedItemMediaPreviewBeforeBundle.toString()})(storageKey, previewId);`,
+      `(${uninstrumentedPreviewSource()})(storageKey, previewId);`,
     );
     window.localStorage.setItem(
       'preview-records',
