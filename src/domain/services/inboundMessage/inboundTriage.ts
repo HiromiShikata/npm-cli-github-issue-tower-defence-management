@@ -275,6 +275,17 @@ const judgementOf = (
       candidateIssueUrl,
       new Set([...candidateUrls, ...recentTaskUrls]),
     );
+    if (
+      destination === null &&
+      typeof candidateIssueUrl === 'string' &&
+      candidateUrls.size > 0 &&
+      recentTaskUrls.size > 0
+    )
+      return {
+        messageId,
+        category: 'record',
+        destination: { kind: 'existingTask', issueUrl: candidateIssueUrl },
+      };
     return destination === null || destination.kind !== 'existingTask'
       ? null
       : { messageId, category: 'record', destination };
