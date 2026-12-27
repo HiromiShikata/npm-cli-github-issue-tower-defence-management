@@ -42,13 +42,18 @@ const r3 = record(3, 0);
 
 type CannedResponse =
   | { kind: 'ok'; transitions: StatusTransitionRecord[]; remaining: number }
-  | { kind: 'throw' };
+  | { kind: 'throw' }
+  | { kind: 'throwWith'; message: string };
 
 const ok = (
   transitions: StatusTransitionRecord[],
   remaining: number,
 ): CannedResponse => ({ kind: 'ok', transitions, remaining });
 const fail: CannedResponse = { kind: 'throw' };
+const failWith = (message: string): CannedResponse => ({
+  kind: 'throwWith',
+  message,
+});
 
 const inMemorySyncStateRepository = (initial: StatusTransitionSyncState) => {
   let current: StatusTransitionSyncState = initial;
@@ -89,6 +94,9 @@ const useCaseWith = (fixture: {
         const response = fixture.responses[url];
         if (response === undefined || response.kind === 'throw') {
           throw new Error(`fetch failed for ${url}`);
+        }
+        if (response.kind === 'throwWith') {
+          throw new Error(response.message);
         }
         return {
           transitions: response.transitions,
@@ -517,6 +525,76 @@ const snapshotScenarios: SnapshotScenario[] = [
   },
 ];
 
+const rateLimitFailureMessage = 'API rate limit exceeded for user ID 12345.';
+const genericFailureMessage = 'Unexpected response from GitHub GraphQL.';
+
+type FailureScenario = {
+  name: string;
+  failureMessage: string;
+  expected: {
+    stoppedForRateLimit: boolean;
+    fetchedIssueUrls: string[];
+    pendingIssueUrls: string[];
+    finalLogRecords: StatusTransitionRecord[];
+  };
+};
+
+const rateLimitStopScenario: FailureScenario = {
+  name: 'a rate-limit failure stops the run for this cycle',
+  failureMessage: rateLimitFailureMessage,
+  expected: {
+    stoppedForRateLimit: true,
+    fetchedIssueUrls: [issueUrl(1), issueUrl(2)],
+    pendingIssueUrls: [issueUrl(2), issueUrl(3)],
+    finalLogRecords: [r1],
+  },
+};
+
+const genericFailureContinueScenario: FailureScenario = {
+  name: 'a generic failure keeps the issue pending and the run continues',
+  failureMessage: genericFailureMessage,
+  expected: {
+    stoppedForRateLimit: false,
+    fetchedIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
+    pendingIssueUrls: [issueUrl(2)],
+    finalLogRecords: [r1, r3],
+  },
+};
+
+const failureScenarios: FailureScenario[] = [
+  rateLimitStopScenario,
+  genericFailureContinueScenario,
+];
+
+const runFailureScenario = async (scenario: FailureScenario) => {
+  const { useCase, fetchedIssueUrls, storedLogRecords, syncState } =
+    useCaseWith({
+      responses: {
+        [issueUrl(1)]: ok([r1], 4000),
+        [issueUrl(2)]: failWith(scenario.failureMessage),
+        [issueUrl(3)]: ok([r3], 4000),
+      },
+      initialLogRecords: [],
+      initialState: { pendingIssueUrls: [], statusByIssueUrl: {} },
+    });
+
+  const result = await useCase.run({
+    candidateIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
+    issues: [],
+    graphqlRateLimitFloor: 500,
+    projectId,
+  });
+
+  return {
+    fetchedIssueUrls,
+    result,
+    finalLogRecords: storedLogRecords,
+    lastWrittenPendingIssueUrls:
+      syncState.writtenStates[syncState.writtenStates.length - 1]
+        ?.pendingIssueUrls,
+  };
+};
+
 describe('RecordIssueStatusTransitionsUseCase', () => {
   test('fetches one issue per call, appends only new records, keeps failed and unfetched issues pending, and stops at the rate-limit floor', async () => {
     const results = [];
@@ -673,5 +751,41 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
         projectId,
       }),
     ).rejects.toThrow(corruptionMessage);
+  });
+
+  test('a fetch failure is handled per scenario: a rate-limit failure stops the run and keeps the failed and unfetched issues pending, a generic failure keeps only the failed issue pending', async () => {
+    const results = [];
+    for (const scenario of failureScenarios) {
+      const run = await runFailureScenario(scenario);
+      results.push({
+        case: scenario.name,
+        fetchedIssueUrls: run.fetchedIssueUrls,
+        result: {
+          stoppedForRateLimit: run.result.stoppedForRateLimit,
+          pendingIssueUrls: run.result.pendingIssueUrls,
+        },
+        finalLogRecords: run.finalLogRecords,
+        lastWrittenPendingIssueUrls: run.lastWrittenPendingIssueUrls,
+      });
+    }
+
+    expect(results).toEqual(
+      failureScenarios.map((scenario) => ({
+        case: scenario.name,
+        fetchedIssueUrls: scenario.expected.fetchedIssueUrls,
+        result: {
+          stoppedForRateLimit: scenario.expected.stoppedForRateLimit,
+          pendingIssueUrls: scenario.expected.pendingIssueUrls,
+        },
+        finalLogRecords: scenario.expected.finalLogRecords,
+        lastWrittenPendingIssueUrls: scenario.expected.pendingIssueUrls,
+      })),
+    );
+  });
+
+  test('a rate-limit failure makes fetch calls only up to and including the failing candidate', async () => {
+    const run = await runFailureScenario(rateLimitStopScenario);
+
+    expect(run.fetchedIssueUrls).toHaveLength(2);
   });
 });
