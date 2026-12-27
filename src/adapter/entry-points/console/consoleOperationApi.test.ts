@@ -11429,6 +11429,295 @@ describe('consoleOperationApi', () => {
         expect(localUpdateStoryList).not.toHaveBeenCalled();
       });
     });
+
+    it('merges queued reorder moves into one GitHub write in arrival order', async () => {
+      const baseProject = projectWithOrderedStories();
+      const updateStoryList = jest
+        .fn()
+        .mockImplementation(async (_project, stories) => stories);
+      const getProject = jest.fn().mockResolvedValue(baseProject);
+      const projectRepository = { updateStoryList, getProject };
+      const rebuildConsoleLists = jest.fn().mockResolvedValue(undefined);
+      let releaseColorWrite: () => void = () => undefined;
+      issueRepository.updateStoryOptionColor.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseColorWrite = resolve;
+          }),
+      );
+      const storyWriteContext = {
+        ...contextForProject(baseProject),
+        resolveProjectRepository: () => projectRepository,
+        rebuildConsoleLists,
+      };
+      const colorWrite = handleStoryColor(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_a',
+        newColor: 'PINK',
+      });
+      for (
+        let attempt = 0;
+        attempt < 10 &&
+        issueRepository.updateStoryOptionColor.mock.calls.length === 0;
+        attempt += 1
+      ) {
+        await Promise.resolve();
+      }
+      const firstReorder = handleReorderStory(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_b',
+        direction: 'up',
+      });
+      const secondReorder = handleReorderStory(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_c',
+        direction: 'up',
+      });
+      expect(updateStoryList).not.toHaveBeenCalled();
+      releaseColorWrite?.();
+
+      const expectedStories = [
+        baseProject.story?.stories[1],
+        baseProject.story?.stories[2],
+        baseProject.story?.stories[0],
+      ];
+      await expect(colorWrite).resolves.toMatchObject({ statusCode: 200 });
+      await expect(firstReorder).resolves.toEqual({
+        statusCode: 200,
+        body: { ok: true, stories: expectedStories },
+        backgroundTask: expect.any(Promise),
+      });
+      await expect(secondReorder).resolves.toEqual({
+        statusCode: 200,
+        body: { ok: true, stories: expectedStories },
+        backgroundTask: expect.any(Promise),
+      });
+      expect(getProject).toHaveBeenCalledTimes(1);
+      expect(updateStoryList).toHaveBeenCalledTimes(1);
+      expect(updateStoryList).toHaveBeenCalledWith(
+        baseProject,
+        expectedStories,
+      );
+    });
+
+    it('leaves invalid queued moves out of the batch and rejects only that request', async () => {
+      const baseProject = projectWithOrderedStories();
+      const updateStoryList = jest
+        .fn()
+        .mockImplementation(async (_project, stories) => stories);
+      const projectRepository = {
+        updateStoryList,
+        getProject: jest.fn().mockResolvedValue(baseProject),
+      };
+      let releaseColorWrite: () => void = () => undefined;
+      issueRepository.updateStoryOptionColor.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseColorWrite = resolve;
+          }),
+      );
+      const storyWriteContext = {
+        ...contextForProject(baseProject),
+        resolveProjectRepository: () => projectRepository,
+        rebuildConsoleLists: jest.fn().mockResolvedValue(undefined),
+      };
+      const colorWrite = handleStoryColor(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_a',
+        newColor: 'PINK',
+      });
+      for (
+        let attempt = 0;
+        attempt < 10 &&
+        issueRepository.updateStoryOptionColor.mock.calls.length === 0;
+        attempt += 1
+      ) {
+        await Promise.resolve();
+      }
+      const validReorder = handleReorderStory(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_b',
+        direction: 'up',
+      });
+      const invalidReorder = handleReorderStory(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_c',
+        direction: 'down',
+      });
+      releaseColorWrite?.();
+
+      await expect(colorWrite).resolves.toMatchObject({ statusCode: 200 });
+      await expect(validReorder).resolves.toMatchObject({
+        statusCode: 200,
+        body: { ok: true },
+      });
+      await expect(invalidReorder).resolves.toEqual({
+        statusCode: 400,
+        body: { error: 'cannot move in that direction' },
+      });
+      expect(updateStoryList).toHaveBeenCalledTimes(1);
+    });
+
+    it('returns the same write failure for every reorder in a failed batch', async () => {
+      const baseProject = projectWithOrderedStories();
+      const writeError = new Error('GitHub write failed');
+      const updateStoryList = jest.fn().mockRejectedValue(writeError);
+      const projectRepository = {
+        updateStoryList,
+        getProject: jest.fn().mockResolvedValue(baseProject),
+      };
+      let releaseColorWrite: () => void = () => undefined;
+      issueRepository.updateStoryOptionColor.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseColorWrite = resolve;
+          }),
+      );
+      const storyWriteContext = {
+        ...contextForProject(baseProject),
+        resolveProjectRepository: () => projectRepository,
+        rebuildConsoleLists: jest.fn().mockResolvedValue(undefined),
+      };
+      const colorWrite = handleStoryColor(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_a',
+        newColor: 'PINK',
+      });
+      await Promise.resolve();
+      const firstReorder = handleReorderStory(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_b',
+        direction: 'up',
+      });
+      const secondReorder = handleReorderStory(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_c',
+        direction: 'up',
+      });
+      releaseColorWrite?.();
+
+      await expect(colorWrite).resolves.toMatchObject({ statusCode: 200 });
+      await expect(firstReorder).rejects.toThrow(writeError);
+      await expect(secondReorder).rejects.toThrow(writeError);
+    });
+
+    it('answers before a reorder list rebuild and logs a rebuild failure', async () => {
+      const baseProject = projectWithOrderedStories();
+      const rebuildError = new Error('console list rebuild failed');
+      let releaseRebuild: (reason?: unknown) => void = () => undefined;
+      const rebuildConsoleLists = jest.fn(
+        () =>
+          new Promise<void>((_resolve, reject) => {
+            releaseRebuild = reject;
+          }),
+      );
+      const projectRepository = {
+        updateStoryList: jest
+          .fn()
+          .mockResolvedValue(baseProject.story?.stories ?? []),
+        getProject: jest.fn().mockResolvedValue(baseProject),
+      };
+      const consoleError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      const responsePromise = handleReorderStory(
+        {
+          ...contextForProject(baseProject),
+          resolveProjectRepository: () => projectRepository,
+          rebuildConsoleLists,
+        },
+        { pjcode: 'acme', storyOptionId: 'opt_b', direction: 'up' },
+      );
+      for (
+        let attempt = 0;
+        attempt < 10 && rebuildConsoleLists.mock.calls.length === 0;
+        attempt += 1
+      ) {
+        await Promise.resolve();
+      }
+      const response = await responsePromise;
+      expect(response.statusCode).toBe(200);
+      releaseRebuild?.(rebuildError);
+      if (response.backgroundTask !== undefined) {
+        await response.backgroundTask;
+      }
+      expect(consoleError).toHaveBeenCalled();
+      consoleError.mockRestore();
+    });
+
+    it('runs a color write between reorder writes without waiting for the first rebuild', async () => {
+      const baseProject = projectWithOrderedStories();
+      let releaseFirstWrite: () => void = () => undefined;
+      let releaseFirstRebuild: () => void = () => undefined;
+      const updateStoryList = jest
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<FieldOption[]>((resolve) => {
+              releaseFirstWrite = () =>
+                resolve(baseProject.story?.stories ?? []);
+            }),
+        )
+        .mockImplementation(async (_project, stories) => stories);
+      const projectRepository = {
+        updateStoryList,
+        getProject: jest.fn().mockResolvedValue(baseProject),
+      };
+      const rebuildConsoleLists = jest
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              releaseFirstRebuild = resolve;
+            }),
+        )
+        .mockResolvedValue(undefined);
+      issueRepository.updateStoryOptionColor.mockResolvedValue(undefined);
+      const storyWriteContext = {
+        ...contextForProject(baseProject),
+        resolveProjectRepository: () => projectRepository,
+        rebuildConsoleLists,
+      };
+      const firstReorder = handleReorderStory(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_b',
+        direction: 'up',
+      });
+      for (
+        let attempt = 0;
+        attempt < 10 && updateStoryList.mock.calls.length === 0;
+        attempt += 1
+      ) {
+        await Promise.resolve();
+      }
+      const colorWrite = handleStoryColor(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_a',
+        newColor: 'PINK',
+      });
+      const laterReorder = handleReorderStory(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_c',
+        direction: 'up',
+      });
+      expect(issueRepository.updateStoryOptionColor).not.toHaveBeenCalled();
+      releaseFirstWrite();
+      await expect(firstReorder).resolves.toMatchObject({ statusCode: 200 });
+      for (
+        let attempt = 0;
+        attempt < 10 &&
+        issueRepository.updateStoryOptionColor.mock.calls.length === 0;
+        attempt += 1
+      ) {
+        await Promise.resolve();
+      }
+      expect(issueRepository.updateStoryOptionColor).toHaveBeenCalledTimes(1);
+      expect(rebuildConsoleLists).toHaveBeenCalledTimes(1);
+      releaseFirstRebuild();
+      await expect(colorWrite).resolves.toMatchObject({ statusCode: 200 });
+      await expect(laterReorder).resolves.toMatchObject({ statusCode: 200 });
+      expect(updateStoryList).toHaveBeenCalledTimes(2);
+    });
   });
 
   describe('handleStoryAdd', () => {
