@@ -16,10 +16,15 @@ describe('opened item attachment storage', () => {
   const videoUrl = 'https://github.com/user-attachments/assets/video-1';
   const imageUrl = 'https://github.com/user-attachments/assets/image-1';
   const videoProxyUrl = buildAttachmentMediaUrl(videoUrl, itemUrl);
+  const OPENED_ITEM_STORAGE_KEY = 'console-opened-item-v1';
 
   beforeEach(() => {
     localStorage.clear();
     takeRetainedStoredVideo(videoProxyUrl);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   it('returns null synchronously when the location has no remembered attachments', () => {
@@ -102,6 +107,173 @@ describe('opened item attachment storage', () => {
     ).toBeNull();
     expect(fetchMock).not.toHaveBeenCalledWith(
       expect.stringContaining('/api/attachment-kind'),
+    );
+  });
+
+  it('warns with the cause and does not throw when localStorage rejects a write', () => {
+    const cases: readonly { name: string; thrown: unknown }[] = [
+      { name: 'quota error', thrown: new Error('QuotaExceededError') },
+      { name: 'non-error value', thrown: 'storage disabled' },
+    ];
+    const observed = cases.map(({ name, thrown }) => {
+      jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw thrown;
+      });
+      const warn = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      rememberOpenedItemAttachments({
+        locationHash,
+        itemUrl,
+        attachmentUrls: [videoUrl],
+      });
+      const resolved = loadOpenedItemStoredCopy(locationHash);
+      const outcome = { name, resolved, warnings: [...warn.mock.calls] };
+      jest.restoreAllMocks();
+      return outcome;
+    });
+
+    expect(observed).toEqual(
+      cases.map(({ name, thrown }) => ({
+        name,
+        resolved: null,
+        warnings: [['Failed to remember the opened item:', thrown]],
+      })),
+    );
+  });
+
+  it('treats unparseable or wrong-shape remembered values as absent', () => {
+    const cases: readonly {
+      name: string;
+      raw: string;
+      warnings: unknown[][];
+    }[] = [
+      {
+        name: 'not JSON',
+        raw: '{"locationHash":',
+        warnings: [['Failed to read the opened item:', expect.any(SyntaxError)]],
+      },
+      { name: 'JSON null', raw: 'null', warnings: [] },
+      { name: 'JSON number', raw: '42', warnings: [] },
+      { name: 'JSON string', raw: '"text"', warnings: [] },
+      { name: 'JSON array', raw: '[]', warnings: [] },
+      {
+        name: 'missing itemUrl',
+        raw: JSON.stringify({ locationHash, attachmentUrls: [videoUrl] }),
+        warnings: [],
+      },
+      {
+        name: 'missing attachmentUrls',
+        raw: JSON.stringify({ locationHash, itemUrl }),
+        warnings: [],
+      },
+      {
+        name: 'remembered for another location',
+        raw: JSON.stringify({
+          locationHash: '#/projects/acme/todo-by-human/item-2',
+          itemUrl,
+          attachmentUrls: [videoUrl],
+        }),
+        warnings: [],
+      },
+      {
+        name: 'itemUrl is not a string',
+        raw: JSON.stringify({
+          locationHash,
+          itemUrl: 1,
+          attachmentUrls: [videoUrl],
+        }),
+        warnings: [],
+      },
+      {
+        name: 'attachmentUrls is not an array',
+        raw: JSON.stringify({
+          locationHash,
+          itemUrl,
+          attachmentUrls: videoUrl,
+        }),
+        warnings: [],
+      },
+    ];
+    const observed = cases.map(({ name, raw }) => {
+      localStorage.setItem(OPENED_ITEM_STORAGE_KEY, raw);
+      const warn = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      const resolved = loadOpenedItemStoredCopy(locationHash);
+      const outcome = { name, resolved, warnings: [...warn.mock.calls] };
+      jest.restoreAllMocks();
+      return outcome;
+    });
+
+    expect(observed).toEqual(
+      cases.map(({ name, warnings }) => ({
+        name,
+        resolved: null,
+        warnings,
+      })),
+    );
+  });
+
+  it('warns with the cause and resolves without a result when caches.open rejects', async () => {
+    const originalCaches = Object.getOwnPropertyDescriptor(
+      globalThis,
+      'caches',
+    );
+    const cases: readonly { name: string; cause: unknown }[] = [
+      { name: 'Error', cause: new Error('cache storage unavailable') },
+      { name: 'non-error value', cause: 'SecurityError' },
+    ];
+    const observed: {
+      name: string;
+      resolved: unknown;
+      warnings: unknown[][];
+    }[] = [];
+    try {
+      for (const { name, cause } of cases) {
+        Object.defineProperty(globalThis, 'caches', {
+          configurable: true,
+          value: {
+            open: async () => {
+              throw cause;
+            },
+          },
+        });
+        rememberOpenedItemAttachments({
+          locationHash,
+          itemUrl,
+          attachmentUrls: [videoUrl],
+        });
+        const warn = jest
+          .spyOn(console, 'warn')
+          .mockImplementation(() => undefined);
+        const resolved = await loadOpenedItemStoredCopy(locationHash);
+        observed.push({
+          name,
+          resolved,
+          warnings: warn.mock.calls.filter(
+            ([message]) =>
+              message === 'Failed to load the stored copy of the opened item:',
+          ),
+        });
+        jest.restoreAllMocks();
+      }
+    } finally {
+      if (originalCaches === undefined) {
+        Reflect.deleteProperty(globalThis, 'caches');
+      } else {
+        Object.defineProperty(globalThis, 'caches', originalCaches);
+      }
+    }
+
+    expect(observed).toEqual(
+      cases.map(({ name, cause }) => ({
+        name,
+        resolved: undefined,
+        warnings: [
+          ['Failed to load the stored copy of the opened item:', cause],
+        ],
+      })),
     );
   });
 });
