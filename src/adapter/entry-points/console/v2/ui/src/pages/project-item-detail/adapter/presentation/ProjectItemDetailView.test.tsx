@@ -245,7 +245,7 @@ describe('ProjectItemDetailView', () => {
       { name: 'repeated link opener', input: '['.repeat(20000) },
       { name: 'repeated link destination opener', input: '[ ]('.repeat(5000) },
       { name: 'repeated bold delimiter', input: '**'.repeat(10000) },
-      { name: 'repeated code delimiter', input: '`'.repeat(20000) },
+      { name: 'repeated code delimiter', input: `a${'`'.repeat(19999)}` },
       { name: 'repeated emphasis delimiters', input: '_*'.repeat(10000) },
     ];
 
