@@ -1,12 +1,80 @@
 import {
   listStoredConsoleProjectCodes,
+  replaceStoredConsoleLists,
   readStoredConsoleLists,
-  writeStoredConsoleLists,
 } from './consoleDeviceStore';
-import { enqueueConsoleItemDetailPrefetch } from './consoleItemDetailPrefetch';
+import {
+  parseComments,
+  storeLocalItemDetailCopies,
+} from './consoleApi';
 import { syncConsoleProjectLists } from './consoleListSync';
 
 export const CONSOLE_PUSH_NOTIFICATION_TAG = 'tdpm-console-sync';
+
+const MAX_ITEM_DETAIL_REQUESTS = 4;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const fetchUpdatedItemDetail = async (
+  input: { fetch: typeof fetch },
+  itemUrl: string,
+): Promise<void> => {
+  const encodedItemUrl = encodeURIComponent(itemUrl);
+  const [bodyResponse, commentsResponse] = await Promise.all([
+    input.fetch(`/api/itembody?url=${encodedItemUrl}`, {
+      credentials: 'same-origin',
+    }),
+    input.fetch(`/api/comments?url=${encodedItemUrl}`, {
+      credentials: 'same-origin',
+    }),
+  ]);
+  if (bodyResponse.ok === false) {
+    throw new Error(`HTTP ${bodyResponse.status} for item body ${itemUrl}`);
+  }
+  if (commentsResponse.ok === false) {
+    throw new Error(`HTTP ${commentsResponse.status} for item comments ${itemUrl}`);
+  }
+  const [bodyPayload, commentsPayload] = await Promise.all([
+    bodyResponse.json(),
+    commentsResponse.json(),
+  ]);
+  await storeLocalItemDetailCopies(
+    itemUrl,
+    isRecord(bodyPayload) && typeof bodyPayload.body === 'string'
+      ? bodyPayload.body
+      : '',
+    parseComments(commentsPayload),
+  );
+};
+
+const fetchUpdatedItemDetails = async (
+  input: { fetch: typeof fetch },
+  itemUrls: ReadonlyArray<string>,
+): Promise<unknown[]> => {
+  const failures: unknown[] = [];
+  for (
+    let offset = 0;
+    offset < itemUrls.length;
+    offset += MAX_ITEM_DETAIL_REQUESTS
+  ) {
+    const batch = itemUrls.slice(offset, offset + MAX_ITEM_DETAIL_REQUESTS);
+    const results = await Promise.all(
+      batch.map(async (itemUrl) => {
+        try {
+          await fetchUpdatedItemDetail(input, itemUrl);
+          return null;
+        } catch (error) {
+          return error;
+        }
+      }),
+    );
+    for (const result of results) {
+      if (result !== null) failures.push(result);
+    }
+  }
+  return failures;
+};
 
 export const handleConsolePush = async (input: {
   indexedDb: IDBFactory;
@@ -17,6 +85,7 @@ export const handleConsolePush = async (input: {
   ) => Promise<void>;
 }): Promise<void> => {
   const failures: unknown[] = [];
+  const updatedItemUrls = new Set<string>();
   try {
     for (const pjcode of await listStoredConsoleProjectCodes(input.indexedDb)) {
       try {
@@ -28,7 +97,7 @@ export const handleConsolePush = async (input: {
         await syncConsoleProjectLists({
           pjcode,
           knownStored: stored,
-          writeStored: (value) => writeStoredConsoleLists(value),
+          writeStored: (value) => replaceStoredConsoleLists(value),
           fetchLists: async (projectCode, since, signal) => {
             const response = await input.fetch(
               `/projects/${projectCode}/lists?since=${since ?? ''}`,
@@ -38,7 +107,7 @@ export const handleConsolePush = async (input: {
               throw new Error(`HTTP ${response.status}`);
             const body = await response.json();
             if (body && typeof body === 'object' && body.tabs) {
-              for (const [tabName, change] of Object.entries(body.tabs)) {
+              for (const change of Object.values(body.tabs)) {
                 if (!change || typeof change !== 'object') continue;
                 const rows = (change as { upserts?: unknown[] }).upserts
                   ?.map((entry) =>
@@ -52,13 +121,8 @@ export const handleConsolePush = async (input: {
                       typeof row === 'object' &&
                       row !== null,
                   );
-                if (rows !== undefined && rows.length > 0) {
-                  enqueueConsoleItemDetailPrefetch(
-                    { items: rows },
-                    tabName as Parameters<
-                      typeof enqueueConsoleItemDetailPrefetch
-                    >[1],
-                  );
+                for (const row of rows ?? []) {
+                  if (typeof row.url === 'string') updatedItemUrls.add(row.url);
                 }
               }
             }
@@ -66,6 +130,8 @@ export const handleConsolePush = async (input: {
           },
           signal: new AbortController().signal,
         });
+        failures.push(...(await fetchUpdatedItemDetails(input, [...updatedItemUrls])));
+        updatedItemUrls.clear();
       } catch (error) {
         failures.push(error);
       }

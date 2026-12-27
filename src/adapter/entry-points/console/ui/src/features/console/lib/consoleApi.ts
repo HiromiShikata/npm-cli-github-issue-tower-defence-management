@@ -584,7 +584,7 @@ const requestJson = async (
   );
 };
 
-const parseComments = (payload: unknown): ConsoleComment[] => {
+export const parseComments = (payload: unknown): ConsoleComment[] => {
   if (!isRecord(payload) || !Array.isArray(payload.comments)) {
     return [];
   }
