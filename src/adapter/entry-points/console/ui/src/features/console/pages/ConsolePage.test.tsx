@@ -15345,19 +15345,35 @@ describe('ConsolePage operation bar status buttons', () => {
   it.each([
     {
       name: 'story',
-      change: (view: ReturnType<typeof render>) =>
+      change: async (view: ReturnType<typeof render>) => {
+        await waitFor(() =>
+          expect(
+            within(view.getByLabelText('Set story')).getByRole('option', {
+              name: 'Second story',
+            }),
+          ).toBeInTheDocument(),
+        );
         fireEvent.change(view.getByLabelText('Set story'), {
           target: { value: 'st2' },
-        }),
+        });
+      },
       apiPath: '/api/triage',
       body: { action: 'set_story', storyOptionId: 'st2' },
     },
     {
       name: 'agent',
-      change: (view: ReturnType<typeof render>) =>
+      change: async (view: ReturnType<typeof render>) => {
+        await waitFor(() =>
+          expect(
+            within(view.getByLabelText('Set agent')).getByRole('option', {
+              name: 'pr-reviewer',
+            }),
+          ).toBeInTheDocument(),
+        );
         fireEvent.change(view.getByLabelText('Set agent'), {
           target: { value: 'ag2' },
-        }),
+        });
+      },
       apiPath: '/api/triage',
       body: { action: 'set_agent', agentOptionId: 'ag2' },
     },
@@ -15440,6 +15456,15 @@ describe('ConsolePage operation bar status buttons', () => {
               storyViewUrl: null,
               items: [taskItem(todoByHumanName)],
             },
+            {
+              storyName: 'Second story',
+              storyOptionId: 'st2',
+              color: 'GREEN',
+              description: '',
+              openItemCount: 0,
+              storyViewUrl: null,
+              items: [],
+            },
           ],
         };
         let online = false;
@@ -15460,10 +15485,10 @@ describe('ConsolePage operation bar status buttons', () => {
         global.fetch = fetchMock as unknown as typeof fetch;
         view = render(<ConsolePage />);
         fireEvent.click(
-          await view.findByRole('button', { name: 'Show tasks' }),
+          (await view.findAllByRole('button', { name: 'Show tasks' }))[0],
         );
         jest.useFakeTimers();
-        change(view);
+        await change(view);
         await act(async () => {
           await whenPersistedWritesSettled();
           jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
