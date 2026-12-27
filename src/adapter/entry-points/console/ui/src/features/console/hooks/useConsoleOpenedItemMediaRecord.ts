@@ -1,7 +1,10 @@
 import { useEffect } from 'react';
 import { recordConsoleOpenedItemMedia } from '../lib/consoleOpenedItemMediaRecord';
 import { CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID } from '../lib/consoleOpenedItemMediaPreview';
-import type { ConsoleOpenedItemMedia } from '../lib/consoleOpenedItemMediaPreview';
+import type {
+  ConsoleOpenedItemMedia,
+  ConsoleOpenedItemMediaPageRecord,
+} from '../lib/consoleOpenedItemMediaPreview';
 
 const mediaSelector =
   '.console-detail-body video, .console-detail-body img, .console-comment video, .console-comment img';
@@ -11,6 +14,11 @@ export const useConsoleOpenedItemMediaRecord = (
 ): void => {
   useEffect(() => {
     if (itemUrl === null) return;
+    let lastRecord: string | null = null;
+    const resizeObserver =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => record());
     const record = (): void => {
       const media: ConsoleOpenedItemMedia[] = [];
       document
@@ -33,6 +41,12 @@ export const useConsoleOpenedItemMediaRecord = (
           ).searchParams.get('itemUrl');
           if (sourceItemUrl !== null && sourceItemUrl !== itemUrl) return;
           const rectangle = element.getBoundingClientRect();
+          if (
+            rectangle.width <= 0 ||
+            rectangle.height <= 0 ||
+            rectangle.top >= window.innerHeight
+          )
+            return;
           media.push({
             kind: element instanceof HTMLVideoElement ? 'video' : 'image',
             source,
@@ -43,48 +57,57 @@ export const useConsoleOpenedItemMediaRecord = (
           });
         });
       if (media.length === 0) return;
-      recordConsoleOpenedItemMedia(window.localStorage, {
+      const nextRecord: ConsoleOpenedItemMediaPageRecord = {
         pageLocation: window.location.pathname + window.location.hash,
         viewportWidth: window.innerWidth,
         media,
-      });
+      };
+      const serializedRecord = JSON.stringify(nextRecord);
+      if (serializedRecord === lastRecord) return;
+      lastRecord = serializedRecord;
+      recordConsoleOpenedItemMedia(window.localStorage, nextRecord);
     };
-    const observeMedia = (
-      mediaElement: HTMLVideoElement | HTMLImageElement,
-    ): void => {
-      mediaElement.addEventListener('load', record);
-      mediaElement.addEventListener('loadeddata', record);
+    const observeMedia = (element: Element): void => {
+      if (
+        (element instanceof HTMLVideoElement ||
+          element instanceof HTMLImageElement) &&
+        element.closest(`#${CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID}`) === null
+      ) {
+        resizeObserver?.observe(element);
+      }
     };
-    document
-      .querySelectorAll<HTMLVideoElement | HTMLImageElement>(mediaSelector)
-      .forEach(observeMedia);
-    record();
-    const observer = new MutationObserver(() => {
+    const observeExistingMedia = (): void => {
       document
         .querySelectorAll<HTMLVideoElement | HTMLImageElement>(mediaSelector)
         .forEach(observeMedia);
+    };
+    const handleMediaLoad = (event: Event): void => {
+      if (
+        event.target instanceof HTMLVideoElement ||
+        event.target instanceof HTMLImageElement
+      ) {
+        record();
+      }
+    };
+    const observer = new MutationObserver(() => {
+      observeExistingMedia();
       record();
     });
+    document.addEventListener('load', handleMediaLoad, true);
+    document.addEventListener('loadeddata', handleMediaLoad, true);
     observer.observe(document.body, {
       attributes: true,
       attributeFilter: ['src'],
       childList: true,
       subtree: true,
     });
-    const resizeObserver =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(record);
-    document
-      .querySelectorAll<HTMLVideoElement | HTMLImageElement>(mediaSelector)
-      .forEach((element) => resizeObserver?.observe(element));
+    observeExistingMedia();
+    record();
     return () => {
       observer.disconnect();
       resizeObserver?.disconnect();
-      document
-        .querySelectorAll<HTMLVideoElement | HTMLImageElement>(mediaSelector)
-        .forEach((element) => {
-          element.removeEventListener('load', record);
-          element.removeEventListener('loadeddata', record);
-        });
+      document.removeEventListener('load', handleMediaLoad, true);
+      document.removeEventListener('loadeddata', handleMediaLoad, true);
     };
   }, [itemUrl]);
 };

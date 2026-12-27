@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
-import { removeConsoleOpenedItemMediaPreview } from '../../lib/consoleOpenedItemMediaPreview';
 import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { colorFromEnum } from '../../logic/colors';
@@ -166,10 +165,6 @@ export const ConsoleItemDetail = ({
   attachmentKinds,
   mermaidFrameDocument,
 }: ConsoleItemDetailProps) => {
-  useEffect(() => {
-    if (!bodyIsLoading && bodyError === null)
-      removeConsoleOpenedItemMediaPreview();
-  }, [bodyError, bodyIsLoading]);
   const loadingMediaReleaseRef = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     loadingMediaReleaseRef.current =

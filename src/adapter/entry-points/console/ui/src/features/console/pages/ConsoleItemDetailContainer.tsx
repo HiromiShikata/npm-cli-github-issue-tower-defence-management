@@ -45,6 +45,7 @@ import {
 } from '../hooks/useConsoleOperations';
 import { useMermaidFrameDocument } from '../hooks/useMermaidFrameDocument';
 import { collectBareAttachmentUrls } from '../lib/attachmentMedia';
+import { removeConsoleOpenedItemMediaPreview } from '../lib/consoleOpenedItemMediaPreview';
 import {
   COMMENT_OPERATION_PATH,
   ConsoleAttachmentTransientFailureError,
@@ -440,6 +441,11 @@ export const ConsoleItemDetailContainer = ({
     });
   }, [item.url]);
   const detail = useConsoleItemDetailData(caches, item, tab, pjcode);
+  useEffect(() => {
+    if (!detail.bodyIsLoading && !detail.commentsAreLoading) {
+      removeConsoleOpenedItemMediaPreview();
+    }
+  }, [detail.bodyIsLoading, detail.commentsAreLoading, item.url]);
   const resolveImageProxyUrl = useCallback(
     (src: string): string => buildImageProxyUrl(src, item.url),
     [item.url],

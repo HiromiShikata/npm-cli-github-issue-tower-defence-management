@@ -404,6 +404,9 @@ const ConsoleMarkdownHtmlBlock = ({
             alt={mount.alt}
             width={mount.width}
             height={mount.height}
+            onLoaded={() =>
+              removeConsoleOpenedItemMediaPreviewSources([mount.src])
+            }
           />,
           mount.host,
           mount.key,

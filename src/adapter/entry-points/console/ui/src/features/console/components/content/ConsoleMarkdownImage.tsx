@@ -20,6 +20,7 @@ export type ConsoleMarkdownImageProps = {
   alt: string;
   width: string | null;
   height: string | null;
+  onLoaded?: () => void;
 };
 
 type ConsoleMarkdownImageStatus = 'loading' | 'loaded' | 'failed';
@@ -29,6 +30,7 @@ export const ConsoleMarkdownImage = ({
   alt,
   width,
   height,
+  onLoaded,
 }: ConsoleMarkdownImageProps) => {
   const imageRef = useRef<HTMLImageElement>(null);
   const anchorRef = useRef<HTMLAnchorElement>(null);
@@ -126,6 +128,7 @@ export const ConsoleMarkdownImage = ({
       sharedConsoleRequestPriorityGate.beginForegroundMedia();
     const image = imageRef.current;
     if (image?.complete === true && image.naturalWidth > 0) {
+      onLoaded?.();
       foregroundMediaReleaseRef.current?.();
       foregroundMediaReleaseRef.current = null;
       setStatus('loaded');
@@ -135,7 +138,7 @@ export const ConsoleMarkdownImage = ({
       foregroundMediaReleaseRef.current?.();
       foregroundMediaReleaseRef.current = null;
     };
-  }, []);
+  }, [onLoaded]);
 
   const releaseForegroundMedia = (): void => {
     foregroundMediaReleaseRef.current?.();
@@ -177,6 +180,7 @@ export const ConsoleMarkdownImage = ({
           loading="eager"
           hidden={status !== 'loaded'}
           onLoad={() => {
+            onLoaded?.();
             releaseForegroundMedia();
             setStatus('loaded');
           }}

@@ -8,12 +8,47 @@ import {
 
 const MAX_RECORDED_PAGE_LOCATIONS = 20;
 
+const isMediaSource = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  (value.startsWith('/api/media?') || value.startsWith('/api/img?'));
+
+const isMedia = (value: unknown): value is ConsoleOpenedItemMedia => {
+  if (typeof value !== 'object' || value === null) return false;
+  const media = value as Record<string, unknown>;
+  return (
+    (media.kind === 'video' || media.kind === 'image') &&
+    isMediaSource(media.source) &&
+    ['left', 'top', 'width', 'height'].every(
+      (key) =>
+        typeof media[key] === 'number' &&
+        Number.isFinite(media[key]) &&
+        (key === 'width' || key === 'height'
+          ? (media[key] as number) > 0
+          : true),
+    )
+  );
+};
+
+const isPageRecord = (
+  value: unknown,
+): value is ConsoleOpenedItemMediaPageRecord => {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.pageLocation === 'string' &&
+    typeof record.viewportWidth === 'number' &&
+    Number.isFinite(record.viewportWidth) &&
+    Array.isArray(record.media) &&
+    record.media.every(isMedia)
+  );
+};
+
 const readRecords = (storage: Storage): ConsoleOpenedItemMediaPageRecord[] => {
   const storedValue = storage.getItem(CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY);
   if (storedValue === null) return [];
   const parsedValue: unknown = JSON.parse(storedValue);
   if (!Array.isArray(parsedValue)) throw new Error('Invalid media records');
-  return parsedValue as ConsoleOpenedItemMediaPageRecord[];
+  return parsedValue.filter(isPageRecord);
 };
 
 export const recordConsoleOpenedItemMedia = (
@@ -21,13 +56,24 @@ export const recordConsoleOpenedItemMedia = (
   record: ConsoleOpenedItemMediaPageRecord,
 ): void => {
   try {
-    const records = readRecords(storage).filter(
+    if (!isPageRecord(record)) throw new Error('Invalid media record');
+    const records = readRecords(storage);
+    const previousRecord = records.find(
+      (storedRecord) => storedRecord.pageLocation === record.pageLocation,
+    );
+    if (
+      previousRecord !== undefined &&
+      JSON.stringify(previousRecord) === JSON.stringify(record)
+    ) {
+      return;
+    }
+    const nextRecords = records.filter(
       (storedRecord) => storedRecord.pageLocation !== record.pageLocation,
     );
-    records.push(record);
+    nextRecords.push(record);
     storage.setItem(
       CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY,
-      JSON.stringify(records.slice(-MAX_RECORDED_PAGE_LOCATIONS)),
+      JSON.stringify(nextRecords.slice(-MAX_RECORDED_PAGE_LOCATIONS)),
     );
   } catch (cause: unknown) {
     console.warn('Failed to record the opened item media:', cause);
