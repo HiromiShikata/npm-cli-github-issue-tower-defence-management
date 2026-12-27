@@ -30,6 +30,22 @@ describe('stored video retention', () => {
     expect(secondVideo).toBe(firstVideo);
   });
 
+  it('does not move a preview video that is already displayed', () => {
+    const proxyUrl = '/api/media?url=preview-video';
+    const preview = document.createElement('div');
+    const video = document.createElement('video');
+    video.src = proxyUrl;
+    preview.append(video);
+    document.body.append(preview);
+    window.consoleOpenedItemStartedVideo = video;
+    retainedProxyUrls.add(proxyUrl);
+
+    const retainedVideo = retainStoredVideo(proxyUrl);
+
+    expect(retainedVideo).toBe(video);
+    expect(video.parentElement).toBe(preview);
+  });
+
   it('drops the oldest video when retention reaches nine videos', () => {
     const proxyUrls = Array.from(
       { length: 9 },

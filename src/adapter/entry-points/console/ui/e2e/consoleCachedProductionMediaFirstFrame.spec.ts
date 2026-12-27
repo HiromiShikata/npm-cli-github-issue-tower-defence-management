@@ -520,3 +520,87 @@ test('shows every cached production-size list video within 200 ms', async ({
     await harness.stop();
   }
 });
+
+test('shows a stored comment image within 200 ms on direct navigation and reload', async ({
+  page,
+}) => {
+  const imageSource = 'https://github.com/user-attachments/assets/production-comment-image-target';
+  const commentBody = `![target](<${imageSource}>)`;
+  const imageFixture = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const harness = await startConsoleE2eHarness({
+    mediaResponse: { body: imageFixture, contentType: 'image/png' },
+    mediaResponseDelayMs: 2_000,
+    openedItemPriorityLoad: {
+      itemCount: 24,
+      backgroundTabItemCount: 0,
+      imagesPerItem: 0,
+      imageDelayMs: 0,
+      bodyDelayMs: 3_000,
+      commentDelayMs: 3_000,
+    },
+    getIssueOrPullRequestComments: async () => [
+      {
+        id: 1,
+        author: 'Console E2E fixture',
+        body: commentBody,
+        createdAt: new Date('2026-06-17T06:12:40.000Z'),
+      },
+    ],
+  });
+  try {
+    await page.route('**/api/attachment-kind**', (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ kind: 'image' }),
+      }),
+    );
+    await page.addInitScript(() => {
+      const state = window as unknown as { storedImageMeasurement?: { startedAt: number; attachedAt: number | null } };
+      state.storedImageMeasurement = { startedAt: performance.now(), attachedAt: null };
+      const record = (): void => {
+        if (document.querySelector('.console-detail-body img') !== null) {
+          state.storedImageMeasurement!.attachedAt ??= performance.now();
+        }
+      };
+      new MutationObserver(record).observe(document, { childList: true, subtree: true });
+    });
+    await page.goto(harness.appRootUrl);
+    const row = page.locator('.console-item-row').first();
+    await expect(row).toBeVisible();
+    await row.click();
+    await expect(page.locator('.console-detail-body img')).toHaveCount(1);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async (source) => {
+            const cache = await caches.open('console-image-v1');
+            return (await cache.keys()).some((entry) => new URL(entry.url).searchParams.get('url') === source);
+          }, imageSource),
+        { timeout: 90_000 },
+      )
+      .toBe(true);
+    const directDetailUrl = page.url();
+    await page.goto('about:blank');
+    await page.goto(directDetailUrl, { waitUntil: 'commit' });
+    await expect(page.locator('.console-detail-body img')).toHaveCount(1);
+    const directElapsedMs = await page.evaluate(() => {
+      const measurement = (window as unknown as { storedImageMeasurement: { startedAt: number; attachedAt: number | null } }).storedImageMeasurement;
+      return measurement.attachedAt === null ? null : measurement.attachedAt - measurement.startedAt;
+    });
+    expect(directElapsedMs).not.toBeNull();
+    expect(directElapsedMs as number).toBeLessThanOrEqual(200);
+    await page.reload({ waitUntil: 'commit' });
+    await expect(page.locator('.console-detail-body img')).toHaveCount(1);
+    const reloadElapsedMs = await page.evaluate(() => {
+      const measurement = (window as unknown as { storedImageMeasurement: { startedAt: number; attachedAt: number | null } }).storedImageMeasurement;
+      return measurement.attachedAt === null ? null : measurement.attachedAt - measurement.startedAt;
+    });
+    expect(reloadElapsedMs).not.toBeNull();
+    expect(reloadElapsedMs as number).toBeLessThanOrEqual(200);
+  } finally {
+    await harness.stop();
+  }
+});

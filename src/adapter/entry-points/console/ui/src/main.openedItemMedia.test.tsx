@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
 import { hydrateConsoleActionQueue } from '@/features/console/hooks/consoleActionDelivery';
 
-const warmConsoleOpenedItemVideo = jest.fn();
+const warmConsoleOpenedItemMedia = jest.fn();
 
 jest.mock('react-dom/client', () => ({
   createRoot: jest.fn(() => ({ render: jest.fn() })),
@@ -10,9 +10,9 @@ jest.mock('@/features/console/hooks/consoleActionDelivery', () => ({
   hydrateConsoleActionQueue: jest.fn(),
 }));
 jest.mock(
-  '@/features/console/lib/consoleOpenedItemVideoRecord',
+  '@/features/console/lib/consoleOpenedItemMediaRecord',
   () => ({
-    warmConsoleOpenedItemVideo,
+    warmConsoleOpenedItemMedia,
   }),
   { virtual: true },
 );
@@ -35,14 +35,14 @@ jest.mock('@/features/console/pages/ConsolePage', () => ({
   ConsolePage: () => null,
 }));
 
-describe('console startup opened item video warming', () => {
+describe('console startup opened item media warming', () => {
   it('warms the current page before rendering without waiting for warming', async () => {
     let resolveHydration: () => void = () => undefined;
     const hydration = new Promise<void>((resolve) => {
       resolveHydration = resolve;
     });
     jest.mocked(hydrateConsoleActionQueue).mockReturnValue(hydration);
-    jest.mocked(warmConsoleOpenedItemVideo).mockImplementation(() => undefined);
+    jest.mocked(warmConsoleOpenedItemMedia).mockImplementation(() => undefined);
     document.body.innerHTML = '<div id="root"></div>';
     window.fetch = jest.fn() as unknown as typeof fetch;
     (
@@ -54,7 +54,7 @@ describe('console startup opened item video warming', () => {
     });
     await Promise.resolve();
 
-    expect(warmConsoleOpenedItemVideo).toHaveBeenCalledWith(
+    expect(warmConsoleOpenedItemMedia).toHaveBeenCalledWith(
       window.localStorage,
       window.location.pathname + window.location.hash,
     );
