@@ -1,4 +1,5 @@
 import { fireEvent, render } from '@testing-library/react';
+import { warmStoredConsoleItemVideos } from '../../lib/consoleItemDetailPrefetch';
 import { formatFullTimestamp } from '../../logic/relativeTime';
 import {
   consoleListItemsFixture,
@@ -6,11 +7,20 @@ import {
 } from '../../testing/fixtures';
 import { ConsoleItemSummary } from './ConsoleItemSummary';
 
+jest.mock('../../lib/consoleItemDetailPrefetch', () => ({
+  warmStoredConsoleItemVideos: jest.fn(),
+}));
+
 const now = Date.parse('2026-06-19T12:00:00.000Z');
 const prItem = consoleListItemsFixture[0];
 const issueItem = consoleListItemsFixture[2];
 
 describe('ConsoleItemSummary', () => {
+  beforeEach(() => {
+    jest.mocked(warmStoredConsoleItemVideos).mockReset();
+    jest.mocked(warmStoredConsoleItemVideos).mockResolvedValue(undefined);
+  });
+
   it('renders the number, repository and PR type pills for a pull request', () => {
     const { getByText } = render(
       <ConsoleItemSummary
@@ -114,6 +124,51 @@ describe('ConsoleItemSummary', () => {
     );
     fireEvent.click(getByRole('button'));
     expect(onSelect).toHaveBeenCalledWith(prItem);
+  });
+
+  it.each([
+    ['mouse enter', (button: HTMLElement) => fireEvent.mouseEnter(button)],
+    ['pointer down', (button: HTMLElement) => fireEvent.pointerDown(button)],
+  ])('warms stored videos on %s', (_, trigger) => {
+    const { getByRole } = render(
+      <ConsoleItemSummary
+        item={prItem}
+        isActive={false}
+        now={now}
+        onSelect={() => {}}
+      />,
+    );
+
+    trigger(getByRole('button'));
+
+    expect(warmStoredConsoleItemVideos).toHaveBeenCalledWith(prItem.url);
+  });
+
+  it('logs a warm-up rejection without breaking the click', async () => {
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const onSelect = jest.fn();
+    jest
+      .mocked(warmStoredConsoleItemVideos)
+      .mockRejectedValueOnce(new Error('storage unavailable'));
+    const { getByRole } = render(
+      <ConsoleItemSummary
+        item={prItem}
+        isActive={false}
+        now={now}
+        onSelect={onSelect}
+      />,
+    );
+
+    fireEvent.pointerDown(getByRole('button'));
+    fireEvent.click(getByRole('button'));
+    await Promise.resolve();
+
+    expect(onSelect).toHaveBeenCalledWith(prItem);
+    expect(warning).toHaveBeenCalledWith(
+      `Failed to warm stored media for ${prItem.url}:`,
+      expect.any(Error),
+    );
+    warning.mockRestore();
   });
 
   it('marks the active row', () => {
