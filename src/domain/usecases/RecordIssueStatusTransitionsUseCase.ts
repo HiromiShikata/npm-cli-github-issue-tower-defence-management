@@ -23,10 +23,17 @@ const uniqueUrlsInOrder = (urls: string[]): string[] => [...new Set(urls)];
 const statusByIssueUrlAfterRun = (
   storedStatusByIssueUrl: Record<string, IssueStatusEntry>,
   issues: IssueStatusSnapshot[],
+  succeededIssueUrls: Set<string>,
 ): Record<string, IssueStatusEntry> => {
   const merged: Record<string, IssueStatusEntry> = {
     ...storedStatusByIssueUrl,
   };
+  const currentIssueUrls = new Set(issues.map((issue) => issue.issueUrl));
+  for (const issueUrl of succeededIssueUrls) {
+    if (!currentIssueUrls.has(issueUrl)) {
+      delete merged[issueUrl];
+    }
+  }
   for (const issue of issues) {
     merged[issue.issueUrl] = {
       status: issue.status,
@@ -179,6 +186,7 @@ export class RecordIssueStatusTransitionsUseCase {
         statusByIssueUrl: statusByIssueUrlAfterRun(
           persistedState.statusByIssueUrl,
           input.issues,
+          succeededIssueUrls,
         ),
       });
     }

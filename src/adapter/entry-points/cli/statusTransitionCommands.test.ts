@@ -4,10 +4,13 @@ import path from 'node:path';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { StatusTransitionRecord } from '../../../domain/entities/StatusTransition';
 import type { StatusTransitionRecorder } from '../../repositories/statusTransitionRecorder';
+import type { BackfillCandidateIssue } from '../../../domain/usecases/selectBackfillIssueUrls';
 import {
   backfillStatusTransitionsOfIssues,
   parseBackfillSince,
+  ownersOf,
   renderStatusTransitionCsvOfFile,
+  searchIssueSummariesOfOwners,
 } from './statusTransitionCommands';
 
 const issueUrlOf = (number: number): string =>
@@ -118,6 +121,176 @@ describe('parseBackfillSince', () => {
         outcome: testCase.expectedValue ?? invalidMessageOf(testCase.input),
       })),
     );
+  });
+});
+
+describe('ownersOf', () => {
+  const cases = [
+    {
+      name: 'cached only',
+      issueUrls: ['https://github.com/example-org/example-repo/issues/1'],
+      storedIssueUrls: [],
+      expectedOwners: ['example-org'],
+    },
+    {
+      name: 'stored only',
+      issueUrls: [],
+      storedIssueUrls: [
+        'https://github.com/example-user/example-repo/issues/2',
+      ],
+      expectedOwners: ['example-user'],
+    },
+    {
+      name: 'both with overlap',
+      issueUrls: [
+        'https://github.com/example-org/example-repo/issues/1',
+        'https://github.com/example-user/example-repo/issues/2',
+      ],
+      storedIssueUrls: [
+        'https://github.com/example-user/other-repo/issues/3',
+        'https://github.com/example-org/stored-repo/issues/4',
+      ],
+      expectedOwners: ['example-org', 'example-user'],
+    },
+  ];
+
+  test.each(cases)(
+    '$name returns distinct owners in source order',
+    (testCase) => {
+      expect(ownersOf(testCase)).toEqual(testCase.expectedOwners);
+    },
+  );
+
+  test('throws for an invalid issue URL', () => {
+    expect(() =>
+      ownersOf({
+        issueUrls: ['https://example.com/example-org/example-repo/issues/1'],
+        storedIssueUrls: [],
+      }),
+    ).toThrow(Error);
+  });
+});
+
+describe('searchIssueSummariesOfOwners', () => {
+  const pageOf = (input: {
+    remaining: number;
+    nodes: unknown[];
+    issueCount?: number;
+  }) => ({
+    search: {
+      issueCount: input.issueCount ?? input.nodes.length,
+      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: input.nodes,
+    },
+    rateLimit: { remaining: input.remaining },
+  });
+
+  const issueOf = (owner: string, number: number) => ({
+    url: `https://github.com/${owner}/example-repo/issues/${number}`,
+    createdAt: '2026-01-10T00:00:00Z',
+    updatedAt: '2026-01-10T00:00:00Z',
+    projectItems: { nodes: [{ project: { id: 'PVT_example_1' } }] },
+  });
+
+  test('searches two owners in order, sums counts, and includes each owner in its query', async () => {
+    const queries: string[] = [];
+    const fetchGraphql = jest.fn(async (query: string) => {
+      queries.push(query);
+      const owner = query.includes('user:example-org')
+        ? 'example-org'
+        : 'example-user';
+      return pageOf({
+        remaining: owner === 'example-org' ? 80 : 70,
+        nodes: [issueOf(owner, owner === 'example-org' ? 1 : 2)],
+      });
+    });
+    const result = await searchIssueSummariesOfOwners({
+      owners: ['example-org', 'example-user'],
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      initialRemainingGraphqlRequestCount: null,
+      fetchGraphql,
+    });
+    expect(result.issues.map((issue) => issue.url)).toEqual([
+      'https://github.com/example-org/example-repo/issues/1',
+      'https://github.com/example-user/example-repo/issues/2',
+    ]);
+    expect(result.graphqlCallCount).toBe(2);
+    expect(result.searchedIssueCountByOwner).toEqual({
+      'example-org': 1,
+      'example-user': 1,
+    });
+    expect(result.unsearchedOwners).toEqual([]);
+    expect(queries[0]).toContain('user:example-org');
+    expect(queries[1]).toContain('user:example-user');
+  });
+
+  test('searches an owner present only in stored URLs', async () => {
+    const owners = ownersOf({
+      issueUrls: [],
+      storedIssueUrls: [
+        'https://github.com/example-user/example-repo/issues/8',
+      ],
+    });
+    const queries: string[] = [];
+    const result = await searchIssueSummariesOfOwners({
+      owners,
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      initialRemainingGraphqlRequestCount: null,
+      fetchGraphql: async (query: string) => {
+        queries.push(query);
+        return pageOf({ remaining: 50, nodes: [issueOf('example-user', 8)] });
+      },
+    });
+    expect(result.issues).toHaveLength(1);
+    expect(queries[0]).toContain('user:example-user');
+  });
+
+  test('carries quota across owners and leaves later owners unsearched', async () => {
+    const fetchGraphql = jest.fn(async () =>
+      pageOf({ remaining: 9, nodes: [issueOf('example-org', 1)] }),
+    );
+    const result = await searchIssueSummariesOfOwners({
+      owners: ['example-org', 'example-user'],
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      initialRemainingGraphqlRequestCount: null,
+      fetchGraphql,
+    });
+    expect(result.stoppedForRateLimit).toBe(true);
+    expect(result.unsearchedOwners).toEqual(['example-user']);
+    expect(result.searchedIssueCountByOwner).toEqual({ 'example-org': 1 });
+    expect(fetchGraphql).toHaveBeenCalledTimes(1);
+  });
+
+  test('reports truncated windows by owner', async () => {
+    let requestCount = 0;
+    const result = await searchIssueSummariesOfOwners({
+      owners: ['example-user'],
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      initialRemainingGraphqlRequestCount: null,
+      fetchGraphql: async () => {
+        requestCount += 1;
+        return pageOf({
+          remaining: 80,
+          issueCount: requestCount === 1 || requestCount === 2 ? 5 : 1,
+          nodes: [issueOf('example-user', requestCount)],
+        });
+      },
+    });
+    expect(result.truncatedWindowsByOwner).toEqual({
+      'example-user': ['2026-01-10T00:00:00Z..2026-01-10T05:59:59Z'],
+    });
   });
 });
 
@@ -422,5 +595,41 @@ describe('backfillStatusTransitionsOfIssues', () => {
         projectId,
       }),
     ).rejects.toThrow('example recorder failure');
+  });
+
+  test('includes searched issues outside the cache and lists a cached URL only once', async () => {
+    const { recorder, recordedInputs } = recorderFakeOf({ resolve: canned });
+    const cachedIssue = issueOf({
+      number: 1,
+      createdAt: new Date('2026-01-05T00:00:00Z'),
+    });
+    const searchedIssues: BackfillCandidateIssue[] = [
+      {
+        url: issueUrlOf(1),
+        createdAt: '2026-01-05T00:00:00Z',
+        updatedAt: '2026-01-05T00:00:00Z',
+      },
+      {
+        url: issueUrlOf(2),
+        createdAt: '2025-12-01T00:00:00Z',
+        updatedAt: '2026-01-05T00:00:00Z',
+      },
+    ];
+
+    const output = await backfillStatusTransitionsOfIssues({
+      issues: [cachedIssue],
+      searchedIssues,
+      since,
+      recorder,
+      projectId,
+    });
+
+    expect({
+      selectedIssueUrls: output.selectedIssueUrls,
+      candidateIssueUrls: recordedInputs[0]?.candidateIssueUrls,
+    }).toEqual({
+      selectedIssueUrls: [issueUrlOf(1), issueUrlOf(2)],
+      candidateIssueUrls: [issueUrlOf(1), issueUrlOf(2)],
+    });
   });
 });
