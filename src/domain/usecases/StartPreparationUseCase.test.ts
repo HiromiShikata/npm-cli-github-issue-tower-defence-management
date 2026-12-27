@@ -5,6 +5,7 @@ import type { FieldOption, Project } from '../entities/Project';
 import { NO_STORY_STORY_NAME } from '../entities/RequiredProjectField';
 import type { StoryObjectMap } from '../entities/StoryObjectMap';
 import type { ClaudeTokenUsageRepository } from './adapter-interfaces/ClaudeTokenUsageRepository';
+import type { DispatchHostLoadRepository } from './adapter-interfaces/DispatchHostLoadRepository';
 import type { GitHubGraphqlRateLimitRepository } from './adapter-interfaces/GitHubGraphqlRateLimitRepository';
 import type { IssueLatestSessionBranchRepository } from './adapter-interfaces/IssueLatestSessionBranchRepository';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
@@ -10666,6 +10667,113 @@ describe('StartPreparationUseCase', () => {
         itemId: 'resolved-item-id',
       });
       expect(mockIssueRepository.updateStatus.mock.calls[1][2]).toBe('1');
+    });
+
+    it('moves an issue to Preparation and back to Awaiting Workspace without a comment when aw exits with CPU-gate refusal code 75', async () => {
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/75',
+        number: 75,
+        labels: ['category:impl'],
+        status: 'Awaiting Workspace',
+      });
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
+        createMockStoryObjectMap([issue]),
+      );
+      mockLocalCommandRunner.runCommand.mockResolvedValue({
+        stdout: '',
+        stderr: '',
+        exitCode: 75,
+      });
+
+      await useCase.run({
+        projectUrl: 'https://github.com/user/repo',
+        defaultAgentName: 'agent1',
+        defaultLlmModelName: 'claude-opus',
+        defaultLlmAgentName: null,
+        configFilePath: '/path/to/config.yml',
+        maximumPreparingIssuesCount: null,
+        allowedIssueAuthors: ['testuser'],
+        manager: 'manager-user',
+        codexHomeCandidates: null,
+        labelsAsLlmAgentName: null,
+        normalConcurrentLimit: 6,
+      });
+
+      expect(
+        mockIssueRepository.updateStatus.mock.calls.map((call) => call[2]),
+      ).toEqual(['2', '1']);
+      const failedPreparationStatusId = mockProject.status.statuses.find(
+        (status) => status.name === 'Failed Preparation',
+      )?.id;
+      expect(
+        mockIssueRepository.updateStatus.mock.calls.every(
+          (call) => call[2] !== failedPreparationStatusId,
+        ),
+      ).toBe(true);
+      expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
+    });
+
+    it('does not write Preparation, a comment, or a launch-slot reservation after CPU-gate refusal, and probes the same dispatch target only once', async () => {
+      const firstIssue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/201',
+        number: 201,
+        labels: ['category:impl'],
+        status: 'Awaiting Workspace',
+      });
+      const secondIssue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/202',
+        number: 202,
+        labels: ['category:impl'],
+        status: 'Awaiting Workspace',
+      });
+      const getDispatchHostLoads = jest
+        .fn()
+        .mockResolvedValue([{ hostName: 'delegated', load1: 13, cpuCount: 4 }]);
+      const dispatchHostLoadRepository: DispatchHostLoadRepository = {
+        getDispatchHostLoads,
+      };
+      useCase = new StartPreparationUseCase(
+        mockProjectRepository,
+        mockIssueRepository,
+        mockLocalCommandRunner,
+        mockClaudeTokenUsageRepository,
+        mockTakeOwnershipSpawnRepository,
+        mockGitHubGraphqlRateLimitRepository,
+        new InMemoryIssueLatestSessionBranchRepository(new Map()),
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        dispatchHostLoadRepository,
+      );
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
+        createMockStoryObjectMap([firstIssue, secondIssue]),
+      );
+
+      await useCase.run({
+        projectUrl: 'https://github.com/user/repo',
+        defaultAgentName: 'agent1',
+        defaultLlmModelName: 'claude-opus',
+        defaultLlmAgentName: null,
+        configFilePath: '/path/to/config.yml',
+        maximumPreparingIssuesCount: null,
+        allowedIssueAuthors: ['testuser'],
+        manager: 'manager-user',
+        codexHomeCandidates: null,
+        labelsAsLlmAgentName: null,
+        normalConcurrentLimit: 6,
+      });
+
+      expect(getDispatchHostLoads).toHaveBeenCalledTimes(1);
+      expect(getDispatchHostLoads).toHaveBeenCalledWith({ localOnly: false });
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+      expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      expect(
+        mockClaudeTokenUsageRepository.reserveTokenLaunchSlot.mock.calls,
+      ).toHaveLength(0);
+      expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(0);
     });
   });
 
