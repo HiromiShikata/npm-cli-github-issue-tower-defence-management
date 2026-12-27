@@ -11433,8 +11433,16 @@ describe('consoleOperationApi', () => {
     it('merges queued reorder moves into one GitHub write in arrival order', async () => {
       const baseProject = projectWithOrderedStories();
       const updateStoryList = jest
-        .fn()
-        .mockImplementation(async (_project, stories) => stories);
+        .fn<
+          ReturnType<ProjectRepository['updateStoryList']>,
+          Parameters<ProjectRepository['updateStoryList']>
+        >()
+        .mockImplementation(async (_project, stories) =>
+          stories.map((story) => ({
+            ...story,
+            id: story.id ?? 'new-option',
+          })),
+        );
       const getProject = jest.fn().mockResolvedValue(baseProject);
       const projectRepository = { updateStoryList, getProject };
       const rebuildConsoleLists = jest.fn().mockResolvedValue(undefined);
@@ -11481,16 +11489,20 @@ describe('consoleOperationApi', () => {
         baseProject.story?.stories[0],
       ];
       await expect(colorWrite).resolves.toMatchObject({ statusCode: 200 });
-      await expect(firstReorder).resolves.toEqual({
-        statusCode: 200,
-        body: { ok: true, stories: expectedStories },
-        backgroundTask: expect.any(Promise),
+      const firstReorderResponse = await firstReorder;
+      expect(firstReorderResponse.statusCode).toBe(200);
+      expect(firstReorderResponse.body).toEqual({
+        ok: true,
+        stories: expectedStories,
       });
-      await expect(secondReorder).resolves.toEqual({
-        statusCode: 200,
-        body: { ok: true, stories: expectedStories },
-        backgroundTask: expect.any(Promise),
+      expect(firstReorderResponse.backgroundTask).toBeInstanceOf(Promise);
+      const secondReorderResponse = await secondReorder;
+      expect(secondReorderResponse.statusCode).toBe(200);
+      expect(secondReorderResponse.body).toEqual({
+        ok: true,
+        stories: expectedStories,
       });
+      expect(secondReorderResponse.backgroundTask).toBeInstanceOf(Promise);
       expect(getProject).toHaveBeenCalledTimes(2);
       expect(updateStoryList).toHaveBeenCalledTimes(1);
       expect(updateStoryList).toHaveBeenCalledWith(
@@ -11502,8 +11514,16 @@ describe('consoleOperationApi', () => {
     it('leaves invalid queued moves out of the batch and rejects only that request', async () => {
       const baseProject = projectWithOrderedStories();
       const updateStoryList = jest
-        .fn()
-        .mockImplementation(async (_project, stories) => stories);
+        .fn<
+          ReturnType<ProjectRepository['updateStoryList']>,
+          Parameters<ProjectRepository['updateStoryList']>
+        >()
+        .mockImplementation(async (_project, stories) =>
+          stories.map((story) => ({
+            ...story,
+            id: story.id ?? 'new-option',
+          })),
+        );
       const projectRepository = {
         updateStoryList,
         getProject: jest.fn().mockResolvedValue(baseProject),
@@ -11559,7 +11579,12 @@ describe('consoleOperationApi', () => {
     it('returns the same write failure for every reorder in a failed batch', async () => {
       const baseProject = projectWithOrderedStories();
       const writeError = new Error('GitHub write failed');
-      const updateStoryList = jest.fn().mockRejectedValue(writeError);
+      const updateStoryList = jest
+        .fn<
+          ReturnType<ProjectRepository['updateStoryList']>,
+          Parameters<ProjectRepository['updateStoryList']>
+        >()
+        .mockRejectedValue(writeError);
       const projectRepository = {
         updateStoryList,
         getProject: jest.fn().mockResolvedValue(baseProject),
@@ -11651,9 +11676,17 @@ describe('consoleOperationApi', () => {
         releaseFirstRebuild = resolve;
       });
       const updateStoryList = jest
-        .fn()
+        .fn<
+          ReturnType<ProjectRepository['updateStoryList']>,
+          Parameters<ProjectRepository['updateStoryList']>
+        >()
         .mockReturnValueOnce(firstWriteGate)
-        .mockImplementation(async (_project, stories) => stories);
+        .mockImplementation(async (_project, stories) =>
+          stories.map((story) => ({
+            ...story,
+            id: story.id ?? 'new-option',
+          })),
+        );
       const projectRepository = {
         updateStoryList,
         getProject: jest.fn().mockResolvedValue(baseProject),
