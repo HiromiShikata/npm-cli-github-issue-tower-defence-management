@@ -2236,13 +2236,17 @@ program
     const recorder = createStatusTransitionRecorder({
       projectName,
       ghToken: token,
-      projectId,
       loadGraphqlRateLimitFloor: () =>
         loadPreparationWorkerSettings(resolveFleetConfigFilePath(null))
           .graphqlRateLimitFloor,
     });
     const { selectedIssueUrls, result } =
-      await backfillStatusTransitionsOfIssues({ issues, since, recorder });
+      await backfillStatusTransitionsOfIssues({
+        issues,
+        since,
+        recorder,
+        projectId,
+      });
     process.stdout.write(
       `${JSON.stringify({ since, selectedIssueCount: selectedIssueUrls.length, ...result }, null, 2)}\n`,
     );

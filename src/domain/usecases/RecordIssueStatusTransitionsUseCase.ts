@@ -4,7 +4,11 @@ import type {
   IssueStatusTransitionRepository,
 } from './adapter-interfaces/IssueStatusTransitionRepository';
 import type { StatusTransitionLog } from './adapter-interfaces/StatusTransitionLog';
-import type { StatusTransitionSyncStateRepository } from './adapter-interfaces/StatusTransitionSyncStateRepository';
+import type {
+  IssueStatusEntry,
+  StatusTransitionSyncStateRepository,
+} from './adapter-interfaces/StatusTransitionSyncStateRepository';
+import type { IssueStatusSnapshot } from './issueStatusSnapshotOf';
 import { selectNewStatusTransitions } from './selectNewStatusTransitions';
 
 export type RecordIssueStatusTransitionsResult = {
@@ -14,6 +18,22 @@ export type RecordIssueStatusTransitionsResult = {
 };
 
 const uniqueUrlsInOrder = (urls: string[]): string[] => [...new Set(urls)];
+
+const statusByIssueUrlAfterRun = (
+  storedStatusByIssueUrl: Record<string, IssueStatusEntry>,
+  issues: IssueStatusSnapshot[],
+): Record<string, IssueStatusEntry> => {
+  const merged: Record<string, IssueStatusEntry> = {
+    ...storedStatusByIssueUrl,
+  };
+  for (const issue of issues) {
+    merged[issue.issueUrl] = {
+      status: issue.status,
+      statusEnteredAt: issue.statusEnteredAt,
+    };
+  }
+  return merged;
+};
 
 const fetchOrLogFailure = async (
   transitionRepository: IssueStatusTransitionRepository,
@@ -43,7 +63,8 @@ export class RecordIssueStatusTransitionsUseCase {
   ) {}
 
   run = async (input: {
-    changedIssueUrls: string[];
+    candidateIssueUrls: string[];
+    issues: IssueStatusSnapshot[];
     graphqlRateLimitFloor: number;
     projectId: string;
   }): Promise<RecordIssueStatusTransitionsResult> => {
@@ -51,12 +72,16 @@ export class RecordIssueStatusTransitionsUseCase {
       this.dependencies;
     const persistedState = await syncStateRepository.read();
     const candidateIssueUrls = uniqueUrlsInOrder([
-      ...input.changedIssueUrls,
+      ...input.candidateIssueUrls,
       ...persistedState.pendingIssueUrls,
     ]);
     const storedRecords: StatusTransitionRecord[] =
       await transitionLog.readAll();
     const succeededIssueUrls = new Set<string>();
+    const pendingIssueUrls = (): string[] =>
+      candidateIssueUrls.filter(
+        (issueUrl) => !succeededIssueUrls.has(issueUrl),
+      );
     let appendedCount = 0;
     let stoppedForRateLimit = false;
     let lastRemainingGraphqlRequestCount: number | null = null;
@@ -89,17 +114,17 @@ export class RecordIssueStatusTransitionsUseCase {
       }
     } finally {
       await syncStateRepository.write({
-        pendingIssueUrls: candidateIssueUrls.filter(
-          (issueUrl) => !succeededIssueUrls.has(issueUrl),
+        pendingIssueUrls: pendingIssueUrls(),
+        statusByIssueUrl: statusByIssueUrlAfterRun(
+          persistedState.statusByIssueUrl,
+          input.issues,
         ),
       });
     }
     return {
       appendedCount,
       stoppedForRateLimit,
-      pendingIssueUrls: candidateIssueUrls.filter(
-        (issueUrl) => !succeededIssueUrls.has(issueUrl),
-      ),
+      pendingIssueUrls: pendingIssueUrls(),
     };
   };
 }

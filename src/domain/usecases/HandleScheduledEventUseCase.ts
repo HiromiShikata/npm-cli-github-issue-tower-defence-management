@@ -70,6 +70,11 @@ import {
 import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
 import { hasStatusLabelMismatch } from './statusLabelMismatch';
 import { selectStatusChangedIssueUrls } from './selectStatusChangedIssueUrls';
+import {
+  issueStatusSnapshotOf,
+  type IssueStatusSnapshot,
+} from './issueStatusSnapshotOf';
+import type { StatusTransitionSyncStateRepository } from './adapter-interfaces/StatusTransitionSyncStateRepository';
 
 export class ProjectNotFoundError extends Error {
   constructor(message: string) {
@@ -140,7 +145,8 @@ type OperationFailure = {
 
 export type ChangedIssueStatusTransitionRecorder = {
   recordChangedIssueUrls: (input: {
-    changedIssueUrls: string[];
+    candidateIssueUrls: string[];
+    issues: IssueStatusSnapshot[];
     projectId: Project['id'];
     graphqlRateLimitFloor: number;
   }) => Promise<unknown>;
@@ -186,42 +192,34 @@ export class HandleScheduledEventUseCase {
     readonly issueAgentCommentWakeUseCase: IssueAgentCommentWakeUseCase,
     private readonly sleep: Sleep = realSleep,
     readonly statusTransitionRecorder: ChangedIssueStatusTransitionRecorder | null = null,
+    readonly statusTransitionSyncStateRepository: StatusTransitionSyncStateRepository | null = null,
   ) {}
 
-  private async readPreviousCachedIssuesForStatusTransitions(
-    projectId: Project['id'],
-  ): Promise<Issue[] | null> {
-    try {
-      return (
-        (await this.issueRepository.readCachedIssues(projectId))?.issues ?? []
-      );
-    } catch (error) {
-      console.error(
-        `[HandleScheduledEvent] Failed to read the issue cache before recording status transitions: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      return null;
-    }
-  }
-
-  private async recordStatusTransitionsOfChangedIssues(
+  private async recordStatusTransitionsOfIssues(
     recorder: ChangedIssueStatusTransitionRecorder,
+    syncStateRepository: StatusTransitionSyncStateRepository,
     input: {
       projectId: Project['id'];
       loadGraphqlRateLimitFloor: () => number;
-      previousIssues: Issue[];
-      currentIssues: Issue[];
+      issues: Issue[];
     },
   ): Promise<void> {
     try {
-      const changedIssueUrls = selectStatusChangedIssueUrls({
-        previousIssues: input.previousIssues,
-        currentIssues: input.currentIssues,
+      const issueStatuses = input.issues.map(issueStatusSnapshotOf);
+      const storedState = await syncStateRepository.read();
+      const candidateIssueUrls = selectStatusChangedIssueUrls({
+        issues: issueStatuses,
+        statusByIssueUrl: storedState.statusByIssueUrl,
       });
-      if (changedIssueUrls.length === 0) {
+      if (
+        candidateIssueUrls.length === 0 &&
+        storedState.pendingIssueUrls.length === 0
+      ) {
         return;
       }
       await recorder.recordChangedIssueUrls({
-        changedIssueUrls,
+        candidateIssueUrls,
+        issues: issueStatuses,
         projectId: input.projectId,
         graphqlRateLimitFloor: input.loadGraphqlRateLimitFloor(),
       });
@@ -333,9 +331,8 @@ export class HandleScheduledEventUseCase {
     }
     const now: Date = await this.dateRepository.now();
     const statusTransitionRecorder = this.statusTransitionRecorder;
-    const previousCachedIssues: Issue[] | null = statusTransitionRecorder
-      ? await this.readPreviousCachedIssuesForStatusTransitions(projectId)
-      : null;
+    const statusTransitionSyncStateRepository =
+      this.statusTransitionSyncStateRepository;
     const {
       issues: fetchedIssues,
       project,
@@ -375,16 +372,19 @@ export class HandleScheduledEventUseCase {
       pullRequestProjectItems.length > 0
         ? fetchedIssues.filter((issue) => issue.isPr !== true)
         : fetchedIssues;
-    if (statusTransitionRecorder !== null && previousCachedIssues !== null) {
-      await this.recordStatusTransitionsOfChangedIssues(
+    if (
+      statusTransitionRecorder !== null &&
+      statusTransitionSyncStateRepository !== null
+    ) {
+      await this.recordStatusTransitionsOfIssues(
         statusTransitionRecorder,
+        statusTransitionSyncStateRepository,
         {
           projectId,
           loadGraphqlRateLimitFloor:
             input.loadStatusTransitionGraphqlRateLimitFloor ??
             (() => DEFAULT_STATUS_TRANSITION_GRAPHQL_RATE_LIMIT_FLOOR),
-          previousIssues: previousCachedIssues,
-          currentIssues: issues,
+          issues,
         },
       );
     }

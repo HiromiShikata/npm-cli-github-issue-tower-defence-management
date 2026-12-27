@@ -1131,7 +1131,7 @@ The scheduled cycle records each Status change of the project issues into a JSON
 ### File location
 
 - `<cache base>/tdpm/cache/{projectName}/status-transitions.jsonl` is the status transition log. `<cache base>` is `$XDG_CACHE_HOME` when that variable is set, otherwise `~/.cache`. `{projectName}` is the `projectName` config value, and `default` when it is unset.
-- `<cache base>/tdpm/cache/{projectName}/status-transition-sync-state.json` lists the issue URLs whose timelines are not yet fetched (`pendingIssueUrls`). The cycle maintains it; do not edit it.
+- `<cache base>/tdpm/cache/{projectName}/status-transition-sync-state.json` holds the issue URLs whose timelines are not yet fetched (`pendingIssueUrls`) and the status snapshot of each issue as of the last recording (`statusByIssueUrl`: its Status and status-entered time). The cycle maintains it; do not edit it.
 
 Each line of the log is one JSON object with four fields:
 
@@ -1153,7 +1153,7 @@ A record already in the log is never appended again, so the log holds each chang
 
 ### Recording in each cycle
 
-Before each cycle refreshes the issue cache, the cycle keeps the Status and the status-entered time of every cached issue. After the refresh, an issue is changed when its Status or status-entered time differs from that snapshot, or when it was not in the cache. The timeline of each changed issue is fetched from GitHub, and the records not yet in the log are appended. A failed fetch is logged, the issue stays pending, and the rest of the cycle continues.
+The status snapshot kept in the sync-state file holds the Status and the status-entered time of every issue as of the last recording; after each cycle refreshes the issues, an issue is changed when its Status or status-entered time differs from that snapshot, or when the snapshot has no entry for it. The timeline of each changed issue is fetched from GitHub, and the records not yet in the log are appended. A failed fetch is logged, the issue stays pending, and the rest of the cycle continues.
 
 ### GraphQL rate-limit stop
 

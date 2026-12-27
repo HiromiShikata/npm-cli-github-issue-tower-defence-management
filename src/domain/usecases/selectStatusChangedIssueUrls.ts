@@ -1,32 +1,19 @@
-export type IssueStatusSnapshot = {
-  url: string;
-  status: string | null;
-  statusEnteredAt?: Date | null;
-};
-
-const statusEnteredAtMillisecondsOf = (
-  issue: IssueStatusSnapshot,
-): number | null =>
-  issue.statusEnteredAt ? issue.statusEnteredAt.getTime() : null;
+import type { IssueStatusEntry } from './adapter-interfaces/StatusTransitionSyncStateRepository';
+import type { IssueStatusSnapshot } from './issueStatusSnapshotOf';
 
 export const selectStatusChangedIssueUrls = (input: {
-  previousIssues: IssueStatusSnapshot[];
-  currentIssues: IssueStatusSnapshot[];
+  issues: IssueStatusSnapshot[];
+  statusByIssueUrl: Record<string, IssueStatusEntry>;
 }): string[] => {
-  const previousByUrl = new Map(
-    input.previousIssues.map((issue) => [issue.url, issue]),
-  );
-  return input.currentIssues
+  const storedByIssueUrl = new Map(Object.entries(input.statusByIssueUrl));
+  return input.issues
     .filter((issue) => {
-      const previous = previousByUrl.get(issue.url);
-      if (previous === undefined) {
-        return true;
-      }
+      const stored = storedByIssueUrl.get(issue.issueUrl);
       return (
-        previous.status !== issue.status ||
-        statusEnteredAtMillisecondsOf(previous) !==
-          statusEnteredAtMillisecondsOf(issue)
+        stored === undefined ||
+        stored.status !== issue.status ||
+        stored.statusEnteredAt !== issue.statusEnteredAt
       );
     })
-    .map((issue) => issue.url);
+    .map((issue) => issue.issueUrl);
 };

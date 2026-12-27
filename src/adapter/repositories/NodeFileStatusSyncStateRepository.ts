@@ -1,9 +1,26 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
+  IssueStatusEntry,
   StatusTransitionSyncState,
   StatusTransitionSyncStateRepository,
 } from '../../domain/usecases/adapter-interfaces/StatusTransitionSyncStateRepository';
+
+const isIssueStatusEntry = (value: unknown): value is IssueStatusEntry =>
+  typeof value === 'object' &&
+  value !== null &&
+  'status' in value &&
+  (value.status === null || typeof value.status === 'string') &&
+  'statusEnteredAt' in value &&
+  (value.statusEnteredAt === null || typeof value.statusEnteredAt === 'string');
+
+const isStatusByIssueUrl = (
+  value: unknown,
+): value is Record<string, IssueStatusEntry> =>
+  typeof value === 'object' &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.values(value).every(isIssueStatusEntry);
 
 const parseStatusTransitionSyncState = (
   content: string,
@@ -18,7 +35,15 @@ const parseStatusTransitionSyncState = (
   ) {
     throw new Error(`Invalid status transition sync state: ${content}`);
   }
-  return { pendingIssueUrls: value.pendingIssueUrls };
+  const statusByIssueUrl: unknown =
+    'statusByIssueUrl' in value ? value.statusByIssueUrl : {};
+  if (!isStatusByIssueUrl(statusByIssueUrl)) {
+    throw new Error(`Invalid status transition sync state: ${content}`);
+  }
+  return {
+    pendingIssueUrls: value.pendingIssueUrls,
+    statusByIssueUrl,
+  };
 };
 
 const isMissingFileError = (error: unknown): boolean =>
@@ -36,7 +61,7 @@ export class NodeFileStatusSyncStateRepository implements StatusTransitionSyncSt
       content = await readFile(this.filePath, 'utf8');
     } catch (error) {
       if (isMissingFileError(error)) {
-        return { pendingIssueUrls: [] };
+        return { pendingIssueUrls: [], statusByIssueUrl: {} };
       }
       throw error;
     }

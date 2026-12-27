@@ -1,6 +1,7 @@
 import type { Issue } from '../../../domain/entities/Issue';
 import { aggregateStatusTransitionsByDay } from '../../../domain/usecases/aggregateStatusTransitionsByDay';
 import { renderDailyStatusTransitionSummaryCsv } from '../../../domain/usecases/renderDailyStatusTransitionSummaryCsv';
+import { issueStatusSnapshotOf } from '../../../domain/usecases/issueStatusSnapshotOf';
 import { selectBackfillIssueUrls } from '../../../domain/usecases/selectBackfillIssueUrls';
 import type { StatusTransitionRecorder } from '../../repositories/statusTransitionRecorder';
 import { NodeFileStatusTransitionLog } from '../../repositories/NodeFileStatusTransitionLog';
@@ -34,6 +35,7 @@ export const backfillStatusTransitionsOfIssues = async (input: {
   issues: Issue[];
   since: string;
   recorder: StatusTransitionRecorder;
+  projectId: string;
 }) => {
   const selectedIssueUrls = selectBackfillIssueUrls({
     issues: input.issues
@@ -45,6 +47,10 @@ export const backfillStatusTransitionsOfIssues = async (input: {
       })),
     since: input.since,
   });
-  const result = await input.recorder.recordChangedIssueUrls(selectedIssueUrls);
+  const result = await input.recorder.recordChangedIssueUrls({
+    candidateIssueUrls: selectedIssueUrls,
+    issues: input.issues.map(issueStatusSnapshotOf),
+    projectId: input.projectId,
+  });
   return { selectedIssueUrls, result };
 };

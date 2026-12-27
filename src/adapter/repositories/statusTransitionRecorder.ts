@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { IssueStatusTransitionRepository } from '../../domain/usecases/adapter-interfaces/IssueStatusTransitionRepository';
+import type { IssueStatusSnapshot } from '../../domain/usecases/issueStatusSnapshotOf';
 import {
   RecordIssueStatusTransitionsUseCase,
   type RecordIssueStatusTransitionsResult,
@@ -24,9 +25,16 @@ export const statusTransitionSyncStateFilePathOf = (
     'status-transition-sync-state.json',
   );
 
+export type StatusTransitionRecorderInput = {
+  candidateIssueUrls: string[];
+  issues: IssueStatusSnapshot[];
+  projectId: string;
+  graphqlRateLimitFloor?: number;
+};
+
 export type StatusTransitionRecorder = {
   recordChangedIssueUrls: (
-    changedIssueUrls: string[],
+    input: StatusTransitionRecorderInput,
   ) => Promise<RecordIssueStatusTransitionsResult>;
 };
 
@@ -52,7 +60,6 @@ const fetchGraphqlData = async (
 export const createStatusTransitionRecorder = (input: {
   projectName: string;
   ghToken: string;
-  projectId: string;
   loadGraphqlRateLimitFloor: () => number;
 }): StatusTransitionRecorder => {
   const repositoryByOwnerAndRepo = new Map<
@@ -92,11 +99,14 @@ export const createStatusTransitionRecorder = (input: {
     ),
   });
   return {
-    recordChangedIssueUrls: (changedIssueUrls) =>
+    recordChangedIssueUrls: (recordInput) =>
       useCase.run({
-        changedIssueUrls,
-        graphqlRateLimitFloor: input.loadGraphqlRateLimitFloor(),
-        projectId: input.projectId,
+        candidateIssueUrls: recordInput.candidateIssueUrls,
+        issues: recordInput.issues,
+        graphqlRateLimitFloor:
+          recordInput.graphqlRateLimitFloor ??
+          input.loadGraphqlRateLimitFloor(),
+        projectId: recordInput.projectId,
       }),
   };
 };

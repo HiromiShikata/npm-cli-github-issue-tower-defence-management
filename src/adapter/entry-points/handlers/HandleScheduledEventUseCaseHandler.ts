@@ -58,7 +58,11 @@ import {
 } from '../../../domain/usecases/HandleScheduledEventUseCase';
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
-import { createStatusTransitionRecorder } from '../../repositories/statusTransitionRecorder';
+import {
+  createStatusTransitionRecorder,
+  statusTransitionSyncStateFilePathOf,
+} from '../../repositories/statusTransitionRecorder';
+import { NodeFileStatusSyncStateRepository } from '../../repositories/NodeFileStatusSyncStateRepository';
 import { ActionAnnouncementUseCase } from '../../../domain/usecases/ActionAnnouncementUseCase';
 import { SetWorkflowManagementIssueToStoryUseCase } from '../../../domain/usecases/SetWorkflowManagementIssueToStoryUseCase';
 import { ClearPastNextActionDateHourUseCase } from '../../../domain/usecases/ClearPastNextActionDateHourUseCase';
@@ -417,18 +421,17 @@ export class HandleScheduledEventUseCaseHandler {
     const workflowImprovementIssueUrl =
       loadWorkflowImprovementIssueUrl(fleetConfigFilePath);
     const statusTransitionRecorder: ChangedIssueStatusTransitionRecorder = {
-      recordChangedIssueUrls: ({
-        changedIssueUrls,
-        projectId,
-        graphqlRateLimitFloor,
-      }) =>
+      recordChangedIssueUrls: (recordInput) =>
         createStatusTransitionRecorder({
           projectName: input.projectName,
           ghToken: managerToken,
-          projectId,
-          loadGraphqlRateLimitFloor: () => graphqlRateLimitFloor,
-        }).recordChangedIssueUrls(changedIssueUrls),
+          loadGraphqlRateLimitFloor: () => recordInput.graphqlRateLimitFloor,
+        }).recordChangedIssueUrls(recordInput),
     };
+    const statusTransitionSyncStateRepository =
+      new NodeFileStatusSyncStateRepository(
+        statusTransitionSyncStateFilePathOf(input.projectName),
+      );
 
     const allowedDependencyRepoNameWithOwner = (() => {
       if (!workflowImprovementIssueUrl) return null;
@@ -774,6 +777,7 @@ export class HandleScheduledEventUseCaseHandler {
       issueAgentCommentWakeUseCase,
       undefined,
       statusTransitionRecorder,
+      statusTransitionSyncStateRepository,
     );
 
     const dashboardDataDir =
