@@ -40,6 +40,7 @@ import {
 import {
   type ConsoleOfflinePayload,
   type ConsoleOfflineQueuedAction,
+  isHeldOfflineCommitFailure,
   useConsoleActionQueue,
 } from '../hooks/useConsoleActionQueue';
 import { useConsoleAutomaticProjectNavigation } from '../hooks/useConsoleAutomaticProjectNavigation';
@@ -79,12 +80,14 @@ import {
   attachmentBlobStore,
 } from '../lib/attachmentBlobStore';
 import {
+  ADD_STORY_OPERATION_PATH,
   attachmentMarkdownFromResult,
   ConsoleAttachmentPermanentFailureError,
   ConsoleAttachmentTransientFailureError,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
   CREATE_ISSUE_OPERATION_PATH,
+  DELETE_STORY_OPERATION_PATH,
   encodeAttachmentContent,
   postConsoleAddStory,
   postConsoleAttachment,
@@ -96,6 +99,11 @@ import {
   postConsoleStoryColor,
   postConsoleStoryRename,
   postConsoleUpdateStoryDescription,
+  REORDER_STORY_OPERATION_PATH,
+  SORT_STORIES_BY_COLOR_OPERATION_PATH,
+  STORY_COLOR_OPERATION_PATH,
+  STORY_RENAME_OPERATION_PATH,
+  UPDATE_STORY_DESCRIPTION_PATH,
 } from '../lib/consoleApi';
 import {
   buildBoardImageGroups,
@@ -227,6 +235,8 @@ import type {
 import { CONSOLE_TABS } from '../logic/types';
 import { recoverUnsentCommentSends } from '../logic/unsentCommentSendStorage';
 import {
+  buildSetDependedIssueUrlOfflinePayload,
+  buildTriageOfflinePayload,
   ConsoleItemDetailContainer,
   type ConsoleQueueActionInput,
   okAndAwaitingWorkspaceOfflinePayloadsBuild,
@@ -2658,14 +2668,33 @@ export const ConsolePage = () => {
   );
 
   const storyCommitChainRef = useRef(Promise.resolve());
+  const storyOfflinePayload = useCallback(
+    (
+      apiPath: string,
+      requestBody: Record<string, unknown>,
+    ): Omit<ConsoleOfflinePayload, 'id'> => ({
+      itemUrl: `https://github.com/${defaultNameWithOwner ?? pjcode ?? ''}`,
+      projectItemId: '',
+      itemNumber: 0,
+      itemTitle: null,
+      repo: defaultNameWithOwner ?? '',
+      nameWithOwner: defaultNameWithOwner ?? '',
+      isPr: false,
+      apiPath,
+      requestBody,
+    }),
+    [defaultNameWithOwner, pjcode],
+  );
   const enqueueStoryWrite = useCallback(
     (
       write: ConsoleStoryWrite | null,
       message: string,
-      commitWrite: () => Promise<unknown>,
+      commitWrite: (actionId: string) => Promise<unknown>,
+      offline: Omit<ConsoleOfflinePayload, 'id'>,
       onUncommitted?: (outcome: 'undone' | 'failed') => void,
     ): string => {
       const pendingWriteId = `${Date.now()}-${Math.random()}`;
+      const actionId = generateActionId();
       if (write !== null) {
         setPendingStoryWrites((previous) => [
           ...previous,
@@ -2681,26 +2710,50 @@ export const ConsolePage = () => {
         message,
         color: 'blue',
         advance: () => {},
+        commit: async () => {},
         staysOnCurrentProject: true,
-        commit: async () => {
+        commitWithActionId: async (_sentStepCount, actionId) => {
           const previousCommit = storyCommitChainRef.current;
           const currentCommit = previousCommit
             .catch(() => undefined)
             .then(async () => {
-              const result = await commitWrite();
-              removePendingWrite();
-              if (result === null) {
-                await applyStoryListFromServer();
-              } else {
-                const returnedStories = consoleStoryEntriesFromWriteResult(
-                  result,
-                  latestConfirmedStoryEntriesRef.current,
-                );
-                if (returnedStories !== null) {
-                  showStoryEntriesAtOnce(returnedStories);
-                } else {
-                  await applyStoryListFromServer();
+              try {
+                const result = await commitWrite(actionId);
+                removePendingWrite();
+                try {
+                  if (result === null) {
+                    await applyStoryListFromServer();
+                  } else {
+                    const returnedStories = consoleStoryEntriesFromWriteResult(
+                      result,
+                      latestConfirmedStoryEntriesRef.current,
+                    );
+                    if (returnedStories !== null) {
+                      showStoryEntriesAtOnce(returnedStories);
+                    } else {
+                      await applyStoryListFromServer();
+                    }
+                  }
+                } catch (refreshError: unknown) {
+                  console.error(
+                    'Failed to refresh stories after write:',
+                    refreshError,
+                  );
                 }
+              } catch (error: unknown) {
+                if (!isHeldOfflineCommitFailure(error, 0, 1)) {
+                  try {
+                    await applyStoryListFromServer();
+                  } catch (refreshError: unknown) {
+                    console.error(
+                      'Failed to refresh stories after failed write:',
+                      refreshError,
+                    );
+                  }
+                } else {
+                  removePendingWrite();
+                }
+                throw error;
               }
             });
           storyCommitChainRef.current = currentCommit.catch(() => undefined);
@@ -2712,6 +2765,13 @@ export const ConsolePage = () => {
             throw error;
           }
         },
+        offline: [
+          {
+            ...offline,
+            id: actionId,
+            requestBody: { ...offline.requestBody, actionId },
+          },
+        ],
         onUncommitted: (outcome) => {
           removePendingWrite();
           if (outcome.status === 'undone' || outcome.status === 'failed') {
@@ -2739,16 +2799,23 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'reorder', storyOptionId, direction, targetStoryOptionId },
         `Story moved ${direction === 'up' ? 'up' : 'down'} — ${storyName}`,
-        () =>
+        (actionId) =>
           postConsoleReorderStory({
             pjcode,
             storyOptionId,
             direction,
             targetStoryOptionId,
+            actionId,
           }),
+        storyOfflinePayload(REORDER_STORY_OPERATION_PATH, {
+          pjcode,
+          storyOptionId,
+          direction,
+          ...(targetStoryOptionId === undefined ? {} : { targetStoryOptionId }),
+        }),
       );
     },
-    [pjcode, storyEntries, enqueueStoryWrite],
+    [pjcode, storyEntries, enqueueStoryWrite, storyOfflinePayload],
   );
 
   const handleSortStoriesByColor = useCallback(async (): Promise<void> => {
@@ -2758,20 +2825,29 @@ export const ConsolePage = () => {
     enqueueStoryWrite(
       { type: 'sort_by_color' },
       'Stories sorted by color',
-      () => postConsoleSortStoriesByColor({ pjcode }),
+      (actionId) => postConsoleSortStoriesByColor({ pjcode, actionId }),
+      storyOfflinePayload(SORT_STORIES_BY_COLOR_OPERATION_PATH, { pjcode }),
     );
-  }, [pjcode, enqueueStoryWrite]);
+  }, [pjcode, enqueueStoryWrite, storyOfflinePayload]);
 
   const handleStoryAdd = useCallback(
     async (storyName: string, color: ConsoleColor): Promise<void> => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      enqueueStoryWrite(null, `Story added — ${storyName}`, () =>
-        postConsoleAddStory({ pjcode, storyName, color }),
+      enqueueStoryWrite(
+        null,
+        `Story added — ${storyName}`,
+        (actionId) =>
+          postConsoleAddStory({ pjcode, storyName, color, actionId }),
+        storyOfflinePayload(ADD_STORY_OPERATION_PATH, {
+          pjcode,
+          storyName,
+          color,
+        }),
       );
     },
-    [pjcode, enqueueStoryWrite],
+    [pjcode, enqueueStoryWrite, storyOfflinePayload],
   );
 
   const handleStoryTaskCreateEdit = useCallback(
@@ -2811,16 +2887,29 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'color', storyOptionId, color: newColor },
         `Story color changed — ${storyName}`,
-        () =>
+        (actionId) =>
           postConsoleStoryColor({
             pjcode,
             storyOptionId,
             newColor,
             nameWithOwner: defaultNameWithOwner,
+            actionId,
           }),
+        storyOfflinePayload(STORY_COLOR_OPERATION_PATH, {
+          pjcode,
+          storyOptionId,
+          newColor,
+          nameWithOwner: defaultNameWithOwner,
+        }),
       );
     },
-    [pjcode, defaultNameWithOwner, storyEntries, enqueueStoryWrite],
+    [
+      pjcode,
+      defaultNameWithOwner,
+      storyEntries,
+      enqueueStoryWrite,
+      storyOfflinePayload,
+    ],
   );
 
   const handleStoryDelete = useCallback(
@@ -2834,10 +2923,15 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'delete', storyOptionId },
         `Story deleted — ${storyName}`,
-        () => postConsoleDeleteStory({ pjcode, storyOptionId }),
+        (actionId) =>
+          postConsoleDeleteStory({ pjcode, storyOptionId, actionId }),
+        storyOfflinePayload(DELETE_STORY_OPERATION_PATH, {
+          pjcode,
+          storyOptionId,
+        }),
       );
     },
-    [pjcode, storyEntries, enqueueStoryWrite],
+    [pjcode, storyEntries, enqueueStoryWrite, storyOfflinePayload],
   );
 
   const handleStoryRename = useCallback(
@@ -2848,10 +2942,16 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'rename', storyOptionId, newName },
         `Story renamed — ${newName}`,
-        () => postConsoleStoryRename({ pjcode, storyOptionId, newName }),
+        (actionId) =>
+          postConsoleStoryRename({ pjcode, storyOptionId, newName, actionId }),
+        storyOfflinePayload(STORY_RENAME_OPERATION_PATH, {
+          pjcode,
+          storyOptionId,
+          newName,
+        }),
       );
     },
-    [pjcode, enqueueStoryWrite],
+    [pjcode, enqueueStoryWrite, storyOfflinePayload],
   );
 
   const handleStoryUpdateDescription = useCallback(
@@ -2865,15 +2965,21 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'update_description', storyOptionId, newDescription },
         `Story description saved — ${storyName}`,
-        () =>
+        (actionId) =>
           postConsoleUpdateStoryDescription({
             pjcode,
             storyOptionId,
             description: newDescription,
+            actionId,
           }),
+        storyOfflinePayload(UPDATE_STORY_DESCRIPTION_PATH, {
+          pjcode,
+          storyOptionId,
+          description: newDescription,
+        }),
       );
     },
-    [pjcode, storyEntries, enqueueStoryWrite],
+    [pjcode, storyEntries, enqueueStoryWrite, storyOfflinePayload],
   );
 
   const latestStorySnapshotRef = useRef({
@@ -2903,14 +3009,30 @@ export const ConsolePage = () => {
           stories: moveTaskToStory(baseEntries, item.projectItemId, option),
         };
       });
+      const actionId = generateActionId();
       handleQueueAction({
         kind: { type: 'set_story', optionName: option.name },
         item,
         skipAdvance: true,
         commit: async () => {
+          const storySetAtMs = consoleStorySetAtMsRead(
+            await operations.setStory(item, option, actionId),
+          );
+          if (storySetAtMs !== undefined) {
+            setPendingStoryMoves((previous) => [
+              ...previous,
+              {
+                projectItemId: item.projectItemId,
+                target: option,
+                storySetAtMs,
+              },
+            ]);
+          }
+        },
+        commitWithActionId: async () => {
           try {
             const storySetAtMs = consoleStorySetAtMsRead(
-              await operations.setStory(item, option),
+              await operations.setStory(item, option, actionId),
             );
             if (storySetAtMs !== undefined) {
               setPendingStoryMoves((previous) => [
@@ -2927,6 +3049,12 @@ export const ConsolePage = () => {
             throw caught;
           }
         },
+        offline: [
+          buildTriageOfflinePayload(pjcode ?? '', item, 'set_story', {
+            storyOptionId: option.id,
+            actionId,
+          }),
+        ],
         onUncommitted: (outcome) => {
           if (outcome.status === 'undone') {
             setLocalStoryEntriesOverride(null);
@@ -2964,21 +3092,32 @@ export const ConsolePage = () => {
       kind: ConsoleActionKind,
       patch: Partial<ConsoleListItem>,
       revertPatch: Partial<ConsoleListItem>,
-      commit: () => Promise<void>,
+      commit: (actionId: string) => Promise<void>,
+      offline: (actionId: string) => ConsoleOfflinePayload,
     ): Promise<void> => {
       patchStoryTaskOptimistically(item.projectItemId, patch);
+      const actionId = generateActionId();
       handleQueueAction({
         kind,
         item,
         skipAdvance: true,
         commit: async () => {
           try {
-            await commit();
+            await commit(actionId);
           } catch (caught: unknown) {
             patchStoryTaskOptimistically(item.projectItemId, revertPatch);
             throw caught;
           }
         },
+        commitWithActionId: async () => {
+          try {
+            await commit(actionId);
+          } catch (caught: unknown) {
+            patchStoryTaskOptimistically(item.projectItemId, revertPatch);
+            throw caught;
+          }
+        },
+        offline: [offline(actionId)],
         onUncommitted: (outcome) => {
           if (outcome.status === 'undone') {
             patchStoryTaskOptimistically(item.projectItemId, revertPatch);
@@ -2997,9 +3136,14 @@ export const ConsolePage = () => {
         { type: 'set_agent', optionName: option.name },
         { agent: option.name, agentOptionId: option.id },
         { agent: item.agent, agentOptionId: item.agentOptionId ?? null },
-        () => operations.setAgent(item, option, generateActionId()),
+        (actionId) => operations.setAgent(item, option, actionId),
+        (actionId) =>
+          buildTriageOfflinePayload(pjcode ?? '', item, 'set_agent', {
+            agentOptionId: option.id,
+            actionId,
+          }),
       ),
-    [applyStoryTaskChange, operations],
+    [applyStoryTaskChange, operations, pjcode],
   );
 
   const handleSetTaskStatus = useCallback(
@@ -3009,9 +3153,14 @@ export const ConsolePage = () => {
         { type: 'set_status', optionName: option.name },
         { status: option.name },
         { status: item.status },
-        () => operations.setStatus(item, option),
+        (actionId) => operations.setStatus(item, option, actionId),
+        (actionId) =>
+          buildTriageOfflinePayload(pjcode ?? '', item, 'set_status', {
+            statusName: option.name,
+            actionId,
+          }),
       ),
-    [applyStoryTaskChange, operations],
+    [applyStoryTaskChange, operations, pjcode],
   );
 
   const handleSetTaskDependedIssueUrl = useCallback(
@@ -3023,9 +3172,31 @@ export const ConsolePage = () => {
           dependedIssueUrls: parseDependedIssueUrlsInput(dependedIssueUrl),
         },
         { dependedIssueUrls: item.dependedIssueUrls },
-        () => operations.replaceDependedIssueUrl(item, dependedIssueUrl),
+        (actionId) =>
+          operations.replaceDependedIssueUrl(
+            item,
+            dependedIssueUrl,
+            undefined,
+            undefined,
+            actionId,
+          ),
+        (actionId) => ({
+          ...buildSetDependedIssueUrlOfflinePayload(
+            pjcode ?? '',
+            item,
+            dependedIssueUrl,
+          ),
+          requestBody: {
+            ...buildSetDependedIssueUrlOfflinePayload(
+              pjcode ?? '',
+              item,
+              dependedIssueUrl,
+            ).requestBody,
+            actionId,
+          },
+        }),
       ),
-    [applyStoryTaskChange, operations],
+    [applyStoryTaskChange, operations, pjcode],
   );
 
   const handleSetTaskNextActionDate = useCallback(
@@ -3038,14 +3209,20 @@ export const ConsolePage = () => {
             nextActionDate === '' ? null : `${nextActionDate}T00:00:00.000Z`,
         },
         { nextActionDate: item.nextActionDate },
-        () =>
-          operations.setNextActionDateValue(
+        (actionId) =>
+          operations.setNextActionDateValue(item, nextActionDate, actionId),
+        (actionId) =>
+          buildTriageOfflinePayload(
+            pjcode ?? '',
             item,
-            nextActionDate,
-            generateActionId(),
+            'set_next_action_date',
+            {
+              nextActionDate,
+              actionId,
+            },
           ),
       ),
-    [applyStoryTaskChange, operations],
+    [applyStoryTaskChange, operations, pjcode],
   );
 
   const handleSetTaskNextActionHour = useCallback(
@@ -3055,14 +3232,20 @@ export const ConsolePage = () => {
         { type: 'set_next_action_hour' },
         { nextActionHour },
         { nextActionHour: item.nextActionHour },
-        () =>
-          operations.setNextActionHourValue(
+        (actionId) =>
+          operations.setNextActionHourValue(item, nextActionHour, actionId),
+        (actionId) =>
+          buildTriageOfflinePayload(
+            pjcode ?? '',
             item,
-            nextActionHour,
-            generateActionId(),
+            'set_next_action_hour',
+            {
+              nextActionHour,
+              actionId,
+            },
           ),
       ),
-    [applyStoryTaskChange, operations],
+    [applyStoryTaskChange, operations, pjcode],
   );
 
   const [shownStoryRowFields, setShownStoryRowFields] = useState<

@@ -47,6 +47,7 @@ import {
   COMMENT_OPERATION_PATH,
   ConsoleAttachmentTransientFailureError,
   DELETE_ALL_COMMENTS_OPERATION_PATH,
+  ISSUE_RENAME_OPERATION_PATH,
   isNetworkError,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
@@ -888,10 +889,18 @@ export const ConsoleItemDetailContainer = ({
 
   const issueRename = useCallback(
     (newTitle: string): Promise<void> => {
+      const actionId = generateActionId();
       onQueueAction({
         kind: { type: 'issue_rename' },
         item,
-        commit: () => operations.issueRename(item, newTitle),
+        commit: async () => operations.issueRename(item, newTitle),
+        offline: [
+          {
+            ...itemOfflineBase(item),
+            apiPath: ISSUE_RENAME_OPERATION_PATH,
+            requestBody: { issueUrl: item.url, newTitle, actionId },
+          },
+        ],
       });
       return Promise.resolve();
     },
