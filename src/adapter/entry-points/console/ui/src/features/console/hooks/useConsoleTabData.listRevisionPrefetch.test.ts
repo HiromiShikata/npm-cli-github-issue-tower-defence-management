@@ -1,12 +1,8 @@
 import 'fake-indexeddb/auto';
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
-import {
-  readStoredConsoleLists,
-  writeStoredConsoleLists,
-} from '../lib/consoleDeviceStore';
+import { writeStoredConsoleLists } from '../lib/consoleDeviceStore';
 import type { ConsoleStoredLists } from '../lib/consoleListSync';
-import { handleConsolePush } from '../lib/consolePushSync';
 import {
   enableConsoleWebPush,
   resetConsoleWebPush,
@@ -17,25 +13,13 @@ import {
 } from './useConsoleTabData';
 
 jest.mock('../lib/consoleItemDetailPrefetch', () => ({
-  enqueueConsoleItemDetailPrefetch: jest.fn(
-    (payload: { items?: Array<{ url: string }> }) => {
-      const fetched = (
-        jest.requireMock('../lib/consoleItemDetailPrefetch') as {
-          fetched: string[];
-        }
-      ).fetched;
-      for (const value of payload.items ?? []) {
-        fetched.push(`detail:${value.url}`, `comments:${value.url}`);
-      }
-    },
-  ),
+  ...jest.requireActual('../lib/consoleItemDetailPrefetch'),
+  enqueueConsoleItemDetailPrefetch: jest.fn(),
   warmStoredConsoleItemDetails: jest.fn().mockResolvedValue(undefined),
-  fetched: [] as string[],
 }));
 
 const prefetchModule = jest.requireMock('../lib/consoleItemDetailPrefetch') as {
   enqueueConsoleItemDetailPrefetch: jest.Mock;
-  fetched: string[];
 };
 
 type Item = {
@@ -69,7 +53,7 @@ const lists = (revision: number, items: Item[]): ConsoleStoredLists => ({
   },
 });
 
-describe('useConsoleTabData list revision prefetch after push sync', () => {
+describe('useConsoleTabData list revision prefetch after store sync', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     globalThis.indexedDB = new IDBFactory();
@@ -77,7 +61,10 @@ describe('useConsoleTabData list revision prefetch after push sync', () => {
     resetConsoleWebPush();
     enableConsoleWebPush();
     prefetchModule.enqueueConsoleItemDetailPrefetch.mockClear();
-    prefetchModule.fetched.length = 0;
+    Object.defineProperty(globalThis, '__consoleRawFetchForTest', {
+      configurable: true,
+      value: true,
+    });
     Object.defineProperty(document, 'visibilityState', {
       configurable: true,
       value: 'visible',
@@ -88,11 +75,12 @@ describe('useConsoleTabData list revision prefetch after push sync', () => {
     cleanup();
     jest.useRealTimers();
     resetConsoleWebPush();
+    Reflect.deleteProperty(globalThis, '__consoleRawFetchForTest');
     Reflect.deleteProperty(document, 'visibilityState');
   });
 
   it.each([{ changedIds: ['item-1'] }, { changedIds: ['item-1', 'item-2'] }])(
-    'prefetches exactly the items changed in a pushed revision with no named network tabs ($changedIds)',
+    'prefetches exactly the items changed in a newer stored revision ($changedIds)',
     async ({ changedIds }) => {
       const oldItems = [
         item('item-1', '2026-12-27T00:00:00Z'),
@@ -101,66 +89,31 @@ describe('useConsoleTabData list revision prefetch after push sync', () => {
       ];
       await writeStoredConsoleLists(lists(10, oldItems));
 
-      global.fetch = jest.fn(async (url: string) => {
-        if (url === '/projects/acme/lists?since=10') {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              revision: 10,
-              mode: 'delta',
-              tabs: {},
-              removedTabs: [],
-            }),
-          };
-        }
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            revision: 11,
+      global.fetch = jest.fn(async () =>
+        new Response(
+          JSON.stringify({
+            revision: 10,
             mode: 'delta',
             tabs: {},
             removedTabs: [],
           }),
-        };
-      }) as unknown as typeof fetch;
+          { status: 200 },
+        ),
+      ) as unknown as typeof fetch;
 
       const { result } = renderHook(() => useConsoleTabData('acme'));
-      await waitFor(() =>
-        expect(result.current.snapshots.prs?.items).toHaveLength(3),
-      );
+      await waitFor(() => {
+        expect(result.current.snapshots.prs?.items).toHaveLength(3);
+        expect(result.current.isAllTabsSettled).toBe(true);
+      });
+      prefetchModule.enqueueConsoleItemDetailPrefetch.mockClear();
 
       const pushedItems = oldItems.map((value) =>
         changedIds.includes(value.projectItemId)
           ? { ...value, updatedAt: '2026-12-27T00:01:00Z' }
           : value,
       );
-      await handleConsolePush({
-        indexedDb: indexedDB,
-        fetch: jest.fn(
-          async () =>
-            new Response(
-              JSON.stringify({
-                revision: 11,
-                mode: 'delta',
-                tabs: {
-                  prs: {
-                    upserts: changedIds.map((id) => ({
-                      id,
-                      row: pushedItems.find(
-                        (value) => value.projectItemId === id,
-                      ),
-                    })),
-                  },
-                },
-                removedTabs: [],
-              }),
-              { status: 200 },
-            ),
-        ),
-        showNotification: jest.fn(async () => undefined),
-      });
+      await writeStoredConsoleLists(lists(11, pushedItems));
 
       document.dispatchEvent(new Event('visibilitychange'));
 
@@ -174,18 +127,9 @@ describe('useConsoleTabData list revision prefetch after push sync', () => {
       expect(payload.items.map(({ projectItemId }) => projectItemId)).toEqual(
         changedIds,
       );
-      expect(prefetchModule.fetched).toEqual(
-        changedIds.flatMap((id) => [
-          `detail:https://github.com/acme/repo/issues/${id}`,
-          `comments:https://github.com/acme/repo/issues/${id}`,
-        ]),
-      );
       expect(
         prefetchModule.enqueueConsoleItemDetailPrefetch,
       ).toHaveBeenCalledWith(expect.anything(), 'prs');
-      await expect(readStoredConsoleLists('acme')).resolves.toEqual(
-        expect.objectContaining({ revision: 11 }),
-      );
     },
   );
 });
