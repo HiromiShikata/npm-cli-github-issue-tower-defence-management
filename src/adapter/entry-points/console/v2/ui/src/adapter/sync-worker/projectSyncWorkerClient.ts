@@ -6,6 +6,7 @@ import type {
 type ProjectSyncWorkerClientWorker = {
   postMessage: (message: unknown) => void;
   terminate: () => void;
+  onmessage?: ((event: MessageEvent<unknown>) => void) | null;
 };
 
 type ProjectSyncWorkerClientDependencies = {
@@ -13,6 +14,7 @@ type ProjectSyncWorkerClientDependencies = {
   baseUrl?: string;
   createWorker: () => ProjectSyncWorkerClientWorker;
   signalSource: SyncWorkerSignalSource;
+  onGeneratedAt?: (generatedAt: string) => void;
 };
 
 export const startProjectSyncWorkerClient = ({
@@ -20,11 +22,25 @@ export const startProjectSyncWorkerClient = ({
   baseUrl,
   createWorker,
   signalSource,
+  onGeneratedAt,
 }: ProjectSyncWorkerClientDependencies): {
   stop: () => void;
   postMessage: (message: SyncWorkerSignal) => void;
 } => {
   const worker = createWorker();
+  if (onGeneratedAt !== undefined)
+    worker.onmessage = (event) => {
+      const data = event.data;
+      if (
+        typeof data === 'object' &&
+        data !== null &&
+        'kind' in data &&
+        data.kind === 'snapshotGeneratedAt' &&
+        'generatedAt' in data &&
+        typeof data.generatedAt === 'string'
+      )
+        onGeneratedAt(data.generatedAt);
+    };
   worker.postMessage(
     baseUrl === undefined
       ? { kind: 'start', pjcode }

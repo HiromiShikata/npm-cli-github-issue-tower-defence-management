@@ -14,7 +14,12 @@ export type SyncCursorFullSyncDependencies = {
 };
 export type SyncCursorFullSyncResult =
   | { kind: 'skipped' }
-  | { kind: 'synced'; revision: number; projectItemCount: number }
+  | {
+      kind: 'synced';
+      revision: number;
+      projectItemCount: number;
+      generatedAt?: string;
+    }
   | { kind: 'unknownProject' };
 export const syncCursorFullSync =
   ({ localStore, serverGateway, clock }: SyncCursorFullSyncDependencies) =>
@@ -50,5 +55,8 @@ export const syncCursorFullSync =
       kind: 'synced',
       revision: result.latestRevision,
       projectItemCount: projectItems.length,
+      ...(result.generatedAt === undefined
+        ? {}
+        : { generatedAt: result.generatedAt }),
     };
   };

@@ -55,6 +55,7 @@ export const httpServerStoryDtoSchema = z.object({
 
 export const httpServerSnapshotBodySchema = z.object({
   latestRevision: z.number().int(),
+  generatedAt: z.string().optional(),
   project: httpServerProjectDtoSchema,
   stories: z.array(httpServerStoryDtoSchema),
   projectItems: z.array(httpServerProjectItemDtoSchema),

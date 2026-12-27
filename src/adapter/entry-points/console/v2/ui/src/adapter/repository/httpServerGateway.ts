@@ -180,6 +180,9 @@ export const createHttpServerGateway = ({
     return {
       kind: 'snapshot',
       latestRevision: snapshot.latestRevision,
+      ...(snapshot.generatedAt === undefined
+        ? {}
+        : { generatedAt: snapshot.generatedAt }),
       project: mapHttpServerProjectDto(snapshot.project),
       stories: snapshot.stories.map(mapHttpServerStoryDto),
       projectItems: snapshot.projectItems.map(mapHttpServerProjectItemDto),

@@ -82,6 +82,14 @@ if (projectSyncEnabled && projectCode !== null) {
     pjcode: projectCode,
     baseUrl: window.location.origin,
     signalSource,
+    onGeneratedAt: (generatedAt) => {
+      window.localStorage.setItem('console-snapshot-generated-at', generatedAt);
+      window.dispatchEvent(
+        new CustomEvent('console-snapshot-generated-at', {
+          detail: generatedAt,
+        }),
+      );
+    },
     createWorker: () =>
       new Worker(
         new URL('./adapter/sync-worker/syncWorkerEntry.ts', import.meta.url),

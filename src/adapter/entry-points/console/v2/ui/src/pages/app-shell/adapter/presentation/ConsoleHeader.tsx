@@ -13,6 +13,12 @@ import type { RejectedOperationCountState } from '../../../../usecase/rejectedOp
 import { ConsoleVersionSelector } from './ConsoleVersionSelector';
 import { CreateTaskDialog } from './CreateTaskDialog';
 import { isCreateTaskButtonEnabled } from './consoleHeaderControls';
+import {
+  computeTimerRemaining,
+  formatRemaining,
+  formatSnapshotAge,
+  isTimerExpired,
+} from './consoleHeaderTime';
 import { PreparingLimitDialog } from './PreparingLimitDialog';
 
 const TAB_LABELS: Record<ProjectTabName, string> = {
@@ -228,11 +234,12 @@ const ConsoleHeaderContent = ({
     useState(false);
   const [createTaskDialogOpen, setCreateTaskDialogOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
-  const timerRemaining =
-    timerStart === null
-      ? null
-      : Math.max(0, timerProjectMinutes * 60000 - (timerNow - timerStart));
-  const timerExpired = timerRemaining === 0 && timerStart !== null;
+  const timerRemaining = computeTimerRemaining(
+    timerProjectMinutes,
+    timerStart,
+    timerNow,
+  );
+  const timerExpired = isTimerExpired(timerRemaining, timerStart);
   const snapshotAge =
     generatedAt === null ? null : formatSnapshotAge(generatedAt, timerNow);
   useEffect(() => {
@@ -421,21 +428,4 @@ const ConsoleHeaderContent = ({
       </nav>
     </header>
   );
-};
-
-const formatRemaining = (milliseconds: number): string => {
-  const seconds = Math.ceil(milliseconds / 1000);
-  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
-};
-
-const formatSnapshotAge = (generatedAt: string, now: number): string | null => {
-  const generatedAtMilliseconds = new Date(generatedAt).getTime();
-  if (Number.isNaN(generatedAtMilliseconds)) return null;
-  const ageSeconds = Math.max(
-    0,
-    Math.floor((now - generatedAtMilliseconds) / 1000),
-  );
-  return ageSeconds < 60
-    ? `${ageSeconds}s ago`
-    : `${Math.floor(ageSeconds / 60)}m ago`;
 };

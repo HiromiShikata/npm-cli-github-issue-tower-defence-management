@@ -1,5 +1,5 @@
 import { Outlet, useLocation, useParams } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   readStoredConsoleVersionValue,
   writeStoredConsoleVersionValue,
@@ -17,6 +17,11 @@ import {
 import { parseProjectTabName } from '../../domain/ProjectTabUrlSegment';
 import type { Story } from '../../domain/Story';
 import type { TimerSettings } from '../../domain/TimerSettings';
+import {
+  parseProjectTimerStart,
+  resumeOrStartProjectTimer,
+  startProjectTimerFresh,
+} from '../../usecase/consoleProjectTimerStart';
 import { decideConsoleVersionStartupRedirect } from '../../usecase/consoleVersionStartupRedirect';
 import { pendingOperationCreate } from '../../usecase/pendingOperationCreate';
 import { projectPreparationLimitListRead } from '../../usecase/projectPreparationLimitListRead';
@@ -60,21 +65,37 @@ export const AppShell = () => {
     }
   });
   const [timerStart, setTimerStart] = useState<number | null>(() => {
-    try {
-      const value = JSON.parse(
-        window.sessionStorage.getItem('consoleProjectTimerStart') ?? 'null',
-      ) as { pjcode?: string; startedAtMs?: number } | null;
-      return value?.pjcode === pjcode && typeof value.startedAtMs === 'number'
-        ? value.startedAtMs
-        : null;
-    } catch {
+    if (pjcode === '' || !timerSettings.timerMode) return null;
+    const stored = parseProjectTimerStart(
+      window.sessionStorage.getItem('consoleProjectTimerStart'),
+    );
+    if (
+      stored === null &&
+      window.sessionStorage.getItem('consoleProjectTimerStartInitialized') ===
+        'true'
+    )
       return null;
+    const start = resumeOrStartProjectTimer(stored, pjcode, Date.now());
+    if (stored?.pjcode !== pjcode) {
+      window.sessionStorage.setItem(
+        'consoleProjectTimerStart',
+        JSON.stringify(start),
+      );
     }
+    window.sessionStorage.setItem(
+      'consoleProjectTimerStartInitialized',
+      'true',
+    );
+    return start.startedAtMs;
   });
   const [timerNow, setTimerNow] = useState(() => Date.now());
-  const [snapshotGeneratedAt] = useState<string | null>(() =>
-    window.localStorage.getItem('console-snapshot-generated-at'),
+  const [snapshotGeneratedAt, setSnapshotGeneratedAt] = useState<string | null>(
+    () => window.localStorage.getItem('console-snapshot-generated-at'),
   );
+  const previousTimerState = useRef({
+    pjcode,
+    timerMode: timerSettings.timerMode,
+  });
   const timerProjectMinutes = timerSettings.projectMinutes[pjcode] ?? 30;
   const [localStore, setLocalStore] = useState<Awaited<
     ReturnType<typeof dexieOpenLocalStore>
@@ -169,6 +190,43 @@ export const AppShell = () => {
       active = false;
     };
   }, [localStore, pjcode]);
+
+  useEffect(() => {
+    const previous = previousTimerState.current;
+    if (
+      pjcode !== '' &&
+      (previous.pjcode !== pjcode ||
+        (!previous.timerMode && timerSettings.timerMode))
+    ) {
+      const start = startProjectTimerFresh(pjcode, Date.now());
+      window.sessionStorage.setItem(
+        'consoleProjectTimerStart',
+        JSON.stringify(start),
+      );
+      window.sessionStorage.setItem(
+        'consoleProjectTimerStartInitialized',
+        'true',
+      );
+      setTimerStart(start.startedAtMs);
+    }
+    previousTimerState.current = { pjcode, timerMode: timerSettings.timerMode };
+  }, [pjcode, timerSettings.timerMode]);
+
+  useEffect(() => {
+    const handleSnapshotGeneratedAt = (event: Event) => {
+      const generatedAt = (event as CustomEvent<unknown>).detail;
+      if (typeof generatedAt === 'string') setSnapshotGeneratedAt(generatedAt);
+    };
+    window.addEventListener(
+      'console-snapshot-generated-at',
+      handleSnapshotGeneratedAt,
+    );
+    return () =>
+      window.removeEventListener(
+        'console-snapshot-generated-at',
+        handleSnapshotGeneratedAt,
+      );
+  }, []);
 
   useEffect(() => {
     if (timerStart === null) return;
