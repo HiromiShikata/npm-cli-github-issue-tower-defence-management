@@ -3394,6 +3394,61 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(state.state.gmailHistoryId).toBe('h0');
   });
 
+  it('reopens the Gmail commit gate after a failed sweep with no retry', async () => {
+    const { deps, state } = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockRejectedValueOnce(new Error('temporary Gmail failure'))
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: [],
+          }),
+      },
+    });
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await expect(useCase.sweepGmail()).rejects.toThrow(
+      'temporary Gmail failure',
+    );
+    await useCase.sweepGmail();
+
+    expect(state.state.gmailHistoryId).toBe('h1');
+    expect(state.state.gmailMessagesListedAtIso).toBe('2026-12-13T00:01:00Z');
+    expect(state.state.lastSweepAtIso).toBe('2026-12-13T00:01:00Z');
+  });
+
+  it('recovers chat success and clears its error after a failed cycle', async () => {
+    const { deps, state, processMessages } = dependencies();
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    processMessages.execute.mockRejectedValueOnce(
+      new Error('temporary chat failure'),
+    );
+    useCase.noteFailure('chat', new Error('temporary chat failure'));
+
+    await expect(
+      useCase.handleChatDeliveries([
+        delivery({
+          message: {
+            name: 'spaces/example/messages/m1',
+            sender: { name: 'users/example' },
+            createTime: '2026-12-13T00:00:00Z',
+            text: 'message',
+          },
+        }),
+      ]),
+    ).rejects.toThrow('temporary chat failure');
+    await useCase.handleChatDeliveries([]);
+
+    expect(state.state.chatLastSuccessAtIso).toBe('2026-12-13T00:01:00Z');
+    deps.clock.nowIso.mockReturnValue('2026-12-13T01:00:01Z');
+    await useCase.checkStalls();
+    const calls = deps.stallIssueRepository.createStallIssue.mock.calls;
+    expect(JSON.stringify(calls)).not.toContain('temporary chat failure');
+  });
+
   it('shows the current Gmail baseline and skipped pending notifications in dry run', async () => {
     const { deps, state, logs, acked } = dependencies({
       dryRun: true,
