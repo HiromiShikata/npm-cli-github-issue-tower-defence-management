@@ -3,12 +3,7 @@ import type { EventEmitter } from 'node:events';
 export const CONSOLE_ACTION_RECEIPT_LOG_TAG = '[console-action-receipt]';
 
 export type ConsoleActionReceiptOutcome =
-  /** The response was ended with a status code. */
-  | 'responded'
-  /** The client closed the connection before the response was ended. */
-  | 'client_aborted'
-  /** The handler finished without ending the response. */
-  | 'unanswered';
+  'responded' | 'client_aborted' | 'unanswered';
 
 export type ConsoleActionReceipt = {
   receivedAt: string;
@@ -23,7 +18,6 @@ export const formatConsoleActionReceiptLine = (
   receipt: ConsoleActionReceipt,
 ): string => `${CONSOLE_ACTION_RECEIPT_LOG_TAG} ${JSON.stringify(receipt)}`;
 
-/** The actionId a request body carries, or null for a request without one. */
 export const actionIdOfRequestBody = (
   body: Record<string, unknown>,
 ): string | null =>
@@ -38,15 +32,9 @@ export type ConsoleActionReceiptResponse = EventEmitter & {
 };
 
 export type ConsoleActionReceiptTracker = {
-  /** Writes the one receipt line for this request; call it once, when the request is done. */
   finish: () => void;
 };
 
-/**
- * Starts the receipt for one action request. Whether the client stayed
- * connected is recorded when the response closes, so a request whose client
- * aborted is logged with the outcome `client_aborted` rather than dropped.
- */
 export const startConsoleActionReceipt = (input: {
   actionId: string;
   route: string;

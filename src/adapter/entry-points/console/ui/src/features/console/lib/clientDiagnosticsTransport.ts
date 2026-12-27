@@ -1,5 +1,5 @@
-import type { ClientDiagnosticEvent } from '../logic/clientDiagnosticsRecorder';
 import { CLIENT_DIAGNOSTICS_REQUEST_PATH } from '../logic/clientDiagnosticsContract';
+import type { ClientDiagnosticEvent } from '../logic/clientDiagnosticsRecorder';
 
 export const CLIENT_DIAGNOSTICS_TIMEOUT_MS = 15_000;
 

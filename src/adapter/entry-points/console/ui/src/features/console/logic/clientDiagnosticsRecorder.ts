@@ -2,10 +2,8 @@ import {
   CLIENT_DIAGNOSTIC_BATCH_BYTE_BUDGET,
   CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST,
 } from './clientDiagnosticsContract';
-/** The origin-wide key written by builds before each page load had its own buffer. */
 export const CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY =
   'console-client-diagnostics';
-/** Each page load buffers its unsent events under its own key with this prefix. */
 export const CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX =
   'console-client-diagnostics:';
 export const CLIENT_DIAGNOSTICS_BUFFER_LIMIT = 200;
@@ -72,7 +70,6 @@ export type ClientDiagnosticsKeyValueStorage = {
 
 export type ClientDiagnosticsRecorderOptions = {
   storage: ClientDiagnosticsKeyValueStorage;
-  /** The key only this page load writes its unsent events to. */
   ownStorageKey: string;
   send: (events: ClientDiagnosticEvent[]) => Promise<void>;
   createId: () => string;
@@ -187,11 +184,6 @@ export type OrphanedClientDiagnosticsRecoveryOptions = {
   onEventRejected?: (event: ClientDiagnosticEvent, cause: unknown) => void;
 };
 
-/**
- * Sends the unsent events that other page loads left under their own keys
- * (and under the legacy origin-wide key), then removes each key once its
- * events are delivered. A key whose delivery fails stays for the next attempt.
- */
 export const createOrphanedClientDiagnosticsRecovery =
   (options: OrphanedClientDiagnosticsRecoveryOptions): (() => Promise<void>) =>
   async (): Promise<void> => {

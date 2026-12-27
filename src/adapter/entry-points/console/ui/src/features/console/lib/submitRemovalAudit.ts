@@ -1,8 +1,8 @@
 import { CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST } from '../logic/clientDiagnosticsContract';
-import type { SubmitRemovalAuditRecord } from './durableSubmitQueueStore';
-import { durableSubmitQueueStore } from './durableSubmitQueueStore';
 import { clientDiagnosticsContext } from './clientDiagnosticsContext';
 import { sendClientDiagnostics } from './clientDiagnosticsTransport';
+import type { SubmitRemovalAuditRecord } from './durableSubmitQueueStore';
+import { durableSubmitQueueStore } from './durableSubmitQueueStore';
 
 export const createSubmitRemovalAuditRecord = (
   actionId: string,
