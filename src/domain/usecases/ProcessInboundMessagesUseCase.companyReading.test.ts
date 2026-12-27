@@ -185,7 +185,9 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
       }
       return {
         rawText: JSON.stringify({
-          judgements: [{ messageId: soundAlikeVoicemail.messageId, ...judgement }],
+          judgements: [
+            { messageId: soundAlikeVoicemail.messageId, ...judgement },
+          ],
         }),
         inputTokens: 1,
         outputTokens: 1,
