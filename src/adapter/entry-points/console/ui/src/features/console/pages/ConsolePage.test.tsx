@@ -3357,8 +3357,6 @@ describe('ConsolePage', () => {
                   const message = JSON.stringify({
                     error: 'GitHub write failed',
                   });
-                  // A 4xx answer: a 5xx answer leaves module-level server-error
-                  // state that breaks the offline-queue tests that run later.
                   resolve({
                     ok: false,
                     status: 400,
@@ -3461,7 +3459,6 @@ describe('ConsolePage', () => {
       await waitFor(() => {
         expect(view.getByText('GitHub write failed')).toBeInTheDocument();
       });
-      // The error shows at once; the order returns once the server list is read.
       await waitFor(() => {
         expect(storyRowNames()).toEqual(['Alpha story', 'Beta story']);
       });
@@ -3484,6 +3481,9 @@ describe('ConsolePage', () => {
 
       act(() => {
         pendingReorders[0].settle(true);
+      });
+      await waitFor(() => {
+        expect(storyRowNames()).toEqual(['Beta story', 'Alpha story']);
       });
     });
   });

@@ -1534,10 +1534,6 @@ export const ConsolePage = () => {
     stories: ConsoleStoryEntry[];
   } | null>(null);
   const [storyWriteCount, setStoryWriteCount] = useState(0);
-  // Story reorders are not counted in storyWriteCount: a reorder keeps the
-  // screen order it shows until its write answers, and every other story
-  // control stays usable meanwhile. The ref answers same-tick questions; the
-  // state re-renders the screen when the count changes.
   const storyReorderPendingRef = useRef(0);
   const [storyReorderPendingCount, setStoryReorderPendingCount] = useState(0);
   const [pendingStoryMoves, setPendingStoryMoves] = useState<
@@ -2638,7 +2634,6 @@ export const ConsolePage = () => {
   // reuse that stale copy.
   const applyStoryListFromServer = useCallback(async (): Promise<void> => {
     await refreshSingleTab('stories');
-    // A reorder started during the refresh keeps its own order on screen.
     if (storyReorderPendingRef.current === 0) {
       setLocalStoryEntriesOverride(null);
     }
@@ -2734,8 +2729,6 @@ export const ConsolePage = () => {
         if (returnedStories === null) {
           await applyStoryListFromServer();
         } else if (storyReorderPendingRef.current === 0) {
-          // While a reorder is pending its own answer sets the order, so an
-          // answer from before that reorder is not shown over the moved order.
           showStoryEntriesAtOnce(returnedStories);
         }
       } catch (error) {
@@ -2763,8 +2756,6 @@ export const ConsolePage = () => {
     ],
   );
 
-  // Runs when one reorder write answers. The last answer sets the order on
-  // screen, because the server queues the writes in the order they were sent.
   const settleStoryReorder = useCallback(
     async (returnedStories: ConsoleStoryEntry[] | null): Promise<void> => {
       storyReorderPendingRef.current -= 1;
@@ -2798,8 +2789,6 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      // The move is shown before the write starts, from the order on screen
-      // now, so a move that follows another one stacks on it at once.
       const currentEntries = latestStoryEntriesRef.current;
       const index = currentEntries.findIndex(
         (entry) => entry.storyOptionId === storyOptionId,

@@ -767,9 +767,6 @@ export const ConsoleStoryList = ({
     direction: 'up' | 'down',
     targetStoryOptionId?: string,
   ): Promise<void> => {
-    // The row is not marked in progress: the moved order is already on screen,
-    // and the next move on this row or any other row is accepted at once. A
-    // rejected write is shown on the row, not hidden.
     setRowReorderStates((prev) => ({
       ...prev,
       [storyOptionId]: { inProgress: false, error: null },
