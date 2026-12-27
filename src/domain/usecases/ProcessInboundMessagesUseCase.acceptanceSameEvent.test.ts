@@ -10,6 +10,7 @@ import {
   inboundNewTaskBodyOf,
   inboundTaskCommentBodyOf,
 } from '../services/inboundMessage/inboundTaskComment';
+import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
@@ -69,20 +70,23 @@ const repositoryOf = (input: {
     input.searchOpenTasksCreatedFromInboundSince ?? jest.fn(async () => []),
 });
 
-const processedStateRepository = (): InboundProcessedStateRepository => ({
+const processedStateRepository = (
+  markProcessed = jest.fn(async () => undefined),
+): InboundProcessedStateRepository => ({
   isProcessed: async () => false,
-  markProcessed: async () => undefined,
+  markProcessed,
 });
 
 const executeWith = async (input: {
   messages: InboundMessage[];
   runTriage: jest.Mock;
   taskRepository: InboundTaskRepository;
+  markProcessed?: jest.Mock;
 }) =>
   new ProcessInboundMessagesUseCase({
     triageRepository: { runTriage: input.runTriage },
     taskRepository: input.taskRepository,
-    processedStateRepository: processedStateRepository(),
+    processedStateRepository: processedStateRepository(input.markProcessed),
     threadIdOfRfcMessageId: jest.fn(async () => null),
   }).execute({
     project,
@@ -131,6 +135,127 @@ const runWith = async (input: {
 };
 
 describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
+  it('returns searchRateLimited outcomes without triage or processing when recent-task search is rate limited', async () => {
+    const messages = [
+      message({ messageId: 'limited-1' }),
+      message({ messageId: 'limited-2' }),
+    ];
+    const error = new InboundSearchRateLimitError(
+      'recent task search limited',
+      1790000000,
+    );
+    const runTriage = jest.fn();
+    const markProcessed = jest.fn(async () => undefined);
+    const result = await executeWith({
+      messages,
+      runTriage,
+      markProcessed,
+      taskRepository: repositoryOf({
+        createTask: jest.fn(),
+        commentOnTask: jest.fn(),
+        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => {
+          throw error;
+        }),
+      }),
+    });
+
+    expect(result.outcomes).toEqual(
+      messages.map((input) => ({
+        messageKey: `gmail:${input.messageId}`,
+        outcome: 'searchRateLimited',
+        reason: error.message,
+        resetAtEpochSeconds: error.resetAtEpochSeconds,
+      })),
+    );
+    expect(runTriage).not.toHaveBeenCalled();
+    expect(markProcessed).not.toHaveBeenCalled();
+  });
+
+  it('returns failed outcomes without triage or processing when recent-task search fails', async () => {
+    const messages = [
+      message({ messageId: 'failed-1' }),
+      message({ messageId: 'failed-2' }),
+    ];
+    const runTriage = jest.fn();
+    const markProcessed = jest.fn(async () => undefined);
+    const result = await executeWith({
+      messages,
+      runTriage,
+      markProcessed,
+      taskRepository: repositoryOf({
+        createTask: jest.fn(),
+        commentOnTask: jest.fn(),
+        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => {
+          throw new Error('recent task search failed');
+        }),
+      }),
+    });
+
+    expect(result.outcomes).toHaveLength(messages.length);
+    for (const outcome of result.outcomes) {
+      expect(outcome.outcome).toBe('failed');
+      if (outcome.outcome === 'failed')
+        expect(outcome.reason).toContain('recent task search failed');
+    }
+    expect(runTriage).not.toHaveBeenCalled();
+    expect(markProcessed).not.toHaveBeenCalled();
+  });
+
+  it('links an older inbound task returned by the conversation candidate search', async () => {
+    const incoming = message({
+      messageId: 'older-conversation-follow-up',
+      conversationId: 'old-conversation',
+      body: 'A same-matter follow-up.',
+    });
+    const olderTask = task(
+      inboundNewTaskBodyOf({
+        ...incoming,
+        sentAtIso: '2026-12-20T00:00:00Z',
+        body: 'Original same-matter notice.',
+      }),
+      taskUrl,
+    );
+    const createTask = jest.fn();
+    const commentOnTask = jest.fn(async () => undefined);
+    const triagePrompts: string[] = [];
+    const runTriage = jest.fn(async (input: { prompt: string }) => {
+      triagePrompts.push(input.prompt);
+      return {
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: incoming.messageId,
+              category: 'record',
+              candidateIssueUrl: taskUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    });
+    const result = await executeWith({
+      messages: [incoming],
+      runTriage,
+      taskRepository: repositoryOf({
+        createTask,
+        commentOnTask,
+        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => []),
+        searchOpenTasksRecordingConversation: jest.fn(async () => [olderTask]),
+      }),
+    });
+
+    expect(triagePrompts[0]).toContain(taskUrl);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      taskUrl,
+      expect.stringContaining(incoming.body),
+    );
+    expect(createTask).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      expect.objectContaining({ outcome: 'recorded', issueUrl: taskUrl }),
+    ]);
+  });
+
   it('records a sign-in notice and two token notices from one conversation on one task', async () => {
     const messages = [
       message({ messageId: 'sign-in', body: 'Please sign in.' }),

@@ -1,14 +1,12 @@
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import { GhCliInboundTaskRepository } from './GhCliInboundTaskRepository';
 import { GitHubSearchPacer } from './GitHubSearchPacer';
+import { InboundSearchRateLimitError } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 
 const marker = 'Created from an inbound message by the inbound message ingest.';
 
 describe('GhCliInboundTaskRepository inbound-created task search', () => {
   it('returns every open inbound-created issue in the window, across result pages', async () => {
-    const warnSpy = jest
-      .spyOn(console, 'warn')
-      .mockImplementation(() => undefined);
     const createdAt = (hoursAgo: number) =>
       new Date(
         Date.parse('2026-12-25T00:00:00Z') - hoursAgo * 3600000,
@@ -77,14 +75,9 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
     expect(queryArguments[0]).toContain('created:>=2026-12-24T00:00:00Z');
     expect(argumentsPassed).toContain('sort=created');
     expect(argumentsPassed).toContain('order=desc');
-    expect(warnSpy).not.toHaveBeenCalled();
-    warnSpy.mockRestore();
   });
 
   it('appends comments for recent inbound tasks and skips tasks without comments', async () => {
-    const warnSpy = jest
-      .spyOn(console, 'warn')
-      .mockImplementation(() => undefined);
     const items = [
       {
         html_url: 'https://github.com/example-org/example-tasks/issues/1',
@@ -139,14 +132,9 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
     expect(runCommand.mock.calls[1][1]).toContain(
       'repos/example-org/example-tasks/issues/1/comments',
     );
-    expect(warnSpy).not.toHaveBeenCalled();
-    warnSpy.mockRestore();
   });
 
-  it('returns the issue body when one comment lookup fails', async () => {
-    const warnSpy = jest
-      .spyOn(console, 'warn')
-      .mockImplementation(() => undefined);
+  it('rejects after every comment lookup settles when one lookup fails', async () => {
     const items = [
       {
         html_url: 'https://github.com/example-org/example-tasks/issues/1',
@@ -193,32 +181,71 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
       new GitHubSearchPacer({ now: () => 0, sleep: async () => undefined }),
     );
 
-    try {
-      await expect(
-        repository.searchOpenTasksCreatedFromInboundSince(
-          'example-org/example-tasks',
-          '2026-12-24T00:00:00Z',
-        ),
-      ).resolves.toEqual([
-        {
-          issueUrl: items[0].html_url,
-          title: items[0].title,
-          body: `${items[0].body}\n\nFirst comment`,
-        },
-        {
-          issueUrl: items[1].html_url,
-          title: items[1].title,
-          body: items[1].body,
-        },
-      ]);
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(warnSpy.mock.calls[0].join(' ')).toContain(items[1].html_url);
-      expect(warnSpy.mock.calls[0].join(' ')).toContain(
-        'comment lookup failed',
-      );
-    } finally {
-      warnSpy.mockRestore();
-    }
+    await expect(
+      repository.searchOpenTasksCreatedFromInboundSince(
+        'example-org/example-tasks',
+        '2026-12-24T00:00:00Z',
+      ),
+    ).rejects.toThrow(/issues\/2[\s\S]*comment lookup failed/);
+    expect(runCommand).toHaveBeenCalledWith(
+      'gh',
+      expect.arrayContaining([
+        'repos/example-org/example-tasks/issues/1/comments',
+      ]),
+    );
+    expect(runCommand).toHaveBeenCalledWith(
+      'gh',
+      expect.arrayContaining([
+        'repos/example-org/example-tasks/issues/2/comments',
+      ]),
+    );
+  });
+
+  it('propagates a comment lookup rate-limit error after all lookups settle', async () => {
+    const items = [1, 2].map((number) => ({
+      html_url: `https://github.com/example-org/example-tasks/issues/${number}`,
+      title: `Inbound task ${number}`,
+      body: `${marker}\n\nIssue body ${number}`,
+      comments: 1,
+      state: 'open',
+      created_at: '2026-12-25T00:00:00Z',
+    }));
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('repos/example-org/example-tasks/issues/1/comments'))
+        return {
+          stdout: '',
+          stderr: 'HTTP 429 rate limit exceeded',
+          exitCode: 1,
+        };
+      if (args.includes('repos/example-org/example-tasks/issues/2/comments'))
+        return { stdout: JSON.stringify([]), stderr: '', exitCode: 0 };
+      if (args.includes('rate_limit'))
+        return { stdout: '1790000000\n', stderr: '', exitCode: 0 };
+      return {
+        stdout: JSON.stringify({ total_count: items.length, items }),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      'example-login',
+      undefined,
+      new GitHubSearchPacer({ now: () => 0, sleep: async () => undefined }),
+    );
+
+    await expect(
+      repository.searchOpenTasksCreatedFromInboundSince(
+        'example-org/example-tasks',
+        '2026-12-24T00:00:00Z',
+      ),
+    ).rejects.toEqual(expect.any(InboundSearchRateLimitError));
+    expect(runCommand).toHaveBeenCalledWith(
+      'gh',
+      expect.arrayContaining([
+        'repos/example-org/example-tasks/issues/2/comments',
+      ]),
+    );
   });
 
   it('limits concurrent comment lookups to four', async () => {
