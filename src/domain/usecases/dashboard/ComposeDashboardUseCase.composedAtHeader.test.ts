@@ -216,13 +216,13 @@ describe('ComposeDashboardUseCase.run composed-at header', () => {
         name: 'disk present, main only',
         machineStatus: mainStatusWithDisk,
         expectedFirstLine:
-          '<tt>29&nbsp;13:17&nbsp;&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>',
+          '<tt>29&nbsp;13:17&nbsp;&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;dw&nbsp;sw</tt><br>',
       },
       {
         name: 'null machine status',
         machineStatus: null,
         expectedFirstLine:
-          '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>',
+          '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;dw&nbsp;sw</tt><br>',
       },
     ];
     for (const testCase of cases) {
