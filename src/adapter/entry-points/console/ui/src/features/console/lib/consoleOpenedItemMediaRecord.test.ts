@@ -9,54 +9,121 @@ import type { ConsoleOpenedItemMedia } from './consoleOpenedItemMediaPreview';
 import { retainStoredVideo } from './consoleVideoPrefetch';
 
 jest.mock('./consoleVideoPrefetch', () => ({ retainStoredVideo: jest.fn() }));
-jest.mock('./consoleItemDetailPrefetch', () => ({ warmStoredPendingConsoleItemVideos: jest.fn() }));
+jest.mock('./consoleItemDetailPrefetch', () => ({
+  warmStoredPendingConsoleItemVideos: jest.fn(),
+}));
 
 class MemoryStorage implements Storage {
   private readonly values = new Map<string, string>();
-  get length(): number { return this.values.size; }
-  clear(): void { this.values.clear(); }
-  getItem(key: string): string | null { return this.values.get(key) ?? null; }
-  key(index: number): string | null { return [...this.values.keys()][index] ?? null; }
-  removeItem(key: string): void { this.values.delete(key); }
-  setItem(key: string, value: string): void { this.values.set(key, value); }
+  get length(): number {
+    return this.values.size;
+  }
+  clear(): void {
+    this.values.clear();
+  }
+  getItem(key: string): string | null {
+    return this.values.get(key) ?? null;
+  }
+  key(index: number): string | null {
+    return [...this.values.keys()][index] ?? null;
+  }
+  removeItem(key: string): void {
+    this.values.delete(key);
+  }
+  setItem(key: string, value: string): void {
+    this.values.set(key, value);
+  }
 }
 
-const video = (source: string, left = 12): ConsoleOpenedItemMedia => ({ kind: 'video', source, left, top: 24, width: 320, height: 180 });
-const image = (source: string): ConsoleOpenedItemMedia => ({ kind: 'image', source, left: 8, top: 16, width: 240, height: 120 });
+const video = (source: string, left = 12): ConsoleOpenedItemMedia => ({
+  kind: 'video',
+  source,
+  left,
+  top: 24,
+  width: 320,
+  height: 180,
+});
+const image = (source: string): ConsoleOpenedItemMedia => ({
+  kind: 'image',
+  source,
+  left: 8,
+  top: 16,
+  width: 240,
+  height: 120,
+});
 
 describe('console opened item media records', () => {
-  afterEach(() => { jest.restoreAllMocks(); jest.clearAllMocks(); });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
+  });
 
   it('records and reads media with page location, rectangles, and kind', () => {
     const storage = new MemoryStorage();
-    const record = { pageLocation: '/issues/42#comments', viewportWidth: 390, media: [video('/api/media?url=v'), image('/api/img?url=i')] };
+    const record = {
+      pageLocation: '/issues/42#comments',
+      viewportWidth: 390,
+      media: [video('/api/media?url=v'), image('/api/img?url=i')],
+    };
     recordConsoleOpenedItemMedia(storage, record);
-    expect(storage.getItem(CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY)).not.toBeNull();
-    expect(readConsoleOpenedItemMedia(storage, record.pageLocation)).toEqual(record);
+    expect(
+      storage.getItem(CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY),
+    ).not.toBeNull();
+    expect(readConsoleOpenedItemMedia(storage, record.pageLocation)).toEqual(
+      record,
+    );
     expect(readConsoleOpenedItemMedia(storage, '/issues/42')).toBeNull();
   });
 
   it('keeps the 20 most recently recorded page locations', () => {
     const storage = new MemoryStorage();
-    for (let index = 0; index < 21; index += 1) recordConsoleOpenedItemMedia(storage, { pageLocation: `/issues/${index}`, viewportWidth: 390, media: [video(`/api/media?url=${index}`)] });
+    for (let index = 0; index < 21; index += 1)
+      recordConsoleOpenedItemMedia(storage, {
+        pageLocation: `/issues/${index}`,
+        viewportWidth: 390,
+        media: [video(`/api/media?url=${index}`)],
+      });
     expect(readConsoleOpenedItemMedia(storage, '/issues/0')).toBeNull();
     expect(readConsoleOpenedItemMedia(storage, '/issues/20')).not.toBeNull();
   });
 
   it('moves a repeated page location to the newest position', () => {
     const storage = new MemoryStorage();
-    for (let index = 0; index < 20; index += 1) recordConsoleOpenedItemMedia(storage, { pageLocation: `/issues/${index}`, viewportWidth: 390, media: [video(`/api/media?url=${index}`)] });
-    recordConsoleOpenedItemMedia(storage, { pageLocation: '/issues/0', viewportWidth: 390, media: [image('/api/img?url=new')] });
-    recordConsoleOpenedItemMedia(storage, { pageLocation: '/issues/20', viewportWidth: 390, media: [video('/api/media?url=20')] });
-    expect(readConsoleOpenedItemMedia(storage, '/issues/0')?.media[0]?.source).toBe('/api/img?url=new');
+    for (let index = 0; index < 20; index += 1)
+      recordConsoleOpenedItemMedia(storage, {
+        pageLocation: `/issues/${index}`,
+        viewportWidth: 390,
+        media: [video(`/api/media?url=${index}`)],
+      });
+    recordConsoleOpenedItemMedia(storage, {
+      pageLocation: '/issues/0',
+      viewportWidth: 390,
+      media: [image('/api/img?url=new')],
+    });
+    recordConsoleOpenedItemMedia(storage, {
+      pageLocation: '/issues/20',
+      viewportWidth: 390,
+      media: [video('/api/media?url=20')],
+    });
+    expect(
+      readConsoleOpenedItemMedia(storage, '/issues/0')?.media[0]?.source,
+    ).toBe('/api/img?url=new');
     expect(readConsoleOpenedItemMedia(storage, '/issues/1')).toBeNull();
   });
 
   it('warns and does not throw when storage cannot be written', () => {
     const storage = new MemoryStorage();
-    jest.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error('storage unavailable'); });
+    jest.spyOn(storage, 'setItem').mockImplementation(() => {
+      throw new Error('storage unavailable');
+    });
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(() => recordConsoleOpenedItemMedia(storage, { pageLocation: '/issues/42', viewportWidth: 390, media: [video('/api/media?url=v')] })).not.toThrow();
+    expect(() =>
+      recordConsoleOpenedItemMedia(storage, {
+        pageLocation: '/issues/42',
+        viewportWidth: 390,
+        media: [video('/api/media?url=v')],
+      }),
+    ).not.toThrow();
     expect(warning).toHaveBeenCalled();
   });
 
@@ -72,7 +139,11 @@ describe('console opened item media records', () => {
     const storage = new MemoryStorage();
     const itemUrl = 'https://github.com/example/repository/issues/42';
     const source = `/api/media?url=video&itemUrl=${encodeURIComponent(itemUrl)}`;
-    recordConsoleOpenedItemMedia(storage, { pageLocation: '/issues/42', viewportWidth: 390, media: [video(source)] });
+    recordConsoleOpenedItemMedia(storage, {
+      pageLocation: '/issues/42',
+      viewportWidth: 390,
+      media: [video(source)],
+    });
     jest.mocked(warmStoredPendingConsoleItemVideos).mockResolvedValue();
     warmConsoleOpenedItemMedia(storage, '/issues/42');
     await Promise.resolve();
@@ -82,9 +153,16 @@ describe('console opened item media records', () => {
 
   it('warns when warming the pending item detail rejects', async () => {
     const storage = new MemoryStorage();
-    const source = '/api/media?url=video&itemUrl=https%3A%2F%2Fexample.com%2F42';
-    recordConsoleOpenedItemMedia(storage, { pageLocation: '/issues/42', viewportWidth: 390, media: [video(source)] });
-    jest.mocked(warmStoredPendingConsoleItemVideos).mockRejectedValue(new Error('prefetch failed'));
+    const source =
+      '/api/media?url=video&itemUrl=https%3A%2F%2Fexample.com%2F42';
+    recordConsoleOpenedItemMedia(storage, {
+      pageLocation: '/issues/42',
+      viewportWidth: 390,
+      media: [video(source)],
+    });
+    jest
+      .mocked(warmStoredPendingConsoleItemVideos)
+      .mockRejectedValue(new Error('prefetch failed'));
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
     warmConsoleOpenedItemMedia(storage, '/issues/42');
     await Promise.resolve();

@@ -18,19 +18,17 @@ describe('useConsoleOpenedItemMediaRecord', () => {
   ) => {
     const media = document.createElement(tagName);
     media.src = source;
-    jest
-      .spyOn(media, 'getBoundingClientRect')
-      .mockReturnValue({
-        left: 12,
-        top: 24,
-        width: 320,
-        height: 180,
-        right: 332,
-        bottom: 204,
-        x: 12,
-        y: 24,
-        toJSON: () => ({}),
-      });
+    jest.spyOn(media, 'getBoundingClientRect').mockReturnValue({
+      left: 12,
+      top: 24,
+      width: 320,
+      height: 180,
+      right: 332,
+      bottom: 204,
+      x: 12,
+      y: 24,
+      toJSON: () => ({}),
+    });
     parent?.append(media);
     return media;
   };
@@ -73,19 +71,17 @@ describe('useConsoleOpenedItemMediaRecord', () => {
     await waitFor(() =>
       expect(recordConsoleOpenedItemMedia).toHaveBeenCalled(),
     );
-    jest
-      .mocked(media.getBoundingClientRect)
-      .mockReturnValue({
-        left: 20,
-        top: 30,
-        width: 400,
-        height: 220,
-        right: 420,
-        bottom: 250,
-        x: 20,
-        y: 30,
-        toJSON: () => ({}),
-      });
+    jest.mocked(media.getBoundingClientRect).mockReturnValue({
+      left: 20,
+      top: 30,
+      width: 400,
+      height: 220,
+      right: 420,
+      bottom: 250,
+      x: 20,
+      y: 30,
+      toJSON: () => ({}),
+    });
     media.dispatchEvent(new Event('load'));
     await waitFor(() =>
       expect(recordConsoleOpenedItemMedia).toHaveBeenCalledWith(
