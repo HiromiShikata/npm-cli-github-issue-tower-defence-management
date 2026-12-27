@@ -236,4 +236,197 @@ describe('ProjectItemDetailView', () => {
       expect(markup).not.toContain('No conflict');
     }
   });
+
+  it('renders adversarial markdown bodies within the linear-time budget', {
+    timeout: 60000,
+  }, () => {
+    const cases = [
+      { name: 'repeated image opener', input: '!['.repeat(10000) },
+      { name: 'repeated link opener', input: '['.repeat(20000) },
+      { name: 'repeated link destination opener', input: '[ ]('.repeat(5000) },
+      { name: 'repeated bold delimiter', input: '**'.repeat(10000) },
+      { name: 'repeated code delimiter', input: '`'.repeat(20000) },
+      { name: 'repeated emphasis delimiters', input: '_*'.repeat(10000) },
+    ];
+
+    const failures: string[] = [];
+    for (const { name, input } of cases) {
+      try {
+        const startedAt = performance.now();
+        const markup = renderToStaticMarkup(
+          <ProjectItemDetailView
+            screen={makeScreen({ body: input })}
+            projectItemId="item"
+            foldSettings={{ oldestCount: 2, latestCount: 2 }}
+            onSubmit={async () => true}
+            notice={null}
+          />,
+        );
+        const elapsedMilliseconds = performance.now() - startedAt;
+        const renderedBody = document.createElement('div');
+        renderedBody.innerHTML = markup;
+
+        expect(
+          elapsedMilliseconds,
+          `${name} took ${elapsedMilliseconds.toFixed(1)} ms`,
+        ).toBeLessThan(1000);
+        expect(renderedBody.textContent).toContain(input);
+      } catch (error) {
+        failures.push(`${name}: ${error}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it.each([
+    {
+      name: 'https link',
+      body: '[link](https://example.com)',
+      expected: { kind: 'link', label: 'link', href: 'https://example.com' },
+    },
+    {
+      name: 'https image',
+      body: '![alt](https://example.com/image.png)',
+      expected: {
+        kind: 'image',
+        alt: 'alt',
+        src: 'https://example.com/image.png',
+      },
+    },
+    {
+      name: 'bold',
+      body: '**bold**',
+      expected: { html: '<strong>bold</strong>' },
+    },
+    { name: 'italic', body: '*italic*', expected: { html: '<em>italic</em>' } },
+    {
+      name: 'underscore italic',
+      body: '_italic_',
+      expected: { html: '<em>italic</em>' },
+    },
+    {
+      name: 'underscore bold',
+      body: '__bold__',
+      expected: { html: '<strong>bold</strong>' },
+    },
+    { name: 'code', body: '`code`', expected: { html: '<code>code</code>' } },
+    {
+      name: 'mailto link',
+      body: '[mail](mailto:user@example.com)',
+      expected: {
+        kind: 'link',
+        label: 'mail',
+        href: 'mailto:user@example.com',
+      },
+    },
+    {
+      name: 'plain text',
+      body: 'plain text',
+      expected: { html: 'plain text' },
+    },
+    {
+      name: 'unsupported scheme link label',
+      body: '[label](javascript:alert(1))',
+      expected: { html: 'label', noLinkLabel: 'label' },
+    },
+    {
+      name: 'heading',
+      body: '# Heading',
+      expected: { html: '<h1>Heading</h1>' },
+    },
+    {
+      name: 'table cell inline markup',
+      body: '| **Cell** |\n| --- |\n| *value* |',
+      expected: { html: '<em>value</em>' },
+    },
+  ])('keeps ordinary markdown output for $name', ({ body, expected }) => {
+    const markup = renderToStaticMarkup(
+      <ProjectItemDetailView
+        screen={makeScreen({ body })}
+        projectItemId="item"
+        foldSettings={{ oldestCount: 2, latestCount: 2 }}
+        onSubmit={async () => true}
+        notice={null}
+      />,
+    );
+
+    const renderedBody = document.createElement('div');
+    renderedBody.innerHTML = markup;
+    if ('html' in expected) expect(markup).toContain(expected.html);
+    if ('kind' in expected && expected.kind === 'link') {
+      const link = Array.from(renderedBody.querySelectorAll('a')).find(
+        (element) => element.textContent === expected.label,
+      );
+      expect(link?.getAttribute('href')).toBe(expected.href);
+      expect(link?.getAttribute('target')).toBe('_blank');
+      expect(link?.getAttribute('rel')).toBe('noreferrer');
+    }
+    if ('kind' in expected && expected.kind === 'image') {
+      const image = renderedBody.querySelector('img');
+      expect(image?.getAttribute('src')).toBe(expected.src);
+      expect(image?.getAttribute('alt')).toBe(expected.alt);
+    }
+    if ('noLinkLabel' in expected) {
+      expect(
+        Array.from(renderedBody.querySelectorAll('a')).some(
+          (element) => element.textContent === expected.noLinkLabel,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it.each([
+    {
+      name: 'https image source',
+      source: 'https://example.com/image.png',
+      hasImage: true,
+    },
+    {
+      name: 'javascript image source',
+      source: 'javascript:alert(1)',
+      hasImage: false,
+    },
+    {
+      name: 'data image source',
+      source: 'data:image/png;base64,evil',
+      hasImage: false,
+    },
+    {
+      name: 'http image source',
+      source: 'http://example.com/image.png',
+      hasImage: false,
+    },
+    {
+      name: 'obfuscated javascript image source',
+      source: 'java\tscript:alert(1)',
+      hasImage: false,
+    },
+  ])(
+    'renders only https image sources as images: $name',
+    ({ source, hasImage }) => {
+      const markup = renderToStaticMarkup(
+        <ProjectItemDetailView
+          screen={makeScreen({ body: `![alt](${source})` })}
+          projectItemId="item"
+          foldSettings={{ oldestCount: 2, latestCount: 2 }}
+          onSubmit={async () => true}
+          notice={null}
+        />,
+      );
+      const renderedBody = document.createElement('div');
+      renderedBody.innerHTML = markup;
+
+      expect(renderedBody.querySelector('img') !== null).toBe(hasImage);
+      if (hasImage) {
+        expect(renderedBody.querySelector('img')?.getAttribute('alt')).toBe(
+          'alt',
+        );
+        expect(renderedBody.querySelector('img')?.getAttribute('src')).toBe(
+          source,
+        );
+      } else {
+        expect(renderedBody.textContent).toContain('alt');
+      }
+    },
+  );
 });
