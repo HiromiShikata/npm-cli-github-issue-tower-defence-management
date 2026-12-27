@@ -294,7 +294,10 @@ describe('consoleActionDelivery persisted flush', () => {
     ]);
     expect(loadPersistedConsoleActions()).toEqual([action]);
 
-    await secondTabStore.removeAction(action.id, createSubmitRemovalAuditRecord(action.id, 'test'));
+    await secondTabStore.removeAction(
+      action.id,
+      createSubmitRemovalAuditRecord(action.id, 'test'),
+    );
     expect(await secondTabStore.listActions()).toEqual([]);
     const fetchMock = jest.fn(async (_url: string) => okResponse);
     global.fetch = fetchMock as unknown as typeof fetch;

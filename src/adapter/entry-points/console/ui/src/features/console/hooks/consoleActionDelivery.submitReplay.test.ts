@@ -15,7 +15,8 @@ const events = (): DiagnosticEvent[] =>
   Object.keys(localStorage)
     .filter((key) => key.startsWith(CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX))
     .flatMap(
-      (key) => JSON.parse(localStorage.getItem(key) ?? '[]') as DiagnosticEvent[],
+      (key) =>
+        JSON.parse(localStorage.getItem(key) ?? '[]') as DiagnosticEvent[],
     );
 
 const action = (

@@ -236,7 +236,10 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
 
   test('a normal queue load reports the stored submits in the mount snapshot', async () => {
     for (const action of await durableSubmitQueueStore.listActions()) {
-      await durableSubmitQueueStore.removeAction(action.id, createSubmitRemovalAuditRecord(action.id, 'test'));
+      await durableSubmitQueueStore.removeAction(
+        action.id,
+        createSubmitRemovalAuditRecord(action.id, 'test'),
+      );
     }
     await durableSubmitQueueStore.putAction(makeAction('n1'));
     await jest.isolateModulesAsync(async () => {
@@ -255,7 +258,10 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
 
   test('an empty queue load reports an empty mount snapshot', async () => {
     for (const action of await durableSubmitQueueStore.listActions()) {
-      await durableSubmitQueueStore.removeAction(action.id, createSubmitRemovalAuditRecord(action.id, 'test'));
+      await durableSubmitQueueStore.removeAction(
+        action.id,
+        createSubmitRemovalAuditRecord(action.id, 'test'),
+      );
     }
     await jest.isolateModulesAsync(async () => {
       const fresh = await import('./consoleActionDelivery');

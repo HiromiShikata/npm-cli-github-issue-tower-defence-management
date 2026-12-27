@@ -28,7 +28,10 @@ const makeAction = (id: string): ConsoleOfflineQueuedAction => ({
   requestBody: { body: `message ${id}` },
 });
 
-const auditOf = (actionId: string, reason: string): SubmitRemovalAuditRecord => ({
+const auditOf = (
+  actionId: string,
+  reason: string,
+): SubmitRemovalAuditRecord => ({
   id: `audit-${actionId}-${reason}`,
   type: 'submit_removal_audit',
   actionId,
@@ -106,7 +109,9 @@ describe('durableSubmitQueueStore removal audit', () => {
       request.onsuccess = () => {
         const database = request.result;
         const transaction = database.transaction('submits', 'readwrite');
-        transaction.objectStore('submits').add(makeAction('queued-before-upgrade'));
+        transaction
+          .objectStore('submits')
+          .add(makeAction('queued-before-upgrade'));
         transaction.oncomplete = () => {
           database.close();
           resolve();

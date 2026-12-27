@@ -72,11 +72,9 @@ const setup = (
 };
 
 const storedIds = (values: Map<string, string>): string[] =>
-  (
-    JSON.parse(
-      values.get(OWN_KEY) ?? '[]',
-    ) as ClientDiagnosticEvent[]
-  ).map((item) => item.id);
+  (JSON.parse(values.get(OWN_KEY) ?? '[]') as ClientDiagnosticEvent[]).map(
+    (item) => item.id,
+  );
 
 describe('clientDiagnosticsRecorder', () => {
   test('keeps a recorded event in its own storage key before any send completes', () => {

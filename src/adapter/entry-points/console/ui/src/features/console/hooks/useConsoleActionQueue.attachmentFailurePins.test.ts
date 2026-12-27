@@ -185,6 +185,9 @@ describe('useConsoleActionQueue attachment submit failure behaviour kept by the 
     await durableSubmitQueueStore.putAction(entry);
 
     expect(await durableSubmitQueueStore.listActions()).toEqual([entry]);
-    await durableSubmitQueueStore.removeAction(entry.id, createSubmitRemovalAuditRecord(entry.id, 'test'));
+    await durableSubmitQueueStore.removeAction(
+      entry.id,
+      createSubmitRemovalAuditRecord(entry.id, 'test'),
+    );
   });
 });

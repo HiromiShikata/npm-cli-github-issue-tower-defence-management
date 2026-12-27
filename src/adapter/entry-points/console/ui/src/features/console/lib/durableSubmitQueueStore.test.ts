@@ -53,7 +53,10 @@ describe('durableSubmitQueueStore', () => {
     [
       'removeAction',
       async (store: DurableSubmitQueueStore) =>
-        store.removeAction('closed-remove', createSubmitRemovalAuditRecord('closed-remove', 'test')),
+        store.removeAction(
+          'closed-remove',
+          createSubmitRemovalAuditRecord('closed-remove', 'test'),
+        ),
     ],
   ])(
     'reopens the cached database after it closes before %s',
@@ -142,7 +145,10 @@ describe('durableSubmitQueueStore', () => {
       });
 
     try {
-      await store.removeAction('retry-remove', createSubmitRemovalAuditRecord('retry-remove', 'test'));
+      await store.removeAction(
+        'retry-remove',
+        createSubmitRemovalAuditRecord('retry-remove', 'test'),
+      );
     } finally {
       transactionSpy.mockRestore();
       openSpy.mockRestore();
@@ -160,7 +166,11 @@ describe('durableSubmitQueueStore', () => {
     ],
     [
       'removeAction',
-      (store: DurableSubmitQueueStore) => store.removeAction('retry-error', createSubmitRemovalAuditRecord('retry-error', 'test')),
+      (store: DurableSubmitQueueStore) =>
+        store.removeAction(
+          'retry-error',
+          createSubmitRemovalAuditRecord('retry-error', 'test'),
+        ),
     ],
   ])(
     'rejects %s when both transaction attempts throw InvalidStateError',
@@ -197,7 +207,10 @@ describe('durableSubmitQueueStore', () => {
     [
       'removeAction',
       async (store: DurableSubmitQueueStore) =>
-        store.removeAction('error-remove', createSubmitRemovalAuditRecord('error-remove', 'test')),
+        store.removeAction(
+          'error-remove',
+          createSubmitRemovalAuditRecord('error-remove', 'test'),
+        ),
     ],
   ])(
     'rethrows a non-InvalidStateError from %s',

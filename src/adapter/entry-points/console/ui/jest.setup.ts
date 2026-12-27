@@ -29,7 +29,12 @@ beforeEach(async () => {
   await whenPersistedWritesSettled();
   const stored = await durableSubmitQueueStore.listActions();
   await Promise.all(
-    stored.map((action) => durableSubmitQueueStore.removeAction(action.id, createSubmitRemovalAuditRecord(action.id, 'test'))),
+    stored.map((action) =>
+      durableSubmitQueueStore.removeAction(
+        action.id,
+        createSubmitRemovalAuditRecord(action.id, 'test'),
+      ),
+    ),
   );
   const audits = await durableSubmitQueueStore.listSubmitRemovalAudits();
   await durableSubmitQueueStore.deleteSubmitRemovalAudits(

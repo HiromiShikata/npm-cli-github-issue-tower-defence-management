@@ -95,7 +95,9 @@ describe('client diagnostics per-page buffers', () => {
   it('sends the events left by other page loads and the legacy key, and removes their keys', async () => {
     const { storage, values } = createSharedStorage({
       [ownKeyOf('a')]: JSON.stringify([eventOf('a-1')]),
-      [CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY]: JSON.stringify([eventOf('legacy-1')]),
+      [CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY]: JSON.stringify([
+        eventOf('legacy-1'),
+      ]),
       [ownKeyOf('own')]: JSON.stringify([eventOf('own-1')]),
     });
     const sent: string[] = [];
@@ -113,7 +115,9 @@ describe('client diagnostics per-page buffers', () => {
     expect(sent.sort()).toEqual(['a-1', 'legacy-1']);
     expect(values.has(ownKeyOf('a'))).toBe(false);
     expect(values.has(CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY)).toBe(false);
-    expect(JSON.parse(values.get(ownKeyOf('own')) ?? '[]')).toEqual([eventOf('own-1')]);
+    expect(JSON.parse(values.get(ownKeyOf('own')) ?? '[]')).toEqual([
+      eventOf('own-1'),
+    ]);
   });
 
   it('keeps an orphaned key whose delivery fails, for the next attempt', async () => {
@@ -133,7 +137,9 @@ describe('client diagnostics per-page buffers', () => {
     await recover();
 
     expect(sendErrors).toHaveLength(1);
-    expect(JSON.parse(values.get(ownKeyOf('a')) ?? '[]')).toEqual([eventOf('a-1')]);
+    expect(JSON.parse(values.get(ownKeyOf('a')) ?? '[]')).toEqual([
+      eventOf('a-1'),
+    ]);
   });
 
   it('reports and drops orphaned events the server rejects permanently', async () => {
