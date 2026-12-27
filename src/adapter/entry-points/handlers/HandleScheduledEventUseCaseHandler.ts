@@ -19,6 +19,7 @@ import { FileSystemCodexRolloutRateLimitRepository } from '../../repositories/Fi
 import { ProcCodexRunningWorkerRepository } from '../../repositories/ProcCodexRunningWorkerRepository';
 import { handleSubscriptionDisabledTokens } from './subscriptionDisabledTokenHandler';
 import { writeInTmuxByHumanData } from './inTmuxByHumanDataWriter';
+import { fetchInTmuxByHumanLiveIssueStates } from '../../repositories/issue/GraphqlIssueLiveStateRepository';
 import { cleanClosedIssueOwnerCallFiles } from './ownerCallFileCleaner';
 import { reconcileInTmuxByHumanSessions } from './inTmuxByHumanSessionReconciler';
 import { handleTokenExhaustionHandover } from './tokenExhaustionHandover';
@@ -977,7 +978,7 @@ export class HandleScheduledEventUseCaseHandler {
       const inTmuxNow = new Date();
 
       try {
-        writeInTmuxByHumanData({
+        await writeInTmuxByHumanData({
           inTmuxDataOutputDir: mergedInput.inTmuxDataOutputDir ?? null,
           inTmuxConsoleBaseUrl: mergedInput.inTmuxConsoleBaseUrl ?? null,
           inTmuxConsoleToken: mergedInput.inTmuxConsoleToken ?? null,
@@ -993,6 +994,12 @@ export class HandleScheduledEventUseCaseHandler {
           project: result.project,
           issues: result.issues,
           now: inTmuxNow,
+          liveIssueStatesOf: (issueUrls) =>
+            fetchInTmuxByHumanLiveIssueStates({
+              ghToken: input.credentials.bot.github.token,
+              issueUrls,
+              projectId: result.project.id,
+            }),
         });
       } catch (error) {
         console.error(

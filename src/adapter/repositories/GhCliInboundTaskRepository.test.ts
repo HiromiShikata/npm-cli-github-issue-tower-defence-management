@@ -1,7 +1,12 @@
 import fs from 'node:fs';
 
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import type { InboundMessage } from '../../domain/entities/inboundMessage/InboundMessage';
 import { InboundSearchRateLimitError } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
+import {
+  inboundNewTaskTitleOf,
+  inboundTaskCommentHeaderOf,
+} from '../../domain/services/inboundMessage/inboundTaskComment';
 import {
   GhCliInboundTaskRepository,
   RECENT_OPEN_ISSUE_WINDOW_MS,
@@ -134,6 +139,254 @@ describe('GhCliInboundTaskRepository', () => {
       ).taskRecordsConversation(candidate, 'spaces/AAA/threads/T1'),
     ).resolves.toBe(true);
     expect(runCommand).not.toHaveBeenCalled();
+  });
+
+  const inboundMessage: InboundMessage = {
+    messageId: 'message-1',
+    channel: 'slack',
+    conversationId: 'conversation-1',
+    senderAddress: 'sender@example.com',
+    senderDisplayName: null,
+    sentAtIso: '2026-12-13T00:00:00.000Z',
+    subject: 'Example subject',
+    body: 'Example body',
+    labelIds: [],
+    isSentByMailbox: false,
+  };
+  const inboundHeader = [
+    `Sender: ${inboundMessage.senderAddress}`,
+    `Sent at (UTC): ${inboundMessage.sentAtIso}`,
+    `Channel: ${inboundMessage.channel}`,
+    `Conversation id: ${inboundMessage.conversationId}`,
+    `Subject: ${inboundMessage.subject}`,
+  ].join('\n');
+
+  it('finds an inbound record in an issue body or comment only when all header lines match', async () => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url: issueUrl,
+                title: 'Recorded issue',
+                body: `Intro\n${inboundHeader}`,
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.includes('repos/example-org/example-tasks/issues/1'))
+        return {
+          stdout: JSON.stringify({ body: `Intro\n${inboundHeader}` }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return {
+        stdout: JSON.stringify([
+          { body: 'No matching header', created_at: '2026-12-13T01:00:00Z' },
+        ]),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+    await expect(
+      repository.inboundMessageRecordedOn?.(issueUrl, inboundMessage),
+    ).resolves.toBe(true);
+
+    const noMatchRunner = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url: issueUrl,
+                title: 'Unrecorded issue',
+                body: 'Sender: someone@example.com',
+              },
+            ],
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.includes('repos/example-org/example-tasks/issues/1'))
+        return {
+          stdout: JSON.stringify({ body: 'Sender: someone@example.com' }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return {
+        stdout: JSON.stringify([
+          {
+            body: 'Sender: someone@example.com',
+            created_at: '2026-12-13T01:00:00Z',
+          },
+        ]),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+    const noMatchRepository = new GhCliInboundTaskRepository(
+      { runCommand: noMatchRunner, spawnInteractive: () => undefined },
+      assigneeLogin,
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+    await expect(
+      noMatchRepository.inboundMessageRecordedOn?.(issueUrl, inboundMessage),
+    ).resolves.toBe(false);
+  });
+
+  it('finds a record in the issue body by a direct issue read even when code search returns no hit for the issue', async () => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+    const header = inboundTaskCommentHeaderOf(inboundMessage);
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.includes('repos/example-org/example-tasks/issues/1'))
+        return {
+          stdout: JSON.stringify({ body: `Intro\n${header}` }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+
+    await expect(
+      repository.inboundMessageRecordedOn?.(issueUrl, inboundMessage),
+    ).resolves.toBe(true);
+  });
+
+  it('returns false when the direct issue body and comments do not contain the inbound record header', async () => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.includes('repos/example-org/example-tasks/issues/1'))
+        return {
+          stdout: JSON.stringify({ body: 'No inbound record here' }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+
+    await expect(
+      repository.inboundMessageRecordedOn?.(issueUrl, inboundMessage),
+    ).resolves.toBe(false);
+  });
+
+  it('propagates a direct issue read failure', async () => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.includes('repos/example-org/example-tasks/issues/1'))
+        return {
+          stdout: '',
+          stderr: 'gh: Not Found (HTTP 404)',
+          exitCode: 1,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+
+    await expect(
+      repository.inboundMessageRecordedOn?.(issueUrl, inboundMessage),
+    ).rejects.toThrow('gh: Not Found (HTTP 404)');
+  });
+
+  it('finds a matching issue by exact inbound title and complete header across states', async () => {
+    const title = inboundNewTaskTitleOf(inboundMessage);
+    const items = [
+      {
+        html_url: 'https://github.com/example-org/example-tasks/pull/1',
+        title,
+        body: inboundHeader,
+        pull_request: {
+          url: 'https://api.github.com/repos/example-org/example-tasks/pulls/1',
+        },
+        state: 'open',
+      },
+      {
+        html_url: 'https://github.com/example-org/example-tasks/issues/2',
+        title,
+        body: inboundHeader,
+        state: 'closed',
+      },
+      {
+        html_url: 'https://github.com/example-org/example-tasks/issues/3',
+        title,
+        body: 'Sender: sender@example.com',
+        state: 'open',
+      },
+      {
+        html_url: 'https://github.com/example-org/example-tasks/issues/4',
+        title: 'Different title',
+        body: inboundHeader,
+        state: 'open',
+      },
+    ];
+    const runCommand = jest.fn(async (_program: string, _args: string[]) => ({
+      stdout: JSON.stringify(items),
+      stderr: '',
+      exitCode: 0,
+    }));
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+    await expect(
+      repository.findTaskCreatedFromInboundMessage?.({
+        taskRepository: 'example-org/example-tasks',
+        message: inboundMessage,
+      }),
+    ).resolves.toEqual({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+      title,
+      body: inboundHeader,
+    });
   });
 
   it('searches sender records and keeps only an exact sender line', async () => {

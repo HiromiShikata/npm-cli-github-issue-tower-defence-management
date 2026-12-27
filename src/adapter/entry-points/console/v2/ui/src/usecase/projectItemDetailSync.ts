@@ -15,5 +15,12 @@ export const projectItemDetailSync =
         result.comments,
       );
     }
+    if (result.kind === 'notFound') {
+      await localStore.projectItemDetailRepository.delete(projectItemId);
+      await localStore.commentRepository.replaceForProjectItem(
+        projectItemId,
+        [],
+      );
+    }
     return result.kind;
   };

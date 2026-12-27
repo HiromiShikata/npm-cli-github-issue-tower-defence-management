@@ -157,6 +157,10 @@ import {
 } from '../console/consoleReadApi';
 import { ensureConsoleRunning } from '../console/ensureConsoleRunning';
 import { DEFAULT_WEB_PORT, startWebServer } from '../console/webServer';
+import {
+  createInTmuxListRefresherBindingsResolver,
+  startInTmuxByHumanListRefresher,
+} from '../console/inTmuxByHumanListRefresher';
 import { runServeConsoleDevCommand } from '../console/devEnvironment/serveConsoleDevEnvironment';
 import {
   resolvePreviousConsoleAccessToken,
@@ -1758,6 +1762,19 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     workflowImprovementIssueUrl,
     issueRepository,
   );
+
+  startInTmuxByHumanListRefresher({
+    dataDir: inTmuxDataDir,
+    resolveBindings: createInTmuxListRefresherBindingsResolver({
+      pjcodeToProjectUrl,
+      resolveProject,
+      resolveGithubTokenByProjectUrl,
+      onError: (message) => console.error(message),
+    }),
+    intervalMs: 60000,
+    onError: (message) =>
+      console.error(`Failed to refresh in-tmux-by-human list: ${message}`),
+  });
 
   await startWebServer({
     accessToken,

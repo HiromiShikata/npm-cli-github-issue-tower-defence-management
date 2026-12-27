@@ -1,4 +1,7 @@
-import type { CandidateTask } from '../../domain/entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../../domain/entities/inboundMessage/InboundMessage';
 import type {
   InboundTaskRepository,
   InboundTaskSearchOptions,
@@ -99,6 +102,24 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     if (this.reader.taskRecordsConversation === undefined)
       return Promise.resolve(false);
     return this.reader.taskRecordsConversation(candidate, conversationId);
+  }
+
+  inboundMessageRecordedOn(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<boolean> {
+    if (this.reader.inboundMessageRecordedOn === undefined)
+      return Promise.resolve(false);
+    return this.reader.inboundMessageRecordedOn(issueUrl, message);
+  }
+
+  findTaskCreatedFromInboundMessage(input: {
+    taskRepository: string;
+    message: InboundMessage;
+  }): Promise<CandidateTask | null> {
+    if (this.reader.findTaskCreatedFromInboundMessage === undefined)
+      return Promise.resolve(null);
+    return this.reader.findTaskCreatedFromInboundMessage(input);
   }
 
   findTaskByExactTitleUpdatedSince(input: {

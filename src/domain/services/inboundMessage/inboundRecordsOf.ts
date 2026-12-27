@@ -98,7 +98,11 @@ export const inboundWakePendingOf = (input: {
   return input.outcomes.flatMap((outcome): InboundWakePending[] => {
     const message = messages.get(outcome.messageKey);
     const messageSource = message
-      ? { channel: message.channel, messageId: message.messageId }
+      ? {
+          channel: message.channel,
+          messageId: message.messageId,
+          sentAtIso: message.sentAtIso,
+        }
       : undefined;
     if (
       outcome.outcome === 'actionOnExistingTask' ||
