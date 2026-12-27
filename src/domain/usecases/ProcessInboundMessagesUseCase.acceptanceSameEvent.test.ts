@@ -441,18 +441,18 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
         expectedCommentUrl: otherTaskUrl,
       },
       {
-        name: 'ignore records on the linked task',
+        name: 'ignore leaves the linked task untouched',
         judgement: { category: 'ignore' },
         linkedTasks: [
           task(
             inboundNewTaskBodyOf(
-              message({ messageId: 'ignore records on the linked task' }),
+              message({ messageId: 'ignore leaves the linked task untouched' }),
             ),
           ),
         ],
         mentionedTasks: [],
         expectedCreateCount: 0,
-        expectedCommentUrl: taskUrl,
+        expectedCommentUrl: null,
       },
       {
         name: 'closed linked task follows normal action routing',
