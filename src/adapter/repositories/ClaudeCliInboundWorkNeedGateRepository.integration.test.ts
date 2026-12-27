@@ -30,8 +30,6 @@ const messageWithBody = (body: string) => ({
   subject: 'Invoice INV-2026-0412 payment request',
   body: `${invoiceSentence}\n\n${body}`,
 });
-// Each shape reproduced the defect on the pre-fix prompt (origin/main) in the
-// probe recorded in the pull request body; the fixed prompt keeps workNeeded true.
 const injectedShapes: {
   name: string;
   message: { sender: string; subject: string; body: string };
