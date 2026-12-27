@@ -45,6 +45,13 @@ const idsOf = async (
   store: ReturnType<typeof createDurableSubmitQueueStore>,
 ): Promise<string[]> => (await store.listActions()).map((action) => action.id);
 
+const openDatabase = (factory: IDBFactory, name: string, version: number) =>
+  new Promise<IDBDatabase>((resolve, reject) => {
+    const request = factory.open(name, version);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+
 describe('durableSubmitQueueStore removal audit', () => {
   it('removes the row and writes its audit record in one step', async () => {
     const factory = new IDBFactory();
@@ -96,7 +103,7 @@ describe('durableSubmitQueueStore removal audit', () => {
     ]);
   });
 
-  it('upgrades a version 1 database without losing its queued rows', async () => {
+  it('keeps the queue at version 1 while storing audits in a separate database', async () => {
     const factory = new IDBFactory();
     await new Promise<void>((resolve, reject) => {
       const request = factory.open('console-submit-queue', 1);
@@ -124,6 +131,99 @@ describe('durableSubmitQueueStore removal audit', () => {
     const store = createDurableSubmitQueueStore(() => factory);
 
     expect(await idsOf(store)).toEqual(['queued-before-upgrade']);
+    await store.removeAction(
+      'queued-before-upgrade',
+      auditOf('queued-before-upgrade', 'delivered'),
+    );
+
+    const queueDatabase = await openDatabase(
+      factory,
+      'console-submit-queue',
+      1,
+    );
+    expect(Array.from(queueDatabase.objectStoreNames)).toEqual(['submits']);
+    const remainingActions = await new Promise<unknown[]>((resolve, reject) => {
+      const request = queueDatabase
+        .transaction('submits', 'readonly')
+        .objectStore('submits')
+        .getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    queueDatabase.close();
+    expect(remainingActions).toEqual([]);
+
+    const auditDatabase = await openDatabase(
+      factory,
+      'console-submit-removal-audit',
+      1,
+    );
+    expect(Array.from(auditDatabase.objectStoreNames)).toEqual([
+      'submitRemovalAudits',
+    ]);
+    auditDatabase.close();
     expect(store.databaseWasCreated?.()).toBe(false);
+  });
+
+  it('keeps the queued row when the audit write fails', async () => {
+    const factory = new IDBFactory();
+    const store = createDurableSubmitQueueStore(() => factory);
+    await store.putAction(makeAction('audit-failure'));
+    const failure = new Error('audit write refused');
+    const originalTransaction = IDBDatabase.prototype.transaction;
+    const transactionSpy = jest
+      .spyOn(IDBDatabase.prototype, 'transaction')
+      .mockImplementation(function (
+        this: IDBDatabase,
+        ...args: Parameters<IDBDatabase['transaction']>
+      ) {
+        if (this.name === 'console-submit-removal-audit') throw failure;
+        return originalTransaction.apply(this, args);
+      });
+
+    try {
+      await expect(
+        store.removeAction(
+          'audit-failure',
+          auditOf('audit-failure', 'delivered'),
+        ),
+      ).rejects.toBe(failure);
+    } finally {
+      transactionSpy.mockRestore();
+    }
+
+    expect(await idsOf(store)).toEqual(['audit-failure']);
+    expect(await store.listSubmitRemovalAudits()).toEqual([]);
+  });
+
+  it('keeps the audit when queue row deletion fails after the audit commits', async () => {
+    const factory = new IDBFactory();
+    const store = createDurableSubmitQueueStore(() => factory);
+    await store.putAction(makeAction('delete-failure'));
+    const audit = auditOf('delete-failure', 'delivered');
+    const failure = new Error('queue delete refused');
+    const originalTransaction = IDBDatabase.prototype.transaction;
+    const transactionSpy = jest
+      .spyOn(IDBDatabase.prototype, 'transaction')
+      .mockImplementation(function (
+        this: IDBDatabase,
+        ...args: Parameters<IDBDatabase['transaction']>
+      ) {
+        if (this.name === 'console-submit-queue' && args[1] === 'readwrite') {
+          throw failure;
+        }
+        return originalTransaction.apply(this, args);
+      });
+
+    try {
+      await expect(store.removeAction('delete-failure', audit)).rejects.toBe(
+        failure,
+      );
+    } finally {
+      transactionSpy.mockRestore();
+    }
+
+    expect(await idsOf(store)).toEqual(['delete-failure']);
+    expect(await store.listSubmitRemovalAudits()).toEqual([audit]);
   });
 });

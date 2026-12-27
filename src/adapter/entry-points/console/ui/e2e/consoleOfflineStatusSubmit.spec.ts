@@ -13,7 +13,7 @@ const readPersistedSubmits = (page: Page): Promise<unknown[]> =>
   page.evaluate(
     () =>
       new Promise<unknown[]>((resolve, reject) => {
-        const open = indexedDB.open('console-submit-queue', 2);
+        const open = indexedDB.open('console-submit-queue', 1);
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const db = open.result;
