@@ -39,6 +39,8 @@ const remoteWorker = (name: string): ComposeDashboardRemoteMachine => ({
   cpuPct: 61,
   diskPct: 69,
   load: [33, 78, 75],
+  diskWaitProcessCount: null,
+  swapUsedPercent: null,
 });
 
 describe('formatComposedAtStamp', () => {

@@ -45,8 +45,8 @@ describe('formatMachineStatusLines remote machine table', () => {
       diskPct: 78,
       load: mainLoad,
       cycleMinutes: 0,
-      diskWaitProcessCount: null,
-      swapUsedPercent: null,
+      diskWaitProcessCount: 4,
+      swapUsedPercent: 20,
     };
     expect(
       formatMachineStatusLines(mainStatusWithoutDisks, null, composedAtMs),
@@ -157,7 +157,7 @@ describe('ComposeDashboardUseCase remote machine output', () => {
     };
     expect(new ComposeDashboardUseCase().run(input)).toMatch(
       new RegExp(
-        `^<tt>29&nbsp;13:17${'&nbsp;'.repeat(4)}M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA<\\/tt><br>\\n<tt>`,
+        `^<tt>29&nbsp;13:17${'&nbsp;'.repeat(4)}M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;dw&nbsp;sw<\\/tt><br>\\n<tt>`,
       ),
     );
   });
