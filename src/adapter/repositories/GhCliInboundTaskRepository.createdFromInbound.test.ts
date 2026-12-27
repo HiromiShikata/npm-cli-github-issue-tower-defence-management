@@ -6,6 +6,9 @@ const marker = 'Created from an inbound message by the inbound message ingest.';
 
 describe('GhCliInboundTaskRepository inbound-created task search', () => {
   it('returns every open inbound-created issue in the window, across result pages', async () => {
+    const warnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     const createdAt = (hoursAgo: number) =>
       new Date(
         Date.parse('2026-12-25T00:00:00Z') - hoursAgo * 3600000,
@@ -74,9 +77,14 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
     expect(queryArguments[0]).toContain('created:>=2026-12-24T00:00:00Z');
     expect(argumentsPassed).toContain('sort=created');
     expect(argumentsPassed).toContain('order=desc');
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
   });
 
   it('appends comments for recent inbound tasks and skips tasks without comments', async () => {
+    const warnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     const items = [
       {
         html_url: 'https://github.com/example-org/example-tasks/issues/1',
@@ -131,9 +139,14 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
     expect(runCommand.mock.calls[1][1]).toContain(
       'repos/example-org/example-tasks/issues/1/comments',
     );
+    expect(warnSpy).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
   });
 
   it('returns the issue body when one comment lookup fails', async () => {
+    const warnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     const items = [
       {
         html_url: 'https://github.com/example-org/example-tasks/issues/1',
@@ -180,23 +193,32 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
       new GitHubSearchPacer({ now: () => 0, sleep: async () => undefined }),
     );
 
-    await expect(
-      repository.searchOpenTasksCreatedFromInboundSince(
-        'example-org/example-tasks',
-        '2026-12-24T00:00:00Z',
-      ),
-    ).resolves.toEqual([
-      {
-        issueUrl: items[0].html_url,
-        title: items[0].title,
-        body: `${items[0].body}\n\nFirst comment`,
-      },
-      {
-        issueUrl: items[1].html_url,
-        title: items[1].title,
-        body: items[1].body,
-      },
-    ]);
+    try {
+      await expect(
+        repository.searchOpenTasksCreatedFromInboundSince(
+          'example-org/example-tasks',
+          '2026-12-24T00:00:00Z',
+        ),
+      ).resolves.toEqual([
+        {
+          issueUrl: items[0].html_url,
+          title: items[0].title,
+          body: `${items[0].body}\n\nFirst comment`,
+        },
+        {
+          issueUrl: items[1].html_url,
+          title: items[1].title,
+          body: items[1].body,
+        },
+      ]);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy.mock.calls[0].join(' ')).toContain(items[1].html_url);
+      expect(warnSpy.mock.calls[0].join(' ')).toContain(
+        'comment lookup failed',
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it('limits concurrent comment lookups to four', async () => {
