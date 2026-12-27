@@ -495,6 +495,71 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
     );
   });
 
+  it('records a later action token notice on the task created by an earlier run', async () => {
+    let createdTask: CandidateTask | undefined;
+    const createTask = jest.fn(async (input: { body: string }) => {
+      createdTask = task(input.body, createdTaskUrl);
+      return createdTask;
+    });
+    const commentOnTask = jest.fn(async () => undefined);
+    const repository = repositoryOf({
+      createTask,
+      commentOnTask,
+      searchOpenTasksCreatedFromInboundSince: jest.fn(async () =>
+        createdTask === undefined ? [] : [createdTask],
+      ),
+    });
+    const signInMessage = message({
+      messageId: 'cross-run-login',
+      senderAddress: 'sign-in@example.test',
+      conversationId: 'sign-in-conversation',
+      sentAtIso: '2026-12-25T05:00:00Z',
+      body: 'Sign-in notice.',
+    });
+    const tokenMessage = message({
+      messageId: 'cross-run-token',
+      senderAddress: 'token@example.test',
+      conversationId: 'token-conversation',
+      sentAtIso: '2026-12-25T05:01:00Z',
+      body: 'One-time token notice.',
+    });
+
+    const firstRun = await executeWith({
+      messages: [signInMessage],
+      runTriage: triageReturning([
+        {
+          messageId: signInMessage.messageId,
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+      ]),
+      taskRepository: repository,
+    });
+    const secondRun = await executeWith({
+      messages: [tokenMessage],
+      runTriage: triageReturning([
+        {
+          messageId: tokenMessage.messageId,
+          category: 'action',
+          candidateIssueUrl: createdTaskUrl,
+        },
+      ]),
+      taskRepository: repository,
+    });
+
+    expect(firstRun.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      createdTaskUrl,
+      expect.stringContaining(tokenMessage.body),
+    );
+    expect(secondRun.outcomes).toEqual([
+      expect.objectContaining({
+        issueUrl: createdTaskUrl,
+      }),
+    ]);
+  });
+
   it('records a no-action follow-up with a different subject on the task created in the same run', async () => {
     const signIn = message({
       messageId: 'same-conversation-sign-in',
