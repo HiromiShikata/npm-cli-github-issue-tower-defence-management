@@ -4977,9 +4977,7 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
       ).toBeNull(),
     );
     const queued = onQueueAction.mock.calls[0]?.[0];
-    await expect(queued.commit(0)).rejects.toThrow(
-      'GitHub rejected the write',
-    );
+    await expect(queued.commit(0)).rejects.toThrow('GitHub rejected the write');
 
     const reopened = openModal(view);
     await waitFor(() =>
