@@ -133,16 +133,20 @@ describe('same-event inbound triage contract', () => {
         ...(recentInboundTasks === undefined ? {} : { recentInboundTasks }),
       });
 
-      const recentInboundTaskRule =
-        "name that task's URL as candidateIssueUrl, whether the category is action or record,";
+      const recentInboundTaskRules = [
+        "name that task's URL as candidateIssueUrl, whether the category is action or record,",
+        'or one of the task URLs listed under Recent inbound tasks when the message notifies the same event as that task',
+        'For a message with no candidate task and no Recent inbound task notifying the same event,',
+      ];
 
-      if (hasRecentInboundTaskRule) {
-        expect(prompt).toContain(recentInboundTaskRule);
-        expect(prompt).toContain('## Recent inbound tasks');
-      } else {
-        expect(prompt).not.toContain(recentInboundTaskRule);
-        expect(prompt).not.toContain('## Recent inbound tasks');
+      for (const recentInboundTaskRule of recentInboundTaskRules) {
+        if (hasRecentInboundTaskRule)
+          expect(prompt).toContain(recentInboundTaskRule);
+        else expect(prompt).not.toContain(recentInboundTaskRule);
       }
+      if (hasRecentInboundTaskRule)
+        expect(prompt).toContain('## Recent inbound tasks');
+      else expect(prompt).not.toContain('## Recent inbound tasks');
     },
   );
 
