@@ -10,6 +10,12 @@ export type ConsoleOpenedItemMedia = {
   top: number;
   width: number;
   height: number;
+  visibleInset?: {
+    top: number;
+    right: number;
+    bottom: number;
+    left: number;
+  };
 };
 
 export type ConsoleOpenedItemMediaPageRecord = {
@@ -60,6 +66,29 @@ export const consoleOpenedItemMediaPreviewBeforeBundle = (
         ) {
           throw new Error('Invalid media record');
         }
+        if (mediaRecordValue.visibleInset !== undefined) {
+          const visibleInset = mediaRecordValue.visibleInset as Record<
+            string,
+            unknown
+          > | null;
+          if (
+            visibleInset === null ||
+            typeof visibleInset !== 'object' ||
+            !['top', 'right', 'bottom', 'left'].every(
+              (key) =>
+                typeof visibleInset[key] === 'number' &&
+                Number.isFinite(visibleInset[key]) &&
+                (visibleInset[key] as number) >= 0 &&
+                (key === 'top' || key === 'bottom'
+                  ? (visibleInset[key] as number) <=
+                    (mediaRecordValue.height as number)
+                  : (visibleInset[key] as number) <=
+                    (mediaRecordValue.width as number)),
+            )
+          ) {
+            throw new Error('Invalid media record');
+          }
+        }
         if (
           !mediaRecordValue.source.startsWith('/api/media?') &&
           !mediaRecordValue.source.startsWith('/api/img?')
@@ -74,6 +103,16 @@ export const consoleOpenedItemMediaPreviewBeforeBundle = (
             top: mediaRecordValue.top as number,
             width: mediaRecordValue.width as number,
             height: mediaRecordValue.height as number,
+            ...(mediaRecordValue.visibleInset === undefined
+              ? {}
+              : {
+                  visibleInset: mediaRecordValue.visibleInset as {
+                    top: number;
+                    right: number;
+                    bottom: number;
+                    left: number;
+                  },
+                }),
           },
         ];
       });
@@ -96,6 +135,7 @@ export const consoleOpenedItemMediaPreviewBeforeBundle = (
     preview.style.margin = '0';
     preview.style.padding = '0';
     preview.style.pointerEvents = 'none';
+    preview.style.overflow = 'visible';
     preview.style.zIndex = '2147483647';
     let startedVideo: HTMLVideoElement | undefined;
     for (const mediaRecord of record.media) {
@@ -113,18 +153,22 @@ export const consoleOpenedItemMediaPreviewBeforeBundle = (
       element.style.top = `${mediaRecord.top}px`;
       element.style.width = `${mediaRecord.width}px`;
       element.style.height = `${mediaRecord.height}px`;
+      if (mediaRecord.visibleInset !== undefined) {
+        const { top, right, bottom, left } = mediaRecord.visibleInset;
+        element.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px)`;
+      }
       preview.append(element);
     }
     document.documentElement.append(preview);
     if (startedVideo !== undefined)
       window.consoleOpenedItemStartedVideo = startedVideo;
     const remove = (): void => preview.remove();
-    ['pointerdown', 'keydown', 'wheel'].forEach((eventName) =>
-      document.addEventListener(eventName, remove, { once: true }),
-    );
-    ['hashchange', 'popstate'].forEach((eventName) =>
-      window.addEventListener(eventName, remove, { once: true }),
-    );
+    ['pointerdown', 'keydown', 'wheel'].forEach((eventName) => {
+      document.addEventListener(eventName, remove, { once: true });
+    });
+    ['hashchange', 'popstate'].forEach((eventName) => {
+      window.addEventListener(eventName, remove, { once: true });
+    });
   } catch (cause) {
     console.warn('Failed to display the opened item media preview:', cause);
   }

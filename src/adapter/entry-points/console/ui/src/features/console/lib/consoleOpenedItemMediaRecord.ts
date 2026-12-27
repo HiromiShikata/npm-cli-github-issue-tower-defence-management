@@ -1,10 +1,10 @@
 import { warmStoredPendingConsoleItemVideos } from './consoleItemDetailPrefetch';
-import { retainStoredVideo } from './consoleVideoPrefetch';
 import {
   CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY,
   type ConsoleOpenedItemMedia,
   type ConsoleOpenedItemMediaPageRecord,
 } from './consoleOpenedItemMediaPreview';
+import { retainStoredVideo } from './consoleVideoPrefetch';
 
 const MAX_RECORDED_PAGE_LOCATIONS = 20;
 
@@ -15,7 +15,7 @@ const isMediaSource = (value: unknown): value is string =>
 const isMedia = (value: unknown): value is ConsoleOpenedItemMedia => {
   if (typeof value !== 'object' || value === null) return false;
   const media = value as Record<string, unknown>;
-  return (
+  if (
     (media.kind === 'video' || media.kind === 'image') &&
     isMediaSource(media.source) &&
     ['left', 'top', 'width', 'height'].every(
@@ -26,7 +26,22 @@ const isMedia = (value: unknown): value is ConsoleOpenedItemMedia => {
           ? (media[key] as number) > 0
           : true),
     )
-  );
+  ) {
+    if (media.visibleInset === undefined) return true;
+    if (typeof media.visibleInset !== 'object' || media.visibleInset === null)
+      return false;
+    const visibleInset = media.visibleInset as Record<string, unknown>;
+    return ['top', 'right', 'bottom', 'left'].every(
+      (key) =>
+        typeof visibleInset[key] === 'number' &&
+        Number.isFinite(visibleInset[key]) &&
+        (visibleInset[key] as number) >= 0 &&
+        (key === 'top' || key === 'bottom'
+          ? (visibleInset[key] as number) <= (media.height as number)
+          : (visibleInset[key] as number) <= (media.width as number)),
+    );
+  }
+  return false;
 };
 
 const isPageRecord = (

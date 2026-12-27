@@ -3,7 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import * as path from 'node:path';
 
 const CONSOLE_INDEX_FILE = 'index.html';
-const INLINE_SCRIPT = /<script>([\s\S]*?)<\/script>/g;
+const INLINE_SCRIPT = /<script>([\s\S]*?)<\/script\s*>/gi;
 
 type CachedHashSources = { signature: string; sources: string[] };
 

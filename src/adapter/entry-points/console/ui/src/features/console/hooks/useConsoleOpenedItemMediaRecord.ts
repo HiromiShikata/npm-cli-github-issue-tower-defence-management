@@ -1,10 +1,10 @@
 import { useEffect } from 'react';
-import { recordConsoleOpenedItemMedia } from '../lib/consoleOpenedItemMediaRecord';
-import { CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID } from '../lib/consoleOpenedItemMediaPreview';
 import type {
   ConsoleOpenedItemMedia,
   ConsoleOpenedItemMediaPageRecord,
 } from '../lib/consoleOpenedItemMediaPreview';
+import { CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID } from '../lib/consoleOpenedItemMediaPreview';
+import { recordConsoleOpenedItemMedia } from '../lib/consoleOpenedItemMediaRecord';
 
 const mediaSelector =
   '.console-detail-body video, .console-detail-body img, .console-comment video, .console-comment img';
@@ -21,6 +21,80 @@ export const useConsoleOpenedItemMediaRecord = (
         : new ResizeObserver(() => record());
     const record = (): void => {
       const media: ConsoleOpenedItemMedia[] = [];
+      const clippingRectangles = new Map<Element, DOMRect | null>();
+      const getClippingRectangle = (ancestor: Element): DOMRect | null => {
+        const cachedRectangle = clippingRectangles.get(ancestor);
+        if (cachedRectangle !== undefined) return cachedRectangle;
+        const computedStyle = window.getComputedStyle(ancestor);
+        const isClipping = [
+          computedStyle.overflow,
+          computedStyle.overflowX,
+          computedStyle.overflowY,
+        ].some((overflow) => overflow !== '' && overflow !== 'visible');
+        const rectangle = isClipping ? ancestor.getBoundingClientRect() : null;
+        clippingRectangles.set(ancestor, rectangle);
+        return rectangle;
+      };
+      const getVisibleInset = (
+        element: Element,
+        rectangle: DOMRect,
+      ): NonNullable<ConsoleOpenedItemMedia['visibleInset']> => {
+        const clippingRectanglesToApply: DOMRect[] = [
+          {
+            left: 0,
+            top: 0,
+            right: window.innerWidth,
+            bottom: window.innerHeight,
+          } as DOMRect,
+        ];
+        let ancestor = element.parentElement;
+        while (ancestor !== null) {
+          const clippingRectangle = getClippingRectangle(ancestor);
+          if (clippingRectangle !== null)
+            clippingRectanglesToApply.push(clippingRectangle);
+          ancestor = ancestor.parentElement;
+        }
+        return {
+          top: Math.min(
+            rectangle.height,
+            Math.max(
+              0,
+              ...clippingRectanglesToApply.map(
+                (clippingRectangle) => clippingRectangle.top - rectangle.top,
+              ),
+            ),
+          ),
+          right: Math.min(
+            rectangle.width,
+            Math.max(
+              0,
+              ...clippingRectanglesToApply.map(
+                (clippingRectangle) =>
+                  rectangle.right - clippingRectangle.right,
+              ),
+            ),
+          ),
+          bottom: Math.min(
+            rectangle.height,
+            Math.max(
+              0,
+              ...clippingRectanglesToApply.map(
+                (clippingRectangle) =>
+                  rectangle.bottom - clippingRectangle.bottom,
+              ),
+            ),
+          ),
+          left: Math.min(
+            rectangle.width,
+            Math.max(
+              0,
+              ...clippingRectanglesToApply.map(
+                (clippingRectangle) => clippingRectangle.left - rectangle.left,
+              ),
+            ),
+          ),
+        };
+      };
       document
         .querySelectorAll<HTMLVideoElement | HTMLImageElement>(mediaSelector)
         .forEach((element) => {
@@ -41,13 +115,7 @@ export const useConsoleOpenedItemMediaRecord = (
           ).searchParams.get('itemUrl');
           if (sourceItemUrl !== null && sourceItemUrl !== itemUrl) return;
           const rectangle = element.getBoundingClientRect();
-          if (
-            rectangle.width <= 0 ||
-            rectangle.height <= 0 ||
-            rectangle.top >= window.innerHeight ||
-            rectangle.bottom <= 0
-          )
-            return;
+          if (rectangle.width <= 0 || rectangle.height <= 0) return;
           media.push({
             kind: element instanceof HTMLVideoElement ? 'video' : 'image',
             source,
@@ -55,6 +123,7 @@ export const useConsoleOpenedItemMediaRecord = (
             top: rectangle.top + window.scrollY,
             width: rectangle.width,
             height: rectangle.height,
+            visibleInset: getVisibleInset(element, rectangle),
           });
         });
       if (media.length === 0) return;
