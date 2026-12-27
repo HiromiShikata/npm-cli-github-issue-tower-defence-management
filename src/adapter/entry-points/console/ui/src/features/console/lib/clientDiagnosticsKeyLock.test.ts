@@ -24,7 +24,7 @@ const createLockManager = (lock: object | null) => {
 describe('client diagnostics key lock', () => {
   it('holds a page key lock for the lifetime of the page', async () => {
     const { manager, requests } = createLockManager({});
-    const keyLock = createClientDiagnosticsKeyLock(manager);
+    const keyLock = createClientDiagnosticsKeyLock(manager, async () => true);
 
     keyLock.holdForPageLifetime('console-client-diagnostics:page');
     await Promise.resolve();
@@ -47,7 +47,7 @@ describe('client diagnostics key lock', () => {
 
   it('recovers a key only when its lock is available and waits for recovery', async () => {
     const { manager, requests } = createLockManager({});
-    const keyLock = createClientDiagnosticsKeyLock(manager);
+    const keyLock = createClientDiagnosticsKeyLock(manager, async () => true);
     let recoverStarted = false;
     let releaseRecovery: () => void = () => undefined;
     const recoveryFinished = new Promise<void>((resolve) => {
@@ -85,7 +85,7 @@ describe('client diagnostics key lock', () => {
 
   it('does not recover a page key when its lock is held', async () => {
     const { manager, requests } = createLockManager(null);
-    const keyLock = createClientDiagnosticsKeyLock(manager);
+    const keyLock = createClientDiagnosticsKeyLock(manager, async () => true);
     const recover = jest.fn(async () => undefined);
 
     await keyLock.withAbandonedKey('console-client-diagnostics:page', recover);
@@ -95,7 +95,7 @@ describe('client diagnostics key lock', () => {
   });
 
   it('recovers the legacy key without Web Locks and leaves page keys untouched', async () => {
-    const keyLock = createClientDiagnosticsKeyLock(null);
+    const keyLock = createClientDiagnosticsKeyLock(null, async () => true);
     const recover = jest.fn(async () => undefined);
 
     keyLock.holdForPageLifetime('console-client-diagnostics:page');
@@ -104,6 +104,32 @@ describe('client diagnostics key lock', () => {
       recover,
     );
     await keyLock.withAbandonedKey('console-client-diagnostics:other', recover);
+
+    expect(recover).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not recover the legacy key while another window is open', async () => {
+    const { manager, requests } = createLockManager({});
+    const keyLock = createClientDiagnosticsKeyLock(manager, async () => false);
+    const recover = jest.fn(async () => undefined);
+
+    await keyLock.withAbandonedKey(
+      CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY,
+      recover,
+    );
+
+    expect(requests[0].options).toEqual({ ifAvailable: true });
+    expect(recover).not.toHaveBeenCalled();
+  });
+
+  it('recovers the legacy key when it is the only open window', async () => {
+    const keyLock = createClientDiagnosticsKeyLock(null, async () => true);
+    const recover = jest.fn(async () => undefined);
+
+    await keyLock.withAbandonedKey(
+      CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY,
+      recover,
+    );
 
     expect(recover).toHaveBeenCalledTimes(1);
   });

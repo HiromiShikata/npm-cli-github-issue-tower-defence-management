@@ -7,6 +7,22 @@ import {
 
 const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
+const INCIDENT_ACTION_IDS = [
+  '435bccf9-6f55-4cfe-9eff-73767f0b2ce9',
+  'af8585b8-626f-47c1-aa76-13c5a7a5c47b',
+  '172fe071-3457-4ddc-a5ba-c19709e99e99',
+  'c71ad66f-4dc7-43f1-86e9-79c754eb4655',
+  '79b369b0-5d33-4a9a-bfa2-08c58dd5258d',
+] as const;
+
+const setNextActionId = async (page: Page, actionId: string): Promise<void> => {
+  await page.evaluate((nextActionId) => {
+    Object.defineProperty(crypto, 'randomUUID', {
+      configurable: true,
+      value: () => nextActionId,
+    });
+  }, actionId);
+};
 
 const readPersistedSubmits = (page: Page): Promise<Array<{ id: string }>> =>
   page.evaluate(
@@ -99,6 +115,7 @@ test('offline queued console actions survive reload and produce received, outcom
   };
   let harness: ConsoleE2eHarness | null = null;
   const auxiliaryPages: Page[] = [];
+  let deliveringPage: Page | null = null;
   try {
     harness = await startConsoleE2eHarness({
       productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
@@ -138,6 +155,7 @@ test('offline queued console actions survive reload and produce received, outcom
     const initialCreateCount = harness.createIssueCalls.length;
     const initialStatusCount = countGithubCall(harness, 'updateStatus');
 
+    await setNextActionId(page, INCIDENT_ACTION_IDS[0]);
     await page
       .locator('.console-composer-input')
       .fill('offline status handoff');
@@ -151,6 +169,7 @@ test('offline queued console actions survive reload and produce received, outcom
       .poll(async () => (await readPersistedSubmits(page)).length)
       .toBe(1);
 
+    await setNextActionId(todoPage, INCIDENT_ACTION_IDS[1]);
     await todoPage
       .getByRole('button', { name: 'Close as not planned', exact: true })
       .click();
@@ -158,12 +177,14 @@ test('offline queued console actions survive reload and produce received, outcom
       .poll(async () => (await readPersistedSubmits(page)).length)
       .toBe(2);
 
+    await setNextActionId(statusPageOne, INCIDENT_ACTION_IDS[2]);
     await statusPageOne
       .getByRole('button', { name: /^Awaiting Workspace$/ })
       .click();
     await expect
       .poll(async () => (await readPersistedSubmits(page)).length)
       .toBe(3);
+    await setNextActionId(statusPageTwo, INCIDENT_ACTION_IDS[3]);
     await statusPageTwo
       .getByRole('button', { name: /^Awaiting Workspace$/ })
       .click();
@@ -172,6 +193,7 @@ test('offline queued console actions survive reload and produce received, outcom
       .toBe(4);
 
     await page.goto(harness.appRootUrl);
+    await setNextActionId(page, INCIDENT_ACTION_IDS[4]);
     await page.locator('.console-task-create-button').click();
     await page
       .getByRole('textbox', { name: /title/i })
@@ -188,6 +210,7 @@ test('offline queued console actions survive reload and produce received, outcom
     const queuedActions = await readPersistedSubmits(page);
     expect(queuedActions).toHaveLength(5);
     const actionIds = queuedActions.map((action) => action.id);
+    expect(new Set(actionIds)).toEqual(new Set(INCIDENT_ACTION_IDS));
     const hasQueuedActionId = (line: string): boolean => {
       const prefix = line.startsWith('[console-action-receipt] ')
         ? '[console-action-receipt] '
@@ -204,8 +227,10 @@ test('offline queued console actions survive reload and produce received, outcom
     for (const auxiliaryPage of auxiliaryPages.splice(0)) {
       await auxiliaryPage.close();
     }
-    await page.reload();
-    await expect(page.locator('.console-offline-bar')).toContainText(
+    await page.close();
+    deliveringPage = await context.newPage();
+    await deliveringPage.goto(harness.appRootUrl);
+    await expect(deliveringPage.locator('.console-offline-bar')).toContainText(
       '5 queued',
     );
     await context.setOffline(false);
@@ -311,6 +336,7 @@ test('offline queued console actions survive reload and produce received, outcom
     for (const auxiliaryPage of auxiliaryPages) {
       await auxiliaryPage.close();
     }
+    await deliveringPage?.close();
     await harness?.stop();
   }
 });
