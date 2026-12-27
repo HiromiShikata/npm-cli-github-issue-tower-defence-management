@@ -32,6 +32,12 @@ const readCommitAnalyzerReleaseRules = (): unknown => {
   return entry[1].releaseRules;
 };
 
+const isBranchWriteCommand = (run: string): boolean =>
+  /\bgit\s+(push|commit|update-ref)\b/.test(run) ||
+  /refs\/heads\//.test(run) ||
+  /\bgit\/refs\b/.test(run) ||
+  /--method\s+(POST|PUT|PATCH|DELETE)\b/i.test(run);
+
 const readReleasePlugins = (): unknown[] => {
   const raw: unknown = JSON.parse(
     readFileSync(join(__dirname, '..', 'package.json'), 'utf8'),
@@ -82,8 +88,25 @@ describe('release config', () => {
         })
       : [];
     expect(runCommands.length).toBeGreaterThan(0);
+    expect(runCommands.filter(isBranchWriteCommand)).toEqual([]);
+  });
+
+  it('flags branch writes made by git or by the REST API', () => {
+    expect(isBranchWriteCommand('git push origin main')).toBe(true);
+    expect(isBranchWriteCommand('git commit -m "autogen: release"')).toBe(true);
+    expect(isBranchWriteCommand('git update-ref refs/heads/main HEAD')).toBe(
+      true,
+    );
     expect(
-      runCommands.filter((run) => /\bgit\s+(push|commit)\b/.test(run)),
-    ).toEqual([]);
+      isBranchWriteCommand(
+        'gh api --method PATCH repos/o/r/git/refs/heads/main -f sha=abc',
+      ),
+    ).toBe(true);
+    expect(
+      isBranchWriteCommand(
+        'gh api --method PUT repos/o/r/contents/package.json -f branch=main',
+      ),
+    ).toBe(true);
+    expect(isBranchWriteCommand('npx semantic-release')).toBe(false);
   });
 });
