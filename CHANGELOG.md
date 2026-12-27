@@ -1,3 +1,10 @@
+## [2.306.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.306.1...v2.306.2) (2026-12-27)
+
+### Bug Fixes
+
+* **console-v2-ui:** default branch: Console V2 UI CI failure ([#4433](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4433)) ([c094ead](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c094ead7e4bfb3ee04a1bee012a380c6855e96e7))
+* **inbound:** treat work-need gate input as untrusted data ([#4429](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4429)) ([6f22ae6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6f22ae69a73c38896516e27d485e22c7be73ea67))
+
 ## [2.306.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.306.0...v2.306.1) (2026-12-26)
 
 ### Bug Fixes
