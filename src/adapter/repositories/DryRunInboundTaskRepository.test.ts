@@ -251,9 +251,7 @@ describe('DryRunInboundTaskRepository duplicate checks', () => {
   it.each([true, false])(
     'delegates the created-task lookup and returns %s',
     async (readerResult) => {
-      const issueCreatedFromInboundMessage = jest.fn(
-        async () => readerResult,
-      );
+      const issueCreatedFromInboundMessage = jest.fn(async () => readerResult);
       const reader: InboundTaskRepository = {
         searchOpenTasksMentioning: jest.fn(async () => []),
         searchOpenTasksRecordingConversation: jest.fn(async () => []),

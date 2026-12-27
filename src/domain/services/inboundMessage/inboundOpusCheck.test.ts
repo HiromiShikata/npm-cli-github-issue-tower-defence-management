@@ -64,15 +64,18 @@ describe('inbound Opus check', () => {
       expected:
         'You verify inbound message triage.\nRules:\nRULES\nCriteria:\nCRITERIA\nFor each record:\nmessageId: non-created\nchannel: slack\nsender: slack:U1\nsentAt: 2026-12-13T00:00:00.000Z\nsubject: subject\nbody: body\nHaiku category: record\nlinked issue: none\nOutput only JSON, no prose, no code fence, as a JSON array shaped as:\n[{"messageId":"<id>","correctCategory":"action|record|ignore","correctIssueUrl":"https://github.com/<owner>/<repo>/issues/<n>","reason":"<non-empty explanation>"}]\nEach error item must be an object with exactly the four keys messageId, correctCategory, correctIssueUrl, reason\nmessageId must be one of the messageId values listed above\ncorrectCategory: one of action | record | ignore\ncorrectIssueUrl: null or a GitHub issue URL https://github.com/<owner>/<repo>/issues/<n>\ncorrectCategory record with correctIssueUrl null means a notice that needs nothing and has no destination; correctCategory action with correctIssueUrl null means a new task is needed.\nExample: [{"messageId":"m1","correctCategory":"action","correctIssueUrl":"https://github.com/example-org/example-tasks/issues/1","reason":"wrong"}]\nIf there are no errors, output [] only.',
     },
-  ])('keeps the current prompt byte-for-byte for a $name', ({ item, expected }) => {
-    expect(
-      buildInboundOpusCheckPrompt({
-        rulesText: 'RULES',
-        criteriaText: 'CRITERIA',
-        records: [item],
-      }),
-    ).toBe(expected);
-  });
+  ])(
+    'keeps the current prompt byte-for-byte for a $name',
+    ({ item, expected }) => {
+      expect(
+        buildInboundOpusCheckPrompt({
+          rulesText: 'RULES',
+          criteriaText: 'CRITERIA',
+          records: [item],
+        }),
+      ).toBe(expected);
+    },
+  );
 
   it('annotates an issue created by the Haiku action triage', () => {
     expect(
