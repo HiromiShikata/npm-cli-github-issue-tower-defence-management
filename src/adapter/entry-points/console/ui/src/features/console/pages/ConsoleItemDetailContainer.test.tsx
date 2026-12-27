@@ -2054,11 +2054,12 @@ describe('ConsoleItemDetailContainer', () => {
       );
 
       const replayFetch = jest.fn<Promise<Response>, [string, RequestInit?]>(
-        async () => ({
-          ok: true,
-          status: 200,
-          json: async () => ({}),
-        }) as Response,
+        async () =>
+          ({
+            ok: true,
+            status: 200,
+            json: async () => ({}),
+          }) as Response,
       );
       global.fetch = replayFetch as unknown as typeof fetch;
       await flushPersistedConsoleActions();
