@@ -134,7 +134,6 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
         };
       }
       if (prompts.length === 2) {
-        // Judged before the first batch wrote its task: this judgement is discarded.
         return {
           rawText: JSON.stringify({
             judgements: [

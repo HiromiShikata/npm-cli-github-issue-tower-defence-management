@@ -1056,9 +1056,6 @@ describe('ProcessInboundMessagesUseCase', () => {
         issueUrl: 'https://github.com/o/r/issues/9',
       },
       {
-        // m2 is a later notice in the same conversation, so it is recorded on
-        // the task of m1 (the same-conversation rule); the task still gets both
-        // comments, asserted above.
         messageKey: 'gmail:m2',
         outcome: 'recorded',
         issueUrl: 'https://github.com/o/r/issues/9',

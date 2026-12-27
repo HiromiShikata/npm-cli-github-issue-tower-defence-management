@@ -53,8 +53,6 @@ const recentInboundTaskBodyExcerptOf = (body: string): string =>
     const lines = body.split('\n');
     const headerIndex = lines.findIndex((line) => line.startsWith('Sender: '));
     const bodyStart = headerIndex === -1 ? 2 : headerIndex + 6;
-    // The sent time tells a notification of another sign-in or payment apart from
-    // the one the task records, so it stays in the excerpt with the body.
     const sentAtLine = lines.find((line) =>
       line.startsWith(`${INBOUND_TASK_COMMENT_HEADER_LABELS[1]}: `),
     );

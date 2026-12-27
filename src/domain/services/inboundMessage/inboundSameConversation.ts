@@ -43,8 +43,6 @@ export const inboundSameConversationKeyOfTaskBody = (
   return null;
 };
 
-// A later notice from the same sender in the same conversation is recorded on
-// the open task an earlier notice created, without a judgement by the model.
 export const inboundSameConversationTaskOf = (
   message: ConversationIdentity,
   openInboundTasks: readonly CandidateTask[],

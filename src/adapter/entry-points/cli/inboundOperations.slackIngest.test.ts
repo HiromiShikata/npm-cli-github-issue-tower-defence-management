@@ -7,8 +7,6 @@ import { program } from './index';
 type CommandResult = { stdout: string; stderr: string; exitCode: number };
 const mockRunCommand = jest.fn<Promise<CommandResult>, [string, string[]]>();
 
-// The search pacer waits between GitHub searches on a real timer, which the fake
-// timers of this suite never advance; the suite does not test the pacing itself.
 jest.mock('../../repositories/GitHubSearchPacer', () => {
   const actual = jest.requireActual<
     typeof import('../../repositories/GitHubSearchPacer')

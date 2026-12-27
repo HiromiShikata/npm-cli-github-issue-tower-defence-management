@@ -410,7 +410,6 @@ export class ProcessInboundMessagesUseCase {
   ): Promise<ProcessInboundMessagesResult> {
     const recentInboundTasks: CandidateTask[] = [];
     const sameEventTaskUrlByMessageId = new Map<string, string>();
-    // Keys of the open task each earlier notice was recorded on: a conversation key.
     const taskUrlByRecordKey = new Map<string, string>();
     const onGithubWritten = input.onGithubWritten;
     const outcomes: InboundMessageOutcome[] = [];
@@ -453,8 +452,6 @@ export class ProcessInboundMessagesUseCase {
       this.dependencies.taskRepository
         .searchOpenTasksCreatedFromInboundSince !== undefined
     ) {
-      // Tasks created up to 24 hours before the earliest message of this run can
-      // be the earlier notification of an event this run notifies again.
       const earliestSentAtMs = Math.min(
         ...messagesToTriage.map((message) => Date.parse(message.sentAtIso)),
       );
@@ -1736,10 +1733,6 @@ export class ProcessInboundMessagesUseCase {
     };
   }
 
-  // A notice naming an item that an open task already recorded, from an earlier
-  // run, is the same event as that notice, so it is recorded on that task
-  // without a judgement. Tasks of this run are not searched, so the rule does
-  // not change how notices of one batch are digested.
   private async sameItemIssueUrlOf(
     taskRepository: string,
     message: InboundMessage,
@@ -1820,9 +1813,6 @@ export class ProcessInboundMessagesUseCase {
     try {
       const recentTaskCountInPrompt = recentInboundTasks.length;
       ({ judgements, unjudgedMessageIds } = await runTriageOnce());
-      // Earlier batches of this run may create tasks while this batch is being
-      // judged. Those tasks are the same-run candidates a later notification of
-      // their event must be recorded on, so the judgement is repeated with them.
       await awaitEarlierBatches();
       if (recentInboundTasks.length !== recentTaskCountInPrompt)
         ({ judgements, unjudgedMessageIds } = await runTriageOnce());
@@ -2023,8 +2013,6 @@ export class ProcessInboundMessagesUseCase {
       visitedMessageIds.add(judgement.messageId);
       orderedJudgements.push(judgement);
     };
-    // Notices are acted on in the order they were sent, so a later notice of a
-    // conversation finds the task the earlier one was acted on.
     const sentAtMsOf = (judgement: InboundTriageJudgement): number => {
       const sentAtMs = Date.parse(
         messageById.get(judgement.messageId)?.sentAtIso ?? '',
