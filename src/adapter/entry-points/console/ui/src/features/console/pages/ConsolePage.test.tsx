@@ -22,6 +22,10 @@ import * as consoleApi from '../lib/consoleApi';
 import { writeStoredConsoleLists } from '../lib/consoleDeviceStore';
 import type { ConsoleStoredTab } from '../lib/consoleListSync';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
+import {
+  CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
+  consoleOpenedItemMediaPreviewBeforeBundle,
+} from '../lib/consoleOpenedItemMediaPreview';
 import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
@@ -941,6 +945,76 @@ const commitQueuedActionNow = (container: HTMLElement): void => {
 };
 
 describe('ConsolePage story-list create recovery', () => {
+  it('removes the cached media preview after a loaded route list confirms the opened item is gone', async () => {
+    let listResolve: (response: {
+      ok: boolean;
+      json: () => Promise<Record<string, unknown>>;
+    }) => void = () => {
+      throw new Error('list load resolver was not initialized');
+    };
+    const listLoad = new Promise<{
+      ok: boolean;
+      json: () => Promise<Record<string, unknown>>;
+    }>((resolve) => {
+      listResolve = resolve;
+    });
+    const fetchMock = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null && listMatch[1] === 'prs') return listLoad;
+      if (listMatch !== null) {
+        return {
+          ok: true,
+          json: async () => listPayload(listMatch[1]),
+        };
+      }
+      if (url === '/api/projects') {
+        return { ok: true, json: async () => ({ pjcodes: ['acme'] }) };
+      }
+      return { ok: true, json: async () => ({ body: '# body' }) };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    window.history.replaceState({}, '', '/projects/acme/prs#item/missing');
+    window.localStorage.setItem(
+      'preview-records',
+      JSON.stringify([
+        {
+          pageLocation: `${window.location.pathname}${window.location.hash}`,
+          viewportWidth: window.innerWidth,
+          media: [
+            {
+              kind: 'image',
+              source: '/api/img?url=missing',
+              left: 0,
+              top: 0,
+              width: 10,
+              height: 10,
+            },
+          ],
+        },
+      ]),
+    );
+    consoleOpenedItemMediaPreviewBeforeBundle(
+      'preview-records',
+      CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
+    );
+
+    render(<ConsolePage />);
+    expect(
+      document.getElementById(CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID),
+    ).not.toBeNull();
+
+    listResolve({
+      ok: true,
+      json: async () => ({ ...listPayload('prs'), items: [] }),
+    });
+
+    await waitFor(() => {
+      expect(
+        document.getElementById(CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID),
+      ).toBeNull();
+    });
+  });
+
   it('recovers unsent comment sends before loading comment drafts at startup', () => {
     render(<ConsolePage />);
     expect(

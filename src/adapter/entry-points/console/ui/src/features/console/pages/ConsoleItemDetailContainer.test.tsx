@@ -30,6 +30,7 @@ import {
 } from '../hooks/useConsoleOperations';
 import { useConsoleOverlay } from '../hooks/useConsoleOverlay';
 import { COMMENT_OPERATION_PATH, ConsoleNetworkError } from '../lib/consoleApi';
+import { CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID } from '../lib/consoleOpenedItemMediaPreview';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { registerPendingUploadBatch } from '../lib/pendingUploads';
 import { ResourceCache } from '../lib/resourceCache';
@@ -256,6 +257,67 @@ const DurableSubmitQueueHarness = ({
 };
 
 describe('ConsoleItemDetailContainer', () => {
+  it('keeps the cached media preview until both the body and comments have loaded', async () => {
+    let resolveBody: (value: string) => void = () => {};
+    let resolveComments: (
+      value: (ConsoleComment & { id: number })[],
+    ) => void = () => {};
+    const body = new Promise<string>((resolve) => {
+      resolveBody = resolve;
+    });
+    const comments = new Promise<(ConsoleComment & { id: number })[]>(
+      (resolve) => {
+        resolveComments = resolve;
+      },
+    );
+    const caches = buildCaches();
+    caches.body = new ResourceCache(async () => body);
+    caches.comments = new ResourceCache(async () => comments);
+    document.body.insertAdjacentHTML(
+      'beforeend',
+      `<div id="${CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID}"><img src="/api/img?url=detail"></div>`,
+    );
+
+    const view = render(
+      <ConsoleItemDetailContainer
+        pjcode="acme"
+        tab="todo-by-human"
+        item={issueItem}
+        caches={caches}
+        operations={buildOperations()}
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.parse('2026-06-19T12:00:00.000Z')}
+        onQueueAction={jest.fn()}
+      />,
+    );
+
+    await view.findByText('Loading description...');
+    await view.findByText('Loading comments...');
+    expect(
+      document.getElementById(CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID),
+    ).not.toBeNull();
+
+    resolveBody('# loaded body');
+    await waitFor(() => {
+      expect(view.queryByText('Loading description...')).toBeNull();
+    });
+    expect(
+      document.getElementById(CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID),
+    ).not.toBeNull();
+
+    resolveComments([]);
+    await waitFor(() => {
+      expect(
+        document.getElementById(CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID),
+      ).toBeNull();
+    });
+  });
+
   it('records a pending-upload Comment before claim or draft clearing can fail', () => {
     unsentCommentSendStorage.recordUnsentCommentSend.mockClear();
     const { getByPlaceholderText, getByText } = render(
