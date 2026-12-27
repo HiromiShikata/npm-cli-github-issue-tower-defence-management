@@ -32,4 +32,16 @@ describe('inboundSameItemKeysOf', () => {
       ),
     ).toEqual(['https://shop.example.com/items/104517']);
   });
+
+  it.each([
+    [';', 'https://shop.example.com/items/104517;'],
+    ['.', 'https://shop.example.com/items/104517.'],
+    [',', 'https://shop.example.com/items/104517,'],
+    ['。', 'https://shop.example.com/items/104517。'],
+    ['Japanese text', 'https://shop.example.com/items/104517続報'],
+  ])('returns the bare item URL when followed by %s', (_name, text) => {
+    expect(inboundSameItemKeysOf(text)).toEqual([
+      'https://shop.example.com/items/104517',
+    ]);
+  });
 });

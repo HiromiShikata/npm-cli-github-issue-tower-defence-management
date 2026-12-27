@@ -6,6 +6,7 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+import { inboundNewTaskBodyOf } from '../services/inboundMessage/inboundTaskComment';
 
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
@@ -158,34 +159,34 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
     expect(result.commentOnTask).toHaveBeenCalledTimes(2);
   });
 
-  it('records same-transaction notices from one sender and two counterparties on one task per group', async () => {
+  it('records the same payment reported by two companies on one task when the model links them', async () => {
     const messages = [
-      message({ messageId: 'bank-1', body: 'Payment TX-1001.' }),
+      message({
+        messageId: 'bank-1',
+        conversationId: 'bank-conversation',
+        body: 'Payment of 25.00 received.',
+      }),
       message({
         messageId: 'app-1',
         senderAddress: 'payment-app@example.test',
-        body: 'Payment TX-1001.',
-      }),
-      message({
-        messageId: 'remittance-1',
-        senderAddress: 'remittance-service@example.test',
-        body: 'Payment TX-1001.',
+        conversationId: 'payment-app-conversation',
+        body: 'Payment of 25.00 sent.',
       }),
     ];
     const result = await runWith({
       messages,
       judgements: [
         { messageId: 'bank-1', category: 'action', candidateIssueUrl: 'new' },
-        ...messages.slice(1).map(({ messageId }) => ({
-          messageId,
+        {
+          messageId: 'app-1',
           category: 'record',
-          candidateIssueUrl: null,
-        })),
+          sameEventMessageId: 'bank-1',
+        },
       ],
     });
 
     expect(result.createTask).toHaveBeenCalledTimes(1);
-    expect(result.commentOnTask).toHaveBeenCalledTimes(2);
+    expect(result.commentOnTask).toHaveBeenCalledTimes(1);
     for (const { body } of messages.slice(1)) {
       expect(result.commentOnTask).toHaveBeenCalledWith(
         createdTaskUrl,
@@ -196,16 +197,20 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
 
   it('records a marketplace notice on the open task containing the same item URL', async () => {
     const itemUrl = 'https://example.test/items/2001';
-    const openTask = task(`Existing deal for ${itemUrl} and TX-1001.`);
+    const notice = message({
+      messageId: 'marketplace',
+      senderAddress: 'marketplace@example.test',
+      conversationId: 'conv-marketplace',
+      body: `Item ${itemUrl}; transaction TX-1001.`,
+    });
+    const openTask = task(
+      inboundNewTaskBodyOf({
+        ...notice,
+        body: `Item ${itemUrl} transaction TX-1001.`,
+      }),
+    );
     const result = await runWith({
-      messages: [
-        message({
-          messageId: 'marketplace',
-          senderAddress: 'marketplace@example.test',
-          conversationId: 'conv-marketplace',
-          body: `Item ${itemUrl}; transaction TX-1001.`,
-        }),
-      ],
+      messages: [notice],
       mentionedTasks: [openTask],
       judgements: [
         {
@@ -297,12 +302,12 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
       expect.arrayContaining([
         expect.objectContaining({
           messageKey: 'gmail:token-notice-1',
-          outcome: 'threadMatchedWoken',
+          outcome: 'recorded',
           issueUrl: createdTaskUrl,
         }),
         expect.objectContaining({
           messageKey: 'gmail:token-notice-2',
-          outcome: 'threadMatchedWoken',
+          outcome: 'recorded',
           issueUrl: createdTaskUrl,
         }),
       ]),
@@ -327,7 +332,13 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
       {
         name: 'action creates a new task',
         judgement: { category: 'action', candidateIssueUrl: 'new' },
-        linkedTasks: [task('Open linked task.')],
+        linkedTasks: [
+          task(
+            inboundNewTaskBodyOf(
+              message({ messageId: 'action creates a new task' }),
+            ),
+          ),
+        ],
         mentionedTasks: [],
         expectedCreateCount: 1,
         expectedCommentUrl: null,
@@ -335,15 +346,32 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
       {
         name: 'record uses a different open task',
         judgement: { category: 'record', candidateIssueUrl: otherTaskUrl },
-        linkedTasks: [task('Open linked task.')],
-        mentionedTasks: [task('Different open task.', otherTaskUrl)],
+        linkedTasks: [
+          task(
+            inboundNewTaskBodyOf(
+              message({ messageId: 'record uses a different open task' }),
+            ),
+          ),
+        ],
+        mentionedTasks: [
+          task(
+            'Different open task for bank-sender@example.test.',
+            otherTaskUrl,
+          ),
+        ],
         expectedCreateCount: 0,
         expectedCommentUrl: otherTaskUrl,
       },
       {
         name: 'ignore records on the linked task',
         judgement: { category: 'ignore' },
-        linkedTasks: [task('Open linked task.')],
+        linkedTasks: [
+          task(
+            inboundNewTaskBodyOf(
+              message({ messageId: 'ignore records on the linked task' }),
+            ),
+          ),
+        ],
         mentionedTasks: [],
         expectedCreateCount: 0,
         expectedCommentUrl: taskUrl,
@@ -399,6 +427,109 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
     expect(result.commentOnTask).not.toHaveBeenCalledWith(
       taskUrl,
       expect.anything(),
+    );
+  });
+
+  it('records a token notice from a different conversation on the task from the earlier run', async () => {
+    let createdTask: CandidateTask | undefined;
+    const createTask = jest.fn(async (input: { body: string }) => {
+      createdTask = task(input.body, createdTaskUrl);
+      return createdTask;
+    });
+    const commentOnTask = jest.fn(async () => undefined);
+    const repository = repositoryOf({
+      createTask,
+      commentOnTask,
+      searchOpenTasksCreatedFromInboundSince: jest.fn(async () =>
+        createdTask === undefined ? [] : [createdTask],
+      ),
+    });
+    const firstMessage = message({
+      messageId: 'cross-conversation-login',
+      conversationId: 'login-conversation',
+      sentAtIso: '2026-12-25T03:00:00Z',
+      body: 'Sign-in notice.',
+    });
+    const secondMessage = message({
+      messageId: 'cross-conversation-token',
+      conversationId: 'token-conversation',
+      sentAtIso: '2026-12-25T03:01:00Z',
+      body: 'One-time token notice issued for the sign-in.',
+    });
+
+    const firstRun = await executeWith({
+      messages: [firstMessage],
+      runTriage: triageReturning([
+        {
+          messageId: firstMessage.messageId,
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+      ]),
+      taskRepository: repository,
+    });
+    const secondRun = await executeWith({
+      messages: [secondMessage],
+      runTriage: triageReturning([
+        {
+          messageId: secondMessage.messageId,
+          category: 'record',
+          candidateIssueUrl: createdTaskUrl,
+        },
+      ]),
+      taskRepository: repository,
+    });
+
+    expect(firstRun.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(secondRun.outcomes).toEqual([
+      expect.objectContaining({
+        messageKey: `gmail:${secondMessage.messageId}`,
+        outcome: 'recorded',
+        issueUrl: createdTaskUrl,
+      }),
+    ]);
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      createdTaskUrl,
+      expect.stringContaining(secondMessage.body),
+    );
+  });
+
+  it('records a no-action follow-up with a different subject on the task created in the same run', async () => {
+    const signIn = message({
+      messageId: 'same-conversation-sign-in',
+      conversationId: 'same-conversation',
+      sentAtIso: '2026-12-25T04:00:00Z',
+      subject: 'Sign-in required',
+      body: 'Please sign in.',
+    });
+    const followUp = message({
+      messageId: 'same-conversation-follow-up',
+      conversationId: 'same-conversation',
+      sentAtIso: '2026-12-25T04:01:00Z',
+      subject: 'Additional security information',
+      body: 'This is a follow-up and requires no action.',
+    });
+    const result = await runWith({
+      messages: [signIn, followUp],
+      judgements: [
+        {
+          messageId: signIn.messageId,
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+        {
+          messageId: followUp.messageId,
+          category: 'record',
+          candidateIssueUrl: null,
+        },
+      ],
+    });
+
+    expect(result.createTask).toHaveBeenCalledTimes(1);
+    expect(result.commentOnTask).toHaveBeenCalledWith(
+      createdTaskUrl,
+      expect.stringContaining(followUp.body),
     );
   });
 });
