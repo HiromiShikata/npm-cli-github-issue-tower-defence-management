@@ -4826,6 +4826,7 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
   const renderDetail = (
     operations = buildOperations(),
     item: ConsoleListItem = currentItem,
+    onQueueAction = jest.fn(),
   ) =>
     render(
       <ConsoleItemDetailContainer
@@ -4840,7 +4841,7 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
         storyName="TDPM Console port"
         overlayStatus={null}
         now={Date.parse('2026-12-10T00:00:00.000Z')}
-        onQueueAction={jest.fn()}
+        onQueueAction={onQueueAction}
         pjcode="acme"
       />,
     );
@@ -4883,14 +4884,24 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     {
       field: 'url',
       change: () => ({ value: 'https://github.com/owner/repo/issues/11' }),
+      expectedApiPaths: ['/api/setdependedissueurl'],
     },
-    { field: 'date', change: () => ({ value: '2026-12-15' }) },
-    { field: 'hour', change: () => ({ value: '2' }) },
+    {
+      field: 'date',
+      change: () => ({ value: '2026-12-15' }),
+      expectedApiPaths: ['/api/triage'],
+    },
+    {
+      field: 'hour',
+      change: () => ({ value: '2' }),
+      expectedApiPaths: ['/api/triage'],
+    },
   ])(
-    'writes only the changed $field field and never queues status, navigation, or comment actions',
-    async ({ field, change }) => {
+    'queues only the changed $field field as a background action and never queues status, navigation, or comment actions',
+    async ({ field, change, expectedApiPaths }) => {
       const operations = buildOperations();
-      const view = renderDetail(operations);
+      const onQueueAction = jest.fn();
+      const view = renderDetail(operations, currentItem, onQueueAction);
       const dialog = openModal(view);
       const target =
         field === 'url'
@@ -4906,6 +4917,18 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
           view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
         ).toBeNull(),
       );
+      expect(onQueueAction).toHaveBeenCalledTimes(1);
+      const queued = onQueueAction.mock.calls[0]?.[0];
+      expect(queued.kind).toEqual({ type: 'reactivation_trigger' });
+      expect(queued.skipAdvance).toBe(true);
+      expect(queued.offline.map((payload: { apiPath: string }) => payload.apiPath))
+        .toEqual(expectedApiPaths);
+      expect(operations.replaceDependedIssueUrl).not.toHaveBeenCalled();
+      expect(operations.setNextActionDateValue).not.toHaveBeenCalled();
+      expect(operations.setNextActionHourValue).not.toHaveBeenCalled();
+
+      await queued.commit(0);
+
       expect(operations.setStatus).not.toHaveBeenCalled();
       expect(operations.addComment).not.toHaveBeenCalled();
       expect(operations.replaceDependedIssueUrl).toHaveBeenCalledTimes(
@@ -4919,6 +4942,105 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
       );
     },
   );
+
+  it('closes the dialog and leaves the screen usable while the GitHub writes have not returned', async () => {
+    const operations = buildOperations();
+    operations.setNextActionDateValue = jest.fn(
+      () => new Promise<void>(() => {}),
+    );
+    const onQueueAction = jest.fn();
+    const view = renderDetail(operations, currentItem, onQueueAction);
+    const dialog = openModal(view);
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      { target: { value: '2026-12-15' } },
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    expect(onQueueAction).toHaveBeenCalledTimes(1);
+    expect(view.getByRole('button', { name: 'Reactivation Trigger' })).toBeEnabled();
+  });
+
+  it('clears all three fields as one queued action with null-safe offline payloads', async () => {
+    const operations = buildOperations();
+    const onQueueAction = jest.fn();
+    const view = renderDetail(operations, currentItem, onQueueAction);
+    const dialog = openModal(view);
+    fireEvent.click(
+      view.getByRole('button', { name: 'Clear next action date' }),
+    );
+    fireEvent.click(
+      view.getByRole('button', { name: 'Clear next action hour' }),
+    );
+    fireEvent.change(dialog.querySelector('textarea') as HTMLTextAreaElement, {
+      target: { value: '' },
+    });
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    expect(onQueueAction).toHaveBeenCalledTimes(1);
+    const queued = onQueueAction.mock.calls[0]?.[0];
+    expect(queued.offline).toHaveLength(3);
+    expect(queued.offline[1].requestBody).toEqual(
+      expect.objectContaining({ action: 'set_next_action_date', nextActionDate: '' }),
+    );
+    expect(queued.offline[2].requestBody).toEqual(
+      expect.objectContaining({ action: 'set_next_action_hour', nextActionHour: null }),
+    );
+    expect(queued.offline[0].requestBody).toEqual(
+      expect.objectContaining({ dependedIssueUrl: '' }),
+    );
+    await queued.commit(0);
+    expect(operations.replaceDependedIssueUrl).toHaveBeenCalledWith(
+      currentItem,
+      '',
+    );
+    expect(operations.setNextActionDateValue).toHaveBeenCalledWith(
+      currentItem,
+      '',
+      expect.any(String),
+    );
+    expect(operations.setNextActionHourValue).toHaveBeenCalledWith(
+      currentItem,
+      null,
+      expect.any(String),
+    );
+  });
+
+  it('reverts the saved value shown on reopen when the queued save is uncommitted', async () => {
+    const onQueueAction = jest.fn();
+    const view = renderDetail(buildOperations(), currentItem, onQueueAction);
+    const dialog = openModal(view);
+    fireEvent.change(
+      dialog.querySelector('input[type="date"]') as HTMLInputElement,
+      { target: { value: '2026-12-15' } },
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    const queued = onQueueAction.mock.calls[0]?.[0];
+    await act(async () => {
+      queued.onUncommitted({ status: 'failed', cause: new Error('boom') });
+    });
+    fireEvent.click(view.getByRole('button', { name: 'Reactivation Trigger' }));
+    expect(
+      view.getByRole('dialog', { name: 'Reactivation Trigger' }).querySelector(
+        'input[type="date"]',
+      ),
+    ).toHaveValue('2026-12-14');
+  });
 
   it('shows the saved toast, stays on the same task, and dismisses it after five seconds', async () => {
     jest.useFakeTimers();
