@@ -243,6 +243,7 @@ const NOTIFICATION_PLATFORM_DOMAINS: readonly string[] = [
   'facebook.com',
   'x.com',
   'notion.so',
+  'smarusu.com',
 ];
 
 const isSameOrSubdomainOf = (domain: string, parent: string): boolean =>
@@ -256,6 +257,18 @@ export const domainOfAddress = (address: string): string | null => {
     .trim()
     .toLowerCase();
   return domain === '' ? null : domain;
+};
+
+export const isNotificationPlatformSenderOf = (
+  message: InboundMessage,
+): boolean => {
+  const domain = domainOfAddress(message.senderAddress);
+  return (
+    domain !== null &&
+    NOTIFICATION_PLATFORM_DOMAINS.some((platform) =>
+      isSameOrSubdomainOf(domain, platform),
+    )
+  );
 };
 
 export const counterpartyDomainSearchTermOf = (
