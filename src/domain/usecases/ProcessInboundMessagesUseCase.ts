@@ -42,6 +42,7 @@ import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundS
 import {
   callerPhoneNumberSearchTermOf,
   isNotificationPlatformSenderOf,
+  isOwnDomainSenderOf,
   candidateSearchTermsOf,
   counterpartyDomainSearchTermOf,
   isCallNoticeInboundMessage,
@@ -1157,7 +1158,8 @@ export class ProcessInboundMessagesUseCase {
     if (
       taskRepository.searchOpenTasksRecordingSender !== undefined &&
       message.senderAddress.trim() !== '' &&
-      !isNotificationPlatformSenderOf(message)
+      !isNotificationPlatformSenderOf(message) &&
+      !isOwnDomainSenderOf(message, ownDomains)
     )
       groups.push(
         await taskRepository.searchOpenTasksRecordingSender(
@@ -1166,7 +1168,8 @@ export class ProcessInboundMessagesUseCase {
         ),
       );
     const nameTerms = [
-      ...(isNotificationPlatformSenderOf(message)
+      ...(isNotificationPlatformSenderOf(message) ||
+      isOwnDomainSenderOf(message, ownDomains)
         ? []
         : senderFollowUpSearchTermsOf(message)),
       ...namedSubjectCounterpartyTermsOf(message),

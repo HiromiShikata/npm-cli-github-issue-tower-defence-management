@@ -259,6 +259,17 @@ export const domainOfAddress = (address: string): string | null => {
   return domain === '' ? null : domain;
 };
 
+export const isOwnDomainSenderOf = (
+  message: InboundMessage,
+  ownDomains: readonly string[],
+): boolean => {
+  const domain = domainOfAddress(message.senderAddress);
+  return (
+    domain !== null &&
+    ownDomains.some((own) => isSameOrSubdomainOf(domain, own.toLowerCase()))
+  );
+};
+
 export const isNotificationPlatformSenderOf = (
   message: InboundMessage,
 ): boolean => {
