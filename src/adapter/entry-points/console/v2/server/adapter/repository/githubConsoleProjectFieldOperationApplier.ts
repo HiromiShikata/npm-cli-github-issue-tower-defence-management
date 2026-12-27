@@ -395,6 +395,7 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               target.project,
               stub,
               target.optionId,
+              false,
             )) === 'skipped'
           )
             return { kind: 'rejected', reason: 'operationNotApplicable' };

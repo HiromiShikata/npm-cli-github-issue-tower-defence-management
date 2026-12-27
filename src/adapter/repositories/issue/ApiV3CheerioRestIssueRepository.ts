@@ -1384,10 +1384,12 @@ export class ApiV3CheerioRestIssueRepository
     project: Project,
     issue: Issue,
     statusId: string,
+    cacheRefusedWrite?: boolean,
   ) => Promise<ProjectFieldWriteOutcome | void> = async (
     project,
     issue,
     statusId,
+    cacheRefusedWrite = true,
   ) => {
     let outcome: ProjectFieldWriteOutcome;
     try {
@@ -1406,6 +1408,7 @@ export class ApiV3CheerioRestIssueRepository
       throw error;
     }
     const statusOption = project.status.statuses.find((s) => s.id === statusId);
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
       status: statusOption?.name ?? null,
     });
@@ -2294,15 +2297,14 @@ export class ApiV3CheerioRestIssueRepository
       issue.itemId,
       'update',
     );
+    let outcome: ProjectFieldWriteOutcome | void = undefined;
     try {
-      const outcome =
-        await this.graphqlProjectItemRepository.updateProjectTextField(
-          project.id,
-          dependedIssueUrlField.fieldId,
-          issue.itemId,
-          dependedIssueUrl,
-        );
-      if (outcome === 'skipped') return 'skipped';
+      outcome = await this.graphqlProjectItemRepository.updateProjectTextField(
+        project.id,
+        dependedIssueUrlField.fieldId,
+        issue.itemId,
+        dependedIssueUrl,
+      );
     } catch (error) {
       await this.evictAndThrowStaleProjectItemErrorOrRethrow(
         error,
@@ -2316,6 +2318,7 @@ export class ApiV3CheerioRestIssueRepository
       issue,
       parseDependedIssueUrls(dependedIssueUrl),
     );
+    return outcome;
   };
 
   setIssueAgentField = async (
@@ -2611,13 +2614,13 @@ export class ApiV3CheerioRestIssueRepository
       issue.itemId,
       'clear',
     );
+    let outcome: ProjectFieldWriteOutcome | void = undefined;
     try {
-      const outcome = await this.graphqlProjectItemRepository.clearProjectField(
+      outcome = await this.graphqlProjectItemRepository.clearProjectField(
         project.id,
         fieldId,
         issue.itemId,
       );
-      if (outcome === 'skipped') return 'skipped';
     } catch (error) {
       await this.evictAndThrowStaleProjectItemErrorOrRethrow(
         error,
@@ -2647,6 +2650,7 @@ export class ApiV3CheerioRestIssueRepository
         agentOptionId: null,
       });
     }
+    return outcome;
   };
   createComment = async (issue: Issue, comment: string): Promise<void> => {
     await this.restIssueRepository.createComment(issue.url, comment);
@@ -2701,15 +2705,14 @@ export class ApiV3CheerioRestIssueRepository
       issue.itemId,
       'update',
     );
+    let outcome: ProjectFieldWriteOutcome | void = undefined;
     try {
-      const outcome =
-        await this.graphqlProjectItemRepository.updateProjectTextField(
-          project.id,
-          fieldId,
-          issue.itemId,
-          text,
-        );
-      if (outcome === 'skipped') return 'skipped';
+      outcome = await this.graphqlProjectItemRepository.updateProjectTextField(
+        project.id,
+        fieldId,
+        issue.itemId,
+        text,
+      );
     } catch (error) {
       await this.evictAndThrowStaleProjectItemErrorOrRethrow(
         error,
@@ -2723,6 +2726,7 @@ export class ApiV3CheerioRestIssueRepository
       issue,
       parseDependedIssueUrls(text),
     );
+    return outcome;
   };
   private applyDependedIssueUrlFieldWriteToLaterReads = async (
     project: Project,

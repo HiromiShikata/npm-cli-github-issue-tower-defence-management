@@ -218,6 +218,7 @@ export interface IssueRepository {
     project: Project,
     issue: Issue,
     statusId: string,
+    cacheRefusedWrite?: boolean,
   ) => Promise<ProjectFieldWriteOutcome | void>;
   clearProjectField: (
     project: Project,
