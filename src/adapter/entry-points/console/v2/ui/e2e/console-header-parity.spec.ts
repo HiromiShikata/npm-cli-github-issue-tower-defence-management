@@ -145,6 +145,60 @@ const openProject = async (
   await page.goto('/v2/projects/acme/queued');
 };
 
+const seedPreparationLimitList = async (
+  page: Page,
+  projects: Array<{
+    pjcode: string;
+    repositoryNameWithOwner?: string;
+    maximumPreparingIssuesCount: number | null;
+  }>,
+) => {
+  await page.evaluate((value) => {
+    return new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('tdpm-console-v2');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction(
+          'projectPreparationLimitLists',
+          'readwrite',
+        );
+        transaction.objectStore('projectPreparationLimitLists').put({
+          id: 'current',
+          projects: value,
+          syncedAt: '2026-12-25T00:00:00.000Z',
+        });
+        transaction.oncomplete = () => {
+          database.close();
+          resolve();
+        };
+        transaction.onerror = () => reject(transaction.error);
+      };
+    });
+  }, projects);
+};
+
+const readPendingOperations = async (page: Page) =>
+  page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('tdpm-console-v2');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      const request = database
+        .transaction('pendingOperations')
+        .objectStore('pendingOperations')
+        .getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    database.close();
+    return rows.map((row) =>
+      JSON.parse((row as { valueJson: string }).valueJson),
+    );
+  });
+
 test.describe('V2 header parity acceptance criteria', () => {
   test('AC1 renders the timer band only while running and shows the expired V1 label', async ({
     page,
@@ -581,5 +635,212 @@ test.describe('V2 header parity acceptance criteria', () => {
       expect(geometry.tabHeight).toBeGreaterThan(40);
       expect(geometry.gap).toBe(0);
     }
+  });
+
+  test('AC10 renders max settings at desktop and mobile widths and queues valid values only', async ({
+    page,
+  }) => {
+    for (const viewport of [
+      { width: 1280, height: 800 },
+      { width: 412, height: 850 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await openProject(page);
+      await seedPreparationLimitList(page, [
+        {
+          pjcode: 'acme',
+          repositoryNameWithOwner: 'example/acme',
+          maximumPreparingIssuesCount: 5,
+        },
+      ]);
+      await page.reload();
+
+      const topRow = page
+        .locator('header')
+        .first()
+        .locator(':scope > :first-child');
+      const controls = await topRow
+        .locator('button')
+        .evaluateAll((buttons) =>
+          buttons.map((button) => button.getAttribute('aria-label')),
+        );
+      expect(controls.indexOf('Timer')).toBeLessThan(
+        controls.indexOf('Open max settings'),
+      );
+      await expect(
+        page.getByRole('button', { name: 'Open max settings' }),
+      ).toBeVisible();
+
+      await page.getByRole('button', { name: 'Open max settings' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Max settings' });
+      await expect(dialog).toBeVisible();
+      await expect(
+        dialog.getByLabel('Maximum preparing issues count for acme'),
+      ).toHaveValue('5');
+
+      const requests: string[] = [];
+      page.on('request', (request) => {
+        if (request.method() !== 'GET') requests.push(request.url());
+      });
+      await dialog
+        .getByLabel('Maximum preparing issues count for acme')
+        .fill('7');
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect
+        .poll(() => readPendingOperations(page))
+        .toEqual([
+          {
+            kind: 'ProjectMaximumPreparingIssues',
+            maximumPreparingIssuesCount: 7,
+          },
+        ]);
+      expect(requests.filter((url) => /apply/i.test(url))).toEqual([]);
+    }
+
+    await openProject(page);
+    await seedPreparationLimitList(page, [
+      {
+        pjcode: 'acme',
+        repositoryNameWithOwner: 'example/acme',
+        maximumPreparingIssuesCount: 5,
+      },
+    ]);
+    await page.reload();
+    await page.getByRole('button', { name: 'Open max settings' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Max settings' });
+    const input = dialog.getByLabel('Maximum preparing issues count for acme');
+    for (const invalidValue of ['-1', '1.5']) {
+      await input.fill(invalidValue);
+      await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole('alert')).toBeVisible();
+      await expect.poll(() => readPendingOperations(page)).toEqual([]);
+    }
+  });
+
+  test('AC11 renders and queues create-task controls only for eligible selected projects', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await openProject(page, {
+      stories: [
+        {
+          pjcode: 'acme',
+          storyOptionId: 'story-1',
+          name: 'Story one',
+          color: 'BLUE',
+          description: 'Story',
+          order: 1,
+        },
+      ],
+    });
+    await seedPreparationLimitList(page, [
+      {
+        pjcode: 'acme',
+        repositoryNameWithOwner: 'example/acme',
+        maximumPreparingIssuesCount: null,
+      },
+    ]);
+    await page.reload();
+
+    const topRow = page
+      .locator('header')
+      .first()
+      .locator(':scope > :first-child');
+    const controls = await topRow
+      .locator('button')
+      .evaluateAll((buttons) =>
+        buttons.map((button) => button.getAttribute('aria-label')),
+      );
+    expect(controls.indexOf('Create new task')).toBe(
+      controls.indexOf('Open max settings') + 1,
+    );
+    await expect(
+      page.getByRole('button', { name: 'Create new task' }),
+    ).toBeEnabled();
+    await page.getByRole('button', { name: 'Create new task' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Create new task' });
+    await expect(dialog.getByRole('textbox', { name: /title/i })).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: /body/i })).toBeVisible();
+    await expect(dialog.getByRole('combobox', { name: /story/i })).toHaveText(
+      'Story one',
+    );
+    await dialog.getByRole('textbox', { name: /title/i }).fill('New task');
+    await dialog.getByRole('textbox', { name: /body/i }).fill('Details');
+    await dialog.getByRole('combobox', { name: /story/i }).selectOption({
+      label: 'Story one',
+    });
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect
+      .poll(() => readPendingOperations(page))
+      .toEqual([
+        {
+          kind: 'CreateIssue',
+          nameWithOwner: 'example/acme',
+          title: 'New task',
+          body: 'Details',
+          storyName: 'Story one',
+        },
+      ]);
+
+    await openProject(page);
+    await seedPreparationLimitList(page, [
+      { pjcode: 'acme', maximumPreparingIssuesCount: null },
+    ]);
+    await page.reload();
+    await expect(
+      page.getByRole('button', { name: 'Create new task' }),
+    ).toBeDisabled();
+
+    await openProject(page, { stories: [] });
+    await seedPreparationLimitList(page, [
+      {
+        pjcode: 'acme',
+        repositoryNameWithOwner: 'example/acme',
+        maximumPreparingIssuesCount: null,
+      },
+    ]);
+    await page.reload();
+    await expect(
+      page.getByRole('button', { name: 'Create new task' }),
+    ).toBeDisabled();
+
+    await page.goto('/v2/');
+    await expect(
+      page.getByRole('button', { name: 'Create new task' }),
+    ).toHaveCount(0);
+
+    await openProject(page, {
+      stories: [
+        {
+          pjcode: 'acme',
+          storyOptionId: 'story-1',
+          name: 'Story one',
+          color: 'BLUE',
+          description: 'Story',
+          order: 1,
+        },
+      ],
+    });
+    await seedPreparationLimitList(page, [
+      {
+        pjcode: 'acme',
+        repositoryNameWithOwner: 'example/acme',
+        maximumPreparingIssuesCount: null,
+      },
+    ]);
+    await page.reload();
+    await page.getByRole('button', { name: 'Create new task' }).click();
+    const emptyTitleDialog = page.getByRole('dialog', {
+      name: 'Create new task',
+    });
+    await emptyTitleDialog
+      .getByRole('button', { name: 'Save', exact: true })
+      .click();
+    await expect(emptyTitleDialog).toBeVisible();
+    await expect(emptyTitleDialog.getByRole('alert')).toBeVisible();
+    await expect.poll(() => readPendingOperations(page)).toEqual([]);
   });
 });
