@@ -1212,6 +1212,52 @@ describe('GhCliInboundTaskRepository', () => {
     },
   );
 
+  it('attaches only the non-inbound comment bodies to each returned task when comment bodies are requested', async () => {
+    const runCommand = repositorySearchRunner(
+      [
+        {
+          html_url: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          state: 'open',
+          body: 'Task body mentions 株式会社見本鉄工',
+        },
+      ],
+      {
+        '1': [
+          {
+            body: 'Human note about 株式会社見本鉄工',
+            created_at: '2026-12-20T00:01:00Z',
+          },
+          {
+            body: ingestWrittenComment('09000000001'),
+            created_at: '2026-12-20T00:02:00Z',
+          },
+        ],
+      },
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        '株式会社',
+        { includeComments: true, includeCommentBodies: true },
+      ),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        issueUrl: 'https://github.com/example/tasks/issues/1',
+        commentBodies: ['Human note about 株式会社見本鉄工'],
+      }),
+    ]);
+  });
+
   it('returns a task when an inbound-written comment contains the caller phone number and inbound comments are included', async () => {
     const runCommand = repositorySearchRunner(
       [

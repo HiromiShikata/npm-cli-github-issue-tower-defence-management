@@ -1281,6 +1281,8 @@ export class ProcessInboundMessagesUseCase {
         ['株式会社', '有限会社', '合同会社'].map((form) =>
           taskRepository.searchOpenTasksMentioning(project, form, {
             includeTitle: true,
+            includeComments: true,
+            includeCommentBodies: true,
           }),
         ),
       )),
@@ -1288,7 +1290,11 @@ export class ProcessInboundMessagesUseCase {
     const coresByIssueUrl = new Map(
       boardCorporateTasks.map((task) => [
         task.issueUrl,
-        corporateNameCoresInTextOf(task.title),
+        corporateNameCoresInTextOf(
+          [task.title, task.body ?? '', ...(task.commentBodies ?? [])].join(
+            '\n',
+          ),
+        ),
       ]),
     );
     const readings = await this.companyReadingsOf(

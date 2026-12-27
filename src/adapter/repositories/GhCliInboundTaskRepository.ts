@@ -518,9 +518,21 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         options?.matchAsCounterpartyName === true,
       ),
     );
-    return this.mergeCandidateTasks(recentMatches, filteredItems).slice(
+    const tasks = this.mergeCandidateTasks(recentMatches, filteredItems).slice(
       0,
       candidateLimit,
+    );
+    if (options?.includeCommentBodies !== true) return tasks;
+    return Promise.all(
+      tasks.map(async (task) => {
+        const comments = await this.issueCommentsOf(task.issueUrl);
+        return {
+          ...task,
+          commentBodies: comments
+            .map((comment) => comment.body)
+            .filter((body) => !isInboundTaskCommentBody(body)),
+        };
+      }),
     );
   }
 

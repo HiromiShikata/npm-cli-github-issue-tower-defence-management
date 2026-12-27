@@ -13,6 +13,7 @@ export type InboundTaskSearchOptions = {
   limit?: number;
   includeTitle?: boolean;
   includeComments?: boolean;
+  includeCommentBodies?: boolean;
   includeInboundWrittenComments?: boolean;
   matchAsCounterpartyName?: boolean;
 };

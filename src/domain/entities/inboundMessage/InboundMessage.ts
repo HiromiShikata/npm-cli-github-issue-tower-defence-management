@@ -24,6 +24,7 @@ export type CandidateTask = {
   issueUrl: string;
   title: string;
   body?: string;
+  commentBodies?: string[];
   summary?: string;
   sharedNames?: string[];
   waitsForSenderFollowUp?: boolean;

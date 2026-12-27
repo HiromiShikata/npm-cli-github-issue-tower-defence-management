@@ -54,7 +54,10 @@ type Judgement = {
   candidateIssueUrl?: string | null;
 };
 
-const run = async (judgement: Judgement) => {
+const run = async (
+  judgement: Judgement,
+  boardTasks: CandidateTask[] = [sameCompanyTask, otherCompanyTask],
+) => {
   const runTriage = jest.fn(async ({ prompt }: { prompt: string }) => {
     if (prompt.startsWith('Give the katakana reading')) {
       const readings = Object.entries(readingByCompanyCore)
@@ -80,7 +83,7 @@ const run = async (judgement: Judgement) => {
       _repository: { taskRepository: string; projectUrl: string },
       searchText: string,
     ): Promise<CandidateTask[]> => {
-      if (searchText === '株式会社') return [sameCompanyTask, otherCompanyTask];
+      if (searchText === '株式会社') return boardTasks;
       return [];
     },
   );
@@ -258,6 +261,57 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
 
     expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
       soundAlikeTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.createTask).toHaveBeenCalled();
+  });
+});
+
+describe('ProcessInboundMessagesUseCase company name reading match in the task body and comments', () => {
+  const bodyOnlyTask: CandidateTask = {
+    issueUrl: 'https://github.com/example-owner/example-tasks/issues/52',
+    title: '見積もりの件',
+    body: '株式会社見本鉄工の見積もりについての依頼です。',
+  };
+  const commentOnlyTask: CandidateTask = {
+    issueUrl: 'https://github.com/example-owner/example-tasks/issues/53',
+    title: '依頼の件',
+    commentBodies: ['株式会社見本鉄工から、見積もりの連絡がありました。'],
+  };
+
+  it('reads the company name from the task body and records the voicemail there when the triage judges the same matter', async () => {
+    const fakes = await run(
+      { category: 'record', candidateIssueUrl: bodyOnlyTask.issueUrl },
+      [bodyOnlyTask],
+    );
+
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      bodyOnlyTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+
+  it('reads the company name from the non-inbound comments and records the voicemail there when the triage judges the same matter', async () => {
+    const fakes = await run(
+      { category: 'record', candidateIssueUrl: commentOnlyTask.issueUrl },
+      [commentOnlyTask],
+    );
+
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      commentOnlyTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+
+  it('does not record the voicemail on a comment-only reading match whose matter the triage judges different, and creates a new task as before', async () => {
+    const fakes = await run({ category: 'record', candidateIssueUrl: null }, [
+      commentOnlyTask,
+    ]);
+
+    expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
+      commentOnlyTask.issueUrl,
       expect.any(String),
     );
     expect(fakes.createTask).toHaveBeenCalled();
