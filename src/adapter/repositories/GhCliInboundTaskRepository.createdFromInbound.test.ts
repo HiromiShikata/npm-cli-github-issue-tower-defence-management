@@ -75,4 +75,61 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
     expect(argumentsPassed).toContain('sort=created');
     expect(argumentsPassed).toContain('order=desc');
   });
+
+  it('appends comments for recent inbound tasks and skips tasks without comments', async () => {
+    const items = [
+      {
+        html_url: 'https://github.com/example-org/example-tasks/issues/1',
+        title: 'Task with comments',
+        body: `${marker}\n\nIssue body`,
+        comments: 2,
+        state: 'open',
+        created_at: '2026-12-25T00:00:00Z',
+      },
+      {
+        html_url: 'https://github.com/example-org/example-tasks/issues/2',
+        title: 'Task without comments',
+        body: `${marker}\n\nAnother issue body`,
+        comments: 0,
+        state: 'open',
+        created_at: '2026-12-25T00:00:00Z',
+      },
+    ];
+    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
+      stdout: args.includes('repos/example-org/example-tasks/issues/1/comments')
+        ? JSON.stringify([
+            { body: 'First comment', created_at: '2026-12-25T00:01:00Z' },
+            { body: 'Second comment', created_at: '2026-12-25T00:02:00Z' },
+          ])
+        : JSON.stringify({ total_count: items.length, items }),
+      stderr: '',
+      exitCode: 0,
+    }));
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      'example-login',
+      undefined,
+      new GitHubSearchPacer({ now: () => 0, sleep: async () => undefined }),
+    );
+    const candidates = await repository.searchOpenTasksCreatedFromInboundSince(
+      'example-org/example-tasks',
+      '2026-12-24T00:00:00Z',
+    );
+    expect(candidates).toEqual([
+      {
+        issueUrl: items[0].html_url,
+        title: items[0].title,
+        body: `${items[0].body}\n\nFirst comment\n\nSecond comment`,
+      },
+      {
+        issueUrl: items[1].html_url,
+        title: items[1].title,
+        body: items[1].body,
+      },
+    ]);
+    expect(runCommand).toHaveBeenCalledTimes(2);
+    expect(runCommand.mock.calls[1][1]).toContain(
+      'repos/example-org/example-tasks/issues/1/comments',
+    );
+  });
 });

@@ -6,7 +6,10 @@ import {
   buildInboundTriagePrompt,
   parseInboundTriageOutput,
 } from './inboundTriage';
-import { inboundNewTaskBodyOf } from './inboundTaskComment';
+import {
+  inboundNewTaskBodyOf,
+  inboundTaskCommentBodyOf,
+} from './inboundTaskComment';
 
 const message = (messageId: string): InboundMessage => ({
   messageId,
@@ -105,6 +108,41 @@ describe('same-event inbound triage contract', () => {
     expect(prompt).toContain('Payment of 12.34.');
     expect(prompt).toContain(
       'record a message on one of these tasks only when',
+    );
+  });
+
+  it('renders later inbound headers as recorded lines in body order', () => {
+    const first = message('first');
+    const second = {
+      ...message('second'),
+      sentAtIso: '2026-12-25T01:00:00Z',
+      senderAddress: 'second@example.com',
+      subject: 'Second notice',
+    };
+    const third = {
+      ...message('third'),
+      sentAtIso: '2026-12-25T02:00:00Z',
+      senderAddress: 'third@example.com',
+      subject: 'Third notice',
+    };
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'criteria',
+      items: [{ message: first, candidates: [] }],
+      recentInboundTasks: [
+        {
+          ...task,
+          body: `${inboundNewTaskBodyOf(first)}\n\n${inboundTaskCommentBodyOf(second)}\n\n${inboundTaskCommentBodyOf(third)}`,
+        },
+      ],
+    });
+    expect(prompt).toContain(
+      '  recorded: 2026-12-25T01:00:00Z second@example.com Second notice',
+    );
+    expect(prompt).toContain(
+      '  recorded: 2026-12-25T02:00:00Z third@example.com Third notice',
+    );
+    expect(prompt.indexOf('second@example.com Second notice')).toBeLessThan(
+      prompt.indexOf('third@example.com Third notice'),
     );
   });
 

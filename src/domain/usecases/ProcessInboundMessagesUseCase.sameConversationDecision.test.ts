@@ -123,7 +123,7 @@ const runWithOpenTask = async (input: {
   const runTriage = triageReturning([
     { messageId: input.message.messageId, ...input.judgement },
   ]);
-  await executeWith({
+  const execution = await executeWith({
     messages: [input.message],
     runTriage,
     taskRepository: repositoryOf({
@@ -134,7 +134,7 @@ const runWithOpenTask = async (input: {
       ),
     }),
   });
-  return { createTask, commentOnTask, runTriage };
+  return { createTask, commentOnTask, runTriage, execution };
 };
 
 describe('ProcessInboundMessagesUseCase same-conversation decision', () => {
@@ -165,7 +165,6 @@ describe('ProcessInboundMessagesUseCase same-conversation decision', () => {
       'record without a candidate',
       { category: 'record', candidateIssueUrl: null },
     ],
-    ['ignore', { category: 'ignore' }],
   ])('records a %s judgement on the linked task', async (_name, judgement) => {
     const result = await runWithOpenTask({
       message: message({ messageId: 'follow-up' }),
@@ -178,6 +177,20 @@ describe('ProcessInboundMessagesUseCase same-conversation decision', () => {
       issueUrl,
       expect.stringContaining('Notice body of follow-up.'),
     );
+  });
+
+  it('ignores an ignore judgement on a linked conversation task', async () => {
+    const result = await runWithOpenTask({
+      message: message({ messageId: 'ignored' }),
+      judgement: { category: 'ignore' },
+      task: linkedTask,
+    });
+
+    expect(result.createTask).not.toHaveBeenCalled();
+    expect(result.commentOnTask).not.toHaveBeenCalled();
+    expect(result.execution.outcomes).toEqual([
+      { messageKey: 'gmail:ignored', outcome: 'ignored' },
+    ]);
   });
 
   it('lists the linked open task first in the candidate tasks prompt', async () => {
@@ -363,4 +376,33 @@ describe('ProcessInboundMessagesUseCase same item decision', () => {
         );
     },
   );
+
+  it('ignores an ignore judgement on a linked item task', async () => {
+    const createTask = jest.fn(async () => ({ issueUrl: 'new', title: 'new' }));
+    const commentOnTask = jest.fn(async () => undefined);
+    const inboundMessage = message({
+      messageId: 'ignored-item',
+      conversationId: 'different-thread',
+      body: 'Listing: https://shop.example.com/items/104517',
+    });
+    const result = await executeWith({
+      messages: [inboundMessage],
+      runTriage: triageReturning([
+        { messageId: 'ignored-item', category: 'ignore' },
+      ]),
+      taskRepository: repositoryOf({
+        createTask,
+        commentOnTask,
+        searchOpenTasksMentioning: jest.fn(async () => [
+          { issueUrl, title: 'Listing task', body: 'Earlier listing' },
+        ]),
+      }),
+    });
+
+    expect(createTask).not.toHaveBeenCalled();
+    expect(commentOnTask).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:ignored-item', outcome: 'ignored' },
+    ]);
+  });
 });

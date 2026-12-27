@@ -133,6 +133,24 @@ describe('inboundSameConversationTaskOf', () => {
     expect(inboundSameConversationTaskOf(message, [earlier])).toBe(expected);
   });
 
+  it('matches a later header block in the task body', () => {
+    const task = taskOf(
+      'https://github.com/example-org/example-tasks/issues/9',
+      `${inboundTaskCommentBodyOf(notice({ messageId: 'other', channel: 'gmail', senderAddress: sender, conversationId: 'thread-other' }))}\n\n${inboundTaskCommentBodyOf(notice({ messageId: 'target', channel: 'gmail', senderAddress: sender, conversationId: 'thread-target' }))}`,
+    );
+    expect(
+      inboundSameConversationTaskOf(
+        notice({
+          messageId: 'later',
+          channel: 'gmail',
+          senderAddress: sender,
+          conversationId: 'thread-target',
+        }),
+        [task],
+      ),
+    ).toBe(task);
+  });
+
   it('does not match a message whose conversation id is empty', () => {
     expect(
       inboundSameConversationTaskOf(

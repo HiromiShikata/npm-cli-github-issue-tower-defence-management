@@ -6,7 +6,10 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
-import { inboundNewTaskBodyOf } from '../services/inboundMessage/inboundTaskComment';
+import {
+  inboundNewTaskBodyOf,
+  inboundTaskCommentBodyOf,
+} from '../services/inboundMessage/inboundTaskComment';
 
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
@@ -318,6 +321,81 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
       createdTaskUrl,
       expect.stringContaining(`Conversation id: ${conversationId}`),
     );
+  });
+
+  it('records a later cross-run token notice on the sign-in task', async () => {
+    const signIn = message({
+      messageId: 'cross-run-sign-in',
+      conversationId: 'sign-in-conversation',
+      subject: 'Sign-in notice',
+      body: 'Please sign in.',
+    });
+    const earlierToken = message({
+      messageId: 'cross-run-token',
+      conversationId: 'token-conversation',
+      subject: 'Token notice',
+      body: 'One-time token TX-1001.',
+    });
+    const laterToken = message({
+      messageId: 'cross-run-later-token',
+      conversationId: 'token-conversation',
+      subject: 'Token notice',
+      body: 'One-time token TX-1001.',
+    });
+    const searchOpenTasksCreatedFromInboundSince = jest
+      .fn()
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        task(
+          `${inboundNewTaskBodyOf(signIn)}\n\n${inboundTaskCommentBodyOf(earlierToken)}`,
+          taskUrl,
+        ),
+      ]);
+    const createTask = jest.fn(async () =>
+      task(inboundNewTaskBodyOf(signIn), taskUrl),
+    );
+    const commentOnTask = jest.fn(async () => undefined);
+    const repository = repositoryOf({
+      createTask,
+      commentOnTask,
+      searchOpenTasksCreatedFromInboundSince,
+    });
+
+    await executeWith({
+      messages: [signIn],
+      runTriage: triageReturning([
+        {
+          messageId: signIn.messageId,
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+      ]),
+      taskRepository: repository,
+    });
+    const secondRun = await executeWith({
+      messages: [laterToken],
+      runTriage: triageReturning([
+        {
+          messageId: laterToken.messageId,
+          category: 'record',
+          candidateIssueUrl: null,
+        },
+      ]),
+      taskRepository: repository,
+    });
+
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      taskUrl,
+      expect.stringContaining('One-time token TX-1001.'),
+    );
+    expect(secondRun.outcomes).toEqual([
+      {
+        messageKey: 'gmail:cross-run-later-token',
+        outcome: 'recorded',
+        issueUrl: taskUrl,
+      },
+    ]);
   });
 
   it('applies the judgement destination and closed-task routing rules for a linked message', async () => {
