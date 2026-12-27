@@ -149,6 +149,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
           await project.nextAction.findIssueUrlsWithNextActionSet([
             project.issueUrl,
           ]);
+          await project.status.updateIssueStatus(project.issueUrl, 'Done');
           return {
             outcomes: [{ messageKey: 'chat:m', outcome: 'ignored' }],
             triageUsages: [],
@@ -161,7 +162,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
           chatDelivery(`m${index}`),
         ),
       );
-      expect(project.getAllIssues).toHaveBeenCalledTimes(0);
+      expect(project.getAllIssues).toHaveBeenCalledTimes(1);
       expect(processMessages.beginCycle).toHaveBeenCalledTimes(1);
       expect(processMessages.endCycle).toHaveBeenCalledTimes(1);
     },
@@ -212,6 +213,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
       endCycle: jest.fn(() => project.snapshot.endCycle()),
       execute: jest.fn(async () => {
         await project.status.readIssueStatus(project.issueUrl);
+        await project.status.updateIssueStatus(project.issueUrl, 'Done');
         return {
           outcomes: [{ messageKey: 'chat:m', outcome: 'ignored' }],
           triageUsages: [],
@@ -223,7 +225,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
     await useCase.handleChatDeliveries([chatDelivery('m0')]);
     expect(processMessages.endCycle).toHaveBeenCalledTimes(1);
     await useCase.handleChatDeliveries([chatDelivery('m1')]);
-    expect(project.getAllIssues).toHaveBeenCalledTimes(0);
+    expect(project.getAllIssues).toHaveBeenCalledTimes(2);
     expect(processMessages.beginCycle).toHaveBeenCalledTimes(2);
     expect(processMessages.endCycle).toHaveBeenCalledTimes(2);
   });
@@ -237,10 +239,12 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
         .fn()
         .mockImplementationOnce(async () => {
           await project.status.readIssueStatus(project.issueUrl);
+          await project.status.updateIssueStatus(project.issueUrl, 'Done');
           throw new Error('unit failed');
         })
         .mockImplementationOnce(async () => {
           await project.status.readIssueStatus(project.issueUrl);
+          await project.status.updateIssueStatus(project.issueUrl, 'Done');
           return {
             outcomes: [{ messageKey: 'chat:m1', outcome: 'ignored' }],
             triageUsages: [],
@@ -254,7 +258,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
     ).rejects.toThrow('unit failed');
     expect(processMessages.endCycle).toHaveBeenCalledTimes(1);
     await useCase.handleChatDeliveries([chatDelivery('m1')]);
-    expect(project.getAllIssues).toHaveBeenCalledTimes(0);
+    expect(project.getAllIssues).toHaveBeenCalledTimes(2);
     expect(processMessages.endCycle).toHaveBeenCalledTimes(2);
   });
 });

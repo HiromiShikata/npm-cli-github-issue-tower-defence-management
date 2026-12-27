@@ -329,10 +329,9 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
   it('writes null Gmail history timing for a chat delivery', async () => {
     const fakes = harness();
     await fakes.useCase.handleChatDeliveries([chatDelivery()]);
-    const line = parsedLine(fakes.lines);
-    expect(line.historyFetchedAtIso).toBeNull();
-    expect(line.pullStartedAtIso).toBeNull();
-    expect(line.pullEndedAtIso).toBeNull();
+    expect(parsedLine(fakes.lines).historyFetchedAtIso).toBeNull();
+    expect(parsedLine(fakes.lines).pullStartedAtIso).toBeNull();
+    expect(parsedLine(fakes.lines).pullEndedAtIso).toBeNull();
   });
 
   it.each([

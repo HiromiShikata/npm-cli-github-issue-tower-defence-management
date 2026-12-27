@@ -205,6 +205,7 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
     });
     const { status } = repositoriesWith(fake.repositories, snapshot);
     status.beginCycle();
+    await snapshot.loadProjectIssues();
 
     await expect(status.readIssueStatus(issueUrls[0])).resolves.toMatchObject({
       status: 'Todo',
@@ -219,7 +220,7 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
       status: 'In Progress',
     });
 
-    expect(fake.getAllIssues).toHaveBeenCalledTimes(0);
+    expect(fake.getAllIssues).toHaveBeenCalledTimes(1);
     expect(fake.getIssueByUrl).toHaveBeenCalledWith(issueUrls[0], {
       bypassCache: true,
     });
@@ -235,6 +236,7 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
     const repositories = repositoriesWith(fake.repositories, snapshot);
     repositories.status.beginCycle();
     repositories.nextAction.beginCycle();
+    await snapshot.loadProjectIssues();
 
     await repositories.status.readIssueStatus(issueUrls[0]);
     fake.getIssueByUrl.mockImplementation(async (issueUrl: string) =>
@@ -269,6 +271,7 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
     const repositories = repositoriesWith(fake.repositories, snapshot);
     repositories.status.beginCycle();
     repositories.nextAction.beginCycle();
+    await snapshot.loadProjectIssues();
 
     await repositories.status.readIssueStatus(issueUrls[0]);
     fake.getIssueByUrl.mockImplementation(async (issueUrl: string) => {
@@ -289,7 +292,7 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
       ]),
     ).resolves.toEqual([issueUrls[1]]);
 
-    expect(fake.getAllIssues).toHaveBeenCalledTimes(0);
+    expect(fake.getAllIssues).toHaveBeenCalledTimes(1);
     expect(fake.getIssueByUrl).toHaveBeenCalledWith(issueUrls[0], {
       bypassCache: true,
     });
@@ -363,17 +366,18 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
     const { status } = repositoriesWith(fake.repositories, snapshot);
     status.beginCycle();
     status.beginCycle();
+    await snapshot.loadProjectIssues();
     await status.readIssueStatus(issueUrls[0]);
     status.endCycle();
 
     expect(snapshot.isActive()).toBe(true);
     await status.readIssueStatus(issueUrls[1]);
-    expect(fake.getAllIssues).toHaveBeenCalledTimes(0);
+    expect(fake.getAllIssues).toHaveBeenCalledTimes(1);
 
     status.endCycle();
     expect(snapshot.isActive()).toBe(false);
     await status.readIssueStatus(issueUrls[2]);
-    expect(fake.getAllIssues).toHaveBeenCalledTimes(1);
+    expect(fake.getAllIssues).toHaveBeenCalledTimes(2);
   });
 
   it('performs a fresh full read outside a cycle', async () => {
