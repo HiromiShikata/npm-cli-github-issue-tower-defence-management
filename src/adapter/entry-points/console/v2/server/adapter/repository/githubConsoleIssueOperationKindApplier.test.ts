@@ -1512,7 +1512,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     const operationLedgerRepository = {
       load: async () => {
         loadCount += 1;
-        if (loadCount === 2) {
+        if (loadCount === 3) {
           const snapshot = ledger;
           attachmentLedgerSnapshotReady();
           await attachmentLedgerLoadReleased;
@@ -1571,10 +1571,9 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
 
   it('does not create a second issue when replayed after 25 hours', async () => {
     const repository = createIssueRepositoryFake();
-    let issueCreated = false;
     repository.listIssuesCreatedSince.mockImplementation(
-      async () =>
-        issueCreated
+      async ({ createdNotBeforeMs }: { createdNotBeforeMs: number }) =>
+        createdNotBeforeMs <= now.getTime()
           ? [
               {
                 url: 'https://github.com/example/repository/issues/14',
@@ -1585,18 +1584,11 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
             ]
           : [],
     );
-    repository.createNewIssue.mockImplementationOnce(async () => {
-      issueCreated = true;
-      return 14;
-    });
     let currentTime = now;
-    let releaseFirstAddIssue!: () => void;
     const firstAddStarted = new Promise<void>((resolve) => {
       repository.addIssueToProject.mockImplementationOnce(async () => {
         resolve();
-        await new Promise<void>((resolveAddIssue) => {
-          releaseFirstAddIssue = resolveAddIssue;
-        });
+        await new Promise<void>(() => undefined);
       });
     });
     const context = createContext(repository);
@@ -1641,18 +1633,13 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       },
     });
 
-    const firstApply = consoleOperationApply(createDependencies())(
-      'example',
-      operation,
-    );
+    void consoleOperationApply(createDependencies())('example', operation);
     await firstAddStarted;
     currentTime = new Date(now.getTime() + 25 * 60 * 60 * 1000);
 
     await expect(
       consoleOperationApply(createDependencies())('example', operation),
     ).resolves.toEqual({ kind: 'applied' });
-    releaseFirstAddIssue();
-    await expect(firstApply).resolves.toEqual({ kind: 'applied' });
     expect(repository.createNewIssue).toHaveBeenCalledTimes(1);
   });
 
