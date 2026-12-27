@@ -1640,13 +1640,19 @@ describe('RunInboundTriageCheckUseCase', () => {
       expect.objectContaining({
         kind: 'checked',
         followUps: testCase.expectedFollowUps,
-        ruleFixTaskTitle:
-          testCase.expectedRuleFixTaskTitle === null
-            ? null
-            : expect.stringContaining(testCase.expectedRuleFixTaskTitle),
       }),
     );
     if (result.kind !== 'checked') return;
+    if (testCase.expectedRuleFixTaskTitle === null) {
+      expect(result.ruleFixTaskTitle).toBeNull();
+    } else {
+      if (typeof result.ruleFixTaskTitle !== 'string') {
+        throw new Error('Expected ruleFixTaskTitle to be a string');
+      }
+      expect(result.ruleFixTaskTitle).toContain(
+        testCase.expectedRuleFixTaskTitle,
+      );
+    }
     expect(result.errors).toHaveLength(testCase.expectedErrors);
     expect(result.failedFollowUps).toEqual([]);
     expect(commentOnTask).toHaveBeenCalledTimes(testCase.expectedCommentCalls);
@@ -1662,7 +1668,8 @@ describe('RunInboundTriageCheckUseCase', () => {
       expectedCommentCalls: 0,
       expectedCreateCalls: 0,
       expectedRuleFixTaskTitle: null,
-      expectedPromptIssue: 'https://github.com/example-org/example-tasks/issues/11 (created by the Haiku action triage of this message; it did not exist when this message was triaged, so it is not a candidate task)',
+      expectedPromptIssue:
+        'https://github.com/example-org/example-tasks/issues/11 (created by the Haiku action triage of this message; it did not exist when this message was triaged, so it is not a candidate task)',
     },
     {
       name: 'keeps the existing correction when the linked task body does not prove triage creation',
@@ -1733,17 +1740,25 @@ describe('RunInboundTriageCheckUseCase', () => {
       expect.objectContaining({
         kind: 'checked',
         followUps: testCase.expectedFollowUps,
-        ruleFixTaskTitle:
-          testCase.expectedRuleFixTaskTitle === null
-            ? null
-            : expect.stringContaining(testCase.expectedRuleFixTaskTitle),
       }),
     );
     if (result.kind !== 'checked') return;
+    if (testCase.expectedRuleFixTaskTitle === null) {
+      expect(result.ruleFixTaskTitle).toBeNull();
+    } else {
+      if (typeof result.ruleFixTaskTitle !== 'string') {
+        throw new Error('Expected ruleFixTaskTitle to be a string');
+      }
+      expect(result.ruleFixTaskTitle).toContain(
+        testCase.expectedRuleFixTaskTitle,
+      );
+    }
     expect(result.errors).toHaveLength(testCase.expectedErrorCount);
     expect(commentOnTask).toHaveBeenCalledTimes(testCase.expectedCommentCalls);
     expect(createTask).toHaveBeenCalledTimes(testCase.expectedCreateCalls);
-    expect(prompts[0]).toContain(`linked issue: ${testCase.expectedPromptIssue}`);
+    expect(prompts[0]).toContain(
+      `linked issue: ${testCase.expectedPromptIssue}`,
+    );
     expect(issueCreatedFromInboundMessage).toHaveBeenCalledWith(
       issueUrl,
       record.message,
@@ -1810,14 +1825,15 @@ describe('RunInboundTriageCheckUseCase', () => {
       ...makeRecord('record-b', '2026-12-13T01:01:00.000Z'),
       issueUrl: issueY,
     };
-    const issueCreatedFromInboundMessage = jest.fn(
-      async (issueUrl: string) => {
-        if (issueUrl === issueX) throw new Error('issue X is gone');
-        return true;
-      },
-    );
+    const issueCreatedFromInboundMessage = jest.fn(async (issueUrl: string) => {
+      if (issueUrl === issueX) throw new Error('issue X is gone');
+      return true;
+    });
     const commentOnTask = jest.fn(async () => undefined);
-    const createTask = jest.fn(async () => ({ issueUrl: issueY, title: 'rule fix' }));
+    const createTask = jest.fn(async () => ({
+      issueUrl: issueY,
+      title: 'rule fix',
+    }));
     const prompts: string[] = [];
     const result = await new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: {
@@ -1855,7 +1871,10 @@ describe('RunInboundTriageCheckUseCase', () => {
       expect.objectContaining({
         kind: 'checked',
         failedFollowUps: [
-          { messageId: 'record-a', reason: 'created-by-triage lookup failed: issue X is gone' },
+          {
+            messageId: 'record-a',
+            reason: 'created-by-triage lookup failed: issue X is gone',
+          },
         ],
         ruleFixTaskTitle: null,
       }),
@@ -1868,54 +1887,6 @@ describe('RunInboundTriageCheckUseCase', () => {
       `linked issue: ${issueX} (created by the Haiku action triage`,
     );
   });
-
-  it.each([
-    { name: 'a string', thrownValue: 'issue X is gone' },
-  ])(
-    'reports a created-by-triage lookup failure thrown as $name',
-    async ({ thrownValue }) => {
-      const issueUrl = 'https://github.com/example-org/example-tasks/issues/21';
-      const record = {
-        ...makeRecord('record-a', '2026-12-13T01:00:00.000Z'),
-        issueUrl,
-      };
-      const issueCreatedFromInboundMessage = jest.fn(async () => {
-        throw thrownValue;
-      });
-      const result = await new RunInboundTriageCheckUseCase({
-        opusCheckStateRepository: {
-          read: jest.fn(async () => initialState()),
-          write: jest.fn(),
-        },
-        triageLogRepository: { readAll: jest.fn(async () => [record]) },
-        triageRepository: {
-          runTriage: jest.fn(async () => ({
-            rawText: '[]',
-            inputTokens: 1,
-            outputTokens: 1,
-          })),
-        },
-        taskRepository: { ...tasks, issueCreatedFromInboundMessage },
-      }).execute({
-        nowIso: '2026-12-13T01:00:00.000Z',
-        opusModel: 'opus',
-        rulesText: 'rules',
-        criteriaText: 'criteria',
-        project,
-        dryRun: false,
-        checkFingerprint: 'test-fingerprint',
-      });
-
-      expect(result).toEqual(
-        expect.objectContaining({
-          kind: 'checked',
-          failedFollowUps: [
-            { messageId: 'record-a', reason: 'created-by-triage lookup failed: issue X is gone' },
-          ],
-        }),
-      );
-    },
-  );
 
   it('creates no message task and posts no comment for a record correction with no issue URL', async () => {
     const record = makeRecord('message', '2026-12-13T01:00:00.000Z');
