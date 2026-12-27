@@ -9,9 +9,6 @@ import {
   statusTransitionSyncStateFilePathOf,
 } from './statusTransitionRecorder';
 
-// The GraphQL client is the only network boundary the recorder reaches.
-// It is replaced at module level because the recorder builds its GitHub
-// repository internally and offers no injection point for the request.
 jest.mock('./githubGraphqlClient', () => ({
   postGithubGraphqlJson: jest.fn(),
 }));
