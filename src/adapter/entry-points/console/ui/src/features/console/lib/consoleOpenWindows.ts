@@ -4,42 +4,13 @@ export type ConsoleServiceWorkerContainer = {
   } | null;
 };
 
-type ConsoleMessagePort = {
-  onmessage: ((event: MessageEvent) => void) | null;
-  postMessage: (message: unknown) => void;
-  close: () => void;
-};
-
-type ConsoleMessageChannel = {
-  port1: ConsoleMessagePort;
-  port2: ConsoleMessagePort;
-};
-
-const createConsoleMessageChannel = (): ConsoleMessageChannel => {
-  if (typeof MessageChannel !== 'undefined') {
-    return new MessageChannel() as unknown as ConsoleMessageChannel;
-  }
-  const firstPort: ConsoleMessagePort = {
-    onmessage: null,
-    postMessage: () => undefined,
-    close: () => undefined,
-  };
-  const secondPort: ConsoleMessagePort = {
-    onmessage: null,
-    postMessage: (message: unknown) => {
-      firstPort.onmessage?.({ data: message } as MessageEvent);
-    },
-    close: () => undefined,
-  };
-  return { port1: firstPort, port2: secondPort };
-};
-
 export const isOnlyConsoleWindowOpen = async (
   container: ConsoleServiceWorkerContainer | null,
 ): Promise<boolean> => {
   if (container === null || container.controller === null) return false;
 
-  const channel = createConsoleMessageChannel();
+  const controller = container.controller;
+  const channel = new MessageChannel();
   return new Promise<boolean>((resolve) => {
     let settled = false;
     const finish = (result: boolean): void => {
@@ -54,10 +25,9 @@ export const isOnlyConsoleWindowOpen = async (
     };
     const timeoutId = setTimeout(() => finish(false), 3000);
     try {
-      container.controller?.postMessage({ type: 'console-window-count' }, [
-        channel.port2 as unknown as Transferable,
-      ]);
-    } catch {
+      controller.postMessage({ type: 'console-window-count' }, [channel.port2]);
+    } catch (cause) {
+      console.warn(cause);
       finish(false);
     }
   });
