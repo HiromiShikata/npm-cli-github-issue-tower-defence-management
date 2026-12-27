@@ -18,6 +18,22 @@ import {
   runIngestSlackInboundMessages,
 } from './inboundOperations';
 
+// The search pacer waits 2.1 seconds between GitHub searches; each ingest run makes
+// several searches, which exceeds the test timeout. This suite does not test pacing.
+jest.mock('../../repositories/GitHubSearchPacer', () => {
+  const actual = jest.requireActual<
+    typeof import('../../repositories/GitHubSearchPacer')
+  >('../../repositories/GitHubSearchPacer');
+  return {
+    ...actual,
+    GitHubSearchPacer: class extends actual.GitHubSearchPacer {
+      constructor() {
+        super({ sleep: async () => undefined });
+      }
+    },
+  };
+});
+
 const issueUrl = 'https://github.com/example-org/example-tasks/issues/7';
 
 type TestPaths = {

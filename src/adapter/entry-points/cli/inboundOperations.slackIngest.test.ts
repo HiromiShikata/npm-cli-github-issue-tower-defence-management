@@ -912,6 +912,13 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
           args[1].includes('/issues?state=open')
         )
           return { stdout: '[]', stderr: '', exitCode: 0 };
+        if (
+          program === 'gh' &&
+          args[0] === 'api' &&
+          args[1]?.startsWith('repos/') &&
+          args[1].includes('/issues?state=open')
+        )
+          return { stdout: '[]', stderr: '', exitCode: 0 };
         throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
       });
       const { output } = await runIngestCli(fixture);

@@ -254,4 +254,94 @@ describe('ProcessInboundMessagesUseCase same sender in the same conversation', (
       expect.anything(),
     );
   });
+  it('records a later notice on the task its earlier same-conversation notice was recorded on', async () => {
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/60',
+      title: 'Other task',
+    }));
+    const commentOnTask = jest.fn(async () => undefined);
+    const runTriage = jest.fn(async () => ({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'first',
+            category: 'record',
+            candidateIssueUrl: ISSUE_URL,
+          },
+          { messageId: 'second', category: 'action', candidateIssueUrl: 'new' },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+
+    await executeWith({
+      messages: [
+        message({
+          messageId: 'first',
+          senderAddress: 'service@example.com',
+          conversationId: 'thread-a',
+        }),
+        message({
+          messageId: 'second',
+          senderAddress: 'service@example.com',
+          conversationId: 'thread-a',
+          sentAtIso: '2026-12-25T00:00:05Z',
+        }),
+      ],
+      runTriage,
+      taskRepository: repositoryOf({
+        createTask,
+        commentOnTask,
+        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => [
+          {
+            issueUrl: ISSUE_URL,
+            title: 'Earlier sign-in task',
+            body: inboundTaskBody({
+              senderAddress: 'other@example.com',
+              conversationId: 'thread-z',
+            }),
+          },
+        ]),
+      }),
+    });
+
+    expect(createTask).not.toHaveBeenCalled();
+    expect(commentOnTask).toHaveBeenCalledWith(
+      ISSUE_URL,
+      expect.stringContaining('Notice body of second.'),
+    );
+  });
+  it('acts on the earlier notice first when the model lists the later one first', async () => {
+    const createTask = jest.fn(async () => ({
+      issueUrl: ISSUE_URL,
+      title: 'Sign-in task',
+    }));
+    const commentOnTask = jest.fn(async () => undefined);
+    const runTriage = everyMessageIsNewTask(['second', 'first']);
+
+    await executeWith({
+      messages: [
+        message({
+          messageId: 'second',
+          senderAddress: 'service@example.com',
+          conversationId: 'thread-a',
+          sentAtIso: '2026-12-25T00:00:05Z',
+        }),
+        message({
+          messageId: 'first',
+          senderAddress: 'service@example.com',
+          conversationId: 'thread-a',
+        }),
+      ],
+      runTriage,
+      taskRepository: repositoryOf({ createTask, commentOnTask }),
+    });
+
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      ISSUE_URL,
+      expect.stringContaining('Notice body of second.'),
+    );
+  });
 });

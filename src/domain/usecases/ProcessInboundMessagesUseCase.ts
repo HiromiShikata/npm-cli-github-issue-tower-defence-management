@@ -16,7 +16,10 @@ import {
   type InboundSkipReason,
 } from '../services/inboundMessage/inboundMessageSkip';
 import { spaceNameOfThreadName } from '../services/inboundMessage/inboundThreadKey';
-import { inboundSameConversationTaskOf } from '../services/inboundMessage/inboundSameConversation';
+import {
+  inboundSameConversationKeyOf,
+  inboundSameConversationTaskOf,
+} from '../services/inboundMessage/inboundSameConversation';
 import { excludingRuleFixTasks } from '../services/inboundMessage/inboundRuleFixTaskExclusion';
 import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
 import {
@@ -406,6 +409,7 @@ export class ProcessInboundMessagesUseCase {
   ): Promise<ProcessInboundMessagesResult> {
     const recentInboundTasks: CandidateTask[] = [];
     const sameEventTaskUrlByMessageId = new Map<string, string>();
+    const taskUrlByConversationKey = new Map<string, string>();
     const onGithubWritten = input.onGithubWritten;
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
@@ -953,6 +957,7 @@ export class ProcessInboundMessagesUseCase {
             },
             recentInboundTasks,
             sameEventTaskUrlByMessageId,
+            taskUrlByConversationKey,
             () => earlierBatchesCompletion,
           );
         } finally {
@@ -1762,6 +1767,7 @@ export class ProcessInboundMessagesUseCase {
     acquireGithubTurn?: () => Promise<() => void>,
     recentInboundTasks: CandidateTask[] = [],
     sameEventTaskUrlByMessageId: Map<string, string> = new Map(),
+    taskUrlByConversationKey: Map<string, string> = new Map(),
     awaitEarlierBatches: () => Promise<void> = async () => undefined,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
@@ -1995,7 +2001,17 @@ export class ProcessInboundMessagesUseCase {
       visitedMessageIds.add(judgement.messageId);
       orderedJudgements.push(judgement);
     };
-    judgements.forEach(visitJudgement);
+    // Notices are acted on in the order they were sent, so a later notice of a
+    // conversation finds the task the earlier one was acted on.
+    const sentAtMsOf = (judgement: InboundTriageJudgement): number => {
+      const sentAtMs = Date.parse(
+        messageById.get(judgement.messageId)?.sentAtIso ?? '',
+      );
+      return Number.isNaN(sentAtMs) ? 0 : sentAtMs;
+    };
+    [...judgements]
+      .sort((a, b) => sentAtMsOf(a) - sentAtMsOf(b))
+      .forEach(visitJudgement);
     for (const judgement of orderedJudgements) {
       const message = messageById.get(judgement.messageId);
       if (
@@ -2122,12 +2138,16 @@ export class ProcessInboundMessagesUseCase {
       if (failedContinuationMessageIds.has(judgement.messageId)) continue;
       const messageKey = inboundMessageKeyOf(message);
       try {
-        const sameConversationTask = inboundSameConversationTaskOf(
-          message,
-          recentInboundTasks,
-        );
+        const sameConversationIssueUrl =
+          message.conversationId === ''
+            ? undefined
+            : (taskUrlByConversationKey.get(
+                inboundSameConversationKeyOf(message),
+              ) ??
+              inboundSameConversationTaskOf(message, recentInboundTasks)
+                ?.issueUrl);
         const effectiveJudgement: InboundTriageJudgement =
-          sameConversationTask !== undefined
+          sameConversationIssueUrl !== undefined
             ? {
                 messageId: judgement.messageId,
                 category:
@@ -2136,7 +2156,7 @@ export class ProcessInboundMessagesUseCase {
                     : ('record' as const),
                 destination: {
                   kind: 'existingTask',
-                  issueUrl: sameConversationTask.issueUrl,
+                  issueUrl: sameConversationIssueUrl,
                 },
               }
             : 'destination' in judgement &&
@@ -2187,6 +2207,11 @@ export class ProcessInboundMessagesUseCase {
         const issueUrl = 'issueUrl' in body ? body.issueUrl : null;
         if (issueUrl !== null)
           sameEventTaskUrlByMessageId.set(judgement.messageId, issueUrl);
+        if (issueUrl !== null && message.conversationId !== '')
+          taskUrlByConversationKey.set(
+            inboundSameConversationKeyOf(message),
+            issueUrl,
+          );
         const createdTask =
           body.outcome === 'ownerReplyTaskRouted' && body.createdOwnerReplyTask
             ? body.ownerReplyIssueUrl
