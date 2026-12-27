@@ -131,21 +131,25 @@ const createNextActionHourDraft = (
   value: { nextActionHour },
 });
 
-const createReviewDraft = (
+export const createReviewDraft = (
   action: Extract<ProjectItemDetailAction, { type: 'SubmitPullRequestReview' }>,
   projectItemId: string,
-): PendingOperationDraft => ({
-  operationId: crypto.randomUUID(),
-  projectItemId,
-  kind: 'Review',
-  value: {
-    reviewAction:
-      action.action === 'approved & merged'
-        ? 'approveAndMerge'
-        : 'requestChanges',
-    commentBody: action.action,
-  },
-});
+  displayedHeadSha: string | undefined,
+): PendingOperationDraft => {
+  const approveAndMerge = action.action === 'approved & merged';
+  return {
+    operationId: crypto.randomUUID(),
+    projectItemId,
+    kind: 'Review',
+    value: {
+      reviewAction: approveAndMerge ? 'approveAndMerge' : 'requestChanges',
+      commentBody: action.action,
+      ...(approveAndMerge && displayedHeadSha !== undefined
+        ? { displayedHeadSha }
+        : {}),
+    },
+  };
+};
 
 export type ProjectItemDetailScreenState = {
   screen: ScreenData | null;
@@ -266,7 +270,13 @@ export const useProjectItemDetailScreen = (
                   ]),
             ]
           : action.type === 'SubmitPullRequestReview'
-            ? [createReviewDraft(action, projectItemId)]
+            ? [
+                createReviewDraft(
+                  action,
+                  projectItemId,
+                  screen.itemDetail?.detail?.pullRequest?.commits.at(-1)?.sha,
+                ),
+              ]
             : action.type === 'CommentAndClose'
               ? [
                   {
