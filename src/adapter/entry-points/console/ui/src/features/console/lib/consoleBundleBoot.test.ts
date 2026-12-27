@@ -17,7 +17,7 @@ const videoWithReadyState = (readyState: number): HTMLVideoElement => {
 };
 
 const builtIndexHtml = (): string =>
-  '<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" crossorigin src="/assets/index-HASH.js"></script></body></html>';
+  '<!doctype html><html><head><meta charset="utf-8"><script type="module" crossorigin src="/assets/index-HASH.js"></script><link rel="modulepreload" crossorigin href="/assets/library-X.js"></head><body><div id="root"></div></body></html>';
 
 const uninstrumentedConsoleBundleBoot = (): {
   deferConsoleBundleUntilPreviewVideo: (html: string) => string;
@@ -46,6 +46,7 @@ describe('console bundle boot', () => {
   afterEach(() => {
     jest.useRealTimers();
     delete window.consoleOpenedItemStartedVideo;
+    document.body.innerHTML = '';
   });
 
   it('uses the 300ms preview wait limit', () => {
@@ -99,31 +100,66 @@ describe('console bundle boot', () => {
         builtIndexHtml(),
       );
     const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/i)?.[1];
-    const bundlePath = html.match(/(?:src|href)="(\/assets\/[^"]+)"/g);
     const video = videoWithReadyState(1);
-    const startedBundles: string[] = [];
 
     expect(html).toContain(
       '<link rel="modulepreload" crossorigin href="/assets/index-HASH.js">',
     );
+    expect(html).toContain(
+      '<link rel="modulepreload" crossorigin href="/assets/index-HASH.js"></head>',
+    );
+    expect(html).toContain(
+      '<script type="text/plain" data-console-bundle src="/assets/index-HASH.js"></script>',
+    );
     expect(html).not.toContain(
       '<script type="module" crossorigin src="/assets/index-HASH.js"></script>',
     );
-    expect(bundlePath).toEqual(['href="/assets/index-HASH.js"']);
+    expect(html.match(/(?:src|href)="(\/assets\/[^"]+)"/g)).toEqual([
+      'href="/assets/library-X.js"',
+      'href="/assets/index-HASH.js"',
+      'src="/assets/index-HASH.js"',
+    ]);
     expect(inlineScript).toBeDefined();
+    const bodyHtml = html.match(/<body>([\s\S]*?)<\/body>/i)![1];
+    expect(bodyHtml).toMatch(
+      /^<div id="root"><\/div><script type="text\/plain" data-console-bundle src="\/assets\/index-HASH\.js"><\/script><script>[\s\S]*<\/script>$/,
+    );
+    document.body.innerHTML = bodyHtml;
     window.consoleOpenedItemStartedVideo = video;
 
-    const executableScript = inlineScript!.replace(
-      /import\(\s*(['"])\/assets\/index-HASH\.js\1\s*\)/,
-      "recordBundleStart('/assets/index-HASH.js')",
-    );
-    new Function('recordBundleStart', executableScript)((bundlePath: string) =>
-      startedBundles.push(bundlePath),
-    );
+    new Function(inlineScript!)();
 
-    expect(startedBundles).toEqual([]);
+    expect(document.querySelectorAll('script[type="module"]')).toHaveLength(0);
     video.dispatchEvent(new Event('loadeddata'));
-    expect(startedBundles).toEqual(['/assets/index-HASH.js']);
+    const appendedModuleScript = document.querySelector(
+      'script[type="module"][crossorigin]',
+    );
+    expect(appendedModuleScript).not.toBeNull();
+    expect(appendedModuleScript).toHaveAttribute(
+      'src',
+      '/assets/index-HASH.js',
+    );
+  });
+
+  it('executes the generated inline script immediately without a preview video', () => {
+    const html =
+      uninstrumentedConsoleBundleBoot().deferConsoleBundleUntilPreviewVideo(
+        builtIndexHtml(),
+      );
+    const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/i)?.[1];
+
+    document.body.innerHTML = html.match(/<body>([\s\S]*?)<\/body>/i)![1];
+    window.consoleOpenedItemStartedVideo = undefined;
+    new Function(inlineScript!)();
+
+    const appendedModuleScript = document.querySelector(
+      'script[type="module"][crossorigin]',
+    );
+    expect(appendedModuleScript).not.toBeNull();
+    expect(appendedModuleScript).toHaveAttribute(
+      'src',
+      '/assets/index-HASH.js',
+    );
   });
 
   it('leaves development HTML without the built module script unchanged', () => {
