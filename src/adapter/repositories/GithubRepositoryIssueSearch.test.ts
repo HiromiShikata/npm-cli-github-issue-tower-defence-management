@@ -21,29 +21,8 @@ const pageOf = (input: {
   rateLimit: { remaining: input.remaining },
 });
 
-type RoundThreeSearchInput = {
-  owner: string;
-  repo: string;
-  projectId: string;
-  since: string;
-  until: string;
-  graphqlRateLimitFloor: number;
-  initialRemainingGraphqlRequestCount?: number | null;
-  fetchGraphql: (query: string) => Promise<unknown>;
-};
-
-type RoundThreeSearchResult = {
-  issues: Array<{ url: string; createdAt: string; updatedAt: string | null }>;
-  graphqlCallCount: number;
-  stoppedForRateLimit: boolean;
-  remainingGraphqlRequestCount: number | null;
-  truncatedDays: string[];
-};
-
-const fetchRepositoryIssueSummariesUpdatedSinceForRoundThree =
-  fetchRepositoryIssueSummariesUpdatedSince as unknown as (
-    input: RoundThreeSearchInput,
-  ) => Promise<RoundThreeSearchResult>;
+const fetchRepositoryIssueSummariesUpdatedSinceForProjectAndDayWindows =
+  fetchRepositoryIssueSummariesUpdatedSince;
 
 const issueNodeOf = (input: {
   number: number;
@@ -131,8 +110,8 @@ describe('fetchRepositoryIssueSummariesUpdatedSince', () => {
     ];
     const fetchedQueries: string[] = [];
 
-    const result = await fetchRepositoryIssueSummariesUpdatedSinceForRoundThree(
-      {
+    const result =
+      await fetchRepositoryIssueSummariesUpdatedSinceForProjectAndDayWindows({
         owner: 'example-org',
         repo: 'example-repo',
         projectId: 'PVT_example_1',
@@ -143,8 +122,7 @@ describe('fetchRepositoryIssueSummariesUpdatedSince', () => {
           fetchedQueries.push(query);
           return responses.shift();
         },
-      },
-    );
+      });
 
     expect(result).toEqual({
       issues: [
@@ -183,8 +161,8 @@ describe('fetchRepositoryIssueSummariesUpdatedSince', () => {
         nodes: [issueNodeOf({ number: 1, projectIds: ['PVT_example_1'] })],
       }),
     );
-    const result = await fetchRepositoryIssueSummariesUpdatedSinceForRoundThree(
-      {
+    const result =
+      await fetchRepositoryIssueSummariesUpdatedSinceForProjectAndDayWindows({
         owner: 'example-org',
         repo: 'example-repo',
         projectId: 'PVT_example_1',
@@ -192,15 +170,14 @@ describe('fetchRepositoryIssueSummariesUpdatedSince', () => {
         until: '2026-01-10',
         graphqlRateLimitFloor: 10,
         fetchGraphql,
-      },
-    );
+      });
     expect(result.truncatedDays).toEqual(['2026-01-10']);
   });
 
   test('stops before a request when the known remaining count is below the floor', async () => {
     const fetchGraphql = jest.fn();
-    const result = await fetchRepositoryIssueSummariesUpdatedSinceForRoundThree(
-      {
+    const result =
+      await fetchRepositoryIssueSummariesUpdatedSinceForProjectAndDayWindows({
         owner: 'example-org',
         repo: 'example-repo',
         projectId: 'PVT_example_1',
@@ -209,8 +186,7 @@ describe('fetchRepositoryIssueSummariesUpdatedSince', () => {
         graphqlRateLimitFloor: 10,
         initialRemainingGraphqlRequestCount: 9,
         fetchGraphql,
-      },
-    );
+      });
     expect(result).toEqual({
       issues: [],
       graphqlCallCount: 0,
@@ -230,8 +206,8 @@ describe('fetchRepositoryIssueSummariesUpdatedSince', () => {
         nodes: [issueNodeOf({ number: 1, projectIds: ['PVT_example_1'] })],
       }),
     );
-    const result = await fetchRepositoryIssueSummariesUpdatedSinceForRoundThree(
-      {
+    const result =
+      await fetchRepositoryIssueSummariesUpdatedSinceForProjectAndDayWindows({
         owner: 'example-org',
         repo: 'example-repo',
         projectId: 'PVT_example_1',
@@ -239,8 +215,7 @@ describe('fetchRepositoryIssueSummariesUpdatedSince', () => {
         until: '2026-01-10',
         graphqlRateLimitFloor: 10,
         fetchGraphql,
-      },
-    );
+      });
     expect(result.stoppedForRateLimit).toBe(true);
     expect(result.graphqlCallCount).toBe(1);
     expect(fetchGraphql).toHaveBeenCalledTimes(1);

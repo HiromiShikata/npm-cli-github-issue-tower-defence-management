@@ -201,29 +201,8 @@ describe('repositoryKeysOf', () => {
 });
 
 describe('searchIssueSummariesOfRepositories', () => {
-  type RoundThreeRepositorySearchInput = {
-    repositoryKeys: string[];
-    projectId: string;
-    since: string;
-    until: string;
-    graphqlRateLimitFloor: number;
-    initialRemainingGraphqlRequestCount: number | null;
-    fetchGraphql: (query: string) => Promise<unknown>;
-  };
-
-  type RoundThreeRepositorySearchResult = {
-    issues: Array<{ url: string; createdAt: string; updatedAt: string | null }>;
-    graphqlCallCount: number;
-    stoppedForRateLimit: boolean;
-    unsearchedRepositoryKeys: string[];
-    truncatedDaysByRepositoryKey: Record<string, string[]>;
-    searchedIssueCountByRepositoryKey: Record<string, number>;
-  };
-
-  const searchIssueSummariesOfRepositoriesForRoundThree =
-    searchIssueSummariesOfRepositories as unknown as (
-      input: RoundThreeRepositorySearchInput,
-    ) => Promise<RoundThreeRepositorySearchResult>;
+  const searchIssueSummariesOfRepositoriesForProjectAndDayWindows =
+    searchIssueSummariesOfRepositories;
 
   const pageOf = (input: {
     remaining: number;
@@ -268,18 +247,22 @@ describe('searchIssueSummariesOfRepositories', () => {
       const repositoryKey = [...responses.keys()].find((key) =>
         query.includes(`repo:${key} is:issue`),
       );
-      return responses.get(repositoryKey as string);
+      if (repositoryKey === undefined) {
+        throw new Error(`No response configured for query: ${query}`);
+      }
+      return responses.get(repositoryKey);
     });
 
-    const result = await searchIssueSummariesOfRepositoriesForRoundThree({
-      repositoryKeys: [...responses.keys()],
-      projectId: 'PVT_example_1',
-      since: '2026-01-10',
-      until: '2026-01-10',
-      graphqlRateLimitFloor: 10,
-      initialRemainingGraphqlRequestCount: null,
-      fetchGraphql,
-    });
+    const result =
+      await searchIssueSummariesOfRepositoriesForProjectAndDayWindows({
+        repositoryKeys: [...responses.keys()],
+        projectId: 'PVT_example_1',
+        since: '2026-01-10',
+        until: '2026-01-10',
+        graphqlRateLimitFloor: 10,
+        initialRemainingGraphqlRequestCount: null,
+        fetchGraphql,
+      });
 
     expect(result).toEqual({
       issues: [
@@ -318,15 +301,16 @@ describe('searchIssueSummariesOfRepositories', () => {
     const fetchGraphql = jest.fn(async () =>
       pageOf({ remaining: 9, nodes: [issueOf(1)] }),
     );
-    const result = await searchIssueSummariesOfRepositoriesForRoundThree({
-      repositoryKeys: ['example-org/example-repo', 'example-org/other-repo'],
-      projectId: 'PVT_example_1',
-      since: '2026-01-10',
-      until: '2026-01-10',
-      graphqlRateLimitFloor: 10,
-      initialRemainingGraphqlRequestCount: null,
-      fetchGraphql,
-    });
+    const result =
+      await searchIssueSummariesOfRepositoriesForProjectAndDayWindows({
+        repositoryKeys: ['example-org/example-repo', 'example-org/other-repo'],
+        projectId: 'PVT_example_1',
+        since: '2026-01-10',
+        until: '2026-01-10',
+        graphqlRateLimitFloor: 10,
+        initialRemainingGraphqlRequestCount: null,
+        fetchGraphql,
+      });
 
     expect(result).toEqual({
       issues: [issueSummaryOf(1)],
@@ -341,15 +325,16 @@ describe('searchIssueSummariesOfRepositories', () => {
 
   test('does not search repositories when the initial quota is below the floor', async () => {
     const fetchGraphql = jest.fn();
-    const result = await searchIssueSummariesOfRepositoriesForRoundThree({
-      repositoryKeys: ['example-org/example-repo', 'example-org/other-repo'],
-      projectId: 'PVT_example_1',
-      since: '2026-01-10',
-      until: '2026-01-10',
-      graphqlRateLimitFloor: 10,
-      initialRemainingGraphqlRequestCount: 9,
-      fetchGraphql,
-    });
+    const result =
+      await searchIssueSummariesOfRepositoriesForProjectAndDayWindows({
+        repositoryKeys: ['example-org/example-repo', 'example-org/other-repo'],
+        projectId: 'PVT_example_1',
+        since: '2026-01-10',
+        until: '2026-01-10',
+        graphqlRateLimitFloor: 10,
+        initialRemainingGraphqlRequestCount: 9,
+        fetchGraphql,
+      });
 
     expect(result).toEqual({
       issues: [],
