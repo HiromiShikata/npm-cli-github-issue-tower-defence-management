@@ -255,6 +255,19 @@ export type ProcessInboundMessagesDependencies = {
 const errorReasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+const inboundLinkedTaskOf = (
+  message: InboundMessage,
+  tasks: readonly CandidateTask[],
+): CandidateTask | undefined =>
+  inboundSameConversationTaskOf(
+    message,
+    [...new Map(tasks.map((task) => [task.issueUrl, task])).values()].filter(
+      (task) =>
+        inboundCandidateTaskIsLinkedToMessage(message, task) ||
+        inboundCandidateTasksWithKeysOf(message, [task]).length > 0,
+    ),
+  );
+
 const isChatSpaceLookupError = (
   error: unknown,
 ): error is InboundChatSpaceLookupError =>
@@ -428,6 +441,7 @@ export class ProcessInboundMessagesUseCase {
     const pendingRetryMessageKeys =
       input.pendingRetryMessageKeys ?? new Set<string>();
     let searchRateLimitError: InboundSearchRateLimitError | null = null;
+    let recentInboundTaskSearchError: unknown = null;
     const state = this.dependencies.processedStateRepository;
     const notifyMessageSucceeded = (messageKey: string): void => {
       input.onMessageSucceeded?.(messageKey);
@@ -457,12 +471,18 @@ export class ProcessInboundMessagesUseCase {
       const earliestSentAtMs = Math.min(
         ...messagesToTriage.map((message) => Date.parse(message.sentAtIso)),
       );
-      recentInboundTasks.push(
-        ...(await this.dependencies.taskRepository.searchOpenTasksCreatedFromInboundSince(
-          input.project.taskRepository,
-          new Date(earliestSentAtMs - 24 * 60 * 60 * 1000).toISOString(),
-        )),
-      );
+      try {
+        recentInboundTasks.push(
+          ...(await this.dependencies.taskRepository.searchOpenTasksCreatedFromInboundSince(
+            input.project.taskRepository,
+            new Date(earliestSentAtMs - 24 * 60 * 60 * 1000).toISOString(),
+          )),
+        );
+      } catch (error) {
+        if (error instanceof InboundSearchRateLimitError)
+          searchRateLimitError = error;
+        else recentInboundTaskSearchError = error;
+      }
     }
     const messageOrder = new Map(
       uniqueMessages.map((message, index) => [
@@ -848,6 +868,14 @@ export class ProcessInboundMessagesUseCase {
           });
           continue;
         }
+        if (recentInboundTaskSearchError !== null) {
+          outcomes.push({
+            messageKey,
+            outcome: 'failed',
+            reason: errorReasonOf(recentInboundTaskSearchError),
+          });
+          continue;
+        }
         try {
           if (messageBatch.length > 1) startCandidatePreparations();
           const prepared =
@@ -874,14 +902,10 @@ export class ProcessInboundMessagesUseCase {
             item: candidateItem,
             usage,
           } = await prepared;
-          const linkedTask = inboundSameConversationTaskOf(
-            message,
-            recentInboundTasks.filter(
-              (task) =>
-                inboundCandidateTaskIsLinkedToMessage(message, task) ||
-                inboundCandidateTasksWithKeysOf(message, [task]).length > 0,
-            ),
-          );
+          const linkedTask = inboundLinkedTaskOf(message, [
+            ...recentInboundTasks,
+            ...candidateItem.candidates,
+          ]);
           const candidates =
             linkedTask === undefined
               ? candidateItem.candidates
@@ -2219,14 +2243,17 @@ export class ProcessInboundMessagesUseCase {
       if (failedContinuationMessageIds.has(judgement.messageId)) continue;
       const messageKey = inboundMessageKeyOf(message);
       try {
+        const candidateItem = aiItems.find(
+          (item) => item.message.messageId === judgement.messageId,
+        );
         const sameConversationIssueUrl =
           message.conversationId === ''
             ? undefined
             : (taskUrlByRecordKey.get(inboundSameConversationKeyOf(message)) ??
-              inboundSameConversationTaskOf(
-                message,
-                eligibleRecentInboundTasksOf(),
-              )?.issueUrl);
+              inboundLinkedTaskOf(message, [
+                ...eligibleRecentInboundTasksOf(),
+                ...(candidateItem?.candidates ?? []),
+              ])?.issueUrl);
         const sameTaskIssueUrl =
           sameConversationIssueUrl ??
           (await this.sameItemIssueUrlOf(
@@ -2234,11 +2261,9 @@ export class ProcessInboundMessagesUseCase {
             message,
           ));
         const candidateIssueUrls = new Set(
-          (
-            aiItems.find(
-              (item) => item.message.messageId === judgement.messageId,
-            )?.candidates ?? []
-          ).map((candidate) => candidate.issueUrl),
+          (candidateItem?.candidates ?? []).map(
+            (candidate) => candidate.issueUrl,
+          ),
         );
         const linkedTaskIssueUrl =
           sameTaskIssueUrl !== undefined &&

@@ -539,6 +539,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         item.body.includes(marker),
     );
     const candidates: CandidateTask[] = [];
+    const failures: { issueUrl: string; error: unknown }[] = [];
     for (
       let index = 0;
       index < matchingItems.length;
@@ -548,31 +549,42 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         index,
         index + MAX_CONCURRENT_COMMENT_LOOKUPS,
       );
-      candidates.push(
-        ...(await Promise.all(
-          batch.map(async (item) => {
-            let comments: SearchComment[] = [];
-            if (item.comments !== undefined && item.comments !== 0) {
-              try {
-                comments = await this.issueCommentsOf(item.htmlUrl);
-              } catch (error) {
-                console.warn(
-                  `GhCliInboundTaskRepository: failed to look up comments for ${item.htmlUrl}; using the task with its body only: ${error instanceof Error ? error.message : String(error)}`,
-                );
-                comments = [];
-              }
-            }
-            return {
-              issueUrl: item.htmlUrl,
-              title: item.title,
-              body: [item.body, ...comments.map((comment) => comment.body)]
-                .filter((part): part is string => part !== null && part !== '')
-                .join('\n\n'),
-            };
-          }),
-        )),
+      const results = await Promise.allSettled(
+        batch.map(async (item) => {
+          let comments: SearchComment[] = [];
+          if (item.comments !== undefined && item.comments !== 0)
+            comments = await this.issueCommentsOf(item.htmlUrl);
+          return {
+            issueUrl: item.htmlUrl,
+            title: item.title,
+            body: [item.body, ...comments.map((comment) => comment.body)]
+              .filter((part): part is string => part !== null && part !== '')
+              .join('\n\n'),
+          };
+        }),
       );
+      results.forEach((result, resultIndex) => {
+        if (result.status === 'fulfilled') candidates.push(result.value);
+        else
+          failures.push({
+            issueUrl: batch[resultIndex].htmlUrl,
+            error: result.reason,
+          });
+      });
     }
+    const rateLimitFailure = failures.find(
+      ({ error }) => error instanceof InboundSearchRateLimitError,
+    );
+    if (rateLimitFailure !== undefined) throw rateLimitFailure.error;
+    if (failures.length > 0)
+      throw new Error(
+        failures
+          .map(
+            ({ issueUrl, error }) =>
+              `${issueUrl}: ${error instanceof Error ? error.message : String(error)}`,
+          )
+          .join('; '),
+      );
     return candidates;
   }
 
