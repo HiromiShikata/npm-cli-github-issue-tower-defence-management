@@ -100,6 +100,8 @@ export const buildInboundTriagePrompt = (input: {
       candidateLines,
     ].join('\n');
   });
+  const recentInboundTasks = input.recentInboundTasks ?? [];
+  const hasRecentInboundTasks = recentInboundTasks.length > 0;
   const promptLines = [
     'You classify inbound messages. Follow the criteria below.',
     'Output only a JSON object, with no prose and no code fence, shaped as:',
@@ -110,7 +112,7 @@ export const buildInboundTriagePrompt = (input: {
     `Meeting-notes notices may list up to ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE * 2} candidate tasks to include appended name matches.`,
     'A task that shares only the sender address with the message is never listed, because a sender address alone does not link a message to a task, except for the waiting follow-up route described above.',
     'A task marked with a shared name is listed after the others, even beyond that limit, and is a candidate to record on. When the message continues or supplies material for the matter of that task, record on it instead of creating a new task. A shared name alone is not enough when the matter differs.',
-    `record requires candidateIssueUrl to be one of the candidate task URLs listed for that message${input.recentInboundTasks !== undefined && input.recentInboundTasks.length > 0 ? ' or one of the task URLs listed under Recent inbound tasks when the message notifies the same event as that task' : ''}, or null (or none) for a notice that needs nothing and has no destination. ${input.recentInboundTasks !== undefined && input.recentInboundTasks.length > 0 ? 'For a message with no candidate task and no Recent inbound task notifying the same event,' : 'For a message with no candidate task,'} use record with candidateIssueUrl null for an automatic notice that needs nothing, ignore for what the criteria call ignorable, otherwise action with candidateIssueUrl new.`,
+    `record requires candidateIssueUrl to be one of the candidate task URLs listed for that message${hasRecentInboundTasks ? ' or one of the task URLs listed under Recent inbound tasks when the message notifies the same event as that task' : ''}, or null (or none) for a notice that needs nothing and has no destination. ${hasRecentInboundTasks ? 'For a message with no candidate task and no Recent inbound task notifying the same event,' : 'For a message with no candidate task,'} use record with candidateIssueUrl null for an automatic notice that needs nothing, ignore for what the criteria call ignorable, otherwise action with candidateIssueUrl new.`,
     'For ignore, candidateIssueUrl is the candidate task this message belongs to by sender, case or thread, or null (or none) when it belongs to none; use it only when it is one of the listed candidates.',
     '',
     '## Criteria',
@@ -119,15 +121,12 @@ export const buildInboundTriagePrompt = (input: {
     '## Messages',
     itemLines.join('\n\n'),
   ];
-  if (
-    input.recentInboundTasks !== undefined &&
-    input.recentInboundTasks.length > 0
-  ) {
+  if (hasRecentInboundTasks) {
     promptLines.push(
       '',
       '## Recent inbound tasks',
-      'These are tasks created from inbound messages in this run or in the previous 24 hours. record a message on one of these tasks only when the message notifies the same event as that task (same payment: same amount and time; same booking; same case; or the same sign-in or authentication, such as a sign-in notice and the token or code issued for that same sign-in), even from a different sender; a different event, including another payment to the same merchant, is judged as if these tasks were not listed.',
-      ...input.recentInboundTasks.map(
+      "These are tasks created from inbound messages in this run or in the previous 24 hours. record a message on one of these tasks only when the message notifies the same event as that task; name that task's URL as candidateIssueUrl, whether the category is action or record, when it does (same payment: same amount and time; same booking; same case; or the same sign-in or authentication, such as a sign-in notice and the token or code issued for that same sign-in), even from a different sender; a different event, including another payment to the same merchant, is judged as if these tasks were not listed.",
+      ...recentInboundTasks.map(
         (task) =>
           `- ${task.issueUrl} ${truncateCharacters(task.title, INBOUND_TRIAGE_CANDIDATE_TITLE_MAX_CHARACTERS)}\n  body: ${recentInboundTaskBodyExcerptOf(task.body ?? '')}`,
       ),
