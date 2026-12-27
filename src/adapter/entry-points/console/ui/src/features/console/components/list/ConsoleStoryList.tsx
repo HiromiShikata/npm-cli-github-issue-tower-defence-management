@@ -384,6 +384,7 @@ type ConsoleStoryRowsProps = {
   optimisticColors: Record<string, ConsoleColor>;
   colorChangeInFlight: string | null;
   colorErrors: Record<string, string>;
+  storyWriteErrors?: Record<string, string>;
   storyWriteInFlight: boolean;
   overflowMenuOpenId: string | null;
   storyFieldOptions: ConsoleFieldOption[];
@@ -416,6 +417,7 @@ const ConsoleStoryRows = ({
   optimisticColors,
   colorChangeInFlight,
   colorErrors,
+  storyWriteErrors = {},
   storyWriteInFlight,
   overflowMenuOpenId,
   storyFieldOptions,
@@ -448,6 +450,7 @@ const ConsoleStoryRows = ({
         const palette = colorFromEnum(displayColor);
         const isInFlight = colorChangeInFlight === entry.storyOptionId;
         const colorError = colorErrors[entry.storyOptionId] ?? null;
+        const storyWriteError = storyWriteErrors[entry.storyOptionId] ?? null;
         const { error: reorderError } = getRowReorderState(entry.storyOptionId);
         const isFirst = index === 0;
         const isLast = index === visibleStories.length - 1;
@@ -613,6 +616,11 @@ const ConsoleStoryRows = ({
                 {colorError}
               </p>
             )}
+            {storyWriteError !== null && (
+              <p role="alert" className="console-list-error">
+                {storyWriteError}
+              </p>
+            )}
           </li>
         );
       })}
@@ -650,6 +658,7 @@ export type ConsoleStoryListProps = {
   optimisticColors: Record<string, ConsoleColor>;
   colorChangeInFlight: string | null;
   colorErrors: Record<string, string>;
+  storyWriteErrors?: Record<string, string>;
   onOpenItem: (item: ConsoleListItem) => void;
   selectedStatuses?: string[];
   statusOptionNames?: string[];
@@ -663,6 +672,7 @@ export type ConsoleStoryListProps = {
   taskActions: ConsoleStoryTaskActions;
   storyWriteInFlight?: boolean;
   sortByColorError?: string | null;
+  storyWriteGeneralError?: string | null;
   now?: number;
   searchQuery?: string;
   onSearchQueryChange?: (query: string) => void;
@@ -696,6 +706,7 @@ export const ConsoleStoryList = ({
   optimisticColors,
   colorChangeInFlight,
   colorErrors,
+  storyWriteErrors = {},
   onOpenItem,
   selectedStatuses = [],
   statusOptionNames = [],
@@ -709,6 +720,7 @@ export const ConsoleStoryList = ({
   taskActions,
   storyWriteInFlight = false,
   sortByColorError = null,
+  storyWriteGeneralError = null,
   now,
   searchQuery = '',
   onSearchQueryChange,
@@ -967,7 +979,11 @@ export const ConsoleStoryList = ({
           <ConsoleStorySortByColorButton
             inProgress={sortByColorState.inProgress || storyWriteInFlight}
             saving={storyWriteInFlight}
-            error={sortByColorState.error ?? sortByColorError}
+            error={
+              sortByColorState.error ??
+              sortByColorError ??
+              storyWriteGeneralError
+            }
             onSortByColor={() => void handleSortStoriesByColor()}
           />
         </div>
@@ -983,6 +999,7 @@ export const ConsoleStoryList = ({
           optimisticColors={optimisticColors}
           colorChangeInFlight={colorChangeInFlight}
           colorErrors={colorErrors}
+          storyWriteErrors={storyWriteErrors}
           storyWriteInFlight={storyWriteInFlight}
           overflowMenuOpenId={overflowMenuOpenId}
           storyFieldOptions={storyFieldOptions}

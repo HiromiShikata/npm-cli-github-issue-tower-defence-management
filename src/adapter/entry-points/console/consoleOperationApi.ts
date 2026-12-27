@@ -4220,6 +4220,7 @@ const deferredStoryWrites = new Map<
   string,
   Promise<ConsoleOperationResponse>
 >();
+const pendingEarlyStoryWrites = new Map<string, number>();
 let deferredStoryWriteSequence = 0;
 type ReorderStoryRequest = {
   context: ConsoleOperationContext;
@@ -4261,14 +4262,27 @@ const runStoryWriteExclusively = <T>(task: () => Promise<T>): Promise<T> =>
 const hasPendingReorder = (pjcode: string): boolean =>
   (pendingReorderPjcodes.get(pjcode) ?? 0) > 0;
 
+const hasPendingStoryWrite = (pjcode: string): boolean =>
+  hasPendingReorder(pjcode) || (pendingEarlyStoryWrites.get(pjcode) ?? 0) > 0;
+
 const deferStoryWrite = (
+  pjcode: string,
   task: () => Promise<ConsoleOperationResponse>,
 ): ConsoleOperationResponse => {
   const storyWriteId = `story-write-${++deferredStoryWriteSequence}`;
+  pendingEarlyStoryWrites.set(
+    pjcode,
+    (pendingEarlyStoryWrites.get(pjcode) ?? 0) + 1,
+  );
   const writePromise = task().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     console.error('Deferred story write failed:', error);
     return badGateway(message);
+  });
+  void writePromise.finally(() => {
+    const pendingCount = (pendingEarlyStoryWrites.get(pjcode) ?? 1) - 1;
+    if (pendingCount === 0) pendingEarlyStoryWrites.delete(pjcode);
+    else pendingEarlyStoryWrites.set(pjcode, pendingCount);
   });
   deferredStoryWrites.set(storyWriteId, writePromise);
   while (deferredStoryWrites.size > 100) {
@@ -4282,6 +4296,20 @@ const deferStoryWrite = (
       console.error('Deferred story write status task failed:', error);
     });
   return { statusCode: 200, body: { ok: true, storyWriteId }, backgroundTask };
+};
+
+const deferStoryWriteWhenPending = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+  validation: ConsoleOperationResponse | null,
+  task: () => Promise<ConsoleOperationResponse>,
+): Promise<ConsoleOperationResponse> => {
+  if (validation !== null) return Promise.resolve(validation);
+  const pjcode = body.pjcode;
+  if (isNonEmptyString(pjcode) && hasPendingStoryWrite(pjcode)) {
+    return Promise.resolve(deferStoryWrite(pjcode, task));
+  }
+  return runStoryWriteExclusively(task);
 };
 
 export const handleStoryWriteStatus = async (
@@ -4459,7 +4487,7 @@ export const handleStoryColor = (
   const pjcode = body.pjcode;
   if (isNonEmptyString(pjcode) && hasPendingReorder(pjcode)) {
     return Promise.resolve(
-      deferStoryWrite(() =>
+      deferStoryWrite(pjcode, () =>
         runStoryWriteExclusively(() => handleStoryColorUnlocked(context, body)),
       ),
     );
@@ -4759,7 +4787,7 @@ export const handleSortStoriesByColor = (
   const pjcode = body.pjcode;
   if (isNonEmptyString(pjcode) && hasPendingReorder(pjcode)) {
     return Promise.resolve(
-      deferStoryWrite(() =>
+      deferStoryWrite(pjcode, () =>
         runStoryWriteExclusively(() =>
           handleSortStoriesByColorUnlocked(context, body),
         ),
@@ -4816,11 +4844,44 @@ const handleStoryAddUnlocked = async (
   });
 };
 
+const validateEarlyStoryWriteRequest = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+  kind: 'add' | 'rename' | 'delete' | 'description',
+): ConsoleOperationResponse | null => {
+  if (context.resolveProjectRepository === null) {
+    return badGateway('project repository is not configured');
+  }
+  if (kind === 'add') {
+    if (!isNonEmptyString(body.storyName))
+      return badRequest('storyName is required');
+    if (body.color !== undefined && !isStoryColor(body.color)) {
+      return badRequest('color must be one of the story colors');
+    }
+    return null;
+  }
+  if (!isNonEmptyString(body.storyOptionId)) {
+    return badRequest('storyOptionId is required');
+  }
+  if (kind === 'rename' && !isNonEmptyString(body.newName)) {
+    return badRequest('newName is required');
+  }
+  if (kind === 'description' && typeof body.description !== 'string') {
+    return badRequest('description is required');
+  }
+  return null;
+};
+
 export const handleStoryAdd = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  runStoryWriteExclusively(() => handleStoryAddUnlocked(context, body));
+  deferStoryWriteWhenPending(
+    context,
+    body,
+    validateEarlyStoryWriteRequest(context, body, 'add'),
+    () => handleStoryAddUnlocked(context, body),
+  );
 
 const GITHUB_ISSUE_OR_PULL_REQUEST_URL_PATTERN =
   /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/(?:issues|pull)\/\d+$/;
@@ -5202,7 +5263,12 @@ export const handleDeleteStory = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  runStoryWriteExclusively(() => handleDeleteStoryUnlocked(context, body));
+  deferStoryWriteWhenPending(
+    context,
+    body,
+    validateEarlyStoryWriteRequest(context, body, 'delete'),
+    () => handleDeleteStoryUnlocked(context, body),
+  );
 
 export const handleIssueRename = async (
   context: ConsoleOperationContext,
@@ -5440,7 +5506,12 @@ export const handleStoryRename = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  runStoryWriteExclusively(() => handleStoryRenameUnlocked(context, body));
+  deferStoryWriteWhenPending(
+    context,
+    body,
+    validateEarlyStoryWriteRequest(context, body, 'rename'),
+    () => handleStoryRenameUnlocked(context, body),
+  );
 
 const handleStoryUpdateDescriptionUnlocked = async (
   context: ConsoleOperationContext,
@@ -5490,8 +5561,11 @@ export const handleStoryUpdateDescription = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  runStoryWriteExclusively(() =>
-    handleStoryUpdateDescriptionUnlocked(context, body),
+  deferStoryWriteWhenPending(
+    context,
+    body,
+    validateEarlyStoryWriteRequest(context, body, 'description'),
+    () => handleStoryUpdateDescriptionUnlocked(context, body),
   );
 
 export const handleTimer = (

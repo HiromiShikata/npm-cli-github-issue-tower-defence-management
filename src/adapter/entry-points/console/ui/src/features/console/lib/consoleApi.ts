@@ -1291,7 +1291,7 @@ export type ConsoleAddStoryRequest = {
 
 export const postConsoleAddStory = async (
   request: ConsoleAddStoryRequest,
-): Promise<WrittenStory[] | null> => {
+): Promise<WrittenStory[] | null | DeferredWrittenStoryResponse> => {
   const response = await fetch(ADD_STORY_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1300,7 +1300,7 @@ export const postConsoleAddStory = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
-  return readWrittenStories(response);
+  return readStoriesFromWriteResponse(response);
 };
 
 export const REVIEW_COMMENT_OPERATION_PATH = '/api/reviewcomment';
@@ -1507,7 +1507,7 @@ export type ConsoleDeleteStoryRequest = {
 
 export const postConsoleDeleteStory = async (
   request: ConsoleDeleteStoryRequest,
-): Promise<WrittenStory[] | null> => {
+): Promise<WrittenStory[] | null | DeferredWrittenStoryResponse> => {
   const response = await fetch(DELETE_STORY_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1516,7 +1516,7 @@ export const postConsoleDeleteStory = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
-  return readWrittenStories(response);
+  return readStoriesFromWriteResponse(response);
 };
 
 export const STORY_RENAME_OPERATION_PATH = '/api/renamestory';
@@ -1529,7 +1529,7 @@ export type ConsoleRenameStoryRequest = {
 
 export const postConsoleStoryRename = async (
   request: ConsoleRenameStoryRequest,
-): Promise<WrittenStory[] | null> => {
+): Promise<WrittenStory[] | null | DeferredWrittenStoryResponse> => {
   const response = await fetch(STORY_RENAME_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1538,7 +1538,7 @@ export const postConsoleStoryRename = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
-  return readWrittenStories(response);
+  return readStoriesFromWriteResponse(response);
 };
 
 export const UPDATE_STORY_DESCRIPTION_PATH = '/api/storydescription';
@@ -1551,7 +1551,7 @@ export type ConsoleUpdateStoryDescriptionRequest = {
 
 export const postConsoleUpdateStoryDescription = async (
   request: ConsoleUpdateStoryDescriptionRequest,
-): Promise<WrittenStory[] | null> => {
+): Promise<WrittenStory[] | null | DeferredWrittenStoryResponse> => {
   const response = await fetch(UPDATE_STORY_DESCRIPTION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1560,7 +1560,7 @@ export const postConsoleUpdateStoryDescription = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
-  return readWrittenStories(response);
+  return readStoriesFromWriteResponse(response);
 };
 
 export type ProjectActionableCounts = {

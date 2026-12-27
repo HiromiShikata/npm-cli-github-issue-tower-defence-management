@@ -2643,10 +2643,30 @@ export const ConsolePage = () => {
     }
   }, [refreshSingleTab]);
 
+  const [storyOptimisticColors, setStoryOptimisticColors] = useState<
+    Record<string, ConsoleColor>
+  >({});
+  const [storyColorChangeInFlight, setStoryColorChangeInFlight] = useState<
+    string | null
+  >(null);
+  const [storyColorErrors, setStoryColorErrors] = useState<
+    Record<string, string>
+  >({});
+  const [storyWriteErrors, setStoryWriteErrors] = useState<
+    Record<string, string>
+  >({});
+  const [storyWriteGeneralError, setStoryWriteGeneralError] = useState<
+    string | null
+  >(null);
+  const [deferredSortStoriesError, setDeferredSortStoriesError] = useState<
+    string | null
+  >(null);
+
   const latestStoriesGeneratedAtRef = useRef<string | undefined>(
     storiesSnapshot?.generatedAt,
   );
   const latestStoryEntriesRef = useRef(storyEntries);
+  const storyListRequestSequenceRef = useRef(0);
   latestStoryEntriesRef.current = storyEntries;
   latestStoriesGeneratedAtRef.current = storiesSnapshot?.generatedAt;
 
@@ -2713,7 +2733,11 @@ export const ConsolePage = () => {
   );
 
   const runStoryWrite = useCallback(
-    async (write: () => Promise<unknown>): Promise<void> => {
+    async (
+      write: () => Promise<unknown>,
+      target?: { storyOptionId?: string; isAdd?: boolean },
+    ): Promise<void> => {
+      const requestSequence = ++storyListRequestSequenceRef.current;
       setLocalStoryEntriesOverride((previous) =>
         previous !== null &&
         previous.pjcode === pjcode &&
@@ -2729,13 +2753,45 @@ export const ConsolePage = () => {
       setStoryWriteCount((count) => count + 1);
       try {
         const result = await write();
+        if (
+          result !== null &&
+          typeof result === 'object' &&
+          'storyWriteId' in result &&
+          typeof result.storyWriteId === 'string'
+        ) {
+          void postConsoleStoryWriteStatus(result.storyWriteId)
+            .then(async (completed) => {
+              const returnedStories = storyEntriesFromWriteResult(completed);
+              if (returnedStories !== null) {
+                showStoryEntriesAtOnce(returnedStories);
+              } else {
+                await applyStoryListFromServer();
+              }
+            })
+            .catch(async (error: unknown) => {
+              const message =
+                error instanceof Error ? error.message : String(error);
+              if (target?.storyOptionId !== undefined) {
+                setStoryWriteErrors((previous) => ({
+                  ...previous,
+                  [target.storyOptionId as string]: message,
+                }));
+              } else if (target?.isAdd === true) {
+                setStoryWriteGeneralError(message);
+              }
+              await applyStoryListFromServer();
+            });
+          return;
+        }
         const returnedStories = storyEntriesFromWriteResult(result);
+        if (storyListRequestSequenceRef.current !== requestSequence) return;
         if (returnedStories === null) {
           await applyStoryListFromServer();
         } else if (storyReorderPendingRef.current === 0) {
           showStoryEntriesAtOnce(returnedStories);
         }
       } catch (error) {
+        if (storyListRequestSequenceRef.current !== requestSequence) return;
         try {
           await applyStoryListFromServer();
         } catch (refreshError) {
@@ -2751,7 +2807,6 @@ export const ConsolePage = () => {
       }
     },
     [
-      applyStoryListFromServer,
       pjcode,
       showStoryEntriesAtOnce,
       storyEntries,
@@ -2761,7 +2816,10 @@ export const ConsolePage = () => {
   );
 
   const settleStoryReorder = useCallback(
-    async (returnedStories: ConsoleStoryEntry[] | null): Promise<void> => {
+    async (
+      returnedStories: ConsoleStoryEntry[] | null,
+      reorderRequestSequence: number,
+    ): Promise<void> => {
       if (returnedStories !== null) {
         latestSuccessfulStoryReorderRef.current = returnedStories;
       }
@@ -2772,7 +2830,13 @@ export const ConsolePage = () => {
       }
       const latestSuccessfulStories = latestSuccessfulStoryReorderRef.current;
       latestSuccessfulStoryReorderRef.current = null;
-      if (latestSuccessfulStories !== null) {
+      if (storyListRequestSequenceRef.current !== reorderRequestSequence) {
+        return;
+      }
+      if (
+        latestSuccessfulStories !== null &&
+        storyListRequestSequenceRef.current === reorderRequestSequence
+      ) {
         showStoryEntriesAtOnce(latestSuccessfulStories);
         return;
       }
@@ -2798,6 +2862,7 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
+      const reorderRequestSequence = ++storyListRequestSequenceRef.current;
       if (storyReorderPendingRef.current === 0) {
         latestSuccessfulStoryReorderRef.current = null;
       }
@@ -2837,10 +2902,10 @@ export const ConsolePage = () => {
         });
         returnedStories = storyEntriesFromWriteResult(result);
       } catch (error) {
-        void settleStoryReorder(null);
+        void settleStoryReorder(null, reorderRequestSequence);
         throw error;
       }
-      await settleStoryReorder(returnedStories);
+      await settleStoryReorder(returnedStories, reorderRequestSequence);
     },
     [
       pjcode,
@@ -2919,8 +2984,9 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      await runStoryWrite(() =>
-        postConsoleAddStory({ pjcode, storyName, color }),
+      await runStoryWrite(
+        () => postConsoleAddStory({ pjcode, storyName, color }),
+        { isAdd: true },
       );
     },
     [pjcode, runStoryWrite],
@@ -2938,25 +3004,13 @@ export const ConsolePage = () => {
     [openHeaderCreateDialog],
   );
 
-  const [storyOptimisticColors, setStoryOptimisticColors] = useState<
-    Record<string, ConsoleColor>
-  >({});
-  const [storyColorChangeInFlight, setStoryColorChangeInFlight] = useState<
-    string | null
-  >(null);
-  const [storyColorErrors, setStoryColorErrors] = useState<
-    Record<string, string>
-  >({});
-  const [deferredSortStoriesError, setDeferredSortStoriesError] = useState<
-    string | null
-  >(null);
-
   const handleSelectColor = useCallback(
     (storyOptionId: string, newColor: ConsoleColor): void => {
       const originalEntry = storyEntries.find(
         (e) => e.storyOptionId === storyOptionId,
       );
       const originalColor = originalEntry?.color;
+      const requestSequence = ++storyListRequestSequenceRef.current;
       setStoryColorChangeInFlight(storyOptionId);
       setStoryOptimisticColors((prev) => ({
         ...prev,
@@ -3002,7 +3056,10 @@ export const ConsolePage = () => {
                 returnedStories.storyWriteId,
               );
               const entries = storyEntriesFromWriteResult(completed);
-              if (entries !== null && storyReorderPendingRef.current === 0) {
+              if (
+                entries !== null &&
+                storyListRequestSequenceRef.current === requestSequence
+              ) {
                 showStoryEntriesAtOnce(entries);
               }
               setStoryOptimisticColors((prev) =>
@@ -3029,6 +3086,7 @@ export const ConsolePage = () => {
             }
           }
           const entries = storyEntriesFromWriteResult(returnedStories);
+          if (storyListRequestSequenceRef.current !== requestSequence) return;
           if (entries === null) {
             await applyStoryListFromServer();
           } else {
@@ -3072,11 +3130,14 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      showStoryEntriesAtOnce(
-        storyEntries.filter((entry) => entry.storyOptionId !== storyOptionId),
-      );
-      await runStoryWrite(() =>
-        postConsoleDeleteStory({ pjcode, storyOptionId }),
+      if (storyReorderPendingRef.current === 0) {
+        showStoryEntriesAtOnce(
+          storyEntries.filter((entry) => entry.storyOptionId !== storyOptionId),
+        );
+      }
+      await runStoryWrite(
+        () => postConsoleDeleteStory({ pjcode, storyOptionId }),
+        { storyOptionId },
       );
     },
     [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite],
@@ -3094,8 +3155,9 @@ export const ConsolePage = () => {
             : entry,
         ),
       );
-      await runStoryWrite(() =>
-        postConsoleStoryRename({ pjcode, storyOptionId, newName }),
+      await runStoryWrite(
+        () => postConsoleStoryRename({ pjcode, storyOptionId, newName }),
+        { storyOptionId },
       );
     },
     [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite],
@@ -3113,12 +3175,14 @@ export const ConsolePage = () => {
             : entry,
         ),
       );
-      await runStoryWrite(() =>
-        postConsoleUpdateStoryDescription({
-          pjcode,
-          storyOptionId,
-          description: newDescription,
-        }),
+      await runStoryWrite(
+        () =>
+          postConsoleUpdateStoryDescription({
+            pjcode,
+            storyOptionId,
+            description: newDescription,
+          }),
+        { storyOptionId },
       );
     },
     [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite],
@@ -3659,6 +3723,7 @@ export const ConsolePage = () => {
               storyWriteCount > 0 || storyColorChangeInFlight !== null
             }
             sortByColorError={deferredSortStoriesError}
+            storyWriteGeneralError={storyWriteGeneralError}
             onDeleteStory={handleStoryDelete}
             onRenameStory={handleStoryRename}
             onUpdateDescription={handleStoryUpdateDescription}
@@ -3666,6 +3731,7 @@ export const ConsolePage = () => {
             optimisticColors={storyOptimisticColors}
             colorChangeInFlight={storyColorChangeInFlight}
             colorErrors={storyColorErrors}
+            storyWriteErrors={storyWriteErrors}
             onOpenItem={(item) => navigation.openItem(item.projectItemId)}
             agentOptions={agentOptions}
             statusFieldOptions={statusOptions}
