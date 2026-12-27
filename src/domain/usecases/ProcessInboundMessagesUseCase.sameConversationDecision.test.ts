@@ -5,6 +5,7 @@ import type {
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
 const project: InboundIngestProjectConfig = {
@@ -100,7 +101,10 @@ const executeWith = async (input: {
   });
 
 const triageReturning = (judgements: unknown[]) =>
-  jest.fn(async () => ({
+  jest.fn<
+    ReturnType<InboundTriageRepository['runTriage']>,
+    Parameters<InboundTriageRepository['runTriage']>
+  >(async () => ({
     rawText: JSON.stringify({ judgements }),
     inputTokens: 1,
     outputTokens: 1,
@@ -201,10 +205,7 @@ describe('ProcessInboundMessagesUseCase same-conversation decision', () => {
       }),
     });
 
-    const firstCall = runTriage.mock.calls[0] as unknown as [
-      { prompt: string },
-    ];
-    const prompt = firstCall[0].prompt;
+    const prompt = runTriage.mock.calls[0]?.[0].prompt ?? '';
     const candidateSection = prompt.slice(prompt.indexOf('candidate tasks:'));
     expect(candidateSection.indexOf(issueUrl)).toBeLessThan(
       candidateSection.indexOf(otherTask.issueUrl),
@@ -288,10 +289,7 @@ describe('ProcessInboundMessagesUseCase same-conversation decision', () => {
         task,
       });
 
-      const firstCall = result.runTriage.mock.calls[0] as unknown as [
-        { prompt: string },
-      ];
-      const prompt = firstCall[0].prompt;
+      const prompt = result.runTriage.mock.calls[0]?.[0].prompt ?? '';
       expect(prompt.includes(issueUrl)).toBe(expectedListed);
     },
   );
@@ -307,10 +305,7 @@ describe('ProcessInboundMessagesUseCase same-conversation decision', () => {
       task: openTask('案件No 104220'),
     });
 
-    const firstCall = result.runTriage.mock.calls[0] as unknown as [
-      { prompt: string },
-    ];
-    const prompt = firstCall[0].prompt;
+    const prompt = result.runTriage.mock.calls[0]?.[0].prompt ?? '';
     expect(prompt).toContain(issueUrl);
   });
 });

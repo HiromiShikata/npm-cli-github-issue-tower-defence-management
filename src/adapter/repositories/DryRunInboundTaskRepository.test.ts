@@ -201,12 +201,7 @@ describe('DryRunInboundTaskRepository', () => {
     const repository = new DryRunInboundTaskRepository({
       reader,
       intendedActions: [],
-    }) as DryRunInboundTaskRepository & {
-      searchOpenTasksCreatedFromInboundSince: (
-        taskRepository: string,
-        createdSinceIso: string,
-      ) => Promise<unknown[]>;
-    };
+    });
 
     await expect(
       repository.searchOpenTasksCreatedFromInboundSince(

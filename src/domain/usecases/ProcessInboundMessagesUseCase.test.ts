@@ -1057,7 +1057,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       },
       {
         messageKey: 'gmail:m2',
-        outcome: 'recorded',
+        outcome: 'recordedToDigest',
         issueUrl: 'https://github.com/o/r/issues/9',
       },
     ]);

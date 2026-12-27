@@ -33,7 +33,7 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
         created_at: createdAt(1),
       },
     ];
-    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
+    const runCommand = jest.fn(async (_program: string, _args: string[]) => ({
       stdout: JSON.stringify({ total_count: items.length, items }),
       stderr: '',
       exitCode: 0,
@@ -47,12 +47,7 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
       'example-login',
       undefined,
       new GitHubSearchPacer({ now: () => 0, sleep: async () => undefined }),
-    ) as GhCliInboundTaskRepository & {
-      searchOpenTasksCreatedFromInboundSince: (
-        taskRepository: string,
-        createdSinceIso: string,
-      ) => Promise<unknown[]>;
-    };
+    );
 
     const candidates = await repository.searchOpenTasksCreatedFromInboundSince(
       'example-org/example-tasks',

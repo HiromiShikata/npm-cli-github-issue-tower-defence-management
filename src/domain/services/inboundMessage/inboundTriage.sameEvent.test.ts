@@ -91,15 +91,7 @@ describe('same-event inbound triage contract', () => {
   });
 
   it('documents same-event references and renders recent task details', () => {
-    const buildPrompt = buildInboundTriagePrompt as (input: {
-      criteriaText: string;
-      items: readonly {
-        message: InboundMessage;
-        candidates: readonly CandidateTask[];
-      }[];
-      recentInboundTasks: readonly CandidateTask[];
-    }) => string;
-    const prompt = buildPrompt({
+    const prompt = buildInboundTriagePrompt({
       criteriaText: 'criteria',
       items: [{ message: message('first'), candidates: [] }],
       recentInboundTasks: [task],
