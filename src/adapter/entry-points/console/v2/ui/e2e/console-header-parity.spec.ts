@@ -387,6 +387,29 @@ test.describe('V2 header parity acceptance criteria', () => {
       .toBeNull();
   });
 
+  test('AC4 keeps the snapshot age unchanged until reload after background sync', async ({
+    page,
+  }) => {
+    const initialGeneratedAt = '2026-12-25T01:22:09.000Z';
+    const updatedGeneratedAt = '2026-12-25T02:22:09.000Z';
+    await openProject(page, { generatedAt: initialGeneratedAt });
+    const snapshot = page.getByTestId('console-snapshot-age');
+    await expect(snapshot).toHaveAttribute('title', initialGeneratedAt);
+
+    await page.evaluate((generatedAt) => {
+      localStorage.setItem('console-snapshot-generated-at', generatedAt);
+      window.dispatchEvent(
+        new CustomEvent('console-snapshot-generated-at', {
+          detail: generatedAt,
+        }),
+      );
+    }, updatedGeneratedAt);
+    await expect(snapshot).toHaveAttribute('title', initialGeneratedAt);
+
+    await page.reload();
+    await expect(snapshot).toHaveAttribute('title', updatedGeneratedAt);
+  });
+
   test('AC5 exposes exactly the seeded project list and no invented project', async ({
     page,
   }) => {
