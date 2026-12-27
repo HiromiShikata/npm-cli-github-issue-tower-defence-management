@@ -9,6 +9,7 @@ import {
   seedConsoleItemDetailMemory,
 } from './consoleItemDetailMemory';
 import { warmStoredPendingConsoleItemVideos } from './consoleItemDetailPrefetch';
+import { sharedConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import {
   lookupRetainedStoredVideo,
   takeRetainedStoredVideo,
@@ -113,6 +114,43 @@ describe('console item detail media warm-up', () => {
     await warmStoredPendingConsoleItemVideos([storedItemUrl]);
 
     expect(readConsoleItemDetailMemory(storedItemUrl)?.body).toBe(storedVideo);
+    expect(lookupRetainedStoredVideo(proxyUrl)).not.toBeNull();
+  });
+
+  it('waits for foreground media before retaining stored videos', async () => {
+    const storedItemUrl = itemUrl(6);
+    const storedVideo = videoSource('foreground-media-video');
+    seedConsoleItemDetailMemory(storedItemUrl, storedVideo, []);
+    const proxyUrl = storeVideo(storedVideo, storedItemUrl);
+    retainedUrls.push(proxyUrl);
+    const videoCacheKey = storedMediaCacheKeyOf(proxyUrl);
+    if (videoCacheKey === null) throw new Error('missing video cache key');
+    let resolveVideoCacheRead!: () => void;
+    const videoCacheRead = new Promise<void>((resolve) => {
+      resolveVideoCacheRead = resolve;
+    });
+    const originalOpen = globalThis.caches.open;
+    globalThis.caches.open = jest.fn(async () => ({
+      match: jest.fn(async (key: string | Request) => {
+        if ((typeof key === 'string' ? key : key.url) === videoCacheKey) {
+          resolveVideoCacheRead();
+        }
+        return cacheEntries.get(typeof key === 'string' ? key : key.url);
+      }),
+      put: jest.fn(),
+    })) as unknown as typeof globalThis.caches.open;
+    const releaseForegroundMedia =
+      sharedConsoleRequestPriorityGate.beginForegroundMedia();
+
+    const warmup = warmStoredPendingConsoleItemVideos([storedItemUrl]);
+    await videoCacheRead;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(lookupRetainedStoredVideo(proxyUrl)).toBeNull();
+    releaseForegroundMedia();
+    await warmup;
+    globalThis.caches.open = originalOpen;
+
     expect(lookupRetainedStoredVideo(proxyUrl)).not.toBeNull();
   });
 
