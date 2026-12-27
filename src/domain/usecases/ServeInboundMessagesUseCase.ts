@@ -383,11 +383,10 @@ export class ServeInboundMessagesUseCase {
     gmail: false,
     chat: false,
   };
-  private readonly blockedDeliveryKeys: Record<'gmail' | 'chat', Set<string>> =
-    {
-      gmail: new Set(),
-      chat: new Set(),
-    };
+  private readonly inFlightMessageIds: Record<'gmail' | 'chat', Set<string>> = {
+    gmail: new Set(),
+    chat: new Set(),
+  };
   private async acquireCycleGate(
     source: 'gmail' | 'chat',
     sweep: boolean,
@@ -443,6 +442,9 @@ export class ServeInboundMessagesUseCase {
         ? initialState.gmailLastSuccessAtIso
         : initialState.chatLastSuccessAtIso;
     const previousCommit = this.commitLocks[source];
+    const cycleMessageIds = new Set<string>();
+    const cycleProcessingFailed = { value: false };
+    const cyclePersistedIngestFailure = { value: false };
     let releaseCommit: () => void = () => undefined;
     this.commitLocks[source] = new Promise<void>((resolve) => {
       releaseCommit = resolve;
@@ -456,18 +458,43 @@ export class ServeInboundMessagesUseCase {
         pullTiming,
         previousCommit,
         releaseCommit,
+        cycleMessageIds,
+        cycleProcessingFailed,
+        cyclePersistedIngestFailure,
       );
     } catch (error: unknown) {
       releaseCommit();
       this.commitBlocked[source] = true;
-      for (const delivery of deliveries)
-        this.blockedDeliveryKeys[source].add(heldDeliveryKey(delivery));
       if (!this.d.dryRun)
-        this.namedState.update(() =>
-          source === 'gmail'
-            ? { gmailLastSuccessAtIso: initialSuccessTime }
-            : { chatLastSuccessAtIso: initialSuccessTime },
-        );
+        this.namedState.update((current) => {
+          if (
+            source !== 'gmail' ||
+            !cycleProcessingFailed.value ||
+            cyclePersistedIngestFailure.value
+          )
+            return source === 'gmail'
+              ? { gmailLastSuccessAtIso: initialSuccessTime }
+              : { chatLastSuccessAtIso: initialSuccessTime };
+          const pendingRetries = new Map(
+            (current.gmailPendingRetries ?? []).map((retry) => [
+              retry.messageId,
+              retry,
+            ]),
+          );
+          const firstFailedAtIso = this.d.clock.nowIso();
+          for (const messageId of cycleMessageIds)
+            pendingRetries.set(
+              messageId,
+              pendingRetries.get(messageId) ?? {
+                messageId,
+                firstFailedAtIso,
+              },
+            );
+          return {
+            gmailLastSuccessAtIso: initialSuccessTime,
+            gmailPendingRetries: [...pendingRetries.values()],
+          };
+        });
       throw error;
     }
   }
@@ -506,6 +533,9 @@ export class ServeInboundMessagesUseCase {
     pullTiming?: PullTiming,
     previousCommit: Promise<void> = Promise.resolve(),
     releaseCommit: () => void = () => undefined,
+    cycleMessageIds: Set<string> = new Set(),
+    cycleProcessingFailed: { value: boolean } = { value: false },
+    cyclePersistedIngestFailure: { value: boolean } = { value: false },
   ): Promise<void> {
     this.d.processMessages.beginCycle?.();
     const releaseCycleGate = await this.acquireCycleGate(source, sweep);
@@ -594,6 +624,7 @@ export class ServeInboundMessagesUseCase {
         const excludedMessageIds = new Set([
           ...rechecked.excludedMessageIds,
           ...pendingRetries.map((retry) => retry.messageId),
+          ...this.inFlightMessageIds.gmail,
         ]);
         const cycle = await this.gmailCycle(
           s,
@@ -878,6 +909,10 @@ export class ServeInboundMessagesUseCase {
           continue;
         }
         let unitOk = true;
+        for (const message of processable) {
+          cycleMessageIds.add(message.messageId);
+          this.inFlightMessageIds[source].add(message.messageId);
+        }
         const appliedOutcomes = new Set<InboundMessageOutcome>();
         const stageTimingByMessageKey = new Map<
           string,
@@ -923,6 +958,7 @@ export class ServeInboundMessagesUseCase {
             try {
               await this.persistIngestRecord(ingestRecord);
             } catch (error) {
+              cyclePersistedIngestFailure.value = true;
               this.pendingIngestRecords.push(ingestRecord);
               await this.savePendingIngestRecords();
               throw error;
@@ -1167,6 +1203,10 @@ export class ServeInboundMessagesUseCase {
                   timing.githubWrittenAtIso = this.d.clock.nowIso();
               },
               onBatchOutcomes: applyBatchOutcomes,
+            }).catch((error: unknown) => {
+              if (!cyclePersistedIngestFailure.value)
+                cycleProcessingFailed.value = true;
+              throw error;
             });
         await applyBatchOutcomes({
           messages: processable,
@@ -1205,17 +1245,10 @@ export class ServeInboundMessagesUseCase {
         source === 'gmail'
           ? (s.gmailPendingRetries ?? []).length > 0
           : (s.gmailHeldDeliveryKeys ?? []).length > 0;
-      const repeatsBlockedDelivery = deliveries.some((delivery) =>
-        this.blockedDeliveryKeys[source].has(heldDeliveryKey(delivery)),
-      );
       const commitAllowed =
-        !hasRetryableEarlierCycle ||
-        hasRetryForEarlierCycle ||
-        repeatsBlockedDelivery ||
-        cycleFailed;
+        !hasRetryableEarlierCycle || hasRetryForEarlierCycle || cycleFailed;
       if (!cycleFailed && commitAllowed) {
         this.commitBlocked[source] = false;
-        this.blockedDeliveryKeys[source].clear();
       }
       if (cycleFailed) this.commitBlocked[source] = true;
       if (!this.d.dryRun && ackIds.length > 0) {
@@ -1336,6 +1369,8 @@ export class ServeInboundMessagesUseCase {
       }
     } finally {
       this.d.processMessages.endCycle?.();
+      for (const messageId of cycleMessageIds)
+        this.inFlightMessageIds[source].delete(messageId);
       releaseCommit();
       releaseCycleGate();
     }
