@@ -179,7 +179,6 @@ jest.mock('../lib/attachmentBlobStore', () => {
   };
 });
 
-// Commits a queued story-row write now by dismissing its undo toast, instead of waiting out the undo window.
 const commitQueuedActionNow = (container: HTMLElement): void => {
   for (const dismissButton of Array.from(
     container.querySelectorAll<HTMLElement>('.console-undo-toast-dismiss'),
