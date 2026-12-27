@@ -1,12 +1,12 @@
 import 'fake-indexeddb/auto';
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
-import { handleConsolePush } from '../lib/consolePushSync';
 import {
   readStoredConsoleLists,
   writeStoredConsoleLists,
 } from '../lib/consoleDeviceStore';
 import type { ConsoleStoredLists } from '../lib/consoleListSync';
+import { handleConsolePush } from '../lib/consolePushSync';
 import {
   enableConsoleWebPush,
   resetConsoleWebPush,
