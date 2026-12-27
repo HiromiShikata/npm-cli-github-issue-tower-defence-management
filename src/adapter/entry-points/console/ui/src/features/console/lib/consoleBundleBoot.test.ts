@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import ts from 'typescript';
 import {
   CONSOLE_PREVIEW_VIDEO_WAIT_LIMIT_MS,
   deferConsoleBundleUntilPreviewVideo,
@@ -15,6 +18,28 @@ const videoWithReadyState = (readyState: number): HTMLVideoElement => {
 
 const builtIndexHtml = (): string =>
   '<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" crossorigin src="/assets/index-HASH.js"></script></body></html>';
+
+const uninstrumentedConsoleBundleBoot = (): {
+  deferConsoleBundleUntilPreviewVideo: (html: string) => string;
+} => {
+  const source = fs.readFileSync(
+    path.join(__dirname, 'consoleBundleBoot.ts'),
+    'utf8',
+  );
+  const transpiled = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS },
+  }).outputText;
+  const exports: {
+    deferConsoleBundleUntilPreviewVideo?: (html: string) => string;
+  } = {};
+  new Function('exports', transpiled)(exports);
+  if (exports.deferConsoleBundleUntilPreviewVideo === undefined) {
+    throw new Error('deferConsoleBundleUntilPreviewVideo was not exported');
+  }
+  return {
+    deferConsoleBundleUntilPreviewVideo: exports.deferConsoleBundleUntilPreviewVideo,
+  };
+};
 
 describe('console bundle boot', () => {
   afterEach(() => {
@@ -68,7 +93,9 @@ describe('console bundle boot', () => {
   });
 
   it('executes the generated inline script only after preview video data is available', () => {
-    const html = deferConsoleBundleUntilPreviewVideo(builtIndexHtml());
+    const html = uninstrumentedConsoleBundleBoot().deferConsoleBundleUntilPreviewVideo(
+      builtIndexHtml(),
+    );
     const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
     const bundlePath = html.match(/(?:src|href)="(\/assets\/[^"]+)"/g);
     const video = videoWithReadyState(1);
