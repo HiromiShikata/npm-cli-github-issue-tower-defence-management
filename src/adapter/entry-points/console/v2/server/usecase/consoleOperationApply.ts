@@ -38,34 +38,37 @@ export const consoleOperationApply = (
     if (!dependencies.operationApplier.supports(operation.kind))
       return { kind: 'unsupportedKind', operationKind: operation.kind };
 
-    const initial = await withConsoleProjectLedgerLock(projectCode, async () => {
-      const ledger =
-        await dependencies.operationLedgerRepository.load(projectCode);
-      const existingEntry = ledger.entries.find(
-        (entry) => entry.operation.operationId === operation.operationId,
-      );
-      if (existingEntry !== undefined) {
-        if (
-          existingEntry.operation.kind !== operation.kind ||
-          existingEntry.operation.projectItemId !== operation.projectItemId
-        )
-          return { kind: 'conflict' as const };
-        return { kind: 'existing' as const, ledger, entry: existingEntry };
-      }
-      const sourceResult =
-        await dependencies.projectItemSource.readCurrent(projectCode);
-      if (sourceResult.kind === 'unknownProject')
-        return { kind: 'unknownProject' as const };
-      const applyingLedger: ConsoleOperationLedger =
-        consoleOperationLedgerRecord(ledger, operation, {
-          kind: 'applying',
-        }).ledger;
-      await dependencies.operationLedgerRepository.save(
-        projectCode,
-        applyingLedger,
-      );
-      return { kind: 'reserved' as const };
-    });
+    const initial = await withConsoleProjectLedgerLock(
+      projectCode,
+      async () => {
+        const ledger =
+          await dependencies.operationLedgerRepository.load(projectCode);
+        const existingEntry = ledger.entries.find(
+          (entry) => entry.operation.operationId === operation.operationId,
+        );
+        if (existingEntry !== undefined) {
+          if (
+            existingEntry.operation.kind !== operation.kind ||
+            existingEntry.operation.projectItemId !== operation.projectItemId
+          )
+            return { kind: 'conflict' as const };
+          return { kind: 'existing' as const, ledger, entry: existingEntry };
+        }
+        const sourceResult =
+          await dependencies.projectItemSource.readCurrent(projectCode);
+        if (sourceResult.kind === 'unknownProject')
+          return { kind: 'unknownProject' as const };
+        const applyingLedger: ConsoleOperationLedger =
+          consoleOperationLedgerRecord(ledger, operation, {
+            kind: 'applying',
+          }).ledger;
+        await dependencies.operationLedgerRepository.save(
+          projectCode,
+          applyingLedger,
+        );
+        return { kind: 'reserved' as const };
+      },
+    );
     if (initial.kind === 'conflict') return { kind: 'operationIdConflict' };
     if (initial.kind === 'unknownProject') return initial;
     if (initial.kind === 'existing') {

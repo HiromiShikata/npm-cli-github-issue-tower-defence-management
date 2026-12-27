@@ -216,8 +216,8 @@ const createAttachmentRepositoryFake = (): IssueAttachmentRepositoryFake => ({
   uploadAttachment: jest.fn().mockResolvedValue([]),
 });
 
-const createOptionalOperationLedgerRepository =
-  (): ConsoleOperationLedgerRepository | undefined => undefined;
+const createOptionalOperationLedgerRepository = ():
+  ConsoleOperationLedgerRepository | undefined => undefined;
 
 const createContext = (repository: IssueRepository) => ({
   resolveProject: jest.fn().mockResolvedValue(project),
