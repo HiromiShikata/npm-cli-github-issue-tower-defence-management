@@ -5105,7 +5105,8 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
       nextActionHour: null,
     };
     const operations = buildOperations();
-    const view = renderDetail(operations, item);
+    const onQueueAction = jest.fn();
+    const view = renderDetail(operations, item, onQueueAction);
     let dialog = openModal(view);
     fireEvent.change(
       dialog.querySelector('input[type="date"]') as HTMLInputElement,
@@ -5129,7 +5130,13 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
         view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
       ).toBeNull(),
     );
-    expect(operations.setNextActionDateValue).toHaveBeenCalledWith(item, '');
+    expect(onQueueAction).toHaveBeenCalledTimes(2);
+    await onQueueAction.mock.calls[1]?.[0].commit(0);
+    expect(operations.setNextActionDateValue).toHaveBeenCalledWith(
+      item,
+      '',
+      expect.any(String),
+    );
   });
 
   it('detail view shows the saved depended issue URL before the list refreshes', async () => {
@@ -5140,7 +5147,8 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
       nextActionHour: null,
     };
     const operations = buildOperations();
-    const view = renderDetail(operations, item);
+    const onQueueAction = jest.fn();
+    const view = renderDetail(operations, item, onQueueAction);
     const dialog = openModal(view);
     const dependedIssueUrl = 'https://github.com/owner/repo/issues/7';
     fireEvent.change(dialog.querySelector('textarea') as HTMLTextAreaElement, {
@@ -5153,11 +5161,14 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
         view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
       ).toBeNull(),
     );
+    await onQueueAction.mock.calls[0]?.[0].commit(0);
     expect(operations.replaceDependedIssueUrl).toHaveBeenCalledWith(
       item,
       dependedIssueUrl,
     );
-    expect(view.getByText(dependedIssueUrl)).toBeInTheDocument();
+    expect(
+      openModal(view).querySelector('textarea'),
+    ).toHaveValue(dependedIssueUrl);
   });
 
   it('saved overlay is dropped once the list item refreshes', async () => {
@@ -5324,12 +5335,13 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     }
   });
 
-  it('keeps the dialog and typed values visible when a write fails', async () => {
+  it('passes a failed write to the action queue instead of holding the dialog open', async () => {
     const operations = buildOperations();
     operations.setNextActionDateValue = jest.fn(async () => {
       throw new Error('date write failed');
     });
-    const view = renderDetail(operations);
+    const onQueueAction = jest.fn();
+    const view = renderDetail(operations, currentItem, onQueueAction);
     const dialog = openModal(view);
     fireEvent.change(
       dialog.querySelector('input[type="date"]') as HTMLInputElement,
@@ -5340,13 +5352,12 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     fireEvent.click(view.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
-      expect(view.getByRole('alert')).toHaveTextContent('date write failed'),
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
     );
-    expect(
-      view.getByRole('dialog', { name: 'Reactivation Trigger' }),
-    ).toBeInTheDocument();
-    expect(dialog.querySelector('input[type="date"]')).toHaveValue(
-      '2026-12-15',
+    await expect(onQueueAction.mock.calls[0]?.[0].commit(0)).rejects.toThrow(
+      'date write failed',
     );
   });
 

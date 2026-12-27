@@ -19,7 +19,8 @@ export type ConsoleActionKind =
   | { type: 'close'; action: ConsoleCloseAction }
   | { type: 'ok_and_awaiting_workspace' }
   | { type: 'confirmed_and_close' }
-  | { type: 'delete_all_comments' };
+  | { type: 'delete_all_comments' }
+  | { type: 'reactivation_trigger' };
 
 export const ACTION_TOAST_DELAY_MS = 5000;
 
@@ -93,6 +94,8 @@ export const actionToastMessage = (
       return kind.action === 'close' ? 'Closed' : 'Closed as not planned';
     case 'delete_all_comments':
       return 'Deleted all comments';
+    case 'reactivation_trigger':
+      return 'Reactivation Trigger saved';
   }
 };
 
@@ -124,6 +127,8 @@ export const actionToastColor = (
       return 'red';
     case 'delete_all_comments':
       return 'red';
+    case 'reactivation_trigger':
+      return 'blue';
   }
 };
 
@@ -134,7 +139,7 @@ export const actionAdvances = (
   if (kind.type === 'next_action_date') {
     return isManualTriageTab(tab);
   }
-  if (kind.type === 'delete_all_comments') {
+  if (kind.type === 'delete_all_comments' || kind.type === 'reactivation_trigger') {
     return false;
   }
   return true;

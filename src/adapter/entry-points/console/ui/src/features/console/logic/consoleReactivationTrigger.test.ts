@@ -5,7 +5,54 @@ import {
   isReactivationTriggerChanged,
   parseDependedIssueUrlsText,
   type ReactivationTriggerValue,
+  reactivationTriggerSaveSteps,
 } from './consoleReactivationTrigger';
+
+const savedTrigger: ReactivationTriggerValue = {
+  dependedIssueUrls: ['https://github.com/owner/repo/issues/10'],
+  nextActionDate: '2026-12-14',
+  nextActionHour: 1,
+};
+
+describe('reactivationTriggerSaveSteps', () => {
+  it.each([
+    {
+      name: 'no field changed',
+      draft: savedTrigger,
+      expectedTypes: [],
+    },
+    {
+      name: 'only the depended issue URLs changed',
+      draft: { ...savedTrigger, dependedIssueUrls: [] },
+      expectedTypes: ['depended_issue_urls'],
+    },
+    {
+      name: 'only the date cleared',
+      draft: { ...savedTrigger, nextActionDate: null },
+      expectedTypes: ['next_action_date'],
+    },
+    {
+      name: 'only the hour changed',
+      draft: { ...savedTrigger, nextActionHour: 2 },
+      expectedTypes: ['next_action_hour'],
+    },
+    {
+      name: 'all three cleared, in depended, date, hour order',
+      draft: { dependedIssueUrls: [], nextActionDate: null, nextActionHour: null },
+      expectedTypes: [
+        'depended_issue_urls',
+        'next_action_date',
+        'next_action_hour',
+      ],
+    },
+  ])('emits the changed steps for $name', ({ draft, expectedTypes }) => {
+    expect(
+      reactivationTriggerSaveSteps(savedTrigger, draft).map(
+        (step) => step.type,
+      ),
+    ).toEqual(expectedTypes);
+  });
+});
 
 describe('consoleReactivationTrigger', () => {
   it.each([

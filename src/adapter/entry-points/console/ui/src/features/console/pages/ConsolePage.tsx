@@ -258,6 +258,7 @@ const isSameNavigationPosition = (
   left.itemKey === right.itemKey;
 
 const isDependedIssueSubmission = (input: ConsoleQueueActionInput): boolean =>
+  input.kind.type !== 'reactivation_trigger' &&
   input.offline?.[0]?.apiPath === SET_DEPENDED_ISSUE_URL_OPERATION_PATH;
 
 type AttachmentProgressSnapshot = {
