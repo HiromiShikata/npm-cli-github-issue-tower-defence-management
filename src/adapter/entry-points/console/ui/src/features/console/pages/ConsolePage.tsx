@@ -1869,6 +1869,7 @@ export const ConsolePage = () => {
             ? undefined
             : (sentStepCount, actionId) =>
                 commitWithActionId(sentStepCount, actionId),
+        allowConcurrentCommit: input.allowConcurrentCommit,
         offline: input.offline,
         composerDraft: input.composerDraft,
         onPersistenceFailed: input.onPersistenceFailed,
@@ -3032,6 +3033,7 @@ export const ConsolePage = () => {
         kind: { type: 'set_story', optionName: option.name },
         item,
         skipAdvance: true,
+        allowConcurrentCommit: true,
         commit: async () => {
           const storySetAtMs = consoleStorySetAtMsRead(
             await operations.setStory(item, option, actionId),
@@ -3063,7 +3065,9 @@ export const ConsolePage = () => {
               ]);
             }
           } catch (caught: unknown) {
-            setLocalStoryEntriesOverride(null);
+            if (!isHeldOfflineCommitFailure(caught, 0, 1)) {
+              setLocalStoryEntriesOverride(null);
+            }
             throw caught;
           }
         },

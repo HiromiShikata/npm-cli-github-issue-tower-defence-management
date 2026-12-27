@@ -131,6 +131,7 @@ export type ConsoleQueueActionInput = {
     sentStepCount: number,
     actionId: string,
   ) => Promise<void>;
+  allowConcurrentCommit?: boolean;
   offline?: ConsoleOfflinePayload[];
   skipAdvance?: boolean;
   onAdvance?: () => void;

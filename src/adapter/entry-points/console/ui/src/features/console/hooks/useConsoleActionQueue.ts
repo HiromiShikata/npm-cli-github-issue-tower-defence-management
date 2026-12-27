@@ -108,6 +108,7 @@ export type ConsoleQueuedAction = {
     actionId: string,
   ) => Promise<void>;
   commitActionId?: string;
+  allowConcurrentCommit?: boolean;
   persistedSubmitIds?: string[];
   advance: () => void;
   revertAdvance?: () => void;
@@ -563,6 +564,7 @@ export const useConsoleActionQueue = (
       if (
         sentStepCount === 0 &&
         offlinePayloads.length > 0 &&
+        action.allowConcurrentCommit !== true &&
         hasPendingPersistedConsoleActionsAhead(
           offlinePayloads.map((payload) => String(payload.id)),
         )
