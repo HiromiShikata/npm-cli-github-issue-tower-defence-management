@@ -2768,6 +2768,9 @@ export const ConsolePage = () => {
         const remembered = latestSuccessfulStoryWriteRef.current;
         if (remembered === null || sequence > remembered.sequence) {
           latestSuccessfulStoryWriteRef.current = { sequence, entries };
+          if (sequence === storyWriteSequenceRef.current) {
+            showStoryEntriesAtOnce(entries);
+          }
         }
       }
       if (error !== null) {
@@ -2916,12 +2919,26 @@ export const ConsolePage = () => {
     async (storyName: string, color: ConsoleColor): Promise<void> => {
       if (pjcode === null)
         throw new Error('No project specified in the URL path.');
+      if (pendingStoryWriteCountRef.current > 0) {
+        showStoryEntriesAtOnce([
+          ...latestStoryEntriesRef.current,
+          {
+            storyOptionId: `pending-story-${storyWriteSequenceRef.current + 1}`,
+            storyName,
+            color,
+            description: '',
+            openItemCount: 0,
+            storyViewUrl: null,
+            items: [],
+          },
+        ]);
+      }
       await runStoryWrite(
         () => postConsoleAddStory({ pjcode, storyName, color }),
         { isAdd: true },
       );
     },
-    [pjcode, runStoryWrite],
+    [pjcode, runStoryWrite, showStoryEntriesAtOnce],
   );
 
   const handleStoryTaskCreateEdit = useCallback(
