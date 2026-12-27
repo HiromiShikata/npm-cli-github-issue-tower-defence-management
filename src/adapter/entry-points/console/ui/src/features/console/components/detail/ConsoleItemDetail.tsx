@@ -145,6 +145,7 @@ export const ConsoleItemDetail = ({
   stateError,
   pullRequestStatus,
   pullRequestStatusError,
+  unconfirmedSections,
   relatedPullRequests,
   relatedPullRequestsError,
   now,
@@ -259,9 +260,20 @@ export const ConsoleItemDetail = ({
     item.isPr && pullRequestStatus?.found
       ? [{ url: item.url, mergeableStatus: pullRequestStatus.mergeableStatus }]
       : [];
+  const isUnconfirmed =
+    unconfirmedSections?.some(
+      (section) =>
+        section === 'body' ||
+        section === 'description' ||
+        section === 'comments',
+    ) ?? false;
 
   return (
-    <article className="console-detail">
+    <article
+      className="console-detail"
+      data-unconfirmed={isUnconfirmed ? 'true' : undefined}
+      aria-busy={isUnconfirmed ? 'true' : undefined}
+    >
       <div className="console-detail-header">
         <h2 className="console-detail-title">
           <ConsoleItemIcon
