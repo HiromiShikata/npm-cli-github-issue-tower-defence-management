@@ -9,7 +9,6 @@ import {
 import { createPortal } from 'react-dom';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
-import { recordConsoleOpenedItemVideo } from '../../lib/consoleOpenedItemVideoRecord';
 import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import {
   lookupRetainedStoredVideo,
@@ -323,17 +322,6 @@ const ConsoleMarkdownHtmlBlock = ({
       }
     });
     container.replaceChildren(template.content);
-    const detailBody = container.closest('.console-detail-body');
-    const firstVideoSource = detailBody
-      ?.querySelector('video')
-      ?.getAttribute('src');
-    if (firstVideoSource !== null && firstVideoSource !== undefined) {
-      recordConsoleOpenedItemVideo(
-        window.localStorage,
-        window.location.pathname + window.location.hash,
-        firstVideoSource,
-      );
-    }
     retainedVideoSlots.forEach((retainedVideo, slot) => {
       slot.replaceWith(retainedVideo);
     });
