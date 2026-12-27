@@ -5105,6 +5105,70 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     );
   });
 
+  it('reverts a Reactivation Trigger value when its persisted replay is rejected by GitHub', async () => {
+    localStorage.clear();
+    jest.useFakeTimers();
+    const originalFetch = global.fetch;
+    let view: ReturnType<typeof render> | undefined;
+    try {
+      global.fetch = jest.fn(async () => {
+        throw new TypeError('offline');
+      }) as unknown as typeof fetch;
+      view = render(
+        <DurableSubmitQueueHarness
+          tab="todo-by-human"
+          item={currentItem}
+          storyOptions={[]}
+          agentOptions={[]}
+        />,
+      );
+      const dialog = openModal(view);
+      fireEvent.change(
+        dialog.querySelector('input[type="date"]') as HTMLInputElement,
+        { target: { value: '2026-12-15' } },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+      await act(async () => {
+        await whenPersistedWritesSettled();
+        jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(readDurableSubmits()).resolves.toHaveLength(1),
+      );
+
+      global.fetch = jest.fn(
+        async () =>
+          ({
+            ok: false,
+            status: 422,
+            json: async () => ({ error: 'GitHub rejected the write' }),
+          }) as Response,
+      ) as unknown as typeof fetch;
+      fireEvent(window, new Event('online'));
+
+      await waitFor(async () => {
+        const persisted = await readDurableSubmits();
+        expect(persisted[0]?.failedReason).toEqual(
+          expect.stringContaining('GitHub rejected the write'),
+        );
+      });
+
+      const reopened = openModal(view);
+      expect(reopened.querySelector('input[type="date"]')).toHaveValue(
+        '2026-12-14',
+      );
+    } finally {
+      global.fetch = originalFetch;
+      view?.unmount();
+      await replacePersistedConsoleActionsForStory([]);
+      localStorage.clear();
+      jest.useRealTimers();
+    }
+  });
+
   it('closes the dialog and leaves the screen usable while the GitHub writes have not returned', async () => {
     const operations = buildOperations();
     operations.setNextActionDateValue = jest.fn(
