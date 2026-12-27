@@ -69,6 +69,7 @@ import {
 } from './isTransientApiError';
 import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
 import { hasStatusLabelMismatch } from './statusLabelMismatch';
+import { selectStatusChangedIssueUrls } from './selectStatusChangedIssueUrls';
 
 export class ProjectNotFoundError extends Error {
   constructor(message: string) {
@@ -137,6 +138,10 @@ type OperationFailure = {
   error: unknown;
 };
 
+export type ChangedIssueStatusTransitionRecorder = {
+  recordChangedIssueUrls: (changedIssueUrls: string[]) => Promise<unknown>;
+};
+
 export class HandleScheduledEventUseCase {
   constructor(
     readonly projectRequiredFieldCreateUseCase: ProjectRequiredFieldCreateUseCase,
@@ -174,7 +179,44 @@ export class HandleScheduledEventUseCase {
     readonly issueRepository: IssueRepository,
     readonly issueAgentCommentWakeUseCase: IssueAgentCommentWakeUseCase,
     private readonly sleep: Sleep = realSleep,
+    readonly statusTransitionRecorder: ChangedIssueStatusTransitionRecorder | null = null,
   ) {}
+
+  private async readPreviousCachedIssuesForStatusTransitions(
+    projectId: Project['id'],
+  ): Promise<Issue[] | null> {
+    try {
+      return (
+        (await this.issueRepository.readCachedIssues(projectId))?.issues ?? []
+      );
+    } catch (error) {
+      console.error(
+        `[HandleScheduledEvent] Failed to read the issue cache before recording status transitions: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
+  }
+
+  private async recordStatusTransitionsOfChangedIssues(
+    recorder: ChangedIssueStatusTransitionRecorder,
+    previousIssues: Issue[],
+    currentIssues: Issue[],
+  ): Promise<void> {
+    try {
+      const changedIssueUrls = selectStatusChangedIssueUrls({
+        previousIssues,
+        currentIssues,
+      });
+      if (changedIssueUrls.length === 0) {
+        return;
+      }
+      await recorder.recordChangedIssueUrls(changedIssueUrls);
+    } catch (error) {
+      console.error(
+        `[HandleScheduledEvent] Failed to record status transitions: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
 
   run = async (input: {
     projectName: string;
@@ -275,6 +317,10 @@ export class HandleScheduledEventUseCase {
       );
     }
     const now: Date = await this.dateRepository.now();
+    const statusTransitionRecorder = this.statusTransitionRecorder;
+    const previousCachedIssues: Issue[] | null = statusTransitionRecorder
+      ? await this.readPreviousCachedIssuesForStatusTransitions(projectId)
+      : null;
     const {
       issues: fetchedIssues,
       project,
@@ -314,6 +360,13 @@ export class HandleScheduledEventUseCase {
       pullRequestProjectItems.length > 0
         ? fetchedIssues.filter((issue) => issue.isPr !== true)
         : fetchedIssues;
+    if (statusTransitionRecorder !== null && previousCachedIssues !== null) {
+      await this.recordStatusTransitionsOfChangedIssues(
+        statusTransitionRecorder,
+        previousCachedIssues,
+        issues,
+      );
+    }
     const storyIssues: StoryObjectMap = await this.storyIssues({
       project,
       issues,

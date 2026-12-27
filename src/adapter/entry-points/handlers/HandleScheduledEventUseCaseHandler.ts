@@ -36,6 +36,7 @@ import {
   type ProjectReadmeConfig,
 } from '../cli/projectConfig';
 import {
+  loadPreparationWorkerSettings,
   loadSilentNotificationEnabled,
   loadStartPreparationFleetSettings,
   loadWorkflowImprovementIssueUrl,
@@ -54,6 +55,7 @@ import { createGithubAppReadTokenSource } from '../cli/githubAppTokenMinter';
 import { HandleScheduledEventUseCase } from '../../../domain/usecases/HandleScheduledEventUseCase';
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
+import { createStatusTransitionRecorder } from '../../repositories/statusTransitionRecorder';
 import { ActionAnnouncementUseCase } from '../../../domain/usecases/ActionAnnouncementUseCase';
 import { SetWorkflowManagementIssueToStoryUseCase } from '../../../domain/usecases/SetWorkflowManagementIssueToStoryUseCase';
 import { ClearPastNextActionDateHourUseCase } from '../../../domain/usecases/ClearPastNextActionDateHourUseCase';
@@ -411,6 +413,13 @@ export class HandleScheduledEventUseCaseHandler {
       loadStartPreparationFleetSettings(fleetConfigFilePath);
     const workflowImprovementIssueUrl =
       loadWorkflowImprovementIssueUrl(fleetConfigFilePath);
+    const statusTransitionRecorder = createStatusTransitionRecorder({
+      projectName: input.projectName,
+      ghToken: managerToken,
+      loadGraphqlRateLimitFloor: () =>
+        loadPreparationWorkerSettings(fleetConfigFilePath)
+          .graphqlRateLimitFloor,
+    });
     const allowedDependencyRepoNameWithOwner = (() => {
       if (!workflowImprovementIssueUrl) return null;
       const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\//.exec(
@@ -753,6 +762,8 @@ export class HandleScheduledEventUseCaseHandler {
       projectRepository,
       issueRepository,
       issueAgentCommentWakeUseCase,
+      undefined,
+      statusTransitionRecorder,
     );
 
     const dashboardDataDir =
