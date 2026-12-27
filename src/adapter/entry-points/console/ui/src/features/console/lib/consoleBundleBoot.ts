@@ -55,10 +55,7 @@ export const deferConsoleBundleUntilPreviewVideo = (html: string): string => {
   const [, bundlePath] = moduleScript;
   const inlineScript = `(${startConsoleBundleAfterPreviewVideo.toString()})(window.consoleOpenedItemStartedVideo, ${CONSOLE_PREVIEW_VIDEO_WAIT_LIMIT_MS}, ${appendConsoleBundleScript.toString()});`;
   return html
-    .replace(
-      moduleScriptPattern,
-      '',
-    )
+    .replace(moduleScriptPattern, '')
     .replace(
       '</head>',
       `<link rel="modulepreload" crossorigin href="${bundlePath}"></head>`,
