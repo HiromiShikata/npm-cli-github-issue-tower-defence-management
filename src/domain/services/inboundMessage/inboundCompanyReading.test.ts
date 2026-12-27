@@ -34,6 +34,23 @@ describe('corporateNameCoreOf', () => {
 });
 
 describe('corporateNamesInTextOf and corporateNameCoresInTextOf', () => {
+  it.each([
+    {
+      text: 'お世話になります株式会社テストアルファの清水と申します',
+      expectedCores: ['テストアルファ'],
+    },
+    {
+      text: 'テストベータ株式会社の担当です',
+      expectedCores: ['テストベータ'],
+    },
+    {
+      text: '株式会社テストガンマ様へ',
+      expectedCores: ['テストガンマ'],
+    },
+  ])('extracts the company core from $text', ({ text, expectedCores }) => {
+    expect(corporateNameCoresInTextOf(text)).toEqual(expectedCores);
+  });
+
   it('finds company names written in front of or behind the legal form', () => {
     const text =
       '【依頼】株式会社見本鉄工 見積もりの件 / 架空商事株式会社様より';

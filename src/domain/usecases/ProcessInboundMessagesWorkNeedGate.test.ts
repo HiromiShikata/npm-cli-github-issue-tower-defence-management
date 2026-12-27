@@ -581,6 +581,64 @@ describe('work-need gate: no-work message recorded on the counterparty open task
     },
   );
 
+  it.each([
+    {
+      name: 'the counterparty appears only in an unrelated task comment',
+      inboundMessage: counterpartyMessage({
+        senderAddress: 'staff@example-partner.test',
+      }),
+      setup: (fakes: Fakes) => fakes.mention.mockResolvedValue([task]),
+      expectedRecorded: false,
+    },
+    {
+      name: 'the counterparty appears in the open task title',
+      inboundMessage: counterpartyMessage({
+        senderAddress: 'other@unrelated-domain.test',
+        subject: '株式会社テストアルファの件',
+      }),
+      setup: (fakes: Fakes) => fakes.mention.mockResolvedValue([task]),
+      expectedRecorded: true,
+    },
+    {
+      name: 'the counterparty appears in the open task body',
+      inboundMessage: counterpartyMessage({
+        senderAddress: 'other@unrelated-domain.test',
+        body: '株式会社テストアルファについて',
+      }),
+      setup: (fakes: Fakes) => fakes.mention.mockResolvedValue([task]),
+      expectedRecorded: true,
+    },
+    {
+      name: 'the conversation matches one open task',
+      inboundMessage: counterpartyMessage({
+        senderAddress: 'other@unrelated-domain.test',
+      }),
+      setup: (fakes: Fakes) => fakes.searchRecording.mockResolvedValue([task]),
+      expectedRecorded: true,
+    },
+    {
+      name: 'the sender address matches one open task',
+      inboundMessage: counterpartyMessage({
+        senderAddress: 'staff@example-partner.test',
+      }),
+      setup: (fakes: Fakes) => fakes.recordingSender.mockResolvedValue([task]),
+      expectedRecorded: true,
+    },
+  ])(
+    'applies the no-work counterparty scope for $name',
+    async ({ inboundMessage, setup, expectedRecorded }) => {
+      const fakes = fakesWith(noWorkReply);
+      setup(fakes);
+      await run(fakes, true, [inboundMessage]);
+      if (expectedRecorded) {
+        expect(fakes.comment).toHaveBeenCalledTimes(1);
+        expect(fakes.comment.mock.calls[0]?.[0]).toBe(task.issueUrl);
+      } else {
+        expect(fakes.comment).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('ignores a no-work message when two open tasks match its counterparty, since the record target is ambiguous', async () => {
     const fakes = fakesWith(noWorkReply);
     const otherTask = {

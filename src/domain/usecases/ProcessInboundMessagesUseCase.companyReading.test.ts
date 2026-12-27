@@ -152,4 +152,112 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
     );
     expect(fakes.createTask).toHaveBeenCalled();
   });
+
+  const soundAlikeTask: CandidateTask = {
+    issueUrl: 'https://github.com/example-owner/example-tasks/issues/52',
+    title: '株式会社桜田 の件',
+  };
+  const soundAlikeVoicemail: InboundMessage = {
+    messageId: 'voicemail-reading-sound-alike-1',
+    channel: 'gmail',
+    conversationId: 'voicemail-thread-reading-sound-alike-1',
+    senderAddress: 'notification@example.test',
+    sentAtIso: '2026-12-26T00:00:00Z',
+    subject: '(03-0000-0000)さんから留守電メッセージ',
+    body: 'お世話になります株式会社サクラダの鈴木と申します…',
+    labelIds: [],
+    isSentByMailbox: false,
+    senderDisplayName: null,
+  };
+
+  const runSoundAlike = async (judgement: Judgement) => {
+    const runTriage = jest.fn(async ({ prompt }: { prompt: string }) => {
+      if (prompt.startsWith('Give the katakana reading')) {
+        return {
+          rawText: JSON.stringify({
+            readings: prompt.includes('桜田')
+              ? [{ name: '桜田', reading: 'サクラダ' }]
+              : [],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        };
+      }
+      return {
+        rawText: JSON.stringify({
+          judgements: [{ messageId: soundAlikeVoicemail.messageId, ...judgement }],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    });
+    const searchOpenTasksMentioning = jest.fn(
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        searchText: string,
+      ): Promise<CandidateTask[]> =>
+        searchText === '株式会社サクラダ' ? [soundAlikeTask] : [],
+    );
+    const commentOnTask = jest.fn(async () => undefined);
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/100',
+      title: 'new task',
+    }));
+    const taskRepository: InboundTaskRepository = {
+      searchOpenTasksMentioning,
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask,
+      createTask,
+    };
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: jest.fn(async () => false),
+      markProcessed: jest.fn(async () => undefined),
+    };
+    const nextActionRepository: InboundNextActionRepository = {
+      clearNextActionIfSet: jest.fn(async () => true),
+    };
+
+    await new ProcessInboundMessagesUseCase({
+      taskRepository,
+      triageRepository: { runTriage },
+      processedStateRepository,
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+      nextActionRepository,
+    }).execute({
+      project,
+      triageModel: 'triage-model',
+      criteriaText: 'criteria',
+      messages: [soundAlikeVoicemail],
+      reserveNewTask: () => true,
+    });
+
+    return { searchOpenTasksMentioning, createTask, commentOnTask };
+  };
+
+  it('records a voicemail on the open task whose company name has the same reading', async () => {
+    const fakes = await runSoundAlike({
+      category: 'record',
+      candidateIssueUrl: soundAlikeTask.issueUrl,
+    });
+
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      soundAlikeTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+
+  it('does not record a voicemail on a same-reading task when triage judges a different matter', async () => {
+    const fakes = await runSoundAlike({
+      category: 'record',
+      candidateIssueUrl: null,
+    });
+
+    expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
+      soundAlikeTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.createTask).toHaveBeenCalled();
+  });
 });
