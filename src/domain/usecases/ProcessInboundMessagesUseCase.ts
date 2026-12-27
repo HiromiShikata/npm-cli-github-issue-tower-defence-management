@@ -1370,29 +1370,28 @@ export class ProcessInboundMessagesUseCase {
         : senderFollowUpSearchTermsOf(message);
     const namedCounterpartyTerms = namedSubjectCounterpartyTermsOf(message);
     const nameTerms = [...senderSearchTerms, ...namedCounterpartyTerms];
+    const tasksMentioningTermInTitleOrBody = (
+      tasks: CandidateTask[],
+      term: string,
+    ): CandidateTask[] =>
+      tasks.filter(
+        (task) =>
+          task.title.includes(term) || task.body?.includes(term) === true,
+      );
     const nameTermTasks = await Promise.all(
-      nameTerms.map((term) =>
-        taskRepository.searchOpenTasksMentioning(project, term, {
+      nameTerms.map(async (term) => ({
+        term,
+        tasks: await taskRepository.searchOpenTasksMentioning(project, term, {
           includeTitle: true,
           includeComments: true,
           matchAsCounterpartyName: true,
         }),
-      ),
+      })),
     );
     groups.push(
-      ...nameTermTasks.map((tasks, index) => {
-        const term = nameTerms[index];
-        if (
-          term === undefined ||
-          !senderSearchTerms.includes(term) ||
-          namedCounterpartyTerms.length > 0
-        )
-          return tasks;
-        return tasks.filter(
-          (task) =>
-            task.title.includes(term) || task.body?.includes(term) === true,
-        );
-      }),
+      ...nameTermTasks.map(({ term, tasks }) =>
+        tasksMentioningTermInTitleOrBody(tasks, term),
+      ),
     );
     const callerPhoneTerm = callerPhoneNumberSearchTermOf(message);
     if (callerPhoneTerm !== null)
@@ -1409,24 +1408,12 @@ export class ProcessInboundMessagesUseCase {
     const domainTerm = counterpartyDomainSearchTermOf(message, ownDomains);
     if (domainTerm !== null)
       groups.push(
-        (
+        tasksMentioningTermInTitleOrBody(
           await taskRepository.searchOpenTasksMentioning(project, domainTerm, {
             includeTitle: true,
             includeComments: true,
-          })
-        ).filter(
-          (task) =>
-            task.title.includes(domainTerm) ||
-            task.body?.includes(domainTerm) === true ||
-            /(?:株式会社|有限会社|合同会社)/.test(
-              `${message.subject}\n${message.body}`,
-            ) ||
-            (task.mentionExcerpts === undefined &&
-              !nameTermTasks.some((tasks) =>
-                tasks.some(
-                  (nameTermTask) => nameTermTask.issueUrl === task.issueUrl,
-                ),
-              )),
+          }),
+          domainTerm,
         ),
       );
     return mergeCandidateTasks(...groups);
