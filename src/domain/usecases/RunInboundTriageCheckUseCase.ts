@@ -78,23 +78,41 @@ const isAllowedFollowUpDestination = (input: {
 const recordsWithDerivedIssueCreatedByTriage = async (
   records: InboundTriageRecord[],
   taskRepository: InboundTaskRepository,
-): Promise<InboundTriageRecord[]> => {
+): Promise<{
+  records: InboundTriageRecord[];
+  failures: { record: InboundTriageRecord; error: unknown }[];
+}> => {
   const issueCreatedFromInboundMessage =
     taskRepository.issueCreatedFromInboundMessage?.bind(taskRepository);
-  if (issueCreatedFromInboundMessage === undefined) return records;
-  return Promise.all(
+  if (issueCreatedFromInboundMessage === undefined)
+    return { records, failures: [] };
+  const results = await Promise.all(
     records.map(async (record) => {
       if (
         record.category !== 'action' ||
         record.issueUrl === null ||
         record.issueCreatedByTriage === true
       )
-        return record;
-      if (await issueCreatedFromInboundMessage(record.issueUrl, record.message))
-        return { ...record, issueCreatedByTriage: true };
-      return record;
+        return { record };
+      try {
+        if (
+          await issueCreatedFromInboundMessage(record.issueUrl, record.message)
+        )
+          return {
+            record: { ...record, issueCreatedByTriage: true as const },
+          };
+        return { record };
+      } catch (error) {
+        return { record, error };
+      }
     }),
   );
+  return {
+    records: results.map(({ record }) => record),
+    failures: results.flatMap((result) =>
+      'error' in result ? [{ record: result.record, error: result.error }] : [],
+    ),
+  };
 };
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -252,13 +270,20 @@ export class RunInboundTriageCheckUseCase {
     const selectedWindow = (
       await this.dependencies.triageLogRepository.readAll()
     ).slice(state.consumedRecordCount);
-    const window = await recordsWithDerivedIssueCreatedByTriage(
-      selectedWindow,
-      this.dependencies.taskRepository,
-    );
+    const derivedIssueCreatedByTriage =
+      await recordsWithDerivedIssueCreatedByTriage(
+        selectedWindow,
+        this.dependencies.taskRepository,
+      );
+    const window = derivedIssueCreatedByTriage.records;
     const existingPendingFollowUps: PendingFollowUp[] =
       state.pendingFollowUps ?? [];
     const failedFollowUps: { messageId: string; reason: string }[] = [];
+    for (const failure of derivedIssueCreatedByTriage.failures)
+      failedFollowUps.push({
+        messageId: failure.record.message.messageId,
+        reason: `created-by-triage lookup failed: ${reasonOf(failure.error)}`,
+      });
     const pendingFollowUps: PendingFollowUp[] = input.dryRun
       ? [...existingPendingFollowUps]
       : [];
