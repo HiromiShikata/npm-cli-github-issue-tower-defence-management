@@ -9,6 +9,7 @@ import {
   toVersionedMermaidFrameHtml,
 } from './src/features/console/lib/mermaidFrameClassicScript';
 import { injectConsoleBundleVersionMeta } from './src/features/console/lib/consoleBundleVersionMeta';
+import { deferConsoleBundleUntilPreviewVideo } from './src/features/console/lib/consoleBundleBoot';
 import {
   CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY,
   CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
@@ -70,6 +71,15 @@ const consoleOpenedItemMediaPreviewScript = {
         () =>
           `<script>(${consoleOpenedItemMediaPreviewBeforeBundle.toString()})(${JSON.stringify(CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY)}, ${JSON.stringify(CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID)});</script>`,
       ),
+  },
+};
+
+const consoleBundleBootScript = {
+  name: 'console-bundle-boot-script',
+  apply: 'build' as const,
+  transformIndexHtml: {
+    order: 'post' as const,
+    handler: deferConsoleBundleUntilPreviewVideo,
   },
 };
 
@@ -137,6 +147,7 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       consoleBundleVersionMeta,
       consoleOpenedItemMediaPreviewScript,
+      consoleBundleBootScript,
       ...(isMermaidFrameBuild
         ? [classicMermaidFrameScript, versionedMermaidFrameScript]
         : []),
