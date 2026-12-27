@@ -1225,12 +1225,22 @@ export const ConsoleItemDetailContainer = ({
   const openedCommentCountRef = useRef(detail.comments.length);
   const [showNewCommentNotice, setShowNewCommentNotice] = useState(false);
   const composerKeyRef = useRef<number>(commentDraftRevision ?? 0);
-  if (
-    commentDraftRef.current.trim().length === 0 &&
-    commentDraftRevision !== undefined
-  ) {
-    composerKeyRef.current = commentDraftRevision;
+  const previousCommentDraftRevisionRef = useRef(commentDraftRevision);
+  const previousInitialCommentDraftRef = useRef(initialCommentDraft ?? '');
+  if (commentDraftRevision !== previousCommentDraftRevisionRef.current) {
+    const nextInitialCommentDraft = initialCommentDraft ?? '';
+    if (
+      nextInitialCommentDraft !== previousInitialCommentDraftRef.current &&
+      (commentDraftRef.current.trim().length === 0 ||
+        (commentDraftRef.current.includes('![uploading ') &&
+          !nextInitialCommentDraft.includes('![uploading ')))
+    ) {
+      commentDraftRef.current = nextInitialCommentDraft;
+      composerKeyRef.current = commentDraftRevision ?? 0;
+    }
+    previousCommentDraftRevisionRef.current = commentDraftRevision;
   }
+  previousInitialCommentDraftRef.current = initialCommentDraft ?? '';
   const [isDraftEmpty, setIsDraftEmpty] = useState<boolean>(
     (initialCommentDraft ?? '').trim().length === 0,
   );
@@ -1677,7 +1687,7 @@ export const ConsoleItemDetailContainer = ({
             key={composerKeyRef.current}
             initiallyOpen
             statusResetRevision={commentDraftRevision}
-            initialDraft={initialCommentDraft}
+            initialDraft={commentDraftRef.current}
             onSubmit={addComment}
             onDraftChange={handleDraftChange}
             onOkAndAwaitingWorkspace={
