@@ -28,28 +28,22 @@ describe('consoleCloseEventStore', () => {
       {
         name: 'events older than the retention window plus one recent event',
         eventTimestamps: (nowMs: number) => [
-          ...Array.from(
-            { length: 50 },
-            () => nowMs - 15 * 60 * 60 * 1000 - 1,
-          ),
+          ...Array.from({ length: 50 }, () => nowMs - 15 * 60 * 60 * 1000 - 1),
           nowMs,
         ],
         expected: { h1: 1, h3: 0, h5: 0 },
       },
-    ])(
-      'ignores $name',
-      ({ eventTimestamps, expected }) => {
-        const nowMs = 1_000_000_000_000;
-        const eventDirectory = path.join(baseDir, 'acme');
-        fs.mkdirSync(eventDirectory, { recursive: true });
-        fs.writeFileSync(
-          path.join(eventDirectory, '.close-events.json'),
-          JSON.stringify(eventTimestamps(nowMs)),
-        );
+    ])('ignores $name', ({ eventTimestamps, expected }) => {
+      const nowMs = 1_000_000_000_000;
+      const eventDirectory = path.join(baseDir, 'acme');
+      fs.mkdirSync(eventDirectory, { recursive: true });
+      fs.writeFileSync(
+        path.join(eventDirectory, '.close-events.json'),
+        JSON.stringify(eventTimestamps(nowMs)),
+      );
 
-        expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual(expected);
-      },
-    );
+      expect(countCloseEvents(baseDir, 'acme', nowMs)).toEqual(expected);
+    });
 
     it('returns zero counts when no events have been recorded', () => {
       const nowMs = 1_000_000_000_000;

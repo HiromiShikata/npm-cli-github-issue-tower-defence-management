@@ -1365,25 +1365,27 @@ const handleReviewImpl = async (
       rateLimitedIssueUrls,
       issueUrl,
     );
-    const rejectIssueUrl = async (): Promise<ConsoleOperationResponse | null> =>
-      skipProjectItemValidation
-        ? null
-        : rejectWhenUrlIsNotProjectItemUrl(
-            context.resolveIssueRepository(issueUrl),
-            project,
-            issueUrl,
-            projectItemId,
-          );
-    const rejectPullRequest = async (): Promise<ConsoleOperationResponse | null> =>
-      skipProjectItemValidation
-        ? null
-        : rejectWhenPullRequestIsNotLinkedToProjectItem(
-            context.resolveIssueRepository(prUrl),
-            project,
-            prUrl,
-            projectItemId,
-            true,
-          );
+    const rejectIssueUrl =
+      async (): Promise<ConsoleOperationResponse | null> =>
+        skipProjectItemValidation
+          ? null
+          : rejectWhenUrlIsNotProjectItemUrl(
+              context.resolveIssueRepository(issueUrl),
+              project,
+              issueUrl,
+              projectItemId,
+            );
+    const rejectPullRequest =
+      async (): Promise<ConsoleOperationResponse | null> =>
+        skipProjectItemValidation
+          ? null
+          : rejectWhenPullRequestIsNotLinkedToProjectItem(
+              context.resolveIssueRepository(prUrl),
+              project,
+              prUrl,
+              projectItemId,
+              true,
+            );
     const firstFailure =
       prUrl === issueUrl ? await rejectIssueUrl() : await rejectPullRequest();
     if (firstFailure !== null) return firstFailure;

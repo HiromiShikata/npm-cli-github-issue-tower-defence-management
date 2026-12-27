@@ -428,14 +428,17 @@ test('does not reuse a rate-limited pre-read marker in a later request', async (
     url: 'https://github.com/acme/portal/issues/999',
     isPr: false,
   });
-  await handleReview(contextWithProject(repository, projectWithAwaitingWorkspace), {
-    action: 'unnecessary',
-    pjcode: 'acme',
-    nameWithOwner: 'acme/portal',
-    prUrl: scopedIssueUrl,
-    issueUrl: scopedIssueUrl,
-    projectItemId: issue.itemId,
-  });
+  await handleReview(
+    contextWithProject(repository, projectWithAwaitingWorkspace),
+    {
+      action: 'unnecessary',
+      pjcode: 'acme',
+      nameWithOwner: 'acme/portal',
+      prUrl: scopedIssueUrl,
+      issueUrl: scopedIssueUrl,
+      projectItemId: issue.itemId,
+    },
+  );
 
   repository.updateLabels.mockClear();
   repository.updateStatus.mockClear();
