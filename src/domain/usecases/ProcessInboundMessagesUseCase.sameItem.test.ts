@@ -96,7 +96,13 @@ describe('ProcessInboundMessagesUseCase same item in a notice from the same send
       ) =>
         searchText === 'https://shop.example.com/items/104517' &&
         options?.includeComments === true
-          ? [{ issueUrl: ISSUE_URL, title: 'Listing task', body: 'Earlier' }]
+          ? [
+              {
+                issueUrl: ISSUE_URL,
+                title: 'Listing task',
+                body: 'Earlier listing task: https://shop.example.com/items/104517',
+              },
+            ]
           : [],
     );
 
