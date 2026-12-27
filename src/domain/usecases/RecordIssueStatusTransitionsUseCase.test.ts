@@ -746,6 +746,77 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
     );
   });
 
+  test('prunes a successfully fetched absent issue, but keeps failed and present issues in the written state', async () => {
+    const scenarios = [
+      {
+        name: 'a successfully fetched issue absent from the current issues is removed',
+        candidateIssueUrl: issueUrl(9),
+        issues: [],
+        response: ok([r1], 4000),
+        expectedStatusByIssueUrl: {},
+        expectedLogRecords: [r1],
+      },
+      {
+        name: 'a failed fetch for an absent issue keeps its stored entry',
+        candidateIssueUrl: issueUrl(9),
+        issues: [],
+        response: fail,
+        expectedStatusByIssueUrl: {
+          [issueUrl(9)]: { status: 'Done', statusEnteredAt: null },
+        },
+        expectedLogRecords: [],
+      },
+      {
+        name: 'a present issue keeps its stored entry after a successful fetch',
+        candidateIssueUrl: issueUrl(9),
+        issues: [statusSnapshotOf(9, 'Preparation', null)],
+        response: ok([r1], 4000),
+        expectedStatusByIssueUrl: {
+          [issueUrl(9)]: { status: 'Preparation', statusEnteredAt: null },
+        },
+        expectedLogRecords: [r1],
+      },
+    ];
+    const outcomes = [];
+
+    for (const scenario of scenarios) {
+      const { useCase, fetchedIssueUrls, syncState, storedLogRecords } =
+        useCaseWith({
+          responses: { [scenario.candidateIssueUrl]: scenario.response },
+          initialLogRecords: [],
+          initialState: {
+            pendingIssueUrls: [],
+            statusByIssueUrl: {
+              [issueUrl(9)]: { status: 'Done', statusEnteredAt: null },
+            },
+          },
+        });
+      await useCase.run({
+        candidateIssueUrls: [scenario.candidateIssueUrl],
+        issues: scenario.issues,
+        graphqlRateLimitFloor: 500,
+        projectId,
+      });
+      outcomes.push({
+        case: scenario.name,
+        fetchedIssueUrls,
+        statusByIssueUrl:
+          syncState.writtenStates[syncState.writtenStates.length - 1]
+            ?.statusByIssueUrl,
+        logRecords: storedLogRecords,
+      });
+    }
+
+    expect(outcomes).toEqual(
+      scenarios.map((scenario) => ({
+        case: scenario.name,
+        fetchedIssueUrls: [scenario.candidateIssueUrl],
+        statusByIssueUrl: scenario.expectedStatusByIssueUrl,
+        logRecords: scenario.expectedLogRecords,
+      })),
+    );
+  });
+
   test('every status transition fetch of a run is scoped to the projectId given to that run', async () => {
     const fetchedProjectIds: string[] = [];
     const useCase = new RecordIssueStatusTransitionsUseCase({

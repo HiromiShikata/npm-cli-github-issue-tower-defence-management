@@ -241,6 +241,28 @@ describe('HandleScheduledEventUseCase status transition recording', () => {
     ]);
   });
 
+  test('the recorder receives a stored URL that is absent from the refreshed issues', async () => {
+    const recordedInputs: RecorderInput[] = [];
+    const { useCase } = makeUseCase({
+      recorder: recordingRecorder(recordedInputs),
+      syncStateRepository: inMemorySyncStateRepository({
+        pendingIssueUrls: [],
+        statusByIssueUrl: {
+          [issueUrlOf(9)]: { status: 'Done', statusEnteredAt: null },
+        },
+      }).repository,
+      refreshed: { issues: [makeIssue(1, 'Preparation')] },
+      sharedIssueCache: { issues: [] },
+    });
+
+    await useCase.run(runInput);
+
+    expect(recordedInputs[0]?.candidateIssueUrls).toEqual([
+      issueUrlOf(1),
+      issueUrlOf(9),
+    ]);
+  });
+
   test('a transition another writer hides from the shared issue cache is still a candidate, because detection reads the stored snapshot', async () => {
     const recordedInputs: RecorderInput[] = [];
     const syncState = inMemorySyncStateRepository({

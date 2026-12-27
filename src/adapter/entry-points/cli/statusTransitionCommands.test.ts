@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { StatusTransitionRecord } from '../../../domain/entities/StatusTransition';
 import type { StatusTransitionRecorder } from '../../repositories/statusTransitionRecorder';
+import type { BackfillCandidateIssue } from '../../../domain/usecases/selectBackfillIssueUrls';
 import {
   backfillStatusTransitionsOfIssues,
   parseBackfillSince,
@@ -422,5 +423,41 @@ describe('backfillStatusTransitionsOfIssues', () => {
         projectId,
       }),
     ).rejects.toThrow('example recorder failure');
+  });
+
+  test('includes searched issues outside the cache and lists a cached URL only once', async () => {
+    const { recorder, recordedInputs } = recorderFakeOf({ resolve: canned });
+    const cachedIssue = issueOf({
+      number: 1,
+      createdAt: new Date('2026-01-05T00:00:00Z'),
+    });
+    const searchedIssues: BackfillCandidateIssue[] = [
+      {
+        url: issueUrlOf(1),
+        createdAt: '2026-01-05T00:00:00Z',
+        updatedAt: '2026-01-05T00:00:00Z',
+      },
+      {
+        url: issueUrlOf(2),
+        createdAt: '2025-12-01T00:00:00Z',
+        updatedAt: '2026-01-05T00:00:00Z',
+      },
+    ];
+
+    const output = await backfillStatusTransitionsOfIssues({
+      issues: [cachedIssue],
+      searchedIssues,
+      since,
+      recorder,
+      projectId,
+    });
+
+    expect({
+      selectedIssueUrls: output.selectedIssueUrls,
+      candidateIssueUrls: recordedInputs[0]?.candidateIssueUrls,
+    }).toEqual({
+      selectedIssueUrls: [issueUrlOf(1), issueUrlOf(2)],
+      candidateIssueUrls: [issueUrlOf(1), issueUrlOf(2)],
+    });
   });
 });
