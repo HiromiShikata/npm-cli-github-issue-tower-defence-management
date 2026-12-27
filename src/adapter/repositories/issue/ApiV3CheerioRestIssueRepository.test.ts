@@ -20568,15 +20568,8 @@ describe('ApiV3CheerioRestIssueRepository', () => {
     it('leaves the previous later-read cache status when refused writes are skipped', async () => {
       const { repository, localStorageCacheRepository } =
         setUpSkippedStatusWrite();
-      const updateStatusWithCacheRefusedWrite = repository.updateStatus as (
-        project: Project,
-        issue: Issue,
-        statusId: string,
-        cacheRefusedWrite: boolean,
-      ) => Promise<'applied' | 'skipped' | 'overwrittenByAnotherWriter'>;
-
       await expect(
-        updateStatusWithCacheRefusedWrite(
+        repository.updateStatus(
           statusProject,
           statusIssue,
           'target-status',
