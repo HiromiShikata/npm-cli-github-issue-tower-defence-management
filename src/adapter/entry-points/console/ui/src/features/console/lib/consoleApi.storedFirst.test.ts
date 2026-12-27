@@ -95,6 +95,35 @@ describe('readJsonWithLocalCopy stored-first detail', () => {
       ),
     ).resolves.toEqual({ comments: ['server'] });
   });
+
+  it('reports the stored copy as served from the local copy until the network answer arrives, then as not', async () => {
+    const entries = installFakeCaches();
+    entries.set(URL_KEY, JSON.stringify({ comments: ['stored'] }));
+    let resolveNetwork: (value: { comments: string[] }) => void = () => {};
+    const networkRead = new Promise<{ comments: string[] }>((resolve) => {
+      resolveNetwork = resolve;
+    });
+    const onSource = jest.fn();
+    const readWithSourceUpdates = readJsonWithLocalCopy as unknown as (
+      url: string,
+      readFromNetwork: () => Promise<{ comments: string[] }>,
+      serveOnNetworkFailure?: boolean,
+      onSource?: (isLocalCopy: boolean) => void,
+    ) => Promise<{ comments: string[] }>;
+    const storedRead = readWithSourceUpdates(
+      URL_KEY,
+      () => networkRead,
+      true,
+      onSource,
+    );
+    await storedRead;
+    expect(onSource.mock.calls).toEqual([[true]]);
+
+    resolveNetwork({ comments: ['server'] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(onSource.mock.calls).toEqual([[true], [false]]);
+  });
 });
 
 describe('readJsonWithLocalCopy current behaviour', () => {

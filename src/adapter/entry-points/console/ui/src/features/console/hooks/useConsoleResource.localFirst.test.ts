@@ -97,7 +97,7 @@ describe('useConsoleResource with a stalled network', () => {
     }).toEqual({ isLoading: false, bodies: ['stored comment'] });
   });
 
-  it('does not flag the stored comments as unconfirmed while the network request is still pending', async () => {
+  it('flags the stored comments as unconfirmed while the network request is still pending', async () => {
     const entries = installFakeCaches();
     entries.set(COMMENTS_KEY, JSON.stringify({ comments: [STORED_COMMENT] }));
     globalThis.fetch = stalledFetch() as unknown as typeof fetch;
@@ -114,9 +114,45 @@ describe('useConsoleResource with a stalled network', () => {
       error: result.current.error,
     }).toEqual({
       bodies: ['stored comment'],
-      isUnconfirmedCopy: false,
+      isUnconfirmedCopy: true,
       error: null,
     });
+  });
+
+  it('replaces the stored comments with the network comments and clears the unconfirmed flag once the network answers', async () => {
+    const entries = installFakeCaches();
+    entries.set(COMMENTS_KEY, JSON.stringify({ comments: [STORED_COMMENT] }));
+    let answerNetwork: (value: unknown) => void = () => undefined;
+    globalThis.fetch = jest.fn(
+      () =>
+        new Promise((resolve) => {
+          answerNetwork = (value) =>
+            resolve({
+              ok: true,
+              status: 200,
+              json: async () => value,
+            });
+        }),
+    ) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => {
+      const caches = useConsoleCaches();
+      return useConsoleResource(caches.comments, ITEM_URL, ITEM_URL, []);
+    });
+    await flush(100);
+    expect(result.current.isUnconfirmedCopy).toBe(true);
+
+    await act(async () => {
+      answerNetwork({
+        comments: [{ ...STORED_COMMENT, id: 8, body: 'newer comment' }],
+      });
+    });
+    await flush(100);
+
+    expect({
+      bodies: result.current.data.map((comment) => comment.body),
+      isUnconfirmedCopy: result.current.isUnconfirmedCopy,
+    }).toEqual({ bodies: ['newer comment'], isUnconfirmedCopy: false });
   });
 
   it('flags the stored comments as unconfirmed once the refresh has failed', async () => {
