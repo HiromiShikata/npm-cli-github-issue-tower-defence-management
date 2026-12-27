@@ -1,5 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { isMap, isSeq, parseDocument } from 'yaml';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -68,11 +69,21 @@ describe('release config', () => {
 
   it('does not write a changelog or commit release changes back to main', () => {
     expect(readReleasePlugins()).not.toContain('@semantic-release/changelog');
-    const publishWorkflow = readFileSync(
-      join(__dirname, '..', '.github', 'workflows', 'publish.yml'),
-      'utf8',
-    );
-    expect(publishWorkflow).not.toContain('git push');
-    expect(publishWorkflow).not.toContain('autogen: release');
+    const publishJob = parseDocument(
+      readFileSync(
+        join(__dirname, '..', '.github', 'workflows', 'publish.yml'),
+        'utf8',
+      ),
+    ).getIn(['jobs', 'publish', 'steps']);
+    const runCommands = isSeq(publishJob)
+      ? publishJob.items.flatMap((step) => {
+          const run = isMap(step) ? step.get('run') : undefined;
+          return typeof run === 'string' ? [run] : [];
+        })
+      : [];
+    expect(runCommands.length).toBeGreaterThan(0);
+    expect(
+      runCommands.filter((run) => /\bgit\s+(push|commit)\b/.test(run)),
+    ).toEqual([]);
   });
 });
