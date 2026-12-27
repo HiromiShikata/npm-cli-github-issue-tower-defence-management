@@ -581,6 +581,23 @@ describe('work-need gate: no-work message recorded on the counterparty open task
     },
   );
 
+  it('ignores a no-work message when two open tasks match its counterparty, since the record target is ambiguous', async () => {
+    const fakes = fakesWith(noWorkReply);
+    const otherTask = {
+      ...task,
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/999',
+    };
+    fakes.recordingSender.mockResolvedValue([task, otherTask]);
+    const result = await run(fakes, true, [
+      counterpartyMessage({ senderAddress: 'staff@example-partner.test' }),
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.skippedRecords).toHaveLength(1);
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]);
+  });
+
   it.each([
     {
       name: 'free-mail sender domain is not a counterparty key',

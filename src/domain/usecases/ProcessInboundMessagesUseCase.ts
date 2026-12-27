@@ -657,15 +657,18 @@ export class ProcessInboundMessagesUseCase {
                 input.project,
                 input.ownDomains ?? [],
               );
-              if (tasks.length > 0) {
+              const counterpartyTaskUrls = [
+                ...new Set(tasks.map((task) => task.issueUrl)),
+              ];
+              if (counterpartyTaskUrls.length === 1) {
                 await this.dependencies.taskRepository.commentOnTask(
-                  tasks[0].issueUrl,
+                  counterpartyTaskUrls[0],
                   inboundTaskCommentBodyOf(message),
                 );
                 outcomes.push({
                   messageKey,
                   outcome: 'threadMatchedNotWoken',
-                  issueUrl: tasks[0].issueUrl,
+                  issueUrl: counterpartyTaskUrls[0],
                   category: 'record',
                 });
               } else {
