@@ -2233,14 +2233,35 @@ export class ProcessInboundMessagesUseCase {
             input.project.taskRepository,
             message,
           ));
+        const candidateIssueUrls = new Set(
+          (
+            aiItems.find(
+              (item) => item.message.messageId === judgement.messageId,
+            )?.candidates ?? []
+          ).map((candidate) => candidate.issueUrl),
+        );
+        const linkedTaskIssueUrl =
+          sameTaskIssueUrl !== undefined &&
+          candidateIssueUrls.has(sameTaskIssueUrl)
+            ? sameTaskIssueUrl
+            : undefined;
+        const judgementIssueUrl =
+          'destination' in judgement &&
+          judgement.destination.kind === 'existingTask'
+            ? judgement.destination.issueUrl
+            : null;
         const effectiveJudgement: InboundTriageJudgement =
-          sameTaskIssueUrl !== undefined && judgement.category !== 'action'
+          linkedTaskIssueUrl !== undefined &&
+          judgement.category !== 'action' &&
+          (judgement.category === 'ignore' ||
+            judgementIssueUrl === null ||
+            judgementIssueUrl === linkedTaskIssueUrl)
             ? {
                 messageId: judgement.messageId,
                 category: 'record' as const,
                 destination: {
                   kind: 'existingTask',
-                  issueUrl: sameTaskIssueUrl,
+                  issueUrl: linkedTaskIssueUrl,
                 },
               }
             : sameTaskIssueUrl !== undefined && judgement.category === 'action'
