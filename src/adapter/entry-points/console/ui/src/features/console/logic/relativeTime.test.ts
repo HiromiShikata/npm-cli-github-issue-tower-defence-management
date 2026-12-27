@@ -50,6 +50,8 @@ describe('formatRelativeTime', () => {
 
   it('includes the UTC year when the date is in a prior year', () => {
     const result = formatRelativeTime('2025-12-01T12:00:00.000Z', now);
+    expect(result).toContain('2025');
+    expect(result).toContain('Dec');
     expect(result).toBe('Dec 1, 2025');
   });
 
