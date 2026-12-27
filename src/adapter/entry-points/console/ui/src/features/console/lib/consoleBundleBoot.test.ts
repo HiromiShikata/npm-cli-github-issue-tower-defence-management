@@ -37,7 +37,8 @@ const uninstrumentedConsoleBundleBoot = (): {
     throw new Error('deferConsoleBundleUntilPreviewVideo was not exported');
   }
   return {
-    deferConsoleBundleUntilPreviewVideo: exports.deferConsoleBundleUntilPreviewVideo,
+    deferConsoleBundleUntilPreviewVideo:
+      exports.deferConsoleBundleUntilPreviewVideo,
   };
 };
 
@@ -93,9 +94,10 @@ describe('console bundle boot', () => {
   });
 
   it('executes the generated inline script only after preview video data is available', () => {
-    const html = uninstrumentedConsoleBundleBoot().deferConsoleBundleUntilPreviewVideo(
-      builtIndexHtml(),
-    );
+    const html =
+      uninstrumentedConsoleBundleBoot().deferConsoleBundleUntilPreviewVideo(
+        builtIndexHtml(),
+      );
     const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
     const bundlePath = html.match(/(?:src|href)="(\/assets\/[^"]+)"/g);
     const video = videoWithReadyState(1);
