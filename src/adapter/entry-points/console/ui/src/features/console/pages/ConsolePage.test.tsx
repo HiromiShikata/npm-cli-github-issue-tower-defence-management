@@ -11,6 +11,8 @@ import type { IssueCreateParams } from '../components/layout/IssueCreateModalDia
 import {
   deliverPersistedConsoleAction,
   flushPersistedConsoleActions,
+  loadPersistedConsoleActions,
+  releasePersistedConsoleActions,
   replacePersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
@@ -589,9 +591,19 @@ describe('ConsolePage queued story writes', () => {
 
   it('keeps story controls enabled and closes story write dialogs immediately', async () => {
     jest.useFakeTimers();
+    const resolvePostResponseRef: { current: (() => void) | null } = {
+      current: null,
+    };
     try {
       installStoryWriteFetch(
-        new Promise<Response>(() => {}) as unknown as Response,
+        new Promise<Response>((resolve) => {
+          resolvePostResponseRef.current = () =>
+            resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({}),
+            } as Response);
+        }) as unknown as Response,
       );
       const view = await renderStories();
       fireEvent.click(view.getByRole('button', { name: 'Add story' }));
@@ -614,6 +626,8 @@ describe('ConsolePage queued story writes', () => {
         view.getAllByRole('button', { name: 'Move down' })[0],
       ).toBeEnabled();
     } finally {
+      resolvePostResponseRef.current?.();
+      await flushPersistedConsoleActions();
       jest.useRealTimers();
     }
   });
@@ -664,12 +678,18 @@ describe('ConsolePage queued story writes', () => {
         },
       );
       fireEvent.click(view.getByRole('button', { name: 'Rename' }));
+      await whenPersistedWritesSettled();
+      await Promise.resolve();
+      await Promise.resolve();
       await act(async () => {
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
         await Promise.resolve();
         await Promise.resolve();
       });
-      expect(view.getByText(/^Operation failed:/)).toBeInTheDocument();
+      await whenPersistedWritesSettled();
+      await waitFor(() =>
+        expect(view.getByText(/^Operation failed:/)).toBeInTheDocument(),
+      );
       expect(view.getByText('Red story')).toBeInTheDocument();
       expect(view.queryByText('Renamed story')).toBeNull();
     } finally {
@@ -736,17 +756,22 @@ describe('ConsolePage queued story writes', () => {
       expect(view.getByText('Renamed story')).toBeInTheDocument();
 
       await act(async () => {
+        await settlePersistence();
         jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
         await Promise.resolve();
       });
-      expect(postResponses).toHaveLength(1);
+      await waitFor(() => expect(postResponses).toHaveLength(1));
       expect(
         fetchMock.mock.calls.filter(
           ([, request]) => request?.method === 'POST',
         ),
       ).toHaveLength(1);
 
-      postResponses[0]();
+      await act(async () => {
+        postResponses[0]();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
       await waitFor(() => expect(postResponses).toHaveLength(2));
       expect(view.getByText('Later description')).toBeInTheDocument();
     } finally {
@@ -873,8 +898,14 @@ describe('ConsolePage queued story writes', () => {
 });
 
 afterEach(async () => {
+  jest.clearAllTimers();
   jest.useRealTimers();
+  await whenPersistedWritesSettled();
+  releasePersistedConsoleActions(
+    loadPersistedConsoleActions().map((action) => action.id),
+  );
   await replacePersistedConsoleActionsForStory([]);
+  await whenPersistedWritesSettled();
   jest.restoreAllMocks();
   sessionStorage.clear();
 });
@@ -3965,9 +3996,11 @@ describe('ConsolePage', () => {
     const moveUpButtons = view.getAllByRole('button', { name: 'Move up' });
     fireEvent.click(moveUpButtons[moveUpButtons.length - 1]);
 
+    await whenPersistedWritesSettled();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
     });
+    await whenPersistedWritesSettled();
     await waitFor(() => {
       const reorderCalls = fetchMock.mock.calls.filter(
         ([url, init]) => url === '/api/reorderstory' && init?.method === 'POST',
@@ -4090,9 +4123,11 @@ describe('ConsolePage', () => {
 
     fireEvent.click(view.getByRole('button', { name: 'Sort by color' }));
 
+    await whenPersistedWritesSettled();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
     });
+    await whenPersistedWritesSettled();
     await waitFor(() => {
       expect(storiesFetchCount).toBe(2);
       const storyNames = Array.from(
@@ -4247,9 +4282,11 @@ describe('ConsolePage', () => {
       ]);
     });
 
+    await whenPersistedWritesSettled();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
     });
+    await whenPersistedWritesSettled();
     const sortCalls = fetchMock.mock.calls.filter(
       ([url, init]) =>
         url === '/api/sortstoriesbycolor' && init?.method === 'POST',
@@ -4437,9 +4474,11 @@ describe('ConsolePage', () => {
       ]);
     });
 
+    await whenPersistedWritesSettled();
     await act(async () => {
       await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
     });
+    await whenPersistedWritesSettled();
     const sortCalls = fetchMock.mock.calls.filter(
       ([url, init]) =>
         url === '/api/sortstoriesbycolor' && init?.method === 'POST',
@@ -4566,9 +4605,11 @@ describe('ConsolePage', () => {
       fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
       fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
       fireEvent.click(view.getByRole('button', { name: 'RED' }));
+      await whenPersistedWritesSettled();
       await act(async () => {
         await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
       });
+      await whenPersistedWritesSettled();
       await waitFor(() => {
         expect(
           view.getByRole('button', { name: 'Sort by color' }),
@@ -4596,9 +4637,11 @@ describe('ConsolePage', () => {
         target: { value: 'Late story' },
       });
       fireEvent.click(view.getByRole('button', { name: 'Create' }));
+      await whenPersistedWritesSettled();
       await act(async () => {
         await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
       });
+      await whenPersistedWritesSettled();
       await waitFor(() => {
         expect(
           fetchMock.mock.calls.some(([url]) => url === '/api/addstory'),
@@ -15366,7 +15409,11 @@ describe('ConsolePage operation bar status buttons', () => {
           ...listPayload('stories'),
           statusOptions: [
             ...statusOptionsNamed(allStatusButtonNames),
-            { id: 'status-awaiting', name: awaitingWorkspaceName, color: 'BLUE' },
+            {
+              id: 'status-awaiting',
+              name: awaitingWorkspaceName,
+              color: 'BLUE',
+            },
           ],
           storyOptions: [
             { id: 'st1', name: 'TDPM Console port', color: 'BLUE' },
@@ -15405,7 +15452,9 @@ describe('ConsolePage operation bar status buttons', () => {
         });
         global.fetch = fetchMock as unknown as typeof fetch;
         view = render(<ConsolePage />);
-        fireEvent.click(await view.findByRole('button', { name: 'Show tasks' }));
+        fireEvent.click(
+          await view.findByRole('button', { name: 'Show tasks' }),
+        );
         jest.useFakeTimers();
         change(view);
         await act(async () => {
@@ -17148,9 +17197,7 @@ describe('ConsolePage story task row story pulldown', () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    await waitFor(() =>
-      expect(postedTriageBodies(fetchMock)).toHaveLength(1),
-    );
+    await waitFor(() => expect(postedTriageBodies(fetchMock)).toHaveLength(1));
     await waitFor(() => {
       expect(taskTitlesOf(view.container, alphaStoryName)).not.toContain(
         openAlphaTaskTitle,
