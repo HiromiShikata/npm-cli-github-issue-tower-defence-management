@@ -698,3 +698,38 @@ describe('work-need gate: call notice recorded on the open task of the caller', 
     ]);
   });
 });
+
+describe('work-need gate: notification platform sender is not a counterparty key', () => {
+  it('ignores a no-work call notice when only the platform name or address matches an open task', async () => {
+    const fakes = fakesWith({
+      text: '{"workNeeded":false,"duty":"none","reason":"No work"}',
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+    fakes.mention.mockImplementation(async (_scope, text) =>
+      text === 'スマート留守電センター' || text === 'notification@smarusu.com'
+        ? [task]
+        : [],
+    );
+    fakes.recordingSender.mockResolvedValue([]);
+    const result = await useCaseWith(fakes, true).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [
+        {
+          ...message('m1'),
+          senderAddress: 'notification@smarusu.com',
+          senderDisplayName: 'スマート留守電センター',
+          subject: '(08058633372)さんから着信',
+          body: '(08058633372)さんから着信がありました。',
+        },
+      ],
+      reserveNewTask: () => true,
+    });
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]);
+  });
+});

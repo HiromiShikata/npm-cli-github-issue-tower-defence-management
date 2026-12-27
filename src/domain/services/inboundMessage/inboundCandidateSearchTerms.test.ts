@@ -2,6 +2,7 @@ import type { InboundMessage } from '../../entities/inboundMessage/InboundMessag
 import {
   candidateSearchTermsOf,
   counterpartyDomainSearchTermOf,
+  isNotificationPlatformSenderOf,
   labeledPlatformIdentifiersOf,
   platformIdentifierTermsOf,
   senderFollowUpSearchTermsOf,
@@ -580,4 +581,35 @@ describe('counterpartyDomainSearchTermOf with the mailbox own domains', () => {
       ).toBe(expected);
     },
   );
+});
+
+describe('isNotificationPlatformSenderOf', () => {
+  it.each<{ name: string; senderAddress: string; expected: boolean }>([
+    {
+      name: 'a notification platform sender address',
+      senderAddress: 'notification@smarusu.com',
+      expected: true,
+    },
+    {
+      name: 'a notification platform sender subdomain',
+      senderAddress: 'noreply@news.amazon.co.jp',
+      expected: true,
+    },
+    {
+      name: 'a free-mail sender',
+      senderAddress: 'person@gmail.com',
+      expected: false,
+    },
+    {
+      name: 'a company sender',
+      senderAddress: 'staff@example-partner.test',
+      expected: false,
+    },
+  ])('returns $expected for $name', ({ senderAddress, expected }) => {
+    expect(
+      isNotificationPlatformSenderOf(
+        messageWith({ senderAddress, channel: 'gmail' }),
+      ),
+    ).toBe(expected);
+  });
 });
