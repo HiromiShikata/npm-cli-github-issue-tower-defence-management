@@ -1,5 +1,6 @@
 import { buildAttachmentMediaUrl } from './attachmentMedia';
 import { consoleItemDetailCacheKeys } from './consoleApi';
+import * as consoleItemDetailMemory from './consoleItemDetailMemory';
 import { readConsoleItemDetailMemory } from './consoleItemDetailMemory';
 import {
   loadOpenedItemStoredCopy,
@@ -25,6 +26,50 @@ describe('opened item attachment storage', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+  });
+
+  it('warns with the cause and resolves the detail without a result when the stored detail cannot be seeded', async () => {
+    const cause = new Error('detail memory unavailable');
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    jest
+      .spyOn(consoleItemDetailMemory, 'seedConsoleItemDetailMemory')
+      .mockImplementation(() => {
+        throw cause;
+      });
+    const [bodyKey, commentsKey] = consoleItemDetailCacheKeys(itemUrl, {
+      isPr: false,
+      loadsRelatedPullRequests: false,
+    });
+    const entries = new Map<string, string>([
+      [bodyKey, JSON.stringify({ body: 'stored body' })],
+      [commentsKey, JSON.stringify({ comments: [] })],
+    ]);
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: {
+        open: async () => ({
+          match: async (key: string) => {
+            const stored = entries.get(key);
+            return stored === undefined ? undefined : new Response(stored);
+          },
+        }),
+      },
+    });
+    rememberOpenedItemAttachments({
+      locationHash,
+      itemUrl,
+      attachmentUrls: [],
+    });
+
+    const copy = loadOpenedItemStoredCopy(locationHash);
+
+    await expect(copy?.detail).resolves.toBeUndefined();
+    expect(warn.mock.calls).toEqual([
+      ['Failed to load the stored detail of the opened item:', cause],
+    ]);
+    Reflect.deleteProperty(globalThis, 'caches');
   });
 
   it('returns null synchronously when the location has no remembered attachments', () => {
