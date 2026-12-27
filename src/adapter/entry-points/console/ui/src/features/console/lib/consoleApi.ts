@@ -1300,7 +1300,7 @@ export const postConsoleAddStory = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
-  return readStoriesFromWriteResponse(response);
+  return readWrittenStories(response);
 };
 
 export const REVIEW_COMMENT_OPERATION_PATH = '/api/reviewcomment';
@@ -1343,23 +1343,39 @@ export type ConsoleStoryColorRequest = {
 
 export type WrittenStory = { id: string; name: string; color: string };
 
+export type WrittenStoryResponse = {
+  stories: WrittenStory[] | null;
+  storyWriteId?: string;
+};
+
 const readStoriesFromWriteResponse = async (
   response: Response,
-): Promise<WrittenStory[] | null> => {
+): Promise<WrittenStoryResponse> => {
   const payload: unknown = await response.json();
-  if (!isRecord(payload) || !Array.isArray(payload.stories)) {
-    return null;
-  }
-  return payload.stories.filter(isRecord).map((s) => ({
-    id: getString(s.id),
-    name: getString(s.name),
-    color: getString(s.color),
-  }));
+  if (!isRecord(payload)) return { stories: null };
+  const stories = Array.isArray(payload.stories)
+    ? payload.stories.filter(isRecord).map((s) => ({
+        id: getString(s.id),
+        name: getString(s.name),
+        color: getString(s.color),
+      }))
+    : null;
+  return {
+    stories,
+    ...(typeof payload.storyWriteId === 'string'
+      ? { storyWriteId: payload.storyWriteId }
+      : {}),
+  };
 };
+
+const readWrittenStories = async (
+  response: Response,
+): Promise<WrittenStory[] | null> =>
+  (await readStoriesFromWriteResponse(response)).stories;
 
 export const postConsoleStoryColor = async (
   request: ConsoleStoryColorRequest,
-): Promise<WrittenStory[] | null> => {
+): Promise<WrittenStoryResponse> => {
   const response = await fetch(STORY_COLOR_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1414,7 +1430,7 @@ export type ConsoleReorderStoryRequest = {
 
 export const postConsoleReorderStory = async (
   request: ConsoleReorderStoryRequest,
-): Promise<WrittenStory[] | null> => {
+): Promise<WrittenStoryResponse> => {
   const response = await fetch(REORDER_STORY_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1434,11 +1450,27 @@ export type ConsoleSortStoriesByColorRequest = {
 
 export const postConsoleSortStoriesByColor = async (
   request: ConsoleSortStoriesByColorRequest,
-): Promise<WrittenStory[] | null> => {
+): Promise<WrittenStoryResponse> => {
   const response = await fetch(SORT_STORIES_BY_COLOR_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(request),
+  });
+  if (!response.ok) {
+    throw new Error(await readOperationErrorReason(response));
+  }
+  return readStoriesFromWriteResponse(response);
+};
+
+export const STORY_WRITE_STATUS_OPERATION_PATH = '/api/storywritestatus';
+
+export const postConsoleStoryWriteStatus = async (
+  storyWriteId: string,
+): Promise<WrittenStoryResponse> => {
+  const response = await fetch(STORY_WRITE_STATUS_OPERATION_PATH, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ storyWriteId }),
   });
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
@@ -1484,7 +1516,7 @@ export const postConsoleDeleteStory = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
-  return readStoriesFromWriteResponse(response);
+  return readWrittenStories(response);
 };
 
 export const STORY_RENAME_OPERATION_PATH = '/api/renamestory';
@@ -1506,7 +1538,7 @@ export const postConsoleStoryRename = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
-  return readStoriesFromWriteResponse(response);
+  return readWrittenStories(response);
 };
 
 export const UPDATE_STORY_DESCRIPTION_PATH = '/api/storydescription';
@@ -1528,7 +1560,7 @@ export const postConsoleUpdateStoryDescription = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
-  return readStoriesFromWriteResponse(response);
+  return readWrittenStories(response);
 };
 
 export type ProjectActionableCounts = {

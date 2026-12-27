@@ -4215,6 +4215,12 @@ export const warmConsoleIssueCaches = async (
 };
 
 let storyWriteQueue: Promise<unknown> = Promise.resolve();
+const pendingReorderPjcodes = new Set<string>();
+const deferredStoryWrites = new Map<
+  string,
+  Promise<ConsoleOperationResponse>
+>();
+let deferredStoryWriteSequence = 0;
 type ReorderStoryRequest = {
   context: ConsoleOperationContext;
   move: ReorderStoryMove;
@@ -4251,6 +4257,51 @@ const enqueueStoryWrite = <T>(
 
 const runStoryWriteExclusively = <T>(task: () => Promise<T>): Promise<T> =>
   enqueueStoryWrite(task, true);
+
+const hasPendingReorder = (pjcode: string): boolean =>
+  pendingReorderPjcodes.has(pjcode);
+
+const deferStoryWrite = (
+  task: () => Promise<ConsoleOperationResponse>,
+): ConsoleOperationResponse => {
+  const storyWriteId = `story-write-${++deferredStoryWriteSequence}`;
+  const writePromise = task().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error('Deferred story write failed:', error);
+    return badGateway(message);
+  });
+  deferredStoryWrites.set(storyWriteId, writePromise);
+  while (deferredStoryWrites.size > 100) {
+    const oldestId = deferredStoryWrites.keys().next().value;
+    if (oldestId === undefined) break;
+    deferredStoryWrites.delete(oldestId);
+  }
+  const backgroundTask = writePromise
+    .then(() => undefined)
+    .catch((error: unknown) => {
+      console.error('Deferred story write status task failed:', error);
+    });
+  return { statusCode: 200, body: { ok: true, storyWriteId }, backgroundTask };
+};
+
+export const handleStoryWriteStatus = async (
+  _context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> => {
+  const storyWriteId = body.storyWriteId;
+  if (!isNonEmptyString(storyWriteId)) {
+    return badRequest('storyWriteId is required');
+  }
+  const writePromise = deferredStoryWrites.get(storyWriteId);
+  if (writePromise === undefined) {
+    return { statusCode: 404, body: { error: 'story write not found' } };
+  }
+  const response = await writePromise;
+  if (deferredStoryWrites.get(storyWriteId) === writePromise) {
+    deferredStoryWrites.delete(storyWriteId);
+  }
+  return response;
+};
 
 const isIssueCacheReadyForStoryWrite = (
   issueRepository: IssueRepository,
@@ -4404,8 +4455,19 @@ const handleStoryColorUnlocked = async (
 export const handleStoryColor = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
-): Promise<ConsoleOperationResponse> =>
-  runStoryWriteExclusively(() => handleStoryColorUnlocked(context, body));
+): Promise<ConsoleOperationResponse> => {
+  const pjcode = body.pjcode;
+  if (isNonEmptyString(pjcode) && hasPendingReorder(pjcode)) {
+    return Promise.resolve(
+      deferStoryWrite(() =>
+        runStoryWriteExclusively(() => handleStoryColorUnlocked(context, body)),
+      ),
+    );
+  }
+  return runStoryWriteExclusively(() =>
+    handleStoryColorUnlocked(context, body),
+  );
+};
 
 export const handleIntmux = async (
   context: ConsoleOperationContext,
@@ -4618,6 +4680,7 @@ export const handleReorderStory = (
     return Promise.resolve(badGateway('project repository is not configured'));
   }
   const { pjcode } = validation;
+  pendingReorderPjcodes.add(pjcode);
   const existingBatch = openReorderStoryBatches.get(pjcode);
   const batch = existingBatch ?? { requests: [] };
   if (existingBatch === undefined) {
@@ -4637,6 +4700,8 @@ export const handleReorderStory = (
         await reorderStoriesInBatch(batch);
       } catch (error) {
         rejectReorderStoryBatch(batch, error);
+      } finally {
+        pendingReorderPjcodes.delete(pjcode);
       }
     }, false);
     void run;
@@ -4682,10 +4747,21 @@ const handleSortStoriesByColorUnlocked = async (
 export const handleSortStoriesByColor = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
-): Promise<ConsoleOperationResponse> =>
-  runStoryWriteExclusively(() =>
+): Promise<ConsoleOperationResponse> => {
+  const pjcode = body.pjcode;
+  if (isNonEmptyString(pjcode) && hasPendingReorder(pjcode)) {
+    return Promise.resolve(
+      deferStoryWrite(() =>
+        runStoryWriteExclusively(() =>
+          handleSortStoriesByColorUnlocked(context, body),
+        ),
+      ),
+    );
+  }
+  return runStoryWriteExclusively(() =>
     handleSortStoriesByColorUnlocked(context, body),
   );
+};
 
 const handleStoryAddUnlocked = async (
   context: ConsoleOperationContext,

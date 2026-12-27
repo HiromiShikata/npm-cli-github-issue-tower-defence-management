@@ -128,6 +128,7 @@ import {
   handleIssueRename,
   handleProjectMaxPreparingUpdate,
   handleReorderStory,
+  handleStoryWriteStatus,
   handleReview,
   handleReviewComment,
   handleSetDependedIssueUrl,
@@ -1752,6 +1753,8 @@ const dispatchOperation = (
       return handleActionStatus(context, body);
     case '/api/reorderstory':
       return handleReorderStory(context, body);
+    case '/api/storywritestatus':
+      return handleStoryWriteStatus(context, body);
     case '/api/sortstoriesbycolor':
       return handleSortStoriesByColor(context, body);
     case '/api/addstory':

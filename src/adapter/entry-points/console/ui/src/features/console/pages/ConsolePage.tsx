@@ -96,6 +96,7 @@ import {
   postConsoleSortStoriesByColor,
   postConsoleStoryColor,
   postConsoleStoryRename,
+  postConsoleStoryWriteStatus,
   postConsoleUpdateStoryDescription,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
@@ -2854,8 +2855,45 @@ export const ConsolePage = () => {
       throw new Error('No project specified in the URL path.');
     }
     showStoryEntriesAtOnce(sortFieldOptionsByColor(storyEntries));
-    await runStoryWrite(() => postConsoleSortStoriesByColor({ pjcode }));
-  }, [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite]);
+    setDeferredSortStoriesError(null);
+    setStoryWriteCount((count) => count + 1);
+    try {
+      const result = await postConsoleSortStoriesByColor({ pjcode });
+      if (result.storyWriteId !== undefined) {
+        void postConsoleStoryWriteStatus(result.storyWriteId)
+          .then((completed) => {
+            const entries = storyEntriesFromWriteResult(completed);
+            if (entries !== null && storyReorderPendingRef.current === 0) {
+              showStoryEntriesAtOnce(entries);
+            }
+          })
+          .catch(async (error: unknown) => {
+            setDeferredSortStoriesError(
+              error instanceof Error ? error.message : String(error),
+            );
+            try {
+              await applyStoryListFromServer();
+            } catch (refreshError) {
+              console.error(
+                'Failed to refresh console stories after a deferred sort:',
+                refreshError,
+              );
+            }
+          });
+        return;
+      }
+      const entries = storyEntriesFromWriteResult(result);
+      if (entries !== null) showStoryEntriesAtOnce(entries);
+    } finally {
+      setStoryWriteCount((count) => count - 1);
+    }
+  }, [
+    applyStoryListFromServer,
+    pjcode,
+    showStoryEntriesAtOnce,
+    storyEntries,
+    storyEntriesFromWriteResult,
+  ]);
 
   const handleStoryAdd = useCallback(
     async (storyName: string, color: ConsoleColor): Promise<void> => {
@@ -2890,6 +2928,9 @@ export const ConsolePage = () => {
   const [storyColorErrors, setStoryColorErrors] = useState<
     Record<string, string>
   >({});
+  const [deferredSortStoriesError, setDeferredSortStoriesError] = useState<
+    string | null
+  >(null);
 
   const handleSelectColor = useCallback(
     (storyOptionId: string, newColor: ConsoleColor): void => {
@@ -2929,6 +2970,41 @@ export const ConsolePage = () => {
         nameWithOwner: defaultNameWithOwner,
       })
         .then(async (returnedStories) => {
+          if (returnedStories.storyWriteId !== undefined) {
+            setStoryColorChangeInFlight((current) =>
+              current === storyOptionId ? null : current,
+            );
+            try {
+              const completed = await postConsoleStoryWriteStatus(
+                returnedStories.storyWriteId,
+              );
+              const entries = storyEntriesFromWriteResult(completed);
+              if (entries !== null && storyReorderPendingRef.current === 0) {
+                showStoryEntriesAtOnce(entries);
+              }
+              setStoryOptimisticColors((prev) =>
+                Object.fromEntries(
+                  Object.entries(prev).filter(([id]) => id !== storyOptionId),
+                ),
+              );
+              return;
+            } catch (error) {
+              setStoryColorErrors((prev) => ({
+                ...prev,
+                [storyOptionId]:
+                  error instanceof Error ? error.message : String(error),
+              }));
+              try {
+                await applyStoryListFromServer();
+              } catch (refreshError) {
+                console.error(
+                  'Failed to refresh console stories after a deferred color change:',
+                  refreshError,
+                );
+              }
+              return;
+            }
+          }
           const entries = storyEntriesFromWriteResult(returnedStories);
           if (entries === null) {
             await applyStoryListFromServer();
@@ -3559,6 +3635,7 @@ export const ConsolePage = () => {
             storyWriteInFlight={
               storyWriteCount > 0 || storyColorChangeInFlight !== null
             }
+            sortByColorError={deferredSortStoriesError}
             onDeleteStory={handleStoryDelete}
             onRenameStory={handleStoryRename}
             onUpdateDescription={handleStoryUpdateDescription}

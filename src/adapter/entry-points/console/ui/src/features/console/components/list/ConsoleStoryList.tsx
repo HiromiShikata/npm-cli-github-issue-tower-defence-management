@@ -662,6 +662,7 @@ export type ConsoleStoryListProps = {
   onToggleRowField: (field: ConsoleStoryRowField) => void;
   taskActions: ConsoleStoryTaskActions;
   storyWriteInFlight?: boolean;
+  sortByColorError?: string | null;
   now?: number;
   searchQuery?: string;
   onSearchQueryChange?: (query: string) => void;
@@ -707,6 +708,7 @@ export const ConsoleStoryList = ({
   onToggleRowField,
   taskActions,
   storyWriteInFlight = false,
+  sortByColorError = null,
   now,
   searchQuery = '',
   onSearchQueryChange,
@@ -965,7 +967,7 @@ export const ConsoleStoryList = ({
           <ConsoleStorySortByColorButton
             inProgress={sortByColorState.inProgress || storyWriteInFlight}
             saving={storyWriteInFlight}
-            error={sortByColorState.error}
+            error={sortByColorState.error ?? sortByColorError}
             onSortByColor={() => void handleSortStoriesByColor()}
           />
         </div>
