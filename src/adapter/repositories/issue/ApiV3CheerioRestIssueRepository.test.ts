@@ -20481,18 +20481,26 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       {
         name: 'story',
         target: { story: 'New Story' },
-        run: (repository: ApiV3CheerioRestIssueRepository, issue: Issue) =>
+        run: (
+          repository: ApiV3CheerioRestIssueRepository,
+          issue: Issue,
+          cacheRefusedWrite?: boolean,
+        ) =>
           invokeWriteWithCacheRefusedWrite(repository.updateStory, repository, [
             projectWithRowControlFields,
             issue,
             'story-new',
-            false,
+            ...(cacheRefusedWrite === undefined ? [] : [cacheRefusedWrite]),
           ]),
       },
       {
         name: 'next action date',
         target: { nextActionDate: new Date('2026-07-01T00:00:00.000Z') },
-        run: (repository: ApiV3CheerioRestIssueRepository, issue: Issue) =>
+        run: (
+          repository: ApiV3CheerioRestIssueRepository,
+          issue: Issue,
+          cacheRefusedWrite?: boolean,
+        ) =>
           invokeWriteWithCacheRefusedWrite(
             repository.updateNextActionDate,
             repository,
@@ -20501,28 +20509,46 @@ describe('ApiV3CheerioRestIssueRepository', () => {
               projectWithRowControlFields,
               new Date('2026-07-01T00:00:00.000Z'),
               issue.itemId,
-              false,
+              ...(cacheRefusedWrite === undefined ? [] : [cacheRefusedWrite]),
             ],
           ),
       },
       {
         name: 'next action hour',
         target: { nextActionHour: 14 },
-        run: (repository: ApiV3CheerioRestIssueRepository, issue: Issue) =>
+        run: (
+          repository: ApiV3CheerioRestIssueRepository,
+          issue: Issue,
+          cacheRefusedWrite?: boolean,
+        ) =>
           invokeWriteWithCacheRefusedWrite(
             repository.updateNextActionHour,
             repository,
-            [projectWithRowControlFields, issue, 14, false],
+            [
+              projectWithRowControlFields,
+              issue,
+              14,
+              ...(cacheRefusedWrite === undefined ? [] : [cacheRefusedWrite]),
+            ],
           ),
       },
       {
         name: 'depended issue clear',
         target: { dependedIssueUrls: [] },
-        run: (repository: ApiV3CheerioRestIssueRepository, issue: Issue) =>
+        run: (
+          repository: ApiV3CheerioRestIssueRepository,
+          issue: Issue,
+          cacheRefusedWrite?: boolean,
+        ) =>
           invokeWriteWithCacheRefusedWrite(
             repository.clearProjectField,
             repository,
-            [projectWithRowControlFields, 'f-depended', issue, false],
+            [
+              projectWithRowControlFields,
+              'f-depended',
+              issue,
+              ...(cacheRefusedWrite === undefined ? [] : [cacheRefusedWrite]),
+            ],
           ),
       },
       {
@@ -20530,7 +20556,11 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         target: {
           dependedIssueUrls: ['https://github.com/o/r/issues/6'],
         },
-        run: (repository: ApiV3CheerioRestIssueRepository, issue: Issue) =>
+        run: (
+          repository: ApiV3CheerioRestIssueRepository,
+          issue: Issue,
+          cacheRefusedWrite?: boolean,
+        ) =>
           invokeWriteWithCacheRefusedWrite(
             repository.updateProjectTextField,
             repository,
@@ -20539,7 +20569,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
               'f-depended',
               issue,
               'https://github.com/o/r/issues/6',
-              false,
+              ...(cacheRefusedWrite === undefined ? [] : [cacheRefusedWrite]),
             ],
           ),
       },
@@ -20591,6 +20621,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
           run(
             repository,
             (await repository.getAllIssues('proj-row')).issues[0],
+            false,
           ),
         ).resolves.toBe('skipped');
 
