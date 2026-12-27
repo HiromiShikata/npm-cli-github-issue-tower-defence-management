@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
+import { recordConsoleOpenedItemVideo } from '../../lib/consoleOpenedItemVideoRecord';
 import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import {
   lookupRetainedStoredVideo,
@@ -327,8 +328,6 @@ const ConsoleMarkdownHtmlBlock = ({
       ?.querySelector('video')
       ?.getAttribute('src');
     if (firstVideoSource !== null && firstVideoSource !== undefined) {
-      const { recordConsoleOpenedItemVideo } =
-        require('../../lib/consoleOpenedItemVideoRecord') as typeof import('../../lib/consoleOpenedItemVideoRecord');
       recordConsoleOpenedItemVideo(
         window.localStorage,
         window.location.pathname + window.location.hash,
