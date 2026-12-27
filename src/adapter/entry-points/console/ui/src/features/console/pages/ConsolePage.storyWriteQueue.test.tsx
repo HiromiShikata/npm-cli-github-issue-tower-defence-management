@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ConsolePage } from './ConsolePage';
 
 type Story = {
@@ -45,6 +45,16 @@ const storyDotStyle = (name: string): string | null =>
   Array.from(document.querySelectorAll('.console-story-list-row')).find((row) =>
     row.querySelector('.console-story-name-toggle')?.textContent?.includes(name),
   )?.querySelector('.console-story-dot')?.getAttribute('style') ?? null;
+
+const alphaStoryRow = (): HTMLElement => {
+  const row = Array.from(document.querySelectorAll('.console-story-list-row')).find((candidate) =>
+    candidate.querySelector('.console-story-name-toggle')?.textContent?.includes('Alpha story'),
+  );
+  if (row === undefined) {
+    throw new Error('Alpha story row not found');
+  }
+  return row as HTMLElement;
+};
 
 const setupFetch = (operationPath: string, completedStories: Story[]) => {
   const pendingReorder: Array<(ok: boolean) => void> = [];
@@ -112,7 +122,7 @@ const setupFetch = (operationPath: string, completedStories: Story[]) => {
 };
 
 const openOverflow = (): void => {
-  fireEvent.click(screen.getAllByRole('button', { name: 'More options' })[0]);
+  fireEvent.click(within(alphaStoryRow()).getByRole('button', { name: 'More options' }));
 };
 
 const submitStoryWrite = (operation: StoryWriteOperation): void => {
@@ -125,7 +135,7 @@ const submitStoryWrite = (operation: StoryWriteOperation): void => {
     return;
   }
   if (operation === 'color') {
-    fireEvent.click(screen.getAllByRole('button', { name: 'More options' })[1]);
+    fireEvent.click(within(alphaStoryRow()).getByRole('button', { name: 'More options' }));
   } else {
     openOverflow();
   }
@@ -243,13 +253,18 @@ describe('ConsolePage early-answered story writes', () => {
     render(<ConsolePage />);
     await waitFor(() => expect(rowNames()).toEqual(['Alpha story', 'Beta story']));
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+    fireEvent.click(within(alphaStoryRow()).getByRole('button', { name: 'Move down' }));
     submitStoryWrite(operation as StoryWriteOperation);
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === path)).toBe(true));
     await waitFor(() => expect(pendingStatus).toHaveLength(1));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByRole('button', { name: 'Add story' })).toBeEnabled();
-    expect(screen.getAllByRole('button', { name: 'Move down' })[0]).toBeEnabled();
+    expect(
+      within(screen.getByText('Beta story').closest('.console-story-list-row') as HTMLElement).getByRole(
+        'button',
+        { name: 'More options' },
+      ),
+    ).toBeEnabled();
 
     act(() => pendingReorder[0](true));
     act(() => pendingStatus[0](true));
@@ -268,14 +283,14 @@ describe('ConsolePage early-answered story writes', () => {
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     render(<ConsolePage />);
     await waitFor(() => expect(rowNames()).toEqual(['Alpha story', 'Beta story']));
-    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+    fireEvent.click(within(alphaStoryRow()).getByRole('button', { name: 'Move down' }));
     submitStoryWrite('color');
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/storycolor')).toBe(true));
     await waitFor(() => expect(pendingStatus).toHaveLength(1));
     act(() => pendingStatus[0](false));
     act(() => pendingReorder[0](true));
     await waitFor(() => expect(screen.getByText('story write failed')).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'More options' })).toBeInTheDocument();
+    expect(within(alphaStoryRow()).getByRole('button', { name: 'More options' })).toBeInTheDocument();
   });
 
   it.each([true, false])(
@@ -297,7 +312,7 @@ describe('ConsolePage early-answered story writes', () => {
       render(<ConsolePage />);
       await waitFor(() => expect(rowNames()).toEqual(['Alpha story', 'Beta story']));
 
-      fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+      fireEvent.click(within(alphaStoryRow()).getByRole('button', { name: 'Move down' }));
       submitStoryWrite('rename');
       await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/renamestory')).toBe(true));
       await waitFor(() => expect(pendingStatus).toHaveLength(1));
@@ -320,7 +335,7 @@ describe('ConsolePage early-answered story writes', () => {
     render(<ConsolePage />);
     await waitFor(() => expect(rowNames()).toEqual(['Alpha story', 'Beta story']));
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+    fireEvent.click(within(alphaStoryRow()).getByRole('button', { name: 'Move down' }));
     submitStoryWrite('delete');
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/deletestory')).toBe(true));
     await waitFor(() => expect(pendingStatus).toHaveLength(1));
@@ -348,7 +363,7 @@ describe('ConsolePage early-answered story writes', () => {
       render(<ConsolePage />);
       await waitFor(() => expect(rowNames()).toEqual(['Alpha story', 'Beta story']));
 
-      fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+      fireEvent.click(within(alphaStoryRow()).getByRole('button', { name: 'Move down' }));
       submitStoryWrite('add');
       await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/addstory')).toBe(true));
       await waitFor(() => expect(pendingStatus).toHaveLength(1));
@@ -370,63 +385,80 @@ describe('ConsolePage early-answered story writes', () => {
       { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
       { id: 'st-a', name: 'Alpha story', color: 'BLUE', description: '' },
       { id: 'st-c', name: 'Gamma story', color: 'GREEN', description: '' },
-    ]],
+    ], true],
+    ['add', '/api/addstory', [
+      { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
+      { id: 'st-a', name: 'Alpha story', color: 'BLUE', description: '' },
+      { id: 'st-c', name: 'Gamma story', color: 'GREEN', description: '' },
+    ], false],
     ['rename', '/api/renamestory', [
       { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
       { id: 'st-a', name: 'Renamed story', color: 'BLUE', description: '' },
-    ]],
+    ], true],
+    ['rename', '/api/renamestory', [
+      { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
+      { id: 'st-a', name: 'Renamed story', color: 'BLUE', description: '' },
+    ], false],
     ['delete', '/api/deletestory', [
       { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
-    ]],
+    ], true],
+    ['delete', '/api/deletestory', [
+      { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
+    ], false],
     ['description', '/api/storydescription', [
       { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
       { id: 'st-a', name: 'Alpha story', color: 'BLUE', description: 'Updated description' },
-    ]],
+    ], true],
+    ['description', '/api/storydescription', [
+      { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
+      { id: 'st-a', name: 'Alpha story', color: 'BLUE', description: 'Updated description' },
+    ], false],
     ['color', '/api/storycolor', [
       { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
       { id: 'st-a', name: 'Alpha story', color: 'GREEN', description: '' },
-    ]],
+    ], true],
+    ['color', '/api/storycolor', [
+      { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
+      { id: 'st-a', name: 'Alpha story', color: 'GREEN', description: '' },
+    ], false],
   ] as const)(
-    'keeps the later %s change with either completion order',
-    async (operation, path, laterStories) => {
-      for (const statusFirst of [true, false]) {
-        const reorderStories = [
-          { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
-          { id: 'st-a', name: 'Alpha story', color: 'BLUE', description: '' },
-        ];
-        const { fetchMock, pendingReorder, pendingStatus } = setupOrderingFetch(
-          path,
-          laterStories,
-          reorderStories,
-        );
-        window.history.replaceState({}, '', '/projects/acme/stories?k=token');
-        render(<ConsolePage />);
-        await waitFor(() => expect(rowNames()).toEqual(['Alpha story', 'Beta story']));
+    'keeps the later %s change with %s completion first',
+    async (operation, path, laterStories, statusFirst) => {
+      const reorderStories = [
+        { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
+        { id: 'st-a', name: 'Alpha story', color: 'BLUE', description: '' },
+      ];
+      const { fetchMock, pendingReorder, pendingStatus } = setupOrderingFetch(
+        path,
+        laterStories,
+        reorderStories,
+      );
+      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+      render(<ConsolePage />);
+      await waitFor(() => expect(rowNames()).toEqual(['Alpha story', 'Beta story']));
 
-        const initialColor = storyDotStyle('Alpha story');
-        fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
-        submitStoryWrite(operation as StoryWriteOperation);
-        await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === path)).toBe(true));
-        await waitFor(() => expect(pendingStatus).toHaveLength(1));
+      const initialColor = storyDotStyle('Alpha story');
+      fireEvent.click(within(alphaStoryRow()).getByRole('button', { name: 'Move down' }));
+      submitStoryWrite(operation);
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === path)).toBe(true));
+      await waitFor(() => expect(pendingStatus).toHaveLength(1));
 
-        if (statusFirst) {
-          act(() => pendingStatus[0](true));
-          await waitFor(() => expect(rowNames()).toEqual(laterStories.map((story) => story.name)));
-          act(() => pendingReorder[0](true));
-        } else {
-          act(() => pendingReorder[0](true));
-          await waitFor(() => expect(rowNames()).toEqual(laterStories.map((story) => story.name)));
-          act(() => pendingStatus[0](true));
-        }
-
+      if (statusFirst) {
+        act(() => pendingStatus[0](true));
         await waitFor(() => expect(rowNames()).toEqual(laterStories.map((story) => story.name)));
-        if (operation === 'color') {
-          expect(storyDotStyle('Alpha story')).not.toBe(initialColor);
-        }
-        if (operation === 'description') {
-          expect(screen.getByText('Updated description')).toBeInTheDocument();
-        }
-        cleanup();
+        act(() => pendingReorder[0](true));
+      } else {
+        act(() => pendingReorder[0](true));
+        await waitFor(() => expect(rowNames()).toEqual(laterStories.map((story) => story.name)));
+        act(() => pendingStatus[0](true));
+      }
+
+      await waitFor(() => expect(rowNames()).toEqual(laterStories.map((story) => story.name)));
+      if (operation === 'color') {
+        expect(storyDotStyle('Alpha story')).not.toBe(initialColor);
+      }
+      if (operation === 'description') {
+        expect(screen.getByText('Updated description')).toBeInTheDocument();
       }
     },
   );
