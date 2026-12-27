@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { StoryTabList } from './StoryTabList';
+import { StoryTabList, StoryTabRowView, StoryTabSummary } from './StoryTabList';
 
 const meta = {
   title: 'Project tab/Stories/StoryTabList',
@@ -102,5 +102,19 @@ export const Empty: Story = {
     },
     expandedStoryIds: [],
     onToggleStory: () => undefined,
+  },
+};
+
+export const Summary: StoryObj<typeof StoryTabSummary> = {
+  render: (args) => <StoryTabSummary {...args} />,
+  args: { summary },
+};
+
+export const RowView: StoryObj<typeof StoryTabRowView> = {
+  render: (args) => <StoryTabRowView {...args} />,
+  args: {
+    row: rows[0],
+    isExpanded: true,
+    onToggle: () => undefined,
   },
 };

@@ -7,6 +7,10 @@ import type { Story } from '../../../domain/Story';
 import { createInMemoryClock } from '../../../usecase/inMemoryClock';
 import type { PendingOperationDraft } from '../../../usecase/pendingOperationCreate';
 import { StoryTabList } from './adapter/presentation/StoryTabList';
+import {
+  readStoryTabPreference,
+  writeStoryTabPreference,
+} from './adapter/repository/storyTabPreferenceStorage';
 import { storyTabStoryOperation } from './adapter/repository/storyTabStoryOperation';
 import { storyTabTaskChange } from './adapter/repository/storyTabTaskChange';
 import { useStoryTabScreen } from './adapter/repository/useStoryTabScreen';
@@ -29,17 +33,30 @@ export const StoryTabPage = ({
   pjcode: string;
   screenUrl: string;
 }) => {
+  const preferenceStorage =
+    typeof window === 'undefined' || window.localStorage === undefined
+      ? {
+          getItem: () => null,
+          setItem: () => undefined,
+          removeItem: () => undefined,
+        }
+      : window.localStorage;
   const state = useStoryTabScreen(pjcode, screenUrl);
   const [expandedStoryIds, setExpandedStoryIds] = useState<string[]>([]);
   const [viewState, setViewState] = useState(() =>
     readStoryTabViewState(window.location.search),
   );
-  const [filter, setFilter] = useState<StoryTabFilter>(
-    DEFAULT_STORY_TAB_FILTER,
-  );
+  const [filter, setFilter] = useState<StoryTabFilter>(() => ({
+    ...DEFAULT_STORY_TAB_FILTER,
+    ...readStoryTabPreference(preferenceStorage),
+  }));
   const [revision, setRevision] = useState(0);
-  const [displayItems, setDisplayItems] = useState<ProjectItem[] | null>(null);
-  const [displayStories, setDisplayStories] = useState<Story[] | null>(null);
+  const [displayState, setDisplayState] = useState<{
+    pjcode: string;
+    stories: Story[];
+    items: ProjectItem[];
+  } | null>(null);
+  const [error, setError] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     const onPopState = () =>
@@ -52,7 +69,11 @@ export const StoryTabPage = ({
       setFilter((current) => ({
         ...current,
         searchQuery: viewState.searchQuery,
-        selectedStatuses: viewState.selectedStatuses,
+        selectedStatuses: new URLSearchParams(window.location.search).has(
+          'status',
+        )
+          ? viewState.selectedStatuses
+          : current.selectedStatuses,
       })),
     [viewState],
   );
@@ -62,13 +83,15 @@ export const StoryTabPage = ({
     return <p>{`Failed to load stories: ${state.message}`}</p>;
 
   const rows = buildStoryTabRows({
-    stories: displayStories ?? state.stories,
-    items: displayItems ?? state.items,
+    stories:
+      displayState?.pjcode === pjcode ? displayState.stories : state.stories,
+    items: displayState?.pjcode === pjcode ? displayState.items : state.items,
     filter,
   });
   const summary = buildStoryTabSummary({
-    stories: displayStories ?? state.stories,
-    items: displayItems ?? state.items,
+    stories:
+      displayState?.pjcode === pjcode ? displayState.stories : state.stories,
+    items: displayState?.pjcode === pjcode ? displayState.items : state.items,
     filter,
   });
   const toggleStory = (storyOptionId: string) =>
@@ -91,6 +114,7 @@ export const StoryTabPage = ({
       `${window.location.pathname}${writeStoryTabViewState(window.location.search, nextView)}`,
     );
     setViewState(nextView);
+    writeStoryTabPreference(preferenceStorage, next);
   };
   const storyOperation = async (draft: PendingOperationDraft) => {
     flushSync(() => setRevision((value) => value + 1));
@@ -102,8 +126,11 @@ export const StoryTabPage = ({
     store.close();
     if (result.kind !== 'created')
       throw new Error('Could not create pending operation');
-    setDisplayStories(result.screen.stories);
-    setDisplayItems(result.screen.items);
+    setDisplayState({
+      pjcode,
+      stories: result.screen.stories,
+      items: result.screen.items,
+    });
   };
   const changeFields = (fields: StoryTabRowField[]) => {
     const nextView = { ...viewState, shownRowFields: fields };
@@ -119,12 +146,15 @@ export const StoryTabPage = ({
     change: Parameters<ReturnType<typeof storyTabTaskChange>>[0]['change'],
   ) => {
     flushSync(() => {
+      setError(undefined);
       setRevision((value) => value + 1);
       if (change.field === 'storyOptionId') {
         setFilter((current) => ({ ...current, hideArchived: false }));
       }
-      setDisplayItems((current) =>
-        (current ?? state.items).map((item) => {
+      setDisplayState((current) => {
+        const items = (
+          current?.pjcode === pjcode ? current.items : state.items
+        ).map((item) => {
           if (item.projectItemId !== projectItemId) return item;
           switch (change.field) {
             case 'status':
@@ -145,8 +175,13 @@ export const StoryTabPage = ({
             default:
               return item;
           }
-        }),
-      );
+        });
+        return {
+          pjcode,
+          stories: current?.pjcode === pjcode ? current.stories : state.stories,
+          items,
+        };
+      });
     });
     const store = await dexieOpenLocalStore();
     const result = await storyTabTaskChange({
@@ -155,8 +190,13 @@ export const StoryTabPage = ({
       createOperationId: () => crypto.randomUUID(),
     })({ pjcode, screenUrl, projectItemId, change });
     store.close();
-    if (result.kind === 'loaded') setDisplayItems(result.items);
-    else setRevision((value) => value + 1);
+    if (result.kind === 'loaded') {
+      setDisplayState({ pjcode, stories: result.stories, items: result.items });
+    } else {
+      setDisplayState(null);
+      setError(result.message);
+      setRevision((value) => value + 1);
+    }
   };
   void revision;
   const statusOptionNames =
@@ -170,13 +210,11 @@ export const StoryTabPage = ({
       filter={filter}
       shownRowFields={viewState.shownRowFields}
       statusOptionNames={statusOptionNames}
-      agentOptions={
-        state.project.agentOptions?.map(({ agentOptionId, name }) => ({
-          agentOptionId,
-          name,
-        })) ?? []
-      }
-      storyOptions={(displayStories ?? state.stories).map((story) => ({
+      agentOptions={state.project.agentOptions ?? []}
+      storyOptions={(displayState?.pjcode === pjcode
+        ? displayState.stories
+        : state.stories
+      ).map((story) => ({
         storyOptionId: story.storyOptionId,
         name: story.name,
       }))}
@@ -267,6 +305,7 @@ export const StoryTabPage = ({
           : undefined
       }
       revision={revision}
+      error={error}
     />
   );
 };

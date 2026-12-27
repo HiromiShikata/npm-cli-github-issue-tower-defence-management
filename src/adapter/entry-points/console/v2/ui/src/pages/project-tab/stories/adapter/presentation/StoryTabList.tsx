@@ -73,7 +73,7 @@ const TaskControls = ({
 }: {
   item: ProjectItem;
   statuses: string[];
-  agents: { agentOptionId: string; name: string }[];
+  agents: { agentOptionId: string; name: string; color: string }[];
   stories: { storyOptionId: string; name: string }[];
   shownRowFields: StoryTabRowField[];
   onChange?: (id: string, change: ChangeType) => void;
@@ -91,7 +91,7 @@ const TaskControls = ({
     agents.length === 0
       ? item.agent === null
         ? []
-        : [{ agentOptionId: item.agent, name: item.agent }]
+        : [{ agentOptionId: item.agent, name: item.agent, color: '' }]
       : agents;
   const dependedIssueUrlsText = item.dependedIssueUrls.join(', ');
   const committedDependedIssueUrlsText = useRef(dependedIssueUrlsText);
@@ -340,7 +340,7 @@ export const StoryTabRowView = ({
   onToggle: () => void;
   shownRowFields?: StoryTabRowField[];
   statusOptionNames?: string[];
-  agentOptions?: { agentOptionId: string; name: string }[];
+  agentOptions?: { agentOptionId: string; name: string; color: string }[];
   agentNames?: string[];
   storyOptions?: { storyOptionId: string; name: string }[];
   now?: Date;
@@ -424,7 +424,11 @@ export const StoryTabRowView = ({
               agents={
                 agentOptions.length > 0
                   ? agentOptions
-                  : agentNames.map((name) => ({ agentOptionId: name, name }))
+                  : agentNames.map((name) => ({
+                      agentOptionId: name,
+                      name,
+                      color: '',
+                    }))
               }
               stories={storyOptions}
               shownRowFields={shownRowFields}
@@ -444,7 +448,7 @@ export type StoryTabListProps = {
   filter?: StoryTabFilter;
   shownRowFields?: StoryTabRowField[];
   statusOptionNames?: string[];
-  agentOptions?: { agentOptionId: string; name: string }[];
+  agentOptions?: { agentOptionId: string; name: string; color: string }[];
   agentNames?: string[];
   expandedStoryIds: ReadonlySet<string> | string[];
   storyOptions?: { storyOptionId: string; name: string }[];
@@ -476,6 +480,7 @@ export type StoryTabListProps = {
     agentOptionId: string | null,
     referenceUrl: string | null,
   ) => Promise<void>;
+  error?: string;
 };
 type StoryDialog =
   | { kind: 'add' }
@@ -501,7 +506,7 @@ const StoryOperationDialog = ({
   onCreateIssue,
 }: {
   dialog: StoryDialog;
-  agentOptions: { agentOptionId: string; name: string }[];
+  agentOptions: { agentOptionId: string; name: string; color: string }[];
   onClose: () => void;
   onSubmit: (action: () => Promise<void>) => Promise<void>;
   onStoryAdd?: StoryTabListProps['onStoryAdd'];
@@ -660,6 +665,7 @@ export const StoryTabList = ({
   onStoryDelete,
   onStorySortByColor,
   onCreateIssue,
+  error,
 }: StoryTabListProps) => {
   const current = filter ?? {
     searchQuery: '',
@@ -687,6 +693,7 @@ export const StoryTabList = ({
       className="console-story-list-container"
       data-story-tab-revision={revision}
     >
+      {error !== undefined && <p role="alert">{error}</p>}
       <div className="console-story-filter-bar">
         <fieldset className="console-story-status-filter">
           <legend>Status</legend>
