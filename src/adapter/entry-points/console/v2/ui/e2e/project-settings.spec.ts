@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, type Response, test } from '@playwright/test';
 
 const prepareStoredVersion = async (page: Page) => {
   await page.goto('/v2/icon.svg');
@@ -22,6 +22,41 @@ const openProject = async (page: Page) => {
   ).toBeVisible();
   await page.getByRole('button', { name: 'Open max settings' }).click();
   await expect(page).toHaveURL(/\/v2\/projects\/acme\/settings$/);
+};
+
+const isProjectsUrl = (url: URL) => url.pathname === '/v2/api/projects';
+
+const holdProjectsRequest = async (page: Page) => {
+  let release: (() => void) | undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(isProjectsUrl, async (route) => {
+    expect(route.request().method()).toBe('GET');
+    await released;
+    await route.continue();
+  });
+  return () => release?.();
+};
+
+const waitForProjectsResponse = (page: Page) =>
+  page.waitForResponse((response) => isProjectsUrl(new URL(response.url())));
+
+const maximumPreparingIssuesCountOf = async (
+  response: Pick<Response, 'status' | 'json'>,
+  pjcode: string,
+) => {
+  expect(response.status()).toBe(200);
+  const body: {
+    projects: Array<{
+      pjcode: string;
+      maximumPreparingIssuesCount: number | null;
+    }>;
+  } = await response.json();
+  const project = body.projects.find((entry) => entry.pjcode === pjcode);
+  const count = project?.maximumPreparingIssuesCount;
+  expect(count).toEqual(expect.any(Number));
+  return String(count);
 };
 
 type PreparationLimitSeed = {
@@ -284,26 +319,7 @@ test('shows cached project preparation limits in the V1 order and preserves them
   page,
 }) => {
   await prepareStoredVersion(page);
-  await page.route(
-    (url) => new URL(url).pathname === '/v2/api/projects',
-    async (route) => {
-      expect(route.request().method()).toBe('GET');
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          projects: [
-            {
-              pjcode: 'acme',
-              maximumPreparingIssuesCount: 99,
-              repositoryNameWithOwner: 'acme/tasks',
-            },
-          ],
-        }),
-      });
-    },
-  );
+  const releaseProjectsRequest = await holdProjectsRequest(page);
   await openSeededSettings(page, [
     {
       pjcode: 'acme',
@@ -336,46 +352,31 @@ test('shows cached project preparation limits in the V1 order and preserves them
     dialog.getByRole('button', { name: 'Save max settings' }),
   ).toBeVisible();
   await expect(preparationInputs.nth(0)).toHaveValue('5');
+  const response = waitForProjectsResponse(page);
+  releaseProjectsRequest();
+  expect((await response).status()).toBe(200);
 });
 
 test('loads project preparation limits after an empty cache sync', async ({
   page,
 }) => {
   await prepareStoredVersion(page);
-  let releaseResponse: (() => void) | undefined;
-  const responseReleased = new Promise<void>((resolve) => {
-    releaseResponse = resolve;
-  });
-  await page.route(
-    (url) => new URL(url).pathname === '/v2/api/projects',
-    async (route) => {
-      expect(route.request().method()).toBe('GET');
-      await responseReleased;
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          projects: [
-            {
-              pjcode: 'acme',
-              maximumPreparingIssuesCount: 3,
-              repositoryNameWithOwner: null,
-            },
-          ],
-        }),
-      });
-    },
-  );
+  const releaseProjectsRequest = await holdProjectsRequest(page);
+  const response = waitForProjectsResponse(page);
   await openProjectScreen(page);
   await page.getByRole('button', { name: 'Open max settings' }).click();
   const dialog = page.getByRole('dialog', { name: 'Max settings' });
   await expect(dialog.getByText('Loading…')).toBeVisible();
-  releaseResponse?.();
+  releaseProjectsRequest();
+  const serverCount = await maximumPreparingIssuesCountOf(
+    await response,
+    'acme',
+  );
   await expect(
     dialog.getByRole('spinbutton', {
       name: 'Maximum preparing issues count for acme',
     }),
-  ).toHaveValue('3');
+  ).toHaveValue(serverCount);
 });
 
 test('saves only changed preparation limits as queued operations and reopens offline', async ({
@@ -386,18 +387,6 @@ test('saves only changed preparation limits as queued operations and reopens off
     method: string;
     body: unknown;
   }> = [];
-  await page.route(
-    (url) => new URL(url).pathname === '/v2/api/projects',
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          projects: [{ pjcode: 'acme', maximumPreparingIssuesCount: 8 }],
-        }),
-      });
-    },
-  );
   await page.route(
     (url) => new URL(url).pathname === '/v2/api/projects/acme/operations',
     async (route) => {
@@ -482,12 +471,16 @@ test('saves only changed preparation limits as queued operations and reopens off
     });
     database.close();
   });
+  const serverCount = await maximumPreparingIssuesCountOf(
+    await page.request.get('/v2/api/projects'),
+    'acme',
+  );
   await page.goto('/v2/projects/acme/settings');
   await expect(
     page.getByRole('spinbutton', {
       name: 'Maximum preparing issues count for acme',
     }),
-  ).toHaveValue('8');
+  ).toHaveValue(serverCount);
 });
 
 test('disables save for an invalid preparation limit', async ({ page }) => {
@@ -515,19 +508,12 @@ test('reports a failed project preparation limit sync while keeping settings usa
     (message) =>
       message.type() === 'error' && consoleErrors.push(message.text()),
   );
-  await page.route(
-    (url) => new URL(url).pathname === '/v2/api/projects',
-    (route) => {
-      expect(route.request().method()).toBe('GET');
-      return route.fulfill({
-        status: 500,
-        contentType: 'application/json',
-        body: JSON.stringify({ error: 'unavailable' }),
-      });
-    },
-  );
   await openProjectScreen(page);
+  await page.context().clearCookies();
+  const response = waitForProjectsResponse(page);
   await page.getByRole('button', { name: 'Open max settings' }).click();
+  expect((await response).request().method()).toBe('GET');
+  expect((await response).status()).toBe(401);
   await expect(page.getByRole('alert')).toHaveText('Failed to load settings');
   await expect(
     page.getByRole('switch', {
