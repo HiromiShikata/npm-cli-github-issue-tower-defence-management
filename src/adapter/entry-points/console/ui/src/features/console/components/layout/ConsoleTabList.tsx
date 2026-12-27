@@ -29,6 +29,25 @@ export type ConsoleTabBarProps = {
   now?: number;
 };
 
+const NARROW_HEADER_MEDIA_QUERY = '(max-width: 412px)';
+
+const isNarrowHeaderViewport = (): boolean =>
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia(NARROW_HEADER_MEDIA_QUERY).matches;
+
+const useIsNarrowHeaderViewport = (): boolean => {
+  const [isNarrow, setIsNarrow] = useState(isNarrowHeaderViewport);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia(NARROW_HEADER_MEDIA_QUERY);
+    const update = () => setIsNarrow(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return isNarrow;
+};
+
 export const ConsoleTabList = ({
   activeTab,
   counts,
@@ -62,6 +81,11 @@ export const ConsoleTabList = ({
   const previousPjcodeRef = useRef(pjcode);
   const topBarRef = useRef<HTMLDivElement>(null);
   useConsoleHeldSlotAvailableWidth(topBarRef, heldIndicator !== undefined);
+  const isNarrowHeader = useIsNarrowHeaderViewport();
+  const heldSlot =
+    heldIndicator === undefined ? null : (
+      <div className="console-tab-held-slot">{heldIndicator}</div>
+    );
 
   useEffect(() => {
     if (!isDropdownOpen) return;
@@ -222,58 +246,59 @@ export const ConsoleTabList = ({
               : ''}
           </span>
         )}
-        {heldIndicator !== undefined && (
-          <div className="console-tab-held-slot">{heldIndicator}</div>
-        )}
+        {!isNarrowHeader && heldSlot}
         {versionSelector !== undefined && (
           <div className="console-tab-version-selector">{versionSelector}</div>
         )}
       </div>
       <div className="console-tabbar-bottom">
-        {CONSOLE_TABS.filter((tab) => {
-          const count = counts[tab.name] ?? 0;
-          return (
-            count > 0 ||
-            tab.name === activeTab ||
-            loadingTabs.includes(tab.name)
-          );
-        }).map((tab) => {
-          const count = badgeCounts[tab.name] ?? 0;
-          const isActive = tab.name === activeTab;
-          const isLoading = loadingTabs.includes(tab.name);
-          return (
-            <a
-              key={tab.name}
-              href={tabHref(tab.name)}
-              className="console-tab"
-              data-active={isActive ? 'true' : undefined}
-              aria-current={isActive ? 'page' : undefined}
-              aria-busy={isLoading ? 'true' : undefined}
-              onClick={(event) => {
-                if (
-                  event.defaultPrevented ||
-                  event.button !== 0 ||
-                  event.metaKey ||
-                  event.ctrlKey ||
-                  event.shiftKey ||
-                  event.altKey
-                ) {
-                  return;
-                }
-                event.preventDefault();
-                onSelectTab(tab.name);
-              }}
-            >
-              <span className="console-tab-label">{tab.label}</span>
-              <span
-                className="console-tab-badge"
-                data-zero={count === 0 ? 'true' : undefined}
+        <div className="console-tab-scroll">
+          {CONSOLE_TABS.filter((tab) => {
+            const count = counts[tab.name] ?? 0;
+            return (
+              count > 0 ||
+              tab.name === activeTab ||
+              loadingTabs.includes(tab.name)
+            );
+          }).map((tab) => {
+            const count = badgeCounts[tab.name] ?? 0;
+            const isActive = tab.name === activeTab;
+            const isLoading = loadingTabs.includes(tab.name);
+            return (
+              <a
+                key={tab.name}
+                href={tabHref(tab.name)}
+                className="console-tab"
+                data-active={isActive ? 'true' : undefined}
+                aria-current={isActive ? 'page' : undefined}
+                aria-busy={isLoading ? 'true' : undefined}
+                onClick={(event) => {
+                  if (
+                    event.defaultPrevented ||
+                    event.button !== 0 ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  onSelectTab(tab.name);
+                }}
               >
-                {isLoading && count === 0 ? '…' : count}
-              </span>
-            </a>
-          );
-        })}
+                <span className="console-tab-label">{tab.label}</span>
+                <span
+                  className="console-tab-badge"
+                  data-zero={count === 0 ? 'true' : undefined}
+                >
+                  {isLoading && count === 0 ? '…' : count}
+                </span>
+              </a>
+            );
+          })}
+        </div>
+        {isNarrowHeader && heldSlot}
       </div>
     </nav>
   );

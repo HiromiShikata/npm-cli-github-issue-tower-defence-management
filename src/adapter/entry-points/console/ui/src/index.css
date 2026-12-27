@@ -4433,12 +4433,38 @@ body {
   max-width: var(--held-slot-available-width, 100%);
 }
 
+.console-tabbar-bottom > .console-tab-held-slot {
+  position: static;
+  flex: none;
+  align-self: center;
+  margin-left: 8px;
+  max-width: none;
+}
+
+@media (max-width: 360px) {
+  .console-tabbar-bottom
+    > .console-tab-held-slot
+    .console-offline-bar-narrow-hide {
+    display: none;
+  }
+}
+
 .console-tabbar-top[data-held-slot-placement='tab-row'] .console-tab-held-slot {
   position: absolute;
   top: var(--held-slot-tab-row-top);
   right: 4px;
   width: max-content;
   max-width: calc(100% - 8px);
+}
+
+.console-tab-scroll {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .console-tab-held-slot .console-offline-bar {
