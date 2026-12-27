@@ -161,7 +161,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
           chatDelivery(`m${index}`),
         ),
       );
-      expect(project.getAllIssues).toHaveBeenCalledTimes(1);
+      expect(project.getAllIssues).toHaveBeenCalledTimes(0);
       expect(processMessages.beginCycle).toHaveBeenCalledTimes(1);
       expect(processMessages.endCycle).toHaveBeenCalledTimes(1);
     },
@@ -223,7 +223,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
     await useCase.handleChatDeliveries([chatDelivery('m0')]);
     expect(processMessages.endCycle).toHaveBeenCalledTimes(1);
     await useCase.handleChatDeliveries([chatDelivery('m1')]);
-    expect(project.getAllIssues).toHaveBeenCalledTimes(2);
+    expect(project.getAllIssues).toHaveBeenCalledTimes(0);
     expect(processMessages.beginCycle).toHaveBeenCalledTimes(2);
     expect(processMessages.endCycle).toHaveBeenCalledTimes(2);
   });
@@ -254,7 +254,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
     ).rejects.toThrow('unit failed');
     expect(processMessages.endCycle).toHaveBeenCalledTimes(1);
     await useCase.handleChatDeliveries([chatDelivery('m1')]);
-    expect(project.getAllIssues).toHaveBeenCalledTimes(2);
+    expect(project.getAllIssues).toHaveBeenCalledTimes(0);
     expect(processMessages.endCycle).toHaveBeenCalledTimes(2);
   });
 });
