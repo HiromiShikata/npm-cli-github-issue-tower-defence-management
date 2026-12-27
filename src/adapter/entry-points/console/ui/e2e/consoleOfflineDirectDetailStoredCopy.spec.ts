@@ -13,6 +13,17 @@ test('an item detail stored locally remains visible on offline direct navigation
   try {
     await page.goto(harness.appUrl);
     await expect(page.locator('.console-item-row')).not.toHaveCount(0);
+    await page.waitForFunction(
+      async () => {
+        const registration = await navigator.serviceWorker.ready;
+        return (
+          registration.active !== null &&
+          navigator.serviceWorker.controller !== null &&
+          (await caches.match('/')) !== undefined
+        );
+      },
+      { timeout: 10_000 },
+    );
 
     const itemKey = CONSOLE_E2E_TAB_ITEMS.prs[0].projectItemId;
     const directDetailUrl = `${harness.appUrl}#item/${encodeURIComponent(itemKey)}`;
