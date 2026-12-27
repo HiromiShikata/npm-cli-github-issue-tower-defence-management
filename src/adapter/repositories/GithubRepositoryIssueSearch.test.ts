@@ -131,6 +131,40 @@ describe('parseRepositoryIssueSearchPage', () => {
         'Unexpected GraphQL response: search node.projectItems is not an object',
     },
     {
+      input: pageOf({
+        hasNextPage: false,
+        endCursor: null,
+        remaining: 1,
+        nodes: [
+          {
+            url: issueUrlOf(1),
+            createdAt: 1,
+            updatedAt: '2026-01-10T00:00:00Z',
+            projectItems: { nodes: [] },
+          },
+        ],
+      }),
+      message:
+        'Unexpected GraphQL response: search node.createdAt is not a string',
+    },
+    {
+      input: pageOf({
+        hasNextPage: false,
+        endCursor: null,
+        remaining: 1,
+        nodes: [
+          {
+            url: issueUrlOf(1),
+            createdAt: '2026-01-10T00:00:00Z',
+            updatedAt: 1,
+            projectItems: { nodes: [] },
+          },
+        ],
+      }),
+      message:
+        'Unexpected GraphQL response: search node.updatedAt is not a string or null',
+    },
+    {
       input: {
         search: {
           pageInfo: { hasNextPage: false, endCursor: null },
