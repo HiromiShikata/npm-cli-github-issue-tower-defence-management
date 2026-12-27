@@ -113,6 +113,15 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     return this.reader.inboundMessageRecordedOn(issueUrl, message);
   }
 
+  issueCreatedFromInboundMessage(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<boolean> {
+    if (this.reader.issueCreatedFromInboundMessage === undefined)
+      return Promise.resolve(false);
+    return this.reader.issueCreatedFromInboundMessage(issueUrl, message);
+  }
+
   findTaskCreatedFromInboundMessage(input: {
     taskRepository: string;
     message: InboundMessage;

@@ -75,6 +75,27 @@ const isAllowedFollowUpDestination = (input: {
 }): boolean =>
   input.issueUrl === input.candidateIssueUrl ||
   isIssueInTaskRepository(input.issueUrl, input.taskRepository);
+const recordsWithDerivedIssueCreatedByTriage = async (
+  records: InboundTriageRecord[],
+  taskRepository: InboundTaskRepository,
+): Promise<InboundTriageRecord[]> => {
+  const issueCreatedFromInboundMessage =
+    taskRepository.issueCreatedFromInboundMessage?.bind(taskRepository);
+  if (issueCreatedFromInboundMessage === undefined) return records;
+  return Promise.all(
+    records.map(async (record) => {
+      if (
+        record.category !== 'action' ||
+        record.issueUrl === null ||
+        record.issueCreatedByTriage === true
+      )
+        return record;
+      if (await issueCreatedFromInboundMessage(record.issueUrl, record.message))
+        return { ...record, issueCreatedByTriage: true };
+      return record;
+    }),
+  );
+};
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isPendingFollowUp = (value: unknown): value is PendingFollowUp => {
@@ -228,9 +249,13 @@ export class RunInboundTriageCheckUseCase {
     if (state.stable && !hasPendingFollowUps(state)) return { kind: 'stable' };
     if (!isOpusCheckDue(state, input.nowIso))
       return { kind: 'notDue', nextDueAtIso: state.nextDueAtIso };
-    const window = (
+    const selectedWindow = (
       await this.dependencies.triageLogRepository.readAll()
     ).slice(state.consumedRecordCount);
+    const window = await recordsWithDerivedIssueCreatedByTriage(
+      selectedWindow,
+      this.dependencies.taskRepository,
+    );
     const existingPendingFollowUps: PendingFollowUp[] =
       state.pendingFollowUps ?? [];
     const failedFollowUps: { messageId: string; reason: string }[] = [];
