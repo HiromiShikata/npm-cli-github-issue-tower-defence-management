@@ -25,6 +25,7 @@ import {
   type ConsoleOfflineQueuedAction,
   type ConsoleUncommittedOutcome,
   consoleActionStepsRun,
+  isHeldOfflineCommitFailure,
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleItemDetailData } from '../hooks/useConsoleItemDetailData';
@@ -1542,7 +1543,11 @@ export const ConsoleItemDetailContainer = ({
             sentStepCount,
           );
         } catch (caught: unknown) {
-          setSavedReactivationTriggerOverlay(null);
+          if (
+            !isHeldOfflineCommitFailure(caught, sentStepCount, planned.length)
+          ) {
+            setSavedReactivationTriggerOverlay(null);
+          }
           throw caught;
         }
       },
