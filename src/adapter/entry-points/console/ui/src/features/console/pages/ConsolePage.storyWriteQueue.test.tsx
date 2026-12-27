@@ -12,6 +12,7 @@ type StoryWriteOperation = 'add' | 'rename' | 'delete' | 'description' | 'color'
 
 const storiesPayload = (stories: readonly Story[]) => ({
   pjcode: 'acme',
+  defaultNameWithOwner: 'o/r',
   generatedAt: '2026-06-19T00:00:00.000Z',
   statusOptions: [{ id: 'status', name: 'Awaiting Workspace', color: 'BLUE' }],
   agentOptions: [],
@@ -61,7 +62,7 @@ const setupFetch = (operationPath: string, completedStories: Story[]) => {
       return {
         ok: true,
         status: 200,
-        json: async () => ({ pjcodes: ['acme'] }),
+        json: async () => ({ pjcodes: ['acme'], defaultNameWithOwner: 'o/r' }),
       } as Response;
     }
     if (url === '/api/reorderstory' && init?.method === 'POST') {
@@ -123,7 +124,11 @@ const submitStoryWrite = (operation: StoryWriteOperation): void => {
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     return;
   }
-  openOverflow();
+  if (operation === 'color') {
+    fireEvent.click(screen.getAllByRole('button', { name: 'More options' })[1]);
+  } else {
+    openOverflow();
+  }
   if (operation === 'rename') {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }));
     fireEvent.change(screen.getByPlaceholderText('Story name'), {
@@ -139,7 +144,7 @@ const submitStoryWrite = (operation: StoryWriteOperation): void => {
   }
   if (operation === 'color') {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Change color' }));
-    fireEvent.click(screen.getByRole('button', { name: 'GREEN' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'GREEN' })[0]);
     return;
   }
   fireEvent.click(screen.getByRole('menuitem', { name: 'Edit description' }));
@@ -169,7 +174,7 @@ const setupOrderingFetch = (
       return {
         ok: true,
         status: 200,
-        json: async () => ({ pjcodes: ['acme'] }),
+        json: async () => ({ pjcodes: ['acme'], defaultNameWithOwner: 'o/r' }),
       } as Response;
     }
     if (url === '/api/reorderstory' && init?.method === 'POST') {
@@ -252,19 +257,113 @@ describe('ConsolePage early-answered story writes', () => {
   });
 
   it('shows a failed deferred color change and restores its original color', async () => {
-    const { fetchMock, pendingStatus } = setupFetch('/api/storycolor', initialStories);
+    const { fetchMock, pendingReorder, pendingStatus } = setupOrderingFetch(
+      '/api/storycolor',
+      [
+        { id: 'st-a', name: 'Alpha story', color: 'GREEN', description: '' },
+        { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
+      ],
+      initialStories,
+    );
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     render(<ConsolePage />);
     await waitFor(() => expect(rowNames()).toEqual(['Alpha story', 'Beta story']));
-    openOverflow();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Change color' }));
-    fireEvent.click(screen.getByRole('button', { name: 'GREEN' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+    submitStoryWrite('color');
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/storycolor')).toBe(true));
     await waitFor(() => expect(pendingStatus).toHaveLength(1));
     act(() => pendingStatus[0](false));
+    act(() => pendingReorder[0](true));
     await waitFor(() => expect(screen.getByText('story write failed')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'More options' })).toBeInTheDocument();
   });
+
+  it.each([true, false])(
+    'keeps a rename after a failed reorder regardless of completion order (%s)',
+    async (statusFirst) => {
+      const completed = [
+        { id: 'st-a', name: 'Renamed story', color: 'BLUE', description: '' },
+        { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
+      ];
+      const { fetchMock, pendingReorder, pendingStatus } = setupOrderingFetch(
+        '/api/renamestory',
+        completed,
+        [
+          { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
+          { id: 'st-a', name: 'Alpha story', color: 'BLUE', description: '' },
+        ],
+      );
+      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+      render(<ConsolePage />);
+      await waitFor(() => expect(rowNames()).toEqual(['Alpha story', 'Beta story']));
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+      submitStoryWrite('rename');
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/renamestory')).toBe(true));
+      await waitFor(() => expect(pendingStatus).toHaveLength(1));
+
+      if (statusFirst) {
+        act(() => pendingStatus[0](true));
+        act(() => pendingReorder[0](false));
+      } else {
+        act(() => pendingReorder[0](false));
+        act(() => pendingStatus[0](true));
+      }
+
+      await waitFor(() => expect(rowNames()).toEqual(['Renamed story', 'Beta story']));
+    },
+  );
+
+  it('hides a deleted story before the reorder or delete status answers', async () => {
+    const { fetchMock, pendingStatus } = setupFetch('/api/deletestory', initialStories);
+    window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+    render(<ConsolePage />);
+    await waitFor(() => expect(rowNames()).toEqual(['Alpha story', 'Beta story']));
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+    submitStoryWrite('delete');
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/deletestory')).toBe(true));
+    await waitFor(() => expect(pendingStatus).toHaveLength(1));
+
+    expect(rowNames()).toEqual(['Beta story']);
+  });
+
+  it.each([true, false])(
+    'shows an early-answered added story in the reordered order (%s)',
+    async (statusFirst) => {
+      const reorderedStories = [
+        { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
+        { id: 'st-a', name: 'Alpha story', color: 'BLUE', description: '' },
+        { id: 'st-c', name: 'Gamma story', color: 'GREEN', description: '' },
+      ];
+      const { fetchMock, pendingReorder, pendingStatus } = setupOrderingFetch(
+        '/api/addstory',
+        reorderedStories,
+        [
+          { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
+          { id: 'st-a', name: 'Alpha story', color: 'BLUE', description: '' },
+        ],
+      );
+      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+      render(<ConsolePage />);
+      await waitFor(() => expect(rowNames()).toEqual(['Alpha story', 'Beta story']));
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Move down' })[0]);
+      submitStoryWrite('add');
+      await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/addstory')).toBe(true));
+      await waitFor(() => expect(pendingStatus).toHaveLength(1));
+
+      if (statusFirst) {
+        act(() => pendingStatus[0](true));
+        act(() => pendingReorder[0](true));
+      } else {
+        act(() => pendingReorder[0](true));
+        act(() => pendingStatus[0](true));
+      }
+
+      await waitFor(() => expect(rowNames()).toEqual(reorderedStories.map((story) => story.name)));
+    },
+  );
 
   it.each([
     ['add', '/api/addstory', [
@@ -316,7 +415,7 @@ describe('ConsolePage early-answered story writes', () => {
           act(() => pendingReorder[0](true));
         } else {
           act(() => pendingReorder[0](true));
-          await waitFor(() => expect(rowNames()).toEqual(['Beta story', 'Alpha story']));
+          await waitFor(() => expect(rowNames()).toEqual(laterStories.map((story) => story.name)));
           act(() => pendingStatus[0](true));
         }
 
