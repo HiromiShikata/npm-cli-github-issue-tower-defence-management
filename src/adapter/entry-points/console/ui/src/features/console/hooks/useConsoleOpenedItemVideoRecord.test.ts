@@ -14,7 +14,7 @@ describe('useConsoleOpenedItemVideoRecord', () => {
   const appendVideo = (source: string): HTMLVideoElement => {
     const video = document.createElement('video');
     video.src = source;
-    document.body.append(video);
+    document.querySelector('.console-detail-body')?.append(video);
     return video;
   };
 
@@ -56,6 +56,17 @@ describe('useConsoleOpenedItemVideoRecord', () => {
     renderHook(() => useConsoleOpenedItemVideoRecord(itemUrl));
     const otherVideoSource = `https://cdn.example/other.mp4?itemUrl=${encodeURIComponent(otherItemUrl)}`;
     appendVideo(otherVideoSource);
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(recordConsoleOpenedItemVideo).not.toHaveBeenCalled();
+  });
+
+  it('does not record a matching video outside the detail body', async () => {
+    renderHook(() => useConsoleOpenedItemVideoRecord(itemUrl));
+    const videoSource = `https://cdn.example/video.mp4?itemUrl=${encodeURIComponent(itemUrl)}`;
+    const video = document.createElement('video');
+    video.src = videoSource;
+    document.body.append(video);
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(recordConsoleOpenedItemVideo).not.toHaveBeenCalled();
