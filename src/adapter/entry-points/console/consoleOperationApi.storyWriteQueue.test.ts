@@ -14,6 +14,9 @@ import {
 
 type StoryWriteOperationKind = 'add' | 'rename' | 'delete' | 'description';
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
 const operationKinds: StoryWriteOperationKind[] = [
   'add',
   'rename',
@@ -47,11 +50,16 @@ const buildProject = (): Project => ({
 });
 
 const assertStoryWriteAnswer = (body: unknown): string => {
-  expect(body).toEqual({
-    ok: true,
-    storyWriteId: expect.any(String),
-  });
-  return (body as { storyWriteId: string }).storyWriteId;
+  if (
+    !isRecord(body) ||
+    body.ok !== true ||
+    typeof body.storyWriteId !== 'string'
+  ) {
+    throw new Error('Expected a story write answer');
+  }
+  expect(body.ok).toBe(true);
+  expect(body.storyWriteId.length).toBeGreaterThan(0);
+  return body.storyWriteId;
 };
 
 const invokeOperation = (

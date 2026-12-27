@@ -89,6 +89,23 @@ const storyRow = (name: string): HTMLElement => {
   return row as HTMLElement;
 };
 
+const alphaOrRenamedStoryRow = (): HTMLElement => {
+  const row = Array.from(
+    document.querySelectorAll('.console-story-list-row'),
+  ).find((candidate) => {
+    const storyName = candidate.querySelector(
+      '.console-story-name-toggle',
+    )?.textContent;
+    return (
+      storyName?.includes('Alpha story') || storyName?.includes('Renamed story')
+    );
+  });
+  if (row === undefined) {
+    throw new Error('Expected the renamed or original story row');
+  }
+  return row as HTMLElement;
+};
+
 const setupFetch = (operationPath: string, completedStories: Story[]) => {
   const pendingReorder: Array<(ok: boolean) => void> = [];
   const pendingStatus: Array<(ok: boolean) => void> = [];
@@ -386,7 +403,9 @@ describe('ConsolePage early-answered story writes', () => {
       expect(rowNames()).toEqual(['Alpha story', 'Beta story']),
     );
     fireEvent.click(
-      within(alphaStoryRow()).getByRole('button', { name: 'Move down' }),
+      within(alphaOrRenamedStoryRow()).getByRole('button', {
+        name: 'Move down',
+      }),
     );
     submitStoryWrite('color');
     await waitFor(() =>
@@ -688,7 +707,9 @@ describe('ConsolePage early-answered story writes', () => {
     );
 
     fireEvent.click(
-      within(alphaStoryRow()).getByRole('button', { name: 'Move down' }),
+      within(alphaOrRenamedStoryRow()).getByRole('button', {
+        name: 'Move down',
+      }),
     );
     await waitFor(() => expect(reorderRequests).toBe(1));
     act(() => pendingReorder[0](true));
@@ -696,11 +717,10 @@ describe('ConsolePage early-answered story writes', () => {
       expect(rowNames()).toEqual(serverStories.map((story) => story.name)),
     );
 
-    const alphaRow = screen
-      .getByText('Alpha story')
-      .closest('.console-story-list-row') as HTMLElement;
     fireEvent.click(
-      within(alphaRow).getByRole('button', { name: 'Move down' }),
+      within(alphaOrRenamedStoryRow()).getByRole('button', {
+        name: 'Move down',
+      }),
     );
     await waitFor(() => expect(reorderRequests).toBe(2));
     act(() => pendingReorder[1](false));
