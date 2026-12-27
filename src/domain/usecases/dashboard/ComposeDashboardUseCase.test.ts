@@ -122,13 +122,15 @@ describe('formatMachineStatusLines', () => {
           diskPct: 93,
           load: [16, 23, 40],
           cycleMinutes: 13,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17  M  C  D  S cy LA',
-      '🔴main   55 62 93  - 13 16 23 40',
+      '29 13:17  M  C  D  S cy LA dw sw',
+      '🔴main   55 62 93  - 13 16 23 40  ?  ?',
     ]);
   });
 
@@ -141,20 +143,22 @@ describe('formatMachineStatusLines', () => {
           diskPct: 7,
           load: [1.2, 0.98, 0.75],
           cycleMinutes: 14,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17  M  C  D  S cy LA',
-      '🟢main   62 31  7  - 14  1  1  1',
+      '29 13:17  M  C  D  S cy LA dw sw',
+      '🟢main   62 31  7  - 14  1  1  1  ?  ?',
     ]);
   });
 
   it('falls back to placeholders when the machine status is absent', () => {
     expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
-      '29 13:17  M  C  D  S cy LA',
-      '🔴main    ?  ?  ?  ?  ?  ?  ?  ?',
+      '29 13:17  M  C  D  S cy LA dw sw',
+      '🔴main    ?  ?  ?  ?  ?  ?  ?  ?  ?  ?',
     ]);
   });
 
@@ -167,13 +171,15 @@ describe('formatMachineStatusLines', () => {
           diskPct: 3,
           load: [0, 0, 0],
           cycleMinutes: null,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17  M  C  D  S cy LA',
-      '🟢main    1  2  3  -  -  0  0  0',
+      '29 13:17  M  C  D  S cy LA dw sw',
+      '🟢main    1  2  3  -  -  0  0  0  ?  ?',
     ]);
   });
 
@@ -186,13 +192,15 @@ describe('formatMachineStatusLines', () => {
           diskPct: null,
           load: [16, 23, 40],
           cycleMinutes: 13,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17  M  C  D  S cy LA',
-      '🔴main   55 62  ?  - 13 16 23 40',
+      '29 13:17  M  C  D  S cy LA dw sw',
+      '🔴main   55 62  ?  - 13 16 23 40  ?  ?',
     ]);
   });
 
@@ -209,13 +217,15 @@ describe('formatMachineStatusLines', () => {
           ],
           load: [16, 23, 40],
           cycleMinutes: 13,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17    M  C  D  S cy LA',
-      '🔴main     55 62 89 41 13 16 23 40',
+      '29 13:17    M  C  D  S cy LA dw sw',
+      '🔴main     55 62 89 41 13 16 23 40  ?  ?',
     ]);
   });
 
@@ -236,11 +246,13 @@ describe('formatMachineStatusLines', () => {
         ],
         load: [16, 23, 40],
         cycleMinutes: 13,
+        diskWaitProcessCount: null,
+        swapUsedPercent: null,
       },
       null,
       composedAtMs,
     );
-    expect(lines[0]).toBe('29 13:17    M  C  D  S cy LA');
+    expect(lines[0]).toBe('29 13:17    M  C  D  S cy LA dw sw');
     expect(lines.length).toBe(2);
     for (const line of lines.slice(1)) {
       expect(codePointLength(line)).toBeLessThanOrEqual(
@@ -258,13 +270,15 @@ describe('formatMachineStatusLines', () => {
           diskPct: 89,
           load: [16, 23, 40],
           cycleMinutes: 13,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17  M  C  D  S cy LA',
-      '🔴main   55 62 89  - 13 16 23 40',
+      '29 13:17  M  C  D  S cy LA dw sw',
+      '🔴main   55 62 89  - 13 16 23 40  ?  ?',
     ]);
   });
 
@@ -277,11 +291,13 @@ describe('formatMachineStatusLines', () => {
           diskPct: 0,
           load: [0, 0, 0],
           cycleMinutes: null,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟢main   79  0  0  -  -  0  0  0');
+    ).toBe('🟢main   79  0  0  -  -  0  0  0  ?  ?');
     expect(
       formatMachineStatusLines(
         {
@@ -290,11 +306,13 @@ describe('formatMachineStatusLines', () => {
           diskPct: 0,
           load: [0, 0, 0],
           cycleMinutes: null,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟡main   80  0  0  -  -  0  0  0');
+    ).toBe('🟡main   80  0  0  -  -  0  0  0  ?  ?');
     expect(
       formatMachineStatusLines(
         {
@@ -303,11 +321,13 @@ describe('formatMachineStatusLines', () => {
           diskPct: 0,
           load: [0, 0, 0],
           cycleMinutes: null,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       )[1],
-    ).toBe('🔴main   90  0  0  -  -  0  0  0');
+    ).toBe('🔴main   90  0  0  -  -  0  0  0  ?  ?');
   });
 
   it('prefixes cpu with yellow dot at 80% and red dot at 90%', () => {
@@ -319,11 +339,13 @@ describe('formatMachineStatusLines', () => {
           diskPct: 0,
           load: [0, 0, 0],
           cycleMinutes: null,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟢main    0 79  0  -  -  0  0  0');
+    ).toBe('🟢main    0 79  0  -  -  0  0  0  ?  ?');
     expect(
       formatMachineStatusLines(
         {
@@ -332,11 +354,13 @@ describe('formatMachineStatusLines', () => {
           diskPct: 0,
           load: [0, 0, 0],
           cycleMinutes: null,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟡main    0 80  0  -  -  0  0  0');
+    ).toBe('🟡main    0 80  0  -  -  0  0  0  ?  ?');
     expect(
       formatMachineStatusLines(
         {
@@ -345,11 +369,13 @@ describe('formatMachineStatusLines', () => {
           diskPct: 0,
           load: [0, 0, 0],
           cycleMinutes: null,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       )[1],
-    ).toBe('🔴main    0 90  0  -  -  0  0  0');
+    ).toBe('🔴main    0 90  0  -  -  0  0  0  ?  ?');
   });
 
   it('prefixes disk with yellow dot at 80% and red dot at 90%', () => {
@@ -361,11 +387,13 @@ describe('formatMachineStatusLines', () => {
           diskPct: 79,
           load: [0, 0, 0],
           cycleMinutes: null,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟢main    0  0 79  -  -  0  0  0');
+    ).toBe('🟢main    0  0 79  -  -  0  0  0  ?  ?');
     expect(
       formatMachineStatusLines(
         {
@@ -374,11 +402,13 @@ describe('formatMachineStatusLines', () => {
           diskPct: 80,
           load: [0, 0, 0],
           cycleMinutes: null,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟡main    0  0 80  -  -  0  0  0');
+    ).toBe('🟡main    0  0 80  -  -  0  0  0  ?  ?');
     expect(
       formatMachineStatusLines(
         {
@@ -387,11 +417,13 @@ describe('formatMachineStatusLines', () => {
           diskPct: 90,
           load: [0, 0, 0],
           cycleMinutes: null,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
         },
         null,
         composedAtMs,
       )[1],
-    ).toBe('🔴main    0  0 90  -  -  0  0  0');
+    ).toBe('🔴main    0  0 90  -  -  0  0  0  ?  ?');
   });
 
   it('prefixes load line with yellow dot at 1-min load 5 and red dot at 10', () => {
@@ -402,11 +434,13 @@ describe('formatMachineStatusLines', () => {
         diskPct: 0,
         load: [4.9, 0, 0],
         cycleMinutes: null,
+        diskWaitProcessCount: null,
+        swapUsedPercent: null,
       },
       null,
       composedAtMs,
     );
-    expect(below[1]).toBe('🟢main    0  0  0  -  -  5  0  0');
+    expect(below[1]).toBe('🟢main    0  0  0  -  -  5  0  0  ?  ?');
 
     const warning = formatMachineStatusLines(
       {
@@ -415,11 +449,13 @@ describe('formatMachineStatusLines', () => {
         diskPct: 0,
         load: [5, 0, 0],
         cycleMinutes: null,
+        diskWaitProcessCount: null,
+        swapUsedPercent: null,
       },
       null,
       composedAtMs,
     );
-    expect(warning[1]).toBe('🟡main    0  0  0  -  -  5  0  0');
+    expect(warning[1]).toBe('🟡main    0  0  0  -  -  5  0  0  ?  ?');
 
     const danger = formatMachineStatusLines(
       {
@@ -428,11 +464,13 @@ describe('formatMachineStatusLines', () => {
         diskPct: 0,
         load: [10, 0, 0],
         cycleMinutes: null,
+        diskWaitProcessCount: null,
+        swapUsedPercent: null,
       },
       null,
       composedAtMs,
     );
-    expect(danger[1]).toBe('🔴main    0  0  0  -  - 10  0  0');
+    expect(danger[1]).toBe('🔴main    0  0  0  -  - 10  0  0  ?  ?');
   });
 
   it('renders worst-case host metrics as a single line', () => {
@@ -443,13 +481,15 @@ describe('formatMachineStatusLines', () => {
         diskPct: 100,
         load: [108.5, 120.25, 95.1],
         cycleMinutes: 999,
+        diskWaitProcessCount: null,
+        swapUsedPercent: null,
       },
       null,
       composedAtMs,
     );
     expect(lines).toEqual([
-      '29 13:17  M  C  D  S cy LA',
-      '🔴main   99 99 99  - 99 99 99 95',
+      '29 13:17  M  C  D  S cy LA dw sw',
+      '🔴main   99 99 99  - 99 99 99 95  ?  ?',
     ]);
     expect(codePointLength(lines[1])).toBeLessThanOrEqual(
       PROJECT_ROW_WIDTH_BUDGET,
@@ -500,7 +540,7 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ todo: 1, qc: 2, ws: 4, dep: 1 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toBe('🟢ac  1  2  0  0  4  1  0  0  0  0  0');
+    ).toBe('🟢ac  1  2  0  0  4  1  0  0  0  0  0  ?  ?');
   });
 
   it('renders non-zero story color counts in the color columns', () => {
@@ -510,7 +550,7 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ humanPendingRed: 8, humanPendingYellow: 3 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toBe('🟢ac  0  0  0  0  0  0  8  3  0  0  0');
+    ).toBe('🟢ac  0  0  0  0  0  0  8  3  0  0  0  ?  ?');
   });
 
   it('caps a story color count above 99 at 99', () => {
@@ -540,7 +580,7 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ todo: 1500 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toBe('🟢ac 99  0  0  0  0  0  0  0  0  0  0');
+    ).toBe('🟢ac 99  0  0  0  0  0  0  0  0  0  0  ?  ?');
   });
 
   it('renders close event counts in the h1, h3, h5 columns', () => {
@@ -570,7 +610,7 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ blocker: 2 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toContain('🔴');
+    ).toContain('🔴  ?  ?');
     expect(
       formatProjectRowLine({
         code: 'ac',
@@ -598,21 +638,21 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ qc: 10 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toContain('🟡');
+    ).toContain('🟡  ?  ?');
     expect(
       formatProjectRowLine({
         code: 'ac',
         row: projectRow({ fail: 3 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toContain('🟡');
+    ).toContain('🟡  ?  ?');
     expect(
       formatProjectRowLine({
         code: 'ac',
         row: projectRow({ qc: 9, fail: 2 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toContain('🟢');
+    ).toContain('🟢  ?  ?');
   });
 
   it('keeps present and absent rows within the code point width budget at maximum values', () => {
@@ -698,7 +738,7 @@ describe('formatProjectRowLine', () => {
         },
         nowMs,
       ),
-    ).toBe('🟢ac  0  0  0  0  0  0  0  0  0  0  0');
+    ).toBe('🟢ac  0  0  0  0  0  0  0  0  0  0  0  ?  ?');
   });
 
   it('omits elapsed time when nowMs is not provided', () => {
@@ -709,7 +749,7 @@ describe('formatProjectRowLine', () => {
         closeEventCounts: noCloseEvents,
         rowCapturedAt: '2026-06-26T12:00:00.000Z',
       }),
-    ).toBe('🟢ac  0  0  0  0  0  0  0  0  0  0  0');
+    ).toBe('🟢ac  0  0  0  0  0  0  0  0  0  0  0  ?  ?');
   });
 });
 
@@ -822,7 +862,7 @@ describe('formatTokenRowLine', () => {
         prep: 2,
         hum: 1,
       },
-      expected: '🟢ce 12 5d00h00  2 1  0  0',
+      expected: '🟢ce 12 5d00h00  2 1  0  0  ?  ?',
     },
     {
       name: 'uses the last two characters of the name and caps utilization at 99',
@@ -870,7 +910,7 @@ describe('formatTokenRowLine', () => {
         prep: 2,
         hum: 1,
       },
-      expected: '🟢ce  ? 1d00h00  2 1  0  0',
+      expected: '🟢ce  ? 1d00h00  2 1  0  0  ?  ?',
     },
     {
       name: 'renders a zero reset as the zero countdown',
@@ -882,7 +922,7 @@ describe('formatTokenRowLine', () => {
         prep: 2,
         hum: 1,
       },
-      expected: '🟢ce 12 0d00h00  2 1  0  0',
+      expected: '🟢ce 12 0d00h00  2 1  0  0  ?  ?',
     },
     {
       name: 'caps prep at 99 when above 99',
@@ -894,7 +934,7 @@ describe('formatTokenRowLine', () => {
         prep: 100,
         hum: 0,
       },
-      expected: '🟢ce 12 1d00h00 99 0  0  0',
+      expected: '🟢ce 12 1d00h00 99 0  0  0  ?  ?',
     },
     {
       name: 'caps hum at 99 when above 99',
@@ -906,7 +946,7 @@ describe('formatTokenRowLine', () => {
         prep: 0,
         hum: 100,
       },
-      expected: '🟢ce 12 1d00h00  0 99  0  0',
+      expected: '🟢ce 12 1d00h00  0 99  0  0  ?  ?',
     },
   ];
 
@@ -925,6 +965,8 @@ describe('ComposeDashboardUseCase', () => {
       diskPct: 89,
       load: [16, 23, 40],
       cycleMinutes: 14,
+      diskWaitProcessCount: null,
+      swapUsedPercent: null,
     },
     projects: [
       {
@@ -1103,8 +1145,8 @@ describe('ComposeDashboardUseCase', () => {
   it('sorts token rows by seven day reset ascending with null resets last', () => {
     const output = new ComposeDashboardUseCase().run(representativeInput);
     const bobIndex = output.indexOf('⚪ob');
-    const aliceIndex = output.indexOf('🟢ce');
-    const carolIndex = output.indexOf('🟡xx');
+    const aliceIndex = output.indexOf('🟢ce  ?  ?');
+    const carolIndex = output.indexOf('🟡xx  ?  ?');
     expect(bobIndex).toBeLessThan(aliceIndex);
     expect(aliceIndex).toBeLessThan(carolIndex);
   });
@@ -1143,6 +1185,8 @@ describe('ComposeDashboardUseCase', () => {
         diskPct: 100,
         load: [108.5, 120.25, 95.1],
         cycleMinutes: 999,
+        diskWaitProcessCount: null,
+        swapUsedPercent: null,
       },
       projects: [
         {
@@ -1409,7 +1453,7 @@ describe('approved token layout', () => {
         codexSubagentCount: 0,
       }),
     );
-    expect(row).toBe('🟢v2 15 3d07h30  8 0  2  0');
+    expect(row).toBe('🟢v2 15 3d07h30  8 0  2  0  ?  ?');
     expect(formatTokenSectionHeaderLine()).toBe('     7d   reset pp h sa sx');
   });
 });
@@ -1518,7 +1562,7 @@ describe('per-token subagent dashboard columns', () => {
     {
       name: 'renders Claude and Codex subagent counts',
       token: { name: 'alpha', claudeSubagentCount: 6, codexSubagentCount: 3 },
-      expected: '🟢ha  0 0d00h00  0 0  6  3',
+      expected: '🟢ha  0 0d00h00  0 0  6  3  ?  ?',
     },
     {
       name: 'caps subagent counts at 99',
@@ -1527,7 +1571,7 @@ describe('per-token subagent dashboard columns', () => {
         claudeSubagentCount: 150,
         codexSubagentCount: 100,
       },
-      expected: '🟢ha  0 0d00h00  0 0 99 99',
+      expected: '🟢ha  0 0d00h00  0 0 99 99  ?  ?',
     },
     {
       name: 'renders a dash in a Claude subagent column whose count is unavailable',
@@ -1536,7 +1580,7 @@ describe('per-token subagent dashboard columns', () => {
         claudeSubagentCount: null,
         codexSubagentCount: 3,
       },
-      expected: '🟢ha  0 0d00h00  0 0  -  3',
+      expected: '🟢ha  0 0d00h00  0 0  -  3  ?  ?',
     },
     {
       name: 'renders a dash in a Codex subagent column whose count is unavailable',
@@ -1545,7 +1589,7 @@ describe('per-token subagent dashboard columns', () => {
         claudeSubagentCount: 6,
         codexSubagentCount: null,
       },
-      expected: '🟢ha  0 0d00h00  0 0  6  -',
+      expected: '🟢ha  0 0d00h00  0 0  6  -  ?  ?',
     },
   ])('$name', ({ token, expected }) => {
     expect(formatTokenRowLine(tokenStatus(token))).toBe(expected);
@@ -1630,6 +1674,8 @@ describe('dashboardComposeInputHasProjectData', () => {
     diskPct: 10,
     load: [1, 1, 1],
     cycleMinutes: 1,
+    diskWaitProcessCount: null,
+    swapUsedPercent: null,
   };
 
   const presentTokens = [tokenStatus({ name: 'alice' })];

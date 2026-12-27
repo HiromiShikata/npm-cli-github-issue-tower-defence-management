@@ -18,6 +18,8 @@ const mainStatusWithDisk: ComposeDashboardMachineStatus = {
   disks: [{ title: 'S', pct: 53 }],
   load: mainLoad,
   cycleMinutes: 0,
+  diskWaitProcessCount: null,
+  swapUsedPercent: null,
 };
 
 const mainStatusWithoutDisks: ComposeDashboardMachineStatus = {
@@ -26,6 +28,8 @@ const mainStatusWithoutDisks: ComposeDashboardMachineStatus = {
   diskPct: 78,
   load: mainLoad,
   cycleMinutes: 0,
+  diskWaitProcessCount: null,
+  swapUsedPercent: null,
 };
 
 const remoteWorker = (name: string): ComposeDashboardRemoteMachine => ({
@@ -88,42 +92,42 @@ describe('formatMachineStatusLines composed-at header', () => {
         machineStatus: mainStatusWithDisk,
         remoteMachines: null,
         composedAtMs: composedAt,
-        expectedHeader: '29 13:17    M  C  D  S cy LA',
+        expectedHeader: '29 13:17    M  C  D  S cy LA dw sw',
       },
       {
         name: 'no disks, main only',
         machineStatus: mainStatusWithoutDisks,
         remoteMachines: null,
         composedAtMs: composedAt,
-        expectedHeader: '29 13:17  M  C  D  S cy LA',
+        expectedHeader: '29 13:17  M  C  D  S cy LA dw sw',
       },
       {
         name: 'null machine status with an 8-character remote name',
         machineStatus: null,
         remoteMachines: [remoteWorker('worker-a')],
         composedAtMs: composedAt,
-        expectedHeader: '29 13:17    M  C  D  S cy LA',
+        expectedHeader: '29 13:17    M  C  D  S cy LA dw sw',
       },
       {
         name: 'null machine status with no remotes',
         machineStatus: null,
         remoteMachines: null,
         composedAtMs: composedAt,
-        expectedHeader: '29 13:17  M  C  D  S cy LA',
+        expectedHeader: '29 13:17  M  C  D  S cy LA dw sw',
       },
       {
         name: 'single-digit day and hour with disk present',
         machineStatus: mainStatusWithDisk,
         remoteMachines: null,
         composedAtMs: Date.parse('2026-01-05T03:04:00Z'),
-        expectedHeader: '05 03:04    M  C  D  S cy LA',
+        expectedHeader: '05 03:04    M  C  D  S cy LA dw sw',
       },
       {
         name: 'last minute of the year with null machine status',
         machineStatus: null,
         remoteMachines: null,
         composedAtMs: Date.parse('2026-12-31T23:59:00Z'),
-        expectedHeader: '31 23:59  M  C  D  S cy LA',
+        expectedHeader: '31 23:59  M  C  D  S cy LA dw sw',
       },
     ];
     for (const testCase of cases) {
