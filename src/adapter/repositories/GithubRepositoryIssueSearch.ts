@@ -122,25 +122,28 @@ export const fetchRepositoryIssueSummariesUpdatedSince = async (input: {
   repo: string;
   since: string;
   graphqlRateLimitFloor: number;
+  initialRemainingGraphqlRequestCount?: number | null;
   fetchGraphql: (query: string) => Promise<unknown>;
 }): Promise<{
   issues: BackfillCandidateIssue[];
   graphqlCallCount: number;
   stoppedForRateLimit: boolean;
+  remainingGraphqlRequestCount: number | null;
 }> => {
   const sinceMilliseconds = Date.parse(`${input.since}T00:00:00Z`);
   const issues: BackfillCandidateIssue[] = [];
   let cursor: string | null = null;
   let graphqlCallCount = 0;
-  let remainingGraphqlRequestCount: number | null = null;
+  let remainingGraphqlRequestCount =
+    input.initialRemainingGraphqlRequestCount ?? null;
   let stoppedForRateLimit = false;
   while (true) {
     if (
-      graphqlCallCount > 0 &&
       remainingGraphqlRequestCount !== null &&
       remainingGraphqlRequestCount < input.graphqlRateLimitFloor
     ) {
       stoppedForRateLimit = true;
+      remainingGraphqlRequestCount = null;
       break;
     }
     const page = parseRepositoryIssueSearchPage(
@@ -177,5 +180,10 @@ export const fetchRepositoryIssueSummariesUpdatedSince = async (input: {
     }
     cursor = page.endCursor;
   }
-  return { issues, graphqlCallCount, stoppedForRateLimit };
+  return {
+    issues,
+    graphqlCallCount,
+    stoppedForRateLimit,
+    remainingGraphqlRequestCount,
+  };
 };

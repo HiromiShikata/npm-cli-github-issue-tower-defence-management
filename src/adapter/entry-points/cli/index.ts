@@ -49,11 +49,15 @@ import {
   backfillStatusTransitionsOfIssues,
   parseBackfillSince,
   renderStatusTransitionCsvOfFile,
+  repositoryKeysOf,
+  searchIssueSummariesOfRepositories,
 } from './statusTransitionCommands';
-import { createStatusTransitionRecorder } from '../../repositories/statusTransitionRecorder';
-import { fetchRepositoryIssueSummariesUpdatedSince } from '../../repositories/GithubRepositoryIssueSearch';
-import { parseGithubIssueUrl } from '../../repositories/GithubIssueStatusTransitionRepository';
-import { postGithubGraphqlJson } from '../../repositories/githubGraphqlClient';
+import {
+  createStatusTransitionRecorder,
+  fetchGraphqlData,
+  statusTransitionSyncStateFilePathOf,
+} from '../../repositories/statusTransitionRecorder';
+import { NodeFileStatusSyncStateRepository } from '../../repositories/NodeFileStatusSyncStateRepository';
 import { serveInboundMessageIngest } from './serveInboundMessageIngest';
 import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
 import { WorkerSessionEndClassifyUseCase } from '../../../domain/usecases/WorkerSessionEndClassifyUseCase';
@@ -553,25 +557,6 @@ const buildGithubRepositoryParams = (
   localStorageRepository: LocalStorageRepository,
   token: string,
 ): readonly [LocalStorageRepository, string] => [localStorageRepository, token];
-
-const fetchGraphqlDataForCli = async (
-  ghToken: string,
-  query: string,
-): Promise<unknown> => {
-  const body = await postGithubGraphqlJson<{
-    data?: unknown;
-    errors?: unknown[];
-  }>({ ghToken, query });
-  if (Array.isArray(body.errors) && body.errors.length > 0) {
-    throw new Error(
-      `GitHub GraphQL returned errors: ${JSON.stringify(body.errors)}`,
-    );
-  }
-  if (body.data === undefined) {
-    throw new Error('GitHub GraphQL response has no data');
-  }
-  return body.data;
-};
 
 const parseInTmuxProjectOrder = (raw: string | undefined): string[] | null => {
   if (raw === undefined) {
@@ -2258,31 +2243,33 @@ program
     const graphqlRateLimitFloor = loadPreparationWorkerSettings(
       resolveFleetConfigFilePath(null),
     ).graphqlRateLimitFloor;
-    const repositoryKeys = [
-      ...new Set(
-        issues.map((issue) => {
-          const parsed = parseGithubIssueUrl(issue.url);
-          return `${parsed.owner}/${parsed.repo}`;
-        }),
-      ),
-    ];
-    const searchedIssues = [];
-    for (const repositoryKey of repositoryKeys) {
-      const slashIndex = repositoryKey.indexOf('/');
-      const owner = repositoryKey.slice(0, slashIndex);
-      const repo = repositoryKey.slice(slashIndex + 1);
-      const searchResult = await fetchRepositoryIssueSummariesUpdatedSince({
-        owner,
-        repo,
-        since,
-        graphqlRateLimitFloor,
-        fetchGraphql: (query) => fetchGraphqlDataForCli(token, query),
-      });
-      searchedIssues.push(...searchResult.issues);
-      console.error(
-        `Searched ${searchResult.issues.length} issues in ${repositoryKey} with ${searchResult.graphqlCallCount} GraphQL calls`,
-      );
-    }
+    const storedState = await new NodeFileStatusSyncStateRepository(
+      statusTransitionSyncStateFilePathOf(projectName),
+    ).read();
+    const repositoryKeys = repositoryKeysOf({
+      issueUrls: issues.map((issue) => issue.url),
+      storedIssueUrls: Object.keys(storedState.statusByIssueUrl),
+    });
+    const initialQuota = await readGithubRateLimitQuota(
+      token,
+      fetchGithubRateLimitJson,
+    );
+    const searchResult = await searchIssueSummariesOfRepositories({
+      repositoryKeys,
+      since,
+      graphqlRateLimitFloor,
+      initialRemainingGraphqlRequestCount: initialQuota?.graphql ?? null,
+      fetchGraphql: (query) => fetchGraphqlData(token, query),
+      onRepositorySearched: ({
+        repositoryKey,
+        issueCount,
+        graphqlCallCount,
+      }) => {
+        console.error(
+          `Searched ${issueCount} issues in ${repositoryKey} with ${graphqlCallCount} GraphQL calls`,
+        );
+      },
+    });
     const recorder = createStatusTransitionRecorder({
       projectName,
       ghToken: token,
@@ -2296,8 +2283,17 @@ program
         since,
         recorder,
         projectId,
-        searchedIssues,
+        searchedIssues: searchResult.issues,
       });
+    if (
+      searchResult.stoppedForRateLimit ||
+      searchResult.unsearchedRepositoryKeys.length > 0
+    ) {
+      for (const repositoryKey of searchResult.unsearchedRepositoryKeys) {
+        console.error(`Repository was not searched: ${repositoryKey}`);
+      }
+      process.exitCode = 2;
+    }
     process.stdout.write(
       `${JSON.stringify({ since, selectedIssueCount: selectedIssueUrls.length, ...result }, null, 2)}\n`,
     );
