@@ -322,6 +322,19 @@ const ConsoleMarkdownHtmlBlock = ({
       }
     });
     container.replaceChildren(template.content);
+    const detailBody = container.closest('.console-detail-body');
+    const firstVideoSource = detailBody
+      ?.querySelector('video')
+      ?.getAttribute('src');
+    if (firstVideoSource !== null && firstVideoSource !== undefined) {
+      const { recordConsoleOpenedItemVideo } =
+        require('../../lib/consoleOpenedItemVideoRecord') as typeof import('../../lib/consoleOpenedItemVideoRecord');
+      recordConsoleOpenedItemVideo(
+        window.localStorage,
+        window.location.pathname + window.location.hash,
+        firstVideoSource,
+      );
+    }
     retainedVideoSlots.forEach((retainedVideo, slot) => {
       slot.replaceWith(retainedVideo);
     });
