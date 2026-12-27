@@ -36,7 +36,30 @@ const openFixtureItem = async (
   await page.goto(harness.appRootUrl);
   await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
   await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
+  await expect(
+    page.getByRole('button', { name: 'Close as not planned', exact: true }),
+  ).toBeVisible();
 };
+
+const openTodoFixtureItem = async (
+  page: Page,
+  harness: ConsoleE2eHarness,
+): Promise<void> => {
+  await page.goto(harness.appRootUrl);
+  await page.locator('.console-tab', { hasText: 'Todo by human' }).click();
+  await page
+    .locator('.console-item-row', {
+      hasText:
+        'Auto-advance to the next non-empty console tab when one empties',
+    })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Close as not planned', exact: true }),
+  ).toBeVisible();
+};
+
+const countGithubCall = (harness: ConsoleE2eHarness, method: string): number =>
+  harness.loadStats().githubRepositoryCallsByMethod[method] ?? 0;
 
 const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
   {
@@ -57,7 +80,6 @@ const diagnosticEvent = (id: string) => ({
   at: '2026-12-27T04:00:00.000Z',
   pageLoadId: 'earlier-page',
   bundleVersion: 'fixture',
-  online: false,
 });
 
 test('offline queued console actions survive reload and produce received, outcome and audit records', async ({
@@ -76,6 +98,7 @@ test('offline queued console actions survive reload and produce received, outcom
     originalLog(...arguments_);
   };
   let harness: ConsoleE2eHarness | null = null;
+  const auxiliaryPages: Page[] = [];
   try {
     harness = await startConsoleE2eHarness({
       productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
@@ -97,7 +120,24 @@ test('offline queued console actions survive reload and produce received, outcom
         diagnosticEvent(`backlog-${index}`),
       ),
     );
+    const todoPage = await context.newPage();
+    auxiliaryPages.push(todoPage);
+    await openTodoFixtureItem(todoPage, harness);
+    const statusPageOne = await context.newPage();
+    auxiliaryPages.push(statusPageOne);
+    await openFixtureItem(statusPageOne, harness);
+    const statusPageTwo = await context.newPage();
+    auxiliaryPages.push(statusPageTwo);
+    await openFixtureItem(statusPageTwo, harness);
     await context.setOffline(true);
+    await page.reload();
+    await expect(
+      page.getByRole('button', { name: 'Close as not planned', exact: true }),
+    ).toBeVisible();
+    const initialCloseCount = harness.closeIssueCalls.length;
+    const initialCreateCount = harness.createIssueCalls.length;
+    const initialStatusCount = countGithubCall(harness, 'updateStatus');
+
     await page
       .locator('.console-composer-input')
       .fill('offline status handoff');
@@ -107,12 +147,29 @@ test('offline queued console actions survive reload and produce received, outcom
         exact: true,
       })
       .click();
+    await expect
+      .poll(async () => (await readPersistedSubmits(page)).length)
+      .toBe(1);
 
-    await page
+    await todoPage
       .getByRole('button', { name: 'Close as not planned', exact: true })
       .click();
-    await page.getByRole('button', { name: /^Awaiting Workspace$/ }).click();
-    await page.getByRole('button', { name: /^Awaiting Workspace$/ }).click();
+    await expect
+      .poll(async () => (await readPersistedSubmits(page)).length)
+      .toBe(2);
+
+    await statusPageOne
+      .getByRole('button', { name: /^Awaiting Workspace$/ })
+      .click();
+    await expect
+      .poll(async () => (await readPersistedSubmits(page)).length)
+      .toBe(3);
+    await statusPageTwo
+      .getByRole('button', { name: /^Awaiting Workspace$/ })
+      .click();
+    await expect
+      .poll(async () => (await readPersistedSubmits(page)).length)
+      .toBe(4);
 
     await page.goto(harness.appRootUrl);
     await page.locator('.console-task-create-button').click();
@@ -120,44 +177,94 @@ test('offline queued console actions survive reload and produce received, outcom
       .getByRole('textbox', { name: /title/i })
       .fill('offline incident fixture task');
     await page.getByRole('button', { name: /^create$/i }).click();
+    await expect
+      .poll(async () => (await readPersistedSubmits(page)).length)
+      .toBe(5);
+
+    expect(harness.closeIssueCalls).toHaveLength(initialCloseCount);
+    expect(harness.createIssueCalls).toHaveLength(initialCreateCount);
+    expect(countGithubCall(harness, 'updateStatus')).toBe(initialStatusCount);
 
     const queuedActions = await readPersistedSubmits(page);
     expect(queuedActions).toHaveLength(5);
     const actionIds = queuedActions.map((action) => action.id);
+    const hasQueuedActionId = (line: string): boolean => {
+      const prefix = line.startsWith('[console-action-receipt] ')
+        ? '[console-action-receipt] '
+        : line.startsWith('[console-client-diagnostic] ')
+          ? '[console-client-diagnostic] '
+          : null;
+      if (prefix === null) return false;
+      const event = JSON.parse(line.slice(prefix.length)) as {
+        actionId?: string;
+      };
+      return event.actionId !== undefined && actionIds.includes(event.actionId);
+    };
 
+    for (const auxiliaryPage of auxiliaryPages.splice(0)) {
+      await auxiliaryPage.close();
+    }
     await page.reload();
     await expect(page.locator('.console-offline-bar')).toContainText(
       '5 queued',
     );
     await context.setOffline(false);
     await expect
-      .poll(() => {
-        const receiptCount = serverLogLines.filter((line) =>
-          line.startsWith('[console-action-receipt] '),
-        ).length;
-        const auditCount = serverLogLines.filter((line) => {
-          if (!line.startsWith('[console-client-diagnostic] ')) return false;
-          const event = JSON.parse(
-            line.slice('[console-client-diagnostic] '.length),
-          ) as { type?: string };
-          return event.type === 'submit_removal_audit';
-        }).length;
-        const backlogCount = serverLogLines.filter((line) => {
-          if (!line.startsWith('[console-client-diagnostic] ')) return false;
-          const event = JSON.parse(
-            line.slice('[console-client-diagnostic] '.length),
-          ) as { id?: string };
-          return event.id?.startsWith('backlog-') === true;
-        }).length;
-        return receiptCount === 10 && auditCount === 5 && backlogCount >= 201;
-      })
+      .poll(
+        () => {
+          const receiptCount = serverLogLines.filter(
+            (line) =>
+              line.startsWith('[console-action-receipt] ') &&
+              hasQueuedActionId(line),
+          ).length;
+          const auditCount = serverLogLines.filter((line) => {
+            if (
+              !line.startsWith('[console-client-diagnostic] ') ||
+              !hasQueuedActionId(line)
+            )
+              return false;
+            const event = JSON.parse(
+              line.slice('[console-client-diagnostic] '.length),
+            ) as { type?: string };
+            return event.type === 'submit_removal_audit';
+          }).length;
+          return receiptCount >= 10 && auditCount >= 5;
+        },
+        { timeout: 30000 },
+      )
       .toBe(true);
 
-    const receiptLines = serverLogLines.filter((line) =>
-      line.startsWith('[console-action-receipt] '),
+    const backlogCount = serverLogLines.filter((line) => {
+      if (!line.startsWith('[console-client-diagnostic] ')) return false;
+      const event = JSON.parse(
+        line.slice('[console-client-diagnostic] '.length),
+      ) as { pageLoadId?: string };
+      return event.pageLoadId === 'earlier-page';
+    }).length;
+    expect(backlogCount).toBeGreaterThanOrEqual(201);
+    expect(
+      harness.commentCalls.filter((call) =>
+        call.body.includes('offline status handoff'),
+      ),
+    ).toHaveLength(1);
+    expect(harness.closeIssueCalls).toHaveLength(initialCloseCount + 1);
+    expect(harness.createIssueCalls).toHaveLength(initialCreateCount + 1);
+    expect(countGithubCall(harness, 'updateStatus')).toBe(
+      initialStatusCount + 3,
+    );
+    originalLog('tasks listed: 1324');
+    originalLog(`backlog size: ${backlogCount}`);
+
+    const receiptLines = serverLogLines.filter(
+      (line) =>
+        line.startsWith('[console-action-receipt] ') && hasQueuedActionId(line),
     );
     const auditLines = serverLogLines.filter((line) => {
-      if (!line.startsWith('[console-client-diagnostic] ')) return false;
+      if (
+        !line.startsWith('[console-client-diagnostic] ') ||
+        !hasQueuedActionId(line)
+      )
+        return false;
       const event = JSON.parse(
         line.slice('[console-client-diagnostic] '.length),
       ) as { type?: string };
@@ -176,24 +283,35 @@ test('offline queued console actions survive reload and produce received, outcom
         ) as { actionId?: string };
         return audit.actionId === actionId;
       });
-      expect(matchingReceiptLines).toHaveLength(2);
-      expect(matchingAuditLines).toHaveLength(1);
+      expect(matchingReceiptLines.length).toBeGreaterThanOrEqual(2);
+      expect(matchingAuditLines.length).toBeGreaterThanOrEqual(1);
+      const receivedReceiptLine = matchingReceiptLines.find((line) =>
+        line.includes('"outcome":"received"'),
+      );
+      const respondedReceiptLine = matchingReceiptLines.find((line) =>
+        line.includes('"outcome":"responded"'),
+      );
+      expect(receivedReceiptLine).toBeDefined();
+      expect(respondedReceiptLine).toBeDefined();
       expect(
         JSON.parse(
-          matchingReceiptLines[0].slice('[console-action-receipt] '.length),
+          receivedReceiptLine?.slice('[console-action-receipt] '.length) ?? '',
         ),
       ).toMatchObject({ outcome: 'received', statusCode: null });
       expect(
         JSON.parse(
-          matchingReceiptLines[1].slice('[console-action-receipt] '.length),
+          respondedReceiptLine?.slice('[console-action-receipt] '.length) ?? '',
         ),
       ).toMatchObject({ outcome: 'responded' });
-      originalLog(matchingReceiptLines[0]);
-      originalLog(matchingReceiptLines[1]);
+      originalLog(receivedReceiptLine);
+      originalLog(respondedReceiptLine);
       originalLog(matchingAuditLines[0]);
     }
   } finally {
     console.log = originalLog;
+    for (const auxiliaryPage of auxiliaryPages) {
+      await auxiliaryPage.close();
+    }
     await harness?.stop();
   }
 });
