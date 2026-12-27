@@ -50,12 +50,14 @@ const task = (body: string, issueUrl = taskUrl): CandidateTask => ({
 const repositoryOf = (input: {
   createTask: jest.Mock;
   commentOnTask: jest.Mock;
+  searchOpenTasksRecordingConversation?: jest.Mock;
   searchOpenTasksCreatedFromInboundSince?: jest.Mock;
   searchOpenTasksMentioning?: jest.Mock;
 }): InboundTaskRepository => ({
   searchOpenTasksMentioning:
     input.searchOpenTasksMentioning ?? jest.fn(async () => []),
-  searchOpenTasksRecordingConversation: jest.fn(async () => []),
+  searchOpenTasksRecordingConversation:
+    input.searchOpenTasksRecordingConversation ?? jest.fn(async () => []),
   findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
   commentOnTask: input.commentOnTask,
   createTask: input.createTask,
@@ -223,58 +225,95 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
     );
   });
 
-  it('keeps a recurring same-conversation notice sequence on task A', async () => {
-    const taskA = task('Earlier sign-in notice.');
-    const firstRun = await runWith({
+  it('records later token notices on the task created by an earlier run', async () => {
+    const conversationId = 'bank-conversation';
+    let taskA: CandidateTask | undefined;
+    const createTask = jest.fn(async (input: { body: string }) => {
+      const issueUrl =
+        createTask.mock.calls.length === 1 ? createdTaskUrl : otherTaskUrl;
+      taskA = task(input.body, issueUrl);
+      return taskA;
+    });
+    const commentOnTask = jest.fn(async (issueUrl: string, body: string) => {
+      if (taskA?.issueUrl === issueUrl)
+        taskA = { ...taskA, body: `${taskA.body}\n\n${body}` };
+    });
+    const repository = repositoryOf({
+      createTask,
+      commentOnTask,
+      searchOpenTasksCreatedFromInboundSince: jest.fn(async () =>
+        taskA === undefined ? [] : [taskA],
+      ),
+    });
+    const firstRun = await executeWith({
       messages: [
         message({
-          messageId: 'login-later',
+          messageId: 'login-notice',
+          conversationId,
           sentAtIso: '2026-12-25T01:00:00Z',
+          body: 'Sign-in notice.',
         }),
       ],
-      judgements: [
+      runTriage: triageReturning([
         {
-          messageId: 'login-later',
+          messageId: 'login-notice',
           category: 'action',
           candidateIssueUrl: 'new',
         },
-      ],
-      createTaskResult: taskA,
+      ]),
+      taskRepository: repository,
     });
-    const secondRun = await runWith({
+    const secondRun = await executeWith({
       messages: [
         message({
-          messageId: 'token-later-1',
-          sentAtIso: '2026-12-25T01:02:00Z',
-          body: 'Token TX-1001.',
+          messageId: 'token-notice-1',
+          conversationId,
+          sentAtIso: '2026-12-25T02:00:00Z',
+          body: 'One-time token notice.',
         }),
         message({
-          messageId: 'token-later-2',
-          sentAtIso: '2026-12-25T01:03:00Z',
-          body: 'Token TX-1001.',
+          messageId: 'token-notice-2',
+          conversationId,
+          sentAtIso: '2026-12-25T02:01:00Z',
+          body: 'One-time token notice.',
         }),
       ],
-      linkedTasks: [taskA],
-      judgements: [
+      runTriage: triageReturning([
         {
-          messageId: 'token-later-1',
-          category: 'record',
-          candidateIssueUrl: taskUrl,
+          messageId: 'token-notice-1',
+          category: 'action',
+          candidateIssueUrl: 'new',
         },
         {
-          messageId: 'token-later-2',
-          category: 'record',
-          candidateIssueUrl: taskUrl,
+          messageId: 'token-notice-2',
+          category: 'action',
+          candidateIssueUrl: 'new',
         },
-      ],
+      ]),
+      taskRepository: repository,
     });
 
-    expect(firstRun.createTask).toHaveBeenCalledTimes(1);
-    expect(secondRun.createTask).not.toHaveBeenCalled();
-    expect(secondRun.commentOnTask).toHaveBeenCalledTimes(2);
-    expect(secondRun.commentOnTask).toHaveBeenCalledWith(
-      taskUrl,
-      expect.stringContaining('Token TX-1001.'),
+    expect(firstRun.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(taskA?.body).toContain(`Conversation id: ${conversationId}`);
+    expect(secondRun.outcomes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          messageKey: 'gmail:token-notice-1',
+          outcome: 'threadMatchedWoken',
+          issueUrl: createdTaskUrl,
+        }),
+        expect.objectContaining({
+          messageKey: 'gmail:token-notice-2',
+          outcome: 'threadMatchedWoken',
+          issueUrl: createdTaskUrl,
+        }),
+      ]),
+    );
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(commentOnTask).toHaveBeenCalledTimes(2);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      createdTaskUrl,
+      expect.stringContaining(`Conversation id: ${conversationId}`),
     );
   });
 
