@@ -1,3 +1,4 @@
+import { readBoundedRequestBody } from './consoleRequestBody';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
@@ -1371,13 +1372,10 @@ const sendReadApiJsonResponse = async (
   );
 };
 
-const readRequestBody = (request: http.IncomingMessage): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const chunks: Uint8Array[] = [];
-    request.on('data', (chunk: Uint8Array) => chunks.push(chunk));
-    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
-    request.on('error', reject);
-  });
+const sendRequestBodyTooLarge = (response: http.ServerResponse): void => {
+  response.setHeader('Connection', 'close');
+  sendJson(response, 413, { error: 'request body is too large' });
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -2172,7 +2170,12 @@ const handleLiveSessionCreate = async (
     .split(';')[0]
     .trim()
     .toLowerCase();
-  const sdpOffer = await readRequestBody(request);
+  const sdpOfferBody = await readBoundedRequestBody(request);
+  if (!sdpOfferBody.ok) {
+    sendRequestBodyTooLarge(response);
+    return;
+  }
+  const sdpOffer = sdpOfferBody.raw;
   if (mediaType !== 'application/sdp' || sdpOffer.trim() === '') {
     sendJson(response, 400, { error: 'sdp_offer_required' });
     return;
@@ -2326,8 +2329,12 @@ const handleTokenedRequest = async (
       return;
     }
     if (method === 'POST') {
-      const raw = await readRequestBody(request);
-      const parsedBody = parseRequestBody(raw);
+      const requestBody = await readBoundedRequestBody(request);
+      if (!requestBody.ok) {
+        sendRequestBodyTooLarge(response);
+        return;
+      }
+      const parsedBody = parseRequestBody(requestBody.raw);
       if (parsedBody === null) {
         sendJson(response, 400, { error: 'invalid JSON body' });
         return;

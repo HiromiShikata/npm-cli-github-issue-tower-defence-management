@@ -1,0 +1,103 @@
+import * as fs from 'node:fs';
+import * as http from 'node:http';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { mock } from 'jest-mock-extended';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { CONSOLE_REQUEST_BODY_MAX_BYTES } from './consoleRequestBody';
+import { startWebServer, stopWebServer } from './webServer';
+
+const token = 'console-request-body-test-token';
+
+const postRaw = (
+  server: http.Server,
+  requestPath: string,
+  payload: Buffer,
+): Promise<{
+  statusCode: number;
+  body: string;
+  connection: string | undefined;
+}> => {
+  const address = server.address();
+  if (address === null || typeof address === 'string')
+    throw new Error('server is not listening');
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port: address.port,
+        path: `${requestPath}?k=${token}`,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': payload.byteLength,
+        },
+      },
+      (response) => {
+        const chunks: Uint8Array[] = [];
+        response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+        response.on('end', () =>
+          resolve({
+            statusCode: response.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+            connection: response.headers.connection,
+          }),
+        );
+      },
+    );
+    req.on('error', (error: NodeJS.ErrnoException) => {
+      // The server may close the socket after answering 413 while the body is still in flight.
+      if (error.code === 'EPIPE' || error.code === 'ECONNRESET') return;
+      reject(error);
+    });
+    req.end(payload);
+  });
+};
+
+describe('console HTTP request body limit', () => {
+  let dataDirectory: string;
+  let server: http.Server;
+
+  beforeEach(async () => {
+    dataDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-request-body-http-'),
+    );
+    server = await startWebServer({
+      accessToken: token,
+      uiDistDir: path.join(dataDirectory, 'ui-dist'),
+      consoleDataOutputDir: dataDirectory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository: mock<IssueRepository>(),
+      resolveProject: async () => null,
+      isPjcodeConfigured: () => false,
+      port: 0,
+    });
+  });
+
+  afterEach(async () => {
+    await stopWebServer(server);
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
+  });
+
+  it('answers an authenticated body one byte over the limit with HTTP 413 and closes the connection', async () => {
+    const oversized = Buffer.alloc(CONSOLE_REQUEST_BODY_MAX_BYTES + 1, 0x61);
+
+    const result = await postRaw(server, '/api/upload', oversized);
+
+    expect(result.statusCode).toBe(413);
+    expect(JSON.parse(result.body)).toEqual({
+      error: 'request body is too large',
+    });
+    expect(result.connection).toBe('close');
+  });
+
+  it('still parses a normal authenticated body and reaches the operation handler', async () => {
+    const result = await postRaw(server, '/api/upload', Buffer.from('{}'));
+
+    expect(result.statusCode).toBe(400);
+    expect(JSON.parse(result.body)).toEqual({ error: 'url is required' });
+  });
+});
