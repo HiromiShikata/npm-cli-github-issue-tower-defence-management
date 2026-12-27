@@ -910,27 +910,42 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
           args[1].includes('/issues?state=open')
         )
           return { stdout: '[]', stderr: '', exitCode: 0 };
-        if (
-          program === 'gh' &&
-          args[0] === 'api' &&
-          args[1]?.startsWith('repos/') &&
-          args[1].includes('/issues?state=open')
-        )
-          return { stdout: '[]', stderr: '', exitCode: 0 };
         throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
       });
+      const runCallStart = mockRunCommand.mock.calls.length;
       const { output } = await runIngestCli(fixture);
+      const runCalls = mockRunCommand.mock.calls.slice(runCallStart);
       if (workNeedGate) {
-        const gateCall = mockRunCommand.mock.calls.find(
-          ([program, args]) => program === 'claude' && args.includes('--tools'),
+        const gateCallIndex = runCalls.findIndex(
+          ([program, args]) =>
+            program === 'claude' &&
+            args.includes('--tools') &&
+            args.some((argument) =>
+              argument.includes('gate-skill: Gate duties.'),
+            ),
         );
-        expect(gateCall?.[1]).toEqual(
+        expect(runCalls[gateCallIndex]?.[1]).toEqual(
           expect.arrayContaining([
             expect.stringContaining('gate-skill: Gate duties.'),
             expect.stringContaining('本文: WORK_NEED_GATE_FALLBACK_TEXT'),
           ]),
         );
+        const triageCallIndex = runCalls.findIndex(
+          ([program, args]) =>
+            program === 'claude' &&
+            args[1]?.startsWith('You classify inbound messages.') === true,
+        );
+        expect(gateCallIndex).toBeGreaterThanOrEqual(0);
+        expect(triageCallIndex).toBeGreaterThanOrEqual(0);
+        expect(gateCallIndex).toBeLessThan(triageCallIndex);
       }
+      const messageOutcome = output?.outcomes.find((outcome) =>
+        JSON.stringify(outcome).includes(`C_TEST_1/${tsAt(60)}`),
+      );
+      expect(messageOutcome).toBeDefined();
+      expect(JSON.stringify(messageOutcome)).not.toContain(
+        '"outcome":"failed"',
+      );
       return output;
     };
 
