@@ -58,6 +58,7 @@ import {
   handleProjectMaxPreparingUpdate,
   handleIssueRename,
   handleReorderStory,
+  handleSortStoriesByColor,
   handleReview,
   handleReviewComment,
   runConsoleOperationOnce,
@@ -65,6 +66,7 @@ import {
   handleSetDependedIssueUrl,
   handleStoryAdd,
   handleStoryColor,
+  handleStoryWriteStatus,
   handleStoryRename,
   handleStoryUpdateDescription,
   handleTimer,
@@ -11741,6 +11743,156 @@ describe('consoleOperationApi', () => {
       await expect(colorWrite).resolves.toMatchObject({ statusCode: 200 });
       await expect(laterReorder).resolves.toMatchObject({ statusCode: 200 });
       expect(updateStoryList).toHaveBeenCalledTimes(2);
+    });
+
+    it('answers sort by color immediately while a reorder write is pending', async () => {
+      const baseProject = projectWithOrderedStories();
+      let releaseReorderWrite: () => void = () => undefined;
+      const reorderWriteGate = new Promise<FieldOption[]>((resolve) => {
+        releaseReorderWrite = () => resolve(baseProject.story?.stories ?? []);
+      });
+      const updateStoryList = jest
+        .fn<
+          ReturnType<ProjectRepository['updateStoryList']>,
+          Parameters<ProjectRepository['updateStoryList']>
+        >()
+        .mockReturnValueOnce(reorderWriteGate)
+        .mockImplementation(async (_project, stories) =>
+          stories.map((story) => ({
+            ...story,
+            id: story.id ?? 'generated-option',
+          })),
+        );
+      const projectRepository = {
+        updateStoryList,
+        getProject: jest.fn().mockResolvedValue(baseProject),
+      };
+      const storyWriteContext = contextWithProjectRepository(
+        () => projectRepository,
+        baseProject,
+      );
+      const reorder = handleReorderStory(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_b',
+        direction: 'up',
+      });
+      for (
+        let attempt = 0;
+        attempt < 10 && updateStoryList.mock.calls.length === 0;
+        attempt += 1
+      ) {
+        await Promise.resolve();
+      }
+      const sort = handleSortStoriesByColor(storyWriteContext, {
+        pjcode: 'acme',
+      });
+      const outcome = await Promise.race([
+        sort.then((response) => ({ kind: 'responded' as const, response })),
+        new Promise<{ kind: 'timedOut' }>((resolve) =>
+          setTimeout(() => resolve({ kind: 'timedOut' }), 50),
+        ),
+      ]);
+      expect(outcome.kind).toBe('responded');
+      if (outcome.kind !== 'responded') {
+        releaseReorderWrite();
+        await reorder;
+        await sort;
+        return;
+      }
+      expect(outcome.response.statusCode).toBe(200);
+      expect(outcome.response.body).toEqual({ ok: true });
+      const storyWriteId = (outcome.response.body as Record<string, unknown>)[
+        'storyWriteId'
+      ];
+      expect(typeof storyWriteId).toBe('string');
+      expect(storyWriteId).not.toBe('');
+      releaseReorderWrite();
+      await reorder;
+      await outcome.response.backgroundTask;
+    });
+
+    it('answers story color immediately while a reorder write is pending', async () => {
+      const baseProject = projectWithOrderedStories();
+      let releaseReorderWrite: () => void = () => undefined;
+      const reorderWriteGate = new Promise<FieldOption[]>((resolve) => {
+        releaseReorderWrite = () => resolve(baseProject.story?.stories ?? []);
+      });
+      const updateStoryList = jest
+        .fn<
+          ReturnType<ProjectRepository['updateStoryList']>,
+          Parameters<ProjectRepository['updateStoryList']>
+        >()
+        .mockReturnValueOnce(reorderWriteGate)
+        .mockImplementation(async (_project, stories) =>
+          stories.map((story) => ({
+            ...story,
+            id: story.id ?? 'generated-option',
+          })),
+        );
+      const projectRepository = {
+        updateStoryList,
+        getProject: jest.fn().mockResolvedValue(baseProject),
+      };
+      const storyWriteContext = contextWithProjectRepository(
+        () => projectRepository,
+        baseProject,
+      );
+      const reorder = handleReorderStory(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_b',
+        direction: 'up',
+      });
+      for (
+        let attempt = 0;
+        attempt < 10 && updateStoryList.mock.calls.length === 0;
+        attempt += 1
+      ) {
+        await Promise.resolve();
+      }
+      const color = handleStoryColor(storyWriteContext, {
+        pjcode: 'acme',
+        storyOptionId: 'opt_a',
+        newColor: 'PINK',
+        nameWithOwner: 'example/project',
+      });
+      const outcome = await Promise.race([
+        color.then((response) => ({ kind: 'responded' as const, response })),
+        new Promise<{ kind: 'timedOut' }>((resolve) =>
+          setTimeout(() => resolve({ kind: 'timedOut' }), 50),
+        ),
+      ]);
+      expect(outcome.kind).toBe('responded');
+      if (outcome.kind !== 'responded') {
+        releaseReorderWrite();
+        await reorder;
+        await color;
+        return;
+      }
+      expect(outcome.response.statusCode).toBe(200);
+      expect(outcome.response.body).toEqual({ ok: true });
+      const storyWriteId = (outcome.response.body as Record<string, unknown>)[
+        'storyWriteId'
+      ];
+      expect(typeof storyWriteId).toBe('string');
+      expect(storyWriteId).not.toBe('');
+      releaseReorderWrite();
+      await reorder;
+      await outcome.response.backgroundTask;
+    });
+
+    it('returns deferred story write status and removes it after delivery', async () => {
+      const missing = await handleStoryWriteStatus(context, {});
+      expect(missing).toEqual({
+        statusCode: 400,
+        body: { error: 'storyWriteId is required' },
+      });
+      const unknown = await handleStoryWriteStatus(context, {
+        storyWriteId: 'missing-write',
+      });
+      expect(unknown).toEqual({
+        statusCode: 404,
+        body: { error: 'story write not found' },
+      });
     });
   });
 

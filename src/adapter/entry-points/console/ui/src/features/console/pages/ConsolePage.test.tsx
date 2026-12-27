@@ -3288,7 +3288,7 @@ describe('ConsolePage', () => {
     ) => {
       let serverOrder = [...initialOrder];
       const pendingReorders: PendingReorder[] = [];
-      const pendingSorts: Array<() => void> = [];
+      const pendingStoryWriteStatuses: Array<() => void> = [];
       const fetchMock = jest.fn(
         async (url: string, init?: RequestInit): Promise<Response> => {
           const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
@@ -3332,13 +3332,39 @@ describe('ConsolePage', () => {
             } as Response;
           }
           if (url === '/api/sortstoriesbycolor' && init?.method === 'POST') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ ok: true, storyWriteId: 'write-sort-1' }),
+              text: async () =>
+                JSON.stringify({ ok: true, storyWriteId: 'write-sort-1' }),
+            } as Response;
+          }
+          if (url === '/api/storywritestatus' && init?.method === 'POST') {
             return new Promise<Response>((resolve) => {
-              pendingSorts.push(() =>
+              pendingStoryWriteStatuses.push(() =>
                 resolve({
                   ok: true,
                   status: 200,
-                  json: async () => ({}),
-                  text: async () => '{}',
+                  json: async () => ({
+                    ok: true,
+                    stories: serverOrder.map((id) => ({
+                      id,
+                      name: storyNames[id],
+                      color: 'BLUE',
+                      description: '',
+                    })),
+                  }),
+                  text: async () =>
+                    JSON.stringify({
+                      ok: true,
+                      stories: serverOrder.map((id) => ({
+                        id,
+                        name: storyNames[id],
+                        color: 'BLUE',
+                        description: '',
+                      })),
+                    }),
                 } as Response),
               );
             });
@@ -3388,7 +3414,7 @@ describe('ConsolePage', () => {
         },
       );
       global.fetch = fetchMock as unknown as typeof fetch;
-      return { fetchMock, pendingReorders, pendingSorts };
+      return { fetchMock, pendingReorders, pendingStoryWriteStatuses };
     };
 
     const storyRowNames = (): (string | undefined)[] =>
@@ -3602,11 +3628,12 @@ describe('ConsolePage', () => {
       });
     });
 
-    it('sends a sort-by-color while a reorder is pending and its write is queued behind it', async () => {
-      const { fetchMock, pendingReorders, pendingSorts } = setupReorderFetch(
-        ['st-a', 'st-b'],
-        { 'st-a': 'Alpha story', 'st-b': 'Beta story' },
-      );
+    it('accepts sort-by-color while a reorder is pending and polls its write status', async () => {
+      const { fetchMock, pendingReorders, pendingStoryWriteStatuses } =
+        setupReorderFetch(['st-a', 'st-b'], {
+          'st-a': 'Alpha story',
+          'st-b': 'Beta story',
+        });
       window.history.replaceState({}, '', '/projects/acme/stories?k=token');
       const view = render(<ConsolePage />);
       await waitFor(() => {
@@ -3621,13 +3648,14 @@ describe('ConsolePage', () => {
       );
       expect(sortCalls).toHaveLength(1);
       expect(pendingReorders).toHaveLength(1);
-      expect(pendingSorts).toHaveLength(1);
+      await waitFor(() => expect(pendingStoryWriteStatuses).toHaveLength(1));
+      expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
 
       act(() => {
         pendingReorders[0].settle(true);
       });
       act(() => {
-        pendingSorts[0]();
+        pendingStoryWriteStatuses[0]();
       });
       await waitFor(() => {
         expect(storyRowNames()).toEqual(['Beta story', 'Alpha story']);
