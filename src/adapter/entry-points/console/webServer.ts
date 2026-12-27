@@ -626,6 +626,7 @@ export type LiveSessionCloser = {
 
 export type WebServerOptions = {
   accessToken: string;
+  requestBodyMaxBytes?: number;
   listenHost?: string;
   previousAccessToken?: PreviousConsoleAccessToken | null;
   previousAccessTokens?: PreviousConsoleAccessToken[];
@@ -2170,7 +2171,10 @@ const handleLiveSessionCreate = async (
     .split(';')[0]
     .trim()
     .toLowerCase();
-  const sdpOfferBody = await readBoundedRequestBody(request);
+  const sdpOfferBody = await readBoundedRequestBody(
+    request,
+    options.requestBodyMaxBytes,
+  );
   if (!sdpOfferBody.ok) {
     sendRequestBodyTooLarge(response);
     return;
@@ -2329,7 +2333,10 @@ const handleTokenedRequest = async (
       return;
     }
     if (method === 'POST') {
-      const requestBody = await readBoundedRequestBody(request);
+      const requestBody = await readBoundedRequestBody(
+        request,
+        options.requestBodyMaxBytes,
+      );
       if (!requestBody.ok) {
         sendRequestBodyTooLarge(response);
         return;

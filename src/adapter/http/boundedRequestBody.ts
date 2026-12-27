@@ -8,9 +8,10 @@ export type BoundedRequestBody =
 
 export const readBoundedRequestBody = (
   request: Readable,
-  maxBytes: number = CONSOLE_REQUEST_BODY_MAX_BYTES,
+  maxBytes?: number,
 ): Promise<BoundedRequestBody> =>
   new Promise((resolve, reject) => {
+    const limit = maxBytes ?? CONSOLE_REQUEST_BODY_MAX_BYTES;
     const chunks: Uint8Array[] = [];
     let totalBytes = 0;
     let exceeded = false;
@@ -19,7 +20,7 @@ export const readBoundedRequestBody = (
         return;
       }
       totalBytes += chunk.byteLength;
-      if (totalBytes > maxBytes) {
+      if (totalBytes > limit) {
         exceeded = true;
         chunks.length = 0;
         resolve({ ok: false, reason: 'too_large' });

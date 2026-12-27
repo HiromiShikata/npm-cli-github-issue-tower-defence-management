@@ -35,6 +35,7 @@ export const handleConsoleV2NodeHttpRequest = async (
     handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
     logError: (error: unknown) => void;
     accessToken: string;
+    requestBodyMaxBytes?: number;
   },
   request: http.IncomingMessage,
   response: http.ServerResponse,
@@ -63,7 +64,10 @@ export const handleConsoleV2NodeHttpRequest = async (
     return;
   }
   try {
-    const requestBody = await readBoundedRequestBody(request);
+    const requestBody = await readBoundedRequestBody(
+      request,
+      input.requestBodyMaxBytes,
+    );
     if (!requestBody.ok) {
       response.writeHead(413, {
         'content-type': 'application/json; charset=utf-8',
@@ -126,6 +130,7 @@ export const createConsoleV2NodeHttpServer = (input: {
   handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
   logError: (error: unknown) => void;
   accessToken: string;
+  requestBodyMaxBytes?: number;
 }): http.Server =>
   http.createServer((request, response) => {
     void handleConsoleV2NodeHttpRequest(input, request, response);

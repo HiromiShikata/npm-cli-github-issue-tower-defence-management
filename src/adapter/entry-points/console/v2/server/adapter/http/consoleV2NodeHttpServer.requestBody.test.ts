@@ -1,9 +1,9 @@
 import http from 'node:http';
-import { CONSOLE_REQUEST_BODY_MAX_BYTES } from '../../../../../../http/boundedRequestBody';
 import type { ConsoleV2HttpRequest } from './consoleV2HttpRequest';
 import { createConsoleV2NodeHttpServer } from './consoleV2NodeHttpServer';
 
 const accessToken = 'console-v2-request-body-test-token';
+const requestBodyMaxBytes = 1024;
 
 const postBody = (
   port: number,
@@ -38,7 +38,6 @@ const postBody = (
       },
     );
     req.on('error', (error: NodeJS.ErrnoException) => {
-      // The server may close the socket after answering 413 while the body is still in flight.
       if (error.code === 'EPIPE' || error.code === 'ECONNRESET') return;
       reject(error);
     });
@@ -58,6 +57,7 @@ describe('console v2 node HTTP server request body limit', () => {
       handle,
       logError: () => undefined,
       accessToken,
+      requestBodyMaxBytes,
     });
     await new Promise<void>((resolve) =>
       server.listen(0, '127.0.0.1', () => resolve()),
@@ -69,7 +69,7 @@ describe('console v2 node HTTP server request body limit', () => {
     try {
       const result = await postBody(
         port,
-        Buffer.alloc(CONSOLE_REQUEST_BODY_MAX_BYTES + 1, 0x61),
+        Buffer.alloc(requestBodyMaxBytes + 1, 0x61),
       );
 
       expect(result.statusCode).toBe(413);

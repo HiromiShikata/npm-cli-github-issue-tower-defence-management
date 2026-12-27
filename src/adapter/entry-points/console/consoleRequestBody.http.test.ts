@@ -8,10 +8,10 @@ import type {
   LiveSessionRepository,
 } from '../../../domain/usecases/adapter-interfaces/LiveSessionRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
-import { CONSOLE_REQUEST_BODY_MAX_BYTES } from '../../http/boundedRequestBody';
 import { startWebServer, stopWebServer } from './webServer';
 
 const token = 'console-request-body-test-token';
+const requestBodyMaxBytes = 1024;
 
 class RecordingLiveSessionRepository implements LiveSessionRepository {
   readonly calls: string[] = [];
@@ -64,7 +64,6 @@ const postRaw = (
       },
     );
     req.on('error', (error: NodeJS.ErrnoException) => {
-      // The server may close the socket after answering 413 while the body is still in flight.
       if (error.code === 'EPIPE' || error.code === 'ECONNRESET') return;
       reject(error);
     });
@@ -92,6 +91,7 @@ describe('console HTTP request body limit', () => {
       resolveProject: async () => null,
       isPjcodeConfigured: () => false,
       port: 0,
+      requestBodyMaxBytes,
     });
   });
 
@@ -101,7 +101,7 @@ describe('console HTTP request body limit', () => {
   });
 
   it('answers an authenticated body one byte over the limit with HTTP 413 and closes the connection', async () => {
-    const oversized = Buffer.alloc(CONSOLE_REQUEST_BODY_MAX_BYTES + 1, 0x61);
+    const oversized = Buffer.alloc(requestBodyMaxBytes + 1, 0x61);
 
     const result = await postRaw(server, '/api/upload', oversized);
 
@@ -128,8 +128,9 @@ describe('console HTTP request body limit', () => {
       isPjcodeConfigured: () => false,
       liveSessionRepository,
       port: 0,
+      requestBodyMaxBytes,
     });
-    const oversized = Buffer.alloc(CONSOLE_REQUEST_BODY_MAX_BYTES + 1, 0x61);
+    const oversized = Buffer.alloc(requestBodyMaxBytes + 1, 0x61);
 
     const result = await postRaw(
       server,
