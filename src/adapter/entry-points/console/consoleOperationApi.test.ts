@@ -11454,6 +11454,7 @@ describe('consoleOperationApi', () => {
         pjcode: 'acme',
         storyOptionId: 'opt_a',
         newColor: 'PINK',
+        nameWithOwner: 'acme/project',
       });
       for (
         let attempt = 0;
@@ -11525,6 +11526,7 @@ describe('consoleOperationApi', () => {
         pjcode: 'acme',
         storyOptionId: 'opt_a',
         newColor: 'PINK',
+        nameWithOwner: 'acme/project',
       });
       for (
         let attempt = 0;
@@ -11582,6 +11584,7 @@ describe('consoleOperationApi', () => {
         pjcode: 'acme',
         storyOptionId: 'opt_a',
         newColor: 'PINK',
+        nameWithOwner: 'acme/project',
       });
       await Promise.resolve();
       const firstReorder = handleReorderStory(storyWriteContext, {
@@ -11694,6 +11697,7 @@ describe('consoleOperationApi', () => {
         pjcode: 'acme',
         storyOptionId: 'opt_a',
         newColor: 'PINK',
+        nameWithOwner: 'acme/project',
       });
       const laterReorder = handleReorderStory(storyWriteContext, {
         pjcode: 'acme',
