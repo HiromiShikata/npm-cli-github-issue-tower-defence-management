@@ -20,6 +20,7 @@ import {
   inboundSameConversationKeyOf,
   inboundSameConversationTaskOf,
 } from '../services/inboundMessage/inboundSameConversation';
+import { inboundSameItemKeysOf } from '../services/inboundMessage/inboundSameItem';
 import { excludingRuleFixTasks } from '../services/inboundMessage/inboundRuleFixTaskExclusion';
 import { isCalendarNotificationInboundMessage } from '../services/inboundMessage/inboundCalendarNotification';
 import {
@@ -409,7 +410,8 @@ export class ProcessInboundMessagesUseCase {
   ): Promise<ProcessInboundMessagesResult> {
     const recentInboundTasks: CandidateTask[] = [];
     const sameEventTaskUrlByMessageId = new Map<string, string>();
-    const taskUrlByConversationKey = new Map<string, string>();
+    // Keys of the open task each earlier notice was recorded on: a conversation key.
+    const taskUrlByRecordKey = new Map<string, string>();
     const onGithubWritten = input.onGithubWritten;
     const outcomes: InboundMessageOutcome[] = [];
     const triageUsages: InboundTriageUsage[] = [];
@@ -957,7 +959,7 @@ export class ProcessInboundMessagesUseCase {
             },
             recentInboundTasks,
             sameEventTaskUrlByMessageId,
-            taskUrlByConversationKey,
+            taskUrlByRecordKey,
             () => earlierBatchesCompletion,
           );
         } finally {
@@ -1734,6 +1736,26 @@ export class ProcessInboundMessagesUseCase {
     };
   }
 
+  // A notice naming an item that an open task already recorded, from an earlier
+  // run, is the same event as that notice, so it is recorded on that task
+  // without a judgement. Tasks of this run are not searched, so the rule does
+  // not change how notices of one batch are digested.
+  private async sameItemIssueUrlOf(
+    taskRepository: string,
+    message: InboundMessage,
+  ): Promise<string | undefined> {
+    for (const itemKey of inboundSameItemKeysOf(message.body)) {
+      const searched =
+        (await this.dependencies.taskRepository.searchOpenTasksMentioning(
+          taskRepository,
+          itemKey,
+          { includeComments: true, includeInboundWrittenComments: true },
+        )) ?? [];
+      if (searched.length > 0) return searched[0].issueUrl;
+    }
+    return undefined;
+  }
+
   private async triageAndAct(
     input: {
       project: InboundIngestProjectConfig;
@@ -1767,7 +1789,7 @@ export class ProcessInboundMessagesUseCase {
     acquireGithubTurn?: () => Promise<() => void>,
     recentInboundTasks: CandidateTask[] = [],
     sameEventTaskUrlByMessageId: Map<string, string> = new Map(),
-    taskUrlByConversationKey: Map<string, string> = new Map(),
+    taskUrlByRecordKey: Map<string, string> = new Map(),
     awaitEarlierBatches: () => Promise<void> = async () => undefined,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
@@ -2141,13 +2163,17 @@ export class ProcessInboundMessagesUseCase {
         const sameConversationIssueUrl =
           message.conversationId === ''
             ? undefined
-            : (taskUrlByConversationKey.get(
-                inboundSameConversationKeyOf(message),
-              ) ??
+            : (taskUrlByRecordKey.get(inboundSameConversationKeyOf(message)) ??
               inboundSameConversationTaskOf(message, recentInboundTasks)
                 ?.issueUrl);
+        const sameTaskIssueUrl =
+          sameConversationIssueUrl ??
+          (await this.sameItemIssueUrlOf(
+            input.project.taskRepository,
+            message,
+          ));
         const effectiveJudgement: InboundTriageJudgement =
-          sameConversationIssueUrl !== undefined
+          sameTaskIssueUrl !== undefined
             ? {
                 messageId: judgement.messageId,
                 category:
@@ -2156,7 +2182,7 @@ export class ProcessInboundMessagesUseCase {
                     : ('record' as const),
                 destination: {
                   kind: 'existingTask',
-                  issueUrl: sameConversationIssueUrl,
+                  issueUrl: sameTaskIssueUrl,
                 },
               }
             : 'destination' in judgement &&
@@ -2208,7 +2234,7 @@ export class ProcessInboundMessagesUseCase {
         if (issueUrl !== null)
           sameEventTaskUrlByMessageId.set(judgement.messageId, issueUrl);
         if (issueUrl !== null && message.conversationId !== '')
-          taskUrlByConversationKey.set(
+          taskUrlByRecordKey.set(
             inboundSameConversationKeyOf(message),
             issueUrl,
           );
