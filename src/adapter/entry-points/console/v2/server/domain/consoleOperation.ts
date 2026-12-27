@@ -67,6 +67,10 @@ export const consoleOperationKinds: readonly [
 export type ConsoleOperationKind = (typeof consoleOperationKinds)[number];
 export type ConsoleOperationKindName = (typeof consoleOperationKinds)[number];
 
+type DisplayedHeadSha = string & {
+  readonly __displayedHeadSha: 'DisplayedHeadSha';
+};
+
 export const consoleOperationKindTargetsProject = (
   kind: ConsoleOperationKindName,
 ): boolean => {
@@ -113,6 +117,7 @@ type CanonicalConsoleOperationValue =
       kind: 'Review';
       reviewAction: 'approveAndMerge' | 'requestChanges' | 'totallyWrong';
       commentBody: string | null;
+      displayedHeadSha?: DisplayedHeadSha;
     }
   | {
       kind: 'Triage';
@@ -240,7 +245,7 @@ export const consoleOperationValueFieldNames: Record<
   DependedIssue: ['dependedIssueUrls', 'replaceExisting'],
   InTmuxByHuman: [],
   Close: ['isClosed', 'closeReason'],
-  Review: ['reviewAction', 'commentBody'],
+  Review: ['reviewAction', 'commentBody', 'displayedHeadSha'],
   Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
   Comment: ['commentBody'],
   DeleteAllComments: [],
@@ -324,6 +329,9 @@ const isString = (value: unknown): value is string => typeof value === 'string';
 
 const isNullableString = (value: unknown): value is string | null =>
   value === null || isString(value);
+
+const isDisplayedHeadSha = (value: unknown): value is DisplayedHeadSha =>
+  isString(value) && /^[0-9a-f]{40}$/i.test(value);
 
 const isNumber = (value: unknown): value is number => typeof value === 'number';
 
@@ -471,13 +479,18 @@ export const consoleOperationValueParse = (
       return (raw.reviewAction === 'approveAndMerge' ||
         raw.reviewAction === 'requestChanges' ||
         raw.reviewAction === 'totallyWrong') &&
-        isNullableString(raw.commentBody)
+        isNullableString(raw.commentBody) &&
+        (raw.reviewAction !== 'approveAndMerge' ||
+          isDisplayedHeadSha(raw.displayedHeadSha))
         ? {
             kind: 'parsed',
             value: {
               kind: 'Review',
               reviewAction: raw.reviewAction,
               commentBody: raw.commentBody,
+              ...(!isDisplayedHeadSha(raw.displayedHeadSha)
+                ? {}
+                : { displayedHeadSha: raw.displayedHeadSha }),
             },
           }
         : { kind: 'invalid' };

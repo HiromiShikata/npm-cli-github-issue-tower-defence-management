@@ -61,6 +61,9 @@ const marked = (body: string, operation: ConsoleOperation): string =>
 
 const isPullRequestUrl = (url: string): boolean => /\/pull\/\d+$/.test(url);
 
+const isHeadChangedRejectionError = (error: unknown): boolean =>
+  error instanceof Error && error.message.includes('HTTP 409');
+
 const parseIssueUrl = (
   url: string,
 ): { org: string; repo: string; number: number } | null => {
@@ -591,18 +594,33 @@ const applyOperation = async (
         return { kind: 'rejected', reason: 'pullRequestNotMergeable' };
       const detail = await repository.getPullRequestDetail(prUrl);
       const login = await repository.getAuthenticatedUserLogin();
+      const displayedHeadSha = value.displayedHeadSha;
       if (detail?.author !== login) {
         try {
-          await repository.approvePullRequest(prUrl);
+          if (displayedHeadSha === undefined)
+            await repository.approvePullRequest(prUrl);
+          else await repository.approvePullRequest(prUrl, displayedHeadSha);
         } catch (error) {
+          if (
+            displayedHeadSha !== undefined &&
+            isHeadChangedRejectionError(error)
+          )
+            return rejected('operationNotApplicable');
           if (error instanceof Error && error.message.includes('HTTP 422'))
             context.logError(error);
           else throw error;
         }
       }
       try {
-        await repository.mergePullRequest(prUrl);
+        if (displayedHeadSha === undefined)
+          await repository.mergePullRequest(prUrl);
+        else await repository.mergePullRequest(prUrl, displayedHeadSha);
       } catch (error) {
+        if (
+          displayedHeadSha !== undefined &&
+          isHeadChangedRejectionError(error)
+        )
+          return rejected('operationNotApplicable');
         if (
           error instanceof Error &&
           (error.message.includes('HTTP 409') ||
