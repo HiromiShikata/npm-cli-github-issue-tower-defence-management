@@ -35,23 +35,6 @@ const createDependedIssueValue = (
   };
 };
 
-const parsedApproveAndMergeValue = (
-  displayedHeadSha: string,
-): ConsoleOperationValue => {
-  const parsed = consoleOperationValueParse({
-    kind: 'Review',
-    reviewAction: 'approveAndMerge',
-    commentBody: null,
-    displayedHeadSha,
-  });
-  if (parsed.kind !== 'parsed') {
-    throw new Error(
-      'an approveAndMerge with a 40-character head SHA must parse',
-    );
-  }
-  return parsed.value;
-};
-
 const canonicalOperationValues: ReadonlyArray<
   | ConsoleOperationValue
   | {
@@ -78,7 +61,7 @@ const canonicalOperationValues: ReadonlyArray<
   },
   { kind: 'InTmuxByHuman' },
   { kind: 'Close', isClosed: true, closeReason: 'completed' },
-  parsedApproveAndMergeValue('a'.repeat(40)),
+  { kind: 'Review', reviewAction: 'approveAndMerge', commentBody: null },
   { kind: 'Triage', triageAction: 'snooze1Hour', commentBody: null },
   { kind: 'Comment', commentBody: 'Comment body' },
   { kind: 'DeleteAllComments' },
@@ -263,7 +246,7 @@ describe('consoleOperationValueFieldNames', () => {
       DependedIssue: ['dependedIssueUrls', 'replaceExisting'],
       InTmuxByHuman: [],
       Close: ['isClosed', 'closeReason'],
-      Review: ['reviewAction', 'commentBody', 'displayedHeadSha'],
+      Review: ['reviewAction', 'commentBody'],
       Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
       Comment: ['commentBody'],
       DeleteAllComments: [],
@@ -303,7 +286,6 @@ describe('consoleOperationValueParse changed operation shapes', () => {
     {
       reviewAction: 'approveAndMerge',
       commentBody: 'approved',
-      displayedHeadSha: 'a'.repeat(40),
     },
     {
       reviewAction: 'requestChanges',
@@ -318,38 +300,6 @@ describe('consoleOperationValueParse changed operation shapes', () => {
       kind: 'parsed',
       value: { kind: 'Review', ...review },
     });
-  });
-
-  it.each([
-    {
-      name: 'without displayed head SHA',
-      raw: {
-        kind: 'Review',
-        reviewAction: 'approveAndMerge',
-        commentBody: null,
-      },
-      expected: { kind: 'invalid' },
-    },
-    {
-      name: 'with a displayed head SHA',
-      raw: {
-        kind: 'Review',
-        reviewAction: 'approveAndMerge',
-        commentBody: null,
-        displayedHeadSha: 'a'.repeat(40),
-      },
-      expected: {
-        kind: 'parsed',
-        value: {
-          kind: 'Review',
-          reviewAction: 'approveAndMerge',
-          commentBody: null,
-          displayedHeadSha: 'a'.repeat(40),
-        },
-      },
-    },
-  ])('validates approveAndMerge $name', ({ raw, expected }) => {
-    expect(consoleOperationValueParse(raw)).toEqual(expected);
   });
 
   it('parses an unnecessary Triage issue comment and preserves the old shape', () => {

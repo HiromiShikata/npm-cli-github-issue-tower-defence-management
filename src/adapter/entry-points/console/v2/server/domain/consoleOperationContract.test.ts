@@ -68,10 +68,7 @@ describe('consoleOperation shared contract', () => {
           valueFields: ['dependedIssueUrls', 'replaceExisting'],
         },
         { kind: 'Close', valueFields: ['isClosed', 'closeReason'] },
-        {
-          kind: 'Review',
-          valueFields: ['reviewAction', 'commentBody', 'displayedHeadSha'],
-        },
+        { kind: 'Review', valueFields: ['reviewAction', 'commentBody'] },
         {
           kind: 'Triage',
           valueFields: ['triageAction', 'commentBody', 'issueCommentBody'],
@@ -83,7 +80,7 @@ describe('consoleOperation shared contract', () => {
 
   it('keeps the changed kinds exactly aligned with their canonical field names', () => {
     const changedKinds: Array<[ConsoleOperationKindName, readonly string[]]> = [
-      ['Review', ['reviewAction', 'commentBody', 'displayedHeadSha']],
+      ['Review', ['reviewAction', 'commentBody']],
       ['Triage', ['triageAction', 'commentBody', 'issueCommentBody']],
       ['ClientDiagnosticsBatch', ['events']],
     ];

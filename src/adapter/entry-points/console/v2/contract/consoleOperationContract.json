@@ -38,7 +38,7 @@
     },
     {
       "kind": "Review",
-      "valueFields": ["reviewAction", "commentBody", "displayedHeadSha"]
+      "valueFields": ["reviewAction", "commentBody"]
     },
     {
       "kind": "Triage",

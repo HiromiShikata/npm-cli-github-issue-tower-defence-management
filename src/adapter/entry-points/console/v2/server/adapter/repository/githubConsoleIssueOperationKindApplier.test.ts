@@ -242,7 +242,7 @@ const createContext = (repository: IssueRepository) => ({
   operationLedgerRepository: createOptionalOperationLedgerRepository(),
   isRepositoryConfigured: jest.fn().mockReturnValue(true),
   writeLogLine: jest.fn(),
-  logError: jest.fn(),
+  logError: jest.fn<void, [unknown]>(),
   now: jest.fn().mockReturnValue(now),
 });
 
@@ -262,6 +262,8 @@ const parsedApproveAndMergeValue = (
   }
   return parsed.value;
 };
+
+const displayedHeadSha = 'a'.repeat(40);
 
 const createOperation = (
   kind: ConsoleOperation['kind'],
@@ -582,15 +584,17 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     await expect(
       createGitHubConsoleIssueOperationKindApplier(context).apply(
         'example',
-        createOperation('Review', {
-          kind: 'Review',
-          reviewAction: 'approveAndMerge',
-          commentBody: null,
-        }),
+        createOperation('Review', parsedApproveAndMergeValue(displayedHeadSha)),
       ),
     ).resolves.toEqual({ kind: 'applied' });
-    expect(repository.approvePullRequest).toHaveBeenCalledWith(pullRequestUrl);
-    expect(repository.mergePullRequest).toHaveBeenCalledWith(pullRequestUrl);
+    expect(repository.approvePullRequest).toHaveBeenCalledWith(
+      pullRequestUrl,
+      displayedHeadSha,
+    );
+    expect(repository.mergePullRequest).toHaveBeenCalledWith(
+      pullRequestUrl,
+      displayedHeadSha,
+    );
     expect(repository.updateStatus).toHaveBeenCalledWith(
       project,
       issue,
@@ -602,19 +606,44 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     await expect(
       createGitHubConsoleIssueOperationKindApplier(context).apply(
         'example',
+        createOperation('Review', parsedApproveAndMergeValue(displayedHeadSha)),
+      ),
+    ).resolves.toEqual({ kind: 'applied' });
+    expect(repository.approvePullRequest).not.toHaveBeenCalled();
+    expect(repository.mergePullRequest).toHaveBeenCalledWith(
+      pullRequestUrl,
+      displayedHeadSha,
+    );
+  });
+
+  it('rejects approve and merge that carries no displayed head SHA before any GitHub write', async () => {
+    const repository = createIssueRepositoryFake();
+    repository.getAuthenticatedUserLogin.mockResolvedValue('reviewer');
+    const context = createContext(repository);
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(context).apply(
+        'example',
         createOperation('Review', {
           kind: 'Review',
           reviewAction: 'approveAndMerge',
           commentBody: null,
         }),
       ),
-    ).resolves.toEqual({ kind: 'applied' });
+    ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
     expect(repository.approvePullRequest).not.toHaveBeenCalled();
-    expect(repository.mergePullRequest).toHaveBeenCalledWith(pullRequestUrl);
+    expect(repository.mergePullRequest).not.toHaveBeenCalled();
+    const loggedMessages = jest
+      .mocked(context.logError)
+      .mock.calls.map(([error]) =>
+        error instanceof Error ? error.message : '',
+      );
+    expect(loggedMessages).toContainEqual(
+      expect.stringContaining('no displayed head SHA'),
+    );
   });
 
   it('passes the displayed head SHA to approve and merge', async () => {
-    const displayedHeadSha = 'a'.repeat(40);
     const repository = createIssueRepositoryFake();
     repository.getAuthenticatedUserLogin.mockResolvedValue('reviewer');
     repository.getOpenPullRequest.mockResolvedValue({
@@ -693,6 +722,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       mergeError?: Error;
       expectedResult:
         | { kind: 'applied' }
+        | { kind: 'rejected'; reason: 'operationNotApplicable' }
         | { kind: 'rejected'; reason: 'pullRequestNotMergeable' }
         | { kind: 'retryable'; reason: 'githubRequestFailed' };
       expectedMergeCalls: number;
@@ -713,9 +743,9 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
         expectedLogError: new Error('GitHub API error: HTTP 500'),
       },
       {
-        name: 'merge HTTP 409',
+        name: 'merge HTTP 409 because the displayed head changed',
         mergeError: new Error('GitHub API error: HTTP 409'),
-        expectedResult: { kind: 'applied' },
+        expectedResult: { kind: 'rejected', reason: 'operationNotApplicable' },
         expectedMergeCalls: 1,
         expectedLogError: null,
       },
@@ -769,11 +799,10 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       await expect(
         createGitHubConsoleIssueOperationKindApplier(context).apply(
           'example',
-          createOperation('Review', {
-            kind: 'Review',
-            reviewAction: 'approveAndMerge',
-            commentBody: null,
-          }),
+          createOperation(
+            'Review',
+            parsedApproveAndMergeValue(displayedHeadSha),
+          ),
         ),
       ).resolves.toEqual(errorCase.expectedResult);
       expect(repository.mergePullRequest).toHaveBeenCalledTimes(
@@ -807,11 +836,10 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
         isPullRequest: true,
       },
     });
-    const operation = createOperation('Review', {
-      kind: 'Review',
-      reviewAction: 'approveAndMerge',
-      commentBody: null,
-    });
+    const operation = createOperation(
+      'Review',
+      parsedApproveAndMergeValue(displayedHeadSha),
+    );
 
     await expect(
       createGitHubConsoleIssueOperationKindApplier(context).apply(
@@ -871,11 +899,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     await expect(
       createGitHubConsoleIssueOperationKindApplier(context).apply(
         'example',
-        createOperation('Review', {
-          kind: 'Review',
-          reviewAction: 'approveAndMerge',
-          commentBody: null,
-        }),
+        createOperation('Review', parsedApproveAndMergeValue(displayedHeadSha)),
       ),
     ).resolves.toEqual({
       kind: 'rejected',
@@ -916,11 +940,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     await expect(
       createGitHubConsoleIssueOperationKindApplier(context).apply(
         'example',
-        createOperation('Review', {
-          kind: 'Review',
-          reviewAction: 'approveAndMerge',
-          commentBody: null,
-        }),
+        createOperation('Review', parsedApproveAndMergeValue(displayedHeadSha)),
       ),
     ).resolves.toEqual({ kind: 'rejected', reason: 'pullRequestNotMergeable' });
   });
@@ -966,11 +986,10 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       status: 'Awaiting Workspace',
     });
     const context = createContext(repository);
-    const operation = createOperation('Review', {
-      kind: 'Review',
-      reviewAction: 'approveAndMerge',
-      commentBody: null,
-    });
+    const operation = createOperation(
+      'Review',
+      parsedApproveAndMergeValue(displayedHeadSha),
+    );
 
     await expect(
       createGitHubConsoleIssueOperationKindApplier(

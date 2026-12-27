@@ -245,7 +245,7 @@ export const consoleOperationValueFieldNames: Record<
   DependedIssue: ['dependedIssueUrls', 'replaceExisting'],
   InTmuxByHuman: [],
   Close: ['isClosed', 'closeReason'],
-  Review: ['reviewAction', 'commentBody', 'displayedHeadSha'],
+  Review: ['reviewAction', 'commentBody'],
   Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
   Comment: ['commentBody'],
   DeleteAllComments: [],
@@ -479,9 +479,7 @@ export const consoleOperationValueParse = (
       return (raw.reviewAction === 'approveAndMerge' ||
         raw.reviewAction === 'requestChanges' ||
         raw.reviewAction === 'totallyWrong') &&
-        isNullableString(raw.commentBody) &&
-        (raw.reviewAction !== 'approveAndMerge' ||
-          isDisplayedHeadSha(raw.displayedHeadSha))
+        isNullableString(raw.commentBody)
         ? {
             kind: 'parsed',
             value: {

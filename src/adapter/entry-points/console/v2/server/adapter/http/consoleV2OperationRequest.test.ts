@@ -17,14 +17,7 @@ const operationExamples: ReadonlyArray<
     },
   ],
   ['Close', { isClosed: true, closeReason: 'completed' }],
-  [
-    'Review',
-    {
-      reviewAction: 'approveAndMerge',
-      commentBody: null,
-      displayedHeadSha: '0123456789abcdef0123456789abcdef01234567',
-    },
-  ],
+  ['Review', { reviewAction: 'approveAndMerge', commentBody: null }],
   ['Triage', { triageAction: 'snooze1Hour', commentBody: null }],
   ['Comment', { commentBody: 'Comment body' }],
   ['IssueRename', { newTitle: 'New title' }],

@@ -581,6 +581,17 @@ const applyOperation = async (
       await updateAwaitingWorkspace(repository, project, url);
       return { kind: 'applied' };
     }
+    if (
+      value.reviewAction === 'approveAndMerge' &&
+      value.displayedHeadSha === undefined
+    ) {
+      context.logError(
+        new Error(
+          `approveAndMerge rejected: the operation carries no displayed head SHA (${prUrl})`,
+        ),
+      );
+      return rejected('operationNotApplicable');
+    }
     const open = await repository.getOpenPullRequest(prUrl);
     if (open === null) return rejected('projectItemClosedElsewhere');
     if (open.isConflicted) {
