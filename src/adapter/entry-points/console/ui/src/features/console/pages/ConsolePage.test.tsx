@@ -157,6 +157,346 @@ const listPayload = (tab: string) => ({
         : [],
 });
 
+describe('ConsolePage queued story writes', () => {
+  const storyListPayload = {
+    ...listPayload('stories'),
+    defaultNameWithOwner: 'o/r',
+    storyOptions: [
+      { id: 'st-red', name: 'Red story', color: 'RED' },
+      { id: 'st-blue', name: 'Blue story', color: 'BLUE' },
+    ],
+    storyColors: {
+      'Red story': { color: 'RED' },
+      'Blue story': { color: 'BLUE' },
+    },
+    stories: [
+      {
+        storyName: 'Red story',
+        storyOptionId: 'st-red',
+        color: 'RED',
+        description: 'Red description',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+      {
+        storyName: 'Blue story',
+        storyOptionId: 'st-blue',
+        color: 'BLUE',
+        description: 'Blue description',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+    ],
+  };
+
+  const installStoryWriteFetch = (
+    postResponse: Response = new Response('{}'),
+  ): jest.Mock => {
+    const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        return new Response(
+          JSON.stringify(
+            listMatch[1] === 'stories'
+              ? storyListPayload
+              : listPayload(listMatch[1]),
+          ),
+          {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
+      }
+      if (url === '/api/projects') {
+        return new Response(JSON.stringify({ pjcodes: ['acme'] }), {
+          status: 200,
+        });
+      }
+      if (init?.method === 'POST') {
+        return postResponse;
+      }
+      return new Response(JSON.stringify({ body: '# body' }), { status: 200 });
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  };
+
+  const renderStories = async (): Promise<ReturnType<typeof render>> => {
+    window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: 'Sort by color' }),
+      ).toBeInTheDocument();
+    });
+    return view;
+  };
+
+  const storyWriteActions = [
+    {
+      name: 'reorder',
+      invoke: (view: ReturnType<typeof render>) =>
+        fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]),
+    },
+    {
+      name: 'sort by color',
+      invoke: (view: ReturnType<typeof render>) =>
+        fireEvent.click(view.getByRole('button', { name: 'Sort by color' })),
+    },
+    {
+      name: 'add',
+      invoke: (view: ReturnType<typeof render>) => {
+        fireEvent.click(view.getByRole('button', { name: 'Add story' }));
+        fireEvent.change(
+          view
+            .getByRole('dialog')
+            .querySelector('.console-modal-input') as HTMLInputElement,
+          {
+            target: { value: 'New story' },
+          },
+        );
+        fireEvent.click(
+          view
+            .getByRole('dialog')
+            .querySelector('button[type="submit"]') as HTMLButtonElement,
+        );
+      },
+    },
+    {
+      name: 'change color',
+      invoke: (view: ReturnType<typeof render>) => {
+        fireEvent.click(
+          view.getAllByRole('button', { name: 'More options' })[0],
+        );
+        fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
+        fireEvent.click(view.getByRole('button', { name: 'GREEN' }));
+      },
+    },
+    {
+      name: 'delete',
+      invoke: (view: ReturnType<typeof render>) => {
+        fireEvent.click(
+          view.getAllByRole('button', { name: 'More options' })[0],
+        );
+        fireEvent.click(view.getByRole('menuitem', { name: 'Delete story' }));
+        fireEvent.click(view.getByRole('button', { name: 'Keep child tasks' }));
+      },
+    },
+    {
+      name: 'rename',
+      invoke: (view: ReturnType<typeof render>) => {
+        fireEvent.click(
+          view.getAllByRole('button', { name: 'More options' })[0],
+        );
+        fireEvent.click(view.getByRole('menuitem', { name: 'Rename' }));
+        const dialog = view.getByRole('dialog', { name: 'Rename story' });
+        fireEvent.change(
+          dialog.querySelector('.console-modal-input') as HTMLInputElement,
+          {
+            target: { value: 'Renamed story' },
+          },
+        );
+        fireEvent.click(view.getByRole('button', { name: 'Rename' }));
+      },
+    },
+    {
+      name: 'update description',
+      invoke: (view: ReturnType<typeof render>) => {
+        fireEvent.click(
+          view.getAllByRole('button', { name: 'More options' })[0],
+        );
+        fireEvent.click(
+          view.getByRole('menuitem', { name: 'Edit description' }),
+        );
+        fireEvent.change(view.getByPlaceholderText('Story description'), {
+          target: { value: 'Updated description' },
+        });
+        fireEvent.click(view.getByRole('button', { name: 'Save' }));
+      },
+    },
+  ];
+
+  it('does not send any story write before the undo window expires', async () => {
+    jest.useFakeTimers();
+    try {
+      for (const action of storyWriteActions) {
+        const fetchMock = installStoryWriteFetch();
+        const view = await renderStories();
+        action.invoke(view);
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(
+          fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST'),
+        ).toHaveLength(0);
+        view.unmount();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps story controls enabled and closes story write dialogs immediately', async () => {
+    jest.useFakeTimers();
+    try {
+      installStoryWriteFetch(
+        new Promise<Response>(() => {}) as unknown as Response,
+      );
+      const view = await renderStories();
+      fireEvent.click(view.getByRole('button', { name: 'Add story' }));
+      const dialog = view.getByRole('dialog');
+      fireEvent.change(
+        dialog.querySelector('.console-modal-input') as HTMLInputElement,
+        {
+          target: { value: 'New story' },
+        },
+      );
+      fireEvent.click(
+        dialog.querySelector('button[type="submit"]') as HTMLButtonElement,
+      );
+      expect(view.queryByRole('dialog', { name: 'Add story' })).toBeNull();
+      expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
+      expect(
+        view.getAllByRole('button', { name: 'Move down' })[0],
+      ).toBeEnabled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('undo restores the optimistic story change without sending a POST', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = installStoryWriteFetch();
+      const view = await renderStories();
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Rename' }));
+      const dialog = view.getByRole('dialog', { name: 'Rename story' });
+      fireEvent.change(
+        dialog.querySelector('.console-modal-input') as HTMLInputElement,
+        {
+          target: { value: 'Renamed story' },
+        },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Rename' }));
+      expect(view.getByText('Renamed story')).toBeInTheDocument();
+      fireEvent.click(view.getByRole('button', { name: 'Undo' }));
+      expect(view.getByText('Red story')).toBeInTheDocument();
+      expect(view.queryByText('Renamed story')).toBeNull();
+      expect(
+        fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST'),
+      ).toHaveLength(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('restores a failed story write and shows the queued operation error', async () => {
+    jest.useFakeTimers();
+    try {
+      installStoryWriteFetch(
+        new Response(JSON.stringify({ error: 'story write failed' }), {
+          status: 500,
+        }),
+      );
+      const view = await renderStories();
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Rename' }));
+      const dialog = view.getByRole('dialog', { name: 'Rename story' });
+      fireEvent.change(
+        dialog.querySelector('.console-modal-input') as HTMLInputElement,
+        {
+          target: { value: 'Renamed story' },
+        },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Rename' }));
+      await act(async () => {
+        jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(view.getByText(/^Operation failed:/)).toBeInTheDocument();
+      expect(view.getByText('Red story')).toBeInTheDocument();
+      expect(view.queryByText('Renamed story')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('sends two story writes sequentially while keeping the later optimistic change visible', async () => {
+    jest.useFakeTimers();
+    try {
+      const postResponses: (() => void)[] = [];
+      const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          return new Response(
+            JSON.stringify(
+              listMatch[1] === 'stories'
+                ? storyListPayload
+                : listPayload(listMatch[1]),
+            ),
+            { status: 200 },
+          );
+        }
+        if (url === '/api/projects') {
+          return new Response(JSON.stringify({ pjcodes: ['acme'] }), {
+            status: 200,
+          });
+        }
+        if (init?.method === 'POST') {
+          await new Promise<void>((resolve) => postResponses.push(resolve));
+          return new Response('{}', { status: 200 });
+        }
+        return new Response(JSON.stringify({ body: '# body' }), {
+          status: 200,
+        });
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const view = await renderStories();
+
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Rename' }));
+      const renameDialog = view.getByRole('dialog', { name: 'Rename story' });
+      fireEvent.change(
+        renameDialog.querySelector('.console-modal-input') as HTMLInputElement,
+        { target: { value: 'Renamed story' } },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Rename' }));
+      expect(view.getByText('Renamed story')).toBeInTheDocument();
+
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Edit description' }));
+      fireEvent.change(view.getByPlaceholderText('Story description'), {
+        target: { value: 'Later description' },
+      });
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
+      expect(view.getByText('Renamed story')).toBeInTheDocument();
+
+      await act(async () => {
+        jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+        await Promise.resolve();
+      });
+      expect(postResponses).toHaveLength(1);
+      expect(
+        fetchMock.mock.calls.filter(
+          ([, request]) => request?.method === 'POST',
+        ),
+      ).toHaveLength(1);
+
+      postResponses[0]();
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(postResponses).toHaveLength(2);
+      expect(view.getByText('Renamed story')).toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
 afterEach(async () => {
   jest.useRealTimers();
   await replacePersistedConsoleActionsForStory([]);
