@@ -4921,8 +4921,9 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
       const queued = onQueueAction.mock.calls[0]?.[0];
       expect(queued.kind).toEqual({ type: 'reactivation_trigger' });
       expect(queued.skipAdvance).toBe(true);
-      expect(queued.offline.map((payload: { apiPath: string }) => payload.apiPath))
-        .toEqual(expectedApiPaths);
+      expect(
+        queued.offline.map((payload: { apiPath: string }) => payload.apiPath),
+      ).toEqual(expectedApiPaths);
       expect(operations.replaceDependedIssueUrl).not.toHaveBeenCalled();
       expect(operations.setNextActionDateValue).not.toHaveBeenCalled();
       expect(operations.setNextActionHourValue).not.toHaveBeenCalled();
@@ -4963,7 +4964,9 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
       ).toBeNull(),
     );
     expect(onQueueAction).toHaveBeenCalledTimes(1);
-    expect(view.getByRole('button', { name: 'Reactivation Trigger' })).toBeEnabled();
+    expect(
+      view.getByRole('button', { name: 'Reactivation Trigger' }),
+    ).toBeEnabled();
   });
 
   it('clears all three fields as one queued action with null-safe offline payloads', async () => {
@@ -4991,10 +4994,16 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     const queued = onQueueAction.mock.calls[0]?.[0];
     expect(queued.offline).toHaveLength(3);
     expect(queued.offline[1].requestBody).toEqual(
-      expect.objectContaining({ action: 'set_next_action_date', nextActionDate: '' }),
+      expect.objectContaining({
+        action: 'set_next_action_date',
+        nextActionDate: '',
+      }),
     );
     expect(queued.offline[2].requestBody).toEqual(
-      expect.objectContaining({ action: 'set_next_action_hour', nextActionHour: null }),
+      expect.objectContaining({
+        action: 'set_next_action_hour',
+        nextActionHour: null,
+      }),
     );
     expect(queued.offline[0].requestBody).toEqual(
       expect.objectContaining({ dependedIssueUrl: '' }),
@@ -5036,9 +5045,9 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     });
     fireEvent.click(view.getByRole('button', { name: 'Reactivation Trigger' }));
     expect(
-      view.getByRole('dialog', { name: 'Reactivation Trigger' }).querySelector(
-        'input[type="date"]',
-      ),
+      view
+        .getByRole('dialog', { name: 'Reactivation Trigger' })
+        .querySelector('input[type="date"]'),
     ).toHaveValue('2026-12-14');
   });
 
@@ -5166,9 +5175,9 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
       item,
       dependedIssueUrl,
     );
-    expect(
-      openModal(view).querySelector('textarea'),
-    ).toHaveValue(dependedIssueUrl);
+    expect(openModal(view).querySelector('textarea')).toHaveValue(
+      dependedIssueUrl,
+    );
   });
 
   it('saved overlay is dropped once the list item refreshes', async () => {

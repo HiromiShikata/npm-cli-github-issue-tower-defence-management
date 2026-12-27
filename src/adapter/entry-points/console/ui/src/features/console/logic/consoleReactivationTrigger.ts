@@ -67,10 +67,16 @@ export const reactivationTriggerSaveSteps = (
     });
   }
   if (draft.nextActionDate !== current.nextActionDate) {
-    steps.push({ type: 'next_action_date', nextActionDate: draft.nextActionDate });
+    steps.push({
+      type: 'next_action_date',
+      nextActionDate: draft.nextActionDate,
+    });
   }
   if (draft.nextActionHour !== current.nextActionHour) {
-    steps.push({ type: 'next_action_hour', nextActionHour: draft.nextActionHour });
+    steps.push({
+      type: 'next_action_hour',
+      nextActionHour: draft.nextActionHour,
+    });
   }
   return steps;
 };

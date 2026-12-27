@@ -38,7 +38,11 @@ describe('reactivationTriggerSaveSteps', () => {
     },
     {
       name: 'all three cleared, in depended, date, hour order',
-      draft: { dependedIssueUrls: [], nextActionDate: null, nextActionHour: null },
+      draft: {
+        dependedIssueUrls: [],
+        nextActionDate: null,
+        nextActionHour: null,
+      },
       expectedTypes: [
         'depended_issue_urls',
         'next_action_date',

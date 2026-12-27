@@ -139,7 +139,10 @@ export const actionAdvances = (
   if (kind.type === 'next_action_date') {
     return isManualTriageTab(tab);
   }
-  if (kind.type === 'delete_all_comments' || kind.type === 'reactivation_trigger') {
+  if (
+    kind.type === 'delete_all_comments' ||
+    kind.type === 'reactivation_trigger'
+  ) {
     return false;
   }
   return true;

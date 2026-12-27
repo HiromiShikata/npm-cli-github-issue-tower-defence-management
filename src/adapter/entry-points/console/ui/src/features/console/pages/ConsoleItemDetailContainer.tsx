@@ -1460,7 +1460,6 @@ export const ConsoleItemDetailContainer = ({
       draft,
     ).map((step) => {
       if (step.type === 'depended_issue_urls') {
-
         const dependedIssueUrl = step.dependedIssueUrls.join(',');
         return {
           offline: buildSetDependedIssueUrlOfflinePayload(
