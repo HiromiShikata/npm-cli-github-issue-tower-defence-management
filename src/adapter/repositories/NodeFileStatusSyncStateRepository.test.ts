@@ -20,11 +20,19 @@ afterEach(async () => {
 const roundTripCases: { name: string; state: StatusTransitionSyncState }[] = [
   {
     name: 'an empty state',
-    state: { pendingIssueUrls: [], statusByIssueUrl: {} },
+    state: {
+      pendingIssueUrls: [],
+      statusByIssueUrl: {},
+      lastGraphqlRemainingCount: null,
+    },
   },
   {
     name: 'pending urls without any stored status',
-    state: { pendingIssueUrls: [urlOne, urlTwo], statusByIssueUrl: {} },
+    state: {
+      pendingIssueUrls: [urlOne, urlTwo],
+      statusByIssueUrl: {},
+      lastGraphqlRemainingCount: null,
+    },
   },
   {
     name: 'stored statuses without any pending url',
@@ -33,6 +41,7 @@ const roundTripCases: { name: string; state: StatusTransitionSyncState }[] = [
       statusByIssueUrl: {
         [urlOne]: { status: 'Preparation', statusEnteredAt: null },
       },
+      lastGraphqlRemainingCount: null,
     },
   },
   {
@@ -46,12 +55,21 @@ const roundTripCases: { name: string; state: StatusTransitionSyncState }[] = [
         },
         [urlTwo]: { status: 'Done', statusEnteredAt: null },
       },
+      lastGraphqlRemainingCount: null,
+    },
+  },
+  {
+    name: 'a stored remaining count',
+    state: {
+      pendingIssueUrls: [urlTwo],
+      statusByIssueUrl: {},
+      lastGraphqlRemainingCount: 1234,
     },
   },
 ];
 
 describe('NodeFileStatusSyncStateRepository', () => {
-  test('read returns no pending issues and no stored statuses when the state file does not exist', async () => {
+  test('read returns no pending issues, no stored statuses and a null remaining count when the state file does not exist', async () => {
     const repository = new NodeFileStatusSyncStateRepository(
       path.join(directory, 'missing', 'sync-state.json'),
     );
@@ -59,6 +77,7 @@ describe('NodeFileStatusSyncStateRepository', () => {
     expect(await repository.read()).toEqual({
       pendingIssueUrls: [],
       statusByIssueUrl: {},
+      lastGraphqlRemainingCount: null,
     });
   });
 
@@ -83,7 +102,7 @@ describe('NodeFileStatusSyncStateRepository', () => {
     );
   });
 
-  test('write stores both pendingIssueUrls and statusByIssueUrl as JSON and creates missing parent directories', async () => {
+  test('write stores pendingIssueUrls, statusByIssueUrl and lastGraphqlRemainingCount as JSON and creates missing parent directories', async () => {
     const filePath = path.join(directory, 'nested', 'sync-state.json');
     const repository = new NodeFileStatusSyncStateRepository(filePath);
     const state: StatusTransitionSyncState = {
@@ -91,6 +110,7 @@ describe('NodeFileStatusSyncStateRepository', () => {
       statusByIssueUrl: {
         [urlOne]: { status: 'Preparation', statusEnteredAt: null },
       },
+      lastGraphqlRemainingCount: 499,
     };
 
     await repository.write(state);
@@ -108,12 +128,18 @@ describe('NodeFileStatusSyncStateRepository', () => {
       statusByIssueUrl: {
         [urlOne]: { status: 'Preparation', statusEnteredAt: null },
       },
+      lastGraphqlRemainingCount: 800,
     });
-    await repository.write({ pendingIssueUrls: [], statusByIssueUrl: {} });
+    await repository.write({
+      pendingIssueUrls: [],
+      statusByIssueUrl: {},
+      lastGraphqlRemainingCount: null,
+    });
 
     expect(await repository.read()).toEqual({
       pendingIssueUrls: [],
       statusByIssueUrl: {},
+      lastGraphqlRemainingCount: null,
     });
   });
 
@@ -127,6 +153,40 @@ describe('NodeFileStatusSyncStateRepository', () => {
 
     expect(
       await new NodeFileStatusSyncStateRepository(filePath).read(),
-    ).toEqual({ pendingIssueUrls: [], statusByIssueUrl: {} });
+    ).toEqual({
+      pendingIssueUrls: [],
+      statusByIssueUrl: {},
+      lastGraphqlRemainingCount: null,
+    });
+  });
+
+  test('read of a file written before the remaining count existed keeps its pending urls and statuses and returns a null remaining count', async () => {
+    const filePath = path.join(directory, 'sync-state.json');
+    await writeFile(
+      filePath,
+      JSON.stringify({
+        pendingIssueUrls: [urlTwo],
+        statusByIssueUrl: {
+          [urlOne]: {
+            status: 'Awaiting Owner',
+            statusEnteredAt: '2026-01-05T01:00:00.000Z',
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    expect(
+      await new NodeFileStatusSyncStateRepository(filePath).read(),
+    ).toEqual({
+      pendingIssueUrls: [urlTwo],
+      statusByIssueUrl: {
+        [urlOne]: {
+          status: 'Awaiting Owner',
+          statusEnteredAt: '2026-01-05T01:00:00.000Z',
+        },
+      },
+      lastGraphqlRemainingCount: null,
+    });
   });
 });

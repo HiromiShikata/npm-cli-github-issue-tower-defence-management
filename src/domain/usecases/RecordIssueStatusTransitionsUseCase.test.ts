@@ -43,7 +43,8 @@ const r3 = record(3, 0);
 type CannedResponse =
   | { kind: 'ok'; transitions: StatusTransitionRecord[]; remaining: number }
   | { kind: 'throw' }
-  | { kind: 'throwWith'; message: string };
+  | { kind: 'throwWith'; message: string }
+  | { kind: 'throwWithStatus'; message: string; status: number };
 
 const ok = (
   transitions: StatusTransitionRecord[],
@@ -53,6 +54,11 @@ const fail: CannedResponse = { kind: 'throw' };
 const failWith = (message: string): CannedResponse => ({
   kind: 'throwWith',
   message,
+});
+const failWithStatus = (message: string, status: number): CannedResponse => ({
+  kind: 'throwWithStatus',
+  message,
+  status,
 });
 
 const inMemorySyncStateRepository = (initial: StatusTransitionSyncState) => {
@@ -97,6 +103,11 @@ const useCaseWith = (fixture: {
         }
         if (response.kind === 'throwWith') {
           throw new Error(response.message);
+        }
+        if (response.kind === 'throwWithStatus') {
+          throw Object.assign(new Error(response.message), {
+            response: { status: response.status },
+          });
         }
         return {
           transitions: response.transitions,
@@ -530,7 +541,7 @@ const genericFailureMessage = 'Unexpected response from GitHub GraphQL.';
 
 type FailureScenario = {
   name: string;
-  failureMessage: string;
+  failure: CannedResponse;
   expected: {
     stoppedForRateLimit: boolean;
     fetchedIssueUrls: string[];
@@ -541,7 +552,7 @@ type FailureScenario = {
 
 const rateLimitStopScenario: FailureScenario = {
   name: 'a rate-limit failure stops the run for this cycle',
-  failureMessage: rateLimitFailureMessage,
+  failure: failWith(rateLimitFailureMessage),
   expected: {
     stoppedForRateLimit: true,
     fetchedIssueUrls: [issueUrl(1), issueUrl(2)],
@@ -552,7 +563,7 @@ const rateLimitStopScenario: FailureScenario = {
 
 const genericFailureContinueScenario: FailureScenario = {
   name: 'a generic failure keeps the issue pending and the run continues',
-  failureMessage: genericFailureMessage,
+  failure: failWith(genericFailureMessage),
   expected: {
     stoppedForRateLimit: false,
     fetchedIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
@@ -561,9 +572,43 @@ const genericFailureContinueScenario: FailureScenario = {
   },
 };
 
+const httpStatusRateLimitScenarios: FailureScenario[] = [
+  {
+    name: 'an HTTP 429 failure stops the run for this cycle',
+    failure: failWithStatus('Request failed with status code 429', 429),
+    expected: {
+      stoppedForRateLimit: true,
+      fetchedIssueUrls: [issueUrl(1), issueUrl(2)],
+      pendingIssueUrls: [issueUrl(2), issueUrl(3)],
+      finalLogRecords: [r1],
+    },
+  },
+  {
+    name: 'an HTTP 403 failure stops the run for this cycle',
+    failure: failWithStatus('Request failed with status code 403', 403),
+    expected: {
+      stoppedForRateLimit: true,
+      fetchedIssueUrls: [issueUrl(1), issueUrl(2)],
+      pendingIssueUrls: [issueUrl(2), issueUrl(3)],
+      finalLogRecords: [r1],
+    },
+  },
+  {
+    name: 'an HTTP 500 failure keeps the issue pending and the run continues',
+    failure: failWithStatus('Request failed with status code 500', 500),
+    expected: {
+      stoppedForRateLimit: false,
+      fetchedIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
+      pendingIssueUrls: [issueUrl(2)],
+      finalLogRecords: [r1, r3],
+    },
+  },
+];
+
 const failureScenarios: FailureScenario[] = [
   rateLimitStopScenario,
   genericFailureContinueScenario,
+  ...httpStatusRateLimitScenarios,
 ];
 
 const runFailureScenario = async (scenario: FailureScenario) => {
@@ -571,11 +616,15 @@ const runFailureScenario = async (scenario: FailureScenario) => {
     useCaseWith({
       responses: {
         [issueUrl(1)]: ok([r1], 4000),
-        [issueUrl(2)]: failWith(scenario.failureMessage),
+        [issueUrl(2)]: scenario.failure,
         [issueUrl(3)]: ok([r3], 4000),
       },
       initialLogRecords: [],
-      initialState: { pendingIssueUrls: [], statusByIssueUrl: {} },
+      initialState: {
+        pendingIssueUrls: [],
+        statusByIssueUrl: {},
+        lastGraphqlRemainingCount: null,
+      },
     });
 
   const result = await useCase.run({
@@ -595,6 +644,94 @@ const runFailureScenario = async (scenario: FailureScenario) => {
   };
 };
 
+type StartFloorScenario = {
+  name: string;
+  lastGraphqlRemainingCount: number | null;
+  candidateIssueUrls: string[];
+  persistedPendingIssueUrls: string[];
+  responses: Record<string, CannedResponse>;
+  expected: {
+    fetchedIssueUrls: string[];
+    stoppedForRateLimit: boolean;
+    pendingIssueUrls: string[];
+  };
+};
+
+const startFloorScenarios: StartFloorScenario[] = [
+  {
+    name: 'a stored remaining count of 499 below floor 500 stops before any fetch',
+    lastGraphqlRemainingCount: 499,
+    candidateIssueUrls: [issueUrl(1), issueUrl(2)],
+    persistedPendingIssueUrls: [issueUrl(5)],
+    responses: { [issueUrl(1)]: ok([r1], 4000), [issueUrl(2)]: ok([r2], 4000) },
+    expected: {
+      fetchedIssueUrls: [],
+      stoppedForRateLimit: true,
+      pendingIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(5)],
+    },
+  },
+  {
+    name: 'a stored remaining count of 500 with floor 500 does not stop',
+    lastGraphqlRemainingCount: 500,
+    candidateIssueUrls: [issueUrl(1), issueUrl(2)],
+    persistedPendingIssueUrls: [],
+    responses: { [issueUrl(1)]: ok([r1], 4000), [issueUrl(2)]: ok([r2], 4000) },
+    expected: {
+      fetchedIssueUrls: [issueUrl(1), issueUrl(2)],
+      stoppedForRateLimit: false,
+      pendingIssueUrls: [],
+    },
+  },
+  {
+    name: 'a stored remaining count of null with floor 500 does not stop',
+    lastGraphqlRemainingCount: null,
+    candidateIssueUrls: [issueUrl(1), issueUrl(2)],
+    persistedPendingIssueUrls: [],
+    responses: { [issueUrl(1)]: ok([r1], 4000), [issueUrl(2)]: ok([r2], 4000) },
+    expected: {
+      fetchedIssueUrls: [issueUrl(1), issueUrl(2)],
+      stoppedForRateLimit: false,
+      pendingIssueUrls: [],
+    },
+  },
+];
+
+type PersistedRemainingCountScenario = {
+  name: string;
+  startingRemainingCount: number | null;
+  candidateIssueUrls: string[];
+  responses: Record<string, CannedResponse>;
+  expectedRemainingCount: number | null;
+};
+
+const persistedRemainingCountScenarios: PersistedRemainingCountScenario[] = [
+  {
+    name: 'the written count is the remaining count of the last successful fetch',
+    startingRemainingCount: 700,
+    candidateIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
+    responses: {
+      [issueUrl(1)]: ok([r1], 600),
+      [issueUrl(2)]: fail,
+      [issueUrl(3)]: ok([r3], 10),
+    },
+    expectedRemainingCount: 10,
+  },
+  {
+    name: 'a run with no successful fetch keeps the count it started with',
+    startingRemainingCount: 700,
+    candidateIssueUrls: [issueUrl(1)],
+    responses: { [issueUrl(1)]: fail },
+    expectedRemainingCount: 700,
+  },
+  {
+    name: 'a run with no successful fetch keeps a null count it started with',
+    startingRemainingCount: null,
+    candidateIssueUrls: [issueUrl(1)],
+    responses: { [issueUrl(1)]: fail },
+    expectedRemainingCount: null,
+  },
+];
+
 describe('RecordIssueStatusTransitionsUseCase', () => {
   test('fetches one issue per call, appends only new records, keeps failed and unfetched issues pending, and stops at the rate-limit floor', async () => {
     const results = [];
@@ -606,6 +743,7 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
           initialState: {
             pendingIssueUrls: scenario.persistedPendingIssueUrls,
             statusByIssueUrl: {},
+            lastGraphqlRemainingCount: null,
           },
         });
 
@@ -657,6 +795,7 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
         initialState: {
           pendingIssueUrls: scenario.persistedPendingIssueUrls,
           statusByIssueUrl: scenario.persistedStatusByIssueUrl,
+          lastGraphqlRemainingCount: null,
         },
       });
 
@@ -667,11 +806,15 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
         projectId,
       });
 
+      const lastWrittenState =
+        syncState.writtenStates[syncState.writtenStates.length - 1];
       results.push({
         case: scenario.name,
         result: { pendingIssueUrls: result.pendingIssueUrls },
-        lastWrittenState:
-          syncState.writtenStates[syncState.writtenStates.length - 1],
+        lastWrittenState: {
+          pendingIssueUrls: lastWrittenState?.pendingIssueUrls,
+          statusByIssueUrl: lastWrittenState?.statusByIssueUrl,
+        },
       });
     }
 
@@ -704,7 +847,11 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
         append: async () => undefined,
       },
       syncStateRepository: {
-        read: async () => ({ pendingIssueUrls: [], statusByIssueUrl: {} }),
+        read: async () => ({
+          pendingIssueUrls: [],
+          statusByIssueUrl: {},
+          lastGraphqlRemainingCount: null,
+        }),
         write: async () => undefined,
       },
     });
@@ -738,7 +885,11 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
         append: async () => undefined,
       },
       syncStateRepository: {
-        read: async () => ({ pendingIssueUrls: [], statusByIssueUrl: {} }),
+        read: async () => ({
+          pendingIssueUrls: [],
+          statusByIssueUrl: {},
+          lastGraphqlRemainingCount: null,
+        }),
         write: async () => undefined,
       },
     });
@@ -787,5 +938,79 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
     const run = await runFailureScenario(rateLimitStopScenario);
 
     expect(run.fetchedIssueUrls).toHaveLength(2);
+  });
+
+  test('the stored remaining count decides before the first fetch whether the run starts', async () => {
+    const results = [];
+    for (const scenario of startFloorScenarios) {
+      const { useCase, fetchedIssueUrls } = useCaseWith({
+        responses: scenario.responses,
+        initialLogRecords: [],
+        initialState: {
+          pendingIssueUrls: scenario.persistedPendingIssueUrls,
+          statusByIssueUrl: {},
+          lastGraphqlRemainingCount: scenario.lastGraphqlRemainingCount,
+        },
+      });
+
+      const result = await useCase.run({
+        candidateIssueUrls: scenario.candidateIssueUrls,
+        issues: [],
+        graphqlRateLimitFloor: 500,
+        projectId,
+      });
+
+      results.push({
+        case: scenario.name,
+        fetchedIssueUrls,
+        stoppedForRateLimit: result.stoppedForRateLimit,
+        pendingIssueUrls: result.pendingIssueUrls,
+      });
+    }
+
+    expect(results).toEqual(
+      startFloorScenarios.map((scenario) => ({
+        case: scenario.name,
+        fetchedIssueUrls: scenario.expected.fetchedIssueUrls,
+        stoppedForRateLimit: scenario.expected.stoppedForRateLimit,
+        pendingIssueUrls: scenario.expected.pendingIssueUrls,
+      })),
+    );
+  });
+
+  test('the written sync state holds the remaining count of the last successful fetch, or the starting count when no fetch succeeded', async () => {
+    const results = [];
+    for (const scenario of persistedRemainingCountScenarios) {
+      const { useCase, syncState } = useCaseWith({
+        responses: scenario.responses,
+        initialLogRecords: [],
+        initialState: {
+          pendingIssueUrls: [],
+          statusByIssueUrl: {},
+          lastGraphqlRemainingCount: scenario.startingRemainingCount,
+        },
+      });
+
+      await useCase.run({
+        candidateIssueUrls: scenario.candidateIssueUrls,
+        issues: [],
+        graphqlRateLimitFloor: 500,
+        projectId,
+      });
+
+      const lastWrittenState =
+        syncState.writtenStates[syncState.writtenStates.length - 1];
+      results.push({
+        case: scenario.name,
+        lastGraphqlRemainingCount: lastWrittenState?.lastGraphqlRemainingCount,
+      });
+    }
+
+    expect(results).toEqual(
+      persistedRemainingCountScenarios.map((scenario) => ({
+        case: scenario.name,
+        lastGraphqlRemainingCount: scenario.expectedRemainingCount,
+      })),
+    );
   });
 });
