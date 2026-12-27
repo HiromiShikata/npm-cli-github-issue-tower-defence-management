@@ -1,4 +1,13 @@
-import { appendFile, mkdir, open, readFile, rm } from 'node:fs/promises';
+import {
+  appendFile,
+  mkdir,
+  open,
+  readFile,
+  rm,
+  stat,
+  truncate,
+} from 'node:fs/promises';
+import type { Stats } from 'node:fs';
 import path from 'node:path';
 import {
   type StatusTransitionRecord,
@@ -8,16 +17,20 @@ import type { StatusTransitionLog } from '../../domain/usecases/adapter-interfac
 
 const LOCK_ACQUISITION_ATTEMPT_LIMIT = 400;
 const LOCK_RETRY_DELAY_MILLISECONDS = 25;
+const STALE_LOCK_AGE_MILLISECONDS = 60 * 1000;
 
 const sleep = (milliseconds: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, milliseconds);
   });
 
-const parseStatusTransitionRecordLine = (
+const errorMessageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+const toStatusTransitionRecord = (
+  value: unknown,
   line: string,
 ): StatusTransitionRecord => {
-  const value: unknown = JSON.parse(line);
   if (
     typeof value !== 'object' ||
     value === null ||
@@ -40,6 +53,39 @@ const parseStatusTransitionRecordLine = (
   };
 };
 
+const parseStatusTransitionRecords = (
+  filePath: string,
+  content: string,
+): StatusTransitionRecord[] => {
+  const lines = content.split('\n');
+  const records: StatusTransitionRecord[] = [];
+  for (const [index, line] of lines.entries()) {
+    if (line.trim() === '') {
+      continue;
+    }
+    const location = `at line ${index + 1} of ${filePath}`;
+    const isUnterminatedFinalLine =
+      index === lines.length - 1 && !content.endsWith('\n');
+    let value: unknown;
+    try {
+      value = JSON.parse(line);
+    } catch (error) {
+      if (isUnterminatedFinalLine) {
+        console.error(
+          `[NodeFileStatusTransitionLog] Skipped torn final line ${location}: ${errorMessageOf(error)}`,
+        );
+        continue;
+      }
+      throw new Error(
+        `Invalid status transition record ${location}: ${errorMessageOf(error)}`,
+        { cause: error },
+      );
+    }
+    records.push(toStatusTransitionRecord(value, line));
+  }
+  return records;
+};
+
 const isMissingFileError = (error: unknown): boolean =>
   typeof error === 'object' &&
   error !== null &&
@@ -52,6 +98,68 @@ const isLockHeldError = (error: unknown): boolean =>
   'code' in error &&
   error.code === 'EEXIST';
 
+const readContentOrEmpty = async (filePath: string): Promise<string> => {
+  try {
+    return await readFile(filePath, 'utf8');
+  } catch (error) {
+    if (isMissingFileError(error)) {
+      return '';
+    }
+    throw error;
+  }
+};
+
+const isJsonText = (text: string): boolean => {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const prepareAppendPosition = async (
+  filePath: string,
+  existingContent: string,
+): Promise<string> => {
+  if (existingContent === '' || existingContent.endsWith('\n')) {
+    return '';
+  }
+  const unterminatedLine = existingContent.slice(
+    existingContent.lastIndexOf('\n') + 1,
+  );
+  if (isJsonText(unterminatedLine)) {
+    return '\n';
+  }
+  await truncate(
+    filePath,
+    Buffer.byteLength(
+      existingContent.slice(
+        0,
+        existingContent.length - unterminatedLine.length,
+      ),
+      'utf8',
+    ),
+  );
+  return '';
+};
+
+const removeLockIfStale = async (lockFilePath: string): Promise<void> => {
+  let lockStat: Stats;
+  try {
+    lockStat = await stat(lockFilePath);
+  } catch (error) {
+    if (isMissingFileError(error)) {
+      return;
+    }
+    throw error;
+  }
+  if (Date.now() - lockStat.mtimeMs <= STALE_LOCK_AGE_MILLISECONDS) {
+    return;
+  }
+  await rm(lockFilePath, { force: true });
+};
+
 const acquireLock = async (lockFilePath: string): Promise<void> => {
   for (let attempt = 1; attempt <= LOCK_ACQUISITION_ATTEMPT_LIMIT; attempt++) {
     try {
@@ -62,6 +170,7 @@ const acquireLock = async (lockFilePath: string): Promise<void> => {
       if (!isLockHeldError(error)) {
         throw error;
       }
+      await removeLockIfStale(lockFilePath);
       await sleep(LOCK_RETRY_DELAY_MILLISECONDS);
     }
   }
@@ -73,21 +182,11 @@ const acquireLock = async (lockFilePath: string): Promise<void> => {
 export class NodeFileStatusTransitionLog implements StatusTransitionLog {
   constructor(private readonly filePath: string) {}
 
-  readAll = async (): Promise<StatusTransitionRecord[]> => {
-    let content: string;
-    try {
-      content = await readFile(this.filePath, 'utf8');
-    } catch (error) {
-      if (isMissingFileError(error)) {
-        return [];
-      }
-      throw error;
-    }
-    return content
-      .split('\n')
-      .filter((line) => line.trim() !== '')
-      .map(parseStatusTransitionRecordLine);
-  };
+  readAll = async (): Promise<StatusTransitionRecord[]> =>
+    parseStatusTransitionRecords(
+      this.filePath,
+      await readContentOrEmpty(this.filePath),
+    );
 
   append = async (records: StatusTransitionRecord[]): Promise<void> => {
     if (records.length === 0) {
@@ -97,8 +196,11 @@ export class NodeFileStatusTransitionLog implements StatusTransitionLog {
     const lockFilePath = `${this.filePath}.lock`;
     await acquireLock(lockFilePath);
     try {
+      const existingContent = await readContentOrEmpty(this.filePath);
       const storedKeys = new Set(
-        (await this.readAll()).map(statusTransitionRecordKeyOf),
+        parseStatusTransitionRecords(this.filePath, existingContent).map(
+          statusTransitionRecordKeyOf,
+        ),
       );
       const newRecords: StatusTransitionRecord[] = [];
       for (const record of records) {
@@ -112,9 +214,14 @@ export class NodeFileStatusTransitionLog implements StatusTransitionLog {
       if (newRecords.length === 0) {
         return;
       }
+      const separator = await prepareAppendPosition(
+        this.filePath,
+        existingContent,
+      );
       await appendFile(
         this.filePath,
-        newRecords.map((record) => `${JSON.stringify(record)}\n`).join(''),
+        separator +
+          newRecords.map((record) => `${JSON.stringify(record)}\n`).join(''),
         'utf8',
       );
     } finally {
