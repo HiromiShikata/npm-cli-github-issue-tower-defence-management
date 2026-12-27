@@ -20,8 +20,6 @@ const project: InboundIngestProjectConfig = {
   maxNewTasksPer10Minutes: 5,
 };
 
-// Fictional names. The transcript spells the company with a long vowel mark,
-// and the task spells the same sound with kanji, so only the reading matches.
 const transcriptCompany = '株式会社ミホンテッコー';
 const readingByCompanyCore: Readonly<Record<string, string>> = {
   見本鉄工: 'ミホンテッコウ',

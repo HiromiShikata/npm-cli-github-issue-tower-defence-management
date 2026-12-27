@@ -3,7 +3,6 @@ const LEGAL_FORM_PATTERN =
 
 const LEADING_LEGAL_FORM_PATTERN = /^(株式会社|有限会社|合同会社)/;
 
-// Words that follow a company name in a sentence, such as 様 or より.
 const NAME_TERMINATOR_PATTERN =
   /(?:様|御中|さん|殿|宛|から|より|の|にて|ご).*$/;
 
@@ -35,9 +34,6 @@ const toKatakana = (text: string): string =>
     String.fromCharCode(char.charCodeAt(0) + 0x60),
   );
 
-// Reads a katakana reading as the sequence of vowels it is spoken with, so that
-// a lengthened vowel mark (ー) and the long-vowel spellings (ウ after オ, イ after エ)
-// compare equal: タカショー, タカショウ and タカショオ share one key.
 export const companyReadingKeyOf = (reading: string): string => {
   const output: string[] = [];
   for (const char of toKatakana(reading).replace(/[\s・]/g, '')) {
@@ -68,7 +64,6 @@ const trimmedCorporateNameOf = (match: string): string => {
         match.slice(leadingForm.length).replace(NAME_TERMINATOR_PATTERN, '');
 };
 
-// Company names written with their legal form, as they appear in the text.
 export const corporateNamesInTextOf = (text: string): string[] => [
   ...new Set(
     [...text.matchAll(CORPORATE_NAME_IN_TEXT_PATTERN)]

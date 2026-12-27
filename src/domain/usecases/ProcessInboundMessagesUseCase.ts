@@ -398,7 +398,6 @@ const sumTriageUsages = (
 
 export class ProcessInboundMessagesUseCase {
   private readonly dependencies: ProcessInboundMessagesDependencies;
-  // Company name readings are fixed per name, so they are read once per process.
   private readonly companyReadingCache = new Map<string, string | null>();
 
   constructor(dependencies: ProcessInboundMessagesDependencies) {
@@ -1224,11 +1223,6 @@ export class ProcessInboundMessagesUseCase {
     );
   }
 
-  // A voicemail transcript writes a company name by its sound, while the task
-  // writes it by its characters, so no character match finds the task. For a
-  // transcript company name with no character match, the open tasks of the
-  // board whose company name reads the same are added as candidates. The
-  // triage judgement then decides whether the matter is the same one.
   private async appendCompanyReadingCandidates(
     message: InboundMessage,
     project: InboundIngestProjectConfig,
