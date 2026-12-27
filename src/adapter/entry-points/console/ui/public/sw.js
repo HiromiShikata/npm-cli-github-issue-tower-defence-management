@@ -268,10 +268,7 @@ const readResponseByteRange = async (response, start, end) => {
       const next = await reader.read();
       if (next.done) break;
       const chunkStart = Math.max(start - position, 0);
-      const chunkEnd = Math.min(
-        next.value.byteLength,
-        end + 1 - position,
-      );
+      const chunkEnd = Math.min(next.value.byteLength, end + 1 - position);
       if (chunkEnd > chunkStart) {
         chunks.push(next.value.slice(chunkStart, chunkEnd));
         remaining -= chunkEnd - chunkStart;
