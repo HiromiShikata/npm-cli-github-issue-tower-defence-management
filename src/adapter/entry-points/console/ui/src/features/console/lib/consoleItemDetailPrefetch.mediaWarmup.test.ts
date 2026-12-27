@@ -7,6 +7,7 @@ import {
   readConsoleItemDetailMemory,
   seedConsoleItemDetailMemory,
 } from './consoleItemDetailMemory';
+import { consoleItemDetailCacheKeys } from './consoleApi';
 import { warmStoredPendingConsoleItemVideos } from './consoleItemDetailPrefetch';
 import {
   lookupRetainedStoredVideo,
@@ -87,6 +88,32 @@ describe('console item detail media warm-up', () => {
     expect(lookupRetainedStoredVideo(otherProxyUrl)).not.toBeNull();
     expect(lookupRetainedStoredVideo(imageProxyUrl)).toBeNull();
     expect(readConsoleItemDetailMemory(pendingUrl)?.body).toBe(pendingVideo);
+  });
+
+  it('seeds the detail memory from the stored body and comment copies', async () => {
+    const storedItemUrl = itemUrl(5);
+    const storedVideo = videoSource('stored-copy-video');
+    const [bodyKey, commentsKey] = consoleItemDetailCacheKeys(storedItemUrl, {
+      isPr: false,
+      loadsRelatedPullRequests: false,
+    });
+    cacheEntries.set(
+      bodyKey,
+      new TestResponse(
+        JSON.stringify({ body: storedVideo }),
+      ) as unknown as Response,
+    );
+    cacheEntries.set(
+      commentsKey,
+      new TestResponse(JSON.stringify({ comments: [] })) as unknown as Response,
+    );
+    const proxyUrl = storeVideo(storedVideo, storedItemUrl);
+    retainedUrls.push(proxyUrl);
+
+    await warmStoredPendingConsoleItemVideos([storedItemUrl]);
+
+    expect(readConsoleItemDetailMemory(storedItemUrl)?.body).toBe(storedVideo);
+    expect(lookupRetainedStoredVideo(proxyUrl)).not.toBeNull();
   });
 
   it('stops an older warm pass when a newer pass starts', async () => {

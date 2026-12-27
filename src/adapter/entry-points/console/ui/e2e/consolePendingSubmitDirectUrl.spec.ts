@@ -22,13 +22,19 @@ test('a pending submit remains visible after reload and direct detail navigation
     await context.setOffline(true);
     await page.locator('.console-composer-input').fill(SUBMIT_BODY);
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
-    await expect(page.locator('.console-offline-bar')).toContainText('1 queued');
+    await expect(page.locator('.console-offline-bar')).toContainText(
+      '1 queued',
+    );
 
     await page.reload();
-    await expect(page.locator('.console-offline-bar')).toContainText('1 queued');
+    await expect(page.locator('.console-offline-bar')).toContainText(
+      '1 queued',
+    );
 
     await page.goto(detailUrl);
-    await expect(page.locator('.console-offline-bar')).toContainText('1 queued');
+    await expect(page.locator('.console-offline-bar')).toContainText(
+      '1 queued',
+    );
 
     await context.setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -37,8 +43,7 @@ test('a pending submit remains visible after reload and direct detail navigation
         () =>
           harness.commentCalls.filter((call) =>
             call.body.startsWith(SUBMIT_BODY),
-          )
-            .length,
+          ).length,
       )
       .toBe(1);
     await expect(page.locator('.console-offline-bar')).toHaveCount(0);
