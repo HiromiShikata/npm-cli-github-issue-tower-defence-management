@@ -6,10 +6,14 @@ import {
   type ProjectTabName,
 } from '../../../../domain/ProjectTab';
 import { PROJECT_TAB_URL_SEGMENTS } from '../../../../domain/ProjectTabUrlSegment';
+import type { Story } from '../../../../domain/Story';
 import type { TimerSettings } from '../../../../domain/TimerSettings';
 import { Badge } from '../../../../shared/ui/Badge';
 import type { RejectedOperationCountState } from '../../../../usecase/rejectedOperationCountState';
 import { ConsoleVersionSelector } from './ConsoleVersionSelector';
+import { CreateTaskDialog } from './CreateTaskDialog';
+import { isCreateTaskButtonEnabled } from './consoleHeaderControls';
+import { PreparingLimitDialog } from './PreparingLimitDialog';
 
 const TAB_LABELS: Record<ProjectTabName, string> = {
   TodoByHuman: 'Todo by human',
@@ -36,6 +40,17 @@ export type ConsoleHeaderProps = {
   generatedAt?: string | null;
   tabCounts?: Partial<Record<ProjectTabName, number>>;
   isLoading?: boolean;
+  preparingLimit?: number | null;
+  createTaskNameWithOwner?: string | null;
+  stories?: Story[];
+  onSavePreparingLimit?: (
+    raw: string,
+  ) => Promise<{ ok: true } | { ok: false; reason: string }>;
+  onCreateTask?: (input: {
+    title: string;
+    body: string;
+    storyName: string;
+  }) => Promise<{ ok: true } | { ok: false; reason: string }>;
 };
 
 const TimerSettingsDialog = ({
@@ -120,6 +135,11 @@ export const ConsoleHeader = ({
   generatedAt = null,
   tabCounts = {},
   isLoading = false,
+  preparingLimit = null,
+  createTaskNameWithOwner = null,
+  stories = [],
+  onSavePreparingLimit = async () => ({ ok: true as const }),
+  onCreateTask = async () => ({ ok: true as const }),
 }: ConsoleHeaderProps) => {
   return (
     <ConsoleHeaderContent
@@ -139,6 +159,11 @@ export const ConsoleHeader = ({
       generatedAt={generatedAt}
       tabCounts={tabCounts}
       isLoading={isLoading}
+      preparingLimit={preparingLimit}
+      createTaskNameWithOwner={createTaskNameWithOwner}
+      stories={stories}
+      onSavePreparingLimit={onSavePreparingLimit}
+      onCreateTask={onCreateTask}
     />
   );
 };
@@ -168,6 +193,11 @@ type ConsoleHeaderContentProps = Omit<
   generatedAt: string | null;
   tabCounts: Partial<Record<ProjectTabName, number>>;
   isLoading: boolean;
+  preparingLimit: number | null;
+  createTaskNameWithOwner: string | null;
+  stories: Story[];
+  onSavePreparingLimit: NonNullable<ConsoleHeaderProps['onSavePreparingLimit']>;
+  onCreateTask: NonNullable<ConsoleHeaderProps['onCreateTask']>;
 };
 
 const ConsoleHeaderContent = ({
@@ -187,8 +217,16 @@ const ConsoleHeaderContent = ({
   generatedAt,
   tabCounts,
   isLoading,
+  preparingLimit,
+  createTaskNameWithOwner,
+  stories,
+  onSavePreparingLimit,
+  onCreateTask,
 }: ConsoleHeaderContentProps) => {
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [preparingLimitDialogOpen, setPreparingLimitDialogOpen] =
+    useState(false);
+  const [createTaskDialogOpen, setCreateTaskDialogOpen] = useState(false);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const timerRemaining =
     timerStart === null
@@ -252,6 +290,47 @@ const ConsoleHeaderContent = ({
         >
           ⏱
         </button>
+        <button
+          type="button"
+          aria-label="Open max settings"
+          aria-haspopup="dialog"
+          className="console-tab-settings-button"
+          onClick={() => setPreparingLimitDialogOpen(true)}
+        >
+          ⚙
+        </button>
+        {pjcode !== '' && (
+          <button
+            type="button"
+            aria-label="Create new task"
+            title="Create new task"
+            className="console-task-create-button"
+            disabled={
+              !isCreateTaskButtonEnabled({
+                nameWithOwner: createTaskNameWithOwner,
+                storyCount: stories.length,
+              })
+            }
+            onClick={() => setCreateTaskDialogOpen(true)}
+          >
+            +
+          </button>
+        )}
+        {preparingLimitDialogOpen && (
+          <PreparingLimitDialog
+            pjcode={pjcode}
+            initialValue={preparingLimit}
+            onSave={onSavePreparingLimit}
+            onClose={() => setPreparingLimitDialogOpen(false)}
+          />
+        )}
+        {createTaskDialogOpen && (
+          <CreateTaskDialog
+            stories={stories}
+            onSave={onCreateTask}
+            onClose={() => setCreateTaskDialogOpen(false)}
+          />
+        )}
         {dialogOpen && (
           <TimerSettingsDialog
             settings={timerSettings}

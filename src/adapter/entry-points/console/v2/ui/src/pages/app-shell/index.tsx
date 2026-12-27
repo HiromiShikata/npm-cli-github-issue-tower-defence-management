@@ -5,6 +5,8 @@ import {
   writeStoredConsoleVersionValue,
 } from '../../adapter/repository/browserConsoleVersionStorage';
 import { dexieOpenLocalStore } from '../../adapter/repository/dexieLocalStore';
+import { DexieLocalStoreDatabase } from '../../adapter/repository/dexieLocalStoreDatabase';
+import { createDexieProjectPreparationLimitRepository } from '../../adapter/repository/dexieProjectPreparationLimitRepository';
 import { useRejectedOperationCount } from '../../adapter/repository/useRejectedOperationCount';
 import { parseConsoleVersionPreference } from '../../domain/ConsoleVersion';
 import type { Project } from '../../domain/Project';
@@ -13,11 +15,18 @@ import {
   type ProjectTabName,
 } from '../../domain/ProjectTab';
 import { parseProjectTabName } from '../../domain/ProjectTabUrlSegment';
+import type { Story } from '../../domain/Story';
 import type { TimerSettings } from '../../domain/TimerSettings';
 import { decideConsoleVersionStartupRedirect } from '../../usecase/consoleVersionStartupRedirect';
 import { pendingOperationCreate } from '../../usecase/pendingOperationCreate';
+import { projectPreparationLimitListRead } from '../../usecase/projectPreparationLimitListRead';
+import { projectPreparationLimitUpdate } from '../../usecase/projectPreparationLimitUpdate';
 import { switchConsoleVersion } from '../../usecase/switchConsoleVersion';
 import { ConsoleHeader } from './adapter/presentation/ConsoleHeader';
+import {
+  validateCreateTaskTitle,
+  validatePreparingLimitInput,
+} from './adapter/presentation/consoleHeaderControls';
 import { heldProjectsRead } from './adapter/repository/heldProjectCodesRead';
 
 export const AppShell = () => {
@@ -76,6 +85,11 @@ export const AppShell = () => {
   const [tabCounts, setTabCounts] = useState<
     Partial<Record<ProjectTabName, number>>
   >({});
+  const [stories, setStories] = useState<Story[]>([]);
+  const [preparingLimit, setPreparingLimit] = useState<number | null>(null);
+  const [createTaskNameWithOwner, setCreateTaskNameWithOwner] = useState<
+    string | null
+  >(null);
 
   useEffect(() => {
     let active = true;
@@ -95,7 +109,21 @@ export const AppShell = () => {
       localStore.repositories.storyRepository.listByProject(pjcode),
       localStore.repositories.projectItemRepository.listByProject(pjcode),
       heldProjectsRead(),
-    ]).then(([stories, items, heldProjects]) => {
+      (async () => {
+        const database = new DexieLocalStoreDatabase(globalThis.indexedDB);
+        try {
+          await database.open();
+          return await projectPreparationLimitListRead({
+            projectPreparationLimitRepository:
+              createDexieProjectPreparationLimitRepository(database),
+            pendingOperationRepository:
+              localStore.repositories.pendingOperationRepository,
+          })();
+        } finally {
+          database.close();
+        }
+      })(),
+    ]).then(([loadedStories, items, heldProjects, preparationLimits]) => {
       if (!active) return;
       const loadedProject = heldProjects.find(
         (candidate) => candidate.pjcode === pjcode,
@@ -103,11 +131,19 @@ export const AppShell = () => {
       setProject(loadedProject);
       setIsProjectLookupDone(true);
       setProjectList(heldProjects.map((candidate) => candidate.pjcode));
+      setStories(loadedStories);
+      const preparationLimit = preparationLimits?.projects.find(
+        (candidate) => candidate.pjcode === pjcode,
+      );
+      setPreparingLimit(preparationLimit?.maximumPreparingIssuesCount ?? null);
+      setCreateTaskNameWithOwner(
+        preparationLimit?.repositoryNameWithOwner ?? null,
+      );
       const context = {
         assigneeLogin: loadedProject?.assigneeLogin ?? '',
         workflowBlockerStoryName:
           loadedProject?.workflowBlockerStoryName ?? null,
-        stories,
+        stories: loadedStories,
         now: new Date(),
       };
       setTabCounts(
@@ -184,6 +220,58 @@ export const AppShell = () => {
     );
   };
 
+  const savePreparingLimit = async (raw: string) => {
+    const result = validatePreparingLimitInput(raw);
+    if (!result.ok) return result;
+    if (!localStore || pjcode === '') return { ok: true as const };
+    await projectPreparationLimitUpdate({
+      pendingOperationRepository:
+        localStore.repositories.pendingOperationRepository,
+      clock: { now: () => new Date() },
+    })([
+      {
+        operationId: crypto.randomUUID(),
+        pjcode,
+        maximumPreparingIssuesCount: result.value,
+      },
+    ]);
+    setPreparingLimit(result.value);
+    return { ok: true as const };
+  };
+
+  const createTask = async (input: {
+    title: string;
+    body: string;
+    storyName: string;
+  }) => {
+    const titleResult = validateCreateTaskTitle(input.title);
+    if (!titleResult.ok) return titleResult;
+    if (!localStore || createTaskNameWithOwner === null || pjcode === '') {
+      return { ok: false as const, reason: 'Project data is not available.' };
+    }
+    await pendingOperationCreate({
+      localStore: localStore.repositories,
+      clock: { now: () => new Date() },
+    })({
+      pjcode,
+      screenUrl,
+      draft: {
+        operationId: crypto.randomUUID(),
+        projectItemId: null,
+        kind: 'CreateIssue',
+        value: {
+          nameWithOwner: createTaskNameWithOwner,
+          title: titleResult.title,
+          body: input.body,
+          storyName: input.storyName,
+          agentOptionId: null,
+          referenceUrl: null,
+        },
+      },
+    });
+    return { ok: true as const };
+  };
+
   if (!isKnownTab) return <div role="status">Not found</div>;
   return (
     <div className="flex min-h-dvh flex-col bg-[#0d1117]">
@@ -207,6 +295,11 @@ export const AppShell = () => {
         generatedAt={snapshotGeneratedAt}
         tabCounts={tabCounts}
         isLoading={localStore === null || !isProjectLookupDone}
+        preparingLimit={preparingLimit}
+        createTaskNameWithOwner={createTaskNameWithOwner}
+        stories={stories}
+        onSavePreparingLimit={savePreparingLimit}
+        onCreateTask={createTask}
       />
       <main className="flex-1 text-[#e6edf3]">
         <Outlet />
