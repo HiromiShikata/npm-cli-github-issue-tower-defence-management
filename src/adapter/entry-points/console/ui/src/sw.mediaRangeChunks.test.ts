@@ -92,6 +92,7 @@ const dispatch = async (
   harness: ReturnType<typeof createHarness>,
   url: string,
   range?: string,
+  awaitBackground = true,
 ): Promise<Response> => {
   const event: FetchEvent = {
     request: {
@@ -109,7 +110,9 @@ const dispatch = async (
   };
   harness.listeners.fetch(event);
   const response = await event.respondWith.mock.calls[0][0];
-  await Promise.all(event.waitUntil.mock.calls.map(([promise]) => promise));
+  if (awaitBackground) {
+    await Promise.all(event.waitUntil.mock.calls.map(([promise]) => promise));
+  }
   return response;
 };
 
@@ -179,5 +182,57 @@ describe('service worker cached video range chunks', () => {
     await dispatch(harness, proxyUrl(sourceUrl, repository), 'bytes=2048-2175');
 
     expect(harness.rangeChunkPutCount()).toBe(1);
+  });
+
+  it('returns the requested bytes from a cached video delivered in multiple reads', async () => {
+    const body = Uint8Array.from({ length: 524288 }, (_, index) => index % 251);
+    const harness = createHarness(body);
+    const sourceUrl = mediaSource('multi-read-range');
+    const repository = 'owner/repository';
+    const wholeStore = new Map<string, Response>();
+    harness.stores.set('console-image-v1', wholeStore);
+    const createMultiReadResponse = (): InstanceType<typeof Response> => {
+      const response = new Response(
+        new ReadableStream({
+          start(controller) {
+            for (let offset = 0; offset < body.byteLength; offset += 65536) {
+              controller.enqueue(body.slice(offset, offset + 65536));
+            }
+            controller.close();
+          },
+        }),
+        {
+          headers: {
+            'content-type': 'video/mp4',
+            'content-length': String(body.byteLength),
+          },
+        },
+      );
+      Object.defineProperty(response, 'clone', {
+        value: createMultiReadResponse,
+      });
+      return response;
+    };
+    wholeStore.set(
+      cacheKey(sourceUrl, repository),
+      createMultiReadResponse() as unknown as globalThis.Response,
+    );
+
+    const response = await dispatch(
+      harness,
+      proxyUrl(sourceUrl, repository),
+      'bytes=262144-524287',
+      false,
+    );
+    const range = body.slice(262144, 524288);
+    const responseBody = new Uint8Array(await response.arrayBuffer());
+
+    expect(response.status).toBe(206);
+    expect(response.headers.get('content-length')).toBe('262144');
+    expect(response.headers.get('content-range')).toBe(
+      'bytes 262144-524287/524288',
+    );
+    expect(responseBody).toHaveLength(range.byteLength);
+    expect(responseBody).toEqual(range);
   });
 });
