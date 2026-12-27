@@ -140,12 +140,12 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
         {
           messageId: 'token-1',
           category: 'record',
-          candidateIssueUrl: createdTaskUrl,
+          sameEventMessageId: 'sign-in',
         },
         {
           messageId: 'token-2',
           category: 'record',
-          candidateIssueUrl: createdTaskUrl,
+          sameEventMessageId: 'sign-in',
         },
       ],
     });
@@ -178,10 +178,20 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
       messages,
       judgements: [
         { messageId: 'bank-1', category: 'action', candidateIssueUrl: 'new' },
-        ...messages.slice(1).map(({ messageId }) => ({
+        ...messages.slice(1, 3).map(({ messageId }) => ({
           messageId,
           category: 'record',
-          candidateIssueUrl: createdTaskUrl,
+          sameEventMessageId: 'bank-1',
+        })),
+        {
+          messageId: 'bank-4',
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+        ...messages.slice(4).map(({ messageId }) => ({
+          messageId,
+          category: 'record',
+          sameEventMessageId: 'bank-4',
         })),
       ],
     });
@@ -281,13 +291,13 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
       runTriage: triageReturning([
         {
           messageId: 'token-notice-1',
-          category: 'action',
-          candidateIssueUrl: 'new',
+          category: 'record',
+          candidateIssueUrl: createdTaskUrl,
         },
         {
           messageId: 'token-notice-2',
-          category: 'action',
-          candidateIssueUrl: 'new',
+          category: 'record',
+          candidateIssueUrl: createdTaskUrl,
         },
       ]),
       taskRepository: repository,
