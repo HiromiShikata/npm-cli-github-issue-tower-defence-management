@@ -129,7 +129,7 @@ describe('formatMachineStatusLines', () => {
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17  M  C  D  S cy LA dw sw',
+      '29 13:17  M  C  D  S cy LA       dw sw',
       '🔴main   55 62 93  - 13 16 23 40  ?  ?',
     ]);
   });
@@ -150,14 +150,14 @@ describe('formatMachineStatusLines', () => {
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17  M  C  D  S cy LA dw sw',
+      '29 13:17  M  C  D  S cy LA       dw sw',
       '🟢main   62 31  7  - 14  1  1  1  ?  ?',
     ]);
   });
 
   it('falls back to placeholders when the machine status is absent', () => {
     expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
-      '29 13:17  M  C  D  S cy LA dw sw',
+      '29 13:17  M  C  D  S cy LA       dw sw',
       '🔴main    ?  ?  ?  ?  ?  ?  ?  ?  ?  ?',
     ]);
   });
@@ -178,7 +178,7 @@ describe('formatMachineStatusLines', () => {
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17  M  C  D  S cy LA dw sw',
+      '29 13:17  M  C  D  S cy LA       dw sw',
       '🟢main    1  2  3  -  -  0  0  0  ?  ?',
     ]);
   });
@@ -199,7 +199,7 @@ describe('formatMachineStatusLines', () => {
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17  M  C  D  S cy LA dw sw',
+      '29 13:17  M  C  D  S cy LA       dw sw',
       '🔴main   55 62  ?  - 13 16 23 40  ?  ?',
     ]);
   });
@@ -224,7 +224,7 @@ describe('formatMachineStatusLines', () => {
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17    M  C  D  S cy LA dw sw',
+      '29 13:17    M  C  D  S cy LA       dw sw',
       '🔴main     55 62 89 41 13 16 23 40  ?  ?',
     ]);
   });
@@ -252,7 +252,7 @@ describe('formatMachineStatusLines', () => {
       null,
       composedAtMs,
     );
-    expect(lines[0]).toBe('29 13:17    M  C  D  S cy LA dw sw');
+    expect(lines[0]).toBe('29 13:17    M  C  D  S cy LA       dw sw');
     expect(lines.length).toBe(2);
     for (const line of lines.slice(1)) {
       expect(codePointLength(line)).toBeLessThanOrEqual(
@@ -277,7 +277,7 @@ describe('formatMachineStatusLines', () => {
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17  M  C  D  S cy LA dw sw',
+      '29 13:17  M  C  D  S cy LA       dw sw',
       '🔴main   55 62 89  - 13 16 23 40  ?  ?',
     ]);
   });
@@ -488,7 +488,7 @@ describe('formatMachineStatusLines', () => {
       composedAtMs,
     );
     expect(lines).toEqual([
-      '29 13:17  M  C  D  S cy LA dw sw',
+      '29 13:17  M  C  D  S cy LA       dw sw',
       '🔴main   99 99 99  - 99 99 99 95  ?  ?',
     ]);
     expect(codePointLength(lines[1])).toBeLessThanOrEqual(
@@ -1021,7 +1021,7 @@ describe('ComposeDashboardUseCase', () => {
   };
 
   const expectedBody =
-    '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;dw&nbsp;sw</tt><br>\n' +
+    '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dw&nbsp;sw</tt><br>\n' +
     '<tt>🔴main&nbsp;&nbsp;&nbsp;55&nbsp;62&nbsp;89&nbsp;&nbsp;-&nbsp;14&nbsp;16&nbsp;23&nbsp;40&nbsp;&nbsp;?&nbsp;&nbsp;?</tt><br>\n' +
     '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;18&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>&nbsp;&nbsp;pj&nbsp;td&nbsp;ao&nbsp;fl&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
@@ -1172,7 +1172,7 @@ describe('ComposeDashboardUseCase', () => {
     });
     expect(
       output.startsWith(
-        '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;dw&nbsp;sw</tt><br>\n<tt>🔴main&nbsp;&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?</tt><br>\n',
+        '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dw&nbsp;sw</tt><br>\n<tt>🔴main&nbsp;&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?</tt><br>\n',
       ),
     ).toBe(true);
   });

@@ -34,6 +34,8 @@ const metricsOutput = [
   '3.5 2.5 1.5 1/100 200',
   '#TDPM-SEP',
   '1000 200 200',
+  '#TDPM-SEP',
+  'procs_blocked 7',
 ].join('\n');
 
 describe('describeRemoteCommandFailure', () => {
