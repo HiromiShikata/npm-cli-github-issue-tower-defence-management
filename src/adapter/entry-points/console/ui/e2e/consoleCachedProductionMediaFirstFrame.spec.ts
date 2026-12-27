@@ -524,7 +524,8 @@ test('shows every cached production-size list video within 200 ms', async ({
 test('shows a stored comment image within 200 ms on direct navigation and reload', async ({
   page,
 }) => {
-  const imageSource = 'https://github.com/user-attachments/assets/production-comment-image-target';
+  const imageSource =
+    'https://github.com/user-attachments/assets/production-comment-image-target';
   const commentBody = `![target](<${imageSource}>)`;
   const imageFixture = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -558,14 +559,29 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
       }),
     );
     await page.addInitScript(() => {
-      const state = window as unknown as { storedImageMeasurement?: { startedAt: number; attachedAt: number | null } };
-      state.storedImageMeasurement = { startedAt: performance.now(), attachedAt: null };
+      const state = window as unknown as {
+        storedImageMeasurement?: {
+          startedAt: number;
+          displayedAt: number | null;
+        };
+      };
+      state.storedImageMeasurement = {
+        startedAt: performance.now(),
+        displayedAt: null,
+      };
       const record = (): void => {
-        if (document.querySelector('.console-detail-body img') !== null) {
-          state.storedImageMeasurement!.attachedAt ??= performance.now();
+        const image = document.querySelector<HTMLImageElement>(
+          '.console-detail-body img',
+        );
+        if (image !== null && image.complete && image.naturalWidth > 0) {
+          state.storedImageMeasurement!.displayedAt ??= performance.now();
         }
       };
-      new MutationObserver(record).observe(document, { childList: true, subtree: true });
+      new MutationObserver(record).observe(document, {
+        childList: true,
+        subtree: true,
+      });
+      document.addEventListener('load', record, true);
     });
     await page.goto(harness.appRootUrl);
     const row = page.locator('.console-item-row').first();
@@ -577,7 +593,9 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
         () =>
           page.evaluate(async (source) => {
             const cache = await caches.open('console-image-v1');
-            return (await cache.keys()).some((entry) => new URL(entry.url).searchParams.get('url') === source);
+            return (await cache.keys()).some(
+              (entry) => new URL(entry.url).searchParams.get('url') === source,
+            );
           }, imageSource),
         { timeout: 90_000 },
       )
@@ -586,20 +604,48 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
     await page.goto('about:blank');
     await page.goto(directDetailUrl, { waitUntil: 'commit' });
     await expect(page.locator('.console-detail-body img')).toHaveCount(1);
+    await page.waitForFunction(
+      () =>
+        (
+          window as unknown as {
+            storedImageMeasurement: { displayedAt: number | null };
+          }
+        ).storedImageMeasurement.displayedAt !== null,
+    );
     const directElapsedMs = await page.evaluate(() => {
-      const measurement = (window as unknown as { storedImageMeasurement: { startedAt: number; attachedAt: number | null } }).storedImageMeasurement;
-      return measurement.attachedAt === null ? null : measurement.attachedAt - measurement.startedAt;
+      const measurement = (
+        window as unknown as {
+          storedImageMeasurement: {
+            startedAt: number;
+            displayedAt: number | null;
+          };
+        }
+      ).storedImageMeasurement;
+      return measurement.displayedAt! - measurement.startedAt;
     });
-    expect(directElapsedMs).not.toBeNull();
-    expect(directElapsedMs as number).toBeLessThanOrEqual(200);
+    expect(directElapsedMs).toBeLessThanOrEqual(200);
     await page.reload({ waitUntil: 'commit' });
     await expect(page.locator('.console-detail-body img')).toHaveCount(1);
+    await page.waitForFunction(
+      () =>
+        (
+          window as unknown as {
+            storedImageMeasurement: { displayedAt: number | null };
+          }
+        ).storedImageMeasurement.displayedAt !== null,
+    );
     const reloadElapsedMs = await page.evaluate(() => {
-      const measurement = (window as unknown as { storedImageMeasurement: { startedAt: number; attachedAt: number | null } }).storedImageMeasurement;
-      return measurement.attachedAt === null ? null : measurement.attachedAt - measurement.startedAt;
+      const measurement = (
+        window as unknown as {
+          storedImageMeasurement: {
+            startedAt: number;
+            displayedAt: number | null;
+          };
+        }
+      ).storedImageMeasurement;
+      return measurement.displayedAt! - measurement.startedAt;
     });
-    expect(reloadElapsedMs).not.toBeNull();
-    expect(reloadElapsedMs as number).toBeLessThanOrEqual(200);
+    expect(reloadElapsedMs).toBeLessThanOrEqual(200);
   } finally {
     await harness.stop();
   }
