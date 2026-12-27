@@ -22,6 +22,9 @@ const isStatusByIssueUrl = (
   !Array.isArray(value) &&
   Object.values(value).every(isIssueStatusEntry);
 
+const isLastGraphqlRemainingCount = (value: unknown): value is number | null =>
+  value === null || typeof value === 'number';
+
 const parseStatusTransitionSyncState = (
   content: string,
 ): StatusTransitionSyncState => {
@@ -40,9 +43,17 @@ const parseStatusTransitionSyncState = (
   if (!isStatusByIssueUrl(statusByIssueUrl)) {
     throw new Error(`Invalid status transition sync state: ${content}`);
   }
+  const lastGraphqlRemainingCount: unknown =
+    'lastGraphqlRemainingCount' in value
+      ? value.lastGraphqlRemainingCount
+      : null;
+  if (!isLastGraphqlRemainingCount(lastGraphqlRemainingCount)) {
+    throw new Error(`Invalid status transition sync state: ${content}`);
+  }
   return {
     pendingIssueUrls: value.pendingIssueUrls,
     statusByIssueUrl,
+    lastGraphqlRemainingCount,
   };
 };
 
@@ -61,7 +72,11 @@ export class NodeFileStatusSyncStateRepository implements StatusTransitionSyncSt
       content = await readFile(this.filePath, 'utf8');
     } catch (error) {
       if (isMissingFileError(error)) {
-        return { pendingIssueUrls: [], statusByIssueUrl: {} };
+        return {
+          pendingIssueUrls: [],
+          statusByIssueUrl: {},
+          lastGraphqlRemainingCount: null,
+        };
       }
       throw error;
     }

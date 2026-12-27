@@ -43,8 +43,31 @@ type FetchOutcome =
 const errorMessageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-const isRateLimitFailure = (error: unknown): boolean =>
-  errorMessageOf(error).toLowerCase().includes('rate limit');
+const httpStatusOf = (error: unknown): number | null => {
+  if (typeof error !== 'object' || error === null || !('response' in error)) {
+    return null;
+  }
+  const { response } = error;
+  if (
+    typeof response !== 'object' ||
+    response === null ||
+    !('status' in response) ||
+    typeof response.status !== 'number'
+  ) {
+    return null;
+  }
+  return response.status;
+};
+
+const RATE_LIMIT_HTTP_STATUSES: number[] = [403, 429];
+
+const isRateLimitFailure = (error: unknown): boolean => {
+  const status = httpStatusOf(error);
+  return (
+    errorMessageOf(error).toLowerCase().includes('rate limit') ||
+    (status !== null && RATE_LIMIT_HTTP_STATUSES.includes(status))
+  );
+};
 
 const fetchOrLogFailure = async (
   transitionRepository: IssueStatusTransitionRepository,
@@ -98,7 +121,8 @@ export class RecordIssueStatusTransitionsUseCase {
       );
     let appendedCount = 0;
     let stoppedForRateLimit = false;
-    let lastRemainingGraphqlRequestCount: number | null = null;
+    let lastRemainingGraphqlRequestCount: number | null =
+      persistedState.lastGraphqlRemainingCount ?? null;
     try {
       for (const issueUrl of candidateIssueUrls) {
         if (
@@ -138,6 +162,7 @@ export class RecordIssueStatusTransitionsUseCase {
           persistedState.statusByIssueUrl,
           input.issues,
         ),
+        lastGraphqlRemainingCount: lastRemainingGraphqlRequestCount,
       });
     }
     return {

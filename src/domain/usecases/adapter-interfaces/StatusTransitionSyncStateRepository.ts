@@ -6,6 +6,7 @@ export type IssueStatusEntry = {
 export type StatusTransitionSyncState = {
   pendingIssueUrls: string[];
   statusByIssueUrl: Record<string, IssueStatusEntry>;
+  lastGraphqlRemainingCount?: number | null;
 };
 
 export interface StatusTransitionSyncStateRepository {
