@@ -30,7 +30,9 @@ export const isInboundNewTaskBodyOf = (
   body: string,
   message: InboundMessage,
 ): boolean =>
-  body.startsWith(INBOUND_NEW_TASK_BODY_PREFIX) &&
+  body
+    .split('\n')
+    .some((line) => line.trimEnd() === INBOUND_NEW_TASK_BODY_PREFIX) &&
   body.includes(inboundTaskCommentHeaderOf(message));
 
 const inboundTaskHeaderOf = (body: string): string | null => {
