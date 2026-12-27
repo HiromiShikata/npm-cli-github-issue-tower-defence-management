@@ -1,12 +1,12 @@
 import {
-  listStoredConsoleProjectCodes,
-  replaceStoredConsoleLists,
-  readStoredConsoleLists,
-} from './consoleDeviceStore';
-import {
   parseComments,
   storeLocalItemDetailCopies,
 } from './consoleApi';
+import {
+  listStoredConsoleProjectCodes,
+  readStoredConsoleLists,
+  writeStoredConsoleLists,
+} from './consoleDeviceStore';
 import { syncConsoleProjectLists } from './consoleListSync';
 
 export const CONSOLE_PUSH_NOTIFICATION_TAG = 'tdpm-console-sync';
@@ -97,7 +97,7 @@ export const handleConsolePush = async (input: {
         await syncConsoleProjectLists({
           pjcode,
           knownStored: stored,
-          writeStored: (value) => replaceStoredConsoleLists(value),
+          writeStored: (value) => writeStoredConsoleLists(value),
           fetchLists: async (projectCode, since, signal) => {
             const response = await input.fetch(
               `/projects/${projectCode}/lists?since=${since ?? ''}`,

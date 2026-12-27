@@ -114,13 +114,6 @@ export const writeStoredConsoleLists = (
     store.put(stored);
   });
 
-export const replaceStoredConsoleLists = (
-  stored: ConsoleStoredLists,
-): Promise<void> =>
-  runTransaction('projectLists', 'readwrite', async (transaction) => {
-    transaction.objectStore('projectLists').put(stored);
-  });
-
 export const listStoredConsoleProjectCodes = async (
   factory: IDBFactory = indexedDB,
 ): Promise<string[]> => {

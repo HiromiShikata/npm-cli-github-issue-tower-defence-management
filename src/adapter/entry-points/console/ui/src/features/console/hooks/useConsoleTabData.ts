@@ -662,16 +662,16 @@ export const useConsoleTabData = (
     };
     const onVisibilityChange = (): void => {
       if (!cancelled && document.visibilityState === 'visible') {
+        const previousSnapshots =
+          snapshotRegistry.current.get(activeProjectCode);
         if (isConsoleWebPushEnabled()) {
           void readStoredConsoleLists(activeProjectCode)
             .then((stored) => {
               if (stored === null) return;
               const publishedRevision =
                 publishedRevisions.current.get(activeProjectCode) ?? -1;
-              const currentSnapshots =
-                snapshotRegistry.current.get(activeProjectCode);
-              prefetchUpdatedItems(stored, currentSnapshots);
               if (stored.revision <= publishedRevision) return;
+              prefetchUpdatedItems(stored, previousSnapshots);
               rememberStoredConsoleLists(stored);
               publish(snapshotsFromStored(stored, true), stored.revision);
             })
