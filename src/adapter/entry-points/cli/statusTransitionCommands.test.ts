@@ -17,6 +17,7 @@ const issueOf = (input: {
   number: number;
   createdAt: Date;
   updatedAt?: Date;
+  statusEnteredAt?: Date;
   isPr?: boolean;
 }): Issue => ({
   nameWithOwner: 'example-owner/example-repo',
@@ -42,12 +43,17 @@ const issueOf = (input: {
   isClosed: false,
   createdAt: input.createdAt,
   updatedAt: input.updatedAt,
+  statusEnteredAt: input.statusEnteredAt,
   author: 'example-author',
   closingIssueReferenceUrls: [],
   plainCrossRepoIssueReferenceUrls: [],
   agent: null,
   stateReason: null,
 });
+
+type RecorderInput = Parameters<
+  StatusTransitionRecorder['recordChangedIssueUrls']
+>[0];
 
 const recorderFakeOf = (
   outcome:
@@ -57,13 +63,13 @@ const recorderFakeOf = (
         >;
       }
     | { reject: Error },
-): { recorder: StatusTransitionRecorder; recordedUrlLists: string[][] } => {
-  const recordedUrlLists: string[][] = [];
+): { recorder: StatusTransitionRecorder; recordedInputs: RecorderInput[] } => {
+  const recordedInputs: RecorderInput[] = [];
   return {
-    recordedUrlLists,
+    recordedInputs,
     recorder: {
-      recordChangedIssueUrls: async (changedIssueUrls) => {
-        recordedUrlLists.push(changedIssueUrls);
+      recordChangedIssueUrls: async (input) => {
+        recordedInputs.push(input);
         if ('reject' in outcome) {
           throw outcome.reject;
         }
@@ -255,6 +261,7 @@ describe('renderStatusTransitionCsvOfFile', () => {
 
 describe('backfillStatusTransitionsOfIssues', () => {
   const since = '2026-01-05';
+  const projectId = 'PVT_example_1';
 
   const selectionIssues: Issue[] = [
     issueOf({
@@ -264,6 +271,7 @@ describe('backfillStatusTransitionsOfIssues', () => {
     issueOf({
       number: 2,
       createdAt: new Date('2026-01-05T00:00:00Z'),
+      statusEnteredAt: new Date('2026-01-04T08:30:00Z'),
     }),
     issueOf({
       number: 3,
@@ -282,34 +290,69 @@ describe('backfillStatusTransitionsOfIssues', () => {
     }),
   ];
 
+  const allIssueStatuses = [
+    {
+      issueUrl: issueUrlOf(1),
+      status: 'Preparation',
+      statusEnteredAt: null,
+    },
+    {
+      issueUrl: issueUrlOf(2),
+      status: 'Preparation',
+      statusEnteredAt: '2026-01-04T08:30:00.000Z',
+    },
+    {
+      issueUrl: issueUrlOf(3),
+      status: 'Preparation',
+      statusEnteredAt: null,
+    },
+    {
+      issueUrl: issueUrlOf(4),
+      status: 'Preparation',
+      statusEnteredAt: null,
+    },
+    {
+      issueUrl: issueUrlOf(5),
+      status: 'Preparation',
+      statusEnteredAt: null,
+    },
+  ];
+
   const canned = {
     appendedCount: 3,
     stoppedForRateLimit: false,
     pendingIssueUrls: [],
   };
 
-  test('selects the issues created or updated on or after since, skips pull requests, and returns the recorder result', async () => {
-    const { recorder, recordedUrlLists } = recorderFakeOf({ resolve: canned });
+  test('selects the issues created or updated on or after since, skips pull requests, passes every loaded issue status and the projectId to the recorder, and returns the recorder result', async () => {
+    const { recorder, recordedInputs } = recorderFakeOf({ resolve: canned });
 
     const output = await backfillStatusTransitionsOfIssues({
       issues: selectionIssues,
       since,
       recorder,
+      projectId,
     });
 
     expect({
       selectedIssueUrls: output.selectedIssueUrls,
       result: output.result,
-      recordedUrlLists,
+      recordedInputs,
     }).toEqual({
       selectedIssueUrls: [issueUrlOf(2), issueUrlOf(3)],
       result: canned,
-      recordedUrlLists: [[issueUrlOf(2), issueUrlOf(3)]],
+      recordedInputs: [
+        {
+          candidateIssueUrls: [issueUrlOf(2), issueUrlOf(3)],
+          issues: allIssueStatuses,
+          projectId,
+        },
+      ],
     });
   });
 
-  test('when no issue qualifies, the recorder is still called once with an empty list', async () => {
-    const { recorder, recordedUrlLists } = recorderFakeOf({ resolve: canned });
+  test('when no issue qualifies, the recorder is still called once with an empty candidate list and the loaded issue statuses', async () => {
+    const { recorder, recordedInputs } = recorderFakeOf({ resolve: canned });
 
     const output = await backfillStatusTransitionsOfIssues({
       issues: [
@@ -317,32 +360,52 @@ describe('backfillStatusTransitionsOfIssues', () => {
       ],
       since,
       recorder,
+      projectId,
     });
 
     expect({
       selectedIssueUrls: output.selectedIssueUrls,
-      recordedUrlLists,
+      recordedInputs,
     }).toEqual({
       selectedIssueUrls: [],
-      recordedUrlLists: [[]],
+      recordedInputs: [
+        {
+          candidateIssueUrls: [],
+          issues: [
+            {
+              issueUrl: issueUrlOf(9),
+              status: 'Preparation',
+              statusEnteredAt: null,
+            },
+          ],
+          projectId,
+        },
+      ],
     });
   });
 
-  test('an unparseable since selects no issue, because validation is the job of parseBackfillSince', async () => {
-    const { recorder, recordedUrlLists } = recorderFakeOf({ resolve: canned });
+  test('an unparseable since selects no candidate, because validation is the job of parseBackfillSince', async () => {
+    const { recorder, recordedInputs } = recorderFakeOf({ resolve: canned });
 
     const output = await backfillStatusTransitionsOfIssues({
       issues: selectionIssues,
       since: '2026-02-30',
       recorder,
+      projectId,
     });
 
     expect({
       selectedIssueUrls: output.selectedIssueUrls,
-      recordedUrlLists,
+      recordedInputs,
     }).toEqual({
       selectedIssueUrls: [],
-      recordedUrlLists: [[]],
+      recordedInputs: [
+        {
+          candidateIssueUrls: [],
+          issues: allIssueStatuses,
+          projectId,
+        },
+      ],
     });
   });
 
@@ -356,6 +419,7 @@ describe('backfillStatusTransitionsOfIssues', () => {
         issues: selectionIssues,
         since,
         recorder,
+        projectId,
       }),
     ).rejects.toThrow('example recorder failure');
   });

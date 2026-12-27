@@ -1,108 +1,109 @@
-import {
-  type IssueStatusSnapshot,
-  selectStatusChangedIssueUrls,
-} from './selectStatusChangedIssueUrls';
+import { selectStatusChangedIssueUrls } from './selectStatusChangedIssueUrls';
+
+type SelectInput = Parameters<typeof selectStatusChangedIssueUrls>[0];
+type CurrentIssue = SelectInput['issues'][number];
+type StoredStatus = SelectInput['statusByIssueUrl'][string];
 
 const urlOne = 'https://github.com/example-owner/example-repo/issues/1';
 const urlTwo = 'https://github.com/example-owner/example-repo/issues/2';
 const urlThree = 'https://github.com/example-owner/example-repo/issues/3';
 
-const firstInstant = new Date('2026-01-05T00:00:00Z');
-const laterInstant = new Date('2026-01-05T01:00:00Z');
+const firstInstant = '2026-01-05T00:00:00.000Z';
+const laterInstant = '2026-01-05T01:00:00.000Z';
 
-const snapshotOf = (
-  url: string,
-  status: string | null,
-  statusEnteredAt?: Date | null,
-): IssueStatusSnapshot => ({ url, status, statusEnteredAt });
+const issueOf = (
+  issueUrl: string,
+  status: string,
+  statusEnteredAt: string | null,
+): CurrentIssue => ({ issueUrl, status, statusEnteredAt });
+
+const storedOf = (
+  status: string,
+  statusEnteredAt: string | null,
+): StoredStatus => ({ status, statusEnteredAt });
 
 const cases: {
   name: string;
-  previousIssues: IssueStatusSnapshot[];
-  currentIssues: IssueStatusSnapshot[];
-  expectedUrls: string[];
+  issues: CurrentIssue[];
+  statusByIssueUrl: SelectInput['statusByIssueUrl'];
+  expectedIssueUrls: string[];
 }[] = [
   {
-    name: 'an issue absent from the previous snapshot is selected',
-    previousIssues: [],
-    currentIssues: [snapshotOf(urlOne, 'Preparation', firstInstant)],
-    expectedUrls: [urlOne],
+    name: 'an issue with no stored entry is selected',
+    issues: [issueOf(urlOne, 'Preparation', firstInstant)],
+    statusByIssueUrl: {},
+    expectedIssueUrls: [urlOne],
   },
   {
-    name: 'an issue with the same status and the same statusEnteredAt is not selected',
-    previousIssues: [snapshotOf(urlOne, 'Preparation', firstInstant)],
-    currentIssues: [snapshotOf(urlOne, 'Preparation', firstInstant)],
-    expectedUrls: [],
+    name: 'an issue whose status and statusEnteredAt match its stored entry is not selected',
+    issues: [issueOf(urlOne, 'Preparation', firstInstant)],
+    statusByIssueUrl: { [urlOne]: storedOf('Preparation', firstInstant) },
+    expectedIssueUrls: [],
   },
   {
     name: 'an issue whose status changed is selected',
-    previousIssues: [snapshotOf(urlOne, 'Preparation', firstInstant)],
-    currentIssues: [snapshotOf(urlOne, 'Awaiting Owner', firstInstant)],
-    expectedUrls: [urlOne],
+    issues: [issueOf(urlOne, 'Awaiting Owner', firstInstant)],
+    statusByIssueUrl: { [urlOne]: storedOf('Preparation', firstInstant) },
+    expectedIssueUrls: [urlOne],
   },
   {
     name: 'an issue whose statusEnteredAt changed while its status stayed the same is selected',
-    previousIssues: [snapshotOf(urlOne, 'Preparation', firstInstant)],
-    currentIssues: [snapshotOf(urlOne, 'Preparation', laterInstant)],
-    expectedUrls: [urlOne],
+    issues: [issueOf(urlOne, 'Preparation', laterInstant)],
+    statusByIssueUrl: { [urlOne]: storedOf('Preparation', firstInstant) },
+    expectedIssueUrls: [urlOne],
   },
   {
-    name: 'equal statusEnteredAt instants held in different Date objects are not a change',
-    previousIssues: [snapshotOf(urlOne, 'Preparation', new Date(firstInstant))],
-    currentIssues: [snapshotOf(urlOne, 'Preparation', new Date(firstInstant))],
-    expectedUrls: [],
+    name: 'a null statusEnteredAt on both sides is unchanged, so the issue is not selected',
+    issues: [issueOf(urlOne, 'Done', null)],
+    statusByIssueUrl: { [urlOne]: storedOf('Done', null) },
+    expectedIssueUrls: [],
   },
   {
-    name: 'a missing and a null statusEnteredAt are the same, so the issue is not selected',
-    previousIssues: [snapshotOf(urlOne, 'Done')],
-    currentIssues: [snapshotOf(urlOne, 'Done', null)],
-    expectedUrls: [],
+    name: 'a null stored statusEnteredAt against a timestamp is selected',
+    issues: [issueOf(urlOne, 'Done', firstInstant)],
+    statusByIssueUrl: { [urlOne]: storedOf('Done', null) },
+    expectedIssueUrls: [urlOne],
   },
   {
-    name: 'a null previous statusEnteredAt against a timestamp is selected',
-    previousIssues: [snapshotOf(urlOne, 'Done', null)],
-    currentIssues: [snapshotOf(urlOne, 'Done', firstInstant)],
-    expectedUrls: [urlOne],
+    name: 'a stored timestamp against a null statusEnteredAt is selected',
+    issues: [issueOf(urlOne, 'Done', null)],
+    statusByIssueUrl: { [urlOne]: storedOf('Done', firstInstant) },
+    expectedIssueUrls: [urlOne],
   },
   {
-    name: 'a null status changing to a status is selected',
-    previousIssues: [snapshotOf(urlOne, null, null)],
-    currentIssues: [snapshotOf(urlOne, 'Done', null)],
-    expectedUrls: [urlOne],
+    name: 'a stored issue absent from the input is not selected',
+    issues: [],
+    statusByIssueUrl: { [urlOne]: storedOf('Preparation', firstInstant) },
+    expectedIssueUrls: [],
   },
   {
-    name: 'an issue present only in the previous snapshot is not selected',
-    previousIssues: [snapshotOf(urlOne, 'Preparation', firstInstant)],
-    currentIssues: [],
-    expectedUrls: [],
-  },
-  {
-    name: 'the selected urls keep the order of the current snapshot',
-    previousIssues: [
-      snapshotOf(urlOne, 'Preparation', firstInstant),
-      snapshotOf(urlTwo, 'Preparation', firstInstant),
+    name: 'the selected urls keep the order of the input issues',
+    issues: [
+      issueOf(urlTwo, 'Awaiting Owner', laterInstant),
+      issueOf(urlOne, 'Preparation', firstInstant),
+      issueOf(urlThree, 'Preparation', firstInstant),
     ],
-    currentIssues: [
-      snapshotOf(urlOne, 'Preparation', firstInstant),
-      snapshotOf(urlTwo, 'Awaiting Owner', laterInstant),
-      snapshotOf(urlThree, 'Preparation', firstInstant),
-    ],
-    expectedUrls: [urlTwo, urlThree],
+    statusByIssueUrl: {
+      [urlOne]: storedOf('Preparation', firstInstant),
+      [urlTwo]: storedOf('Preparation', firstInstant),
+    },
+    expectedIssueUrls: [urlTwo, urlThree],
   },
 ];
 
-test('selectStatusChangedIssueUrls returns the urls of current issues that are new or changed in status or statusEnteredAt', () => {
-  const results = cases.map((testCase) => ({
-    name: testCase.name,
-    urls: selectStatusChangedIssueUrls({
-      previousIssues: testCase.previousIssues,
-      currentIssues: testCase.currentIssues,
-    }),
-  }));
-  expect(results).toEqual(
+test('selectStatusChangedIssueUrls returns the urls of input issues that are new or changed in status or statusEnteredAt, in input order', () => {
+  expect(
     cases.map((testCase) => ({
       name: testCase.name,
-      urls: testCase.expectedUrls,
+      selectedIssueUrls: selectStatusChangedIssueUrls({
+        issues: testCase.issues,
+        statusByIssueUrl: testCase.statusByIssueUrl,
+      }),
+    })),
+  ).toEqual(
+    cases.map((testCase) => ({
+      name: testCase.name,
+      selectedIssueUrls: testCase.expectedIssueUrls,
     })),
   );
 });

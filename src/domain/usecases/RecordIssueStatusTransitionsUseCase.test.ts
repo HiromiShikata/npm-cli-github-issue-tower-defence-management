@@ -1,5 +1,13 @@
 import type { StatusTransitionRecord } from '../entities/StatusTransition';
 import { RecordIssueStatusTransitionsUseCase } from './RecordIssueStatusTransitionsUseCase';
+import type {
+  StatusTransitionSyncState,
+  StatusTransitionSyncStateRepository,
+} from './adapter-interfaces/StatusTransitionSyncStateRepository';
+
+type RunInput = Parameters<RecordIssueStatusTransitionsUseCase['run']>[0];
+type StatusSnapshot = RunInput['issues'][number];
+type StoredStatuses = StatusTransitionSyncState['statusByIssueUrl'];
 
 const issueUrl = (issueNumber: number): string =>
   `https://github.com/example-owner/example-repo/issues/${issueNumber}`;
@@ -17,6 +25,16 @@ const record = (
   transitionedAt: `2026-01-05T10:0${minute}:00Z`,
 });
 
+const statusSnapshotOf = (
+  issueNumber: number,
+  status: string,
+  statusEnteredAt: string | null,
+): StatusSnapshot => ({
+  issueUrl: issueUrl(issueNumber),
+  status,
+  statusEnteredAt,
+});
+
 const r1 = record(1, 0);
 const r1Later = record(1, 1);
 const r2 = record(2, 0);
@@ -32,9 +50,66 @@ const ok = (
 ): CannedResponse => ({ kind: 'ok', transitions, remaining });
 const fail: CannedResponse = { kind: 'throw' };
 
-type Scenario = {
+const inMemorySyncStateRepository = (initial: StatusTransitionSyncState) => {
+  let current: StatusTransitionSyncState = initial;
+  const writtenStates: StatusTransitionSyncState[] = [];
+  let readCount = 0;
+  const repository: StatusTransitionSyncStateRepository = {
+    read: async () => {
+      readCount++;
+      return current;
+    },
+    write: async (state) => {
+      writtenStates.push(state);
+      current = state;
+    },
+  };
+  return {
+    repository,
+    writtenStates,
+    readCount: (): number => readCount,
+    current: (): StatusTransitionSyncState => current,
+  };
+};
+
+const useCaseWith = (fixture: {
+  responses: Record<string, CannedResponse>;
+  initialLogRecords: StatusTransitionRecord[];
+  initialState: StatusTransitionSyncState;
+}) => {
+  const fetchedIssueUrls: string[] = [];
+  const storedLogRecords: StatusTransitionRecord[] = [
+    ...fixture.initialLogRecords,
+  ];
+  const syncState = inMemorySyncStateRepository(fixture.initialState);
+  const useCase = new RecordIssueStatusTransitionsUseCase({
+    transitionRepository: {
+      fetchStatusTransitionsOfIssue: async (url: string) => {
+        fetchedIssueUrls.push(url);
+        const response = fixture.responses[url];
+        if (response === undefined || response.kind === 'throw') {
+          throw new Error(`fetch failed for ${url}`);
+        }
+        return {
+          transitions: response.transitions,
+          remainingGraphqlRequestCount: response.remaining,
+        };
+      },
+    },
+    transitionLog: {
+      readAll: async () => [...storedLogRecords],
+      append: async (records: StatusTransitionRecord[]) => {
+        storedLogRecords.push(...records);
+      },
+    },
+    syncStateRepository: syncState.repository,
+  });
+  return { useCase, fetchedIssueUrls, storedLogRecords, syncState };
+};
+
+type FetchScenario = {
   name: string;
-  changedIssueUrls: string[];
+  candidateIssueUrls: string[];
   graphqlRateLimitFloor: number;
   persistedPendingIssueUrls: string[];
   initialLogRecords: StatusTransitionRecord[];
@@ -48,10 +123,10 @@ type Scenario = {
   };
 };
 
-const scenarios: Scenario[] = [
+const fetchScenarios: FetchScenario[] = [
   {
-    name: 'each changed issue is fetched once in order and its records are appended',
-    changedIssueUrls: [issueUrl(1), issueUrl(2)],
+    name: 'each candidate issue is fetched once in order and its records are appended',
+    candidateIssueUrls: [issueUrl(1), issueUrl(2)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [],
     initialLogRecords: [],
@@ -65,8 +140,8 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'changed issues come first, then persisted pending issues not already listed',
-    changedIssueUrls: [issueUrl(2), issueUrl(3)],
+    name: 'candidate issues come first, then persisted pending issues not already listed',
+    candidateIssueUrls: [issueUrl(2), issueUrl(3)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [issueUrl(1), issueUrl(2)],
     initialLogRecords: [],
@@ -84,8 +159,8 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'a changed issue listed twice is fetched once',
-    changedIssueUrls: [issueUrl(1), issueUrl(1)],
+    name: 'a candidate issue listed twice is fetched once',
+    candidateIssueUrls: [issueUrl(1), issueUrl(1)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [issueUrl(1)],
     initialLogRecords: [],
@@ -100,7 +175,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: 'records already in the log are not appended again',
-    changedIssueUrls: [issueUrl(1)],
+    candidateIssueUrls: [issueUrl(1)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [],
     initialLogRecords: [r1],
@@ -115,7 +190,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: 'records repeated within one fetch are appended once',
-    changedIssueUrls: [issueUrl(1)],
+    candidateIssueUrls: [issueUrl(1)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [],
     initialLogRecords: [],
@@ -130,7 +205,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: 'a failed fetch stays pending while the other issues still run',
-    changedIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
+    candidateIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [],
     initialLogRecords: [],
@@ -149,7 +224,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: 'a persisted pending issue that fails again stays pending',
-    changedIssueUrls: [],
+    candidateIssueUrls: [],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [issueUrl(5)],
     initialLogRecords: [],
@@ -164,7 +239,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: 'a persisted pending issue that succeeds is removed from pending',
-    changedIssueUrls: [],
+    candidateIssueUrls: [],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [issueUrl(1)],
     initialLogRecords: [],
@@ -179,7 +254,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: 'a remaining count of 499 with floor 500 stops before the next fetch',
-    changedIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
+    candidateIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [],
     initialLogRecords: [],
@@ -194,7 +269,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: 'a remaining count of 500 with floor 500 does not stop',
-    changedIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
+    candidateIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [],
     initialLogRecords: [],
@@ -213,7 +288,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: 'a remaining count of 501 with floor 500 does not stop',
-    changedIssueUrls: [issueUrl(1), issueUrl(2)],
+    candidateIssueUrls: [issueUrl(1), issueUrl(2)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [],
     initialLogRecords: [],
@@ -231,7 +306,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: 'the remaining count of the last successful fetch decides, a failure in between does not reset it',
-    changedIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
+    candidateIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [],
     initialLogRecords: [],
@@ -250,7 +325,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: 'a failure before any successful fetch does not stop the run',
-    changedIssueUrls: [issueUrl(1), issueUrl(2)],
+    candidateIssueUrls: [issueUrl(1), issueUrl(2)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [],
     initialLogRecords: [],
@@ -267,8 +342,8 @@ const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'a stop keeps unfetched changed issues ahead of persisted pending issues',
-    changedIssueUrls: [issueUrl(1), issueUrl(2)],
+    name: 'a stop keeps unfetched candidate issues ahead of persisted pending issues',
+    candidateIssueUrls: [issueUrl(1), issueUrl(2)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [issueUrl(5)],
     initialLogRecords: [],
@@ -283,7 +358,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: 'a stop after a failed fetch keeps the failed issue pending as well',
-    changedIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
+    candidateIssueUrls: [issueUrl(1), issueUrl(2), issueUrl(3)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [],
     initialLogRecords: [],
@@ -301,7 +376,7 @@ const scenarios: Scenario[] = [
   },
   {
     name: 'a remaining count under the floor after the last candidate does not report a stop',
-    changedIssueUrls: [issueUrl(1)],
+    candidateIssueUrls: [issueUrl(1)],
     graphqlRateLimitFloor: 500,
     persistedPendingIssueUrls: [],
     initialLogRecords: [],
@@ -316,64 +391,171 @@ const scenarios: Scenario[] = [
   },
 ];
 
+type SnapshotScenario = {
+  name: string;
+  candidateIssueUrls: string[];
+  issues: StatusSnapshot[];
+  persistedPendingIssueUrls: string[];
+  persistedStatusByIssueUrl: StoredStatuses;
+  responses: Record<string, CannedResponse>;
+  expected: {
+    pendingIssueUrls: string[];
+    statusByIssueUrl: StoredStatuses;
+  };
+};
+
+const snapshotScenarios: SnapshotScenario[] = [
+  {
+    name: 'the written state holds the status and statusEnteredAt of every given issue',
+    candidateIssueUrls: [issueUrl(1), issueUrl(2)],
+    issues: [
+      statusSnapshotOf(1, 'Preparation', '2026-01-05T09:00:00.000Z'),
+      statusSnapshotOf(2, 'Awaiting Owner', null),
+    ],
+    persistedPendingIssueUrls: [],
+    persistedStatusByIssueUrl: {},
+    responses: { [issueUrl(1)]: ok([r1], 4000), [issueUrl(2)]: ok([r2], 4000) },
+    expected: {
+      pendingIssueUrls: [],
+      statusByIssueUrl: {
+        [issueUrl(1)]: {
+          status: 'Preparation',
+          statusEnteredAt: '2026-01-05T09:00:00.000Z',
+        },
+        [issueUrl(2)]: { status: 'Awaiting Owner', statusEnteredAt: null },
+      },
+    },
+  },
+  {
+    name: 'a stored status of an issue that is not in the given issues is kept',
+    candidateIssueUrls: [issueUrl(1)],
+    issues: [statusSnapshotOf(1, 'Preparation', null)],
+    persistedPendingIssueUrls: [],
+    persistedStatusByIssueUrl: {
+      [issueUrl(9)]: {
+        status: 'Done',
+        statusEnteredAt: '2026-01-04T09:00:00.000Z',
+      },
+    },
+    responses: { [issueUrl(1)]: ok([r1], 4000) },
+    expected: {
+      pendingIssueUrls: [],
+      statusByIssueUrl: {
+        [issueUrl(1)]: { status: 'Preparation', statusEnteredAt: null },
+        [issueUrl(9)]: {
+          status: 'Done',
+          statusEnteredAt: '2026-01-04T09:00:00.000Z',
+        },
+      },
+    },
+  },
+  {
+    name: 'a stored status of an issue is replaced by the given status when its fetch succeeds',
+    candidateIssueUrls: [issueUrl(1)],
+    issues: [statusSnapshotOf(1, 'Preparation', null)],
+    persistedPendingIssueUrls: [],
+    persistedStatusByIssueUrl: {
+      [issueUrl(1)]: { status: 'Awaiting Owner', statusEnteredAt: null },
+    },
+    responses: { [issueUrl(1)]: ok([r1], 4000) },
+    expected: {
+      pendingIssueUrls: [],
+      statusByIssueUrl: {
+        [issueUrl(1)]: { status: 'Preparation', statusEnteredAt: null },
+      },
+    },
+  },
+  {
+    name: 'an issue whose fetch failed is written with its new status and stays pending',
+    candidateIssueUrls: [issueUrl(1)],
+    issues: [statusSnapshotOf(1, 'Preparation', null)],
+    persistedPendingIssueUrls: [],
+    persistedStatusByIssueUrl: {
+      [issueUrl(1)]: { status: 'Awaiting Owner', statusEnteredAt: null },
+    },
+    responses: { [issueUrl(1)]: fail },
+    expected: {
+      pendingIssueUrls: [issueUrl(1)],
+      statusByIssueUrl: {
+        [issueUrl(1)]: { status: 'Preparation', statusEnteredAt: null },
+      },
+    },
+  },
+  {
+    name: 'the given statuses are written even when the rate-limit stop leaves an issue unfetched',
+    candidateIssueUrls: [issueUrl(1), issueUrl(2)],
+    issues: [
+      statusSnapshotOf(1, 'Preparation', null),
+      statusSnapshotOf(2, 'Awaiting Owner', null),
+    ],
+    persistedPendingIssueUrls: [],
+    persistedStatusByIssueUrl: {},
+    responses: { [issueUrl(1)]: ok([r1], 499) },
+    expected: {
+      pendingIssueUrls: [issueUrl(2)],
+      statusByIssueUrl: {
+        [issueUrl(1)]: { status: 'Preparation', statusEnteredAt: null },
+        [issueUrl(2)]: { status: 'Awaiting Owner', statusEnteredAt: null },
+      },
+    },
+  },
+  {
+    name: 'a persisted pending issue missing from the given issues keeps its stored status',
+    candidateIssueUrls: [],
+    issues: [],
+    persistedPendingIssueUrls: [issueUrl(5)],
+    persistedStatusByIssueUrl: {
+      [issueUrl(5)]: { status: 'Done', statusEnteredAt: null },
+    },
+    responses: { [issueUrl(5)]: fail },
+    expected: {
+      pendingIssueUrls: [issueUrl(5)],
+      statusByIssueUrl: {
+        [issueUrl(5)]: { status: 'Done', statusEnteredAt: null },
+      },
+    },
+  },
+];
+
 describe('RecordIssueStatusTransitionsUseCase', () => {
   test('fetches one issue per call, appends only new records, keeps failed and unfetched issues pending, and stops at the rate-limit floor', async () => {
-    for (const scenario of scenarios) {
-      const fetchedIssueUrls: string[] = [];
-      const storedLogRecords: StatusTransitionRecord[] = [
-        ...scenario.initialLogRecords,
-      ];
-      const writtenPendingLists: string[][] = [];
-      let pendingIssueUrls: string[] = [...scenario.persistedPendingIssueUrls];
-      let stateReadCount = 0;
-
-      const useCase = new RecordIssueStatusTransitionsUseCase({
-        transitionRepository: {
-          fetchStatusTransitionsOfIssue: async (url: string) => {
-            fetchedIssueUrls.push(url);
-            const response = scenario.responses[url];
-            if (response === undefined || response.kind === 'throw') {
-              throw new Error(`fetch failed for ${url}`);
-            }
-            return {
-              transitions: response.transitions,
-              remainingGraphqlRequestCount: response.remaining,
-            };
+    const results = [];
+    for (const scenario of fetchScenarios) {
+      const { useCase, fetchedIssueUrls, storedLogRecords, syncState } =
+        useCaseWith({
+          responses: scenario.responses,
+          initialLogRecords: scenario.initialLogRecords,
+          initialState: {
+            pendingIssueUrls: scenario.persistedPendingIssueUrls,
+            statusByIssueUrl: {},
           },
-        },
-        transitionLog: {
-          readAll: async () => [...storedLogRecords],
-          append: async (records: StatusTransitionRecord[]) => {
-            storedLogRecords.push(...records);
-          },
-        },
-        syncStateRepository: {
-          read: async () => {
-            stateReadCount++;
-            return { pendingIssueUrls: [...pendingIssueUrls] };
-          },
-          write: async (state: { pendingIssueUrls: string[] }) => {
-            writtenPendingLists.push([...state.pendingIssueUrls]);
-            pendingIssueUrls = [...state.pendingIssueUrls];
-          },
-        },
-      });
+        });
 
       const result = await useCase.run({
-        changedIssueUrls: scenario.changedIssueUrls,
+        candidateIssueUrls: scenario.candidateIssueUrls,
+        issues: [],
         graphqlRateLimitFloor: scenario.graphqlRateLimitFloor,
         projectId,
       });
 
-      expect({
+      results.push({
         case: scenario.name,
         fetchedIssueUrls,
-        result,
+        result: {
+          appendedCount: result.appendedCount,
+          stoppedForRateLimit: result.stoppedForRateLimit,
+          pendingIssueUrls: result.pendingIssueUrls,
+        },
         finalLogRecords: storedLogRecords,
-        stateReadCount,
+        stateReadCount: syncState.readCount(),
         lastWrittenPendingIssueUrls:
-          writtenPendingLists[writtenPendingLists.length - 1],
-      }).toEqual({
+          syncState.writtenStates[syncState.writtenStates.length - 1]
+            ?.pendingIssueUrls,
+      });
+    }
+
+    expect(results).toEqual(
+      fetchScenarios.map((scenario) => ({
         case: scenario.name,
         fetchedIssueUrls: scenario.expected.fetchedIssueUrls,
         result: {
@@ -384,8 +566,47 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
         finalLogRecords: scenario.expected.finalLogRecords,
         stateReadCount: 1,
         lastWrittenPendingIssueUrls: scenario.expected.pendingIssueUrls,
+      })),
+    );
+  });
+
+  test('the written state holds the given issues statuses, keeps stored statuses of other issues, and keeps failed and unfetched issues pending', async () => {
+    const results = [];
+    for (const scenario of snapshotScenarios) {
+      const { useCase, syncState } = useCaseWith({
+        responses: scenario.responses,
+        initialLogRecords: [],
+        initialState: {
+          pendingIssueUrls: scenario.persistedPendingIssueUrls,
+          statusByIssueUrl: scenario.persistedStatusByIssueUrl,
+        },
+      });
+
+      const result = await useCase.run({
+        candidateIssueUrls: scenario.candidateIssueUrls,
+        issues: scenario.issues,
+        graphqlRateLimitFloor: 500,
+        projectId,
+      });
+
+      results.push({
+        case: scenario.name,
+        result: { pendingIssueUrls: result.pendingIssueUrls },
+        lastWrittenState:
+          syncState.writtenStates[syncState.writtenStates.length - 1],
       });
     }
+
+    expect(results).toEqual(
+      snapshotScenarios.map((scenario) => ({
+        case: scenario.name,
+        result: { pendingIssueUrls: scenario.expected.pendingIssueUrls },
+        lastWrittenState: {
+          pendingIssueUrls: scenario.expected.pendingIssueUrls,
+          statusByIssueUrl: scenario.expected.statusByIssueUrl,
+        },
+      })),
+    );
   });
 
   test('every status transition fetch of a run is scoped to the projectId given to that run', async () => {
@@ -405,13 +626,14 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
         append: async () => undefined,
       },
       syncStateRepository: {
-        read: async () => ({ pendingIssueUrls: [] }),
+        read: async () => ({ pendingIssueUrls: [], statusByIssueUrl: {} }),
         write: async () => undefined,
       },
     });
 
     const result = await useCase.run({
-      changedIssueUrls: [issueUrl(1), issueUrl(2)],
+      candidateIssueUrls: [issueUrl(1), issueUrl(2)],
+      issues: [],
       graphqlRateLimitFloor: 500,
       projectId: otherProjectId,
     });
@@ -438,14 +660,15 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
         append: async () => undefined,
       },
       syncStateRepository: {
-        read: async () => ({ pendingIssueUrls: [] }),
+        read: async () => ({ pendingIssueUrls: [], statusByIssueUrl: {} }),
         write: async () => undefined,
       },
     });
 
     await expect(
       useCase.run({
-        changedIssueUrls: [issueUrl(1)],
+        candidateIssueUrls: [issueUrl(1)],
+        issues: [],
         graphqlRateLimitFloor: 500,
         projectId,
       }),
