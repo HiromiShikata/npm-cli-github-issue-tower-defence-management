@@ -3,6 +3,7 @@ import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { mock } from 'jest-mock-extended';
+import type { LiveSessionRepository } from '../../../domain/usecases/adapter-interfaces/LiveSessionRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { CONSOLE_REQUEST_BODY_MAX_BYTES } from './consoleRequestBody';
 import { startWebServer, stopWebServer } from './webServer';
@@ -13,6 +14,7 @@ const postRaw = (
   server: http.Server,
   requestPath: string,
   payload: Buffer,
+  contentType = 'application/json',
 ): Promise<{
   statusCode: number;
   body: string;
@@ -29,7 +31,7 @@ const postRaw = (
         path: `${requestPath}?k=${token}`,
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
+          'Content-Type': contentType,
           'Content-Length': payload.byteLength,
         },
       },
@@ -92,6 +94,40 @@ describe('console HTTP request body limit', () => {
       error: 'request body is too large',
     });
     expect(result.connection).toBe('close');
+  });
+
+  it('answers an oversized SDP offer on the live sessions route with HTTP 413 before relaying it', async () => {
+    await stopWebServer(server);
+    const liveSessionRepository = mock<LiveSessionRepository>();
+    server = await startWebServer({
+      accessToken: token,
+      uiDistDir: path.join(dataDirectory, 'ui-dist'),
+      consoleDataOutputDir: dataDirectory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository: mock<IssueRepository>(),
+      resolveProject: async () => null,
+      isPjcodeConfigured: () => false,
+      liveSessionRepository,
+      port: 0,
+    });
+    const oversized = Buffer.alloc(CONSOLE_REQUEST_BODY_MAX_BYTES + 1, 0x61);
+
+    const result = await postRaw(
+      server,
+      '/api/live/sessions',
+      oversized,
+      'application/sdp',
+    );
+
+    expect(result.statusCode).toBe(413);
+    expect(JSON.parse(result.body)).toEqual({
+      error: 'request body is too large',
+    });
+    expect(result.connection).toBe('close');
+    expect(liveSessionRepository.createFromSdpOffer).not.toHaveBeenCalled();
   });
 
   it('still parses a normal authenticated body and reaches the operation handler', async () => {
