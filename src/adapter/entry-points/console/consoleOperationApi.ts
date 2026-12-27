@@ -1052,14 +1052,17 @@ const ownerSeenForProjectField = async (
   return { [field]: issue?.[field] ?? null };
 };
 
-const rateLimitedWritePreReadIssueUrls = new Set<string>();
+type RateLimitedWritePreReadIssueUrls = Set<string>;
 
-const consumeRateLimitedWritePreRead = (issueUrl: string): boolean =>
-  rateLimitedWritePreReadIssueUrls.delete(issueUrl);
+const consumeRateLimitedWritePreRead = (
+  issueUrls: RateLimitedWritePreReadIssueUrls,
+  issueUrl: string,
+): boolean => issueUrls.delete(issueUrl);
 
 const readIssueForWritePreRead = async (
   issueRepository: IssueRepository,
   issueUrl: string,
+  rateLimitedIssueUrls?: RateLimitedWritePreReadIssueUrls,
 ): Promise<Issue | null> => {
   try {
     return await issueRepository.getIssueByUrlForWritePreRead(issueUrl);
@@ -1071,7 +1074,7 @@ const readIssueForWritePreRead = async (
       if (!(fallbackError instanceof GitHubRateLimitError)) throw fallbackError;
       const repositoryReference = extractRepositoryReference(issueUrl);
       if (repositoryReference === null) throw fallbackError;
-      rateLimitedWritePreReadIssueUrls.add(issueUrl);
+      rateLimitedIssueUrls?.add(issueUrl);
       const issueNumberMatch = /\/(?:issues|pull)\/(\d+)(?:$|[/?#])/.exec(
         issueUrl,
       );
@@ -1173,8 +1176,13 @@ const isHeadChangedRejectionError = (error: unknown): boolean =>
 const addChoreLabel = async (
   issueRepository: IssueRepository,
   issueUrl: string,
+  rateLimitedIssueUrls: RateLimitedWritePreReadIssueUrls,
 ): Promise<ConsoleOperationResponse | null> => {
-  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
+  const issue = await readIssueForWritePreRead(
+    issueRepository,
+    issueUrl,
+    rateLimitedIssueUrls,
+  );
   if (issue === null) {
     return badGateway(`issue "${issueUrl}" could not be loaded`);
   }
@@ -1221,6 +1229,7 @@ const handleReviewImpl = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
+  const rateLimitedIssueUrls = new Set<string>();
   const action = body.action;
   const prUrl = body.prUrl;
   const projectItemId = body.projectItemId;
@@ -1350,34 +1359,43 @@ const handleReviewImpl = async (
     await readIssueForWritePreRead(
       context.resolveIssueRepository(issueUrl),
       issueUrl,
+      rateLimitedIssueUrls,
     );
-    const skipProjectItemValidation = consumeRateLimitedWritePreRead(issueUrl);
-    const linkFailure = skipProjectItemValidation
-      ? null
-      : await rejectWhenPullRequestIsNotLinkedToProjectItem(
-          context.resolveIssueRepository(prUrl),
-          project,
-          prUrl,
-          projectItemId,
-          true,
-        );
-    if (!skipProjectItemValidation && linkFailure !== null) {
-      return linkFailure;
-    }
-    const issueUrlFailure = skipProjectItemValidation
-      ? null
-      : await rejectWhenUrlIsNotProjectItemUrl(
-          context.resolveIssueRepository(issueUrl),
-          project,
-          issueUrl,
-          projectItemId,
-        );
-    if (!skipProjectItemValidation && issueUrlFailure !== null) {
-      return issueUrlFailure;
-    }
+    const skipProjectItemValidation = consumeRateLimitedWritePreRead(
+      rateLimitedIssueUrls,
+      issueUrl,
+    );
+    const rejectIssueUrl =
+      async (): Promise<ConsoleOperationResponse | null> =>
+        skipProjectItemValidation
+          ? null
+          : rejectWhenUrlIsNotProjectItemUrl(
+              context.resolveIssueRepository(issueUrl),
+              project,
+              issueUrl,
+              projectItemId,
+            );
+    const rejectPullRequest =
+      async (): Promise<ConsoleOperationResponse | null> =>
+        skipProjectItemValidation
+          ? null
+          : rejectWhenPullRequestIsNotLinkedToProjectItem(
+              context.resolveIssueRepository(prUrl),
+              project,
+              prUrl,
+              projectItemId,
+              true,
+            );
+    const firstFailure =
+      prUrl === issueUrl ? await rejectIssueUrl() : await rejectPullRequest();
+    if (firstFailure !== null) return firstFailure;
+    const secondFailure =
+      prUrl === issueUrl ? await rejectPullRequest() : await rejectIssueUrl();
+    if (secondFailure !== null) return secondFailure;
     const labelFailure = await addChoreLabel(
       context.resolveIssueRepository(issueUrl),
       issueUrl,
+      rateLimitedIssueUrls,
     );
     if (labelFailure !== null) {
       return labelFailure;
@@ -1702,6 +1720,7 @@ const handleTriageImpl = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
+  const rateLimitedIssueUrls = new Set<string>();
   const action = body.action;
   const issueUrl = body.issueUrl;
   const projectItemId = body.projectItemId;
@@ -1836,9 +1855,13 @@ const handleTriageImpl = async (
       ? await readIssueForWritePreRead(
           context.resolveIssueRepository(issueUrl),
           issueUrl,
+          rateLimitedIssueUrls,
         )
       : undefined;
-  const skipProjectItemValidation = consumeRateLimitedWritePreRead(issueUrl);
+  const skipProjectItemValidation = consumeRateLimitedWritePreRead(
+    rateLimitedIssueUrls,
+    issueUrl,
+  );
   const linkFailure = skipProjectItemValidation
     ? null
     : await rejectWhenUrlIsNotProjectItemUrl(

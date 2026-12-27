@@ -89,6 +89,7 @@ export const countCloseEvents = (
   let h5 = 0;
   for (const t of timestamps) {
     const elapsedMs = nowMs - t;
+    if (elapsedMs > RETENTION_MS) continue;
     h1 += Math.exp(-elapsedMs / H1_TAU_MS);
     h3 += Math.exp(-elapsedMs / H3_TAU_MS);
     h5 += Math.exp(-elapsedMs / H5_TAU_MS);
