@@ -224,7 +224,7 @@ const isIssueUrlRecord = (value: unknown): value is { issueUrl: string } =>
 
 const recordsWithIssueUrls = (
   value: unknown,
-): { records: Array<{ issueUrl: string }> } => {
+): { records: Array<{ issueUrl: string; message?: InboundMessage }> } => {
   if (
     typeof value !== 'object' ||
     value === null ||
@@ -238,7 +238,12 @@ const recordsWithIssueUrls = (
 
 const pendingWithIssueUrls = (
   value: unknown,
-): { pending: Array<{ issueUrl: string }> } => {
+): {
+  pending: Array<{
+    issueUrl: string;
+    messageSource?: { channel: string; messageId: string };
+  }>;
+} => {
   if (
     typeof value !== 'object' ||
     value === null ||
@@ -251,6 +256,149 @@ const pendingWithIssueUrls = (
 };
 
 describe('runIngestSlackInboundMessages persistence', () => {
+  test('does not persist processed keys when inbound record persistence fails', async () => {
+    const paths = await createTestPaths();
+    await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
+    const { runner, runCommand } = createCommandRunner();
+    const originalRename =
+      jest.requireActual<typeof import('fs')>('fs').promises.rename;
+    const rename = jest
+      .spyOn(fs.promises, 'rename')
+      .mockImplementation(async (source, destination) => {
+        if (
+          destination ===
+          path.join(paths.stateDirectoryPath, 'wake-pending.json')
+        )
+          throw new Error('wake-pending persistence failed');
+        return originalRename(source, destination);
+      });
+
+    await expect(
+      runIngestSlackInboundMessages(
+        {
+          configFilePath: paths.configFilePath,
+          projectCode: 'example',
+          dryRun: false,
+          nowIso: '2026-12-13T16:00:00.000Z',
+        },
+        {
+          commandRunner: runner,
+          slackSource: createSlackSource(),
+          nextActionRepository: emptyNextActionRepository,
+        },
+      ),
+    ).rejects.toThrow('wake-pending persistence failed');
+
+    expect(fs.existsSync(paths.stateFilePath)).toBe(false);
+    rename.mockRestore();
+
+    const secondRun = await runIngestSlackInboundMessages(
+      {
+        configFilePath: paths.configFilePath,
+        projectCode: 'example',
+        dryRun: false,
+        nowIso: '2026-12-13T16:01:00.000Z',
+      },
+      {
+        commandRunner: runner,
+        slackSource: createSlackSource(),
+        nextActionRepository: emptyNextActionRepository,
+      },
+    );
+
+    expect(secondRun.outcomes).toHaveLength(1);
+    expect(
+      runCommand.mock.calls.filter(([, args]) =>
+        args.some((argument) => argument.endsWith('/comments')),
+      ),
+    ).toHaveLength(2);
+  });
+
+  test('does not duplicate triage or wake records when processed-key flush fails', async () => {
+    const paths = await createTestPaths();
+    await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
+    const { runner, runCommand } = createCommandRunner();
+    const originalRename = fs.promises.rename;
+    let shouldFailProcessedStateFlush = true;
+    const rename = jest
+      .spyOn(fs.promises, 'rename')
+      .mockImplementation(async (source, destination) => {
+        if (
+          shouldFailProcessedStateFlush &&
+          destination === paths.stateFilePath
+        ) {
+          shouldFailProcessedStateFlush = false;
+          throw new Error('processed-key persistence failed');
+        }
+        return originalRename.call(fs.promises, source, destination);
+      });
+
+    await expect(
+      runIngestSlackInboundMessages(
+        {
+          configFilePath: paths.configFilePath,
+          projectCode: 'example',
+          dryRun: false,
+          nowIso: '2026-12-13T16:00:00.000Z',
+        },
+        {
+          commandRunner: runner,
+          slackSource: createSlackSource(),
+          nextActionRepository: emptyNextActionRepository,
+        },
+      ),
+    ).rejects.toThrow('processed-key persistence failed');
+
+    rename.mockRestore();
+    const secondRun = await runIngestSlackInboundMessages(
+      {
+        configFilePath: paths.configFilePath,
+        projectCode: 'example',
+        dryRun: false,
+        nowIso: '2026-12-13T16:01:00.000Z',
+      },
+      {
+        commandRunner: runner,
+        slackSource: createSlackSource(),
+        nextActionRepository: emptyNextActionRepository,
+      },
+    );
+
+    expect(secondRun.outcomes).toHaveLength(1);
+    const triageRecords = recordsWithIssueUrls(
+      await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
+    ).records;
+    const triageRecordsForMessage = triageRecords.filter(
+      (record) =>
+        record.issueUrl === issueUrl &&
+        record.message !== undefined &&
+        inboundMessageKeyOf(record.message) ===
+          'slack:C1EXAMPLE/1797175800.000000',
+    );
+
+    const wakeEntries = pendingWithIssueUrls(
+      await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
+    ).pending;
+    const wakeEntriesForMessage = wakeEntries.filter(
+      (entry) =>
+        entry.issueUrl === issueUrl &&
+        `${entry.messageSource?.channel}:${entry.messageSource?.messageId}` ===
+          'slack:C1EXAMPLE/1797175800.000000',
+    );
+    expect({
+      triageRecordsForMessage: triageRecordsForMessage.length,
+      wakeEntriesForMessage: wakeEntriesForMessage.length,
+    }).toEqual({
+      triageRecordsForMessage: 1,
+      wakeEntriesForMessage: 1,
+    });
+    expect(
+      runCommand.mock.calls.filter(([, args]) =>
+        args.some((argument) => argument.endsWith('/comments')),
+      ),
+    ).toHaveLength(2);
+  });
+
   test('recovers processed keys after persistence succeeds but cursor writing fails', async () => {
     const paths = await createTestPaths();
     await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });

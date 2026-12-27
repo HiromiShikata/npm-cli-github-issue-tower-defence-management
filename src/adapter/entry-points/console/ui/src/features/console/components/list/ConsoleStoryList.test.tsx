@@ -1284,7 +1284,7 @@ describe('ConsoleStoryList', () => {
       );
     });
 
-    it('keeps Move down enabled while an earlier reorder is still in progress', async () => {
+    it('disables Move up and Move down buttons while reorder is in progress', async () => {
       let resolveReorder: () => void;
       const reorderPromise = new Promise<void>((resolve) => {
         resolveReorder = resolve;
@@ -1295,9 +1295,11 @@ describe('ConsoleStoryList', () => {
       );
       const downButtons = getAllByRole('button', { name: 'Move down' });
       fireEvent.click(downButtons[0]);
-      expect(downButtons[0]).toBeEnabled();
-      fireEvent.click(downButtons[0]);
-      expect(onReorderStory).toHaveBeenCalledTimes(2);
+      await waitFor(() => {
+        const upButtons = getAllByRole('button', { name: 'Move up' });
+        expect(upButtons[0]).toBeDisabled();
+        expect(downButtons[0]).toBeDisabled();
+      });
       await act(async () => {
         resolveReorder?.();
       });

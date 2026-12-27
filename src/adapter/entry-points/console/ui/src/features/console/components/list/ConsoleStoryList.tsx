@@ -37,10 +37,6 @@ import { ConsoleStoryStatusFilter } from './ConsoleStoryStatusFilter';
 import { ConsoleStoryTaskCreateModalDialog } from './ConsoleStoryTaskCreateModalDialog';
 
 type RowReorderState = {
-  error: string | null;
-};
-
-type SortByColorState = {
   inProgress: boolean;
   error: string | null;
 };
@@ -384,7 +380,6 @@ type ConsoleStoryRowsProps = {
   optimisticColors: Record<string, ConsoleColor>;
   colorChangeInFlight: string | null;
   colorErrors: Record<string, string>;
-  storyWriteErrors?: Record<string, string>;
   storyWriteInFlight: boolean;
   overflowMenuOpenId: string | null;
   storyFieldOptions: ConsoleFieldOption[];
@@ -417,7 +412,6 @@ const ConsoleStoryRows = ({
   optimisticColors,
   colorChangeInFlight,
   colorErrors,
-  storyWriteErrors = {},
   storyWriteInFlight,
   overflowMenuOpenId,
   storyFieldOptions,
@@ -450,8 +444,8 @@ const ConsoleStoryRows = ({
         const palette = colorFromEnum(displayColor);
         const isInFlight = colorChangeInFlight === entry.storyOptionId;
         const colorError = colorErrors[entry.storyOptionId] ?? null;
-        const storyWriteError = storyWriteErrors[entry.storyOptionId] ?? null;
-        const { error: reorderError } = getRowReorderState(entry.storyOptionId);
+        const { inProgress: reorderInProgress, error: reorderError } =
+          getRowReorderState(entry.storyOptionId);
         const isFirst = index === 0;
         const isLast = index === visibleStories.length - 1;
         const searchOverride =
@@ -508,7 +502,7 @@ const ConsoleStoryRows = ({
                 type="button"
                 className="console-op-button"
                 aria-label="Move up"
-                disabled={isFirst}
+                disabled={isFirst || reorderInProgress || storyWriteInFlight}
                 onClick={() =>
                   onReorder(
                     entry.storyOptionId,
@@ -523,7 +517,7 @@ const ConsoleStoryRows = ({
                 type="button"
                 className="console-op-button"
                 aria-label="Move down"
-                disabled={isLast}
+                disabled={isLast || reorderInProgress || storyWriteInFlight}
                 onClick={() =>
                   onReorder(
                     entry.storyOptionId,
@@ -616,11 +610,6 @@ const ConsoleStoryRows = ({
                 {colorError}
               </p>
             )}
-            {storyWriteError !== null && (
-              <p role="alert" className="console-list-error">
-                {storyWriteError}
-              </p>
-            )}
           </li>
         );
       })}
@@ -658,7 +647,6 @@ export type ConsoleStoryListProps = {
   optimisticColors: Record<string, ConsoleColor>;
   colorChangeInFlight: string | null;
   colorErrors: Record<string, string>;
-  storyWriteErrors?: Record<string, string>;
   onOpenItem: (item: ConsoleListItem) => void;
   selectedStatuses?: string[];
   statusOptionNames?: string[];
@@ -671,8 +659,6 @@ export type ConsoleStoryListProps = {
   onToggleRowField: (field: ConsoleStoryRowField) => void;
   taskActions: ConsoleStoryTaskActions;
   storyWriteInFlight?: boolean;
-  sortByColorError?: string | null;
-  storyWriteGeneralError?: string | null;
   now?: number;
   searchQuery?: string;
   onSearchQueryChange?: (query: string) => void;
@@ -706,7 +692,6 @@ export const ConsoleStoryList = ({
   optimisticColors,
   colorChangeInFlight,
   colorErrors,
-  storyWriteErrors = {},
   onOpenItem,
   selectedStatuses = [],
   statusOptionNames = [],
@@ -719,8 +704,6 @@ export const ConsoleStoryList = ({
   onToggleRowField,
   taskActions,
   storyWriteInFlight = false,
-  sortByColorError = null,
-  storyWriteGeneralError = null,
   now,
   searchQuery = '',
   onSearchQueryChange,
@@ -752,7 +735,7 @@ export const ConsoleStoryList = ({
   const [rowReorderStates, setRowReorderStates] = useState<
     Record<string, RowReorderState>
   >({});
-  const [sortByColorState, setSortByColorState] = useState<SortByColorState>({
+  const [sortByColorState, setSortByColorState] = useState<RowReorderState>({
     inProgress: false,
     error: null,
   });
@@ -778,7 +761,7 @@ export const ConsoleStoryList = ({
   }, [overflowMenuOpenId]);
 
   const getRowReorderState = (id: string): RowReorderState =>
-    rowReorderStates[id] ?? { error: null };
+    rowReorderStates[id] ?? { inProgress: false, error: null };
 
   const handleReorder = async (
     storyOptionId: string,
@@ -787,14 +770,19 @@ export const ConsoleStoryList = ({
   ): Promise<void> => {
     setRowReorderStates((prev) => ({
       ...prev,
-      [storyOptionId]: { error: null },
+      [storyOptionId]: { inProgress: true, error: null },
     }));
     try {
       await onReorderStory(storyOptionId, direction, targetStoryOptionId);
+      setRowReorderStates((prev) => ({
+        ...prev,
+        [storyOptionId]: { inProgress: false, error: null },
+      }));
     } catch (err) {
       setRowReorderStates((prev) => ({
         ...prev,
         [storyOptionId]: {
+          inProgress: false,
           error: err instanceof Error ? err.message : String(err),
         },
       }));
@@ -979,11 +967,7 @@ export const ConsoleStoryList = ({
           <ConsoleStorySortByColorButton
             inProgress={sortByColorState.inProgress || storyWriteInFlight}
             saving={storyWriteInFlight}
-            error={
-              sortByColorState.error ??
-              sortByColorError ??
-              storyWriteGeneralError
-            }
+            error={sortByColorState.error}
             onSortByColor={() => void handleSortStoriesByColor()}
           />
         </div>
@@ -999,7 +983,6 @@ export const ConsoleStoryList = ({
           optimisticColors={optimisticColors}
           colorChangeInFlight={colorChangeInFlight}
           colorErrors={colorErrors}
-          storyWriteErrors={storyWriteErrors}
           storyWriteInFlight={storyWriteInFlight}
           overflowMenuOpenId={overflowMenuOpenId}
           storyFieldOptions={storyFieldOptions}

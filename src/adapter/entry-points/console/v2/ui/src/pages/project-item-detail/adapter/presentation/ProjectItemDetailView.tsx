@@ -58,16 +58,82 @@ const parseNextActionDate = (value: string): Date | null | undefined => {
     : undefined;
 };
 const inlineMarkdown = (text: string): ReactNode[] => {
-  const tokens =
-    /(!?\[[^\]]+\]\([^)]*\)|\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\*[^*]+\*|_[^_]+_)/g;
-  const parts = text.split(tokens);
+  const next = (character: string): number[] => {
+    const positions = Array<number>(text.length + 1).fill(-1);
+    for (let index = text.length - 1; index >= 0; index -= 1) {
+      positions[index] =
+        text[index] === character ? index : positions[index + 1];
+    }
+    return positions;
+  };
+  const nextCloseBracket = next(']');
+  const nextCloseParenthesis = next(')');
+  const nextAsterisk = next('*');
+  const nextUnderscore = next('_');
+  const nextBacktick = next('`');
+  const tokens = /(!?\[|\*\*|__|`|\*|_)/g;
+  const parts: string[] = [];
+  let plainTextEnd = 0;
+  let match = tokens.exec(text);
+  while (match) {
+    const start = match.index;
+    const token = match[0];
+    let end = -1;
+    if (token === '[' || token === '![') {
+      const closeBracket = nextCloseBracket[start + token.length];
+      if (
+        closeBracket > start + token.length &&
+        text[closeBracket + 1] === '('
+      ) {
+        const closeParenthesis = nextCloseParenthesis[closeBracket + 2];
+        if (closeParenthesis >= closeBracket + 2) end = closeParenthesis + 1;
+      }
+    } else {
+      const nextDelimiter =
+        token === '`'
+          ? nextBacktick[start + 1]
+          : token.includes('*')
+            ? nextAsterisk[start + token.length]
+            : nextUnderscore[start + token.length];
+      if (nextDelimiter > start + token.length) {
+        if (
+          (token === '**' || token === '__') &&
+          text[nextDelimiter + 1] === token[0]
+        ) {
+          end = nextDelimiter + 2;
+        } else if (token === '`' || token === '*' || token === '_') {
+          end = nextDelimiter + 1;
+        }
+      }
+    }
+    if (end === -1) {
+      tokens.lastIndex = start + 1;
+      match = tokens.exec(text);
+      continue;
+    }
+    if (start > plainTextEnd) parts.push(text.slice(plainTextEnd, start));
+    parts.push(text.slice(start, end));
+    plainTextEnd = end;
+    tokens.lastIndex = end;
+    match = tokens.exec(text);
+  }
+  if (plainTextEnd < text.length) parts.push(text.slice(plainTextEnd));
   return parts.map((part) => {
     const link = part.match(/^(!?)\[([^\]]+)\]\(([^)]*)\)$/);
     if (link) {
       const target = link[3].trim();
       const href = safeExternalHref(target);
+      const imageSrc = href?.toLowerCase().startsWith('https:') ? href : null;
       return link[1] ? (
-        <img alt={link[2]} key={`image-${link[2]}-${target}`} src={target} />
+        imageSrc ? (
+          <img
+            alt={link[2]}
+            key={`image-${link[2]}-${target}`}
+            src={imageSrc}
+          />
+        ) : (
+          link[2]
+        )
       ) : href ? (
         <a
           href={href}

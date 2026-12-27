@@ -42,7 +42,7 @@ export type StatusTransitionRecorder = {
   ) => Promise<RecordIssueStatusTransitionsResult>;
 };
 
-const fetchGraphqlData = async (
+export const fetchGraphqlData = async (
   ghToken: string,
   query: string,
 ): Promise<unknown> => {

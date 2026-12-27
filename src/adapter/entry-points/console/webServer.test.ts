@@ -3779,49 +3779,6 @@ describe('webServer new routes integration', () => {
     }
   });
 
-  it('routes POST /api/storywritestatus and validates the story write id', async () => {
-    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
-    const server = await startWebServer({
-      accessToken: testToken,
-      uiDistDir: path.join(tmpDir, 'ui-dist'),
-      consoleDataOutputDir: null,
-      inTmuxDataDir: null,
-      dashboardDir: null,
-      dashboardDataDir: null,
-      dashboardProjectNames: [],
-      issueRepository: mock<IssueRepository>(),
-      resolveProject: async () => null,
-      isPjcodeConfigured: () => false,
-      port: 0,
-    });
-    try {
-      const missingIdResponse = await request(
-        server,
-        'POST',
-        `/api/storywritestatus?k=${testToken}`,
-        {},
-      );
-      expect(missingIdResponse.statusCode).toBe(400);
-      expect(JSON.parse(missingIdResponse.body)).toEqual({
-        error: 'storyWriteId is required',
-      });
-
-      const unknownIdResponse = await request(
-        server,
-        'POST',
-        `/api/storywritestatus?k=${testToken}`,
-        { storyWriteId: 'missing-write' },
-      );
-      expect(unknownIdResponse.statusCode).toBe(404);
-      expect(JSON.parse(unknownIdResponse.body)).toEqual({
-        error: 'story write not found',
-      });
-    } finally {
-      await closeServer(server);
-      fs.rmSync(tmpDir, { recursive: true, force: true });
-    }
-  });
-
   it('returns 502 with the GitHub error message when reorderstory receives a GraphQL response without data', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const gitHubMessage = 'API rate limit already exceeded for user ID 1.';

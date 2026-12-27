@@ -1052,14 +1052,17 @@ const ownerSeenForProjectField = async (
   return { [field]: issue?.[field] ?? null };
 };
 
-const rateLimitedWritePreReadIssueUrls = new Set<string>();
+type RateLimitedWritePreReadIssueUrls = Set<string>;
 
-const consumeRateLimitedWritePreRead = (issueUrl: string): boolean =>
-  rateLimitedWritePreReadIssueUrls.delete(issueUrl);
+const consumeRateLimitedWritePreRead = (
+  issueUrls: RateLimitedWritePreReadIssueUrls,
+  issueUrl: string,
+): boolean => issueUrls.delete(issueUrl);
 
 const readIssueForWritePreRead = async (
   issueRepository: IssueRepository,
   issueUrl: string,
+  rateLimitedIssueUrls?: RateLimitedWritePreReadIssueUrls,
 ): Promise<Issue | null> => {
   try {
     return await issueRepository.getIssueByUrlForWritePreRead(issueUrl);
@@ -1071,7 +1074,7 @@ const readIssueForWritePreRead = async (
       if (!(fallbackError instanceof GitHubRateLimitError)) throw fallbackError;
       const repositoryReference = extractRepositoryReference(issueUrl);
       if (repositoryReference === null) throw fallbackError;
-      rateLimitedWritePreReadIssueUrls.add(issueUrl);
+      rateLimitedIssueUrls?.add(issueUrl);
       const issueNumberMatch = /\/(?:issues|pull)\/(\d+)(?:$|[/?#])/.exec(
         issueUrl,
       );
@@ -1173,8 +1176,13 @@ const isHeadChangedRejectionError = (error: unknown): boolean =>
 const addChoreLabel = async (
   issueRepository: IssueRepository,
   issueUrl: string,
+  rateLimitedIssueUrls: RateLimitedWritePreReadIssueUrls,
 ): Promise<ConsoleOperationResponse | null> => {
-  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
+  const issue = await readIssueForWritePreRead(
+    issueRepository,
+    issueUrl,
+    rateLimitedIssueUrls,
+  );
   if (issue === null) {
     return badGateway(`issue "${issueUrl}" could not be loaded`);
   }
@@ -1221,6 +1229,7 @@ const handleReviewImpl = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
+  const rateLimitedIssueUrls = new Set<string>();
   const action = body.action;
   const prUrl = body.prUrl;
   const projectItemId = body.projectItemId;
@@ -1350,34 +1359,43 @@ const handleReviewImpl = async (
     await readIssueForWritePreRead(
       context.resolveIssueRepository(issueUrl),
       issueUrl,
+      rateLimitedIssueUrls,
     );
-    const skipProjectItemValidation = consumeRateLimitedWritePreRead(issueUrl);
-    const linkFailure = skipProjectItemValidation
-      ? null
-      : await rejectWhenPullRequestIsNotLinkedToProjectItem(
-          context.resolveIssueRepository(prUrl),
-          project,
-          prUrl,
-          projectItemId,
-          true,
-        );
-    if (!skipProjectItemValidation && linkFailure !== null) {
-      return linkFailure;
-    }
-    const issueUrlFailure = skipProjectItemValidation
-      ? null
-      : await rejectWhenUrlIsNotProjectItemUrl(
-          context.resolveIssueRepository(issueUrl),
-          project,
-          issueUrl,
-          projectItemId,
-        );
-    if (!skipProjectItemValidation && issueUrlFailure !== null) {
-      return issueUrlFailure;
-    }
+    const skipProjectItemValidation = consumeRateLimitedWritePreRead(
+      rateLimitedIssueUrls,
+      issueUrl,
+    );
+    const rejectIssueUrl =
+      async (): Promise<ConsoleOperationResponse | null> =>
+        skipProjectItemValidation
+          ? null
+          : rejectWhenUrlIsNotProjectItemUrl(
+              context.resolveIssueRepository(issueUrl),
+              project,
+              issueUrl,
+              projectItemId,
+            );
+    const rejectPullRequest =
+      async (): Promise<ConsoleOperationResponse | null> =>
+        skipProjectItemValidation
+          ? null
+          : rejectWhenPullRequestIsNotLinkedToProjectItem(
+              context.resolveIssueRepository(prUrl),
+              project,
+              prUrl,
+              projectItemId,
+              true,
+            );
+    const firstFailure =
+      prUrl === issueUrl ? await rejectIssueUrl() : await rejectPullRequest();
+    if (firstFailure !== null) return firstFailure;
+    const secondFailure =
+      prUrl === issueUrl ? await rejectPullRequest() : await rejectIssueUrl();
+    if (secondFailure !== null) return secondFailure;
     const labelFailure = await addChoreLabel(
       context.resolveIssueRepository(issueUrl),
       issueUrl,
+      rateLimitedIssueUrls,
     );
     if (labelFailure !== null) {
       return labelFailure;
@@ -1702,6 +1720,7 @@ const handleTriageImpl = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
+  const rateLimitedIssueUrls = new Set<string>();
   const action = body.action;
   const issueUrl = body.issueUrl;
   const projectItemId = body.projectItemId;
@@ -1836,9 +1855,13 @@ const handleTriageImpl = async (
       ? await readIssueForWritePreRead(
           context.resolveIssueRepository(issueUrl),
           issueUrl,
+          rateLimitedIssueUrls,
         )
       : undefined;
-  const skipProjectItemValidation = consumeRateLimitedWritePreRead(issueUrl);
+  const skipProjectItemValidation = consumeRateLimitedWritePreRead(
+    rateLimitedIssueUrls,
+    issueUrl,
+  );
   const linkFailure = skipProjectItemValidation
     ? null
     : await rejectWhenUrlIsNotProjectItemUrl(
@@ -4047,28 +4070,6 @@ class ConsoleProjectRebuildError extends Error {
   }
 }
 
-const consoleListsRebuildSequences = new Map<string, number>();
-const consoleListsRebuildWrittenSequences = new Map<string, number>();
-
-const nextConsoleListsRebuildSequence = (rebuildKey: string): number => {
-  const sequence = (consoleListsRebuildSequences.get(rebuildKey) ?? 0) + 1;
-  consoleListsRebuildSequences.set(rebuildKey, sequence);
-  return sequence;
-};
-
-const hasLaterConsoleListsRebuildWritten = (
-  rebuildKey: string,
-  rebuildSequence: number,
-): boolean =>
-  (consoleListsRebuildWrittenSequences.get(rebuildKey) ?? 0) > rebuildSequence;
-
-const markConsoleListsRebuildWritten = (
-  rebuildKey: string,
-  rebuildSequence: number,
-): void => {
-  consoleListsRebuildWrittenSequences.set(rebuildKey, rebuildSequence);
-};
-
 const readIssuesForConsoleLists = async (
   issueRepository: IssueRepository,
   projectId: Project['id'],
@@ -4094,8 +4095,6 @@ const readIssuesForConsoleLists = async (
 export const createConsoleListsRebuilder =
   (deps: ConsoleListsRebuilderDeps): ConsoleListsRebuilder =>
   async (pjcode, project, options) => {
-    const rebuildKey = `${deps.consoleDataOutputDir}\u0000${pjcode}`;
-    const rebuildSequence = nextConsoleListsRebuildSequence(rebuildKey);
     if (deps.consoleProjectConfigDirectory === null) {
       throw new Error(
         'consoleProjectConfigDirectory is not configured, so the console lists cannot be rebuilt',
@@ -4143,9 +4142,6 @@ export const createConsoleListsRebuilder =
         `manager is not set in ${configFilePath}, so the console lists cannot be written`,
       );
     }
-    if (hasLaterConsoleListsRebuildWritten(rebuildKey, rebuildSequence)) {
-      return;
-    }
     writeConsoleLists({
       consoleDataOutputDir: deps.consoleDataOutputDir,
       pjcode,
@@ -4158,7 +4154,6 @@ export const createConsoleListsRebuilder =
       urlOfStoryView: settings.urlOfStoryView,
       defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
     });
-    markConsoleListsRebuildWritten(rebuildKey, rebuildSequence);
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };
 
@@ -4215,120 +4210,11 @@ export const warmConsoleIssueCaches = async (
 };
 
 let storyWriteQueue: Promise<unknown> = Promise.resolve();
-const pendingReorderPjcodes = new Map<string, number>();
-const deferredStoryWrites = new Map<
-  string,
-  Promise<ConsoleOperationResponse>
->();
-const pendingEarlyStoryWrites = new Map<string, number>();
-let deferredStoryWriteSequence = 0;
-type ReorderStoryRequest = {
-  context: ConsoleOperationContext;
-  move: ReorderStoryMove;
-  resolve: (response: ConsoleOperationResponse) => void;
-  reject: (error: unknown) => void;
-};
 
-type ReorderStoryMove = {
-  pjcode: string;
-  storyOptionId: string;
-  direction: 'up' | 'down';
-  targetStoryOptionId?: string;
-};
-
-type OpenReorderStoryBatch = {
-  requests: ReorderStoryRequest[];
-};
-
-const openReorderStoryBatches = new Map<string, OpenReorderStoryBatch>();
-
-const closeOpenReorderStoryBatches = (): void => {
-  openReorderStoryBatches.clear();
-};
-
-const enqueueStoryWrite = <T>(
-  task: () => Promise<T>,
-  closeReorderBatches: boolean,
-): Promise<T> => {
-  if (closeReorderBatches) closeOpenReorderStoryBatches();
+const runStoryWriteExclusively = <T>(task: () => Promise<T>): Promise<T> => {
   const run = storyWriteQueue.then(task, task);
   storyWriteQueue = run.catch(() => undefined);
   return run;
-};
-
-const runStoryWriteExclusively = <T>(task: () => Promise<T>): Promise<T> =>
-  enqueueStoryWrite(task, true);
-
-const hasPendingReorder = (pjcode: string): boolean =>
-  (pendingReorderPjcodes.get(pjcode) ?? 0) > 0;
-
-const hasPendingStoryWrite = (pjcode: string): boolean =>
-  hasPendingReorder(pjcode) || (pendingEarlyStoryWrites.get(pjcode) ?? 0) > 0;
-
-const deferStoryWrite = (
-  pjcode: string,
-  task: () => Promise<ConsoleOperationResponse>,
-): ConsoleOperationResponse => {
-  const storyWriteId = `story-write-${++deferredStoryWriteSequence}`;
-  pendingEarlyStoryWrites.set(
-    pjcode,
-    (pendingEarlyStoryWrites.get(pjcode) ?? 0) + 1,
-  );
-  const writePromise = task().catch((error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error('Deferred story write failed:', error);
-    return badGateway(message);
-  });
-  void writePromise.finally(() => {
-    const pendingCount = (pendingEarlyStoryWrites.get(pjcode) ?? 1) - 1;
-    if (pendingCount === 0) pendingEarlyStoryWrites.delete(pjcode);
-    else pendingEarlyStoryWrites.set(pjcode, pendingCount);
-  });
-  deferredStoryWrites.set(storyWriteId, writePromise);
-  while (deferredStoryWrites.size > 100) {
-    const oldestId = deferredStoryWrites.keys().next().value;
-    if (oldestId === undefined) break;
-    deferredStoryWrites.delete(oldestId);
-  }
-  const backgroundTask = writePromise
-    .then(() => undefined)
-    .catch((error: unknown) => {
-      console.error('Deferred story write status task failed:', error);
-    });
-  return { statusCode: 200, body: { ok: true, storyWriteId }, backgroundTask };
-};
-
-const deferStoryWriteWhenPending = (
-  context: ConsoleOperationContext,
-  body: Record<string, unknown>,
-  validation: ConsoleOperationResponse | null,
-  task: () => Promise<ConsoleOperationResponse>,
-): Promise<ConsoleOperationResponse> => {
-  if (validation !== null) return Promise.resolve(validation);
-  const pjcode = body.pjcode;
-  if (isNonEmptyString(pjcode) && hasPendingStoryWrite(pjcode)) {
-    return Promise.resolve(deferStoryWrite(pjcode, task));
-  }
-  return runStoryWriteExclusively(task);
-};
-
-export const handleStoryWriteStatus = async (
-  _context: ConsoleOperationContext,
-  body: Record<string, unknown>,
-): Promise<ConsoleOperationResponse> => {
-  const storyWriteId = body.storyWriteId;
-  if (!isNonEmptyString(storyWriteId)) {
-    return badRequest('storyWriteId is required');
-  }
-  const writePromise = deferredStoryWrites.get(storyWriteId);
-  if (writePromise === undefined) {
-    return { statusCode: 404, body: { error: 'story write not found' } };
-  }
-  const response = await writePromise;
-  if (deferredStoryWrites.get(storyWriteId) === writePromise) {
-    deferredStoryWrites.delete(storyWriteId);
-  }
-  return response;
 };
 
 const isIssueCacheReadyForStoryWrite = (
@@ -4483,19 +4369,8 @@ const handleStoryColorUnlocked = async (
 export const handleStoryColor = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
-): Promise<ConsoleOperationResponse> => {
-  const pjcode = body.pjcode;
-  if (isNonEmptyString(pjcode) && hasPendingReorder(pjcode)) {
-    return Promise.resolve(
-      deferStoryWrite(pjcode, () =>
-        runStoryWriteExclusively(() => handleStoryColorUnlocked(context, body)),
-      ),
-    );
-  }
-  return runStoryWriteExclusively(() =>
-    handleStoryColorUnlocked(context, body),
-  );
-};
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() => handleStoryColorUnlocked(context, body));
 
 export const handleIntmux = async (
   context: ConsoleOperationContext,
@@ -4561,9 +4436,10 @@ export const handleIntmux = async (
   );
 };
 
-const validateReorderStoryRequest = (
+const handleReorderStoryUnlocked = async (
+  context: ConsoleOperationContext,
   body: Record<string, unknown>,
-): ConsoleOperationResponse | ReorderStoryMove => {
+): Promise<ConsoleOperationResponse> => {
   const pjcode = body.pjcode;
   const storyOptionId = body.storyOptionId;
   const direction = body.direction;
@@ -4583,167 +4459,61 @@ const validateReorderStoryRequest = (
   ) {
     return badRequest('targetStoryOptionId must be a non-empty string');
   }
-  return {
-    pjcode,
-    storyOptionId,
-    direction,
-    ...(targetStoryOptionId === undefined ? {} : { targetStoryOptionId }),
-  };
-};
-
-const rejectReorderStoryBatch = (
-  batch: OpenReorderStoryBatch,
-  error: unknown,
-): void => {
-  for (const request of batch.requests) request.reject(error);
-};
-
-const reorderStoriesInBatch = async (
-  batch: OpenReorderStoryBatch,
-): Promise<void> => {
-  const validRequests = batch.requests;
-  const firstRequest = validRequests[0];
-  const pjcode = firstRequest.move.pjcode;
-  const binding = await firstRequest.context.resolveProject(pjcode);
+  if (context.resolveProjectRepository === null) {
+    return badGateway('project repository is not configured');
+  }
+  const binding = await context.resolveProject(pjcode);
   if (binding === null) {
-    const response = badRequest(`no project configured for pjcode "${pjcode}"`);
-    for (const request of validRequests) request.resolve(response);
-    return;
+    return badRequest(`no project configured for pjcode "${pjcode}"`);
   }
   const { project } = binding;
   if (project.story === null) {
-    const response = badRequest('project does not have a story field');
-    for (const request of validRequests) request.resolve(response);
-    return;
+    return badRequest('project does not have a story field');
   }
-  const projectRepositoryResolver =
-    firstRequest.context.resolveProjectRepository;
-  if (projectRepositoryResolver === null) {
-    throw new Error('project repository is not configured');
-  }
-  const projectRepository = projectRepositoryResolver(project.url);
-  const freshProject = requireFreshProjectWithStory(
-    await projectRepository.getProject(project.id),
-  );
-  if (isOperationResponse(freshProject)) {
-    for (const request of validRequests) request.resolve(freshProject);
-    return;
-  }
-  const reordered = [...freshProject.story.stories];
-  const successfulRequests: ReorderStoryRequest[] = [];
-  for (const request of validRequests) {
-    const { storyOptionId, direction, targetStoryOptionId } = request.move;
-    const index = reordered.findIndex((story) => story.id === storyOptionId);
-    if (index < 0) {
-      request.resolve(badRequest('story option not found'));
-      continue;
-    }
-    const targetIndex =
-      targetStoryOptionId === undefined
-        ? index + (direction === 'up' ? -1 : 1)
-        : reordered.findIndex((story) => story.id === targetStoryOptionId);
-    if (targetStoryOptionId !== undefined && targetIndex < 0) {
-      request.resolve(badRequest('target story option not found'));
-      continue;
-    }
-    if (targetIndex < 0 || targetIndex >= reordered.length) {
-      request.resolve(badRequest('cannot move in that direction'));
-      continue;
-    }
-    const [storyToMove] = reordered.splice(index, 1);
-    const adjustedTargetIndex = targetIndex - (targetIndex > index ? 1 : 0);
-    const insertionIndex =
-      targetStoryOptionId === undefined
-        ? targetIndex
-        : direction === 'up'
-          ? adjustedTargetIndex
-          : adjustedTargetIndex + 1;
-    reordered.splice(insertionIndex, 0, storyToMove);
-    successfulRequests.push(request);
-  }
-  if (successfulRequests.length === 0) {
-    return;
-  }
-  try {
-    await projectRepository.updateStoryList(freshProject, reordered);
-  } catch (error) {
-    for (const request of successfulRequests) request.reject(error);
-    return;
-  }
-  const finished = finishStoryWrite(
-    firstRequest.context,
-    pjcode,
+  const projectRepository = context.resolveProjectRepository(project.url);
+  const resolved = await resolveFreshStoryOption(
+    projectRepository,
     project,
-    reordered,
-    ok(),
-    { refreshIssues: false },
+    storyOptionId,
+    'story option not found',
   );
-  const backgroundTask = finished
-    .then((result) => result.backgroundTask)
-    .then(() => undefined)
-    .catch((error: unknown) => {
-      console.error(
-        'Failed to rebuild the console lists after a story write for pjcode:',
-        pjcode,
-        error,
-      );
-    });
-  const response = {
-    statusCode: 200,
-    body: { ok: true, stories: reordered },
-    backgroundTask,
-  };
-  for (const request of successfulRequests) request.resolve(response);
+  if (isOperationResponse(resolved)) {
+    return resolved;
+  }
+  const { freshStories, projectWithFreshStoryFieldId } = resolved;
+  const index = freshStories.findIndex((s) => s.id === storyOptionId);
+  const targetIndex =
+    targetStoryOptionId === undefined
+      ? index + (direction === 'up' ? -1 : 1)
+      : freshStories.findIndex((s) => s.id === targetStoryOptionId);
+  if (targetStoryOptionId !== undefined && targetIndex < 0) {
+    return badRequest('target story option not found');
+  }
+  const reordered = [...freshStories];
+  if (targetIndex < 0 || targetIndex >= reordered.length) {
+    return badRequest('cannot move in that direction');
+  }
+  const [storyToMove] = reordered.splice(index, 1);
+  const adjustedTargetIndex = targetIndex - (targetIndex > index ? 1 : 0);
+  const insertionIndex =
+    targetStoryOptionId === undefined
+      ? targetIndex
+      : direction === 'up'
+        ? adjustedTargetIndex
+        : adjustedTargetIndex + 1;
+  reordered.splice(insertionIndex, 0, storyToMove);
+  await projectRepository.updateStoryList(
+    projectWithFreshStoryFieldId,
+    reordered,
+  );
+  return finishStoryWrite(context, pjcode, project, reordered);
 };
 
 export const handleReorderStory = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
-): Promise<ConsoleOperationResponse> => {
-  const validation = validateReorderStoryRequest(body);
-  if (isOperationResponse(validation)) {
-    return Promise.resolve(validation);
-  }
-  if (context.resolveProjectRepository === null) {
-    return Promise.resolve(badGateway('project repository is not configured'));
-  }
-  const { pjcode } = validation;
-  const existingBatch = openReorderStoryBatches.get(pjcode);
-  const batch = existingBatch ?? { requests: [] };
-  if (existingBatch === undefined) {
-    openReorderStoryBatches.set(pjcode, batch);
-    pendingReorderPjcodes.set(
-      pjcode,
-      (pendingReorderPjcodes.get(pjcode) ?? 0) + 1,
-    );
-  }
-  const responsePromise = new Promise<ConsoleOperationResponse>(
-    (resolve, reject) => {
-      batch.requests.push({ context, move: validation, resolve, reject });
-    },
-  );
-  if (existingBatch === undefined) {
-    const run = enqueueStoryWrite(async () => {
-      if (openReorderStoryBatches.get(pjcode) === batch) {
-        openReorderStoryBatches.delete(pjcode);
-      }
-      try {
-        await reorderStoriesInBatch(batch);
-      } catch (error) {
-        rejectReorderStoryBatch(batch, error);
-      } finally {
-        const pendingBatchCount = (pendingReorderPjcodes.get(pjcode) ?? 1) - 1;
-        if (pendingBatchCount === 0) {
-          pendingReorderPjcodes.delete(pjcode);
-        } else {
-          pendingReorderPjcodes.set(pjcode, pendingBatchCount);
-        }
-      }
-    }, false);
-    void run;
-  }
-  return responsePromise;
-};
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() => handleReorderStoryUnlocked(context, body));
 
 const handleSortStoriesByColorUnlocked = async (
   context: ConsoleOperationContext,
@@ -4783,21 +4553,10 @@ const handleSortStoriesByColorUnlocked = async (
 export const handleSortStoriesByColor = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
-): Promise<ConsoleOperationResponse> => {
-  const pjcode = body.pjcode;
-  if (isNonEmptyString(pjcode) && hasPendingReorder(pjcode)) {
-    return Promise.resolve(
-      deferStoryWrite(pjcode, () =>
-        runStoryWriteExclusively(() =>
-          handleSortStoriesByColorUnlocked(context, body),
-        ),
-      ),
-    );
-  }
-  return runStoryWriteExclusively(() =>
+): Promise<ConsoleOperationResponse> =>
+  runStoryWriteExclusively(() =>
     handleSortStoriesByColorUnlocked(context, body),
   );
-};
 
 const handleStoryAddUnlocked = async (
   context: ConsoleOperationContext,
@@ -4844,44 +4603,11 @@ const handleStoryAddUnlocked = async (
   });
 };
 
-const validateEarlyStoryWriteRequest = (
-  context: ConsoleOperationContext,
-  body: Record<string, unknown>,
-  kind: 'add' | 'rename' | 'delete' | 'description',
-): ConsoleOperationResponse | null => {
-  if (context.resolveProjectRepository === null) {
-    return badGateway('project repository is not configured');
-  }
-  if (kind === 'add') {
-    if (!isNonEmptyString(body.storyName))
-      return badRequest('storyName is required');
-    if (body.color !== undefined && !isStoryColor(body.color)) {
-      return badRequest('color must be one of the story colors');
-    }
-    return null;
-  }
-  if (!isNonEmptyString(body.storyOptionId)) {
-    return badRequest('storyOptionId is required');
-  }
-  if (kind === 'rename' && !isNonEmptyString(body.newName)) {
-    return badRequest('newName is required');
-  }
-  if (kind === 'description' && typeof body.description !== 'string') {
-    return badRequest('description is required');
-  }
-  return null;
-};
-
 export const handleStoryAdd = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  deferStoryWriteWhenPending(
-    context,
-    body,
-    validateEarlyStoryWriteRequest(context, body, 'add'),
-    () => handleStoryAddUnlocked(context, body),
-  );
+  runStoryWriteExclusively(() => handleStoryAddUnlocked(context, body));
 
 const GITHUB_ISSUE_OR_PULL_REQUEST_URL_PATTERN =
   /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/(?:issues|pull)\/\d+$/;
@@ -5263,12 +4989,7 @@ export const handleDeleteStory = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  deferStoryWriteWhenPending(
-    context,
-    body,
-    validateEarlyStoryWriteRequest(context, body, 'delete'),
-    () => handleDeleteStoryUnlocked(context, body),
-  );
+  runStoryWriteExclusively(() => handleDeleteStoryUnlocked(context, body));
 
 export const handleIssueRename = async (
   context: ConsoleOperationContext,
@@ -5506,12 +5227,7 @@ export const handleStoryRename = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  deferStoryWriteWhenPending(
-    context,
-    body,
-    validateEarlyStoryWriteRequest(context, body, 'rename'),
-    () => handleStoryRenameUnlocked(context, body),
-  );
+  runStoryWriteExclusively(() => handleStoryRenameUnlocked(context, body));
 
 const handleStoryUpdateDescriptionUnlocked = async (
   context: ConsoleOperationContext,
@@ -5561,11 +5277,8 @@ export const handleStoryUpdateDescription = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  deferStoryWriteWhenPending(
-    context,
-    body,
-    validateEarlyStoryWriteRequest(context, body, 'description'),
-    () => handleStoryUpdateDescriptionUnlocked(context, body),
+  runStoryWriteExclusively(() =>
+    handleStoryUpdateDescriptionUnlocked(context, body),
   );
 
 export const handleTimer = (

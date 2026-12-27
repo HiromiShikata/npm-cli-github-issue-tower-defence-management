@@ -25,6 +25,7 @@ import {
   type ConsoleOfflineQueuedAction,
   type ConsoleUncommittedOutcome,
   consoleActionStepsRun,
+  isHeldOfflineCommitFailure,
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleItemDetailData } from '../hooks/useConsoleItemDetailData';
@@ -35,6 +36,7 @@ import {
   type ConsoleOperationsApi,
   commentRequestBuild,
   deleteAllCommentsRequestBuild,
+  generateActionId,
   INTMUX_OPERATION_PATH,
   REVIEW_OPERATION_PATH,
   reviewRequest,
@@ -46,7 +48,9 @@ import {
   COMMENT_OPERATION_PATH,
   ConsoleAttachmentTransientFailureError,
   DELETE_ALL_COMMENTS_OPERATION_PATH,
+  ISSUE_RENAME_OPERATION_PATH,
   isNetworkError,
+  SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
 import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
 import { runWhenConsoleForegroundIdle } from '../lib/consoleRequestPriorityGate';
@@ -78,6 +82,7 @@ import {
 import {
   formatReactivationTriggerSavedMessage,
   type ReactivationTriggerValue,
+  reactivationTriggerSaveSteps,
 } from '../logic/consoleReactivationTrigger';
 import type { ConsoleCreateTaskBridge } from '../logic/createTaskProject';
 import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
@@ -127,6 +132,7 @@ export type ConsoleQueueActionInput = {
     sentStepCount: number,
     actionId: string,
   ) => Promise<void>;
+  allowConcurrentCommit?: boolean;
   offline?: ConsoleOfflinePayload[];
   skipAdvance?: boolean;
   onAdvance?: () => void;
@@ -176,13 +182,17 @@ export const buildTriageOfflinePayload = (
     | ConsoleCloseAction
     | 'set_story'
     | 'set_agent'
-    | 'set_status',
+    | 'set_status'
+    | 'set_next_action_date'
+    | 'set_next_action_hour',
   extra?: {
     statusName?: string;
     storyOptionId?: string;
     agentOptionId?: string;
     commentBody?: string;
     actionId?: string;
+    nextActionDate?: string;
+    nextActionHour?: number | null;
   },
 ): ConsoleOfflinePayload => ({
   ...itemOfflineBase(item),
@@ -192,7 +202,24 @@ export const buildTriageOfflinePayload = (
     item,
     action,
     extra,
+    action !== 'set_story' && action !== 'set_agent',
   ) as unknown as Record<string, unknown>,
+});
+
+export const buildSetDependedIssueUrlOfflinePayload = (
+  pjcode: string,
+  item: ConsoleListItem,
+  dependedIssueUrl: string,
+): ConsoleOfflinePayload => ({
+  ...itemOfflineBase(item),
+  apiPath: SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
+  requestBody: {
+    pjcode,
+    issueUrl: item.url,
+    dependedIssueUrl,
+    projectItemId: item.projectItemId,
+    replaceExisting: true,
+  },
 });
 
 export const buildIntmuxOfflinePayload = (
@@ -436,10 +463,6 @@ export const ConsoleItemDetailContainer = ({
   const [bodyOverride, setBodyOverride] = useState<string | null>(null);
   const [isReactivationTriggerOpen, setIsReactivationTriggerOpen] =
     useState(false);
-  const [isReactivationTriggerSaving, setIsReactivationTriggerSaving] =
-    useState(false);
-  const [reactivationTriggerSaveError, setReactivationTriggerSaveError] =
-    useState<string | null>(null);
   const [savedReactivationTriggerMessage, setSavedReactivationTriggerMessage] =
     useState<string | null>(null);
   const [
@@ -868,10 +891,23 @@ export const ConsoleItemDetailContainer = ({
   };
 
   const issueRename = useCallback(
-    async (newTitle: string) => {
-      await operations.issueRename(item, newTitle);
+    (newTitle: string): Promise<void> => {
+      const actionId = generateActionId();
+      onQueueAction({
+        kind: { type: 'issue_rename' },
+        item,
+        commit: async () => operations.issueRename(item, newTitle),
+        offline: [
+          {
+            ...itemOfflineBase(item),
+            apiPath: ISSUE_RENAME_OPERATION_PATH,
+            requestBody: { issueUrl: item.url, newTitle, actionId },
+          },
+        ],
+      });
+      return Promise.resolve();
     },
-    [item, operations],
+    [item, onQueueAction, operations],
   );
 
   const toggleBodyCheckbox = useCallback(
@@ -1435,55 +1471,94 @@ export const ConsoleItemDetailContainer = ({
           nextActionHour: item.nextActionHour,
         };
 
-  const saveReactivationTrigger = async (
-    draft: ReactivationTriggerValue,
-  ): Promise<void> => {
-    setIsReactivationTriggerSaving(true);
-    setReactivationTriggerSaveError(null);
-    try {
-      if (
-        draft.dependedIssueUrls.length !==
-          currentReactivationTrigger.dependedIssueUrls.length ||
-        draft.dependedIssueUrls.some(
-          (url, index) =>
-            url !== currentReactivationTrigger.dependedIssueUrls[index],
-        )
-      ) {
-        await operations.replaceDependedIssueUrl(
+  const saveReactivationTrigger = (draft: ReactivationTriggerValue): void => {
+    const planned = reactivationTriggerSaveSteps(
+      currentReactivationTrigger,
+      draft,
+    ).map((step) => {
+      if (step.type === 'depended_issue_urls') {
+        const dependedIssueUrl = step.dependedIssueUrls.join(',');
+        return {
+          offline: buildSetDependedIssueUrlOfflinePayload(
+            pjcode,
+            item,
+            dependedIssueUrl,
+          ),
+          run: () => operations.replaceDependedIssueUrl(item, dependedIssueUrl),
+        };
+      }
+      const actionId = generateActionId();
+      if (step.type === 'next_action_date') {
+        const nextActionDate = step.nextActionDate ?? '';
+        return {
+          offline: buildTriageOfflinePayload(
+            pjcode,
+            item,
+            'set_next_action_date',
+            { nextActionDate, actionId },
+          ),
+          run: () =>
+            operations.setNextActionDateValue(item, nextActionDate, actionId),
+        };
+      }
+      return {
+        offline: buildTriageOfflinePayload(
+          pjcode,
           item,
-          draft.dependedIssueUrls.join(','),
-        );
-      }
-      if (draft.nextActionDate !== currentReactivationTrigger.nextActionDate) {
-        await operations.setNextActionDateValue(
-          item,
-          draft.nextActionDate ?? '',
-        );
-      }
-      if (draft.nextActionHour !== currentReactivationTrigger.nextActionHour) {
-        await operations.setNextActionHourValue(item, draft.nextActionHour);
-      }
-      setIsReactivationTriggerOpen(false);
-      setSavedReactivationTriggerOverlay({
-        itemUrl: item.url,
-        value: draft,
-        base: {
-          dependedIssueUrls: item.dependedIssueUrls,
-          nextActionDate: currentNextActionDate,
-          nextActionHour: item.nextActionHour,
-        },
-      });
-      setSavedReactivationTriggerMessage(
-        formatReactivationTriggerSavedMessage(draft),
-      );
-      setSavedReactivationTriggerMessageId((current) => current + 1);
-    } catch (cause) {
-      setReactivationTriggerSaveError(
-        cause instanceof Error ? cause.message : String(cause),
-      );
-    } finally {
-      setIsReactivationTriggerSaving(false);
+          'set_next_action_hour',
+          { nextActionHour: step.nextActionHour, actionId },
+        ),
+        run: () =>
+          operations.setNextActionHourValue(
+            item,
+            step.nextActionHour,
+            actionId,
+          ),
+      };
+    });
+    setIsReactivationTriggerOpen(false);
+    if (planned.length === 0) {
+      return;
     }
+    setSavedReactivationTriggerOverlay({
+      itemUrl: item.url,
+      value: draft,
+      base: {
+        dependedIssueUrls: item.dependedIssueUrls,
+        nextActionDate: currentNextActionDate,
+        nextActionHour: item.nextActionHour,
+      },
+    });
+    setSavedReactivationTriggerMessage(
+      formatReactivationTriggerSavedMessage(draft),
+    );
+    setSavedReactivationTriggerMessageId((current) => current + 1);
+    onQueueAction({
+      kind: { type: 'reactivation_trigger' },
+      item,
+      commit: async (sentStepCount) => {
+        try {
+          await consoleActionStepsRun(
+            planned.map((step) => step.run),
+            sentStepCount,
+          );
+        } catch (caught: unknown) {
+          if (
+            !isHeldOfflineCommitFailure(caught, sentStepCount, planned.length)
+          ) {
+            setSavedReactivationTriggerOverlay(null);
+          }
+          throw caught;
+        }
+      },
+      offline: planned.map((step) => step.offline),
+      skipAdvance: true,
+      onUncommitted: (outcome) => {
+        if (outcome.status !== 'held_offline') {
+          setSavedReactivationTriggerOverlay(null);
+        }
+      },
+    });
   };
 
   const displayItem =
@@ -1621,7 +1696,6 @@ export const ConsoleItemDetailContainer = ({
             isDraftEmpty={isDraftEmpty}
             isVisible={isCommentComposerOpen}
             onOpenReactivationTrigger={() => {
-              setReactivationTriggerSaveError(null);
               setIsReactivationTriggerOpen(true);
             }}
           />
@@ -1632,11 +1706,8 @@ export const ConsoleItemDetailContainer = ({
         current={currentReactivationTrigger}
         onSave={saveReactivationTrigger}
         onCancel={() => {
-          setReactivationTriggerSaveError(null);
           setIsReactivationTriggerOpen(false);
         }}
-        saveErrorMessage={reactivationTriggerSaveError}
-        isSaving={isReactivationTriggerSaving}
       />
       {savedReactivationTriggerMessage !== null && (
         <ConsoleSavedNoticeToast

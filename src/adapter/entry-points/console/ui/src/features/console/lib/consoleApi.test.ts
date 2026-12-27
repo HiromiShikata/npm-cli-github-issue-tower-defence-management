@@ -798,37 +798,6 @@ describe('story write helpers return the story list the server answered with', (
 });
 
 describe('postConsoleAddStory', () => {
-  it.each([
-    [
-      'add',
-      postConsoleAddStory,
-      { pjcode: 'acme', storyName: 'New story', color: 'RED' },
-    ],
-    [
-      'rename',
-      postConsoleStoryRename,
-      { pjcode: 'acme', storyOptionId: 'opt_a', newName: 'Renamed' },
-    ],
-    [
-      'delete',
-      postConsoleDeleteStory,
-      { pjcode: 'acme', storyOptionId: 'opt_a' },
-    ],
-    [
-      'description',
-      postConsoleUpdateStoryDescription,
-      { pjcode: 'acme', storyOptionId: 'opt_a', description: 'Updated' },
-    ],
-  ])(
-    'returns a storyWriteId for an early-answered %s write',
-    async (_name, write, request) => {
-      mockFetchOnce({ ok: true, storyWriteId: 'write-1' });
-      await expect(write(request as never)).resolves.toEqual({
-        storyWriteId: 'write-1',
-      });
-    },
-  );
-
   it('posts the story name to the addstory endpoint', async () => {
     const fetchMock = mockFetchOnce({ ok: true });
     await postConsoleAddStory({

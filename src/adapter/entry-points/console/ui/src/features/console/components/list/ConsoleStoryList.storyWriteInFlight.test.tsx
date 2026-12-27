@@ -61,13 +61,18 @@ const props = {
 };
 
 describe('ConsoleStoryList while a story write is in flight', () => {
-  it('disables the sort controls, keeps the move controls usable, and shows a pending state', () => {
+  it('disables the sort and move controls and shows a pending state', () => {
     const { getByRole, getAllByRole } = render(
       <ConsoleStoryList {...props} storyWriteInFlight={true} />,
     );
 
     expect(getByRole('button', { name: 'Sort by color' })).toBeDisabled();
-    expect(getAllByRole('button', { name: 'Move down' })[0]).toBeEnabled();
+    for (const button of getAllByRole('button', { name: 'Move up' })) {
+      expect(button).toBeDisabled();
+    }
+    for (const button of getAllByRole('button', { name: 'Move down' })) {
+      expect(button).toBeDisabled();
+    }
     expect(getByRole('status')).toHaveTextContent('Saving…');
   });
 

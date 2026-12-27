@@ -47,10 +47,17 @@ import {
 import { runScheduleInboundInterimReply } from './inboundInterimReply';
 import {
   backfillStatusTransitionsOfIssues,
+  ownersOf,
   parseBackfillSince,
   renderStatusTransitionCsvOfFile,
+  searchIssueSummariesOfOwners,
 } from './statusTransitionCommands';
-import { createStatusTransitionRecorder } from '../../repositories/statusTransitionRecorder';
+import {
+  createStatusTransitionRecorder,
+  fetchGraphqlData,
+  statusTransitionSyncStateFilePathOf,
+} from '../../repositories/statusTransitionRecorder';
+import { NodeFileStatusSyncStateRepository } from '../../repositories/NodeFileStatusSyncStateRepository';
 import { serveInboundMessageIngest } from './serveInboundMessageIngest';
 import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
 import { WorkerSessionEndClassifyUseCase } from '../../../domain/usecases/WorkerSessionEndClassifyUseCase';
@@ -2233,6 +2240,34 @@ program
       process.exit(1);
     }
     const { issues } = await issueRepository.getAllIssues(projectId);
+    const graphqlRateLimitFloor = loadPreparationWorkerSettings(
+      resolveFleetConfigFilePath(null),
+    ).graphqlRateLimitFloor;
+    const storedState = await new NodeFileStatusSyncStateRepository(
+      statusTransitionSyncStateFilePathOf(projectName),
+    ).read();
+    const owners = ownersOf({
+      issueUrls: issues.map((issue) => issue.url),
+      storedIssueUrls: Object.keys(storedState.statusByIssueUrl),
+    });
+    const initialQuota = await readGithubRateLimitQuota(
+      token,
+      fetchGithubRateLimitJson,
+    );
+    const searchResult = await searchIssueSummariesOfOwners({
+      owners,
+      projectId,
+      since,
+      until: new Date().toISOString().slice(0, 10),
+      graphqlRateLimitFloor,
+      initialRemainingGraphqlRequestCount: initialQuota?.graphql ?? null,
+      fetchGraphql: (query) => fetchGraphqlData(token, query),
+      onOwnerSearched: ({ owner, issueCount, graphqlCallCount }) => {
+        console.error(
+          `Searched ${issueCount} issues for ${owner} with ${graphqlCallCount} GraphQL calls; ${issueCount} issues on the project`,
+        );
+      },
+    });
     const recorder = createStatusTransitionRecorder({
       projectName,
       ghToken: token,
@@ -2246,7 +2281,32 @@ program
         since,
         recorder,
         projectId,
+        searchedIssues: searchResult.issues,
       });
+    if (
+      searchResult.stoppedForRateLimit ||
+      searchResult.unsearchedOwners.length > 0
+    ) {
+      for (const owner of searchResult.unsearchedOwners) {
+        console.error(`Owner was not searched: ${owner}`);
+      }
+    }
+    for (const [owner, windows] of Object.entries(
+      searchResult.truncatedWindowsByOwner,
+    )) {
+      for (const window of windows) {
+        console.error(`Owner search was truncated: ${owner} on ${window}`);
+      }
+    }
+    if (
+      searchResult.stoppedForRateLimit ||
+      searchResult.unsearchedOwners.length > 0 ||
+      Object.values(searchResult.truncatedWindowsByOwner).some(
+        (windows) => windows.length > 0,
+      )
+    ) {
+      process.exitCode = 2;
+    }
     process.stdout.write(
       `${JSON.stringify({ since, selectedIssueCount: selectedIssueUrls.length, ...result }, null, 2)}\n`,
     );

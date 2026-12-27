@@ -1291,7 +1291,7 @@ export type ConsoleAddStoryRequest = {
 
 export const postConsoleAddStory = async (
   request: ConsoleAddStoryRequest,
-): Promise<WrittenStory[] | null | DeferredWrittenStoryResponse> => {
+): Promise<WrittenStory[] | null> => {
   const response = await fetch(ADD_STORY_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1343,39 +1343,23 @@ export type ConsoleStoryColorRequest = {
 
 export type WrittenStory = { id: string; name: string; color: string };
 
-export type DeferredWrittenStoryResponse = { storyWriteId: string };
-
 const readStoriesFromWriteResponse = async (
   response: Response,
-): Promise<WrittenStory[] | null | DeferredWrittenStoryResponse> => {
-  const payload: unknown = await response.json();
-  if (!isRecord(payload)) return null;
-  if (
-    typeof payload.storyWriteId === 'string' &&
-    !Array.isArray(payload.stories)
-  ) {
-    return { storyWriteId: payload.storyWriteId };
-  }
-  const stories = Array.isArray(payload.stories)
-    ? payload.stories.filter(isRecord).map((s) => ({
-        id: getString(s.id ?? s.storyOptionId),
-        name: getString(s.name ?? s.storyName),
-        color: getString(s.color),
-      }))
-    : null;
-  return stories;
-};
-
-const readWrittenStories = async (
-  response: Response,
 ): Promise<WrittenStory[] | null> => {
-  const result = await readStoriesFromWriteResponse(response);
-  return Array.isArray(result) || result === null ? result : null;
+  const payload: unknown = await response.json();
+  if (!isRecord(payload) || !Array.isArray(payload.stories)) {
+    return null;
+  }
+  return payload.stories.filter(isRecord).map((s) => ({
+    id: getString(s.id),
+    name: getString(s.name),
+    color: getString(s.color),
+  }));
 };
 
 export const postConsoleStoryColor = async (
   request: ConsoleStoryColorRequest,
-): Promise<WrittenStory[] | null | DeferredWrittenStoryResponse> => {
+): Promise<WrittenStory[] | null> => {
   const response = await fetch(STORY_COLOR_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1439,7 +1423,7 @@ export const postConsoleReorderStory = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
-  return readWrittenStories(response);
+  return readStoriesFromWriteResponse(response);
 };
 
 export const SORT_STORIES_BY_COLOR_OPERATION_PATH = '/api/sortstoriesbycolor';
@@ -1450,7 +1434,7 @@ export type ConsoleSortStoriesByColorRequest = {
 
 export const postConsoleSortStoriesByColor = async (
   request: ConsoleSortStoriesByColorRequest,
-): Promise<WrittenStory[] | null | DeferredWrittenStoryResponse> => {
+): Promise<WrittenStory[] | null> => {
   const response = await fetch(SORT_STORIES_BY_COLOR_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1460,22 +1444,6 @@ export const postConsoleSortStoriesByColor = async (
     throw new Error(await readOperationErrorReason(response));
   }
   return readStoriesFromWriteResponse(response);
-};
-
-export const STORY_WRITE_STATUS_OPERATION_PATH = '/api/storywritestatus';
-
-export const postConsoleStoryWriteStatus = async (
-  storyWriteId: string,
-): Promise<WrittenStory[] | null> => {
-  const response = await fetch(STORY_WRITE_STATUS_OPERATION_PATH, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ storyWriteId }),
-  });
-  if (!response.ok) {
-    throw new Error(await readOperationErrorReason(response));
-  }
-  return readWrittenStories(response);
 };
 
 export const DELETE_ALL_COMMENTS_OPERATION_PATH = '/api/deleteallcomments';
@@ -1507,7 +1475,7 @@ export type ConsoleDeleteStoryRequest = {
 
 export const postConsoleDeleteStory = async (
   request: ConsoleDeleteStoryRequest,
-): Promise<WrittenStory[] | null | DeferredWrittenStoryResponse> => {
+): Promise<WrittenStory[] | null> => {
   const response = await fetch(DELETE_STORY_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1529,7 +1497,7 @@ export type ConsoleRenameStoryRequest = {
 
 export const postConsoleStoryRename = async (
   request: ConsoleRenameStoryRequest,
-): Promise<WrittenStory[] | null | DeferredWrittenStoryResponse> => {
+): Promise<WrittenStory[] | null> => {
   const response = await fetch(STORY_RENAME_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1551,7 +1519,7 @@ export type ConsoleUpdateStoryDescriptionRequest = {
 
 export const postConsoleUpdateStoryDescription = async (
   request: ConsoleUpdateStoryDescriptionRequest,
-): Promise<WrittenStory[] | null | DeferredWrittenStoryResponse> => {
+): Promise<WrittenStory[] | null> => {
   const response = await fetch(UPDATE_STORY_DESCRIPTION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

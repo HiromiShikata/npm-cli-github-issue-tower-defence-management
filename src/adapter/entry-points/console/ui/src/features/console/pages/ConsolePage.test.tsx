@@ -11,6 +11,8 @@ import type { IssueCreateParams } from '../components/layout/IssueCreateModalDia
 import {
   deliverPersistedConsoleAction,
   flushPersistedConsoleActions,
+  loadPersistedConsoleActions,
+  releasePersistedConsoleActions,
   replacePersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
@@ -157,9 +159,760 @@ const listPayload = (tab: string) => ({
         : [],
 });
 
+describe('ConsolePage queued story writes', () => {
+  const storyListPayload = {
+    ...listPayload('stories'),
+    defaultNameWithOwner: 'o/r',
+    storyOptions: [
+      { id: 'st-red', name: 'Red story', color: 'RED' },
+      { id: 'st-blue', name: 'Blue story', color: 'BLUE' },
+    ],
+    storyColors: {
+      'Red story': { color: 'RED' },
+      'Blue story': { color: 'BLUE' },
+    },
+    stories: [
+      {
+        storyName: 'Red story',
+        storyOptionId: 'st-red',
+        color: 'RED',
+        description: 'Red description',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+      {
+        storyName: 'Blue story',
+        storyOptionId: 'st-blue',
+        color: 'BLUE',
+        description: 'Blue description',
+        openItemCount: 0,
+        storyViewUrl: null,
+      },
+    ],
+  };
+  const installStoryWriteFetch = (
+    postResponse: Response = {
+      ok: true,
+      status: 200,
+      json: async () => ({}),
+    } as Response,
+  ): jest.Mock => {
+    const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () =>
+            listMatch[1] === 'stories'
+              ? storyListPayload
+              : listPayload(listMatch[1]),
+        } as Response;
+      }
+      if (url === '/api/projects') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ pjcodes: ['acme'] }),
+        } as Response;
+      }
+      if (init?.method === 'POST') {
+        return postResponse;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ body: '# body' }),
+      } as Response;
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    return fetchMock;
+  };
+
+  const renderStories = async (): Promise<ReturnType<typeof render>> => {
+    window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+    const view = render(<ConsolePage />);
+    await waitFor(() => {
+      expect(
+        view.getByRole('button', { name: 'Sort by color' }),
+      ).toBeInTheDocument();
+    });
+    return view;
+  };
+
+  const storyWriteActions = [
+    {
+      name: 'reorder',
+      invoke: (view: ReturnType<typeof render>) =>
+        fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]),
+    },
+    {
+      name: 'sort by color',
+      invoke: (view: ReturnType<typeof render>) =>
+        fireEvent.click(view.getByRole('button', { name: 'Sort by color' })),
+    },
+    {
+      name: 'add',
+      invoke: (view: ReturnType<typeof render>) => {
+        fireEvent.click(view.getByRole('button', { name: 'Add story' }));
+        fireEvent.change(
+          view
+            .getByRole('dialog')
+            .querySelector('.console-modal-input') as HTMLInputElement,
+          {
+            target: { value: 'New story' },
+          },
+        );
+        fireEvent.click(
+          view
+            .getByRole('dialog')
+            .querySelector('button[type="submit"]') as HTMLButtonElement,
+        );
+      },
+    },
+    {
+      name: 'change color',
+      invoke: (view: ReturnType<typeof render>) => {
+        fireEvent.click(
+          view.getAllByRole('button', { name: 'More options' })[0],
+        );
+        fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
+        fireEvent.click(view.getByRole('button', { name: 'GREEN' }));
+      },
+    },
+    {
+      name: 'delete',
+      invoke: (view: ReturnType<typeof render>) => {
+        fireEvent.click(
+          view.getAllByRole('button', { name: 'More options' })[0],
+        );
+        fireEvent.click(view.getByRole('menuitem', { name: 'Delete story' }));
+        fireEvent.click(view.getByRole('button', { name: 'Keep child tasks' }));
+      },
+    },
+    {
+      name: 'rename',
+      invoke: (view: ReturnType<typeof render>) => {
+        fireEvent.click(
+          view.getAllByRole('button', { name: 'More options' })[0],
+        );
+        fireEvent.click(view.getByRole('menuitem', { name: 'Rename' }));
+        const dialog = view.getByRole('dialog', { name: 'Rename story' });
+        fireEvent.change(
+          dialog.querySelector('.console-modal-input') as HTMLInputElement,
+          {
+            target: { value: 'Renamed story' },
+          },
+        );
+        fireEvent.click(view.getByRole('button', { name: 'Rename' }));
+      },
+    },
+    {
+      name: 'update description',
+      invoke: (view: ReturnType<typeof render>) => {
+        fireEvent.click(
+          view.getAllByRole('button', { name: 'More options' })[0],
+        );
+        fireEvent.click(
+          view.getByRole('menuitem', { name: 'Edit description' }),
+        );
+        fireEvent.change(view.getByPlaceholderText('Story description'), {
+          target: { value: 'Updated description' },
+        });
+        fireEvent.click(view.getByRole('button', { name: 'Save' }));
+      },
+    },
+  ];
+
+  it.each(storyWriteActions)(
+    'does not send any $name story write before the undo window expires',
+    async ({ invoke }) => {
+      jest.useFakeTimers();
+      try {
+        const fetchMock = installStoryWriteFetch();
+        const view = await renderStories();
+        invoke(view);
+        await act(async () => {
+          await Promise.resolve();
+        });
+        expect(
+          fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST'),
+        ).toHaveLength(0);
+        view.unmount();
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it.each([
+    {
+      name: 'reorder',
+      invoke: storyWriteActions[0].invoke,
+      apiPath: '/api/reorderstory',
+      requestBody: {
+        pjcode: 'acme',
+        storyOptionId: 'st-red',
+        direction: 'down',
+      },
+    },
+    {
+      name: 'sort by color',
+      invoke: storyWriteActions[1].invoke,
+      apiPath: '/api/sortstoriesbycolor',
+      requestBody: { pjcode: 'acme' },
+    },
+    {
+      name: 'add',
+      invoke: storyWriteActions[2].invoke,
+      apiPath: '/api/addstory',
+      requestBody: { pjcode: 'acme', storyName: 'New story', color: 'RED' },
+    },
+    {
+      name: 'change color',
+      invoke: storyWriteActions[3].invoke,
+      apiPath: '/api/storycolor',
+      requestBody: {
+        pjcode: 'acme',
+        storyOptionId: 'st-red',
+        newColor: 'GREEN',
+        nameWithOwner: 'o/r',
+      },
+    },
+    {
+      name: 'delete',
+      invoke: storyWriteActions[4].invoke,
+      apiPath: '/api/deletestory',
+      requestBody: { pjcode: 'acme', storyOptionId: 'st-red' },
+    },
+    {
+      name: 'rename',
+      invoke: storyWriteActions[5].invoke,
+      apiPath: '/api/renamestory',
+      requestBody: {
+        pjcode: 'acme',
+        storyOptionId: 'st-red',
+        newName: 'Renamed story',
+      },
+    },
+    {
+      name: 'update description',
+      invoke: storyWriteActions[6].invoke,
+      apiPath: '/api/storydescription',
+      requestBody: {
+        pjcode: 'acme',
+        storyOptionId: 'st-red',
+        description: 'Updated description',
+      },
+    },
+  ])(
+    'holds and replays $name with the live request contract while offline',
+    async ({ invoke, apiPath, requestBody }) => {
+      const fetchMock = installStoryWriteFetch();
+      jest.useFakeTimers();
+      let view: ReturnType<typeof render> | undefined;
+      try {
+        view = await renderStories();
+        global.fetch = jest.fn(async () => {
+          throw new TypeError('offline');
+        }) as unknown as typeof fetch;
+        invoke(view);
+
+        await act(async () => {
+          await whenPersistedWritesSettled();
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        await waitFor(() =>
+          expect(
+            (global.fetch as jest.Mock).mock.calls.filter(
+              ([url, init]) => url === apiPath && init?.method === 'POST',
+            ),
+          ).toHaveLength(1),
+        );
+        const held = (await readDurableSubmits())[0];
+        expect(held).toEqual(
+          expect.objectContaining({
+            apiPath,
+            requestBody: expect.objectContaining(requestBody),
+            message: expect.any(String),
+            color: expect.any(String),
+            enqueuedAt: expect.any(Number),
+            actionId: expect.any(String),
+          }),
+        );
+
+        global.fetch = fetchMock as unknown as typeof fetch;
+        await flushPersistedConsoleActions();
+        expect(await readDurableSubmits()).toHaveLength(0);
+        const replay = fetchMock.mock.calls.find(
+          ([url, init]) => url === apiPath && init?.method === 'POST',
+        );
+        expect(replay).toBeDefined();
+        expect(JSON.parse(String(replay?.[1]?.body))).toEqual(
+          expect.objectContaining(held.requestBody as object),
+        );
+      } finally {
+        view?.unmount();
+        await replacePersistedConsoleActionsForStory([]);
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it('reloads stories when an applied story write loses its response', async () => {
+    jest.useFakeTimers();
+    try {
+      let serverStories = storyListPayload.stories;
+      const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ...storyListPayload, stories: serverStories }),
+          } as Response;
+        }
+        if (init?.method === 'POST') {
+          serverStories = [
+            {
+              ...storyListPayload.stories[0],
+              storyName: 'Server renamed story',
+            },
+            storyListPayload.stories[1],
+          ];
+          throw new Error('response lost after server applied the write');
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ pjcodes: ['acme'] }),
+        } as Response;
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const view = await renderStories();
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Rename' }));
+      const dialog = view.getByRole('dialog', { name: 'Rename story' });
+      fireEvent.change(
+        dialog.querySelector('.console-modal-input') as HTMLInputElement,
+        {
+          target: { value: 'Server renamed story' },
+        },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Rename' }));
+      await act(async () => {
+        await whenPersistedWritesSettled();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(view.getByText(/Server renamed story/)).toBeInTheDocument(),
+      );
+      expect(
+        fetchMock.mock.calls.filter(([url]) => /list\.json/.test(url)).length,
+      ).toBeGreaterThan(1);
+    } finally {
+      await replacePersistedConsoleActionsForStory([]);
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not report a successful story write as failed when the refresh fails', async () => {
+    jest.useFakeTimers();
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const consoleWarn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      let storyReads = 0;
+      const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+        if (/list\.json/.test(url)) {
+          storyReads += 1;
+          if (storyReads > 1)
+            throw new Error('refresh failed after successful write');
+          return {
+            ok: true,
+            status: 200,
+            json: async () => storyListPayload,
+          } as Response;
+        }
+        if (init?.method === 'POST') {
+          return { ok: true, status: 200, json: async () => ({}) } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ pjcodes: ['acme'] }),
+        } as Response;
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const view = await renderStories();
+      fireEvent.click(view.getByRole('button', { name: 'Sort by color' }));
+      await act(async () => {
+        await whenPersistedWritesSettled();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(storyReads).toBeGreaterThan(1));
+      expect(
+        fetchMock.mock.calls.filter(([url]) =>
+          /\/stories\/list\.json/.test(url),
+        ),
+      ).toHaveLength(2);
+      expect(view.queryByText(/^Operation failed:/)).toBeNull();
+      const refreshFailureWasLogged = [
+        ...consoleError.mock.calls,
+        ...consoleWarn.mock.calls,
+      ].some((argumentsList) =>
+        argumentsList.some((argument) =>
+          String(argument).includes('refresh failed after successful write'),
+        ),
+      );
+      expect(refreshFailureWasLogged).toBe(true);
+    } finally {
+      consoleError.mockRestore();
+      consoleWarn.mockRestore();
+      await replacePersistedConsoleActionsForStory([]);
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps story controls enabled and closes story write dialogs immediately', async () => {
+    jest.useFakeTimers();
+    const resolvePostResponseRef: { current: (() => void) | null } = {
+      current: null,
+    };
+    try {
+      installStoryWriteFetch(
+        new Promise<Response>((resolve) => {
+          resolvePostResponseRef.current = () =>
+            resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({}),
+            } as Response);
+        }) as unknown as Response,
+      );
+      const view = await renderStories();
+      fireEvent.click(view.getByRole('button', { name: 'Add story' }));
+      const dialog = view.getByRole('dialog');
+      fireEvent.change(
+        dialog.querySelector('.console-modal-input') as HTMLInputElement,
+        {
+          target: { value: 'New story' },
+        },
+      );
+      await act(async () => {
+        fireEvent.click(
+          dialog.querySelector('button[type="submit"]') as HTMLButtonElement,
+        );
+        await Promise.resolve();
+      });
+      expect(view.queryByRole('dialog', { name: 'Add story' })).toBeNull();
+      expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
+      expect(
+        view.getAllByRole('button', { name: 'Move down' })[0],
+      ).toBeEnabled();
+    } finally {
+      resolvePostResponseRef.current?.();
+      await flushPersistedConsoleActions();
+      jest.useRealTimers();
+    }
+  });
+
+  it('undo restores the optimistic story change without sending a POST', async () => {
+    jest.useFakeTimers();
+    try {
+      const fetchMock = installStoryWriteFetch();
+      const view = await renderStories();
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Rename' }));
+      const dialog = view.getByRole('dialog', { name: 'Rename story' });
+      fireEvent.change(
+        dialog.querySelector('.console-modal-input') as HTMLInputElement,
+        {
+          target: { value: 'Renamed story' },
+        },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Rename' }));
+      expect(view.getByText('Renamed story')).toBeInTheDocument();
+      fireEvent.click(view.getByRole('button', { name: 'Undo' }));
+      expect(view.getByText('Red story')).toBeInTheDocument();
+      expect(view.queryByText('Renamed story')).toBeNull();
+      expect(
+        fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST'),
+      ).toHaveLength(0);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('restores a failed story write and shows the queued operation error', async () => {
+    jest.useFakeTimers();
+    try {
+      installStoryWriteFetch({
+        ok: false,
+        status: 500,
+        json: async () => ({ error: 'story write failed' }),
+      } as Response);
+      const view = await renderStories();
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Rename' }));
+      const dialog = view.getByRole('dialog', { name: 'Rename story' });
+      fireEvent.change(
+        dialog.querySelector('.console-modal-input') as HTMLInputElement,
+        {
+          target: { value: 'Renamed story' },
+        },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Rename' }));
+      await whenPersistedWritesSettled();
+      await Promise.resolve();
+      await Promise.resolve();
+      await act(async () => {
+        jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await whenPersistedWritesSettled();
+      await waitFor(() =>
+        expect(view.getByText(/^Operation failed:/)).toBeInTheDocument(),
+      );
+      expect(view.getByText('Red story')).toBeInTheDocument();
+      expect(view.queryByText('Renamed story')).toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('sends two story writes sequentially while keeping the later optimistic change visible', async () => {
+    jest.useFakeTimers();
+    try {
+      const postResponses: (() => void)[] = [];
+      const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () =>
+              listMatch[1] === 'stories'
+                ? storyListPayload
+                : listPayload(listMatch[1]),
+          } as Response;
+        }
+        if (url === '/api/projects') {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ pjcodes: ['acme'] }),
+          } as Response;
+        }
+        if (init?.method === 'POST') {
+          await new Promise<void>((resolve) => postResponses.push(resolve));
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({}),
+          } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ body: '# body' }),
+        } as Response;
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const view = await renderStories();
+
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Rename' }));
+      const renameDialog = view.getByRole('dialog', { name: 'Rename story' });
+      fireEvent.change(
+        renameDialog.querySelector('.console-modal-input') as HTMLInputElement,
+        { target: { value: 'Renamed story' } },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Rename' }));
+      expect(view.getByText('Renamed story')).toBeInTheDocument();
+
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Edit description' }));
+      fireEvent.change(view.getByPlaceholderText('Story description'), {
+        target: { value: 'Later description' },
+      });
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
+      expect(view.getByText('Renamed story')).toBeInTheDocument();
+
+      await act(async () => {
+        await settlePersistence();
+        jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(postResponses).toHaveLength(1));
+      expect(
+        fetchMock.mock.calls.filter(
+          ([, request]) => request?.method === 'POST',
+        ),
+      ).toHaveLength(1);
+
+      await act(async () => {
+        postResponses[0]();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(postResponses).toHaveLength(2));
+      expect(view.getByText('Later description')).toBeInTheDocument();
+      await act(async () => {
+        postResponses[1]();
+        await settlePersistence();
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('restores the original description after undoing a later edit following a color response without descriptions', async () => {
+    jest.useFakeTimers();
+    try {
+      let releaseColor: () => void = () => undefined;
+      let releaseDescription: () => void = () => undefined;
+      const fetchMock = jest.fn(
+        async (url: string, init?: RequestInit): Promise<Response> => {
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          if (listMatch !== null) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () =>
+                listMatch[1] === 'stories'
+                  ? storyListPayload
+                  : listPayload(listMatch[1]),
+            } as Response;
+          }
+          if (url === '/api/projects') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ pjcodes: ['acme'] }),
+            } as Response;
+          }
+          if (url === '/api/storycolor' && init?.method === 'POST') {
+            await new Promise<void>((resolve) => {
+              releaseColor = resolve;
+            });
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                ok: true,
+                stories: [
+                  {
+                    id: 'st-red',
+                    name: 'Red story',
+                    color: 'GREEN',
+                  },
+                  {
+                    id: 'st-blue',
+                    name: 'Blue story',
+                    color: 'BLUE',
+                  },
+                ],
+              }),
+            } as Response;
+          }
+          if (url === '/api/storydescription' && init?.method === 'POST') {
+            await new Promise<void>((resolve) => {
+              releaseDescription = resolve;
+            });
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({}),
+            } as Response;
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ body: '# body' }),
+          } as Response;
+        },
+      );
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const view = await renderStories();
+
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
+      fireEvent.click(view.getByRole('button', { name: 'GREEN' }));
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(3000);
+      });
+
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Edit description' }));
+      fireEvent.change(view.getByPlaceholderText('Story description'), {
+        target: { value: 'Updated description' },
+      });
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(2100);
+      });
+      await waitFor(() => {
+        expect(
+          fetchMock.mock.calls.some(
+            ([url, request]) =>
+              url === '/api/storycolor' && request?.method === 'POST',
+          ),
+        ).toBe(true);
+      });
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, request]) =>
+            url === '/api/storydescription' && request?.method === 'POST',
+        ),
+      ).toHaveLength(0);
+
+      await act(async () => {
+        releaseColor();
+        await jest.advanceTimersByTimeAsync(0);
+      });
+
+      const undoButtons = view.getAllByRole('button', { name: 'Undo' });
+      fireEvent.click(undoButtons[undoButtons.length - 1]);
+      expect(view.getByText('Red description')).toBeInTheDocument();
+      expect(view.queryByText('Updated description')).toBeNull();
+      await act(async () => {
+        releaseDescription();
+        await settlePersistence();
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
 afterEach(async () => {
+  jest.clearAllTimers();
   jest.useRealTimers();
+  await whenPersistedWritesSettled();
+  releasePersistedConsoleActions(
+    loadPersistedConsoleActions().map((action) => action.id),
+  );
   await replacePersistedConsoleActionsForStory([]);
+  await whenPersistedWritesSettled();
   jest.restoreAllMocks();
   sessionStorage.clear();
 });
@@ -178,6 +931,14 @@ jest.mock('../lib/attachmentBlobStore', () => {
     },
   };
 });
+
+const commitQueuedActionNow = (container: HTMLElement): void => {
+  for (const dismissButton of Array.from(
+    container.querySelectorAll<HTMLElement>('.console-undo-toast-dismiss'),
+  )) {
+    fireEvent.click(dismissButton);
+  }
+};
 
 describe('ConsolePage story-list create recovery', () => {
   it('recovers unsent comment sends before loading comment drafts at startup', () => {
@@ -3147,6 +3908,7 @@ describe('ConsolePage', () => {
   });
 
   it('shows the order the server holds after a reorder that follows a sort, not a copy from before the sort', async () => {
+    jest.useFakeTimers();
     // The server, not the page, decides the order after each write. The
     // reorder here leaves the order as the server returns it, which differs
     // from what a local swap of the previous list would show.
@@ -3241,6 +4003,11 @@ describe('ConsolePage', () => {
     const moveUpButtons = view.getAllByRole('button', { name: 'Move up' });
     fireEvent.click(moveUpButtons[moveUpButtons.length - 1]);
 
+    await whenPersistedWritesSettled();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+    });
+    await whenPersistedWritesSettled();
     await waitFor(() => {
       const reorderCalls = fetchMock.mock.calls.filter(
         ([url, init]) => url === '/api/reorderstory' && init?.method === 'POST',
@@ -3263,429 +4030,6 @@ describe('ConsolePage', () => {
     });
   });
 
-  describe('a story reorder does not block the screen or the next operation', () => {
-    type PendingReorder = {
-      storyOptionId: string;
-      direction: 'up' | 'down';
-      settle: (ok: boolean) => void;
-    };
-
-    const moveInOrder = (
-      order: string[],
-      storyOptionId: string,
-      direction: 'up' | 'down',
-    ): string[] => {
-      const index = order.indexOf(storyOptionId);
-      const target = direction === 'up' ? index - 1 : index + 1;
-      const next = [...order];
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
-    };
-
-    const setupReorderFetch = (
-      initialOrder: string[],
-      storyNames: Record<string, string>,
-    ) => {
-      let serverOrder = [...initialOrder];
-      const pendingReorders: PendingReorder[] = [];
-      const pendingStoryWriteStatuses: Array<() => void> = [];
-      const fetchMock = jest.fn(
-        async (url: string, init?: RequestInit): Promise<Response> => {
-          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
-          if (listMatch !== null) {
-            const tab = listMatch[1];
-            if (tab !== 'stories') {
-              return {
-                ok: true,
-                status: 200,
-                json: async () => listPayload(tab),
-              } as Response;
-            }
-            return {
-              ok: true,
-              status: 200,
-              json: async () => ({
-                ...listPayload('stories'),
-                storyOptions: serverOrder.map((id) => ({
-                  id,
-                  name: storyNames[id],
-                  color: 'BLUE',
-                })),
-                storyColors: Object.fromEntries(
-                  serverOrder.map((id) => [storyNames[id], { color: 'BLUE' }]),
-                ),
-                stories: serverOrder.map((id) => ({
-                  storyName: storyNames[id],
-                  storyOptionId: id,
-                  color: 'BLUE',
-                  openItemCount: 0,
-                  storyViewUrl: null,
-                })),
-              }),
-            } as Response;
-          }
-          if (url === '/api/projects') {
-            return {
-              ok: true,
-              status: 200,
-              json: async () => ({ pjcodes: ['acme'] }),
-            } as Response;
-          }
-          if (url === '/api/sortstoriesbycolor' && init?.method === 'POST') {
-            return {
-              ok: true,
-              status: 200,
-              json: async () => ({ ok: true, storyWriteId: 'write-sort-1' }),
-              text: async () =>
-                JSON.stringify({ ok: true, storyWriteId: 'write-sort-1' }),
-            } as Response;
-          }
-          if (url === '/api/storywritestatus' && init?.method === 'POST') {
-            return new Promise<Response>((resolve) => {
-              pendingStoryWriteStatuses.push(() =>
-                resolve({
-                  ok: true,
-                  status: 200,
-                  json: async () => ({
-                    ok: true,
-                    stories: serverOrder.map((id) => ({
-                      id,
-                      name: storyNames[id],
-                      color: 'BLUE',
-                      description: '',
-                    })),
-                  }),
-                  text: async () =>
-                    JSON.stringify({
-                      ok: true,
-                      stories: serverOrder.map((id) => ({
-                        id,
-                        name: storyNames[id],
-                        color: 'BLUE',
-                        description: '',
-                      })),
-                    }),
-                } as Response),
-              );
-            });
-          }
-          if (url === '/api/reorderstory' && init?.method === 'POST') {
-            const body = JSON.parse(String(init.body)) as {
-              storyOptionId: string;
-              direction: 'up' | 'down';
-            };
-            return new Promise<Response>((resolve) => {
-              pendingReorders.push({
-                storyOptionId: body.storyOptionId,
-                direction: body.direction,
-                settle: (ok) => {
-                  if (ok) {
-                    serverOrder = moveInOrder(
-                      serverOrder,
-                      body.storyOptionId,
-                      body.direction,
-                    );
-                    resolve({
-                      ok: true,
-                      status: 200,
-                      json: async () => ({}),
-                      text: async () => '{}',
-                    } as Response);
-                    return;
-                  }
-                  const message = JSON.stringify({
-                    error: 'GitHub write failed',
-                  });
-                  resolve({
-                    ok: false,
-                    status: 400,
-                    json: async () => JSON.parse(message),
-                    text: async () => message,
-                  } as Response);
-                },
-              });
-            });
-          }
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({ body: '# body' }),
-          } as Response;
-        },
-      );
-      global.fetch = fetchMock as unknown as typeof fetch;
-      return { fetchMock, pendingReorders, pendingStoryWriteStatuses };
-    };
-
-    const storyRowNames = (): (string | undefined)[] =>
-      Array.from(
-        document.querySelectorAll(
-          '.console-story-list-row .console-story-name-toggle',
-        ),
-      ).map((element) => element.textContent?.trim());
-
-    it('shows the moved order at once, and a second move on the same story is sent while the first is pending', async () => {
-      const { fetchMock, pendingReorders } = setupReorderFetch(
-        ['st-a', 'st-b', 'st-c'],
-        { 'st-a': 'Alpha story', 'st-b': 'Beta story', 'st-c': 'Gamma story' },
-      );
-      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
-      const view = render(<ConsolePage />);
-      await waitFor(() => {
-        expect(storyRowNames()).toEqual([
-          'Alpha story',
-          'Beta story',
-          'Gamma story',
-        ]);
-      });
-
-      fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]);
-      expect(storyRowNames()).toEqual([
-        'Beta story',
-        'Alpha story',
-        'Gamma story',
-      ]);
-      expect(pendingReorders).toHaveLength(1);
-
-      fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[1]);
-      expect(storyRowNames()).toEqual([
-        'Beta story',
-        'Gamma story',
-        'Alpha story',
-      ]);
-      await waitFor(() => {
-        const reorderCalls = fetchMock.mock.calls.filter(
-          ([url, init]) =>
-            url === '/api/reorderstory' && init?.method === 'POST',
-        );
-        expect(reorderCalls).toHaveLength(2);
-      });
-      expect(pendingReorders.map((r) => r.storyOptionId)).toEqual([
-        'st-a',
-        'st-a',
-      ]);
-
-      act(() => {
-        pendingReorders[0].settle(true);
-        pendingReorders[1].settle(true);
-      });
-      await waitFor(() => {
-        expect(storyRowNames()).toEqual([
-          'Beta story',
-          'Gamma story',
-          'Alpha story',
-        ]);
-      });
-    });
-
-    it('shows a failed reorder on its story row and returns to the order the server holds', async () => {
-      const { pendingReorders } = setupReorderFetch(['st-a', 'st-b'], {
-        'st-a': 'Alpha story',
-        'st-b': 'Beta story',
-      });
-      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
-      const view = render(<ConsolePage />);
-      await waitFor(() => {
-        expect(storyRowNames()).toEqual(['Alpha story', 'Beta story']);
-      });
-
-      fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]);
-      expect(storyRowNames()).toEqual(['Beta story', 'Alpha story']);
-
-      act(() => {
-        pendingReorders[0].settle(false);
-      });
-      await waitFor(() => {
-        expect(view.getByText('GitHub write failed')).toBeInTheDocument();
-      });
-      await waitFor(() => {
-        expect(storyRowNames()).toEqual(['Alpha story', 'Beta story']);
-      });
-    });
-
-    it('keeps the latest successful server order when a later reorder fails', async () => {
-      let servedOrder = ['st-a', 'st-b', 'st-c'];
-      const storyNames: Record<string, string> = {
-        'st-a': 'Alpha story',
-        'st-b': 'Beta story',
-        'st-c': 'Gamma story',
-      };
-      const pendingReorders: Array<{ settle: (ok: boolean) => void }> = [];
-      const fetchMock = jest.fn(
-        async (url: string, init?: RequestInit): Promise<Response> => {
-          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
-          if (listMatch !== null) {
-            const tab = listMatch[1];
-            if (tab !== 'stories') {
-              return {
-                ok: true,
-                status: 200,
-                json: async () => listPayload(tab),
-              } as Response;
-            }
-            return {
-              ok: true,
-              status: 200,
-              json: async () => ({
-                ...listPayload('stories'),
-                storyOptions: servedOrder.map((id) => ({
-                  id,
-                  name: storyNames[id],
-                  color: 'BLUE',
-                })),
-                stories: servedOrder.map((id) => ({
-                  storyName: storyNames[id],
-                  storyOptionId: id,
-                  color: 'BLUE',
-                  openItemCount: 0,
-                  storyViewUrl: null,
-                })),
-              }),
-            } as Response;
-          }
-          if (url === '/api/projects') {
-            return {
-              ok: true,
-              status: 200,
-              json: async () => ({ pjcodes: ['acme'] }),
-            } as Response;
-          }
-          if (url === '/api/reorderstory' && init?.method === 'POST') {
-            return new Promise<Response>((resolve) => {
-              pendingReorders.push({
-                settle: (ok) => {
-                  if (ok) {
-                    const successfulOrder = ['st-b', 'st-a', 'st-c'];
-                    resolve({
-                      ok: true,
-                      status: 200,
-                      json: async () => ({
-                        ok: true,
-                        stories: successfulOrder.map((id) => ({
-                          id,
-                          name: storyNames[id],
-                          color: 'BLUE',
-                          description: '',
-                        })),
-                      }),
-                      text: async () => '{}',
-                    } as Response);
-                    return;
-                  }
-                  resolve({
-                    ok: false,
-                    status: 400,
-                    json: async () => ({ error: 'GitHub write failed' }),
-                    text: async () =>
-                      JSON.stringify({ error: 'GitHub write failed' }),
-                  } as Response);
-                },
-              });
-            });
-          }
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({ body: '# body' }),
-          } as Response;
-        },
-      );
-      global.fetch = fetchMock as unknown as typeof fetch;
-      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
-      const view = render(<ConsolePage />);
-      const storyRowNames = (): (string | undefined)[] =>
-        Array.from(
-          document.querySelectorAll(
-            '.console-story-list-row .console-story-name-toggle',
-          ),
-        ).map((element) => element.textContent?.trim());
-
-      await waitFor(() => {
-        expect(storyRowNames()).toEqual([
-          'Alpha story',
-          'Beta story',
-          'Gamma story',
-        ]);
-      });
-      fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]);
-      await waitFor(() => expect(pendingReorders).toHaveLength(1));
-      fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]);
-      expect(storyRowNames()).toEqual([
-        'Alpha story',
-        'Beta story',
-        'Gamma story',
-      ]);
-      await waitFor(() => expect(pendingReorders).toHaveLength(2));
-      act(() => pendingReorders[0].settle(true));
-      act(() => pendingReorders[1].settle(false));
-      await waitFor(() => {
-        expect(view.getByText('GitHub write failed')).toBeInTheDocument();
-        expect(storyRowNames()).toEqual([
-          'Beta story',
-          'Alpha story',
-          'Gamma story',
-        ]);
-      });
-    });
-
-    it('accepts sort-by-color while a reorder is pending and polls its write status', async () => {
-      const { fetchMock, pendingReorders, pendingStoryWriteStatuses } =
-        setupReorderFetch(['st-a', 'st-b'], {
-          'st-a': 'Alpha story',
-          'st-b': 'Beta story',
-        });
-      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
-      const view = render(<ConsolePage />);
-      await waitFor(() => {
-        expect(storyRowNames()).toEqual(['Alpha story', 'Beta story']);
-      });
-
-      fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]);
-      expect(storyRowNames()).toEqual(['Beta story', 'Alpha story']);
-      fireEvent.click(view.getByRole('button', { name: 'Sort by color' }));
-      const sortCalls = fetchMock.mock.calls.filter(
-        ([url]) => url === '/api/sortstoriesbycolor',
-      );
-      expect(sortCalls).toHaveLength(1);
-      expect(pendingReorders).toHaveLength(1);
-      await waitFor(() => expect(pendingStoryWriteStatuses).toHaveLength(1));
-      expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
-
-      act(() => {
-        pendingReorders[0].settle(true);
-      });
-      act(() => {
-        pendingStoryWriteStatuses[0]();
-      });
-      await waitFor(() => {
-        expect(storyRowNames()).toEqual(['Beta story', 'Alpha story']);
-      });
-    });
-
-    it('keeps the sort-by-color button enabled while a reorder is pending', async () => {
-      const { pendingReorders } = setupReorderFetch(['st-a', 'st-b'], {
-        'st-a': 'Alpha story',
-        'st-b': 'Beta story',
-      });
-      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
-      const view = render(<ConsolePage />);
-      await waitFor(() => {
-        expect(storyRowNames()).toEqual(['Alpha story', 'Beta story']);
-      });
-
-      fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]);
-      expect(pendingReorders).toHaveLength(1);
-      expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
-
-      act(() => {
-        pendingReorders[0].settle(true);
-      });
-      await waitFor(() => {
-        expect(storyRowNames()).toEqual(['Beta story', 'Alpha story']);
-      });
-    });
-  });
-
   it('renders reorder buttons in the Stories tab', async () => {
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     const { getAllByRole, container } = render(<ConsolePage />);
@@ -3702,6 +4046,7 @@ describe('ConsolePage', () => {
   });
 
   it('sorts stories by color and refreshes the Stories tab through page wiring', async () => {
+    jest.useFakeTimers();
     let storiesFetchCount = 0;
     const fetchMock = jest.fn(
       async (url: string, init?: RequestInit): Promise<Response> => {
@@ -3785,6 +4130,11 @@ describe('ConsolePage', () => {
 
     fireEvent.click(view.getByRole('button', { name: 'Sort by color' }));
 
+    await whenPersistedWritesSettled();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+    });
+    await whenPersistedWritesSettled();
     await waitFor(() => {
       expect(storiesFetchCount).toBe(2);
       const storyNames = Array.from(
@@ -3806,6 +4156,7 @@ describe('ConsolePage', () => {
   });
 
   it('shows stories in color order right after sort-by-color even when the stories snapshot is unchanged', async () => {
+    jest.useFakeTimers();
     localStorage.setItem('console-story-show-archived', 'true');
     const snapshotStories = [
       {
@@ -3938,6 +4289,11 @@ describe('ConsolePage', () => {
       ]);
     });
 
+    await whenPersistedWritesSettled();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+    });
+    await whenPersistedWritesSettled();
     const sortCalls = fetchMock.mock.calls.filter(
       ([url, init]) =>
         url === '/api/sortstoriesbycolor' && init?.method === 'POST',
@@ -3949,6 +4305,7 @@ describe('ConsolePage', () => {
   });
 
   it('keeps the color order the sort answered with while the stories file still holds the order from before the sort', async () => {
+    jest.useFakeTimers();
     localStorage.setItem('console-story-show-archived', 'true');
     const snapshotStories = [
       {
@@ -4124,6 +4481,11 @@ describe('ConsolePage', () => {
       ]);
     });
 
+    await whenPersistedWritesSettled();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+    });
+    await whenPersistedWritesSettled();
     const sortCalls = fetchMock.mock.calls.filter(
       ([url, init]) =>
         url === '/api/sortstoriesbycolor' && init?.method === 'POST',
@@ -4250,6 +4612,11 @@ describe('ConsolePage', () => {
       fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
       fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
       fireEvent.click(view.getByRole('button', { name: 'RED' }));
+      await whenPersistedWritesSettled();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+      });
+      await whenPersistedWritesSettled();
       await waitFor(() => {
         expect(
           view.getByRole('button', { name: 'Sort by color' }),
@@ -4277,6 +4644,11 @@ describe('ConsolePage', () => {
         target: { value: 'Late story' },
       });
       fireEvent.click(view.getByRole('button', { name: 'Create' }));
+      await whenPersistedWritesSettled();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+      });
+      await whenPersistedWritesSettled();
       await waitFor(() => {
         expect(
           fetchMock.mock.calls.some(([url]) => url === '/api/addstory'),
@@ -4394,6 +4766,7 @@ describe('ConsolePage', () => {
       fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
       fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
       fireEvent.click(view.getByRole('button', { name: 'RED' }));
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
       await waitFor(() => {
         expect(
           fetchMock.mock.calls.some(([url]) => url === '/api/storycolor'),
@@ -4422,6 +4795,7 @@ describe('ConsolePage', () => {
   });
 
   it('shows the color a color change answered with while the stories file still holds the color from before the change', async () => {
+    jest.useFakeTimers();
     localStorage.setItem('console-story-show-archived', 'true');
     const snapshotStories = [
       {
@@ -4583,6 +4957,9 @@ describe('ConsolePage', () => {
     fireEvent.click(firstMoreOptions);
     fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
     fireEvent.click(view.getByRole('button', { name: 'RED' }));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+    });
 
     await waitFor(() => {
       expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
@@ -7275,6 +7652,7 @@ describe('ConsolePage auto-advance tab', () => {
   });
 
   it('renders the new story in the list immediately after handleStoryAdd succeeds without waiting for a poll cycle', async () => {
+    jest.useFakeTimers();
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     global.fetch = jest.fn(async (url: string) => {
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
@@ -7348,6 +7726,9 @@ describe('ConsolePage auto-advance tab', () => {
       target: { value: 'My brand new story' },
     });
     fireEvent.click(getByRole('button', { name: 'Create' }));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+    });
 
     expect(await findByText('My brand new story')).toBeInTheDocument();
   });
@@ -9329,6 +9710,7 @@ describe('ConsolePage story-labeled item Delete Story button', () => {
   });
 
   it('advances to the next pending item instead of returning to the list after Delete Story', async () => {
+    jest.useFakeTimers();
     const fetchMock = jest.fn(async (url: string) => {
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
@@ -9415,6 +9797,9 @@ describe('ConsolePage story-labeled item Delete Story button', () => {
     });
     fireEvent.click(getByText('Keep child tasks'));
 
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+    });
     await waitFor(() => {
       expect(window.location.hash).toBe('#item/PVTI_NT2');
     });
@@ -14898,6 +15283,7 @@ describe('ConsolePage operation bar status buttons', () => {
     });
     fireEvent.blur(input);
 
+    commitQueuedActionNow(document.body);
     await waitFor(() =>
       expect(postedBodyOf('/api/setdependedissueurl')).toBeDefined(),
     );
@@ -14935,6 +15321,7 @@ describe('ConsolePage operation bar status buttons', () => {
       target: { value: '2026-08-01' },
     });
     fireEvent.blur(dateInput);
+    commitQueuedActionNow(document.body);
     await waitFor(() =>
       expect(postedBodyOf('/api/triage')).toMatchObject({
         action: 'set_next_action_date',
@@ -14945,6 +15332,7 @@ describe('ConsolePage operation bar status buttons', () => {
     fireEvent.change(await findByLabelText('Set next action hour'), {
       target: { value: '10' },
     });
+    commitQueuedActionNow(document.body);
     await waitFor(() =>
       expect(postedBodyOf('/api/triage')).toMatchObject({
         action: 'set_next_action_hour',
@@ -14953,6 +15341,189 @@ describe('ConsolePage operation bar status buttons', () => {
       }),
     );
   });
+
+  it.each([
+    {
+      name: 'story',
+      change: async (view: ReturnType<typeof render>) => {
+        await waitFor(() =>
+          expect(
+            within(view.getByLabelText('Set story')).getByRole('option', {
+              name: 'Second story',
+            }),
+          ).toBeInTheDocument(),
+        );
+        fireEvent.change(view.getByLabelText('Set story'), {
+          target: { value: 'st2' },
+        });
+      },
+      apiPath: '/api/triage',
+      body: { action: 'set_story', storyOptionId: 'st2' },
+    },
+    {
+      name: 'agent',
+      change: async (view: ReturnType<typeof render>) => {
+        await waitFor(() =>
+          expect(
+            within(view.getByLabelText('Set agent')).getByRole('option', {
+              name: 'pr-reviewer',
+            }),
+          ).toBeInTheDocument(),
+        );
+        fireEvent.change(view.getByLabelText('Set agent'), {
+          target: { value: 'ag2' },
+        });
+      },
+      apiPath: '/api/triage',
+      body: { action: 'set_agent', agentOptionId: 'ag2' },
+    },
+    {
+      name: 'status',
+      change: (view: ReturnType<typeof render>) =>
+        fireEvent.change(view.getByLabelText('Set status'), {
+          target: { value: 'status-awaiting' },
+        }),
+      apiPath: '/api/triage',
+      body: { action: 'set_status', statusName: awaitingWorkspaceName },
+    },
+    {
+      name: 'depended issue URL',
+      change: (view: ReturnType<typeof render>) => {
+        const input = view.getByLabelText('Set depended issue URL');
+        fireEvent.change(input, {
+          target: { value: 'https://github.com/o/r/issues/9' },
+        });
+        fireEvent.blur(input);
+      },
+      apiPath: '/api/setdependedissueurl',
+      body: {
+        issueUrl: 'https://github.com/o/r/issues/3490',
+        dependedIssueUrl: 'https://github.com/o/r/issues/9',
+        projectItemId: 'PVTI_OPERATION_BAR',
+        replaceExisting: true,
+      },
+    },
+    {
+      name: 'next action date',
+      change: (view: ReturnType<typeof render>) => {
+        const input = view.getByLabelText('Set next action date');
+        fireEvent.change(input, { target: { value: '2026-08-01' } });
+        fireEvent.blur(input);
+      },
+      apiPath: '/api/triage',
+      body: { action: 'set_next_action_date', nextActionDate: '2026-08-01' },
+    },
+    {
+      name: 'next action hour',
+      change: (view: ReturnType<typeof render>) =>
+        fireEvent.change(view.getByLabelText('Set next action hour'), {
+          target: { value: '10' },
+        }),
+      apiPath: '/api/triage',
+      body: { action: 'set_next_action_hour', nextActionHour: 10 },
+    },
+  ])(
+    'holds and replays the $name row change with the live request contract while offline',
+    async ({ change, apiPath, body }) => {
+      let view: ReturnType<typeof render> | undefined;
+      try {
+        window.history.replaceState({}, '', allRowFieldsStoriesUrl);
+        const activePayload = {
+          ...listPayload('stories'),
+          statusOptions: [
+            ...statusOptionsNamed(allStatusButtonNames),
+            {
+              id: 'status-awaiting',
+              name: awaitingWorkspaceName,
+              color: 'BLUE',
+            },
+          ],
+          storyOptions: [
+            { id: 'st1', name: 'TDPM Console port', color: 'BLUE' },
+            { id: 'st2', name: 'Second story', color: 'GREEN' },
+          ],
+          agentOptions: [
+            { id: 'ag1', name: 'developer', color: 'GRAY' },
+            { id: 'ag2', name: 'pr-reviewer', color: 'GRAY' },
+          ],
+          stories: [
+            {
+              storyName: 'TDPM Console port',
+              storyOptionId: 'st1',
+              color: 'BLUE',
+              description: '',
+              openItemCount: 1,
+              storyViewUrl: null,
+              items: [taskItem(todoByHumanName)],
+            },
+            {
+              storyName: 'Second story',
+              storyOptionId: 'st2',
+              color: 'GREEN',
+              description: '',
+              openItemCount: 0,
+              storyViewUrl: null,
+              items: [],
+            },
+          ],
+        };
+        let online = false;
+        const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          if (listMatch !== null) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => activePayload,
+            } as Response;
+          }
+          if (init?.method === 'POST' && !online) {
+            throw new TypeError('Failed to fetch');
+          }
+          return { ok: true, status: 200, json: async () => ({}) } as Response;
+        });
+        global.fetch = fetchMock as unknown as typeof fetch;
+        view = render(<ConsolePage />);
+        fireEvent.click(
+          (await view.findAllByRole('button', { name: 'Show tasks' }))[0],
+        );
+        jest.useFakeTimers();
+        await change(view);
+        await act(async () => {
+          await whenPersistedWritesSettled();
+          jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        await waitFor(() =>
+          expect(
+            fetchMock.mock.calls.filter(
+              ([url, init]) => url === apiPath && init?.method === 'POST',
+            ),
+          ).toHaveLength(1),
+        );
+        const held = (await readDurableSubmits())[0];
+        expect(held).toEqual(
+          expect.objectContaining({
+            apiPath,
+            requestBody: expect.objectContaining(body),
+          }),
+        );
+        online = true;
+        await flushPersistedConsoleActions();
+        expect(await readDurableSubmits()).toHaveLength(0);
+        const replay = fetchMock.mock.calls.find(
+          ([url, init]) => url === apiPath && init?.method === 'POST',
+        );
+        expect(JSON.parse(String(replay?.[1]?.body))).toEqual(held.requestBody);
+      } finally {
+        view?.unmount();
+        await settlePersistence();
+        await replacePersistedConsoleActionsForStory([]);
+        jest.useRealTimers();
+      }
+    },
+  );
 
   it('requires the live request to carry the persisted actionId for set next action hour', async () => {
     window.history.replaceState({}, '', allRowFieldsStoriesUrl);
@@ -14978,6 +15549,7 @@ describe('ConsolePage operation bar status buttons', () => {
       target: { value: '10' },
     });
 
+    commitQueuedActionNow(document.body);
     await waitFor(() =>
       expect(postedBodyOf('/api/triage')).toMatchObject({
         action: 'set_next_action_hour',
@@ -15378,6 +15950,7 @@ describe('ConsolePage story status filter', () => {
   });
 
   it('renders the new zero-item story immediately after Add story while a stored status selection hides the stories whose items do not match', async () => {
+    jest.useFakeTimers();
     localStorage.setItem('console-story-selected-statuses', '["Done"]');
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     global.fetch = jest.fn(async (url: string) => {
@@ -15500,6 +16073,9 @@ describe('ConsolePage story status filter', () => {
       target: { value: 'My brand new story' },
     });
     fireEvent.click(getByRole('button', { name: 'Create' }));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+    });
 
     expect(await findByText('My brand new story')).toBeInTheDocument();
     expect(queryByText('Running Story')).toBeNull();
@@ -16498,6 +17074,30 @@ describe('ConsolePage story task row story pulldown', () => {
     },
   ];
 
+  it('keeps every story row control enabled while GitHub has not answered the story move', async () => {
+    const [firstMove] = moveCases;
+    const fetchMock = installStoriesFetch(() => new Promise(() => {}));
+    const view = await renderStoriesWithStoryExpanded(
+      firstMove.sourceStoryName,
+    );
+
+    fireEvent.change(
+      storySelectIn(
+        taskRowTitled(
+          view.container,
+          firstMove.sourceStoryName,
+          firstMove.taskTitle,
+        ),
+      ),
+      { target: { value: firstMove.targetStoryOptionId } },
+    );
+    await settleStoryChange(view.container, fetchMock, 1);
+
+    for (const select of view.getAllByRole('combobox', { name: 'Set story' })) {
+      expect(select).toBeEnabled();
+    }
+  });
+
   it.each(moveCases)(
     'moves $name and updates both open-task counts without waiting for a poll cycle when the triage request succeeds',
     async ({
@@ -16549,7 +17149,7 @@ describe('ConsolePage story task row story pulldown', () => {
     },
   );
 
-  const failureCases = [
+  const httpFailureCases = [
     {
       name: 'an HTTP 500 response',
       respondToTriage: respondWithStatus(500, 'Internal Server Error'),
@@ -16558,16 +17158,10 @@ describe('ConsolePage story task row story pulldown', () => {
       name: 'an HTTP 403 response',
       respondToTriage: respondWithStatus(403, 'Forbidden'),
     },
-    {
-      name: 'a network rejection',
-      respondToTriage: async (): Promise<unknown> => {
-        throw new TypeError('Failed to fetch');
-      },
-    },
   ];
 
-  it.each(failureCases)(
-    'shows the failure in the task row alert, returns the pulldown to Story Alpha, and keeps the task and both counts unchanged when the triage request fails with $name',
+  it.each(httpFailureCases)(
+    'shows the failure in the action toast, returns the pulldown to Story Alpha, and keeps the task and both counts unchanged when the triage request fails with $name',
     async ({ respondToTriage }) => {
       const fetchMock = installStoriesFetch(respondToTriage);
       const view = await renderStoriesWithStoryExpanded(alphaStoryName);
@@ -16581,10 +17175,7 @@ describe('ConsolePage story task row story pulldown', () => {
       await settleStoryChange(view.container, fetchMock, 1);
 
       await waitFor(() => {
-        const alert = within(
-          taskRowTitled(view.container, alphaStoryName, openAlphaTaskTitle),
-        ).getByRole('alert');
-        expect(alert).toHaveTextContent(/\S/);
+        expect(view.getByText(/Operation failed:/)).toBeInTheDocument();
       });
       await waitFor(() => {
         expect(taskTitlesOf(view.container, alphaStoryName)).toContain(
@@ -16613,6 +17204,63 @@ describe('ConsolePage story task row story pulldown', () => {
       ]);
     },
   );
+
+  it('holds and replays a story move when the triage request fails because the network is unavailable', async () => {
+    let online = false;
+    const fetchMock = installStoriesFetch(async (_url, init) => {
+      if (!online && init.method === 'POST') {
+        throw new TypeError('Failed to fetch');
+      }
+      return respondWithSucceeded(_url, init);
+    });
+    const view = await renderStoriesWithStoryExpanded(alphaStoryName);
+    jest.useFakeTimers();
+
+    fireEvent.change(
+      storySelectIn(
+        taskRowTitled(view.container, alphaStoryName, openAlphaTaskTitle),
+      ),
+      { target: { value: betaStoryOptionId } },
+    );
+
+    await act(async () => {
+      await whenPersistedWritesSettled();
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(postedTriageBodies(fetchMock)).toHaveLength(1));
+    await waitFor(() => {
+      expect(taskTitlesOf(view.container, alphaStoryName)).not.toContain(
+        openAlphaTaskTitle,
+      );
+      expect(storyCountOf(view.container, alphaStoryName)).toBe('0');
+      expect(storyCountOf(view.container, betaStoryName)).toBe('2');
+    });
+    await expandStoryGroup(view.container, betaStoryName);
+    expect(taskTitlesOf(view.container, betaStoryName)).toContain(
+      openAlphaTaskTitle,
+    );
+
+    const held = (await readDurableSubmits())[0];
+    expect(held).toEqual(
+      expect.objectContaining({
+        apiPath: '/api/triage',
+        requestBody: expect.objectContaining({
+          action: 'set_story',
+          issueUrl: 'https://github.com/demo/repo/issues/101',
+          projectItemId: 'PVTI_ALPHA_OPEN',
+          storyOptionId: betaStoryOptionId,
+        }),
+      }),
+    );
+
+    online = true;
+    await flushPersistedConsoleActions();
+    expect(await readDurableSubmits()).toHaveLength(0);
+    expect(postedTriageBodies(fetchMock)).toHaveLength(2);
+    expect(postedTriageBodies(fetchMock)[1]).toEqual(held.requestBody);
+  });
 
   const sameStoryCases = [
     {
@@ -16799,19 +17447,10 @@ describe('ConsolePage story task row story pulldown', () => {
         { target: { value: betaStoryOptionId } },
       );
 
+      commitQueuedActionNow(view.container);
       await waitFor(() => {
         expect(resolvers).toHaveLength(2);
       });
-      expect(
-        storySelectIn(
-          taskRowTitled(view.container, alphaStoryName, concurrentFirstTitle),
-        ),
-      ).toBeDisabled();
-      expect(
-        storySelectIn(
-          taskRowTitled(view.container, alphaStoryName, concurrentSecondTitle),
-        ),
-      ).toBeDisabled();
 
       for (const index of resolutionOrder) {
         await act(async () => {
@@ -16829,6 +17468,11 @@ describe('ConsolePage story task row story pulldown', () => {
       expect(taskTitlesOf(view.container, betaStoryName).sort()).toEqual(
         [concurrentFirstTitle, concurrentSecondTitle, openBetaTaskTitle].sort(),
       );
+      for (const title of [concurrentFirstTitle, concurrentSecondTitle]) {
+        expect(
+          storySelectIn(taskRowTitled(view.container, betaStoryName, title)),
+        ).toBeEnabled();
+      }
       expect(postedTriageBodies(fetchMock)).toEqual([
         expect.objectContaining({
           action: 'set_story',
@@ -17257,6 +17901,7 @@ describe('ConsolePage story move kept across a stories list reload', () => {
           ),
           { target: { value: storyOptionIdOf(betaStoryName) } },
         );
+        commitQueuedActionNow(view.container);
         await waitFor(() => {
           expect(triagePostCount(fetchMock)).toBe(1);
         });
@@ -17296,6 +17941,7 @@ describe('ConsolePage story move kept across a stories list reload', () => {
           ),
           { target: { value: storyOptionIdOf(betaStoryName) } },
         );
+        commitQueuedActionNow(view.container);
         await waitFor(() => {
           expect(triagePostCount(fetchMock)).toBe(1);
         });

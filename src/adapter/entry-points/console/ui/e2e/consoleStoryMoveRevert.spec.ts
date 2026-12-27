@@ -165,6 +165,7 @@ const moveTaskToStory = async (
   await taskRow
     .getByRole('combobox', { name: 'Set story' })
     .selectOption(target.optionId);
+  await page.clock.runFor(6000);
   await expect
     .poll(() => storyHarness.setStoryCalls.length)
     .toBe(expectedSetStoryCallCount);

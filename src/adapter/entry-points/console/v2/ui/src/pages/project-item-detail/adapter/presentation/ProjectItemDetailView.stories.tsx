@@ -54,3 +54,27 @@ export const Default: StoryObj<typeof meta> = {
     notice: null,
   },
 };
+export const ImageSources: StoryObj<typeof meta> = {
+  args: {
+    screen: {
+      ...screen,
+      itemDetail: {
+        ...screen.itemDetail,
+        detail: {
+          ...screen.itemDetail.detail,
+          body: `Description with an https image:
+
+![https image](https://example.com/image.png)
+
+Description with a javascript image:
+
+![javascript image](javascript:alert(1))`,
+        },
+      },
+    },
+    projectItemId: item.projectItemId,
+    foldSettings: { oldestCount: 2, latestCount: 2 },
+    onSubmit: async () => true,
+    notice: null,
+  },
+};
