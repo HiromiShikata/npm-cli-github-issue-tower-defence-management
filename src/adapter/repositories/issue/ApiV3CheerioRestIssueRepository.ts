@@ -2278,6 +2278,7 @@ export class ApiV3CheerioRestIssueRepository
     project: Project,
     issue: Issue,
     dependedIssueUrl: string | null,
+    cacheRefusedWrite = true,
   ): Promise<ProjectFieldWriteOutcome | void> => {
     const dependedIssueUrlField = project.dependedIssueUrlSeparatedByComma;
     if (!dependedIssueUrlField) {
@@ -2288,6 +2289,7 @@ export class ApiV3CheerioRestIssueRepository
         project,
         dependedIssueUrlField.fieldId,
         issue,
+        cacheRefusedWrite,
       );
     }
     await this.logDependedIssueUrlFieldWriteLiveItemIdCrossCheck(
@@ -2312,6 +2314,7 @@ export class ApiV3CheerioRestIssueRepository
         issue.itemId,
       );
     }
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     await this.applyDependedIssueUrlFieldWriteToLaterReads(
       project,
       dependedIssueUrlField.fieldId,
@@ -2392,6 +2395,7 @@ export class ApiV3CheerioRestIssueRepository
     project: Project,
     date: Date,
     projectItemId?: string,
+    cacheRefusedWrite = true,
   ): Promise<ProjectFieldWriteOutcome | void> => {
     console.log(
       `updateNextActionDate: issueUrl=${issueUrl} date=${date.toISOString().split('T')[0]}`,
@@ -2430,6 +2434,7 @@ export class ApiV3CheerioRestIssueRepository
       );
       throw error;
     }
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     await this.applyIssueFieldsToLaterReads(project.id, itemId, {
       nextActionDate: new Date(date.toISOString().split('T')[0]),
     });
@@ -2441,6 +2446,7 @@ export class ApiV3CheerioRestIssueRepository
     },
     issue: Issue,
     hour: number,
+    cacheRefusedWrite = true,
   ): Promise<ProjectFieldWriteOutcome | void> => {
     const option = project.nextActionHour.options.find(
       (o) => o.name === String(hour),
@@ -2464,6 +2470,7 @@ export class ApiV3CheerioRestIssueRepository
       );
       throw error;
     }
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
       nextActionHour: hour,
     });
@@ -2473,6 +2480,7 @@ export class ApiV3CheerioRestIssueRepository
     project: Project & { story: NonNullable<Project['story']> },
     issue: Issue,
     storyOptionId: string,
+    cacheRefusedWrite = true,
   ): Promise<ProjectFieldWriteOutcome | void> => {
     let outcome: ProjectFieldWriteOutcome;
     try {
@@ -2490,6 +2498,7 @@ export class ApiV3CheerioRestIssueRepository
       );
       throw error;
     }
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     const storyName = project.story.stories.find(
       (s) => s.id === storyOptionId,
     )?.name;
@@ -2606,6 +2615,7 @@ export class ApiV3CheerioRestIssueRepository
     project: Project,
     fieldId: string,
     issue: Issue,
+    cacheRefusedWrite = true,
   ): Promise<ProjectFieldWriteOutcome | void> => {
     await this.logDependedIssueUrlFieldWriteLiveItemIdCrossCheck(
       project,
@@ -2628,6 +2638,7 @@ export class ApiV3CheerioRestIssueRepository
         issue.itemId,
       );
     }
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     await this.applyDependedIssueUrlFieldWriteToLaterReads(
       project,
       fieldId,
@@ -2697,6 +2708,7 @@ export class ApiV3CheerioRestIssueRepository
     fieldId: string,
     issue: Issue,
     text: string,
+    cacheRefusedWrite = true,
   ): Promise<ProjectFieldWriteOutcome | void> => {
     await this.logDependedIssueUrlFieldWriteLiveItemIdCrossCheck(
       project,
@@ -2720,6 +2732,7 @@ export class ApiV3CheerioRestIssueRepository
         issue.itemId,
       );
     }
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     await this.applyDependedIssueUrlFieldWriteToLaterReads(
       project,
       fieldId,

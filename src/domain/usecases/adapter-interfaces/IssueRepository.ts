@@ -190,6 +190,7 @@ export interface IssueRepository {
     project: Project,
     date: Date,
     projectItemId?: string,
+    cacheRefusedWrite?: boolean,
   ) => Promise<ProjectFieldWriteOutcome | void>;
   updateNextActionHour: (
     project: Project & {
@@ -197,17 +198,20 @@ export interface IssueRepository {
     },
     issue: Issue,
     hour: number,
+    cacheRefusedWrite?: boolean,
   ) => Promise<ProjectFieldWriteOutcome | void>;
   updateProjectTextField: (
     project: Project,
     fieldId: string,
     issue: Issue,
     text: string,
+    cacheRefusedWrite?: boolean,
   ) => Promise<ProjectFieldWriteOutcome | void>;
   updateStory: (
     project: Project & { story: NonNullable<Project['story']> },
     issue: Issue,
     storyId: FieldOption['id'],
+    cacheRefusedWrite?: boolean,
   ) => Promise<ProjectFieldWriteOutcome | void>;
   updateStoryOptionColor: (
     project: Project & { story: NonNullable<Project['story']> },
@@ -224,6 +228,7 @@ export interface IssueRepository {
     project: Project,
     fieldId: string,
     issue: Issue,
+    cacheRefusedWrite?: boolean,
   ) => Promise<ProjectFieldWriteOutcome | void>;
   createComment: (issue: Issue, commentBody: string) => Promise<void>;
   updateLabels: (issue: Issue, labels: Issue['labels']) => Promise<void>;
@@ -319,6 +324,7 @@ export interface IssueRepository {
     project: Project,
     issue: Issue,
     dependedIssueUrl: string | null,
+    cacheRefusedWrite?: boolean,
   ) => Promise<ProjectFieldWriteOutcome | void>;
   setIssueAgentField: (
     issueUrl: string,

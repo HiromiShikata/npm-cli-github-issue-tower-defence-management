@@ -415,6 +415,7 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
                 target.project,
                 target.fieldId,
                 stub,
+                false,
               )) === 'skipped'
             )
               return { kind: 'rejected', reason: 'operationNotApplicable' };
@@ -423,6 +424,7 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               target.project,
               stub,
               target.optionId,
+              false,
             )) === 'skipped'
           )
             return { kind: 'rejected', reason: 'operationNotApplicable' };
@@ -445,6 +447,7 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
                 target.project,
                 target.fieldId,
                 stub,
+                false,
               )) === 'skipped'
             )
               return { kind: 'rejected', reason: 'operationNotApplicable' };
@@ -454,6 +457,7 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               target.project,
               dateValue(nextActionDate),
               location.projectItemId,
+              false,
             )) === 'skipped'
           )
             return { kind: 'rejected', reason: 'operationNotApplicable' };
@@ -467,6 +471,7 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
                 target.project,
                 target.fieldId,
                 stub,
+                false,
               )) === 'skipped'
             )
               return { kind: 'rejected', reason: 'operationNotApplicable' };
@@ -475,6 +480,7 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               target.project,
               stub,
               nextActionHour,
+              false,
             )) === 'skipped'
           )
             return { kind: 'rejected', reason: 'operationNotApplicable' };
@@ -494,6 +500,7 @@ export const createGitHubConsoleProjectFieldOperationApplier = (
               target.project,
               stub,
               urls.length === 0 ? null : urls.join(','),
+              false,
             )) === 'skipped'
           )
             return { kind: 'rejected', reason: 'operationNotApplicable' };
