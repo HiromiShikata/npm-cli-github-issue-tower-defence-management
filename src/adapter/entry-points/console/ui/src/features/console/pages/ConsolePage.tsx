@@ -2859,7 +2859,11 @@ export const ConsolePage = () => {
     setStoryWriteCount((count) => count + 1);
     try {
       const result = await postConsoleSortStoriesByColor({ pjcode });
-      if (result.storyWriteId !== undefined) {
+      if (
+        result !== null &&
+        !Array.isArray(result) &&
+        typeof result.storyWriteId === 'string'
+      ) {
         void postConsoleStoryWriteStatus(result.storyWriteId)
           .then((completed) => {
             const entries = storyEntriesFromWriteResult(completed);
@@ -2883,7 +2887,22 @@ export const ConsolePage = () => {
         return;
       }
       const entries = storyEntriesFromWriteResult(result);
-      if (entries !== null) showStoryEntriesAtOnce(entries);
+      if (entries === null) {
+        await applyStoryListFromServer();
+      } else if (storyReorderPendingRef.current === 0) {
+        showStoryEntriesAtOnce(entries);
+      }
+    } catch (error) {
+      try {
+        await applyStoryListFromServer();
+      } catch (refreshError) {
+        setLocalStoryEntriesOverride(null);
+        console.error(
+          'Failed to refresh console stories after a write:',
+          refreshError,
+        );
+      }
+      throw error;
     } finally {
       setStoryWriteCount((count) => count - 1);
     }
@@ -2970,7 +2989,11 @@ export const ConsolePage = () => {
         nameWithOwner: defaultNameWithOwner,
       })
         .then(async (returnedStories) => {
-          if (returnedStories.storyWriteId !== undefined) {
+          if (
+            returnedStories !== null &&
+            !Array.isArray(returnedStories) &&
+            typeof returnedStories.storyWriteId === 'string'
+          ) {
             setStoryColorChangeInFlight((current) =>
               current === storyOptionId ? null : current,
             );
