@@ -3,11 +3,11 @@ import {
   buildAttachmentMediaUrl,
   storedMediaCacheKeyOf,
 } from './attachmentMedia';
+import { consoleItemDetailCacheKeys } from './consoleApi';
 import {
   readConsoleItemDetailMemory,
   seedConsoleItemDetailMemory,
 } from './consoleItemDetailMemory';
-import { consoleItemDetailCacheKeys } from './consoleApi';
 import { warmStoredPendingConsoleItemVideos } from './consoleItemDetailPrefetch';
 import {
   lookupRetainedStoredVideo,
