@@ -178,6 +178,7 @@ import {
   selectCertificateAcquisitionMode,
   shouldScheduleCertificateRenewal,
 } from './dockerLegoCertificate';
+import { readConsoleIndexScriptHashSources } from './consoleIndexScriptHash';
 import { readMermaidFrameScriptHashSource } from './mermaidFrameScriptHash';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
@@ -2778,12 +2779,14 @@ const CONSOLE_SCRIPT_SOURCES = "script-src 'self' https://cdn.jsdelivr.net";
 
 const buildConsoleContentSecurityPolicy = (uiDistDir: string): string => {
   const mermaidFrameScriptSource = readMermaidFrameScriptHashSource(uiDistDir);
-  return mermaidFrameScriptSource === null
-    ? CONSOLE_CONTENT_SECURITY_POLICY
-    : CONSOLE_CONTENT_SECURITY_POLICY.replace(
-        CONSOLE_SCRIPT_SOURCES,
-        `${CONSOLE_SCRIPT_SOURCES} ${mermaidFrameScriptSource}`,
-      );
+  const scriptHashSources = [
+    ...(mermaidFrameScriptSource === null ? [] : [mermaidFrameScriptSource]),
+    ...readConsoleIndexScriptHashSources(uiDistDir),
+  ];
+  return CONSOLE_CONTENT_SECURITY_POLICY.replace(
+    CONSOLE_SCRIPT_SOURCES,
+    [CONSOLE_SCRIPT_SOURCES, ...scriptHashSources].join(' '),
+  );
 };
 
 const applyConsoleSecurityHeaders = (

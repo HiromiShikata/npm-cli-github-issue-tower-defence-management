@@ -9,6 +9,10 @@ import {
   toVersionedMermaidFrameHtml,
 } from './src/features/console/lib/mermaidFrameClassicScript';
 import { injectConsoleBundleVersionMeta } from './src/features/console/lib/consoleBundleVersionMeta';
+import {
+  CONSOLE_OPENED_ITEM_VIDEO_STORAGE_KEY,
+  consoleOpenedItemVideoStartBeforeBundle,
+} from './src/features/console/lib/consoleOpenedItemVideoStart';
 
 const MERMAID_FRAME_MODE = 'mermaid-frame';
 const SERVICE_WORKER_PUSH_MODE = 'service-worker-push';
@@ -53,6 +57,18 @@ const versionedMermaidFrameScript = {
         .slice(0, 16);
       document.source = toVersionedMermaidFrameHtml(document.source, version);
     },
+  },
+};
+
+const consoleOpenedItemVideoStartScript = {
+  name: 'console-opened-item-video-start-script',
+  transformIndexHtml: {
+    handler: (html: string) =>
+      html.replace(
+        '<!-- console-opened-item-video-start -->',
+        () =>
+          `<script>(${consoleOpenedItemVideoStartBeforeBundle.toString()})(${JSON.stringify(CONSOLE_OPENED_ITEM_VIDEO_STORAGE_KEY)});</script>`,
+      ),
   },
 };
 
@@ -119,6 +135,7 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       consoleBundleVersionMeta,
+      consoleOpenedItemVideoStartScript,
       ...(isMermaidFrameBuild
         ? [classicMermaidFrameScript, versionedMermaidFrameScript]
         : []),

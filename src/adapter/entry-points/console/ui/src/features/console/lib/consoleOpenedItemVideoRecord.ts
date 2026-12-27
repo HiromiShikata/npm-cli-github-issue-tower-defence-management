@@ -1,7 +1,7 @@
 import { warmStoredPendingConsoleItemVideos } from './consoleItemDetailPrefetch';
+import { CONSOLE_OPENED_ITEM_VIDEO_STORAGE_KEY } from './consoleOpenedItemVideoStart';
 import { retainStoredVideo } from './consoleVideoPrefetch';
 
-const STORAGE_KEY = 'console-opened-item-videos';
 const MAX_RECORDED_PAGE_LOCATIONS = 20;
 
 type OpenedItemVideoRecord = {
@@ -10,7 +10,7 @@ type OpenedItemVideoRecord = {
 };
 
 const readRecords = (storage: Storage): OpenedItemVideoRecord[] => {
-  const storedValue = storage.getItem(STORAGE_KEY);
+  const storedValue = storage.getItem(CONSOLE_OPENED_ITEM_VIDEO_STORAGE_KEY);
   if (storedValue === null) return [];
   const parsedValue: unknown = JSON.parse(storedValue);
   if (!Array.isArray(parsedValue)) throw new Error('Invalid video records');
@@ -40,7 +40,7 @@ export const recordConsoleOpenedItemVideo = (
     );
     records.push({ pageLocation, videoSource });
     storage.setItem(
-      STORAGE_KEY,
+      CONSOLE_OPENED_ITEM_VIDEO_STORAGE_KEY,
       JSON.stringify(records.slice(-MAX_RECORDED_PAGE_LOCATIONS)),
     );
   } catch (cause: unknown) {

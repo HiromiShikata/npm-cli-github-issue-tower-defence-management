@@ -192,6 +192,26 @@ const releaseRetainedStoredVideo = (url: string): void => {
   video.remove();
 };
 
+const consoleOpenedItemStartedVideoTake = (
+  proxyUrl: string,
+): HTMLVideoElement | null => {
+  const video = window.consoleOpenedItemStartedVideo;
+  if (video === undefined || video.getAttribute('src') !== proxyUrl) {
+    return null;
+  }
+  delete window.consoleOpenedItemStartedVideo;
+  return video;
+};
+
+const consoleStoredVideoCreate = (proxyUrl: string): HTMLVideoElement => {
+  const video = document.createElement('video');
+  video.controls = true;
+  video.preload = 'auto';
+  video.src = proxyUrl;
+  video.load();
+  return video;
+};
+
 export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
   const key = storedMediaCacheKeyOf(proxyUrl) ?? proxyUrl;
   const retainedVideo = retainedStoredVideos.get(key);
@@ -209,12 +229,10 @@ export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
     if (evictableEntry === undefined) break;
     releaseRetainedStoredVideo(evictableEntry[0]);
   }
-  const video = document.createElement('video');
-  video.controls = true;
-  video.preload = 'auto';
-  video.src = proxyUrl;
+  const video =
+    consoleOpenedItemStartedVideoTake(proxyUrl) ??
+    consoleStoredVideoCreate(proxyUrl);
   storedVideoWarmupHost.append(video);
-  video.load();
   retainedStoredVideos.set(key, video);
   return video;
 };
