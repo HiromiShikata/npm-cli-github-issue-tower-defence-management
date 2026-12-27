@@ -8,6 +8,7 @@ import {
   platformIdentifierTermsOf,
 } from './inboundCandidateSearchTerms';
 import { inboundSameItemKeysOf } from './inboundSameItem';
+import { inboundSameConversationTaskOf } from './inboundSameConversation';
 
 export type ThreadMatchResult =
   | { kind: 'singleThreadMatch'; task: CandidateTask }
@@ -80,6 +81,17 @@ export const inboundCandidateTasksWithKeysOf = (
   tasks: readonly CandidateTask[],
 ): CandidateTask[] =>
   tasks.filter((task) => inboundCandidateTaskHasKeyOf(message, task));
+
+export const inboundCandidateTaskIsLinkedToMessage = (
+  message: InboundMessage,
+  task: CandidateTask,
+): boolean =>
+  inboundSameConversationTaskOf(message, [task]) !== undefined ||
+  inboundSameItemKeysOf(message.body).some((itemKey) =>
+    inboundSameItemKeysOf(`${task.body ?? ''}\n${task.summary ?? ''}`).includes(
+      itemKey,
+    ),
+  );
 
 const containsTrackerKey = (text: string, trackerKey: string): boolean => {
   const escapedTrackerKey = trackerKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

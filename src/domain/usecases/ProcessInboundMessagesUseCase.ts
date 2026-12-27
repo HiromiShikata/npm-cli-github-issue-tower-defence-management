@@ -7,6 +7,7 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import {
   eligibleCandidatesOf,
   findSingleThreadMatchedTask,
+  inboundCandidateTaskIsLinkedToMessage,
   inboundCandidateTasksWithKeysOf,
   isThreadMatchWithDifferentPlatformIdentifiers,
   mergeCandidateTasks,
@@ -877,6 +878,7 @@ export class ProcessInboundMessagesUseCase {
             message,
             recentInboundTasks.filter(
               (task) =>
+                inboundCandidateTaskIsLinkedToMessage(message, task) ||
                 inboundCandidateTasksWithKeysOf(message, [task]).length > 0,
             ),
           );
@@ -1468,6 +1470,21 @@ export class ProcessInboundMessagesUseCase {
             project.taskRepository,
             terms.conversationId,
           );
+    const sameItemTasks = async (): Promise<CandidateTask[]> => {
+      const itemKeys = inboundSameItemKeysOf(message.body);
+      if (itemKeys.length === 0 || isDeliveryFailure) return [];
+      return mergeCandidateTasks(
+        ...(await Promise.all(
+          itemKeys.map((itemKey) =>
+            this.dependencies.taskRepository.searchOpenTasksMentioning(
+              project.taskRepository,
+              itemKey,
+              { includeComments: true, includeInboundWrittenComments: true },
+            ),
+          ),
+        )),
+      );
+    };
     const originalThreadId = isDeliveryFailure
       ? await (async (): Promise<string | null> => {
           const originalMessageId = originalMessageIdOfDeliveryFailure(
@@ -1573,9 +1590,11 @@ export class ProcessInboundMessagesUseCase {
     let filteredThreadMatched = conversationOccurrenceDateCandidatesOf(
       threadMatchedWithRootSentRecords,
     );
+    const sameItemMatchedTasks = await sameItemTasks();
     let initialCandidates = mergeCandidateTasks(
       filteredThreadMatched,
       sentRecordTasks,
+      sameItemMatchedTasks,
     );
     if (
       !excludesUntrustedThreadMatches &&
@@ -1668,6 +1687,7 @@ export class ProcessInboundMessagesUseCase {
     const candidates = mergeCandidateTasks(
       filteredThreadMatched,
       sentRecordTasks,
+      sameItemMatchedTasks,
     );
     const takenIssueUrls = new Set(candidates.map((task) => task.issueUrl));
     const excludeUntrustedThreadMatches = (tasks: CandidateTask[]) =>
