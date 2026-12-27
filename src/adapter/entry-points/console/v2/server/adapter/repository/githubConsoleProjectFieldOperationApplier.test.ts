@@ -268,6 +268,27 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
     expect(setup.repository.createCommentByUrl).not.toHaveBeenCalled();
   });
 
+  it('refuses a skipped status write without caching the refused target status', async () => {
+    const setup = dependenciesFor();
+    setup.repository.updateStatus.mockResolvedValue('skipped');
+    const applier = createGitHubConsoleProjectFieldOperationApplier(
+      setup.dependencies,
+    );
+
+    await expect(
+      applier.apply(
+        projectCode,
+        operation({ kind: 'Status', statusName: 'OK', commentBody: null }),
+      ),
+    ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
+    expect(setup.repository.updateStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'ok',
+      false,
+    );
+  });
+
   it('posts an applied status comment once', async () => {
     const setup = dependenciesFor();
     const applier = createGitHubConsoleProjectFieldOperationApplier(

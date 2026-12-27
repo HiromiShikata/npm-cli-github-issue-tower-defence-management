@@ -20324,6 +20324,115 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(later.issues[0].dependedIssueUrls).toEqual([]);
     });
 
+    it.each([
+      {
+        name: 'replace depended issue URL with null',
+        run: (repository: ApiV3CheerioRestIssueRepository, issue: Issue) =>
+          repository.replaceDependedIssueUrlField(
+            projectWithRowControlFields,
+            issue,
+            null,
+          ),
+        expected: { dependedIssueUrls: [] },
+      },
+      {
+        name: 'clear depended issue URL field directly',
+        run: (repository: ApiV3CheerioRestIssueRepository, issue: Issue) =>
+          repository.clearProjectField(
+            projectWithRowControlFields,
+            'f-depended',
+            issue,
+          ),
+        expected: { dependedIssueUrls: [] },
+      },
+      {
+        name: 'clear next action date field',
+        run: (repository: ApiV3CheerioRestIssueRepository, issue: Issue) =>
+          repository.clearProjectField(
+            projectWithRowControlFields,
+            'f-date',
+            issue,
+          ),
+        expected: { nextActionDate: null },
+      },
+      {
+        name: 'clear next action hour field',
+        run: (repository: ApiV3CheerioRestIssueRepository, issue: Issue) =>
+          repository.clearProjectField(
+            projectWithRowControlFields,
+            'f-hour',
+            issue,
+          ),
+        expected: { nextActionHour: null },
+      },
+    ])(
+      'updates later-read cache and returns skipped when GraphQL clear is skipped: $name',
+      async ({ run, expected }) => {
+        const {
+          repository,
+          graphqlProjectItemRepository,
+          localStorageCacheRepository,
+        } = await setUpWithOneItem();
+        graphqlProjectItemRepository.clearProjectField.mockResolvedValue(
+          'skipped',
+        );
+
+        await expect(
+          run(
+            repository,
+            (await repository.getAllIssues('proj-row')).issues[0],
+          ),
+        ).resolves.toBe('skipped');
+
+        const later = await repository.getAllIssues('proj-row');
+        expect(later.issues[0]).toMatchObject(expected);
+        expect(localStorageCacheRepository.setSingle).toHaveBeenCalled();
+      },
+    );
+
+    it('updates the depended issue URL later-read cache and returns skipped when update is skipped', async () => {
+      const { repository, graphqlProjectItemRepository, issue } =
+        await setUpWithOneItem();
+      graphqlProjectItemRepository.updateProjectTextField.mockResolvedValue(
+        'skipped',
+      );
+
+      await expect(
+        repository.replaceDependedIssueUrlField(
+          projectWithRowControlFields,
+          issue,
+          'https://github.com/o/r/issues/5',
+        ),
+      ).resolves.toBe('skipped');
+
+      const later = await repository.getAllIssues('proj-row');
+      expect(later.issues[0].dependedIssueUrls).toEqual([
+        'https://github.com/o/r/issues/5',
+      ]);
+    });
+
+    it('updates the text field later-read cache and returns skipped when update is skipped', async () => {
+      const { repository, graphqlProjectItemRepository, issue } =
+        await setUpWithOneItem();
+      graphqlProjectItemRepository.updateProjectTextField.mockResolvedValue(
+        'skipped',
+      );
+
+      await expect(
+        repository.updateProjectTextField(
+          projectWithRowControlFields,
+          'f-depended',
+          issue,
+          'https://github.com/o/r/issues/6',
+        ),
+      ).resolves.toBe('skipped');
+
+      const later = await repository.getAllIssues('proj-row');
+      expect(later.issues[0].dependedIssueUrls).toEqual([
+        'https://github.com/o/r/issues/6',
+      ]);
+    });
+
     it('sets the next action date in the later reads', async () => {
       const { repository, issue } = await setUpWithOneItem();
 
@@ -20384,6 +20493,98 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const later = await repository.getAllIssues('proj-row');
       expect(later.issues[0].nextActionHour).toBeNull();
+    });
+  });
+
+  describe('status writes with skipped GraphQL outcomes', () => {
+    const statusProject: Project = {
+      ...buildTestProject('proj-status-skipped'),
+      status: {
+        name: 'Status',
+        fieldId: 'f-status',
+        statuses: [
+          {
+            id: 'target-status',
+            name: 'Target',
+            color: 'GREEN',
+            description: '',
+          },
+        ],
+      },
+    };
+    const statusIssue: Issue = {
+      ...buildStaleItemTestIssue(
+        'item-status',
+        'https://github.com/o/r/issues/1',
+      ),
+      title: 'Status issue',
+      itemId: 'item-status',
+      status: 'Previous',
+    };
+    const statusCache = {
+      lastFetchedAt: '2026-01-01T00:00:00.000Z',
+      lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+      project: statusProject,
+      issues: [statusIssue],
+      storyIssueUrlByOptionName: {},
+      storyOptions: [],
+      itemUpdatedAtByItemId: {},
+    };
+
+    const setUpSkippedStatusWrite = () => {
+      const created = createApiV3CheerioRestIssueRepository();
+      created.localStorageCacheRepository.getSingle.mockResolvedValue(
+        structuredClone(statusCache),
+      );
+      created.localStorageCacheRepository.setSingle.mockResolvedValue();
+      created.graphqlProjectItemRepository.updateProjectField.mockResolvedValue(
+        'skipped',
+      );
+      return created;
+    };
+
+    it('updates the later-read cache to the target status by default and returns skipped', async () => {
+      const {
+        repository,
+        localStorageCacheRepository,
+        graphqlProjectItemRepository,
+      } = setUpSkippedStatusWrite();
+
+      await expect(
+        repository.updateStatus(statusProject, statusIssue, 'target-status'),
+      ).resolves.toBe('skipped');
+
+      expect(
+        graphqlProjectItemRepository.updateProjectField,
+      ).toHaveBeenCalled();
+      expect(localStorageCacheRepository.setSingle).toHaveBeenCalledWith(
+        'allIssues-proj-status-skipped',
+        expect.objectContaining({
+          issues: [expect.objectContaining({ status: 'Target' })],
+        }),
+      );
+    });
+
+    it('leaves the previous later-read cache status when refused writes are skipped', async () => {
+      const { repository, localStorageCacheRepository } =
+        setUpSkippedStatusWrite();
+      const updateStatusWithCacheRefusedWrite = repository.updateStatus as (
+        project: Project,
+        issue: Issue,
+        statusId: string,
+        cacheRefusedWrite: boolean,
+      ) => Promise<'applied' | 'skipped' | 'overwrittenByAnotherWriter'>;
+
+      await expect(
+        updateStatusWithCacheRefusedWrite(
+          statusProject,
+          statusIssue,
+          'target-status',
+          false,
+        ),
+      ).resolves.toBe('skipped');
+
+      expect(localStorageCacheRepository.setSingle).not.toHaveBeenCalled();
     });
   });
 
