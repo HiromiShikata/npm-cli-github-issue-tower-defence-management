@@ -21,7 +21,10 @@ export type ConsoleActionKind =
   | { type: 'confirmed_and_close' }
   | { type: 'delete_all_comments' }
   | { type: 'reactivation_trigger' }
-  | { type: 'issue_rename' };
+  | { type: 'issue_rename' }
+  | { type: 'set_depended_issue_url' }
+  | { type: 'set_next_action_date' }
+  | { type: 'set_next_action_hour' };
 
 export const ACTION_TOAST_DELAY_MS = 5000;
 
@@ -99,6 +102,12 @@ export const actionToastMessage = (
       return 'Reactivation Trigger saved';
     case 'issue_rename':
       return 'Title renamed';
+    case 'set_depended_issue_url':
+      return 'Depended Issue URL saved';
+    case 'set_next_action_date':
+      return 'Next Action Date saved';
+    case 'set_next_action_hour':
+      return 'Next Action Hour saved';
   }
 };
 
@@ -134,6 +143,10 @@ export const actionToastColor = (
       return 'blue';
     case 'issue_rename':
       return 'blue';
+    case 'set_depended_issue_url':
+    case 'set_next_action_date':
+    case 'set_next_action_hour':
+      return 'blue';
   }
 };
 
@@ -147,7 +160,10 @@ export const actionAdvances = (
   if (
     kind.type === 'delete_all_comments' ||
     kind.type === 'reactivation_trigger' ||
-    kind.type === 'issue_rename'
+    kind.type === 'issue_rename' ||
+    kind.type === 'set_depended_issue_url' ||
+    kind.type === 'set_next_action_date' ||
+    kind.type === 'set_next_action_hour'
   ) {
     return false;
   }

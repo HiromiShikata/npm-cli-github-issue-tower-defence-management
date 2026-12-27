@@ -127,6 +127,7 @@ import {
 import {
   actionAdvances,
   actionToastColor,
+  type ConsoleActionKind,
   formatActionToast,
 } from '../logic/actionToast';
 import {
@@ -2980,23 +2981,7 @@ export const ConsolePage = () => {
   });
 
   const handleSetTaskStory = useCallback(
-    async (
-      item: ConsoleListItem,
-      option: ConsoleFieldOption,
-    ): Promise<void> => {
-      const storySetAtMs = consoleStorySetAtMsRead(
-        await operations.setStory(item, option),
-      );
-      if (storySetAtMs !== undefined) {
-        setPendingStoryMoves((previous) => [
-          ...previous,
-          {
-            projectItemId: item.projectItemId,
-            target: option,
-            storySetAtMs,
-          },
-        ]);
-      }
+    (item: ConsoleListItem, option: ConsoleFieldOption): Promise<void> => {
       setLocalStoryEntriesOverride((previous) => {
         const latest = latestStorySnapshotRef.current;
         const baseEntries =
@@ -3011,8 +2996,39 @@ export const ConsolePage = () => {
           stories: moveTaskToStory(baseEntries, item.projectItemId, option),
         };
       });
+      handleQueueAction({
+        kind: { type: 'set_story', optionName: option.name },
+        item,
+        skipAdvance: true,
+        commit: async () => {
+          try {
+            const storySetAtMs = consoleStorySetAtMsRead(
+              await operations.setStory(item, option),
+            );
+            if (storySetAtMs !== undefined) {
+              setPendingStoryMoves((previous) => [
+                ...previous,
+                {
+                  projectItemId: item.projectItemId,
+                  target: option,
+                  storySetAtMs,
+                },
+              ]);
+            }
+          } catch (caught: unknown) {
+            setLocalStoryEntriesOverride(null);
+            throw caught;
+          }
+        },
+        onUncommitted: (outcome) => {
+          if (outcome.status === 'undone') {
+            setLocalStoryEntriesOverride(null);
+          }
+        },
+      });
+      return Promise.resolve();
     },
-    [operations, pjcode],
+    [handleQueueAction, operations, pjcode],
   );
 
   const patchStoryTaskOptimistically = useCallback(
@@ -3036,27 +3052,42 @@ export const ConsolePage = () => {
   );
 
   const applyStoryTaskChange = useCallback(
-    async (
+    (
       item: ConsoleListItem,
+      kind: ConsoleActionKind,
       patch: Partial<ConsoleListItem>,
       revertPatch: Partial<ConsoleListItem>,
       commit: () => Promise<void>,
     ): Promise<void> => {
       patchStoryTaskOptimistically(item.projectItemId, patch);
-      try {
-        await commit();
-      } catch (caught: unknown) {
-        patchStoryTaskOptimistically(item.projectItemId, revertPatch);
-        throw caught;
-      }
+      handleQueueAction({
+        kind,
+        item,
+        skipAdvance: true,
+        commit: async () => {
+          try {
+            await commit();
+          } catch (caught: unknown) {
+            patchStoryTaskOptimistically(item.projectItemId, revertPatch);
+            throw caught;
+          }
+        },
+        onUncommitted: (outcome) => {
+          if (outcome.status === 'undone') {
+            patchStoryTaskOptimistically(item.projectItemId, revertPatch);
+          }
+        },
+      });
+      return Promise.resolve();
     },
-    [patchStoryTaskOptimistically],
+    [handleQueueAction, patchStoryTaskOptimistically],
   );
 
   const handleSetTaskAgent = useCallback(
     (item: ConsoleListItem, option: ConsoleFieldOption): Promise<void> =>
       applyStoryTaskChange(
         item,
+        { type: 'set_agent', optionName: option.name },
         { agent: option.name, agentOptionId: option.id },
         { agent: item.agent, agentOptionId: item.agentOptionId ?? null },
         () => operations.setAgent(item, option, generateActionId()),
@@ -3068,6 +3099,7 @@ export const ConsolePage = () => {
     (item: ConsoleListItem, option: ConsoleFieldOption): Promise<void> =>
       applyStoryTaskChange(
         item,
+        { type: 'set_status', optionName: option.name },
         { status: option.name },
         { status: item.status },
         () => operations.setStatus(item, option),
@@ -3079,6 +3111,7 @@ export const ConsolePage = () => {
     (item: ConsoleListItem, dependedIssueUrl: string): Promise<void> =>
       applyStoryTaskChange(
         item,
+        { type: 'set_depended_issue_url' },
         {
           dependedIssueUrls: parseDependedIssueUrlsInput(dependedIssueUrl),
         },
@@ -3092,6 +3125,7 @@ export const ConsolePage = () => {
     (item: ConsoleListItem, nextActionDate: string): Promise<void> =>
       applyStoryTaskChange(
         item,
+        { type: 'set_next_action_date' },
         {
           nextActionDate:
             nextActionDate === '' ? null : `${nextActionDate}T00:00:00.000Z`,
@@ -3111,6 +3145,7 @@ export const ConsolePage = () => {
     (item: ConsoleListItem, nextActionHour: number | null): Promise<void> =>
       applyStoryTaskChange(
         item,
+        { type: 'set_next_action_hour' },
         { nextActionHour },
         { nextActionHour: item.nextActionHour },
         () =>

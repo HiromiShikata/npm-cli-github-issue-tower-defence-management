@@ -179,6 +179,15 @@ jest.mock('../lib/attachmentBlobStore', () => {
   };
 });
 
+// Commits a queued story-row write now by dismissing its undo toast, instead of waiting out the undo window.
+const commitQueuedActionNow = (container: HTMLElement): void => {
+  for (const dismissButton of Array.from(
+    container.querySelectorAll<HTMLElement>('.console-undo-toast-dismiss'),
+  )) {
+    fireEvent.click(dismissButton);
+  }
+};
+
 describe('ConsolePage story-list create recovery', () => {
   it('recovers unsent comment sends before loading comment drafts at startup', () => {
     render(<ConsolePage />);
@@ -14475,6 +14484,7 @@ describe('ConsolePage operation bar status buttons', () => {
     });
     fireEvent.blur(input);
 
+    commitQueuedActionNow(document.body);
     await waitFor(() =>
       expect(postedBodyOf('/api/setdependedissueurl')).toBeDefined(),
     );
@@ -14512,6 +14522,7 @@ describe('ConsolePage operation bar status buttons', () => {
       target: { value: '2026-08-01' },
     });
     fireEvent.blur(dateInput);
+    commitQueuedActionNow(document.body);
     await waitFor(() =>
       expect(postedBodyOf('/api/triage')).toMatchObject({
         action: 'set_next_action_date',
@@ -14522,6 +14533,7 @@ describe('ConsolePage operation bar status buttons', () => {
     fireEvent.change(await findByLabelText('Set next action hour'), {
       target: { value: '10' },
     });
+    commitQueuedActionNow(document.body);
     await waitFor(() =>
       expect(postedBodyOf('/api/triage')).toMatchObject({
         action: 'set_next_action_hour',
@@ -14555,6 +14567,7 @@ describe('ConsolePage operation bar status buttons', () => {
       target: { value: '10' },
     });
 
+    commitQueuedActionNow(document.body);
     await waitFor(() =>
       expect(postedBodyOf('/api/triage')).toMatchObject({
         action: 'set_next_action_hour',
@@ -16168,7 +16181,7 @@ describe('ConsolePage story task row story pulldown', () => {
   ];
 
   it.each(failureCases)(
-    'shows the failure in the task row alert, returns the pulldown to Story Alpha, and keeps the task and both counts unchanged when the triage request fails with $name',
+    'shows the failure in the action toast, returns the pulldown to Story Alpha, and keeps the task and both counts unchanged when the triage request fails with $name',
     async ({ respondToTriage }) => {
       const fetchMock = installStoriesFetch(respondToTriage);
       const view = await renderStoriesWithStoryExpanded(alphaStoryName);
@@ -16182,10 +16195,7 @@ describe('ConsolePage story task row story pulldown', () => {
       await settleStoryChange(view.container, fetchMock, 1);
 
       await waitFor(() => {
-        const alert = within(
-          taskRowTitled(view.container, alphaStoryName, openAlphaTaskTitle),
-        ).getByRole('alert');
-        expect(alert).toHaveTextContent(/\S/);
+        expect(view.getByText(/Operation failed:/)).toBeInTheDocument();
       });
       await waitFor(() => {
         expect(taskTitlesOf(view.container, alphaStoryName)).toContain(
@@ -16400,19 +16410,10 @@ describe('ConsolePage story task row story pulldown', () => {
         { target: { value: betaStoryOptionId } },
       );
 
+      commitQueuedActionNow(view.container);
       await waitFor(() => {
         expect(resolvers).toHaveLength(2);
       });
-      expect(
-        storySelectIn(
-          taskRowTitled(view.container, alphaStoryName, concurrentFirstTitle),
-        ),
-      ).toBeDisabled();
-      expect(
-        storySelectIn(
-          taskRowTitled(view.container, alphaStoryName, concurrentSecondTitle),
-        ),
-      ).toBeDisabled();
 
       for (const index of resolutionOrder) {
         await act(async () => {
@@ -16430,6 +16431,11 @@ describe('ConsolePage story task row story pulldown', () => {
       expect(taskTitlesOf(view.container, betaStoryName).sort()).toEqual(
         [concurrentFirstTitle, concurrentSecondTitle, openBetaTaskTitle].sort(),
       );
+      for (const title of [concurrentFirstTitle, concurrentSecondTitle]) {
+        expect(
+          storySelectIn(taskRowTitled(view.container, betaStoryName, title)),
+        ).toBeEnabled();
+      }
       expect(postedTriageBodies(fetchMock)).toEqual([
         expect.objectContaining({
           action: 'set_story',
@@ -16858,6 +16864,7 @@ describe('ConsolePage story move kept across a stories list reload', () => {
           ),
           { target: { value: storyOptionIdOf(betaStoryName) } },
         );
+        commitQueuedActionNow(view.container);
         await waitFor(() => {
           expect(triagePostCount(fetchMock)).toBe(1);
         });
@@ -16897,6 +16904,7 @@ describe('ConsolePage story move kept across a stories list reload', () => {
           ),
           { target: { value: storyOptionIdOf(betaStoryName) } },
         );
+        commitQueuedActionNow(view.container);
         await waitFor(() => {
           expect(triagePostCount(fetchMock)).toBe(1);
         });
