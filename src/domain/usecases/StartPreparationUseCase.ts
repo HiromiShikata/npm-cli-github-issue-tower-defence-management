@@ -1425,6 +1425,13 @@ export class StartPreparationUseCase {
           );
           continue;
         }
+        if (
+          cpuLoadAdmission.type === 'unknown' &&
+          this.dispatchHostLoadRepository !== null
+        ) {
+          refusedDispatchTargets.add(dispatchTarget);
+          continue;
+        }
       } else {
         continue;
       }
