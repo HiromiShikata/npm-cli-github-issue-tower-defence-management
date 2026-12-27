@@ -9,7 +9,7 @@ import { removeRetiredAirplaneModeFlag } from '@/features/console/lib/retiredAir
 import { ConsolePage } from '@/features/console/pages/ConsolePage';
 import './index.css';
 
-startConsoleStoredListsPreload(window.location.pathname);
+startConsoleStoredListsPreload(window.location.pathname, window.location.hash);
 removeRetiredAirplaneModeFlag(window.localStorage);
 
 const reloadGate = consoleReloadGate;

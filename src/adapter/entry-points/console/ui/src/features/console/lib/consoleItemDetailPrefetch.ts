@@ -977,8 +977,17 @@ const readStoredItemMarkdownSources = async (
     }
   }
   if (markdownSources === null) {
-    markdownSources = await readLocalItemMarkdownSources(itemUrl);
-    if (markdownSources !== null) {
+    const storedCopies = await readLocalItemDetailCopies(itemUrl);
+    if (storedCopies !== null) {
+      seedConsoleItemDetailMemory(
+        itemUrl,
+        storedCopies.body,
+        storedCopies.comments,
+      );
+      markdownSources = [
+        storedCopies.body,
+        ...storedCopies.comments.map((comment) => comment.body),
+      ];
       rememberStoredItemMarkdownSources(itemUrl, markdownSources);
     }
   }
