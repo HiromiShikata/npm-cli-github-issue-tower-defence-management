@@ -1597,7 +1597,7 @@ export const ConsolePage = () => {
               ...allBoardItemUrls,
             ]),
           ]
-        : [selectedItem.url],
+        : [],
     [selectedItem, pendingItems, allBoardItemUrls],
   );
   useEffect(() => {
