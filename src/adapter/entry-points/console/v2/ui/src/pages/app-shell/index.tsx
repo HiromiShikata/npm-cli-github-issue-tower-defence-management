@@ -89,8 +89,8 @@ export const AppShell = () => {
     return start.startedAtMs;
   });
   const [timerNow, setTimerNow] = useState(() => Date.now());
-  const [snapshotGeneratedAt, setSnapshotGeneratedAt] = useState<string | null>(
-    () => window.localStorage.getItem('console-snapshot-generated-at'),
+  const [snapshotGeneratedAt] = useState<string | null>(() =>
+    window.localStorage.getItem('console-snapshot-generated-at'),
   );
   const previousTimerState = useRef({
     pjcode,
@@ -211,22 +211,6 @@ export const AppShell = () => {
     }
     previousTimerState.current = { pjcode, timerMode: timerSettings.timerMode };
   }, [pjcode, timerSettings.timerMode]);
-
-  useEffect(() => {
-    const handleSnapshotGeneratedAt = (event: Event) => {
-      const generatedAt = (event as CustomEvent<unknown>).detail;
-      if (typeof generatedAt === 'string') setSnapshotGeneratedAt(generatedAt);
-    };
-    window.addEventListener(
-      'console-snapshot-generated-at',
-      handleSnapshotGeneratedAt,
-    );
-    return () =>
-      window.removeEventListener(
-        'console-snapshot-generated-at',
-        handleSnapshotGeneratedAt,
-      );
-  }, []);
 
   useEffect(() => {
     if (timerStart === null) return;
