@@ -440,16 +440,12 @@ export const useConsoleOperations = (
       if (pjcode === null) {
         throw missingPjcodeError();
       }
-      const request: ConsoleTriageRequest = {
-        pjcode,
-        action: 'set_agent',
-        issueUrl: item.url,
-        projectItemId: item.projectItemId,
+      const request = buildTriageRequest(pjcode, item, 'set_agent', {
         agentOptionId: option.id,
         actionId: actionId ?? generateActionId(),
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
         ...consoleActionRecordBodyFields(actionRecord),
-      };
+      });
       await postConsoleOperation(TRIAGE_OPERATION_PATH, request);
       invalidateItemContent(item);
     },
@@ -467,16 +463,12 @@ export const useConsoleOperations = (
       if (pjcode === null) {
         throw missingPjcodeError();
       }
-      const request: ConsoleTriageRequest = {
-        pjcode,
-        action: 'set_story',
-        issueUrl: item.url,
-        projectItemId: item.projectItemId,
+      const request = buildTriageRequest(pjcode, item, 'set_story', {
         storyOptionId: option.id,
         actionId: actionId ?? generateActionId(),
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
         ...consoleActionRecordBodyFields(actionRecord),
-      };
+      });
       const response = await postConsoleOperation(
         TRIAGE_OPERATION_PATH,
         request,
