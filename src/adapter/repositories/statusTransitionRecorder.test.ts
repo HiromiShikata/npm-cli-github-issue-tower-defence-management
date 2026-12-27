@@ -16,6 +16,8 @@ jest.mock('./githubGraphqlClient', () => ({
 const postGraphqlMock = jest.mocked(postGithubGraphqlJson);
 
 const projectName = 'example-project';
+const projectId = 'PVT_example_1';
+const otherProjectId = 'PVT_example_2';
 const ghToken = 'example-token';
 const issueUrl = 'https://github.com/example-owner/example-repo/issues/42';
 const otherIssueUrl = 'https://github.com/example-owner/example-repo/issues/43';
@@ -23,7 +25,12 @@ const invalidIssueUrl = 'https://example.com/not-a-github-issue';
 
 const timelineData = (
   remaining: number,
-  nodes: { createdAt: string; previousStatus: string; status: string }[],
+  nodes: {
+    createdAt: string;
+    previousStatus: string;
+    status: string;
+    project: { id: string };
+  }[],
 ): unknown => ({
   repository: {
     issue: {
@@ -41,11 +48,13 @@ const successNodes = [
     createdAt: '2026-01-05T10:00:00Z',
     previousStatus: 'Awaiting Owner',
     status: 'Preparation',
+    project: { id: projectId },
   },
   {
     createdAt: '2026-01-05T11:00:00Z',
     previousStatus: 'Preparation',
     status: 'Awaiting Owner',
+    project: { id: projectId },
   },
 ];
 
@@ -83,6 +92,7 @@ const createRecorder = (input: {
   createStatusTransitionRecorder({
     projectName,
     ghToken,
+    projectId,
     loadGraphqlRateLimitFloor:
       input.loadGraphqlRateLimitFloor ?? (() => input.rateLimitFloor ?? 100),
   });
@@ -296,6 +306,42 @@ test('a successful fetch appends its status transitions to the log and clears th
       fromStatus: 'Preparation',
       toStatus: 'Awaiting Owner',
       transitionedAt: '2026-01-05T11:00:00Z',
+    },
+  ]);
+  expect(await readSyncStatePendingUrls()).toEqual([]);
+});
+
+test('only transitions of this project are appended and transitions of another project are excluded', async () => {
+  postGraphqlMock.mockResolvedValueOnce({
+    data: timelineData(4990, [
+      {
+        createdAt: '2026-01-05T10:00:00Z',
+        previousStatus: 'Awaiting Owner',
+        status: 'Preparation',
+        project: { id: projectId },
+      },
+      {
+        createdAt: '2026-01-05T11:00:00Z',
+        previousStatus: 'Preparation',
+        status: 'Awaiting Owner',
+        project: { id: otherProjectId },
+      },
+    ]),
+  });
+
+  const result = await createRecorder({}).recordChangedIssueUrls([issueUrl]);
+
+  expect(result).toEqual({
+    appendedCount: 1,
+    stoppedForRateLimit: false,
+    pendingIssueUrls: [],
+  });
+  expect(await readLogRecords()).toEqual([
+    {
+      issueUrl,
+      fromStatus: 'Awaiting Owner',
+      toStatus: 'Preparation',
+      transitionedAt: '2026-01-05T10:00:00Z',
     },
   ]);
   expect(await readSyncStatePendingUrls()).toEqual([]);
