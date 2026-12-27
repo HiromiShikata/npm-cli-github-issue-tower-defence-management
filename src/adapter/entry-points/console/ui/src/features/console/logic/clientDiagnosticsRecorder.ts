@@ -179,6 +179,10 @@ export type OrphanedClientDiagnosticsRecoveryOptions = {
   storage: ClientDiagnosticsKeyValueStorage;
   ownStorageKey: string;
   send: (events: ClientDiagnosticEvent[]) => Promise<void>;
+  withAbandonedKey: (
+    key: string,
+    recover: () => Promise<void>,
+  ) => Promise<void>;
   onStorageError: (operation: 'load' | 'save', cause: unknown) => void;
   onSendError: (cause: unknown) => void;
   onEventRejected?: (event: ClientDiagnosticEvent, cause: unknown) => void;
@@ -196,36 +200,38 @@ export const createOrphanedClientDiagnosticsRecovery =
             key.startsWith(CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX)),
       );
     for (const key of orphanKeys) {
-      let pending: ClientDiagnosticEvent[];
-      try {
-        pending = parseStoredEvents(options.storage.getItem(key));
-      } catch (cause: unknown) {
-        options.onStorageError('load', cause);
-        continue;
-      }
-      let stopped = false;
-      while (pending.length > 0 && !stopped) {
-        const batch = takeDiagnosticsBatch(pending);
+      await options.withAbandonedKey(key, async () => {
+        let pending: ClientDiagnosticEvent[];
         try {
-          await options.send(batch);
+          pending = parseStoredEvents(options.storage.getItem(key));
         } catch (cause: unknown) {
-          if (!isPermanentRejection(cause)) {
-            options.onSendError(cause);
-            stopped = true;
-            continue;
+          options.onStorageError('load', cause);
+          return;
+        }
+        let stopped = false;
+        while (pending.length > 0 && !stopped) {
+          const batch = takeDiagnosticsBatch(pending);
+          try {
+            await options.send(batch);
+          } catch (cause: unknown) {
+            if (!isPermanentRejection(cause)) {
+              options.onSendError(cause);
+              stopped = true;
+              continue;
+            }
+            for (const event of batch) options.onEventRejected?.(event, cause);
           }
-          for (const event of batch) options.onEventRejected?.(event, cause);
+          pending = pending.slice(batch.length);
         }
-        pending = pending.slice(batch.length);
-      }
-      try {
-        if (pending.length === 0) {
-          options.storage.removeItem(key);
-        } else {
-          options.storage.setItem(key, JSON.stringify(pending));
+        try {
+          if (pending.length === 0) {
+            options.storage.removeItem(key);
+          } else {
+            options.storage.setItem(key, JSON.stringify(pending));
+          }
+        } catch (cause: unknown) {
+          options.onStorageError('save', cause);
         }
-      } catch (cause: unknown) {
-        options.onStorageError('save', cause);
-      }
+      });
     }
   };

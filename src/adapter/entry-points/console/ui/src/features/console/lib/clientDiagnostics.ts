@@ -15,6 +15,7 @@ import {
   createOrphanedClientDiagnosticsRecovery,
 } from '../logic/clientDiagnosticsRecorder';
 import { clientDiagnosticsContext } from './clientDiagnosticsContext';
+import { createClientDiagnosticsKeyLock } from './clientDiagnosticsKeyLock';
 import {
   CLIENT_DIAGNOSTICS_TIMEOUT_MS,
   sendClientDiagnostics,
@@ -56,9 +57,15 @@ const localStorageKeyValue = {
   },
 };
 
+const ownStorageKey = `${CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX}${clientDiagnosticsContext.pageLoadId}`;
+const clientDiagnosticsKeyLock = createClientDiagnosticsKeyLock(
+  typeof navigator === 'undefined' ? null : (navigator.locks ?? null),
+);
+clientDiagnosticsKeyLock.holdForPageLifetime(ownStorageKey);
+
 const recorder = createClientDiagnosticsRecorder({
   storage: localStorageKeyValue,
-  ownStorageKey: `${CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX}${clientDiagnosticsContext.pageLoadId}`,
+  ownStorageKey,
   send: sendClientDiagnostics,
   createId: clientDiagnosticsContext.createId,
   onStorageError: (operation, cause) => {
@@ -80,8 +87,9 @@ const recorder = createClientDiagnosticsRecorder({
 
 const recoverOrphanedDiagnostics = createOrphanedClientDiagnosticsRecovery({
   storage: localStorageKeyValue,
-  ownStorageKey: `${CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX}${clientDiagnosticsContext.pageLoadId}`,
+  ownStorageKey,
   send: sendClientDiagnostics,
+  withAbandonedKey: clientDiagnosticsKeyLock.withAbandonedKey,
   onStorageError: (operation, cause) => {
     console.warn(`Client diagnostics storage ${operation} failed:`, cause);
   },
