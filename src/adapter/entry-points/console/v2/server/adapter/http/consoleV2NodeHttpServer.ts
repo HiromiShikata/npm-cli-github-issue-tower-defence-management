@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readBoundedRequestBody } from '../../../../consoleRequestBody';
+import { readBoundedRequestBody } from '../../../../../../http/boundedRequestBody';
 import type {
   ConsoleV2HttpRequest,
   ConsoleV2HttpResponse,

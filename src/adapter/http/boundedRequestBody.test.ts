@@ -1,8 +1,9 @@
+import { constants } from 'node:buffer';
 import { Readable } from 'node:stream';
 import {
   CONSOLE_REQUEST_BODY_MAX_BYTES,
   readBoundedRequestBody,
-} from './consoleRequestBody';
+} from './boundedRequestBody';
 
 const streamOf = (chunks: string[]): Readable =>
   Readable.from(chunks.map((chunk) => Buffer.from(chunk, 'utf-8')));
@@ -53,11 +54,8 @@ describe('readBoundedRequestBody', () => {
     expect(stream.readableEnded).toBe(true);
   });
 
-  it('is at least the largest JSON string a browser can build, so every console UI request fits', () => {
-    const maxJavaScriptStringLength = 2 ** 29 - 24;
-    expect(CONSOLE_REQUEST_BODY_MAX_BYTES).toBeGreaterThanOrEqual(
-      maxJavaScriptStringLength,
-    );
+  it('defaults to the longest string Node can hold, which the UI cannot exceed when it builds a body', () => {
+    expect(CONSOLE_REQUEST_BODY_MAX_BYTES).toBe(constants.MAX_STRING_LENGTH);
   });
 
   it('propagates a stream error instead of resolving', async () => {

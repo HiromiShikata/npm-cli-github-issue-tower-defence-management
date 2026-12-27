@@ -1,4 +1,4 @@
-import { readBoundedRequestBody } from './consoleRequestBody';
+import { readBoundedRequestBody } from '../../http/boundedRequestBody';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';

@@ -8,7 +8,7 @@ import type {
   LiveSessionRepository,
 } from '../../../domain/usecases/adapter-interfaces/LiveSessionRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
-import { CONSOLE_REQUEST_BODY_MAX_BYTES } from './consoleRequestBody';
+import { CONSOLE_REQUEST_BODY_MAX_BYTES } from '../../http/boundedRequestBody';
 import { startWebServer, stopWebServer } from './webServer';
 
 const token = 'console-request-body-test-token';

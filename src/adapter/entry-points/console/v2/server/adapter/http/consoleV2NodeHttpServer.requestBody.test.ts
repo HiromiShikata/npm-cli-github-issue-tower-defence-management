@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { CONSOLE_REQUEST_BODY_MAX_BYTES } from '../../../../consoleRequestBody';
+import { CONSOLE_REQUEST_BODY_MAX_BYTES } from '../../../../../../http/boundedRequestBody';
 import type { ConsoleV2HttpRequest } from './consoleV2HttpRequest';
 import { createConsoleV2NodeHttpServer } from './consoleV2NodeHttpServer';
 
