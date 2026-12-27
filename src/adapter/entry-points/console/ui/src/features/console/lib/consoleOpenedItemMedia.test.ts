@@ -151,7 +151,9 @@ describe('opened item attachment storage', () => {
       {
         name: 'not JSON',
         raw: '{"locationHash":',
-        warnings: [['Failed to read the opened item:', expect.any(SyntaxError)]],
+        warnings: [
+          ['Failed to read the opened item:', expect.any(SyntaxError)],
+        ],
       },
       { name: 'JSON null', raw: 'null', warnings: [] },
       { name: 'JSON number', raw: '42', warnings: [] },
