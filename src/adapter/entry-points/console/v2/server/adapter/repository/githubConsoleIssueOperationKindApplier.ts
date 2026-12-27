@@ -322,7 +322,7 @@ const applyCreateIssue = async (
     createdNotBeforeMs: 0,
   });
   let url =
-    matches.find((item) => item.body === createdBody)?.url ??
+    matches.find((item) => item.body.includes(markerOf(operation)))?.url ??
     null;
   if (url === null) {
     const number = await repository.createNewIssue(
@@ -472,7 +472,6 @@ const applyOperation = async (
       if (markdown === null) throw new Error('attachment upload failed');
       const attachmentMarkdown = markdown;
       if (operationLedgerRepository !== undefined) {
-        await operationLedgerRepository.load(projectCode);
         await withConsoleProjectLedgerLock(projectCode, async () => {
           const ledger = await operationLedgerRepository.load(projectCode);
           const result = consoleOperationLedgerRecordUploadedAttachment(

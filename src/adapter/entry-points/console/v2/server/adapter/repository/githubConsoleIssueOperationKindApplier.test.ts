@@ -1512,7 +1512,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     const operationLedgerRepository = {
       load: async () => {
         loadCount += 1;
-        if (loadCount === 3) {
+        if (loadCount === 2) {
           const snapshot = ledger;
           attachmentLedgerSnapshotReady();
           await attachmentLedgerLoadReleased;
