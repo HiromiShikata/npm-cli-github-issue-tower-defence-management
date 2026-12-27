@@ -218,15 +218,19 @@ const ConsoleHeaderContent = ({
             className="absolute z-20 mt-24 rounded border border-[#30363d] bg-[#161b22] p-2"
           >
             {projectList.map((projectCode) => (
-              <button
+              <Link
                 key={projectCode}
-                type="button"
+                to="/projects/$pjcode/$tabSegment"
+                params={{
+                  pjcode: projectCode,
+                  tabSegment: PROJECT_TAB_URL_SEGMENTS[tabName],
+                }}
                 role="menuitem"
                 className="block px-3 py-1"
                 onClick={() => setProjectMenuOpen(false)}
               >
                 {projectCode}
-              </button>
+              </Link>
             ))}
           </div>
         )}

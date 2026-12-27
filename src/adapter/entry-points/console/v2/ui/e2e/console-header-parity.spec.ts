@@ -189,6 +189,30 @@ test.describe('V2 header parity acceptance criteria', () => {
       .toBeTruthy();
   });
 
+  test('AC2b opens the same tab of the chosen project from the project menu', async ({
+    page,
+  }) => {
+    await openProject(page, {
+      projects: [
+        {
+          pjcode: 'acme',
+          name: 'Acme project',
+          githubProjectUrl: 'https://github.com/example/acme',
+          assigneeLogin: 'owner',
+        },
+        {
+          pjcode: 'beta',
+          name: 'Beta project',
+          githubProjectUrl: 'https://github.com/example/beta',
+          assigneeLogin: 'owner',
+        },
+      ],
+    });
+    await page.getByRole('button', { name: 'Select project' }).click();
+    await page.getByRole('menuitem', { name: 'beta' }).click();
+    await expect(page).toHaveURL(/\/v2\/projects\/beta\/queued$/);
+  });
+
   test('AC3 enqueues one TimerSettings operation and never a Timer operation', async ({
     page,
   }) => {
