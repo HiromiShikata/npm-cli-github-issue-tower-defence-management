@@ -1,3 +1,13 @@
+# [2.307.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.306.2...v2.307.0) (2026-12-27)
+
+### Bug Fixes
+
+* **dispatch-loop:** escalate only when the latest report adds no new evidence ([#4420](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4420)) ([948cf27](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/948cf27d7a5d5de744294fe9a0bb26b8bc62a98b))
+
+### Features
+
+* **console-v2:** deliver project settings and the projects route ([#4414](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4414)) ([79231b3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/79231b3d8fdafc17007d44a190e89782f4ab5cbd))
+
 ## [2.306.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.306.1...v2.306.2) (2026-12-27)
 
 ### Bug Fixes
