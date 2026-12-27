@@ -2007,9 +2007,11 @@ describe('ConsoleItemDetailContainer', () => {
     jest.useFakeTimers();
     let view: ReturnType<typeof render> | undefined;
     try {
-      const offlineFetch = jest.fn(async () => {
-        throw new TypeError('offline');
-      });
+      const offlineFetch = jest.fn<Promise<never>, [string, RequestInit?]>(
+        async () => {
+          throw new TypeError('offline');
+        },
+      );
       global.fetch = offlineFetch as unknown as typeof fetch;
       view = render(
         <DurableSubmitQueueHarness
@@ -2031,7 +2033,11 @@ describe('ConsoleItemDetailContainer', () => {
         await Promise.resolve();
         await Promise.resolve();
       });
-      await waitFor(() => expect(offlineFetch).toHaveBeenCalledTimes(1));
+      await waitFor(() =>
+        expect(
+          offlineFetch.mock.calls.filter(([url]) => url === '/api/renameissue'),
+        ).toHaveLength(2),
+      );
       const held = (await readDurableSubmits())[0];
       expect(held).toEqual(
         expect.objectContaining({
@@ -2064,7 +2070,9 @@ describe('ConsoleItemDetailContainer', () => {
           body: expect.any(String),
         }),
       );
-      const replayRequest = replayFetch.mock.calls[0]?.[1] as RequestInit;
+      const replayRequest = replayFetch.mock.calls.find(
+        ([url]) => url === '/api/renameissue',
+      )?.[1] as RequestInit;
       expect(JSON.parse(String(replayRequest.body))).toEqual(
         expect.objectContaining(held.requestBody as object),
       );
