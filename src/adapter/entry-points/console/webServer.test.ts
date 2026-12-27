@@ -6746,7 +6746,7 @@ describe('webServer GET /api/projects', () => {
     }
   });
 
-  it('logs one action receipt line with the actionId, route and status for an action request', async () => {
+  it('logs received and outcome receipt lines with the actionId, route and status for an action request', async () => {
     const consoleLogSpy = jest
       .spyOn(console, 'log')
       .mockImplementation(() => {});
@@ -6785,9 +6785,17 @@ describe('webServer GET /api/projects', () => {
       const receiptLines = consoleLogSpy.mock.calls
         .map((call) => String(call[0]))
         .filter((line) => line.startsWith('[console-action-receipt] '));
-      expect(receiptLines).toHaveLength(1);
+      expect(receiptLines).toHaveLength(2);
       expect(
         JSON.parse(receiptLines[0].slice('[console-action-receipt] '.length)),
+      ).toMatchObject({
+        actionId: 'receipt-action-1',
+        route: '/api/createissue',
+        outcome: 'received',
+        statusCode: null,
+      });
+      expect(
+        JSON.parse(receiptLines[1].slice('[console-action-receipt] '.length)),
       ).toMatchObject({
         actionId: 'receipt-action-1',
         route: '/api/createissue',

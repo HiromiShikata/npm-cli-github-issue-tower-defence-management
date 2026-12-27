@@ -126,6 +126,38 @@ describe('client diagnostics per-page buffers', () => {
     ]);
   });
 
+  it.each([
+    ['a', 'delivered', false],
+    ['a', 'partly failed', true],
+    [CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY, 'delivered', false],
+    [CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY, 'partly failed', true],
+  ] as const)(
+    'keeps events written during %s recovery when delivery is %s',
+    async (keyName, _delivery, shouldFail) => {
+      const key = keyName === 'a' ? ownKeyOf(keyName) : keyName;
+      const { storage, values } = createSharedStorage({
+        [key]: JSON.stringify([eventOf('before')]),
+      });
+      const recover = createOrphanedClientDiagnosticsRecovery({
+        storage,
+        ownStorageKey: ownKeyOf('own'),
+        send: async () => {
+          values.set(key, JSON.stringify([eventOf('during')]));
+          if (shouldFail) throw transientFailure();
+        },
+        withAbandonedKey: recoverAbandonedKey,
+        onStorageError: () => undefined,
+        onSendError: () => undefined,
+      });
+
+      await recover();
+
+      expect(JSON.parse(values.get(key) ?? 'null')).toEqual([
+        eventOf('during'),
+      ]);
+    },
+  );
+
   it('keeps an orphaned key whose delivery fails, for the next attempt', async () => {
     const { storage, values } = createSharedStorage({
       [ownKeyOf('a')]: JSON.stringify([eventOf('a-1')]),

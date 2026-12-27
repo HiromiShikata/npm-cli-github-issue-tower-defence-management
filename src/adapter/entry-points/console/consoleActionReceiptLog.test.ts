@@ -62,10 +62,43 @@ describe('consoleActionReceiptLog', () => {
       () => undefined,
       { outcome: 'unanswered', statusCode: null },
     ],
-  ])('logs one receipt with the outcome for %s', (_name, finish, expected) => {
+  ])('logs received and outcome receipts for %s', (_name, finish, expected) => {
     const lines = receiptLinesOf(new FakeResponse(), finish);
+    expect(lines).toHaveLength(2);
+    expect(payloadOf(lines[0])).toMatchObject({
+      outcome: 'received',
+      statusCode: null,
+      durationMs: null,
+    });
+    expect(payloadOf(lines[1])).toMatchObject(expected);
+  });
+
+  it('writes the received receipt before the handler settles', () => {
+    const response = new FakeResponse();
+    const lines: string[] = [];
+    const tracker = startConsoleActionReceipt({
+      actionId: 'action-in-flight',
+      route: '/api/comment',
+      response,
+      write: (line) => lines.push(line),
+      now: () => new Date('2026-12-27T10:00:00.000Z'),
+    });
+
     expect(lines).toHaveLength(1);
-    expect(payloadOf(lines[0])).toMatchObject(expected);
+    expect(payloadOf(lines[0])).toMatchObject({
+      actionId: 'action-in-flight',
+      outcome: 'received',
+      statusCode: null,
+      durationMs: null,
+    });
+
+    response.end(200);
+    tracker.finish();
+    expect(lines).toHaveLength(2);
+    expect(payloadOf(lines[1])).toMatchObject({
+      outcome: 'responded',
+      statusCode: 200,
+    });
   });
 
   it('writes the receipt line with the actionId, route, server time and duration', () => {
@@ -81,6 +114,7 @@ describe('consoleActionReceiptLog', () => {
     response.end(200);
     tracker.finish();
     expect(lines).toEqual([
+      `${CONSOLE_ACTION_RECEIPT_LOG_TAG} {"receivedAt":"2026-12-27T10:00:00.000Z","actionId":"action-9","route":"/api/triage","outcome":"received","statusCode":null,"durationMs":null}`,
       `${CONSOLE_ACTION_RECEIPT_LOG_TAG} {"receivedAt":"2026-12-27T10:00:00.000Z","actionId":"action-9","route":"/api/triage","outcome":"responded","statusCode":200,"durationMs":0}`,
     ]);
   });
@@ -98,7 +132,7 @@ describe('consoleActionReceiptLog', () => {
     response.end(200);
     tracker.finish();
     tracker.finish();
-    expect(lines).toHaveLength(1);
+    expect(lines).toHaveLength(2);
   });
 
   it.each([
