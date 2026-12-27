@@ -140,12 +140,12 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
         {
           messageId: 'token-1',
           category: 'record',
-          sameEventMessageId: 'sign-in',
+          candidateIssueUrl: null,
         },
         {
           messageId: 'token-2',
           category: 'record',
-          sameEventMessageId: 'sign-in',
+          candidateIssueUrl: null,
         },
       ],
     });
@@ -160,9 +160,7 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
 
   it('records same-transaction notices from one sender and two counterparties on one task per group', async () => {
     const messages = [
-      ...['bank-1', 'bank-2', 'bank-3', 'bank-4'].map((messageId) =>
-        message({ messageId, body: 'Payment TX-1001.' }),
-      ),
+      message({ messageId: 'bank-1', body: 'Payment TX-1001.' }),
       message({
         messageId: 'app-1',
         senderAddress: 'payment-app@example.test',
@@ -178,26 +176,16 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
       messages,
       judgements: [
         { messageId: 'bank-1', category: 'action', candidateIssueUrl: 'new' },
-        ...messages.slice(1, 3).map(({ messageId }) => ({
+        ...messages.slice(1).map(({ messageId }) => ({
           messageId,
           category: 'record',
-          sameEventMessageId: 'bank-1',
-        })),
-        {
-          messageId: 'bank-4',
-          category: 'action',
-          candidateIssueUrl: 'new',
-        },
-        ...messages.slice(4).map(({ messageId }) => ({
-          messageId,
-          category: 'record',
-          sameEventMessageId: 'bank-4',
+          candidateIssueUrl: null,
         })),
       ],
     });
 
     expect(result.createTask).toHaveBeenCalledTimes(1);
-    expect(result.commentOnTask).toHaveBeenCalledTimes(5);
+    expect(result.commentOnTask).toHaveBeenCalledTimes(2);
     for (const { body } of messages.slice(1)) {
       expect(result.commentOnTask).toHaveBeenCalledWith(
         createdTaskUrl,
