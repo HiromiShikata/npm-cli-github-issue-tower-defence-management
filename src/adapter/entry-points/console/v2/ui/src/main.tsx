@@ -7,17 +7,17 @@ import {
 import { createRoot } from 'react-dom/client';
 import { dexieOpenLocalStore } from './adapter/repository/dexieLocalStore';
 import { DexieLocalStoreDatabase } from './adapter/repository/dexieLocalStoreDatabase';
-import { requestDurableStorage } from './adapter/repository/requestDurableStorage';
 import { createHttpServerGateway } from './adapter/repository/httpServerGateway';
+import { requestDurableStorage } from './adapter/repository/requestDurableStorage';
 import { registerV2ShellCache } from './adapter/shell-cache/registerV2ShellCache';
 import { isProjectSyncEnabled } from './adapter/sync-worker/projectSyncFlag';
 import { startProjectSyncWorkerClient } from './adapter/sync-worker/projectSyncWorkerClient';
 import { projectCodeFromPathname } from './adapter/sync-worker/projectSyncWorkerPath';
-import { createWebLocksSyncLockManager } from './adapter/sync-worker/webLocksSyncLockManager';
 import {
   createScopeSyncWorkerSignalSource,
   forwardVisibleAgainToSyncWorker,
 } from './adapter/sync-worker/syncWorkerSignal';
+import { createWebLocksSyncLockManager } from './adapter/sync-worker/webLocksSyncLockManager';
 import { AppPage } from './pages/app';
 import { AppShell } from './pages/app-shell';
 import { ProjectItemDetailPage } from './pages/project-item-detail';

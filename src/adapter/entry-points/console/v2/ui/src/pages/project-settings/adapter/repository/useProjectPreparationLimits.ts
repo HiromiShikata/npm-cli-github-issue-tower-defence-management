@@ -112,7 +112,10 @@ export const useProjectPreparationLimits = () => {
         .then((syncStore) => {
           const sync = projectSyncOnAppStart({
             localStore: syncStore.repositories,
-            serverGateway: createHttpServerGateway(window.fetch.bind(window)),
+            serverGateway: createHttpServerGateway({
+              baseUrl: window.location.origin,
+              fetch: window.fetch.bind(window),
+            }),
             isOnline: navigator.onLine,
           });
           return Promise.all(

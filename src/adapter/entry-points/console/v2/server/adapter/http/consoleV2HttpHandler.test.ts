@@ -176,7 +176,7 @@ describe('createConsoleV2HttpHandler authentication and routing', () => {
           'x-pv-token': 'secret-token',
         }),
         dependencies: {},
-        expected: jsonResponse(405, { error: 'methodNotAllowed' }),
+        expected: jsonResponse(404, { error: 'notFound' }),
         expectedLoggedError: undefined,
       },
       {
