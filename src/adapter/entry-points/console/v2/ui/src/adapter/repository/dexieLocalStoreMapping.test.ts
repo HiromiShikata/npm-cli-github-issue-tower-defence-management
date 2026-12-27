@@ -345,6 +345,18 @@ describe('dexieLocalStoreMapping', () => {
     );
   });
 
+  it('reads project agent options without an option id', () => {
+    const row = {
+      ...toProjectRow(project),
+      agentOptions: [{ name: 'fictional-agent', color: 'GRAY' }],
+    } as Parameters<typeof fromProjectRow>[0];
+
+    expect(fromProjectRow(row)).toEqual({
+      ...project,
+      agentOptions: [{ name: 'fictional-agent', color: 'GRAY' }],
+    });
+  });
+
   it('round-trips every domain mapping function', () => {
     const cases = [
       ['project', () => fromProjectRow(toProjectRow(project)), project],

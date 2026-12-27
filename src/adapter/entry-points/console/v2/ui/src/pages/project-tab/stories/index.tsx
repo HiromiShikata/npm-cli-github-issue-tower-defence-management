@@ -212,7 +212,12 @@ export const StoryTabPage = ({
       filter={filter}
       shownRowFields={viewState.shownRowFields}
       statusOptionNames={statusOptionNames}
-      agentOptions={state.project.agentOptions ?? []}
+      agentOptions={
+        state.project.agentOptions?.filter(
+          (option): option is typeof option & { agentOptionId: string } =>
+            option.agentOptionId !== undefined,
+        ) ?? []
+      }
       storyOptions={(displayState?.pjcode === pjcode
         ? displayState.stories
         : state.stories

@@ -131,7 +131,7 @@ const projectAgentOptions = (
   return value.map((entry) => {
     const option = record(entry);
     return {
-      agentOptionId: string(option.agentOptionId),
+      agentOptionId: optionalString(option.agentOptionId),
       name: string(option.name),
       color: string(option.color),
     };
