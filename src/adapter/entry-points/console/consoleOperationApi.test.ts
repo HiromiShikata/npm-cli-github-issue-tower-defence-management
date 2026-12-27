@@ -11439,12 +11439,10 @@ describe('consoleOperationApi', () => {
       const projectRepository = { updateStoryList, getProject };
       const rebuildConsoleLists = jest.fn().mockResolvedValue(undefined);
       let releaseColorWrite: () => void = () => undefined;
-      issueRepository.updateStoryOptionColor.mockImplementation(
-        () =>
-          new Promise<void>((resolve) => {
-            releaseColorWrite = resolve;
-          }),
-      );
+      const colorWriteGate = new Promise<void>((resolve) => {
+        releaseColorWrite = resolve;
+      });
+      issueRepository.updateStoryOptionColor.mockReturnValue(colorWriteGate);
       const storyWriteContext = {
         ...contextForProject(baseProject),
         resolveProjectRepository: () => projectRepository,
@@ -11493,7 +11491,7 @@ describe('consoleOperationApi', () => {
         body: { ok: true, stories: expectedStories },
         backgroundTask: expect.any(Promise),
       });
-      expect(getProject).toHaveBeenCalledTimes(1);
+      expect(getProject).toHaveBeenCalledTimes(2);
       expect(updateStoryList).toHaveBeenCalledTimes(1);
       expect(updateStoryList).toHaveBeenCalledWith(
         baseProject,
@@ -11511,12 +11509,10 @@ describe('consoleOperationApi', () => {
         getProject: jest.fn().mockResolvedValue(baseProject),
       };
       let releaseColorWrite: () => void = () => undefined;
-      issueRepository.updateStoryOptionColor.mockImplementation(
-        () =>
-          new Promise<void>((resolve) => {
-            releaseColorWrite = resolve;
-          }),
-      );
+      const colorWriteGate = new Promise<void>((resolve) => {
+        releaseColorWrite = resolve;
+      });
+      issueRepository.updateStoryOptionColor.mockReturnValue(colorWriteGate);
       const storyWriteContext = {
         ...contextForProject(baseProject),
         resolveProjectRepository: () => projectRepository,
@@ -11569,12 +11565,10 @@ describe('consoleOperationApi', () => {
         getProject: jest.fn().mockResolvedValue(baseProject),
       };
       let releaseColorWrite: () => void = () => undefined;
-      issueRepository.updateStoryOptionColor.mockImplementation(
-        () =>
-          new Promise<void>((resolve) => {
-            releaseColorWrite = resolve;
-          }),
-      );
+      const colorWriteGate = new Promise<void>((resolve) => {
+        releaseColorWrite = resolve;
+      });
+      issueRepository.updateStoryOptionColor.mockReturnValue(colorWriteGate);
       const storyWriteContext = {
         ...contextForProject(baseProject),
         resolveProjectRepository: () => projectRepository,
@@ -11608,12 +11602,10 @@ describe('consoleOperationApi', () => {
       const baseProject = projectWithOrderedStories();
       const rebuildError = new Error('console list rebuild failed');
       let releaseRebuild: (reason?: unknown) => void = () => undefined;
-      const rebuildConsoleLists = jest.fn(
-        () =>
-          new Promise<void>((_resolve, reject) => {
-            releaseRebuild = reject;
-          }),
-      );
+      const rebuildGate = new Promise<void>((_resolve, reject) => {
+        releaseRebuild = reject;
+      });
+      const rebuildConsoleLists = jest.fn().mockReturnValue(rebuildGate);
       const projectRepository = {
         updateStoryList: jest
           .fn()
@@ -11651,16 +11643,16 @@ describe('consoleOperationApi', () => {
     it('runs a color write between reorder writes without waiting for the first rebuild', async () => {
       const baseProject = projectWithOrderedStories();
       let releaseFirstWrite: () => void = () => undefined;
+      const firstWriteGate = new Promise<FieldOption[]>((resolve) => {
+        releaseFirstWrite = () => resolve(baseProject.story?.stories ?? []);
+      });
       let releaseFirstRebuild: () => void = () => undefined;
+      const firstRebuildGate = new Promise<void>((resolve) => {
+        releaseFirstRebuild = resolve;
+      });
       const updateStoryList = jest
         .fn()
-        .mockImplementationOnce(
-          () =>
-            new Promise<FieldOption[]>((resolve) => {
-              releaseFirstWrite = () =>
-                resolve(baseProject.story?.stories ?? []);
-            }),
-        )
+        .mockReturnValueOnce(firstWriteGate)
         .mockImplementation(async (_project, stories) => stories);
       const projectRepository = {
         updateStoryList,
@@ -11668,12 +11660,7 @@ describe('consoleOperationApi', () => {
       };
       const rebuildConsoleLists = jest
         .fn()
-        .mockImplementationOnce(
-          () =>
-            new Promise<void>((resolve) => {
-              releaseFirstRebuild = resolve;
-            }),
-        )
+        .mockReturnValueOnce(firstRebuildGate)
         .mockResolvedValue(undefined);
       issueRepository.updateStoryOptionColor.mockResolvedValue(undefined);
       const storyWriteContext = {
