@@ -1951,11 +1951,13 @@ describe('ConsoleItemDetailContainer', () => {
     );
   });
 
-  it('calls operations.issueRename with the item and new title when the user saves via the title editor', async () => {
+  it('queues the issue rename as a background action and closes the title editor without waiting for GitHub', async () => {
     const operations = buildOperations();
-    (operations.issueRename as jest.Mock).mockResolvedValue(undefined);
+    (operations.issueRename as jest.Mock).mockReturnValue(
+      new Promise<void>(() => {}),
+    );
     const onQueueAction = jest.fn();
-    const { getByRole } = render(
+    const { getByRole, queryByRole } = render(
       <ConsoleItemDetailContainer
         pjcode="acme"
         tab="todo-by-human"
@@ -1980,10 +1982,20 @@ describe('ConsoleItemDetailContainer', () => {
     fireEvent.click(getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
-      expect(operations.issueRename).toHaveBeenCalledWith(
-        issueItem,
-        'Renamed issue title',
-      ),
+      expect(queryByRole('textbox', { name: 'Edit title' })).toBeNull(),
+    );
+    expect(onQueueAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: { type: 'issue_rename' },
+        item: issueItem,
+      }),
+    );
+    expect(operations.issueRename).not.toHaveBeenCalled();
+    const queued = onQueueAction.mock.calls[0][0];
+    await queued.commit(0);
+    expect(operations.issueRename).toHaveBeenCalledWith(
+      issueItem,
+      'Renamed issue title',
     );
   });
 
