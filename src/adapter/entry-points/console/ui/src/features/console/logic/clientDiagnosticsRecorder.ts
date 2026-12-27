@@ -2,7 +2,12 @@ import {
   CLIENT_DIAGNOSTIC_BATCH_BYTE_BUDGET,
   CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST,
 } from './clientDiagnosticsContract';
-export const CLIENT_DIAGNOSTICS_STORAGE_KEY = 'console-client-diagnostics';
+/** The origin-wide key written by builds before each page load had its own buffer. */
+export const CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY =
+  'console-client-diagnostics';
+/** Each page load buffers its unsent events under its own key with this prefix. */
+export const CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX =
+  'console-client-diagnostics:';
 export const CLIENT_DIAGNOSTICS_BUFFER_LIMIT = 200;
 export const CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT = 2 * 1024 * 1024;
 export const CLIENT_DIAGNOSTICS_BATCH_LIMIT =
@@ -61,10 +66,14 @@ export type ClientDiagnosticEvent = {
 export type ClientDiagnosticsKeyValueStorage = {
   getItem: (key: string) => string | null;
   setItem: (key: string, value: string) => void;
+  removeItem: (key: string) => void;
+  listKeys: () => string[];
 };
 
 export type ClientDiagnosticsRecorderOptions = {
   storage: ClientDiagnosticsKeyValueStorage;
+  /** The key only this page load writes its unsent events to. */
+  ownStorageKey: string;
   send: (events: ClientDiagnosticEvent[]) => Promise<void>;
   createId: () => string;
   onStorageError: (operation: 'load' | 'save', cause: unknown) => void;
@@ -98,23 +107,14 @@ export const createClientDiagnosticsRecorder = (
   options: ClientDiagnosticsRecorderOptions,
 ): ClientDiagnosticsRecorder => {
   let buffer: ClientDiagnosticEvent[] = [];
-  try {
-    buffer = parseStoredEvents(
-      options.storage.getItem(CLIENT_DIAGNOSTICS_STORAGE_KEY),
-    );
-    buffer = fitBufferToStorageLimit(
-      buffer.slice(-CLIENT_DIAGNOSTICS_BUFFER_LIMIT),
-    );
-  } catch (cause: unknown) {
-    options.onStorageError('load', cause);
-  }
 
   const persist = (): void => {
     try {
-      options.storage.setItem(
-        CLIENT_DIAGNOSTICS_STORAGE_KEY,
-        JSON.stringify(buffer),
-      );
+      if (buffer.length === 0) {
+        options.storage.removeItem(options.ownStorageKey);
+      } else {
+        options.storage.setItem(options.ownStorageKey, JSON.stringify(buffer));
+      }
     } catch (cause: unknown) {
       options.onStorageError('save', cause);
     }
@@ -177,3 +177,63 @@ export const createClientDiagnosticsRecorder = (
     buffered: (): ClientDiagnosticEvent[] => buffer,
   };
 };
+
+export type OrphanedClientDiagnosticsRecoveryOptions = {
+  storage: ClientDiagnosticsKeyValueStorage;
+  ownStorageKey: string;
+  send: (events: ClientDiagnosticEvent[]) => Promise<void>;
+  onStorageError: (operation: 'load' | 'save', cause: unknown) => void;
+  onSendError: (cause: unknown) => void;
+  onEventRejected?: (event: ClientDiagnosticEvent, cause: unknown) => void;
+};
+
+/**
+ * Sends the unsent events that other page loads left under their own keys
+ * (and under the legacy origin-wide key), then removes each key once its
+ * events are delivered. A key whose delivery fails stays for the next attempt.
+ */
+export const createOrphanedClientDiagnosticsRecovery =
+  (options: OrphanedClientDiagnosticsRecoveryOptions): (() => Promise<void>) =>
+  async (): Promise<void> => {
+    const orphanKeys = options.storage
+      .listKeys()
+      .filter(
+        (key) =>
+          key !== options.ownStorageKey &&
+          (key === CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY ||
+            key.startsWith(CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX)),
+      );
+    for (const key of orphanKeys) {
+      let pending: ClientDiagnosticEvent[];
+      try {
+        pending = parseStoredEvents(options.storage.getItem(key));
+      } catch (cause: unknown) {
+        options.onStorageError('load', cause);
+        continue;
+      }
+      let stopped = false;
+      while (pending.length > 0 && !stopped) {
+        const batch = takeDiagnosticsBatch(pending);
+        try {
+          await options.send(batch);
+        } catch (cause: unknown) {
+          if (!isPermanentRejection(cause)) {
+            options.onSendError(cause);
+            stopped = true;
+            continue;
+          }
+          for (const event of batch) options.onEventRejected?.(event, cause);
+        }
+        pending = pending.slice(batch.length);
+      }
+      try {
+        if (pending.length === 0) {
+          options.storage.removeItem(key);
+        } else {
+          options.storage.setItem(key, JSON.stringify(pending));
+        }
+      } catch (cause: unknown) {
+        options.onStorageError('save', cause);
+      }
+    }
+  };

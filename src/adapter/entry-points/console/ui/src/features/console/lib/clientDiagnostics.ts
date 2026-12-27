@@ -8,11 +8,20 @@ import type {
   ClientDiagnosticSource,
   ClientDiagnosticType,
 } from '../logic/clientDiagnosticsContract';
-import { CLIENT_DIAGNOSTICS_REQUEST_PATH } from '../logic/clientDiagnosticsContract';
 import {
+  CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST,
+  CLIENT_DIAGNOSTICS_REQUEST_PATH,
+} from '../logic/clientDiagnosticsContract';
+import {
+  CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX,
   type ClientDiagnosticEvent,
   createClientDiagnosticsRecorder,
+  createOrphanedClientDiagnosticsRecovery,
 } from '../logic/clientDiagnosticsRecorder';
+import {
+  durableSubmitQueueStore,
+  type SubmitRemovalAuditRecord,
+} from './durableSubmitQueueStore';
 
 export type {
   ClientDiagnosticContext,
@@ -81,11 +90,24 @@ const context: ClientDiagnosticContext = {
   createId: createPageLoadId,
 };
 
-const recorder = createClientDiagnosticsRecorder({
-  storage: {
-    getItem: (key) => globalThis.localStorage.getItem(key),
-    setItem: (key, value) => globalThis.localStorage.setItem(key, value),
+const localStorageKeyValue = {
+  getItem: (key: string): string | null => globalThis.localStorage.getItem(key),
+  setItem: (key: string, value: string): void =>
+    globalThis.localStorage.setItem(key, value),
+  removeItem: (key: string): void => globalThis.localStorage.removeItem(key),
+  listKeys: (): string[] => {
+    const keys: string[] = [];
+    for (let index = 0; index < globalThis.localStorage.length; index += 1) {
+      const key = globalThis.localStorage.key(index);
+      if (key !== null) keys.push(key);
+    }
+    return keys;
   },
+};
+
+const recorder = createClientDiagnosticsRecorder({
+  storage: localStorageKeyValue,
+  ownStorageKey: `${CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX}${context.pageLoadId}`,
   send: sendClientDiagnostics,
   createId: context.createId,
   onStorageError: (operation, cause) => {
@@ -105,8 +127,96 @@ const recorder = createClientDiagnosticsRecorder({
   },
 });
 
+const recoverOrphanedDiagnostics = createOrphanedClientDiagnosticsRecovery({
+  storage: localStorageKeyValue,
+  ownStorageKey: `${CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX}${context.pageLoadId}`,
+  send: sendClientDiagnostics,
+  onStorageError: (operation, cause) => {
+    console.warn(`Client diagnostics storage ${operation} failed:`, cause);
+  },
+  onSendError: (cause) => {
+    console.warn(
+      'Unsent client diagnostics from an earlier page load stay stored for the next attempt:',
+      cause,
+    );
+  },
+  onEventRejected: (event, cause) => {
+    console.warn(
+      `Client diagnostics event ${event.type} from an earlier page load was rejected by the server and dropped:`,
+      cause,
+    );
+  },
+});
+
 export const recordClientDiagnostic = (draft: ClientDiagnosticDraft): void => {
   recorder.record(createClientDiagnosticEvent(draft, context));
 };
 
-export const flushClientDiagnostics = (): Promise<void> => recorder.flush();
+/**
+ * Builds the audit record for one removal from the durable send queue. The
+ * caller writes it in the same IndexedDB transaction as the delete.
+ */
+export const createSubmitRemovalAuditRecord = (
+  actionId: string,
+  reason: string,
+): SubmitRemovalAuditRecord => ({
+  id: context.createId(),
+  type: 'submit_removal_audit',
+  actionId,
+  reason,
+  at: context.now().toISOString(),
+  pageLoadId: context.pageLoadId,
+  bundleVersion: context.bundleVersion,
+});
+
+let submitRemovalAuditFlushing: Promise<void> = Promise.resolve();
+
+const sendPendingSubmitRemovalAudits = async (): Promise<void> => {
+  const pending = await durableSubmitQueueStore.listSubmitRemovalAudits();
+  for (
+    let start = 0;
+    start < pending.length;
+    start += CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST
+  ) {
+    const batch = pending.slice(
+      start,
+      start + CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST,
+    );
+    await sendClientDiagnostics(batch);
+    await durableSubmitQueueStore.deleteSubmitRemovalAudits(
+      batch.map((audit) => audit.id),
+    );
+  }
+};
+
+/**
+ * Sends every removal audit record the server has not acknowledged. A record
+ * is deleted only after the server accepts it; a failure keeps it for the next
+ * attempt, whatever the status code.
+ */
+export const flushSubmitRemovalAudits = (): Promise<void> => {
+  submitRemovalAuditFlushing = submitRemovalAuditFlushing
+    .then(sendPendingSubmitRemovalAudits)
+    .catch((cause: unknown) => {
+      console.warn(
+        'Submit removal audit records were not acknowledged; they stay on the device for the next attempt:',
+        cause,
+      );
+    });
+  return submitRemovalAuditFlushing;
+};
+
+let orphanedDiagnosticsFlushing: Promise<void> = Promise.resolve();
+
+export const flushClientDiagnostics = (): Promise<void> => {
+  orphanedDiagnosticsFlushing = orphanedDiagnosticsFlushing
+    .then(recoverOrphanedDiagnostics)
+    .catch((cause: unknown) => {
+      console.warn('Recovering earlier client diagnostics failed:', cause);
+    });
+  return Promise.all([
+    recorder.flush(),
+    orphanedDiagnosticsFlushing,
+    flushSubmitRemovalAudits(),
+  ]).then(() => undefined);
+};

@@ -1,3 +1,4 @@
+import { createSubmitRemovalAuditRecord } from './src/features/console/lib/clientDiagnostics';
 import 'fake-indexeddb/auto';
 import '@testing-library/jest-dom';
 import {
@@ -28,7 +29,11 @@ beforeEach(async () => {
   await whenPersistedWritesSettled();
   const stored = await durableSubmitQueueStore.listActions();
   await Promise.all(
-    stored.map((action) => durableSubmitQueueStore.removeAction(action.id)),
+    stored.map((action) => durableSubmitQueueStore.removeAction(action.id, createSubmitRemovalAuditRecord(action.id, 'test'))),
+  );
+  const audits = await durableSubmitQueueStore.listSubmitRemovalAudits();
+  await durableSubmitQueueStore.deleteSubmitRemovalAudits(
+    audits.map((audit) => audit.id),
   );
   setPersistedConsoleActionsForStory([]);
 });

@@ -1,3 +1,4 @@
+import { createSubmitRemovalAuditRecord } from '../lib/clientDiagnostics';
 import 'fake-indexeddb/auto';
 
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
@@ -42,7 +43,7 @@ describe('queued console submit delivery', () => {
 
   test('does not delete a hydrated submit when a stale save list omits it', async () => {
     const action = makeAction('hydrated-submit');
-    await durableSubmitQueueStore.removeAction(action.id);
+    await durableSubmitQueueStore.removeAction(action.id, createSubmitRemovalAuditRecord(action.id, 'test'));
     await durableSubmitQueueStore.putAction(action);
 
     await hydrateConsoleActionQueue();
@@ -68,7 +69,7 @@ describe('queued console submit delivery', () => {
     'keeps the persisted submit unless the response is a successful JSON object with ok not false: %s',
     async (id, serverResponse, remainsQueued) => {
       const action = makeAction(id);
-      await durableSubmitQueueStore.removeAction(action.id);
+      await durableSubmitQueueStore.removeAction(action.id, createSubmitRemovalAuditRecord(action.id, 'test'));
       persistConsoleAction(action, 'queued_action');
       await awaitPersistedConsoleAction(action.id);
       const fetchMock = jest.fn<

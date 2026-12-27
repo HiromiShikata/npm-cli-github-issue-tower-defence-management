@@ -1,11 +1,13 @@
 import {
   CLIENT_DIAGNOSTICS_BATCH_LIMIT,
   CLIENT_DIAGNOSTICS_BUFFER_LIMIT,
-  CLIENT_DIAGNOSTICS_STORAGE_KEY,
+  CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX,
   type ClientDiagnosticEvent,
   type ClientDiagnosticsKeyValueStorage,
   createClientDiagnosticsRecorder,
 } from './clientDiagnosticsRecorder';
+
+const OWN_KEY = `${CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX}page-1`;
 
 const memoryStorage = (initial: Record<string, string> = {}) => {
   const values = new Map(Object.entries(initial));
@@ -14,6 +16,10 @@ const memoryStorage = (initial: Record<string, string> = {}) => {
     setItem: (key, value) => {
       values.set(key, value);
     },
+    removeItem: (key) => {
+      values.delete(key);
+    },
+    listKeys: () => [...values.keys()],
   };
   return { storage, values };
 };
@@ -48,6 +54,7 @@ const setup = (
   const recorderOptions = {
     storage: options.storage ?? memory.storage,
     send,
+    ownStorageKey: OWN_KEY,
     createId: () => `id-${++idCounter}`,
     onStorageError: (operation) => {
       storageErrors.push(operation);
@@ -67,7 +74,7 @@ const setup = (
 const storedIds = (values: Map<string, string>): string[] =>
   (
     JSON.parse(
-      values.get(CLIENT_DIAGNOSTICS_STORAGE_KEY) ?? '[]',
+      values.get(OWN_KEY) ?? '[]',
     ) as ClientDiagnosticEvent[]
   ).map((item) => item.id);
 
@@ -176,27 +183,15 @@ describe('clientDiagnosticsRecorder', () => {
     expect(recorder.buffered()).toEqual([]);
   });
 
-  test('reloads the events stored by an earlier page load', () => {
+  test('leaves the events another page load stored under its own key alone', () => {
+    const earlierKey = `${CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX}earlier-load`;
     const stored = JSON.stringify([event('from-earlier-load')]);
-    const { recorder } = setup({
-      initial: { [CLIENT_DIAGNOSTICS_STORAGE_KEY]: stored },
+    const { recorder, memory } = setup({
+      initial: { [earlierKey]: stored },
       send: () => new Promise<void>(() => undefined),
     });
-    expect(recorder.buffered().map((item) => item.id)).toEqual([
-      'from-earlier-load',
-    ]);
-  });
-
-  test.each([
-    ['a stored value that is not JSON', 'not json'],
-    ['a stored value that is not a list', '{"events":[]}'],
-  ])('reports %s as a load error and starts empty', (_name, raw) => {
-    const { recorder, storageErrors } = setup({
-      initial: { [CLIENT_DIAGNOSTICS_STORAGE_KEY]: raw },
-      send: () => new Promise<void>(() => undefined),
-    });
-    expect(storageErrors).toEqual(['load']);
     expect(recorder.buffered()).toEqual([]);
+    expect(memory.values.get(earlierKey)).toBe(stored);
   });
 
   test('reports a failed write without losing the in-memory buffer', () => {
@@ -205,6 +200,8 @@ describe('clientDiagnosticsRecorder', () => {
       setItem: () => {
         throw new Error('QuotaExceededError');
       },
+      removeItem: () => undefined,
+      listKeys: () => [],
     };
     const { recorder, storageErrors } = setup({
       storage: throwing,
