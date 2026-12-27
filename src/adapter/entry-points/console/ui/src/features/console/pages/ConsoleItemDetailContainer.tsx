@@ -399,6 +399,13 @@ const reconcileCheckboxToConfirmedState = (
     ? source
     : toggleMarkdownCheckboxAtIndex(source, checkboxIndex);
 
+export const shouldShowNewCommentNotice = (
+  previousCommentCount: number,
+  currentCommentCount: number,
+  draft: string,
+): boolean =>
+  currentCommentCount > previousCommentCount && draft.trim().length > 0;
+
 export const ConsoleItemDetailContainer = ({
   onSubmitNetworkFailure,
   tab,
@@ -1214,7 +1221,9 @@ export const ConsoleItemDetailContainer = ({
         }
       : undefined;
 
-  const commentDraftRef = useRef<string>('');
+  const commentDraftRef = useRef<string>(initialCommentDraft ?? '');
+  const openedCommentCountRef = useRef(detail.comments.length);
+  const [showNewCommentNotice, setShowNewCommentNotice] = useState(false);
   const composerKeyRef = useRef<number>(commentDraftRevision ?? 0);
   if (
     commentDraftRef.current.trim().length === 0 &&
@@ -1233,10 +1242,26 @@ export const ConsoleItemDetailContainer = ({
     (draft: string) => {
       commentDraftRef.current = draft;
       setIsDraftEmpty(draft.trim().length === 0);
+      if (draft.trim().length === 0) {
+        setShowNewCommentNotice(false);
+      }
       onCommentDraftChange?.(draft);
     },
     [onCommentDraftChange],
   );
+
+  useEffect(() => {
+    const currentCommentCount = detail.comments.length;
+    if (
+      shouldShowNewCommentNotice(
+        openedCommentCountRef.current,
+        currentCommentCount,
+        commentDraftRef.current,
+      )
+    ) {
+      setShowNewCommentNotice(true);
+    }
+  }, [detail.comments.length]);
 
   const commentAndClose = async (body: string): Promise<void> => {
     const timing = consoleItemActionTiming(item, {
@@ -1682,6 +1707,7 @@ export const ConsoleItemDetailContainer = ({
             onRetryHeldUpload={onRetryHeldUpload}
             onOpenChange={setIsCommentComposerOpen}
             clearDraftRevision={clearDraftRevision}
+            newCommentNotice={showNewCommentNotice && !isDraftEmpty}
           />
         }
         operationBar={

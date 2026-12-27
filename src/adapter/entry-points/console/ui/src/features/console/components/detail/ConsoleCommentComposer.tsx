@@ -35,6 +35,7 @@ export type ConsoleCommentComposerProps = {
   onOpenChange?: (open: boolean) => void;
   clearDraftRevision?: number;
   statusResetRevision?: number;
+  newCommentNotice?: boolean;
 };
 
 type ComposerStatus =
@@ -157,6 +158,7 @@ export const ConsoleCommentComposer = ({
   onOpenChange,
   clearDraftRevision,
   statusResetRevision,
+  newCommentNotice = false,
 }: ConsoleCommentComposerProps) => {
   const [open, setOpen] = useState<boolean>(initiallyOpen);
   const initialDraftValue = initialDraft ?? '';
@@ -883,7 +885,6 @@ export const ConsoleCommentComposer = ({
   };
 
   const isDraftEmpty = draft.trim().length === 0;
-
   return (
     <div className="console-composer">
       <button
@@ -902,6 +903,15 @@ export const ConsoleCommentComposer = ({
       </button>
       {open && (
         <div className="console-composer-form">
+          {newCommentNotice && (
+            <span
+              role="status"
+              aria-label="New comment arrived"
+              className="console-composer-status"
+            >
+              New comment arrived
+            </span>
+          )}
           <textarea
             ref={textareaRef}
             className="console-composer-input"
