@@ -69,7 +69,7 @@
       [
         "@semantic-release/exec",
         {
-          "prepareCmd": "npm run build:console-ui && node scripts/copyConsoleUiDist.mjs && node scripts/verifyConsoleUiDist.mjs"
+          "prepareCmd": "env -u GITHUB_TOKEN -u GH_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL sh -c 'npm run build:console-ui && node scripts/copyConsoleUiDist.mjs && node scripts/verifyConsoleUiDist.mjs'"
         }
       ]
     ],
