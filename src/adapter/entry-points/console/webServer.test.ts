@@ -6745,6 +6745,62 @@ describe('webServer GET /api/projects', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('logs one action receipt line with the actionId, route and status for an action request', async () => {
+    const consoleLogSpy = jest
+      .spyOn(console, 'log')
+      .mockImplementation(() => {});
+    const consoleWarnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => {});
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: mock<Project>() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/createissue?k=${testToken}`,
+        {
+          actionId: 'receipt-action-1',
+          pjcode: 'acme',
+          storyName: 'my-story',
+          nameWithOwner: 'org/repo',
+        },
+      );
+      expect(response.statusCode).toBe(400);
+      const receiptLines = consoleLogSpy.mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => line.startsWith('[console-action-receipt] '));
+      expect(receiptLines).toHaveLength(1);
+      expect(
+        JSON.parse(receiptLines[0].slice('[console-action-receipt] '.length)),
+      ).toMatchObject({
+        actionId: 'receipt-action-1',
+        route: '/api/createissue',
+        outcome: 'responded',
+        statusCode: 400,
+      });
+    } finally {
+      consoleLogSpy.mockRestore();
+      consoleWarnSpy.mockRestore();
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('webServer client disconnect handling', () => {
