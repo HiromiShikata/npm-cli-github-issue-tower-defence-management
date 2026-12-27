@@ -455,7 +455,10 @@ export class ProcessInboundMessagesUseCase {
         .searchOpenTasksCreatedFromInboundSince !== undefined
     ) {
       const earliestSentAtMs = Math.min(
-        ...messagesToTriage.map((message) => Date.parse(message.sentAtIso)),
+        ...messagesToTriage.map((message) => {
+          const sentAtMs = Date.parse(message.sentAtIso);
+          return Number.isNaN(sentAtMs) ? 0 : sentAtMs;
+        }),
       );
       recentInboundTasks.push(
         ...(await this.dependencies.taskRepository.searchOpenTasksCreatedFromInboundSince(
@@ -2253,8 +2256,8 @@ export class ProcessInboundMessagesUseCase {
         const effectiveJudgement: InboundTriageJudgement =
           linkedTaskIssueUrl !== undefined &&
           judgement.category !== 'action' &&
-          (judgement.category === 'ignore' ||
-            judgementIssueUrl === null ||
+          judgement.category === 'record' &&
+          (judgementIssueUrl === null ||
             judgementIssueUrl === linkedTaskIssueUrl)
             ? {
                 messageId: judgement.messageId,
@@ -2303,7 +2306,10 @@ export class ProcessInboundMessagesUseCase {
           input.project,
           createdBySameMatter,
           createdByIdenticalMessage,
-          threadTaskByMessageKey.get(messageKey) ?? null,
+          linkedTaskIssueUrl !== undefined &&
+            effectiveJudgement.category === 'ignore'
+            ? null
+            : (threadTaskByMessageKey.get(messageKey) ?? null),
           threadMatchIsActualByMessageKey.get(messageKey) ?? false,
           trustedSentThreadMatchByMessageKey.get(messageKey) ?? false,
           phoneTaskUrlsByMessageKey.get(messageKey) ?? [],

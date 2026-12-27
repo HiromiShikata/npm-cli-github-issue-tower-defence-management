@@ -7,6 +7,7 @@ import type {
 import { trackerKeyOf } from './inboundCandidateSearchTerms';
 import { eligibleCandidatesOf } from './inboundCandidateTaskMatch';
 import { INBOUND_TASK_COMMENT_HEADER_LABELS } from './inboundTaskComment';
+import { inboundTaskHeaderBlocksOf } from './inboundSameConversation';
 import { meetingNameOfInboundMessage } from './inboundMeetingNotes';
 import { occurrenceDateInSubjectOf } from './inboundOccurrenceDate';
 
@@ -59,6 +60,14 @@ const recentInboundTaskBodyExcerptOf = (body: string): string =>
     const excerpt = lines.slice(bodyStart).join('\n').slice(0, 500);
     return sentAtLine === undefined ? excerpt : `${sentAtLine}\n${excerpt}`;
   })();
+
+const recentInboundTaskRecordedLinesOf = (body: string): string[] =>
+  inboundTaskHeaderBlocksOf(body)
+    .slice(1)
+    .map(
+      (header) =>
+        `  recorded: ${header.sentAtIso} ${header.senderAddress} ${header.subject}`,
+    );
 
 export const buildInboundTriagePrompt = (input: {
   criteriaText: string;
@@ -126,10 +135,10 @@ export const buildInboundTriagePrompt = (input: {
       '',
       '## Recent inbound tasks',
       "These are tasks created from inbound messages in this run or in the previous 24 hours. record a message on one of these tasks only when the message notifies the same event as that task; name that task's URL as candidateIssueUrl, whether the category is action or record, when it does (same payment: same amount and time; same booking; same case; or the same sign-in or authentication, such as a sign-in notice and the token or code issued for that same sign-in), even from a different sender; a different event, including another payment to the same merchant, is judged as if these tasks were not listed.",
-      ...recentInboundTasks.map(
-        (task) =>
-          `- ${task.issueUrl} ${truncateCharacters(task.title, INBOUND_TRIAGE_CANDIDATE_TITLE_MAX_CHARACTERS)}\n  body: ${recentInboundTaskBodyExcerptOf(task.body ?? '')}`,
-      ),
+      ...recentInboundTasks.map((task) => {
+        const recordedLines = recentInboundTaskRecordedLinesOf(task.body ?? '');
+        return `- ${task.issueUrl} ${truncateCharacters(task.title, INBOUND_TRIAGE_CANDIDATE_TITLE_MAX_CHARACTERS)}\n  body: ${recentInboundTaskBodyExcerptOf(task.body ?? '')}${recordedLines.length === 0 ? '' : `\n${recordedLines.join('\n')}`}`;
+      }),
     );
   }
   if (

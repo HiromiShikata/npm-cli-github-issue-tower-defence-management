@@ -531,18 +531,28 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       items.push(...pageItems);
       if (pageItems.length < 100) break;
     }
-    return items
-      .filter(
-        (item) =>
-          item.state === 'open' &&
-          item.body !== null &&
-          item.body.includes(marker),
-      )
-      .map((item) => ({
-        issueUrl: item.htmlUrl,
-        title: item.title,
-        body: item.body ?? '',
-      }));
+    return Promise.all(
+      items
+        .filter(
+          (item) =>
+            item.state === 'open' &&
+            item.body !== null &&
+            item.body.includes(marker),
+        )
+        .map(async (item) => {
+          const comments =
+            item.comments === undefined || item.comments === 0
+              ? []
+              : await this.issueCommentsOf(item.htmlUrl);
+          return {
+            issueUrl: item.htmlUrl,
+            title: item.title,
+            body: [item.body ?? '', ...comments.map((comment) => comment.body)]
+              .filter((part) => part !== '')
+              .join('\n\n'),
+          };
+        }),
+    );
   }
 
   async searchOpenTasksRecordingSender(
@@ -1156,6 +1166,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
               : undefined,
           hasBody: 'body' in item,
           body,
+          comments:
+            'comments' in item && typeof item.comments === 'number'
+              ? item.comments
+              : undefined,
           createdAtIso:
             'created_at' in item && typeof item.created_at === 'string'
               ? item.created_at
@@ -1440,4 +1454,5 @@ type SearchItem = {
   hasBody: boolean;
   body: string | null;
   createdAtIso: string;
+  comments?: number;
 };
