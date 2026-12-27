@@ -1374,6 +1374,7 @@ test('story tab task row pulldown moves the task to the chosen story group and f
 }) => {
   const storyHarness = await startConsoleE2eHarness();
   try {
+    await page.clock.install();
     await page.goto(storyHarness.appRootUrl);
     await tabByLabel(page, 'Stories').click();
     await expect(activeTabLabel(page)).toHaveText('Stories');
@@ -1394,6 +1395,7 @@ test('story tab task row pulldown moves the task to the chosen story group and f
     await expect(storySelect).toHaveValue('1491051e');
 
     await storySelect.selectOption('28415d6c');
+    await page.clock.runFor(6000);
 
     await expect
       .poll(() => storyHarness.setStoryCalls, { timeout: 3000 })
@@ -2175,6 +2177,7 @@ test('story tab task row shows the title on its own line, then story, status, tr
 }) => {
   const rowHarness = await startConsoleE2eHarness();
   try {
+    await page.clock.install();
     await page.goto(rowHarness.appRootUrl);
     await tabByLabel(page, 'Stories').click();
     await expect(activeTabLabel(page)).toHaveText('Stories');
@@ -2248,6 +2251,7 @@ test('story tab task row shows the title on its own line, then story, status, tr
     const currentAgent = await agentSelect.inputValue();
     const nextAgent = currentAgent === 'agt00002' ? 'agt00001' : 'agt00002';
     await agentSelect.selectOption(nextAgent);
+    await page.clock.runFor(6000);
     await expect(agentSelect).toHaveValue(nextAgent);
     await expect
       .poll(() => rowHarness.setAgentCalls.at(-1)?.agentOptionId, {
@@ -2259,6 +2263,7 @@ test('story tab task row shows the title on its own line, then story, status, tr
     const currentStatus = await statusSelect.inputValue();
     const nextStatus = currentStatus === 'c2d278b2' ? 'e9931e57' : 'c2d278b2';
     await statusSelect.selectOption(nextStatus);
+    await page.clock.runFor(6000);
     await expect(statusSelect).toHaveValue(nextStatus);
 
     const hiddenFieldCases = [
@@ -2321,6 +2326,7 @@ test('story tab task row shows the title on its own line, then story, status, tr
     await taskRow
       .getByRole('combobox', { name: 'Set story' })
       .selectOption('28415d6c');
+    await page.clock.runFor(6000);
     await expect
       .poll(() => rowHarness.setStoryCalls, { timeout: 3000 })
       .toEqual([
