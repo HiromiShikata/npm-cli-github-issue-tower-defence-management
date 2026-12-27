@@ -11,7 +11,10 @@ import type {
   ConsoleOperation,
   ConsoleOperationValue,
 } from '../../domain/consoleOperation';
-import type { ConsoleOperationLedger } from '../../domain/consoleOperation';
+import {
+  consoleOperationValueParse,
+  type ConsoleOperationLedger,
+} from '../../domain/consoleOperation';
 import { consoleOperationApply } from '../../usecase/consoleOperationApply';
 import { consoleOperationDispatcher } from '../../usecase/consoleOperationDispatcher';
 import type { ConsoleProjectItemLocateResult } from '../../usecase/adapter-interface/consoleProjectItemLocator';
@@ -242,6 +245,23 @@ const createContext = (repository: IssueRepository) => ({
   logError: jest.fn(),
   now: jest.fn().mockReturnValue(now),
 });
+
+const parsedApproveAndMergeValue = (
+  displayedHeadSha: string,
+): ConsoleOperationValue => {
+  const parsed = consoleOperationValueParse({
+    kind: 'Review',
+    reviewAction: 'approveAndMerge',
+    commentBody: null,
+    displayedHeadSha,
+  });
+  if (parsed.kind !== 'parsed') {
+    throw new Error(
+      'an approveAndMerge with a 40-character head SHA must parse',
+    );
+  }
+  return parsed.value;
+};
 
 const createOperation = (
   kind: ConsoleOperation['kind'],
@@ -617,12 +637,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     await expect(
       createGitHubConsoleIssueOperationKindApplier(context).apply(
         'example',
-        createOperation('Review', {
-          kind: 'Review',
-          reviewAction: 'approveAndMerge',
-          commentBody: null,
-          displayedHeadSha,
-        } as ConsoleOperationValue),
+        createOperation('Review', parsedApproveAndMergeValue(displayedHeadSha)),
       ),
     ).resolves.toEqual({ kind: 'applied' });
     expect(repository.approvePullRequest).toHaveBeenCalledWith(
@@ -661,12 +676,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     await expect(
       createGitHubConsoleIssueOperationKindApplier(context).apply(
         'example',
-        createOperation('Review', {
-          kind: 'Review',
-          reviewAction: 'approveAndMerge',
-          commentBody: null,
-          displayedHeadSha: 'a'.repeat(40),
-        } as ConsoleOperationValue),
+        createOperation('Review', parsedApproveAndMergeValue('a'.repeat(40))),
       ),
     ).resolves.toEqual({
       kind: 'rejected',
