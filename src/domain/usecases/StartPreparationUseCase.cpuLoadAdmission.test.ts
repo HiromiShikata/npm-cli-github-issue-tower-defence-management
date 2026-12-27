@@ -172,11 +172,13 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     });
     let launchIndex = 0;
     harness.runCommand.mockImplementation(
-      () => launchResults[launchIndex++]?.promise ?? Promise.resolve({
-        stdout: '',
-        stderr: '',
-        exitCode: 0,
-      }),
+      () =>
+        launchResults[launchIndex++]?.promise ??
+        Promise.resolve({
+          stdout: '',
+          stderr: '',
+          exitCode: 0,
+        }),
     );
     harness.getDispatchHostLoads.mockResolvedValue([
       { hostName: 'local', load1: 1, cpuCount: 4 },
@@ -211,9 +213,11 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
       ),
     ).toBe(true);
 
-    launchResults.slice(1).forEach(({ resolve }) =>
-      resolve({ stdout: '', stderr: '', exitCode: 0 }),
-    );
+    launchResults
+      .slice(1)
+      .forEach(({ resolve }) =>
+        resolve({ stdout: '', stderr: '', exitCode: 0 }),
+      );
     await run;
   });
 
