@@ -31,10 +31,48 @@ const readCommitAnalyzerReleaseRules = (): unknown => {
   return entry[1].releaseRules;
 };
 
+const readReleasePlugins = (): unknown[] => {
+  const raw: unknown = JSON.parse(
+    readFileSync(join(__dirname, '..', 'package.json'), 'utf8'),
+  );
+  if (!isRecord(raw) || !isRecord(raw.release)) {
+    throw new Error('package.json must declare a release section');
+  }
+  if (!Array.isArray(raw.release.plugins)) {
+    throw new Error('package.json must declare release.plugins');
+  }
+  return raw.release.plugins;
+};
+
 describe('release config', () => {
   it('releases a patch version for a revert commit', () => {
     expect(readCommitAnalyzerReleaseRules()).toEqual(
       expect.arrayContaining([{ type: 'revert', release: 'patch' }]),
     );
+  });
+
+  it('creates GitHub releases without commenting on issues or pull requests or adding released labels', () => {
+    const githubEntry = readReleasePlugins().find(
+      (plugin) =>
+        Array.isArray(plugin) && plugin[0] === '@semantic-release/github',
+    );
+    expect(githubEntry).toEqual([
+      '@semantic-release/github',
+      {
+        successCommentCondition: false,
+        failCommentCondition: false,
+        releasedLabels: false,
+      },
+    ]);
+  });
+
+  it('does not write a changelog or commit release changes back to main', () => {
+    expect(readReleasePlugins()).not.toContain('@semantic-release/changelog');
+    const publishWorkflow = readFileSync(
+      join(__dirname, '..', '.github', 'workflows', 'publish.yml'),
+      'utf8',
+    );
+    expect(publishWorkflow).not.toContain('git push');
+    expect(publishWorkflow).not.toContain('autogen: release');
   });
 });
