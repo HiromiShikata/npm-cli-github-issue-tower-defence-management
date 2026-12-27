@@ -35,21 +35,35 @@ const statusByIssueUrlAfterRun = (
   return merged;
 };
 
+type FetchOutcome =
+  | { status: 'fetched'; fetched: FetchedIssueStatusTransitions }
+  | { status: 'failed' }
+  | { status: 'rateLimited' };
+
+const errorMessageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
+
+const isRateLimitFailure = (error: unknown): boolean =>
+  errorMessageOf(error).toLowerCase().includes('rate limit');
+
 const fetchOrLogFailure = async (
   transitionRepository: IssueStatusTransitionRepository,
   issueUrl: string,
   projectId: string,
-): Promise<FetchedIssueStatusTransitions | null> => {
+): Promise<FetchOutcome> => {
   try {
-    return await transitionRepository.fetchStatusTransitionsOfIssue(
+    const fetched = await transitionRepository.fetchStatusTransitionsOfIssue(
       issueUrl,
       projectId,
     );
+    return { status: 'fetched', fetched };
   } catch (error) {
     console.error(
-      `[RecordIssueStatusTransitions] Failed to fetch status transitions of ${issueUrl}: ${error instanceof Error ? error.message : String(error)}`,
+      `[RecordIssueStatusTransitions] Failed to fetch status transitions of ${issueUrl}: ${errorMessageOf(error)}`,
     );
-    return null;
+    return isRateLimitFailure(error)
+      ? { status: 'rateLimited' }
+      : { status: 'failed' };
   }
 };
 
@@ -94,14 +108,19 @@ export class RecordIssueStatusTransitionsUseCase {
           stoppedForRateLimit = true;
           break;
         }
-        const fetched = await fetchOrLogFailure(
+        const outcome = await fetchOrLogFailure(
           transitionRepository,
           issueUrl,
           input.projectId,
         );
-        if (fetched === null) {
+        if (outcome.status === 'rateLimited') {
+          stoppedForRateLimit = true;
+          break;
+        }
+        if (outcome.status === 'failed') {
           continue;
         }
+        const { fetched } = outcome;
         lastRemainingGraphqlRequestCount = fetched.remainingGraphqlRequestCount;
         const newRecords = selectNewStatusTransitions({
           existing: storedRecords,
