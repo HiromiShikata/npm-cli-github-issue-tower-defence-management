@@ -32,9 +32,9 @@ describe('consoleCloseEventStore', () => {
             { length: 50 },
             () => nowMs - 15 * 60 * 60 * 1000 - 1,
           ),
-          nowMs - 60 * 60 * 1000,
+          nowMs,
         ],
-        expected: { h1: 0, h3: 0, h5: 0 },
+        expected: { h1: 1, h3: 0, h5: 0 },
       },
     ])(
       'ignores $name',

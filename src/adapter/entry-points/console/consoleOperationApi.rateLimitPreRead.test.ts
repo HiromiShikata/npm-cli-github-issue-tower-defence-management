@@ -390,20 +390,45 @@ describe('console write pre-reads use the App read-token path', () => {
 test('does not reuse a rate-limited pre-read marker in a later request', async () => {
   const scopedIssueUrl = 'https://github.com/acme/portal/issues/77';
   const repository = mock<WritePreReadIssueRepository>();
-  repository.getIssueByUrlForWritePreRead.mockRejectedValue(
-    new GitHubRateLimitError('all read tokens are rate limited'),
-  );
-  repository.getIssueByUrl.mockRejectedValue(
-    new GitHubRateLimitError('all read tokens are rate limited'),
-  );
-  repository.updateLabels.mockResolvedValue(undefined);
+  const normalIssue = { ...issue, url: scopedIssueUrl };
+  const projectWithAwaitingWorkspace = {
+    ...project,
+    status: {
+      ...project.status,
+      statuses: [
+        ...project.status.statuses,
+        {
+          id: 'awaiting-workspace',
+          name: 'Awaiting workspace',
+          color: 'GRAY' as const,
+          description: '',
+        },
+      ],
+    },
+  };
+  repository.getIssueByUrlForWritePreRead
+    .mockRejectedValueOnce(
+      new GitHubRateLimitError('all read tokens are rate limited'),
+    )
+    .mockRejectedValueOnce(
+      new GitHubRateLimitError('all read tokens are rate limited'),
+    )
+    .mockResolvedValue(normalIssue);
+  repository.getIssueByUrl
+    .mockRejectedValueOnce(
+      new GitHubRateLimitError('all read tokens are rate limited'),
+    )
+    .mockRejectedValueOnce(
+      new GitHubRateLimitError('all read tokens are rate limited'),
+    )
+    .mockResolvedValue(normalIssue);
   repository.getProjectItemById.mockResolvedValue({
     projectId: project.id,
     itemId: issue.itemId,
     url: 'https://github.com/acme/portal/issues/999',
     isPr: false,
   });
-  await handleReview(contextFor(repository), {
+  await handleReview(contextWithProject(repository, projectWithAwaitingWorkspace), {
     action: 'unnecessary',
     pjcode: 'acme',
     nameWithOwner: 'acme/portal',
@@ -411,14 +436,21 @@ test('does not reuse a rate-limited pre-read marker in a later request', async (
     issueUrl: scopedIssueUrl,
     projectItemId: issue.itemId,
   });
-  expect(repository.getIssueByUrlForWritePreRead).toHaveBeenCalledTimes(2);
 
-  const response = await handleTriage(contextFor(repository), {
-    action: 'close',
-    issueUrl: scopedIssueUrl,
-    projectItemId: issue.itemId,
-    pjcode: 'acme',
-  });
+  repository.updateLabels.mockClear();
+  repository.updateStatus.mockClear();
+
+  const response = await handleReview(
+    contextWithProject(repository, projectWithAwaitingWorkspace),
+    {
+      action: 'unnecessary',
+      pjcode: 'acme',
+      nameWithOwner: 'acme/portal',
+      prUrl: scopedIssueUrl,
+      issueUrl: scopedIssueUrl,
+      projectItemId: issue.itemId,
+    },
+  );
 
   expect(response).toEqual({
     statusCode: 403,
@@ -427,7 +459,8 @@ test('does not reuse a rate-limited pre-read marker in a later request', async (
     },
   });
   expect(repository.getProjectItemById).toHaveBeenCalledWith(issue.itemId);
-  expect(repository.closeIssueByUrl).not.toHaveBeenCalled();
+  expect(repository.updateLabels).not.toHaveBeenCalled();
+  expect(repository.updateStatus).not.toHaveBeenCalled();
 });
 
 describe('console writes with both pre-read repositories rate limited', () => {
