@@ -3290,9 +3290,7 @@ describe('ConsolePage', () => {
       const pendingReorders: PendingReorder[] = [];
       const fetchMock = jest.fn(
         async (url: string, init?: RequestInit): Promise<Response> => {
-          const listMatch = url.match(
-            /\/projects\/[^/]+\/([^/]+)\/list\.json/,
-          );
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
           if (listMatch !== null) {
             const tab = listMatch[1];
             if (tab !== 'stories') {
@@ -3482,9 +3480,7 @@ describe('ConsolePage', () => {
 
       fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]);
       expect(pendingReorders).toHaveLength(1);
-      expect(
-        view.getByRole('button', { name: 'Sort by color' }),
-      ).toBeEnabled();
+      expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
 
       act(() => {
         pendingReorders[0].settle(true);
