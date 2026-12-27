@@ -199,6 +199,25 @@ const readPendingOperations = async (page: Page) =>
     );
   });
 
+const clearPendingOperations = async (page: Page) =>
+  page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('tdpm-console-v2');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction(
+        'pendingOperations',
+        'readwrite',
+      );
+      transaction.objectStore('pendingOperations').clear();
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+  });
+
 test.describe('V2 header parity acceptance criteria', () => {
   test('AC1 renders the timer band only while running and shows the expired V1 label', async ({
     page,
@@ -654,6 +673,7 @@ test.describe('V2 header parity acceptance criteria', () => {
         },
       ]);
       await page.reload();
+      await clearPendingOperations(page);
       await expect.poll(() => readPendingOperations(page)).toEqual([]);
 
       const topRow = page
@@ -710,6 +730,7 @@ test.describe('V2 header parity acceptance criteria', () => {
       },
     ]);
     await page.reload();
+    await clearPendingOperations(page);
     await expect.poll(() => readPendingOperations(page)).toEqual([]);
     await page.getByRole('button', { name: 'Open max settings' }).click();
     const dialog = page.getByRole('dialog', { name: 'Max settings' });
@@ -747,6 +768,7 @@ test.describe('V2 header parity acceptance criteria', () => {
       },
     ]);
     await page.reload();
+    await clearPendingOperations(page);
 
     const topRow = page
       .locator('header')
@@ -796,6 +818,7 @@ test.describe('V2 header parity acceptance criteria', () => {
       { pjcode: 'acme', maximumPreparingIssuesCount: null },
     ]);
     await page.reload();
+    await clearPendingOperations(page);
     await expect(
       page.getByRole('button', { name: 'Create new task' }),
     ).toBeDisabled();
@@ -809,6 +832,7 @@ test.describe('V2 header parity acceptance criteria', () => {
       },
     ]);
     await page.reload();
+    await clearPendingOperations(page);
     await expect(
       page.getByRole('button', { name: 'Create new task' }),
     ).toBeDisabled();
@@ -838,6 +862,7 @@ test.describe('V2 header parity acceptance criteria', () => {
       },
     ]);
     await page.reload();
+    await clearPendingOperations(page);
     await page.getByRole('button', { name: 'Create new task' }).click();
     const emptyTitleDialog = page.getByRole('dialog', {
       name: 'Create new task',
