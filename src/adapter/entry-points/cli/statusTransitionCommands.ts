@@ -25,7 +25,9 @@ export const repositoryKeysOf = (input: {
 
 export const searchIssueSummariesOfRepositories = async (input: {
   repositoryKeys: string[];
+  projectId: string;
   since: string;
+  until: string;
   graphqlRateLimitFloor: number;
   initialRemainingGraphqlRequestCount: number | null;
   fetchGraphql: (query: string) => Promise<unknown>;
@@ -39,6 +41,7 @@ export const searchIssueSummariesOfRepositories = async (input: {
   graphqlCallCount: number;
   stoppedForRateLimit: boolean;
   unsearchedRepositoryKeys: string[];
+  truncatedDaysByRepositoryKey: Record<string, string[]>;
   searchedIssueCountByRepositoryKey: Record<string, number>;
 }> => {
   const issues: BackfillCandidateIssue[] = [];
@@ -47,6 +50,7 @@ export const searchIssueSummariesOfRepositories = async (input: {
   let remainingGraphqlRequestCount = input.initialRemainingGraphqlRequestCount;
   let stoppedForRateLimit = false;
   const unsearchedRepositoryKeys: string[] = [];
+  const truncatedDaysByRepositoryKey: Record<string, string[]> = {};
 
   for (const [index, repositoryKey] of input.repositoryKeys.entries()) {
     if (
@@ -64,7 +68,9 @@ export const searchIssueSummariesOfRepositories = async (input: {
     const searchResult = await fetchRepositoryIssueSummariesUpdatedSince({
       owner,
       repo,
+      projectId: input.projectId,
       since: input.since,
+      until: input.until,
       graphqlRateLimitFloor: input.graphqlRateLimitFloor,
       initialRemainingGraphqlRequestCount: remainingGraphqlRequestCount,
       fetchGraphql: input.fetchGraphql,
@@ -73,6 +79,9 @@ export const searchIssueSummariesOfRepositories = async (input: {
     graphqlCallCount += searchResult.graphqlCallCount;
     searchedIssueCountByRepositoryKey[repositoryKey] =
       searchResult.issues.length;
+    if (searchResult.truncatedDays.length > 0) {
+      truncatedDaysByRepositoryKey[repositoryKey] = searchResult.truncatedDays;
+    }
     remainingGraphqlRequestCount = searchResult.remainingGraphqlRequestCount;
     input.onRepositorySearched?.({
       repositoryKey,
@@ -90,6 +99,7 @@ export const searchIssueSummariesOfRepositories = async (input: {
     graphqlCallCount,
     stoppedForRateLimit,
     unsearchedRepositoryKeys,
+    truncatedDaysByRepositoryKey,
     searchedIssueCountByRepositoryKey,
   };
 };

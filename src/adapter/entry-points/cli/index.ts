@@ -2256,7 +2256,9 @@ program
     );
     const searchResult = await searchIssueSummariesOfRepositories({
       repositoryKeys,
+      projectId,
       since,
+      until: new Date().toISOString().slice(0, 10),
       graphqlRateLimitFloor,
       initialRemainingGraphqlRequestCount: initialQuota?.graphql ?? null,
       fetchGraphql: (query) => fetchGraphqlData(token, query),
@@ -2266,7 +2268,7 @@ program
         graphqlCallCount,
       }) => {
         console.error(
-          `Searched ${issueCount} issues in ${repositoryKey} with ${graphqlCallCount} GraphQL calls`,
+          `Searched ${issueCount} issues in ${repositoryKey} with ${graphqlCallCount} GraphQL calls; ${issueCount} issues on the project`,
         );
       },
     });
@@ -2292,6 +2294,23 @@ program
       for (const repositoryKey of searchResult.unsearchedRepositoryKeys) {
         console.error(`Repository was not searched: ${repositoryKey}`);
       }
+    }
+    for (const [repositoryKey, days] of Object.entries(
+      searchResult.truncatedDaysByRepositoryKey,
+    )) {
+      for (const day of days) {
+        console.error(
+          `Repository search was truncated: ${repositoryKey} on ${day}`,
+        );
+      }
+    }
+    if (
+      searchResult.stoppedForRateLimit ||
+      searchResult.unsearchedRepositoryKeys.length > 0 ||
+      Object.values(searchResult.truncatedDaysByRepositoryKey).some(
+        (days) => days.length > 0,
+      )
+    ) {
       process.exitCode = 2;
     }
     process.stdout.write(
