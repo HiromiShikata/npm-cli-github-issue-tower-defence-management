@@ -29,29 +29,6 @@ export const startConsoleBundleAfterPreviewVideo = (
   video.addEventListener('error', startWhenPreviewVideoChanges, { once: true });
 };
 
-Object.defineProperty(startConsoleBundleAfterPreviewVideo, 'toString', {
-  value: (): string =>
-    `(video, waitLimitMs, startBundle) => {
-  let started = false;
-  const start = () => {
-    if (started) return;
-    started = true;
-    startBundle();
-  };
-  if (video === undefined || video.readyState >= 2) {
-    start();
-    return;
-  }
-  const waitTimer = window.setTimeout(start, waitLimitMs);
-  const startWhenPreviewVideoChanges = () => {
-    window.clearTimeout(waitTimer);
-    start();
-  };
-  video.addEventListener('loadeddata', startWhenPreviewVideoChanges, { once: true });
-  video.addEventListener('error', startWhenPreviewVideoChanges, { once: true });
-}`,
-});
-
 export const deferConsoleBundleUntilPreviewVideo = (html: string): string => {
   const moduleScriptPattern =
     /<script type="module" crossorigin src="([^"]+)"><\/script>/;
