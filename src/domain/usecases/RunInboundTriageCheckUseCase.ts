@@ -8,6 +8,7 @@ import {
   buildInboundOpusCheckPrompt,
   inboundRuleFixTaskBodyOf,
   inboundRuleFixTaskTitleOf,
+  isInboundOpusErrorForTriageCreatedIssue,
   packInboundOpusCheckBatches,
   parseInboundOpusCheckOutput,
 } from '../services/inboundMessage/inboundOpusCheck';
@@ -392,7 +393,19 @@ export class RunInboundTriageCheckUseCase {
         );
         sentRecords = [...sentRecords, ...batch];
         consumedRecordCount += batch.length;
-        errors = [...errors, ...batchErrors];
+        errors = [
+          ...errors,
+          ...batchErrors.filter(
+            (error) =>
+              !isInboundOpusErrorForTriageCreatedIssue({
+                error,
+                record:
+                  batch.find(
+                    (record) => record.message.messageId === error.messageId,
+                  ) ?? null,
+              }),
+          ),
+        ];
         processedBatchCount += 1;
       } catch (error) {
         if (processedBatchCount === 0) {
