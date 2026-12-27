@@ -47,10 +47,10 @@ import {
 import { runScheduleInboundInterimReply } from './inboundInterimReply';
 import {
   backfillStatusTransitionsOfIssues,
+  ownersOf,
   parseBackfillSince,
   renderStatusTransitionCsvOfFile,
-  repositoryKeysOf,
-  searchIssueSummariesOfRepositories,
+  searchIssueSummariesOfOwners,
 } from './statusTransitionCommands';
 import {
   createStatusTransitionRecorder,
@@ -2246,7 +2246,7 @@ program
     const storedState = await new NodeFileStatusSyncStateRepository(
       statusTransitionSyncStateFilePathOf(projectName),
     ).read();
-    const repositoryKeys = repositoryKeysOf({
+    const owners = ownersOf({
       issueUrls: issues.map((issue) => issue.url),
       storedIssueUrls: Object.keys(storedState.statusByIssueUrl),
     });
@@ -2254,21 +2254,17 @@ program
       token,
       fetchGithubRateLimitJson,
     );
-    const searchResult = await searchIssueSummariesOfRepositories({
-      repositoryKeys,
+    const searchResult = await searchIssueSummariesOfOwners({
+      owners,
       projectId,
       since,
       until: new Date().toISOString().slice(0, 10),
       graphqlRateLimitFloor,
       initialRemainingGraphqlRequestCount: initialQuota?.graphql ?? null,
       fetchGraphql: (query) => fetchGraphqlData(token, query),
-      onRepositorySearched: ({
-        repositoryKey,
-        issueCount,
-        graphqlCallCount,
-      }) => {
+      onOwnerSearched: ({ owner, issueCount, graphqlCallCount }) => {
         console.error(
-          `Searched ${issueCount} issues in ${repositoryKey} with ${graphqlCallCount} GraphQL calls; ${issueCount} issues on the project`,
+          `Searched ${issueCount} issues for ${owner} with ${graphqlCallCount} GraphQL calls; ${issueCount} issues on the project`,
         );
       },
     });
@@ -2289,26 +2285,24 @@ program
       });
     if (
       searchResult.stoppedForRateLimit ||
-      searchResult.unsearchedRepositoryKeys.length > 0
+      searchResult.unsearchedOwners.length > 0
     ) {
-      for (const repositoryKey of searchResult.unsearchedRepositoryKeys) {
-        console.error(`Repository was not searched: ${repositoryKey}`);
+      for (const owner of searchResult.unsearchedOwners) {
+        console.error(`Owner was not searched: ${owner}`);
       }
     }
-    for (const [repositoryKey, days] of Object.entries(
-      searchResult.truncatedDaysByRepositoryKey,
+    for (const [owner, windows] of Object.entries(
+      searchResult.truncatedWindowsByOwner,
     )) {
-      for (const day of days) {
-        console.error(
-          `Repository search was truncated: ${repositoryKey} on ${day}`,
-        );
+      for (const window of windows) {
+        console.error(`Owner search was truncated: ${owner} on ${window}`);
       }
     }
     if (
       searchResult.stoppedForRateLimit ||
-      searchResult.unsearchedRepositoryKeys.length > 0 ||
-      Object.values(searchResult.truncatedDaysByRepositoryKey).some(
-        (days) => days.length > 0,
+      searchResult.unsearchedOwners.length > 0 ||
+      Object.values(searchResult.truncatedWindowsByOwner).some(
+        (windows) => windows.length > 0,
       )
     ) {
       process.exitCode = 2;

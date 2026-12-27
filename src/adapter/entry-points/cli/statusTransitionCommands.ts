@@ -6,33 +6,32 @@ import { selectBackfillIssueUrls } from '../../../domain/usecases/selectBackfill
 import type { BackfillCandidateIssue } from '../../../domain/usecases/selectBackfillIssueUrls';
 import type { StatusTransitionRecorder } from '../../repositories/statusTransitionRecorder';
 import { NodeFileStatusTransitionLog } from '../../repositories/NodeFileStatusTransitionLog';
-import { fetchRepositoryIssueSummariesUpdatedSince } from '../../repositories/GithubRepositoryIssueSearch';
+import { fetchOwnerIssueSummariesUpdatedSince } from '../../repositories/GithubRepositoryIssueSearch';
 import { parseGithubIssueUrl } from '../../repositories/GithubIssueStatusTransitionRepository';
 
 const SINCE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
-export const repositoryKeysOf = (input: {
+export const ownersOf = (input: {
   issueUrls: string[];
   storedIssueUrls: string[];
 }): string[] => {
-  const keys = new Set<string>();
+  const owners = new Set<string>();
   for (const issueUrl of [...input.issueUrls, ...input.storedIssueUrls]) {
-    const { owner, repo } = parseGithubIssueUrl(issueUrl);
-    keys.add(`${owner}/${repo}`);
+    owners.add(parseGithubIssueUrl(issueUrl).owner);
   }
-  return [...keys];
+  return [...owners];
 };
 
-export const searchIssueSummariesOfRepositories = async (input: {
-  repositoryKeys: string[];
+export const searchIssueSummariesOfOwners = async (input: {
+  owners: string[];
   projectId: string;
   since: string;
   until: string;
   graphqlRateLimitFloor: number;
   initialRemainingGraphqlRequestCount: number | null;
   fetchGraphql: (query: string) => Promise<unknown>;
-  onRepositorySearched?: (input: {
-    repositoryKey: string;
+  onOwnerSearched?: (input: {
+    owner: string;
     issueCount: number;
     graphqlCallCount: number;
   }) => void;
@@ -40,34 +39,30 @@ export const searchIssueSummariesOfRepositories = async (input: {
   issues: BackfillCandidateIssue[];
   graphqlCallCount: number;
   stoppedForRateLimit: boolean;
-  unsearchedRepositoryKeys: string[];
-  truncatedDaysByRepositoryKey: Record<string, string[]>;
-  searchedIssueCountByRepositoryKey: Record<string, number>;
+  unsearchedOwners: string[];
+  truncatedWindowsByOwner: Record<string, string[]>;
+  searchedIssueCountByOwner: Record<string, number>;
 }> => {
   const issues: BackfillCandidateIssue[] = [];
-  const searchedIssueCountByRepositoryKey: Record<string, number> = {};
+  const searchedIssueCountByOwner: Record<string, number> = {};
   let graphqlCallCount = 0;
   let remainingGraphqlRequestCount = input.initialRemainingGraphqlRequestCount;
   let stoppedForRateLimit = false;
-  const unsearchedRepositoryKeys: string[] = [];
-  const truncatedDaysByRepositoryKey: Record<string, string[]> = {};
+  const unsearchedOwners: string[] = [];
+  const truncatedWindowsByOwner: Record<string, string[]> = {};
 
-  for (const [index, repositoryKey] of input.repositoryKeys.entries()) {
+  for (const [index, owner] of input.owners.entries()) {
     if (
       stoppedForRateLimit ||
       (remainingGraphqlRequestCount !== null &&
         remainingGraphqlRequestCount < input.graphqlRateLimitFloor)
     ) {
       stoppedForRateLimit = true;
-      unsearchedRepositoryKeys.push(...input.repositoryKeys.slice(index));
+      unsearchedOwners.push(...input.owners.slice(index));
       break;
     }
-    const slashIndex = repositoryKey.indexOf('/');
-    const owner = repositoryKey.slice(0, slashIndex);
-    const repo = repositoryKey.slice(slashIndex + 1);
-    const searchResult = await fetchRepositoryIssueSummariesUpdatedSince({
+    const searchResult = await fetchOwnerIssueSummariesUpdatedSince({
       owner,
-      repo,
       projectId: input.projectId,
       since: input.since,
       until: input.until,
@@ -77,20 +72,19 @@ export const searchIssueSummariesOfRepositories = async (input: {
     });
     issues.push(...searchResult.issues);
     graphqlCallCount += searchResult.graphqlCallCount;
-    searchedIssueCountByRepositoryKey[repositoryKey] =
-      searchResult.issues.length;
-    if (searchResult.truncatedDays.length > 0) {
-      truncatedDaysByRepositoryKey[repositoryKey] = searchResult.truncatedDays;
+    searchedIssueCountByOwner[owner] = searchResult.issues.length;
+    if (searchResult.truncatedWindows.length > 0) {
+      truncatedWindowsByOwner[owner] = searchResult.truncatedWindows;
     }
     remainingGraphqlRequestCount = searchResult.remainingGraphqlRequestCount;
-    input.onRepositorySearched?.({
-      repositoryKey,
+    input.onOwnerSearched?.({
+      owner,
       issueCount: searchResult.issues.length,
       graphqlCallCount: searchResult.graphqlCallCount,
     });
     if (searchResult.stoppedForRateLimit) {
       stoppedForRateLimit = true;
-      unsearchedRepositoryKeys.push(...input.repositoryKeys.slice(index + 1));
+      unsearchedOwners.push(...input.owners.slice(index + 1));
       break;
     }
   }
@@ -98,9 +92,9 @@ export const searchIssueSummariesOfRepositories = async (input: {
     issues,
     graphqlCallCount,
     stoppedForRateLimit,
-    unsearchedRepositoryKeys,
-    truncatedDaysByRepositoryKey,
-    searchedIssueCountByRepositoryKey,
+    unsearchedOwners,
+    truncatedWindowsByOwner,
+    searchedIssueCountByOwner,
   };
 };
 

@@ -134,13 +134,10 @@ export const parseRepositoryIssueSearchPage = (
 
 const searchQueryOf = (input: {
   owner: string;
-  repo: string;
-  projectId: string;
   cursor: string | null;
-  day: string;
-}): string => `# project: ${input.projectId}
-query {
-  search(query: ${JSON.stringify(`repo:${input.owner}/${input.repo} is:issue updated:${input.day}..${input.day} sort:updated-desc`)}, type: ISSUE, first: 100, after: ${input.cursor === null ? 'null' : JSON.stringify(input.cursor)}) {
+  updatedRange: string;
+}): string => `query {
+  search(query: ${JSON.stringify(`user:${input.owner} is:issue updated:${input.updatedRange} sort:updated-desc`)}, type: ISSUE, first: 100, after: ${input.cursor === null ? 'null' : JSON.stringify(input.cursor)}) {
     issueCount
     pageInfo {
       hasNextPage
@@ -166,9 +163,18 @@ query {
   }
 }`;
 
-export const fetchRepositoryIssueSummariesUpdatedSince = async (input: {
+const sixHourWindowsOf = (day: string): string[] => [
+  `${day}T00:00:00Z..${day}T05:59:59Z`,
+  `${day}T06:00:00Z..${day}T11:59:59Z`,
+  `${day}T12:00:00Z..${day}T17:59:59Z`,
+  `${day}T18:00:00Z..${day}T23:59:59Z`,
+];
+
+const dayOf = (milliseconds: number): string =>
+  new Date(milliseconds).toISOString().slice(0, 10);
+
+export const fetchOwnerIssueSummariesUpdatedSince = async (input: {
   owner: string;
-  repo: string;
   projectId: string;
   since: string;
   until: string;
@@ -180,52 +186,42 @@ export const fetchRepositoryIssueSummariesUpdatedSince = async (input: {
   graphqlCallCount: number;
   stoppedForRateLimit: boolean;
   remainingGraphqlRequestCount: number | null;
-  truncatedDays: string[];
+  truncatedWindows: string[];
 }> => {
   const issues: BackfillCandidateIssue[] = [];
   let graphqlCallCount = 0;
   let remainingGraphqlRequestCount =
     input.initialRemainingGraphqlRequestCount ?? null;
   let stoppedForRateLimit = false;
-  const truncatedDays: string[] = [];
+  const truncatedWindows: string[] = [];
   const sinceMilliseconds = Date.parse(`${input.since}T00:00:00Z`);
   const untilMilliseconds = Date.parse(`${input.until}T00:00:00Z`);
-  for (
-    let dayMilliseconds = sinceMilliseconds;
-    dayMilliseconds <= untilMilliseconds;
-    dayMilliseconds = Date.UTC(
-      new Date(dayMilliseconds).getUTCFullYear(),
-      new Date(dayMilliseconds).getUTCMonth(),
-      new Date(dayMilliseconds).getUTCDate() + 1,
-    )
-  ) {
-    const day = new Date(dayMilliseconds).toISOString().slice(0, 10);
+
+  const searchRange = async (updatedRange: string): Promise<boolean> => {
     let cursor: string | null = null;
     let nodesRead = 0;
-    let dayIssueCount = 0;
+    let issueCount: number;
     while (true) {
       if (
         remainingGraphqlRequestCount !== null &&
         remainingGraphqlRequestCount < input.graphqlRateLimitFloor
       ) {
         stoppedForRateLimit = true;
-        break;
+        return false;
       }
       const page = parseRepositoryIssueSearchPage(
         await input.fetchGraphql(
           searchQueryOf({
             owner: input.owner,
-            repo: input.repo,
-            projectId: input.projectId,
             cursor,
-            day,
+            updatedRange,
           }),
         ),
       );
       graphqlCallCount++;
       remainingGraphqlRequestCount = page.remainingGraphqlRequestCount;
       nodesRead += page.issues.length;
-      dayIssueCount = page.issueCount;
+      issueCount = page.issueCount;
       for (const issue of page.issues) {
         if (issue.projectIds.includes(input.projectId)) {
           issues.push({
@@ -245,21 +241,43 @@ export const fetchRepositoryIssueSummariesUpdatedSince = async (input: {
       }
       cursor = page.endCursor;
     }
-    if (dayIssueCount > nodesRead) {
-      truncatedDays.push(day);
+    return issueCount > nodesRead;
+  };
+
+  for (
+    let dayMilliseconds = sinceMilliseconds;
+    dayMilliseconds <= untilMilliseconds;
+    dayMilliseconds = Date.UTC(
+      new Date(dayMilliseconds).getUTCFullYear(),
+      new Date(dayMilliseconds).getUTCMonth(),
+      new Date(dayMilliseconds).getUTCDate() + 1,
+    )
+  ) {
+    const day = dayOf(dayMilliseconds);
+    const dayWasTruncated = await searchRange(`${day}..${day}`);
+    if (stoppedForRateLimit) {
+      break;
+    }
+    if (dayWasTruncated) {
+      for (const window of sixHourWindowsOf(day)) {
+        const windowWasTruncated = await searchRange(window);
+        if (windowWasTruncated) {
+          truncatedWindows.push(window);
+        }
+        if (stoppedForRateLimit) {
+          break;
+        }
+      }
     }
     if (stoppedForRateLimit) {
       break;
     }
   }
-  const uniqueIssues = [
-    ...new Map(issues.map((issue) => [issue.url, issue])).values(),
-  ];
   return {
-    issues: uniqueIssues,
+    issues: [...new Map(issues.map((issue) => [issue.url, issue])).values()],
     graphqlCallCount,
     stoppedForRateLimit,
     remainingGraphqlRequestCount,
-    truncatedDays,
+    truncatedWindows,
   };
 };
