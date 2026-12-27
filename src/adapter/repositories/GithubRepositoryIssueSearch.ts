@@ -137,10 +137,11 @@ const searchQueryOf = (input: {
   repo: string;
   projectId: string;
   cursor: string | null;
-  since: string;
+  day: string;
 }): string => `# project: ${input.projectId}
 query {
-  search(query: ${JSON.stringify(`repo:${input.owner}/${input.repo} is:issue updated:${input.since}..${input.since} sort:updated-desc`)}, type: ISSUE, first: 100, after: ${input.cursor === null ? 'null' : JSON.stringify(input.cursor)}) {
+  search(query: ${JSON.stringify(`repo:${input.owner}/${input.repo} is:issue updated:${input.day}..${input.day} sort:updated-desc`)}, type: ISSUE, first: 100, after: ${input.cursor === null ? 'null' : JSON.stringify(input.cursor)}) {
+    issueCount
     pageInfo {
       hasNextPage
       endCursor
@@ -217,7 +218,7 @@ export const fetchRepositoryIssueSummariesUpdatedSince = async (input: {
             repo: input.repo,
             projectId: input.projectId,
             cursor,
-            since: day,
+            day,
           }),
         ),
       );
