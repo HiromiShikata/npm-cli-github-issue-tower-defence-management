@@ -588,11 +588,17 @@ describe('ConsolePage early-answered story writes', () => {
     const pendingReorder: Array<(ok: boolean) => void> = [];
     let listRequests = 0;
     let reorderRequests = 0;
+    let renameSubmitted = false;
+    let renameStatusFailed = false;
+    let postRenameListRequests = 0;
     const fetchMock = jest.fn(
       async (url: string, init?: RequestInit): Promise<Response> => {
         if (url.match(/\/projects\/[^/]+\/[^/]+\/list\.json/) !== null) {
           listRequests += 1;
-          if (listRequests === 2) {
+          if (renameStatusFailed) {
+            postRenameListRequests += 1;
+          }
+          if (postRenameListRequests === 1) {
             return Promise.reject(new Error('list reload failed'));
           }
           return {
@@ -600,7 +606,7 @@ describe('ConsolePage early-answered story writes', () => {
             status: 200,
             json: async () =>
               storiesPayload(
-                listRequests === 1
+                !renameSubmitted
                   ? [
                       ...initialStories,
                       {
@@ -625,6 +631,7 @@ describe('ConsolePage early-answered story writes', () => {
           } as Response;
         }
         if (url === '/api/renamestory' && init?.method === 'POST') {
+          renameSubmitted = true;
           return {
             ok: true,
             status: 200,
@@ -634,6 +641,7 @@ describe('ConsolePage early-answered story writes', () => {
           } as Response;
         }
         if (url === '/api/storywritestatus' && init?.method === 'POST') {
+          renameStatusFailed = true;
           return {
             ok: false,
             status: 400,
@@ -758,7 +766,7 @@ describe('ConsolePage early-answered story writes', () => {
         { id: 'st-a', name: 'Alpha story', color: 'BLUE', description: '' },
         { id: 'st-c', name: 'Gamma story', color: 'GREEN', description: '' },
       ],
-      true,
+      'story write status first',
     ],
     [
       'add',
@@ -768,7 +776,7 @@ describe('ConsolePage early-answered story writes', () => {
         { id: 'st-a', name: 'Alpha story', color: 'BLUE', description: '' },
         { id: 'st-c', name: 'Gamma story', color: 'GREEN', description: '' },
       ],
-      false,
+      'reorder first',
     ],
     [
       'rename',
@@ -777,7 +785,7 @@ describe('ConsolePage early-answered story writes', () => {
         { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
         { id: 'st-a', name: 'Renamed story', color: 'BLUE', description: '' },
       ],
-      true,
+      'story write status first',
     ],
     [
       'rename',
@@ -786,19 +794,19 @@ describe('ConsolePage early-answered story writes', () => {
         { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
         { id: 'st-a', name: 'Renamed story', color: 'BLUE', description: '' },
       ],
-      false,
+      'reorder first',
     ],
     [
       'delete',
       '/api/deletestory',
       [{ id: 'st-b', name: 'Beta story', color: 'RED', description: '' }],
-      true,
+      'story write status first',
     ],
     [
       'delete',
       '/api/deletestory',
       [{ id: 'st-b', name: 'Beta story', color: 'RED', description: '' }],
-      false,
+      'reorder first',
     ],
     [
       'description',
@@ -812,7 +820,7 @@ describe('ConsolePage early-answered story writes', () => {
           description: 'Updated description',
         },
       ],
-      true,
+      'story write status first',
     ],
     [
       'description',
@@ -826,7 +834,7 @@ describe('ConsolePage early-answered story writes', () => {
           description: 'Updated description',
         },
       ],
-      false,
+      'reorder first',
     ],
     [
       'color',
@@ -835,7 +843,7 @@ describe('ConsolePage early-answered story writes', () => {
         { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
         { id: 'st-a', name: 'Alpha story', color: 'GREEN', description: '' },
       ],
-      true,
+      'story write status first',
     ],
     [
       'color',
@@ -844,10 +852,10 @@ describe('ConsolePage early-answered story writes', () => {
         { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
         { id: 'st-a', name: 'Alpha story', color: 'GREEN', description: '' },
       ],
-      false,
+      'reorder first',
     ],
   ] as const)(
-    'keeps the later %s change with %s completion first',
+    'keeps the later %s change when %s',
     async (operation, path, laterStories, statusFirst) => {
       const reorderStories = [
         { id: 'st-b', name: 'Beta story', color: 'RED', description: '' },
@@ -874,7 +882,7 @@ describe('ConsolePage early-answered story writes', () => {
       );
       await waitFor(() => expect(pendingStatus).toHaveLength(1));
 
-      if (statusFirst) {
+      if (statusFirst === 'story write status first') {
         act(() => pendingStatus[0](true));
         await waitFor(() =>
           expect(rowNames()).toEqual(laterStories.map((story) => story.name)),
@@ -883,7 +891,11 @@ describe('ConsolePage early-answered story writes', () => {
       } else {
         act(() => pendingReorder[0](true));
         await waitFor(() =>
-          expect(rowNames()).toEqual(laterStories.map((story) => story.name)),
+          expect(rowNames()).toEqual(
+            (operation === 'add' ? reorderStories : laterStories).map(
+              (story) => story.name,
+            ),
+          ),
         );
         act(() => pendingStatus[0](true));
       }
