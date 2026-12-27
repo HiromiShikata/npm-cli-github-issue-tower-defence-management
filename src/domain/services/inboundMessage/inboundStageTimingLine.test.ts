@@ -103,10 +103,7 @@ describe('inboundStageTimingLine', () => {
         dryRun: false,
       },
     },
-  ])(
-    'serializes $name',
-    ({ input }) => {
-      expect(inboundStageTimingLine(input)).toBe(`${JSON.stringify(input)}\n`);
-    },
-  );
+  ])('serializes $name', ({ input }) => {
+    expect(inboundStageTimingLine(input)).toBe(`${JSON.stringify(input)}\n`);
+  });
 });

@@ -262,8 +262,7 @@ const isInboundStageTimingInput = (
     typeof value.historyFetchedAtIso === 'string') &&
   (value.pullStartedAtIso === null ||
     typeof value.pullStartedAtIso === 'string') &&
-  (value.pullEndedAtIso === null ||
-    typeof value.pullEndedAtIso === 'string') &&
+  (value.pullEndedAtIso === null || typeof value.pullEndedAtIso === 'string') &&
   (value.lockAcquiredAtIso === null ||
     typeof value.lockAcquiredAtIso === 'string') &&
   (value.candidateSearchStartedAtIso === null ||
