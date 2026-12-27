@@ -372,49 +372,56 @@ describe('ProjectItemDetailView', () => {
     }
   });
 
-  it('renders adversarial markdown bodies within the linear-time budget', {
-    timeout: 60000,
-  }, () => {
-    const cases = [
-      { name: 'repeated image opener', input: '!['.repeat(10000) },
-      { name: 'repeated link opener', input: '['.repeat(20000) },
-      { name: 'repeated link destination opener', input: '[ ]('.repeat(5000) },
-      { name: 'repeated bold delimiter', input: '**'.repeat(10000) },
-      { name: 'repeated code delimiter', input: `a${'`'.repeat(19999)}` },
-      { name: 'repeated emphasis delimiters', input: '_*'.repeat(10000) },
-    ];
+  it(
+    'renders adversarial markdown bodies within the linear-time budget',
+    {
+      timeout: 60000,
+    },
+    () => {
+      const cases = [
+        { name: 'repeated image opener', input: '!['.repeat(10000) },
+        { name: 'repeated link opener', input: '['.repeat(20000) },
+        {
+          name: 'repeated link destination opener',
+          input: '[ ]('.repeat(5000),
+        },
+        { name: 'repeated bold delimiter', input: '**'.repeat(10000) },
+        { name: 'repeated code delimiter', input: `a${'`'.repeat(19999)}` },
+        { name: 'repeated emphasis delimiters', input: '_*'.repeat(10000) },
+      ];
 
-    const failures: string[] = [];
-    for (const { name, input } of cases) {
-      try {
-        const startedAt = performance.now();
-        const markup = renderToStaticMarkup(
-          <ProjectItemDetailView
-            screen={makeScreen({ body: input })}
-            projectItemId="item"
-            foldSettings={{ oldestCount: 2, latestCount: 2 }}
-            onSubmit={async () => true}
-            notice={null}
-          />,
-        );
-        const elapsedMilliseconds = performance.now() - startedAt;
-        const renderedBody = document.createElement('div');
-        renderedBody.innerHTML = markup;
+      const failures: string[] = [];
+      for (const { name, input } of cases) {
+        try {
+          const startedAt = performance.now();
+          const markup = renderToStaticMarkup(
+            <ProjectItemDetailView
+              screen={makeScreen({ body: input })}
+              projectItemId="item"
+              foldSettings={{ oldestCount: 2, latestCount: 2 }}
+              onSubmit={async () => true}
+              notice={null}
+            />,
+          );
+          const elapsedMilliseconds = performance.now() - startedAt;
+          const renderedBody = document.createElement('div');
+          renderedBody.innerHTML = markup;
 
-        expect(
-          elapsedMilliseconds,
-          `${name} took ${elapsedMilliseconds.toFixed(1)} ms`,
-        ).toBeLessThan(1000);
-        expect(
-          renderedBody.textContent?.length ?? 0,
-          `${name} rendered no text`,
-        ).toBeGreaterThan(0);
-      } catch (error) {
-        failures.push(`${name}: ${error}`);
+          expect(
+            elapsedMilliseconds,
+            `${name} took ${elapsedMilliseconds.toFixed(1)} ms`,
+          ).toBeLessThan(1000);
+          expect(
+            renderedBody.textContent?.length ?? 0,
+            `${name} rendered no text`,
+          ).toBeGreaterThan(0);
+        } catch (error) {
+          failures.push(`${name}: ${error}`);
+        }
       }
-    }
-    expect(failures).toEqual([]);
-  });
+      expect(failures).toEqual([]);
+    },
+  );
 
   it.each([
     {
