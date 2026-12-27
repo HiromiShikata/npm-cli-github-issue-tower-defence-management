@@ -345,17 +345,20 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       project(),
       'story-field',
       expect.objectContaining({ itemId, url: itemUrl }),
+      false,
     );
     expect(setup.repository.updateNextActionDate).toHaveBeenCalledWith(
       itemUrl,
       project(),
       new Date('2026-12-25T00:00:00.000Z'),
       itemId,
+      false,
     );
     expect(setup.repository.clearProjectField).toHaveBeenCalledWith(
       project(),
       'hour-field',
       expect.objectContaining({ itemId, url: itemUrl }),
+      false,
     );
   });
 
@@ -381,6 +384,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       project(),
       expect.objectContaining({ itemId, url: itemUrl }),
       'https://github.com/example/repository/issues/2,https://github.com/example/repository/issues/3',
+      false,
     );
   });
 
@@ -447,6 +451,149 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
         kind: 'rejected',
         reason: 'operationNotApplicable',
       });
+    },
+  );
+
+  const skippedV2WriteCallCases = [
+    [
+      'Story set',
+      { kind: 'Story', storyOptionId: 'story-1' },
+      (repository: IssueRepository) => {
+        jest.spyOn(repository, 'updateStory').mockResolvedValue('skipped');
+      },
+      (repository: IssueRepository) =>
+        expect(repository.updateStory).toHaveBeenCalledWith(
+          expect.objectContaining({ story: project().story }),
+          expect.objectContaining({ itemId, url: itemUrl }),
+          'story-1',
+          false,
+        ),
+    ],
+    [
+      'Story clear',
+      { kind: 'Story', storyOptionId: null },
+      (repository: IssueRepository) => {
+        jest
+          .spyOn(repository, 'clearProjectField')
+          .mockResolvedValue('skipped');
+      },
+      (repository: IssueRepository) =>
+        expect(repository.clearProjectField).toHaveBeenCalledWith(
+          project(),
+          'story-field',
+          expect.objectContaining({ itemId, url: itemUrl }),
+          false,
+        ),
+    ],
+    [
+      'NextActionDate set',
+      { kind: 'NextActionDate', nextActionDate: '2026-12-25' },
+      (repository: IssueRepository) => {
+        jest
+          .spyOn(repository, 'updateNextActionDate')
+          .mockResolvedValue('skipped');
+      },
+      (repository: IssueRepository) =>
+        expect(repository.updateNextActionDate).toHaveBeenCalledWith(
+          itemUrl,
+          project(),
+          new Date('2026-12-25T00:00:00.000Z'),
+          itemId,
+          false,
+        ),
+    ],
+    [
+      'NextActionDate clear',
+      { kind: 'NextActionDate', nextActionDate: null },
+      (repository: IssueRepository) => {
+        jest
+          .spyOn(repository, 'clearProjectField')
+          .mockResolvedValue('skipped');
+      },
+      (repository: IssueRepository) =>
+        expect(repository.clearProjectField).toHaveBeenCalledWith(
+          project(),
+          'date-field',
+          expect.objectContaining({ itemId, url: itemUrl }),
+          false,
+        ),
+    ],
+    [
+      'NextActionHour set',
+      { kind: 'NextActionHour', nextActionHour: 9 },
+      (repository: IssueRepository) => {
+        jest
+          .spyOn(repository, 'updateNextActionHour')
+          .mockResolvedValue('skipped');
+      },
+      (repository: IssueRepository) =>
+        expect(repository.updateNextActionHour).toHaveBeenCalledWith(
+          project(),
+          expect.objectContaining({ itemId, url: itemUrl }),
+          9,
+          false,
+        ),
+    ],
+    [
+      'NextActionHour clear',
+      { kind: 'NextActionHour', nextActionHour: null },
+      (repository: IssueRepository) => {
+        jest
+          .spyOn(repository, 'clearProjectField')
+          .mockResolvedValue('skipped');
+      },
+      (repository: IssueRepository) =>
+        expect(repository.clearProjectField).toHaveBeenCalledWith(
+          project(),
+          'hour-field',
+          expect.objectContaining({ itemId, url: itemUrl }),
+          false,
+        ),
+    ],
+    [
+      'DependedIssue set',
+      {
+        kind: 'DependedIssue',
+        dependedIssueUrls: ['https://github.com/example/repository/issues/2'],
+      },
+      (repository: IssueRepository) => {
+        jest
+          .spyOn(repository, 'replaceDependedIssueUrlField')
+          .mockResolvedValue('skipped');
+      },
+      (repository: IssueRepository) =>
+        expect(repository.replaceDependedIssueUrlField).toHaveBeenCalledWith(
+          project(),
+          expect.objectContaining({ itemId, url: itemUrl }),
+          'https://github.com/example/repository/issues/2',
+          false,
+        ),
+    ],
+  ] satisfies ReadonlyArray<
+    [
+      string,
+      NonNullable<ConsoleOperation['value']>,
+      (repository: IssueRepository) => void,
+      (repository: IssueRepository) => void,
+    ]
+  >;
+
+  it.each(skippedV2WriteCallCases)(
+    'rejects skipped %s writes and disables refused-write caching',
+    async (_, fieldOperation, arrangeSkippedWrite, assertWrite) => {
+      const setup = dependenciesFor();
+      arrangeSkippedWrite(setup.repository);
+      const applier = createGitHubConsoleProjectFieldOperationApplier(
+        setup.dependencies,
+      );
+
+      await expect(
+        applier.apply(projectCode, operation(fieldOperation)),
+      ).resolves.toEqual({
+        kind: 'rejected',
+        reason: 'operationNotApplicable',
+      });
+      assertWrite(setup.repository);
     },
   );
 
@@ -703,6 +850,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
           expect.objectContaining({ story: project().story }),
           expect.objectContaining({ itemId, url: itemUrl }),
           'story-1',
+          false,
         ),
     ],
     [
@@ -805,6 +953,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       }),
       expect.objectContaining({ itemId, url: itemUrl }),
       17,
+      false,
     );
     expect(setup.projectRepository.getProject).not.toHaveBeenCalled();
   });
