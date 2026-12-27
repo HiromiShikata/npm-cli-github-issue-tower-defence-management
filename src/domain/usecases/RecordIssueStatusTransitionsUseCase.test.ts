@@ -421,4 +421,34 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
       appendedCount: 0,
     });
   });
+
+  test('run rejects with the readAll error when the transition log is corrupt mid-file', async () => {
+    const corruptionMessage = 'Corrupt status transition log at line 2';
+    const useCase = new RecordIssueStatusTransitionsUseCase({
+      transitionRepository: {
+        fetchStatusTransitionsOfIssue: async () => ({
+          transitions: [],
+          remainingGraphqlRequestCount: 4000,
+        }),
+      },
+      transitionLog: {
+        readAll: async () => {
+          throw new Error(corruptionMessage);
+        },
+        append: async () => undefined,
+      },
+      syncStateRepository: {
+        read: async () => ({ pendingIssueUrls: [] }),
+        write: async () => undefined,
+      },
+    });
+
+    await expect(
+      useCase.run({
+        changedIssueUrls: [issueUrl(1)],
+        graphqlRateLimitFloor: 500,
+        projectId,
+      }),
+    ).rejects.toThrow(corruptionMessage);
+  });
 });

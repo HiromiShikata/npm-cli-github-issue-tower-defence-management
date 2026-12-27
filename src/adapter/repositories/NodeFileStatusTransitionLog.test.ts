@@ -4,6 +4,7 @@ import {
   readFile,
   rm,
   stat,
+  utimes,
   writeFile,
 } from 'node:fs/promises';
 import os from 'node:os';
@@ -49,6 +50,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  jest.restoreAllMocks();
   await rm(directory, { recursive: true, force: true });
 });
 
@@ -208,4 +210,72 @@ describe('NodeFileStatusTransitionLog', () => {
       recordsAfterRelease: [recordOne],
     });
   });
+
+  test('readAll returns the complete records before a partial final line with no trailing newline, and reports the skipped line to console.error', async () => {
+    const filePath = path.join(directory, 'torn', 'transitions.jsonl');
+    await mkdir(path.dirname(filePath), { recursive: true });
+    const partialRecordLine = JSON.stringify(recordTwo).slice(0, 25);
+    await writeFile(
+      filePath,
+      `${JSON.stringify(recordOne)}\n${partialRecordLine}`,
+      'utf8',
+    );
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    const records = await new NodeFileStatusTransitionLog(filePath).readAll();
+
+    const errorMessages = errorSpy.mock.calls.map((args) => args.join(' '));
+    expect({ records, errorMessages }).toEqual({
+      records: [recordOne],
+      errorMessages: [expect.stringContaining(filePath)],
+    });
+  });
+
+  test('readAll rejects with an error naming the line number when a complete invalid line sits before the last line', async () => {
+    const filePath = path.join(directory, 'corrupt', 'transitions.jsonl');
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(
+      filePath,
+      `${JSON.stringify(recordOne)}\n{"issueUrl":\n${JSON.stringify(recordTwo)}\n`,
+      'utf8',
+    );
+
+    await expect(
+      new NodeFileStatusTransitionLog(filePath).readAll(),
+    ).rejects.toThrow(/line 2\b/);
+  });
+
+  test('append removes a stale lock file older than 60 seconds, writes the records and leaves no lock file', async () => {
+    const filePath = path.join(directory, 'stale', 'transitions.jsonl');
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(lockFilePathOf(filePath), '', 'utf8');
+    const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
+    await utimes(lockFilePathOf(filePath), fiveMinutesAgo, fiveMinutesAgo);
+    const log = new NodeFileStatusTransitionLog(filePath);
+
+    await log.append([recordOne]);
+
+    expect({
+      records: await log.readAll(),
+      lockFileExists: await stat(lockFilePathOf(filePath)).then(
+        () => true,
+        () => false,
+      ),
+    }).toEqual({
+      records: [recordOne],
+      lockFileExists: false,
+    });
+  });
+
+  test('append rejects with an error naming the lock file when a fresh lock is held for the whole retry window', async () => {
+    const filePath = path.join(directory, 'fresh-lock', 'transitions.jsonl');
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(lockFilePathOf(filePath), '', 'utf8');
+    const log = new NodeFileStatusTransitionLog(filePath);
+
+    await expect(log.append([recordOne])).rejects.toThrow(
+      lockFilePathOf(filePath),
+    );
+    expect(await log.readAll()).toEqual([]);
+  }, 30000);
 });
