@@ -778,7 +778,6 @@ export const runIngestSlackInboundMessages = async (
     ownerSenderIds: config.ownerSenderIds,
   });
   if (!options.dryRun) {
-    await deferredProcessedStateRepository.flush();
     await persistInboundRecords({
       stateDirectoryPath: config.operations.stateDirectoryPath,
       outcomes: result.outcomes,
@@ -787,6 +786,7 @@ export const runIngestSlackInboundMessages = async (
       ),
       nowIso: options.nowIso,
     });
+    await deferredProcessedStateRepository.flush();
     const outcomeKindByKey = new Map(
       result.outcomes.map((outcome) => [outcome.messageKey, outcome.outcome]),
     );
