@@ -45,20 +45,23 @@ const repositoryOf = (input: {
       }),
 });
 
-const processedStateRepository = (): InboundProcessedStateRepository => ({
+const processedStateRepository = (
+  markProcessed = jest.fn(async () => undefined),
+): InboundProcessedStateRepository => ({
   isProcessed: async () => false,
-  markProcessed: async () => undefined,
+  markProcessed,
 });
 
 const executeWith = async (input: {
   messages: InboundMessage[];
   runTriage: jest.Mock;
   taskRepository: InboundTaskRepository;
+  markProcessed?: jest.Mock;
 }) =>
   new ProcessInboundMessagesUseCase({
     triageRepository: { runTriage: input.runTriage },
     taskRepository: input.taskRepository,
-    processedStateRepository: processedStateRepository(),
+    processedStateRepository: processedStateRepository(input.markProcessed),
     threadIdOfRfcMessageId: jest.fn(async () => null),
   }).execute({
     project,
@@ -307,24 +310,36 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
     expect(searchOpenTasksCreatedFromInboundSince).not.toHaveBeenCalled();
   });
 
-  it('surfaces a previous inbound task search failure without creating a task', async () => {
+  it('marks messages failed without creating a task when the previous inbound task search fails', async () => {
     const createTask = jest.fn();
     const commentOnTask = jest.fn();
+    const messages = [message('failed-1'), message('failed-2')];
+    const runTriage = jest.fn();
+    const markProcessed = jest.fn(async () => undefined);
     const searchOpenTasksCreatedFromInboundSince = jest.fn(async () => {
       throw new Error('search failed');
     });
 
-    await expect(
-      executeWith({
-        messages: [message('only')],
-        runTriage: jest.fn(),
-        taskRepository: repositoryOf({
-          createTask,
-          commentOnTask,
-          searchOpenTasksCreatedFromInboundSince,
-        }),
+    const result = await executeWith({
+      messages,
+      runTriage,
+      markProcessed,
+      taskRepository: repositoryOf({
+        createTask,
+        commentOnTask,
+        searchOpenTasksCreatedFromInboundSince,
       }),
-    ).rejects.toThrow('search failed');
+    });
+
+    expect(result.outcomes).toHaveLength(messages.length);
+    for (const outcome of result.outcomes) {
+      expect(outcome.outcome).toBe('failed');
+      if (outcome.outcome === 'failed')
+        expect(outcome.reason).toContain('search failed');
+    }
+    expect(runTriage).not.toHaveBeenCalled();
+    expect(markProcessed).not.toHaveBeenCalled();
     expect(createTask).not.toHaveBeenCalled();
+    expect(commentOnTask).not.toHaveBeenCalled();
   });
 });
