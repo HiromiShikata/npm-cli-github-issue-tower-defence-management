@@ -1,9 +1,12 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import {
+  flushPersistedConsoleActions,
+  replacePersistedConsoleActionsForStory,
   setPersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
+import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 
 const readDurableSubmits = async (): Promise<
   Array<Record<string, unknown>>
@@ -1997,6 +2000,80 @@ describe('ConsoleItemDetailContainer', () => {
       issueItem,
       'Renamed issue title',
     );
+  });
+
+  it('holds and replays an issue rename with the live request contract while offline', async () => {
+    localStorage.clear();
+    jest.useFakeTimers();
+    let view: ReturnType<typeof render> | undefined;
+    try {
+      const offlineFetch = jest.fn(async () => {
+        throw new TypeError('offline');
+      });
+      global.fetch = offlineFetch as unknown as typeof fetch;
+      view = render(
+        <DurableSubmitQueueHarness
+          tab="todo-by-human"
+          item={issueItem}
+          storyOptions={[]}
+          agentOptions={[]}
+        />,
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Edit title' }));
+      fireEvent.change(view.getByRole('textbox', { name: 'Edit title' }), {
+        target: { value: 'Offline renamed issue title' },
+      });
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+      await act(async () => {
+        await whenPersistedWritesSettled();
+        jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(offlineFetch).toHaveBeenCalledTimes(1));
+      const held = (await readDurableSubmits())[0];
+      expect(held).toEqual(
+        expect.objectContaining({
+          apiPath: '/api/renameissue',
+          requestBody: expect.objectContaining({
+            issueUrl: issueItem.url,
+            newTitle: 'Offline renamed issue title',
+          }),
+          message: expect.any(String),
+          color: expect.any(String),
+          enqueuedAt: expect.any(Number),
+          actionId: expect.any(String),
+        }),
+      );
+
+      const replayFetch = jest.fn<Promise<Response>, [string, RequestInit?]>(
+        async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({}),
+        }) as Response,
+      );
+      global.fetch = replayFetch as unknown as typeof fetch;
+      await flushPersistedConsoleActions();
+      expect(await readDurableSubmits()).toHaveLength(0);
+      expect(replayFetch).toHaveBeenCalledWith(
+        '/api/renameissue',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.any(String),
+        }),
+      );
+      const replayRequest = replayFetch.mock.calls[0]?.[1] as RequestInit;
+      expect(JSON.parse(String(replayRequest.body))).toEqual(
+        expect.objectContaining(held.requestBody as object),
+      );
+    } finally {
+      view?.unmount();
+      await replacePersistedConsoleActionsForStory([]);
+      localStorage.clear();
+      jest.useRealTimers();
+    }
   });
 
   it('opens IssueCreateModalDialog with empty title and comment body as blockquote prefixed by item url and title when a comment create-workflow-issue button is clicked', async () => {

@@ -343,6 +343,250 @@ describe('ConsolePage queued story writes', () => {
     },
   );
 
+  it.each([
+    {
+      name: 'reorder',
+      invoke: storyWriteActions[0].invoke,
+      apiPath: '/api/reorderstory',
+      requestBody: {
+        pjcode: 'acme',
+        storyOptionId: 'st-red',
+        direction: 'down',
+      },
+    },
+    {
+      name: 'sort by color',
+      invoke: storyWriteActions[1].invoke,
+      apiPath: '/api/sortstoriesbycolor',
+      requestBody: { pjcode: 'acme' },
+    },
+    {
+      name: 'add',
+      invoke: storyWriteActions[2].invoke,
+      apiPath: '/api/addstory',
+      requestBody: { pjcode: 'acme', storyName: 'New story', color: 'RED' },
+    },
+    {
+      name: 'change color',
+      invoke: storyWriteActions[3].invoke,
+      apiPath: '/api/storycolor',
+      requestBody: {
+        pjcode: 'acme',
+        storyOptionId: 'st-red',
+        newColor: 'GREEN',
+        nameWithOwner: 'o/r',
+      },
+    },
+    {
+      name: 'delete',
+      invoke: storyWriteActions[4].invoke,
+      apiPath: '/api/deletestory',
+      requestBody: { pjcode: 'acme', storyOptionId: 'st-red' },
+    },
+    {
+      name: 'rename',
+      invoke: storyWriteActions[5].invoke,
+      apiPath: '/api/renamestory',
+      requestBody: {
+        pjcode: 'acme',
+        storyOptionId: 'st-red',
+        newName: 'Renamed story',
+      },
+    },
+    {
+      name: 'update description',
+      invoke: storyWriteActions[6].invoke,
+      apiPath: '/api/storydescription',
+      requestBody: {
+        pjcode: 'acme',
+        storyOptionId: 'st-red',
+        description: 'Updated description',
+      },
+    },
+  ])(
+    'holds and replays $name with the live request contract while offline',
+    async ({ invoke, apiPath, requestBody }) => {
+      const fetchMock = installStoryWriteFetch();
+      jest.useFakeTimers();
+      let view: ReturnType<typeof render> | undefined;
+      try {
+        view = await renderStories();
+        global.fetch = jest.fn(async () => {
+          throw new TypeError('offline');
+        }) as unknown as typeof fetch;
+        invoke(view);
+
+        await act(async () => {
+          await whenPersistedWritesSettled();
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        await waitFor(() =>
+          expect(
+            (global.fetch as jest.Mock).mock.calls.filter(
+              ([url, init]) => url === apiPath && init?.method === 'POST',
+            ),
+          ).toHaveLength(1),
+        );
+        const held = (await readDurableSubmits())[0];
+        expect(held).toEqual(
+          expect.objectContaining({
+            apiPath,
+            requestBody: expect.objectContaining(requestBody),
+            message: expect.any(String),
+            color: expect.any(String),
+            enqueuedAt: expect.any(Number),
+            actionId: expect.any(String),
+          }),
+        );
+
+        global.fetch = fetchMock as unknown as typeof fetch;
+        await flushPersistedConsoleActions();
+        expect(await readDurableSubmits()).toHaveLength(0);
+        const replay = fetchMock.mock.calls.find(
+          ([url, init]) => url === apiPath && init?.method === 'POST',
+        );
+        expect(replay).toBeDefined();
+        expect(JSON.parse(String(replay?.[1]?.body))).toEqual(
+          expect.objectContaining(held.requestBody as object),
+        );
+      } finally {
+        view?.unmount();
+        await replacePersistedConsoleActionsForStory([]);
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it('reloads stories when an applied story write loses its response', async () => {
+    jest.useFakeTimers();
+    try {
+      let serverStories = storyListPayload.stories;
+      const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+        if (listMatch !== null) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ ...storyListPayload, stories: serverStories }),
+          } as Response;
+        }
+        if (init?.method === 'POST') {
+          serverStories = [
+            {
+              ...storyListPayload.stories[0],
+              storyName: 'Server renamed story',
+            },
+            storyListPayload.stories[1],
+          ];
+          throw new Error('response lost after server applied the write');
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ pjcodes: ['acme'] }),
+        } as Response;
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const view = await renderStories();
+      fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
+      fireEvent.click(view.getByRole('menuitem', { name: 'Rename' }));
+      const dialog = view.getByRole('dialog', { name: 'Rename story' });
+      fireEvent.change(
+        dialog.querySelector('.console-modal-input') as HTMLInputElement,
+        {
+          target: { value: 'Server renamed story' },
+        },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Rename' }));
+      await act(async () => {
+        await whenPersistedWritesSettled();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(view.getByText(/Server renamed story/)).toBeInTheDocument(),
+      );
+      expect(
+        fetchMock.mock.calls.filter(([url]) => /list\.json/.test(url)).length,
+      ).toBeGreaterThan(1);
+    } finally {
+      await replacePersistedConsoleActionsForStory([]);
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not report a successful story write as failed when the refresh fails', async () => {
+    jest.useFakeTimers();
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const consoleWarn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      let storyReads = 0;
+      const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+        if (/list\.json/.test(url)) {
+          storyReads += 1;
+          if (storyReads > 1)
+            throw new Error('refresh failed after successful write');
+          return {
+            ok: true,
+            status: 200,
+            json: async () => storyListPayload,
+          } as Response;
+        }
+        if (init?.method === 'POST') {
+          return { ok: true, status: 200, json: async () => ({}) } as Response;
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ pjcodes: ['acme'] }),
+        } as Response;
+      });
+      global.fetch = fetchMock as unknown as typeof fetch;
+      const view = await renderStories();
+      fireEvent.click(view.getByRole('button', { name: 'Sort by color' }));
+      await act(async () => {
+        await whenPersistedWritesSettled();
+      });
+      await act(async () => {
+        jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(storyReads).toBeGreaterThan(1));
+      expect(
+        fetchMock.mock.calls.filter(([url]) =>
+          /\/stories\/list\.json/.test(url),
+        ),
+      ).toHaveLength(2);
+      expect(view.queryByText(/^Operation failed:/)).toBeNull();
+      const refreshFailureWasLogged = [
+        ...consoleError.mock.calls,
+        ...consoleWarn.mock.calls,
+      ].some((argumentsList) =>
+        argumentsList.some((argument) =>
+          String(argument).includes('refresh failed after successful write'),
+        ),
+      );
+      expect(refreshFailureWasLogged).toBe(true);
+    } finally {
+      consoleError.mockRestore();
+      consoleWarn.mockRestore();
+      await replacePersistedConsoleActionsForStory([]);
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps story controls enabled and closes story write dialogs immediately', async () => {
     jest.useFakeTimers();
     try {
@@ -15048,6 +15292,158 @@ describe('ConsolePage operation bar status buttons', () => {
     );
   });
 
+  it.each([
+    {
+      name: 'story',
+      change: (view: ReturnType<typeof render>) =>
+        fireEvent.change(view.getByLabelText('Set story'), {
+          target: { value: 'st2' },
+        }),
+      apiPath: '/api/triage',
+      body: { action: 'set_story', storyOptionId: 'st2' },
+    },
+    {
+      name: 'agent',
+      change: (view: ReturnType<typeof render>) =>
+        fireEvent.change(view.getByLabelText('Set agent'), {
+          target: { value: 'ag2' },
+        }),
+      apiPath: '/api/triage',
+      body: { action: 'set_agent', agentOptionId: 'ag2' },
+    },
+    {
+      name: 'status',
+      change: (view: ReturnType<typeof render>) =>
+        fireEvent.change(view.getByLabelText('Set status'), {
+          target: { value: 'status-awaiting' },
+        }),
+      apiPath: '/api/triage',
+      body: { action: 'set_status', statusName: awaitingWorkspaceName },
+    },
+    {
+      name: 'depended issue URL',
+      change: (view: ReturnType<typeof render>) => {
+        const input = view.getByLabelText('Set depended issue URL');
+        fireEvent.change(input, {
+          target: { value: 'https://github.com/o/r/issues/9' },
+        });
+        fireEvent.blur(input);
+      },
+      apiPath: '/api/setdependedissueurl',
+      body: {
+        issueUrl: 'https://github.com/o/r/issues/3490',
+        dependedIssueUrl: 'https://github.com/o/r/issues/9',
+        projectItemId: 'PVTI_OPERATION_BAR',
+        replaceExisting: true,
+      },
+    },
+    {
+      name: 'next action date',
+      change: (view: ReturnType<typeof render>) => {
+        const input = view.getByLabelText('Set next action date');
+        fireEvent.change(input, { target: { value: '2026-08-01' } });
+        fireEvent.blur(input);
+      },
+      apiPath: '/api/triage',
+      body: { action: 'set_next_action_date', nextActionDate: '2026-08-01' },
+    },
+    {
+      name: 'next action hour',
+      change: (view: ReturnType<typeof render>) =>
+        fireEvent.change(view.getByLabelText('Set next action hour'), {
+          target: { value: '10' },
+        }),
+      apiPath: '/api/triage',
+      body: { action: 'set_next_action_hour', nextActionHour: 10 },
+    },
+  ])(
+    'holds and replays the $name row change with the live request contract while offline',
+    async ({ change, apiPath, body }) => {
+      let view: ReturnType<typeof render> | undefined;
+      try {
+        window.history.replaceState({}, '', allRowFieldsStoriesUrl);
+        const activePayload = {
+          ...listPayload('stories'),
+          statusOptions: [
+            ...statusOptionsNamed(allStatusButtonNames),
+            { id: 'status-awaiting', name: awaitingWorkspaceName, color: 'BLUE' },
+          ],
+          storyOptions: [
+            { id: 'st1', name: 'TDPM Console port', color: 'BLUE' },
+            { id: 'st2', name: 'Second story', color: 'GREEN' },
+          ],
+          agentOptions: [
+            { id: 'ag1', name: 'developer', color: 'GRAY' },
+            { id: 'ag2', name: 'pr-reviewer', color: 'GRAY' },
+          ],
+          stories: [
+            {
+              storyName: 'TDPM Console port',
+              storyOptionId: 'st1',
+              color: 'BLUE',
+              description: '',
+              openItemCount: 1,
+              storyViewUrl: null,
+              items: [taskItem(todoByHumanName)],
+            },
+          ],
+        };
+        let online = false;
+        const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          if (listMatch !== null) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => activePayload,
+            } as Response;
+          }
+          if (init?.method === 'POST' && !online) {
+            throw new TypeError('Failed to fetch');
+          }
+          return { ok: true, status: 200, json: async () => ({}) } as Response;
+        });
+        global.fetch = fetchMock as unknown as typeof fetch;
+        view = render(<ConsolePage />);
+        fireEvent.click(await view.findByRole('button', { name: 'Show tasks' }));
+        jest.useFakeTimers();
+        change(view);
+        await act(async () => {
+          await whenPersistedWritesSettled();
+          jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        await waitFor(() =>
+          expect(
+            fetchMock.mock.calls.filter(
+              ([url, init]) => url === apiPath && init?.method === 'POST',
+            ),
+          ).toHaveLength(1),
+        );
+        const held = (await readDurableSubmits())[0];
+        expect(held).toEqual(
+          expect.objectContaining({
+            apiPath,
+            requestBody: expect.objectContaining(body),
+          }),
+        );
+        online = true;
+        await flushPersistedConsoleActions();
+        expect(await readDurableSubmits()).toHaveLength(0);
+        const replay = fetchMock.mock.calls.find(
+          ([url, init]) => url === apiPath && init?.method === 'POST',
+        );
+        expect(JSON.parse(String(replay?.[1]?.body))).toEqual(held.requestBody);
+      } finally {
+        view?.unmount();
+        await settlePersistence();
+        await replacePersistedConsoleActionsForStory([]);
+        jest.useRealTimers();
+      }
+    },
+  );
+
   it('requires the live request to carry the persisted actionId for set next action hour', async () => {
     window.history.replaceState({}, '', allRowFieldsStoriesUrl);
     installFetchWithActiveTabPayload('stories', {
@@ -16672,7 +17068,7 @@ describe('ConsolePage story task row story pulldown', () => {
     },
   );
 
-  const failureCases = [
+  const httpFailureCases = [
     {
       name: 'an HTTP 500 response',
       respondToTriage: respondWithStatus(500, 'Internal Server Error'),
@@ -16681,15 +17077,9 @@ describe('ConsolePage story task row story pulldown', () => {
       name: 'an HTTP 403 response',
       respondToTriage: respondWithStatus(403, 'Forbidden'),
     },
-    {
-      name: 'a network rejection',
-      respondToTriage: async (): Promise<unknown> => {
-        throw new TypeError('Failed to fetch');
-      },
-    },
   ];
 
-  it.each(failureCases)(
+  it.each(httpFailureCases)(
     'shows the failure in the action toast, returns the pulldown to Story Alpha, and keeps the task and both counts unchanged when the triage request fails with $name',
     async ({ respondToTriage }) => {
       const fetchMock = installStoriesFetch(respondToTriage);
@@ -16733,6 +17123,65 @@ describe('ConsolePage story task row story pulldown', () => {
       ]);
     },
   );
+
+  it('holds and replays a story move when the triage request fails because the network is unavailable', async () => {
+    let online = false;
+    const fetchMock = installStoriesFetch(async (_url, init) => {
+      if (!online && init.method === 'POST') {
+        throw new TypeError('Failed to fetch');
+      }
+      return respondWithSucceeded(_url, init);
+    });
+    const view = await renderStoriesWithStoryExpanded(alphaStoryName);
+    jest.useFakeTimers();
+
+    fireEvent.change(
+      storySelectIn(
+        taskRowTitled(view.container, alphaStoryName, openAlphaTaskTitle),
+      ),
+      { target: { value: betaStoryOptionId } },
+    );
+
+    await act(async () => {
+      await whenPersistedWritesSettled();
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await waitFor(() =>
+      expect(postedTriageBodies(fetchMock)).toHaveLength(1),
+    );
+    await waitFor(() => {
+      expect(taskTitlesOf(view.container, alphaStoryName)).not.toContain(
+        openAlphaTaskTitle,
+      );
+      expect(storyCountOf(view.container, alphaStoryName)).toBe('0');
+      expect(storyCountOf(view.container, betaStoryName)).toBe('2');
+    });
+    await expandStoryGroup(view.container, betaStoryName);
+    expect(taskTitlesOf(view.container, betaStoryName)).toContain(
+      openAlphaTaskTitle,
+    );
+
+    const held = (await readDurableSubmits())[0];
+    expect(held).toEqual(
+      expect.objectContaining({
+        apiPath: '/api/triage',
+        requestBody: expect.objectContaining({
+          action: 'set_story',
+          issueUrl: 'https://github.com/demo/repo/issues/101',
+          projectItemId: 'PVTI_ALPHA_OPEN',
+          storyOptionId: betaStoryOptionId,
+        }),
+      }),
+    );
+
+    online = true;
+    await flushPersistedConsoleActions();
+    expect(await readDurableSubmits()).toHaveLength(0);
+    expect(postedTriageBodies(fetchMock)).toHaveLength(2);
+    expect(postedTriageBodies(fetchMock)[1]).toEqual(held.requestBody);
+  });
 
   const sameStoryCases = [
     {
