@@ -20,9 +20,7 @@ const ISSUE_URL = 'https://github.com/user/repo/issues/1';
 type RunCommandCall = Parameters<LocalCommandRunner['runCommand']>;
 
 const workerLaunchCallsOf = (calls: RunCommandCall[]): RunCommandCall[] =>
-  calls.filter(
-    ([program, args]) => program === 'aw' && args.includes(ISSUE_URL),
-  );
+  calls.filter(([program]) => program === 'aw');
 
 const createCpuLoadHarness = (withDispatchHostLoads = true) => {
   const base = createHarness([0, 0]);
@@ -366,7 +364,7 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     expect(launch?.[2]?.env).toMatchObject({ AW_RUN_LOCAL_ONLY: '1' });
   });
 
-  it('warns once and does not prepare or launch when probing is rejected', async () => {
+  it('warns once and prepares and launches without admission when probing is rejected', async () => {
     const harness = createCpuLoadHarness();
     harness.getDispatchHostLoads.mockRejectedValue(
       new Error('probe unavailable'),
@@ -381,11 +379,16 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     expect(console.warn).toHaveBeenCalledWith(
       `The dispatch host load probe for ${ISSUE_URL} failed: probe unavailable`,
     );
-    expect(harness.issueRepository.updateStatus).not.toHaveBeenCalled();
-    expect(workerLaunchCallsOf(harness.runCommand.mock.calls)).toHaveLength(0);
+    expect(harness.issueRepository.updateStatus).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ url: ISSUE_URL }),
+      '2',
+    );
+    const [launch] = workerLaunchCallsOf(harness.runCommand.mock.calls);
+    expect(launch?.[2]?.env?.AW_CPU_LOAD_ADMITTED_HOSTS).toBeUndefined();
   });
 
-  it('does not re-probe or prepare or launch a second candidate after a target probe failure', async () => {
+  it('does not re-probe and prepares and launches a second candidate after a target probe failure', async () => {
     const harness = createCpuLoadHarness();
     harness.getDispatchHostLoads.mockRejectedValue(
       new Error('probe unavailable'),
@@ -394,7 +397,19 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     await harness.useCase.run({ ...parameters });
 
     expect(harness.getDispatchHostLoads).toHaveBeenCalledTimes(1);
-    expect(harness.issueRepository.updateStatus).not.toHaveBeenCalled();
-    expect(workerLaunchCallsOf(harness.runCommand.mock.calls)).toHaveLength(0);
+    expect(harness.issueRepository.updateStatus.mock.calls).toHaveLength(2);
+    expect(
+      harness.issueRepository.updateStatus.mock.calls.map(
+        ([, issue, statusOptionId]) => [issue.url, statusOptionId],
+      ),
+    ).toEqual([
+      ['https://github.com/user/repo/issues/1', '2'],
+      ['https://github.com/user/repo/issues/2', '2'],
+    ]);
+    const launches = workerLaunchCallsOf(harness.runCommand.mock.calls);
+    expect(launches).toHaveLength(2);
+    for (const launch of launches) {
+      expect(launch[2]?.env?.AW_CPU_LOAD_ADMITTED_HOSTS).toBeUndefined();
+    }
   });
 });

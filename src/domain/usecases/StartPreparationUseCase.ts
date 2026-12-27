@@ -772,6 +772,7 @@ export class StartPreparationUseCase {
     const reservedInThisRunByToken: Record<string, number> = {};
     const pendingLaunches = new Set<Promise<void>>();
     const refusedDispatchTargets = new Set<'local' | 'delegated'>();
+    const failedDispatchTargets = new Set<'local' | 'delegated'>();
     let tokenInFlightCountsRefreshed = false;
     const dispatchCycleFailures: DispatchCycleFailure[] = [];
     const blockedIssueUrls: ReadonlySet<string> =
@@ -1413,7 +1414,12 @@ export class StartPreparationUseCase {
       const localOnly = issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL);
       const dispatchTarget = localOnly ? 'local' : 'delegated';
       let cpuLoadAdmission: DispatchCpuLoadAdmission;
-      if (!refusedDispatchTargets.has(dispatchTarget)) {
+      if (refusedDispatchTargets.has(dispatchTarget)) {
+        continue;
+      }
+      if (failedDispatchTargets.has(dispatchTarget)) {
+        cpuLoadAdmission = { type: 'unknown' };
+      } else {
         cpuLoadAdmission = await this.probeDispatchCpuLoadAdmission(
           issue.url,
           localOnly,
@@ -1429,11 +1435,8 @@ export class StartPreparationUseCase {
           cpuLoadAdmission.type === 'unknown' &&
           this.dispatchHostLoadRepository !== null
         ) {
-          refusedDispatchTargets.add(dispatchTarget);
-          continue;
+          failedDispatchTargets.add(dispatchTarget);
         }
-      } else {
-        continue;
       }
       try {
         await this.issueRepository.updateStatus(
