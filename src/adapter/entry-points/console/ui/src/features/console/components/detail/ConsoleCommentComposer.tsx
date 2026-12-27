@@ -34,6 +34,7 @@ export type ConsoleCommentComposerProps = {
   onRetryHeldUpload?: (heldId: string) => Promise<string>;
   onOpenChange?: (open: boolean) => void;
   clearDraftRevision?: number;
+  statusResetRevision?: number;
 };
 
 type ComposerStatus =
@@ -155,6 +156,7 @@ export const ConsoleCommentComposer = ({
   onRetryHeldUpload,
   onOpenChange,
   clearDraftRevision,
+  statusResetRevision,
 }: ConsoleCommentComposerProps) => {
   const [open, setOpen] = useState<boolean>(initiallyOpen);
   const initialDraftValue = initialDraft ?? '';
@@ -235,6 +237,9 @@ export const ConsoleCommentComposer = ({
       }
       return;
     }
+    if (initialDraftValue.length === 0 && draftRef.current.length > 0) {
+      return;
+    }
     if (initialDraftValue !== draftRef.current) {
       const nextDraft = initialDraftValue;
       updateDraft(nextDraft, false);
@@ -244,6 +249,11 @@ export const ConsoleCommentComposer = ({
   const [uploadStatus, setUploadStatus] = useState<UploadStatus>({
     kind: 'idle',
   });
+  useEffect(() => {
+    if (statusResetRevision === undefined) return;
+    setStatus({ kind: 'idle' });
+    setUploadStatus({ kind: 'idle' });
+  }, [statusResetRevision]);
   const inFlightUploadCountRef = useRef(0);
   const pendingUploadRecordsRef = useRef(new Set<UploadRecord>());
   const uploadSequenceRef = useRef(0);

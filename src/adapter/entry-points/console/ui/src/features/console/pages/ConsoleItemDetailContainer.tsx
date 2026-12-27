@@ -1215,6 +1215,13 @@ export const ConsoleItemDetailContainer = ({
       : undefined;
 
   const commentDraftRef = useRef<string>('');
+  const composerKeyRef = useRef<number>(commentDraftRevision ?? 0);
+  if (
+    commentDraftRef.current.trim().length === 0 &&
+    commentDraftRevision !== undefined
+  ) {
+    composerKeyRef.current = commentDraftRevision;
+  }
   const [isDraftEmpty, setIsDraftEmpty] = useState<boolean>(
     (initialCommentDraft ?? '').trim().length === 0,
   );
@@ -1642,8 +1649,9 @@ export const ConsoleItemDetailContainer = ({
         mermaidFrameDocument={mermaidFrameDocument}
         commentComposer={
           <ConsoleCommentComposer
-            key={commentDraftRevision}
+            key={composerKeyRef.current}
             initiallyOpen
+            statusResetRevision={commentDraftRevision}
             initialDraft={initialCommentDraft}
             onSubmit={addComment}
             onDraftChange={handleDraftChange}

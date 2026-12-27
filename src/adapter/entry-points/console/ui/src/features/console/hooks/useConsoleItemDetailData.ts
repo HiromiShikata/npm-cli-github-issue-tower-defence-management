@@ -439,7 +439,10 @@ export const useConsoleItemDetailData = (
       section: 'pull request status',
       isUnconfirmed: isPr && prStatus.isUnconfirmedCopy,
     },
-    { section: 'description', isUnconfirmed: body.isUnconfirmedCopy },
+    {
+      section: isPr ? 'description' : 'body',
+      isUnconfirmed: body.isUnconfirmedCopy,
+    },
     { section: 'comments', isUnconfirmed: comments.isUnconfirmedCopy },
     {
       section: 'cross references',

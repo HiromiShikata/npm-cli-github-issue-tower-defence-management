@@ -3,6 +3,7 @@ import {
   readStoredConsoleLists,
   writeStoredConsoleLists,
 } from './consoleDeviceStore';
+import { enqueueConsoleItemDetailPrefetch } from './consoleItemDetailPrefetch';
 import { syncConsoleProjectLists } from './consoleListSync';
 
 export const CONSOLE_PUSH_NOTIFICATION_TAG = 'tdpm-console-sync';
@@ -35,7 +36,33 @@ export const handleConsolePush = async (input: {
             );
             if (response.ok === false)
               throw new Error(`HTTP ${response.status}`);
-            return response.json();
+            const body = await response.json();
+            if (body && typeof body === 'object' && body.tabs) {
+              for (const [tabName, change] of Object.entries(body.tabs)) {
+                if (!change || typeof change !== 'object') continue;
+                const rows = (change as { upserts?: unknown[] }).upserts
+                  ?.map((entry) =>
+                    entry && typeof entry === 'object'
+                      ? (entry as { row?: unknown }).row
+                      : undefined,
+                  )
+                  .filter(
+                    (row): row is Record<string, unknown> =>
+                      row !== undefined &&
+                      typeof row === 'object' &&
+                      row !== null,
+                  );
+                if (rows !== undefined && rows.length > 0) {
+                  enqueueConsoleItemDetailPrefetch(
+                    { items: rows },
+                    tabName as Parameters<
+                      typeof enqueueConsoleItemDetailPrefetch
+                    >[1],
+                  );
+                }
+              }
+            }
+            return body;
           },
           signal: new AbortController().signal,
         });
