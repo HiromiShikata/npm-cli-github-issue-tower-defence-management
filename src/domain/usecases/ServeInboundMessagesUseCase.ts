@@ -365,10 +365,16 @@ export class ServeInboundMessagesUseCase {
       this.d.logWriter.write(`skipped ${skippedCount} Chat notification(s)`);
     return units;
   }
-  private readonly listingLocks: Record<'gmail' | 'chat', Promise<unknown>> = {
-    gmail: Promise.resolve(),
-    chat: Promise.resolve(),
+  private readonly activeDeliveryCycles: Record<'gmail' | 'chat', number> = {
+    gmail: 0,
+    chat: 0,
   };
+  private readonly activeSweeps: Record<'gmail' | 'chat', boolean> = {
+    gmail: false,
+    chat: false,
+  };
+  private readonly cycleGateWaiters: Record<'gmail' | 'chat', (() => void)[]> =
+    { gmail: [], chat: [] };
   private readonly commitLocks: Record<'gmail' | 'chat', Promise<void>> = {
     gmail: Promise.resolve(),
     chat: Promise.resolve(),
@@ -377,24 +383,30 @@ export class ServeInboundMessagesUseCase {
     gmail: false,
     chat: false,
   };
-  private readonly blockedDeliveryKeys: Record<
-    'gmail' | 'chat',
-    Set<string>
-  > = {
-    gmail: new Set(),
-    chat: new Set(),
-  };
-  private async acquireListingLock(
+  private readonly blockedDeliveryKeys: Record<'gmail' | 'chat', Set<string>> =
+    {
+      gmail: new Set(),
+      chat: new Set(),
+    };
+  private async acquireCycleGate(
     source: 'gmail' | 'chat',
+    sweep: boolean,
   ): Promise<() => void> {
-    const previous = this.listingLocks[source];
-    let releaseCurrent: () => void = () => undefined;
-    const current = new Promise<void>((resolve) => {
-      releaseCurrent = resolve;
-    });
-    this.listingLocks[source] = previous.then(() => current);
-    await previous;
-    return releaseCurrent;
+    while (
+      this.activeSweeps[source] ||
+      (sweep && this.activeDeliveryCycles[source] > 0)
+    )
+      await new Promise<void>((resolve) =>
+        this.cycleGateWaiters[source].push(resolve),
+      );
+    if (sweep) this.activeSweeps[source] = true;
+    else this.activeDeliveryCycles[source] += 1;
+    return () => {
+      if (sweep) this.activeSweeps[source] = false;
+      else this.activeDeliveryCycles[source] -= 1;
+      const waiters = this.cycleGateWaiters[source].splice(0);
+      waiters.forEach((resolve) => resolve());
+    };
   }
   private searchRateLimitedUntilMilliseconds: number | null = null;
   private readonly pendingIngestRecords: PendingIngestRecord[] = [];
@@ -418,7 +430,7 @@ export class ServeInboundMessagesUseCase {
       pullTiming,
     );
   }
-  private processExclusive(
+  private async processExclusive(
     deliveries: InboundPushDelivery[],
     source: 'gmail' | 'chat',
     sweep: boolean,
@@ -435,15 +447,17 @@ export class ServeInboundMessagesUseCase {
     this.commitLocks[source] = new Promise<void>((resolve) => {
       releaseCommit = resolve;
     });
-    return this.processExclusiveCycle(
-      deliveries,
-      source,
-      sweep,
-      receivedAtIso,
-      pullTiming,
-      previousCommit,
-      releaseCommit,
-    ).catch((error: unknown) => {
+    try {
+      await this.processExclusiveCycle(
+        deliveries,
+        source,
+        sweep,
+        receivedAtIso,
+        pullTiming,
+        previousCommit,
+        releaseCommit,
+      );
+    } catch (error: unknown) {
       releaseCommit();
       this.commitBlocked[source] = true;
       for (const delivery of deliveries)
@@ -455,7 +469,7 @@ export class ServeInboundMessagesUseCase {
             : { chatLastSuccessAtIso: initialSuccessTime },
         );
       throw error;
-    });
+    }
   }
   private recordCycleSuccess(source: 'gmail' | 'chat'): void {
     if (this.d.dryRun) return;
@@ -494,13 +508,7 @@ export class ServeInboundMessagesUseCase {
     releaseCommit: () => void = () => undefined,
   ): Promise<void> {
     this.d.processMessages.beginCycle?.();
-    const releaseListingLock = await this.acquireListingLock(source);
-    let listingLockReleased = false;
-    const releaseListing = (): void => {
-      if (listingLockReleased) return;
-      listingLockReleased = true;
-      releaseListingLock();
-    };
+    const releaseCycleGate = await this.acquireCycleGate(source, sweep);
     try {
       const state = this.namedState.load();
       const heldDeliveryKeysAtStart =
@@ -664,7 +672,6 @@ export class ServeInboundMessagesUseCase {
       } else {
         units = this.chatCycle(deliveries, chatBaseline);
       }
-      releaseListing();
       let gmailLabelIds: Record<string, string> | null = null;
       if (
         source === 'gmail' &&
@@ -1202,8 +1209,10 @@ export class ServeInboundMessagesUseCase {
         this.blockedDeliveryKeys[source].has(heldDeliveryKey(delivery)),
       );
       const commitAllowed =
-        !hasRetryableEarlierCycle || hasRetryForEarlierCycle ||
-        repeatsBlockedDelivery || cycleFailed;
+        !hasRetryableEarlierCycle ||
+        hasRetryForEarlierCycle ||
+        repeatsBlockedDelivery ||
+        cycleFailed;
       if (!cycleFailed && commitAllowed) {
         this.commitBlocked[source] = false;
         this.blockedDeliveryKeys[source].clear();
@@ -1277,6 +1286,17 @@ export class ServeInboundMessagesUseCase {
         );
         this.lastErrors[source] = null;
       }
+      if (
+        !this.d.dryRun &&
+        !commitAllowed &&
+        !cycleFailed &&
+        cycleProcessedSuccessfully
+      )
+        this.namedState.update(() =>
+          source === 'gmail'
+            ? { gmailLastSuccessAtIso: this.d.clock.nowIso() }
+            : { chatLastSuccessAtIso: this.d.clock.nowIso() },
+        );
       releaseCommit();
       if (rateLimited) {
         if (!this.d.dryRun) {
@@ -1315,8 +1335,9 @@ export class ServeInboundMessagesUseCase {
         );
       }
     } finally {
-      releaseListing();
       this.d.processMessages.endCycle?.();
+      releaseCommit();
+      releaseCycleGate();
     }
   }
   private logGmailLabelFailure(
