@@ -444,8 +444,7 @@ const ConsoleStoryRows = ({
         const palette = colorFromEnum(displayColor);
         const isInFlight = colorChangeInFlight === entry.storyOptionId;
         const colorError = colorErrors[entry.storyOptionId] ?? null;
-        const { inProgress: reorderInProgress, error: reorderError } =
-          getRowReorderState(entry.storyOptionId);
+        const { error: reorderError } = getRowReorderState(entry.storyOptionId);
         const isFirst = index === 0;
         const isLast = index === visibleStories.length - 1;
         const searchOverride =
@@ -502,7 +501,7 @@ const ConsoleStoryRows = ({
                 type="button"
                 className="console-op-button"
                 aria-label="Move up"
-                disabled={isFirst || reorderInProgress || storyWriteInFlight}
+                disabled={isFirst}
                 onClick={() =>
                   onReorder(
                     entry.storyOptionId,
@@ -517,7 +516,7 @@ const ConsoleStoryRows = ({
                 type="button"
                 className="console-op-button"
                 aria-label="Move down"
-                disabled={isLast || reorderInProgress || storyWriteInFlight}
+                disabled={isLast}
                 onClick={() =>
                   onReorder(
                     entry.storyOptionId,
@@ -768,16 +767,15 @@ export const ConsoleStoryList = ({
     direction: 'up' | 'down',
     targetStoryOptionId?: string,
   ): Promise<void> => {
+    // The row is not marked in progress: the moved order is already on screen,
+    // and the next move on this row or any other row is accepted at once. A
+    // rejected write is shown on the row, not hidden.
     setRowReorderStates((prev) => ({
       ...prev,
-      [storyOptionId]: { inProgress: true, error: null },
+      [storyOptionId]: { inProgress: false, error: null },
     }));
     try {
       await onReorderStory(storyOptionId, direction, targetStoryOptionId);
-      setRowReorderStates((prev) => ({
-        ...prev,
-        [storyOptionId]: { inProgress: false, error: null },
-      }));
     } catch (err) {
       setRowReorderStates((prev) => ({
         ...prev,

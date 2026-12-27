@@ -1534,6 +1534,12 @@ export const ConsolePage = () => {
     stories: ConsoleStoryEntry[];
   } | null>(null);
   const [storyWriteCount, setStoryWriteCount] = useState(0);
+  // Story reorders are not counted in storyWriteCount: a reorder keeps the
+  // screen order it shows until its write answers, and every other story
+  // control stays usable meanwhile. The ref answers same-tick questions; the
+  // state re-renders the screen when the count changes.
+  const storyReorderPendingRef = useRef(0);
+  const [storyReorderPendingCount, setStoryReorderPendingCount] = useState(0);
   const [pendingStoryMoves, setPendingStoryMoves] = useState<
     ConsoleStoryPendingMove[]
   >([]);
@@ -2096,6 +2102,7 @@ export const ConsolePage = () => {
     localStoryEntriesOverride !== null &&
     localStoryEntriesOverride.pjcode === pjcode &&
     (storyWriteCount > 0 ||
+      storyReorderPendingCount > 0 ||
       localStoryEntriesOverride.generatedAt === storiesSnapshot?.generatedAt)
       ? localStoryEntriesOverride.stories
       : pendingAppliedStoryEntries;
@@ -2631,7 +2638,10 @@ export const ConsolePage = () => {
   // reuse that stale copy.
   const applyStoryListFromServer = useCallback(async (): Promise<void> => {
     await refreshSingleTab('stories');
-    setLocalStoryEntriesOverride(null);
+    // A reorder started during the refresh keeps its own order on screen.
+    if (storyReorderPendingRef.current === 0) {
+      setLocalStoryEntriesOverride(null);
+    }
   }, [refreshSingleTab]);
 
   const latestStoriesGeneratedAtRef = useRef<string | undefined>(
@@ -2723,7 +2733,9 @@ export const ConsolePage = () => {
         const returnedStories = storyEntriesFromWriteResult(result);
         if (returnedStories === null) {
           await applyStoryListFromServer();
-        } else {
+        } else if (storyReorderPendingRef.current === 0) {
+          // While a reorder is pending its own answer sets the order, so an
+          // answer from before that reorder is not shown over the moved order.
           showStoryEntriesAtOnce(returnedStories);
         }
       } catch (error) {
@@ -2751,6 +2763,32 @@ export const ConsolePage = () => {
     ],
   );
 
+  // Runs when one reorder write answers. The last answer sets the order on
+  // screen, because the server queues the writes in the order they were sent.
+  const settleStoryReorder = useCallback(
+    async (returnedStories: ConsoleStoryEntry[] | null): Promise<void> => {
+      storyReorderPendingRef.current -= 1;
+      setStoryReorderPendingCount(storyReorderPendingRef.current);
+      if (storyReorderPendingRef.current > 0) {
+        return;
+      }
+      if (returnedStories !== null) {
+        showStoryEntriesAtOnce(returnedStories);
+        return;
+      }
+      try {
+        await applyStoryListFromServer();
+      } catch (refreshError) {
+        setLocalStoryEntriesOverride(null);
+        console.error(
+          'Failed to refresh console stories after a reorder:',
+          refreshError,
+        );
+      }
+    },
+    [applyStoryListFromServer, showStoryEntriesAtOnce],
+  );
+
   const handleReorderStory = useCallback(
     async (
       storyOptionId: string,
@@ -2760,22 +2798,25 @@ export const ConsolePage = () => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
       }
-      const index = storyEntries.findIndex(
+      // The move is shown before the write starts, from the order on screen
+      // now, so a move that follows another one stacks on it at once.
+      const currentEntries = latestStoryEntriesRef.current;
+      const index = currentEntries.findIndex(
         (entry) => entry.storyOptionId === storyOptionId,
       );
       const targetIndex =
         targetStoryOptionId === undefined
           ? index + (direction === 'up' ? -1 : 1)
-          : storyEntries.findIndex(
+          : currentEntries.findIndex(
               (entry) => entry.storyOptionId === targetStoryOptionId,
             );
       if (
         index >= 0 &&
         targetIndex >= 0 &&
-        targetIndex < storyEntries.length &&
+        targetIndex < currentEntries.length &&
         targetIndex !== index
       ) {
-        const swapped = [...storyEntries];
+        const swapped = [...currentEntries];
         const [storyToMove] = swapped.splice(index, 1);
         const adjustedTargetIndex = targetIndex - (targetIndex > index ? 1 : 0);
         const insertionIndex =
@@ -2783,16 +2824,29 @@ export const ConsolePage = () => {
         swapped.splice(insertionIndex, 0, storyToMove);
         showStoryEntriesAtOnce(swapped);
       }
-      await runStoryWrite(() =>
-        postConsoleReorderStory({
+      storyReorderPendingRef.current += 1;
+      setStoryReorderPendingCount(storyReorderPendingRef.current);
+      let returnedStories: ConsoleStoryEntry[] | null;
+      try {
+        const result = await postConsoleReorderStory({
           pjcode,
           storyOptionId,
           direction,
           targetStoryOptionId,
-        }),
-      );
+        });
+        returnedStories = storyEntriesFromWriteResult(result);
+      } catch (error) {
+        void settleStoryReorder(null);
+        throw error;
+      }
+      await settleStoryReorder(returnedStories);
     },
-    [pjcode, storyEntries, showStoryEntriesAtOnce, runStoryWrite],
+    [
+      pjcode,
+      showStoryEntriesAtOnce,
+      settleStoryReorder,
+      storyEntriesFromWriteResult,
+    ],
   );
 
   const handleSortStoriesByColor = useCallback(async (): Promise<void> => {
