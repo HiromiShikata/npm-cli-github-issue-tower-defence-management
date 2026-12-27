@@ -50,6 +50,7 @@ import {
   CONSOLE_LIST_READ_TIMEOUT_MS,
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
 } from '../lib/consoleTimings';
+import { isConsoleWebPushEnabled } from '../lib/consoleWebPushState';
 import type { ClientDiagnosticListHydrationPhase } from '../logic/clientDiagnosticsContract';
 import type { ConsoleCreateTaskDialogSnapshot } from '../logic/createTaskProject';
 import type {
@@ -597,6 +598,23 @@ export const useConsoleTabData = (
     };
     const onVisibilityChange = (): void => {
       if (!cancelled && document.visibilityState === 'visible') {
+        if (isConsoleWebPushEnabled()) {
+          void readStoredConsoleLists(activeProjectCode)
+            .then((stored) => {
+              if (stored === null) return;
+              const publishedRevision =
+                publishedRevisions.current.get(activeProjectCode) ?? -1;
+              if (stored.revision <= publishedRevision) return;
+              rememberStoredConsoleLists(stored);
+              publish(snapshotsFromStored(stored, true), stored.revision);
+            })
+            .catch((cause: unknown) =>
+              console.error(
+                'Failed to read the device copy of the lists',
+                cause,
+              ),
+            );
+        }
         void syncFromServer();
       }
     };

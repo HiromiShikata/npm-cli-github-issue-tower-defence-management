@@ -37,6 +37,7 @@ import {
   PullRequestStatusCache,
 } from '../../consoleReadApi';
 import { prepareStaticAssetCompression } from '../../staticAssetDelivery';
+import type { ConsoleWebPushOptions } from '../../webPush/consoleWebPushOptions';
 import { startWebServer, stopWebServer } from '../../webServer';
 
 export const CONSOLE_E2E_PJCODE = 'acme';
@@ -1787,6 +1788,7 @@ export const startConsoleE2eHarness = async (options?: {
   relatedPullRequestBodyImage?: boolean;
   offlineFirstListLayout?: boolean;
   offlineFirstListExecutiveSummaryLength?: number;
+  consoleWebPush?: ConsoleWebPushOptions;
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
@@ -2051,6 +2053,9 @@ export const startConsoleE2eHarness = async (options?: {
   const load = createConsoleE2eLoadCounter();
   const server = await startWebServer({
     accessToken: CONSOLE_E2E_TOKEN,
+    ...(options?.consoleWebPush === undefined
+      ? {}
+      : { consoleWebPush: options.consoleWebPush }),
     isRepositoryConfigured: () => true,
     createdIssueListingDelaysMs: [],
     uiDistDir,

@@ -1546,6 +1546,18 @@ export type ProjectListResponse = {
   workflowStoryEntries: ConsoleStoryEntry[] | null;
   workflowAgentOptions: ConsoleFieldOption[] | null;
   actionableCounts: ProjectActionableCounts | null;
+  webPushVapidPublicKey?: string;
+};
+
+export const saveConsoleWebPushSubscription = async (
+  subscription: PushSubscriptionJSON,
+): Promise<void> => {
+  const response = await fetch('/api/web-push-subscriptions', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(subscription),
+  });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
 };
 
 const parseStringRecord = (value: unknown): Record<string, string> | null => {
@@ -1671,6 +1683,9 @@ export const fetchProjectList = async (): Promise<ProjectListResponse> => {
     workflowStoryEntries,
     workflowAgentOptions,
     actionableCounts,
+    ...(typeof record.webPushVapidPublicKey === 'string'
+      ? { webPushVapidPublicKey: record.webPushVapidPublicKey }
+      : {}),
   };
 };
 

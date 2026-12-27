@@ -11,7 +11,7 @@
     "lint": "eslint src --cache --cache-strategy content",
     "lint-fix": "eslint src --fix",
     "fmt": "npm run prettier && npm run lint-fix",
-    "build:console-ui": "vite build --config src/adapter/entry-points/console/ui/vite.config.ts && vite build --config src/adapter/entry-points/console/ui/vite.config.ts --mode mermaid-frame && npm run build:console-v2-ui",
+    "build:console-ui": "vite build --config src/adapter/entry-points/console/ui/vite.config.ts && vite build --config src/adapter/entry-points/console/ui/vite.config.ts --mode mermaid-frame && vite build --config src/adapter/entry-points/console/ui/vite.config.ts --mode service-worker-push && npm run build:console-v2-ui",
     "build:console-v2-ui": "npm --prefix src/adapter/entry-points/console/v2/ui ci && npm --prefix src/adapter/entry-points/console/v2/ui run build",
     "build": "tsc -p ./tsconfig.build.json",
     "console:dev": "npm run build:console-ui && npm run build && node scripts/copyConsoleUiDist.mjs && node bin/adapter/entry-points/cli/index.js serveConsoleDev",
@@ -96,6 +96,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "@types/web-push": "3.6.4",
     "@typescript-eslint/eslint-plugin": "^8.75.0",
     "@typescript-eslint/parser": "^8.75.0",
     "@typescript/native": "npm:typescript@7.0.2",
@@ -140,6 +141,7 @@
     "marked-emoji": "3.0.0",
     "mermaid": "12.4.1",
     "playwright": "1.66.0",
+    "web-push": "3.6.7",
     "yaml": "^2.9.1"
   },
   "overrides": {

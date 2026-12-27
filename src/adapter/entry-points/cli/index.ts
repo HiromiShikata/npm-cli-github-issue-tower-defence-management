@@ -162,6 +162,7 @@ import {
   createInTmuxListRefresherBindingsResolver,
   startInTmuxByHumanListRefresher,
 } from '../console/inTmuxByHumanListRefresher';
+import type { ConsoleWebPushOptions } from '../console/webPush/consoleWebPushOptions';
 import { runServeConsoleDevCommand } from '../console/devEnvironment/serveConsoleDevEnvironment';
 import {
   resolvePreviousConsoleAccessToken,
@@ -356,6 +357,49 @@ type ServeWebOptions = {
   dashboardDataDir?: string;
   dashboardProjectNames?: string;
   fleetConfigFilePath?: string;
+};
+
+const consoleWebPushOptionsFromConfig = (
+  config: ConfigFile,
+): ConsoleWebPushOptions | undefined => {
+  if (config.consoleWebPushEnabled !== true) return undefined;
+  const {
+    consoleWebPushVapidPublicKey: vapidPublicKey,
+    consoleWebPushVapidPrivateKey: vapidPrivateKey,
+    consoleWebPushVapidSubject: vapidSubject,
+  } = config;
+  const missingKeys: string[] = [];
+  const requireConfigString = (key: string, value: unknown): string => {
+    if (typeof value !== 'string' || value.length === 0) {
+      missingKeys.push(key);
+      return '';
+    }
+    return value;
+  };
+  const validVapidPublicKey = requireConfigString(
+    'consoleWebPushVapidPublicKey',
+    vapidPublicKey,
+  );
+  const validVapidPrivateKey = requireConfigString(
+    'consoleWebPushVapidPrivateKey',
+    vapidPrivateKey,
+  );
+  const validVapidSubject = requireConfigString(
+    'consoleWebPushVapidSubject',
+    vapidSubject,
+  );
+  if (missingKeys.length > 0) {
+    console.error(
+      `${missingKeys.join(', ')} is required when consoleWebPushEnabled is true`,
+    );
+    process.exit(1);
+    return undefined;
+  }
+  return {
+    vapidPublicKey: validVapidPublicKey,
+    vapidPrivateKey: validVapidPrivateKey,
+    vapidSubject: validVapidSubject,
+  };
 };
 
 type OwnerCallFileAppendOptions = {
@@ -1777,6 +1821,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     onError: (message) =>
       console.error(`Failed to refresh in-tmux-by-human list: ${message}`),
   });
+  const consoleWebPush = consoleWebPushOptionsFromConfig(config);
 
   await startWebServer({
     accessToken,
@@ -1784,6 +1829,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     previousAccessTokens: previousListResolution.previous,
     uiDistDir,
     consoleDataOutputDir,
+    ...(consoleWebPush === undefined ? {} : { consoleWebPush }),
     consoleTimeTrackingSelection: config.consoleTimeTrackingSelection,
     consoleActionStoreDir,
     inTmuxDataDir,
