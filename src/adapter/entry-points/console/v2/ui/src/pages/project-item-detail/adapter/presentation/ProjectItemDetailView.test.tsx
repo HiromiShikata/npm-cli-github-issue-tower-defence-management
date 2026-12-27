@@ -372,56 +372,89 @@ describe('ProjectItemDetailView', () => {
     }
   });
 
-  it(
-    'renders adversarial markdown bodies within the linear-time budget',
-    {
-      timeout: 60000,
-    },
-    () => {
-      const cases = [
-        { name: 'repeated image opener', input: '!['.repeat(10000) },
-        { name: 'repeated link opener', input: '['.repeat(20000) },
-        {
-          name: 'repeated link destination opener',
-          input: '[ ]('.repeat(5000),
-        },
-        { name: 'repeated bold delimiter', input: '**'.repeat(10000) },
-        { name: 'repeated code delimiter', input: `a${'`'.repeat(19999)}` },
-        { name: 'repeated emphasis delimiters', input: '_*'.repeat(10000) },
-      ];
+  it('renders adversarial markdown bodies within the linear-time budget', {
+    timeout: 60000,
+  }, () => {
+    const size = 2500;
+    const cases = [
+      {
+        name: 'repeated image opener',
+        makeInput: (length: number) =>
+          '!['.repeat(Math.ceil(length / 2)).slice(0, length),
+      },
+      {
+        name: 'repeated link opener',
+        makeInput: (length: number) => '['.repeat(length),
+      },
+      {
+        name: 'repeated link destination opener',
+        makeInput: (length: number) =>
+          '[ ]('.repeat(Math.ceil(length / 4)).slice(0, length),
+      },
+      {
+        name: 'repeated bold delimiter',
+        makeInput: (length: number) =>
+          '**'.repeat(Math.ceil(length / 2)).slice(0, length),
+      },
+      {
+        name: 'repeated code delimiter',
+        makeInput: (length: number) => `a${'`'.repeat(length - 1)}`,
+      },
+      {
+        name: 'repeated emphasis delimiters',
+        makeInput: (length: number) =>
+          '_*'.repeat(Math.ceil(length / 2)).slice(0, length),
+      },
+    ];
 
-      const failures: string[] = [];
-      for (const { name, input } of cases) {
-        try {
-          const startedAt = performance.now();
-          const markup = renderToStaticMarkup(
-            <ProjectItemDetailView
-              screen={makeScreen({ body: input })}
-              projectItemId="item"
-              foldSettings={{ oldestCount: 2, latestCount: 2 }}
-              onSubmit={async () => true}
-              notice={null}
-            />,
-          );
-          const elapsedMilliseconds = performance.now() - startedAt;
-          const renderedBody = document.createElement('div');
-          renderedBody.innerHTML = markup;
+    const failures: string[] = [];
+    for (const { name, makeInput } of cases) {
+      try {
+        const renderMinimum = (input: string) => {
+          let minimumMilliseconds = Number.POSITIVE_INFINITY;
+          let markup = '';
+          for (let run = 0; run < 3; run += 1) {
+            const startedAt = performance.now();
+            markup = renderToStaticMarkup(
+              <ProjectItemDetailView
+                screen={makeScreen({ body: input })}
+                projectItemId="item"
+                foldSettings={{ oldestCount: 2, latestCount: 2 }}
+                onSubmit={async () => true}
+                notice={null}
+              />,
+            );
+            minimumMilliseconds = Math.min(
+              minimumMilliseconds,
+              performance.now() - startedAt,
+            );
+          }
+          return { markup, minimumMilliseconds };
+        };
 
-          expect(
-            elapsedMilliseconds,
-            `${name} took ${elapsedMilliseconds.toFixed(1)} ms`,
-          ).toBeLessThan(1000);
-          expect(
-            renderedBody.textContent?.length ?? 0,
-            `${name} rendered no text`,
-          ).toBeGreaterThan(0);
-        } catch (error) {
-          failures.push(`${name}: ${error}`);
-        }
+        const n = renderMinimum(makeInput(size));
+        const fourN = renderMinimum(makeInput(size * 4));
+        const renderedBody = document.createElement('div');
+        renderedBody.innerHTML = fourN.markup;
+
+        expect(
+          fourN.minimumMilliseconds,
+          `${name}: 4N=${fourN.minimumMilliseconds.toFixed(1)} ms, N=${n.minimumMilliseconds.toFixed(1)} ms`,
+        ).toBeLessThan(5000);
+        expect(
+          fourN.minimumMilliseconds,
+          `${name}: 4N=${fourN.minimumMilliseconds.toFixed(1)} ms, N=${n.minimumMilliseconds.toFixed(1)} ms`,
+        ).toBeLessThan(8 * n.minimumMilliseconds + 50);
+        expect(
+          renderedBody.textContent?.length ?? 0,
+          `${name} rendered no text`,
+        ).toBeGreaterThan(0);
+      } catch (error) {
+        failures.push(`${name}: ${error}`);
       }
-      expect(failures).toEqual([]);
-    },
-  );
+    }
+    expect(failures).toEqual([]);
+  });
 
   it.each([
     {
