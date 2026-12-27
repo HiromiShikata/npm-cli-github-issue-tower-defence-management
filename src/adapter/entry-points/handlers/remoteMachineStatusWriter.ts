@@ -9,6 +9,8 @@ import {
   parseDiskUsedPercent,
   parseLoadAverages,
   parseMemoryUsedPercent,
+  parseDiskWaitProcessCount,
+  parseSwapUsedPercent,
 } from '../../repositories/ProcHostMetricsRepository';
 import {
   countRunningSubagentsByWorkerKey,
@@ -198,12 +200,14 @@ for my $name (grep { /\A[0-9]/ } visible_names($proc)) {
 }
 `;
 export const REMOTE_SUBAGENT_FACTS_COMMAND = `if command -v perl >/dev/null 2>&1; then exec perl -e '${REMOTE_SUBAGENT_FACTS_PERL_PROGRAM}'; else echo ${REMOTE_SUBAGENT_FACTS_PERL_MISSING_MARKER}; fi`;
-export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/loadavg; echo '${REMOTE_METRICS_SEPARATOR}'; stat -f -c '%b %f %a' /`;
+export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/loadavg; echo '${REMOTE_METRICS_SEPARATOR}'; stat -f -c '%b %f %a' /; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^procs_blocked ' /proc/stat`;
 
 export type RemoteMachineMetrics = {
   memPct: number;
   cpuPct: number;
   diskPct: number;
+  diskWaitProcessCount: number;
+  swapUsedPercent: number | null;
   load: [number, number, number];
 };
 
@@ -214,7 +218,7 @@ export type RemoteSubagentCounts = {
 
 const parseRemoteMetricsOutputSections = (stdout: string): string[] => {
   const sections = stdout.split(/^(?:#TDPM-SEP)\s*$/m);
-  if (sections.length !== 4)
+  if (sections.length !== 5)
     throw new Error('remote metrics sections are malformed');
   return sections;
 };
@@ -232,6 +236,7 @@ export const parseRemoteMetricsOutput = (
   if (stat.length !== 3 || stat.some((value) => !Number.isFinite(value)))
     throw new Error('remote disk sample is malformed');
   const load = parseLoadAverages(sections[2]);
+  const diskWaitProcessCount = parseDiskWaitProcessCount(sections[4]);
   return {
     memPct: parseMemoryUsedPercent(sections[0]),
     cpuPct: cpuUsedPercentFromSamples(
@@ -239,6 +244,8 @@ export const parseRemoteMetricsOutput = (
       parseCpuSample(cpuLines[1]),
     ),
     diskPct: parseDiskUsedPercent(stat[0], stat[1], stat[2]),
+    diskWaitProcessCount,
+    swapUsedPercent: parseSwapUsedPercent(sections[0]),
     load: [load.oneMinute, load.fiveMinute, load.fifteenMinute],
   };
 };
@@ -419,6 +426,8 @@ export type RemoteMachineStatusEntry = {
   memPct: number | null;
   cpuPct: number | null;
   diskPct: number | null;
+  diskWaitProcessCount: number | null;
+  swapUsedPercent: number | null;
   load: [number, number, number] | null;
   capturedAt: string;
   subagentCounts?: {
@@ -514,6 +523,8 @@ export const writeRemoteMachineStatus = async (params: {
       memPct: null,
       cpuPct: null,
       diskPct: null,
+      diskWaitProcessCount: null,
+      swapUsedPercent: null,
       load: null,
       subagentCounts: null,
       capturedAt,
@@ -552,6 +563,8 @@ export const writeRemoteMachineStatus = async (params: {
         memPct: null,
         cpuPct: null,
         diskPct: null,
+        diskWaitProcessCount: null,
+        swapUsedPercent: null,
         load: null,
         subagentCounts: null,
         capturedAt,

@@ -47,6 +47,10 @@ const isStatusEntry = (value: unknown): value is RemoteMachineStatusEntry => {
     (value.memPct === null || typeof value.memPct === 'number') &&
     (value.cpuPct === null || typeof value.cpuPct === 'number') &&
     (value.diskPct === null || typeof value.diskPct === 'number') &&
+    (value.diskWaitProcessCount === null ||
+      typeof value.diskWaitProcessCount === 'number') &&
+    (value.swapUsedPercent === null ||
+      typeof value.swapUsedPercent === 'number') &&
     (load === null ||
       (Array.isArray(load) &&
         load.length === 3 &&
@@ -78,6 +82,8 @@ const host = {
 const metricsOutput = [
   'MemTotal: 1000 kB',
   'MemAvailable: 750 kB',
+  'SwapTotal: 1000 kB',
+  'SwapFree: 750 kB',
   '#TDPM-SEP',
   'cpu  100 0 100 800 0 0 0 0 0 0',
   'cpu  130 0 130 840 0 0 0 0 0 0',
@@ -85,6 +91,8 @@ const metricsOutput = [
   '3.5 2.5 1.5 1/100 200',
   '#TDPM-SEP',
   '1000 200 200',
+  '#TDPM-SEP',
+  'procs_blocked 7',
 ].join('\n');
 
 const encodedMetadata = (content: string): string =>
@@ -138,6 +146,8 @@ describe('remote machine status writer parsing', () => {
       memPct: 25,
       cpuPct: 60,
       diskPct: 80,
+      diskWaitProcessCount: 7,
+      swapUsedPercent: 25,
       load: [3.5, 2.5, 1.5],
     });
   });
@@ -193,16 +203,22 @@ describe('remote machine status writer parsing', () => {
     );
   });
 
-  it('rejects output with only three sections', () => {
+  it('rejects output with four sections', () => {
     expect(() =>
       parseRemoteMetricsOutput(
-        metricsOutput.split('\n#TDPM-SEP\n').slice(0, 3).join('\n#TDPM-SEP\n'),
+        metricsOutput.split('\n#TDPM-SEP\n').slice(0, 4).join('\n#TDPM-SEP\n'),
       ),
     ).toThrow(Error);
   });
 
   it('rejects malformed remote metrics output', () => {
     expect(() => parseRemoteMetricsOutput('MemTotal: 1000 kB')).toThrow(Error);
+  });
+
+  it('includes the procs_blocked read as the fifth remote metrics section', () => {
+    expect(REMOTE_METRICS_COMMAND).toBe(
+      "cat /proc/meminfo; echo '#TDPM-SEP'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '#TDPM-SEP'; cat /proc/loadavg; echo '#TDPM-SEP'; stat -f -c '%b %f %a' /; echo '#TDPM-SEP'; grep '^procs_blocked ' /proc/stat",
+    );
   });
 
   it('builds the exact batch-mode ssh invocation', () => {
@@ -285,6 +301,8 @@ describe('writeRemoteMachineStatus', () => {
           memPct: 25,
           cpuPct: 60,
           diskPct: 80,
+          diskWaitProcessCount: 7,
+          swapUsedPercent: 25,
           load: [3.5, 2.5, 1.5],
           subagentCounts: {
             claudeByIssueUrl: {
@@ -332,6 +350,8 @@ describe('writeRemoteMachineStatus', () => {
       memPct: 25,
       cpuPct: 60,
       diskPct: 80,
+      diskWaitProcessCount: 7,
+      swapUsedPercent: 25,
       subagentCounts: null,
     });
     expect(reportError).toHaveBeenCalledWith(
@@ -412,6 +432,8 @@ describe('writeRemoteMachineStatus', () => {
       memPct: null,
       cpuPct: null,
       diskPct: null,
+      diskWaitProcessCount: null,
+      swapUsedPercent: null,
       load: null,
       subagentCounts: null,
     });
@@ -437,6 +459,8 @@ describe('writeRemoteMachineStatus', () => {
           memPct: 25,
           cpuPct: 60,
           diskPct: 80,
+          diskWaitProcessCount: 7,
+          swapUsedPercent: 25,
           load: [3.5, 2.5, 1.5],
           capturedAt: '2026-11-24T00:00:00.000Z',
         },
@@ -446,6 +470,8 @@ describe('writeRemoteMachineStatus', () => {
           memPct: 30,
           cpuPct: 40,
           diskPct: 50,
+          diskWaitProcessCount: 8,
+          swapUsedPercent: 20,
           load: [1, 2, 3],
           capturedAt: '2026-11-24T00:00:00.000Z',
         },
@@ -473,6 +499,8 @@ describe('writeRemoteMachineStatus', () => {
         memPct: null,
         cpuPct: null,
         diskPct: null,
+        diskWaitProcessCount: null,
+        swapUsedPercent: null,
         load: null,
         subagentCounts: null,
         capturedAt: '2026-11-25T00:00:00.000Z',

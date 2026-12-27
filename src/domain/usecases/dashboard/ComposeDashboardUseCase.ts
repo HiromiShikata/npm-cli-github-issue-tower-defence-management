@@ -38,6 +38,8 @@ export type ComposeDashboardMachineStatus = {
   disks?: ComposeDashboardDisk[] | null;
   load: [number, number, number] | null;
   cycleMinutes: number | null;
+  diskWaitProcessCount: number | null;
+  swapUsedPercent: number | null;
 };
 
 export type ComposeDashboardRemoteMachine = {
@@ -47,6 +49,8 @@ export type ComposeDashboardRemoteMachine = {
   cpuPct: number | null;
   diskPct: number | null;
   load: [number, number, number] | null;
+  diskWaitProcessCount: number | null;
+  swapUsedPercent: number | null;
 };
 
 export type ComposeDashboardInput = {
@@ -215,7 +219,7 @@ export const formatMachineStatusLines = (
       formatComposedAtStamp(composedAtMs),
       STATUS_DOT_DISPLAY_WIDTH + nameWidth,
     ) +
-    ['M', 'C', 'D', 'S', 'cy', 'LA']
+    ['M', 'C', 'D', 'S', 'cy', 'LA', '', '', 'dw', 'sw']
       .map((label) => ` ${padStart(label, 2)}`)
       .join('');
   const formatValue = (value: number | null, isLoad: boolean): string =>
@@ -237,13 +241,19 @@ export const formatMachineStatusLines = (
       forcedRed ||
       numericValues.some(
         ({ value, index }) =>
-          (index < 4 && value >= 90) || (index === 5 && value >= 10),
+          (index < 4 && value >= 90) ||
+          (index === 5 && value >= 10) ||
+          (index === 8 && value >= 10) ||
+          (index === 9 && value >= 90),
       );
     const yellow =
       !red &&
       numericValues.some(
         ({ value, index }) =>
-          (index < 4 && value >= 80) || (index === 5 && value >= 5),
+          (index < 4 && value >= 80) ||
+          (index === 5 && value >= 5) ||
+          (index === 8 && value >= 5) ||
+          (index === 9 && value >= 50),
       );
     const statusDot = red ? '🔴' : yellow ? '🟡' : '🟢';
     const paddedName = padEndByCodePoint(name, nameWidth);
@@ -260,7 +270,7 @@ export const formatMachineStatusLines = (
     machineStatus?.disks?.find((disk) => disk.title === 'S')?.pct ?? null;
   const mainValues =
     machineStatus === null
-      ? Array<number | null>(8).fill(null)
+      ? Array<number | null>(10).fill(null)
       : [
           machineStatus.memPct,
           machineStatus.cpuPct,
@@ -270,6 +280,8 @@ export const formatMachineStatusLines = (
             ? '-'
             : machineStatus.cycleMinutes,
           ...(machineStatus.load ?? [null, null, null]),
+          machineStatus.diskWaitProcessCount,
+          machineStatus.swapUsedPercent,
         ];
   const lines = [header, formatRow('main', mainValues, machineStatus === null)];
   for (const remote of remoteRows) {
@@ -284,8 +296,10 @@ export const formatMachineStatusLines = (
               '-',
               '-',
               ...(remote.load ?? [null, null, null]),
+              remote.diskWaitProcessCount,
+              remote.swapUsedPercent,
             ]
-          : Array<number | null>(8).fill(null),
+          : Array<number | null>(10).fill(null),
         !remote.reachable,
       ),
     );

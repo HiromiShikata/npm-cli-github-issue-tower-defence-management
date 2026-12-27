@@ -7,9 +7,11 @@ import {
   cpuUsedPercentFromSamples,
   cycleMinutesFromFetchTimestamps,
   parseCpuSample,
+  parseDiskWaitProcessCount,
   parseDiskUsedPercent,
   parseLoadAverages,
   parseMemoryUsedPercent,
+  parseSwapUsedPercent,
 } from './ProcHostMetricsRepository';
 
 describe('parseMemoryUsedPercent', () => {
@@ -24,6 +26,42 @@ describe('parseMemoryUsedPercent', () => {
   it('throws when MemTotal is not positive', () => {
     expect(() =>
       parseMemoryUsedPercent('MemTotal: 0 kB\nMemAvailable: 0 kB\n'),
+    ).toThrow();
+  });
+});
+
+describe.each([
+  ['procs_blocked 7\n', 7],
+  ['intr 1\nprocs_blocked 12\n', 12],
+])('parseDiskWaitProcessCount', (statText, expected) => {
+  it('parses the procs_blocked count', () => {
+    expect(parseDiskWaitProcessCount(statText)).toBe(expected);
+  });
+});
+
+describe('parseDiskWaitProcessCount errors', () => {
+  it.each(['cpu 1 2 3\n', 'procs_blocked nope\n'])(
+    'throws when the procs_blocked line is missing or malformed',
+    (statText) => {
+      expect(() => parseDiskWaitProcessCount(statText)).toThrow();
+    },
+  );
+});
+
+describe.each([
+  ['SwapTotal: 1000 kB\nSwapFree: 375 kB\n', 63],
+  ['SwapTotal: 1000 kB\nSwapFree: 376 kB\n', 62],
+  ['SwapTotal: 0 kB\nSwapFree: 0 kB\n', null],
+])('parseSwapUsedPercent', (meminfoText, expected) => {
+  it('computes rounded used percent or null for no swap', () => {
+    expect(parseSwapUsedPercent(meminfoText)).toBe(expected);
+  });
+});
+
+describe('parseSwapUsedPercent errors', () => {
+  it('throws when a swap meminfo line is malformed', () => {
+    expect(() =>
+      parseSwapUsedPercent('SwapTotal: 1000 kB\nSwapFree: malformed kB\n'),
     ).toThrow();
   });
 });
@@ -155,6 +193,20 @@ describe('ProcHostMetricsRepository', () => {
       fiveMinute: 1.0,
       fifteenMinute: 0.5,
     });
+  });
+
+  it('reads disk-wait count and swap used percent from the fake proc directory', () => {
+    fs.writeFileSync(
+      path.join(procDirectory, 'stat'),
+      'cpu  1 2 3 4\nprocs_blocked 7\n',
+    );
+    fs.writeFileSync(
+      path.join(procDirectory, 'meminfo'),
+      'SwapTotal: 1000 kB\nSwapFree: 375 kB\n',
+    );
+    const repository = new ProcHostMetricsRepository(procDirectory);
+    expect(repository.readDiskWaitProcessCount()).toBe(7);
+    expect(repository.readSwapUsedPercent()).toBe(63);
   });
 
   it('reads the df-style disk used percent from the root filesystem statfs', () => {

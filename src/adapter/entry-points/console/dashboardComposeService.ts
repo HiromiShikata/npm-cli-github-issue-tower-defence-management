@@ -54,6 +54,8 @@ export const readRemoteMachineStatus = (
       memPct: asFiniteNumber(entry.memPct),
       cpuPct: asFiniteNumber(entry.cpuPct),
       diskPct: asFiniteNumber(entry.diskPct),
+      diskWaitProcessCount: asFiniteNumber(entry.diskWaitProcessCount),
+      swapUsedPercent: asFiniteNumber(entry.swapUsedPercent),
       load: parseLoad(entry.load),
     });
   }
@@ -280,6 +282,8 @@ const readMachineStatus = (
     memPct: asFiniteNumber(value.memPct),
     cpuPct: asFiniteNumber(value.cpuPct),
     diskPct: asFiniteNumber(value.diskPct),
+    diskWaitProcessCount: asFiniteNumber(value.diskWaitProcessCount),
+    swapUsedPercent: asFiniteNumber(value.swapUsedPercent),
     disks: parseDisks(value.disks),
     load: parseLoad(value.load),
     cycleMinutes,

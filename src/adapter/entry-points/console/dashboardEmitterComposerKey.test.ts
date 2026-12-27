@@ -170,8 +170,8 @@ describe('dashboard emitter filename matches composer lookup key', () => {
       `<tt>${line.replace(/ /g, '&nbsp;')}</tt><br>`;
     const expected =
       [
-        '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>',
-        wrap('🔴main   55 62 93  - 13 16 23 40'),
+        '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dw&nbsp;sw</tt><br>',
+        wrap('🔴main   55 62 93  - 13 16 23 40  ?  ?'),
         wrap('      1  1  2  1  1  0  0  0  0  0  0'),
         wrap('  pj td ao fl pp ws dp 🔴 🟡 1h 3h 5h'),
         wrap(
