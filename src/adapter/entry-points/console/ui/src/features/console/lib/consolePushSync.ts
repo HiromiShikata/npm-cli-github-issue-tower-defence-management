@@ -1,7 +1,4 @@
-import {
-  parseComments,
-  storeLocalItemDetailCopies,
-} from './consoleApi';
+import { parseComments, storeLocalItemDetailCopies } from './consoleApi';
 import {
   listStoredConsoleProjectCodes,
   readStoredConsoleLists,
@@ -33,7 +30,9 @@ const fetchUpdatedItemDetail = async (
     throw new Error(`HTTP ${bodyResponse.status} for item body ${itemUrl}`);
   }
   if (commentsResponse.ok === false) {
-    throw new Error(`HTTP ${commentsResponse.status} for item comments ${itemUrl}`);
+    throw new Error(
+      `HTTP ${commentsResponse.status} for item comments ${itemUrl}`,
+    );
   }
   const [bodyPayload, commentsPayload] = await Promise.all([
     bodyResponse.json(),
@@ -130,7 +129,9 @@ export const handleConsolePush = async (input: {
           },
           signal: new AbortController().signal,
         });
-        failures.push(...(await fetchUpdatedItemDetails(input, [...updatedItemUrls])));
+        failures.push(
+          ...(await fetchUpdatedItemDetails(input, [...updatedItemUrls])),
+        );
         updatedItemUrls.clear();
       } catch (error) {
         failures.push(error);

@@ -144,7 +144,8 @@ describe('handleConsolePush updated item detail copies', () => {
       const item = updatedItems.find((candidate) =>
         requestUrl.endsWith(encodeURIComponent(candidate.itemUrl)),
       );
-      if (item === undefined) throw new Error(`unexpected request: ${requestUrl}`);
+      if (item === undefined)
+        throw new Error(`unexpected request: ${requestUrl}`);
       itemUrlsRequested.push(item.itemUrl);
       return itemResponse(item, requestUrl);
     });
@@ -171,7 +172,9 @@ describe('handleConsolePush updated item detail copies', () => {
       });
     }
     expect(itemUrlsRequested).toEqual(
-      expect.arrayContaining(updatedItems.flatMap((item) => [item.itemUrl, item.itemUrl])),
+      expect.arrayContaining(
+        updatedItems.flatMap((item) => [item.itemUrl, item.itemUrl]),
+      ),
     );
     expect(itemUrlsRequested).not.toContain(notUpdatedItemUrl);
     expect(showNotification).toHaveBeenCalledWith(
@@ -211,7 +214,8 @@ describe('handleConsolePush updated item detail copies', () => {
       const item = items.find((candidate) =>
         requestUrl.endsWith(encodeURIComponent(candidate.itemUrl)),
       );
-      if (item === undefined) throw new Error(`unexpected request: ${requestUrl}`);
+      if (item === undefined)
+        throw new Error(`unexpected request: ${requestUrl}`);
       if (item.id === 202 && requestUrl.startsWith('/api/comments?')) {
         return new Response('failure', { status: 500 });
       }
@@ -226,7 +230,9 @@ describe('handleConsolePush updated item detail copies', () => {
     await expect(readLocalItemDetailCopies(items[0].itemUrl)).resolves.toEqual(
       expect.objectContaining({ body: items[0].body }),
     );
-    await expect(readLocalItemDetailCopies(items[1].itemUrl)).resolves.toBeNull();
+    await expect(
+      readLocalItemDetailCopies(items[1].itemUrl),
+    ).resolves.toBeNull();
     expect(showNotification).toHaveBeenCalledWith(
       'TDPM console',
       expect.objectContaining({ tag: CONSOLE_PUSH_NOTIFICATION_TAG }),
@@ -255,7 +261,8 @@ describe('handleConsolePush updated item detail copies', () => {
       const item = items.find((candidate) =>
         requestUrl.endsWith(encodeURIComponent(candidate.itemUrl)),
       );
-      if (item === undefined) throw new Error(`unexpected request: ${requestUrl}`);
+      if (item === undefined)
+        throw new Error(`unexpected request: ${requestUrl}`);
       const requestCount = requestCounts.get(item.itemUrl) ?? 0;
       if (requestCount === 0) {
         activeItems += 1;

@@ -89,16 +89,17 @@ describe('useConsoleTabData list revision prefetch after store sync', () => {
       ];
       await writeStoredConsoleLists(lists(10, oldItems));
 
-      global.fetch = jest.fn(async () =>
-        new Response(
-          JSON.stringify({
-            revision: 10,
-            mode: 'delta',
-            tabs: {},
-            removedTabs: [],
-          }),
-          { status: 200 },
-        ),
+      global.fetch = jest.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              revision: 10,
+              mode: 'delta',
+              tabs: {},
+              removedTabs: [],
+            }),
+            { status: 200 },
+          ),
       ) as unknown as typeof fetch;
 
       const { result } = renderHook(() => useConsoleTabData('acme'));
