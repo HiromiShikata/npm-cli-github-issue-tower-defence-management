@@ -24,6 +24,7 @@ import {
   inboundNewTaskTitleOf,
   inboundTaskBodyPartsOf,
   inboundTaskCommentHeaderOf,
+  isInboundNewTaskBodyOf,
   isInboundTaskCommentBody,
 } from '../../domain/services/inboundMessage/inboundTaskComment';
 import type {
@@ -1247,6 +1248,14 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     if (body !== null && body.includes(header)) return true;
     const comments = await this.issueCommentsOf(issueUrl);
     return comments.some((comment) => comment.body.includes(header));
+  }
+
+  async issueCreatedFromInboundMessage(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<boolean> {
+    const body = await this.issueBodyOf(issueUrl);
+    return body !== null && isInboundNewTaskBodyOf(body, message);
   }
 
   async findTaskCreatedFromInboundMessage(input: {

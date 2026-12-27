@@ -55,9 +55,16 @@ export const inboundTriageRecordsOf = (input: {
         issueUrl: outcome.issueUrl,
         message: cappedMessage,
       });
+    else if (outcome.outcome === 'taskCreated')
+      records.push({
+        recordedAtIso: input.recordedAtIso,
+        category: 'action',
+        issueUrl: outcome.issueUrl,
+        issueCreatedByTriage: true,
+        message: cappedMessage,
+      });
     else if (
       outcome.outcome === 'actionOnExistingTask' ||
-      outcome.outcome === 'taskCreated' ||
       outcome.outcome === 'threadMatchedWoken'
     )
       records.push({

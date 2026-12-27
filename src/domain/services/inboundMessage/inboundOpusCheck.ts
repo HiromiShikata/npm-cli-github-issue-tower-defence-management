@@ -9,6 +9,16 @@ export type InboundOpusError = {
   correctIssueUrl: string | null;
   reason: string;
 };
+export const isInboundOpusErrorForTriageCreatedIssue = (input: {
+  error: InboundOpusError;
+  record: InboundTriageRecord | null;
+}): boolean =>
+  input.record !== null &&
+  input.record.message.messageId === input.error.messageId &&
+  input.record.issueCreatedByTriage === true &&
+  input.record.issueUrl !== null &&
+  input.error.correctIssueUrl === input.record.issueUrl &&
+  input.error.correctCategory !== 'ignore';
 export const INBOUND_OPUS_CHECK_ERROR_KEYS = [
   'messageId',
   'correctCategory',
@@ -41,7 +51,15 @@ export const buildInboundOpusCheckPrompt = (input: {
         `subject: ${record.message.subject}`,
         `body: ${record.message.body}`,
         `Haiku category: ${record.category}`,
-        `linked issue: ${record.issueUrl ?? 'none'}`,
+        `linked issue: ${
+          record.issueUrl === null
+            ? 'none'
+            : `${record.issueUrl}${
+                record.issueCreatedByTriage === true
+                  ? ' (created by the Haiku action triage of this message; it did not exist when this message was triaged, so it is not a candidate task)'
+                  : ''
+              }`
+        }`,
       ].join('\n'),
     ),
     'Output only JSON, no prose, no code fence, as a JSON array shaped as:',

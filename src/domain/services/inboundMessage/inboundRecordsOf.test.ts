@@ -78,6 +78,80 @@ describe('inbound records', () => {
     );
     expect(records[0].message.body).toHaveLength(4000);
   });
+  it.each([
+    {
+      name: 'taskCreated',
+      outcome: {
+        outcome: 'taskCreated' as const,
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
+      },
+      expected: { category: 'action' as const, issueCreatedByTriage: true },
+    },
+    {
+      name: 'actionOnExistingTask',
+      outcome: {
+        outcome: 'actionOnExistingTask' as const,
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/4',
+      },
+      expected: { category: 'action' as const },
+    },
+    {
+      name: 'threadMatchedWoken',
+      outcome: {
+        outcome: 'threadMatchedWoken' as const,
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/5',
+        createdTask: false,
+      },
+      expected: { category: 'action' as const },
+    },
+    {
+      name: 'ownerReplyTaskRouted',
+      outcome: {
+        outcome: 'ownerReplyTaskRouted' as const,
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/6',
+        ownerReplyIssueUrl:
+          'https://github.com/example-org/example-tasks/issues/6',
+        createdOwnerReplyTask: false,
+      },
+      expected: { category: 'action' as const },
+    },
+    {
+      name: 'recorded legacy record',
+      outcome: {
+        outcome: 'recorded' as const,
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/7',
+      },
+      expected: { category: 'record' as const },
+    },
+  ])(
+    'maps $name with the triage-created marker contract',
+    ({ outcome, expected }) => {
+      const messageValue = message(`marker-${outcome.outcome}`);
+      const record = inboundTriageRecordsOf({
+        outcomes: [
+          {
+            messageKey: inboundMessageKeyOf(messageValue),
+            ...outcome,
+          },
+        ],
+        messages: [messageValue],
+        recordedAtIso: '2026-12-13T01:00:00.000Z',
+      })[0];
+
+      expect(record).toEqual({
+        recordedAtIso: '2026-12-13T01:00:00.000Z',
+        category: expected.category,
+        issueUrl:
+          outcome.outcome === 'ownerReplyTaskRouted'
+            ? outcome.ownerReplyIssueUrl
+            : outcome.issueUrl,
+        message: messageValue,
+        ...(expected.issueCreatedByTriage
+          ? { issueCreatedByTriage: true }
+          : {}),
+      });
+    },
+  );
   it('maps every waking outcome to its reason and message source', () => {
     const messages = [message('m-1'), message('m-2'), message('m-3')];
     const cases: {

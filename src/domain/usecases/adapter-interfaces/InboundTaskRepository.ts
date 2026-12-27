@@ -56,6 +56,10 @@ export interface InboundTaskRepository {
     issueUrl: string,
     message: InboundMessage,
   ): Promise<boolean>;
+  issueCreatedFromInboundMessage?(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<boolean>;
   findTaskCreatedFromInboundMessage?(input: {
     taskRepository: string;
     message: InboundMessage;
