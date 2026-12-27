@@ -1992,7 +1992,7 @@ describe('ConsoleItemDetailContainer', () => {
     );
     expect(operations.issueRename).not.toHaveBeenCalled();
     const queued = onQueueAction.mock.calls[0][0];
-    await queued.commit(0);
+    void queued.commit(0);
     expect(operations.issueRename).toHaveBeenCalledWith(
       issueItem,
       'Renamed issue title',

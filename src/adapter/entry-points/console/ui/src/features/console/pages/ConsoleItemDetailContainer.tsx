@@ -887,10 +887,15 @@ export const ConsoleItemDetailContainer = ({
   };
 
   const issueRename = useCallback(
-    async (newTitle: string) => {
-      await operations.issueRename(item, newTitle);
+    (newTitle: string): Promise<void> => {
+      onQueueAction({
+        kind: { type: 'issue_rename' },
+        item,
+        commit: () => operations.issueRename(item, newTitle),
+      });
+      return Promise.resolve();
     },
-    [item, operations],
+    [item, onQueueAction, operations],
   );
 
   const toggleBodyCheckbox = useCallback(

@@ -20,7 +20,8 @@ export type ConsoleActionKind =
   | { type: 'ok_and_awaiting_workspace' }
   | { type: 'confirmed_and_close' }
   | { type: 'delete_all_comments' }
-  | { type: 'reactivation_trigger' };
+  | { type: 'reactivation_trigger' }
+  | { type: 'issue_rename' };
 
 export const ACTION_TOAST_DELAY_MS = 5000;
 
@@ -96,6 +97,8 @@ export const actionToastMessage = (
       return 'Deleted all comments';
     case 'reactivation_trigger':
       return 'Reactivation Trigger saved';
+    case 'issue_rename':
+      return 'Title renamed';
   }
 };
 
@@ -128,6 +131,8 @@ export const actionToastColor = (
     case 'delete_all_comments':
       return 'red';
     case 'reactivation_trigger':
+      return 'blue';
+    case 'issue_rename':
       return 'blue';
   }
 };
