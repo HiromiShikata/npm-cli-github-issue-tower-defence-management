@@ -266,7 +266,7 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     expect(launch?.[2]?.env).toMatchObject({ AW_RUN_LOCAL_ONLY: '1' });
   });
 
-  it('warns once and proceeds without the admission environment when probing is rejected', async () => {
+  it('warns once and does not prepare or launch when probing is rejected', async () => {
     const harness = createCpuLoadHarness();
     harness.getDispatchHostLoads.mockRejectedValue(
       new Error('probe unavailable'),
@@ -281,7 +281,20 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     expect(console.warn).toHaveBeenCalledWith(
       `The dispatch host load probe for ${ISSUE_URL} failed: probe unavailable`,
     );
-    const [launch] = workerLaunchCallsOf(harness.runCommand.mock.calls);
-    expect(launch?.[2]?.env).not.toHaveProperty('AW_CPU_LOAD_ADMITTED_HOSTS');
+    expect(harness.issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(workerLaunchCallsOf(harness.runCommand.mock.calls)).toHaveLength(0);
+  });
+
+  it('does not re-probe or prepare or launch a second candidate after a target probe failure', async () => {
+    const harness = createCpuLoadHarness();
+    harness.getDispatchHostLoads.mockRejectedValue(
+      new Error('probe unavailable'),
+    );
+
+    await harness.useCase.run({ ...parameters });
+
+    expect(harness.getDispatchHostLoads).toHaveBeenCalledTimes(1);
+    expect(harness.issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(workerLaunchCallsOf(harness.runCommand.mock.calls)).toHaveLength(0);
   });
 });
