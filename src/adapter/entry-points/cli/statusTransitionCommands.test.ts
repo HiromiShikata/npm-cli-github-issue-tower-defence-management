@@ -8,7 +8,9 @@ import type { BackfillCandidateIssue } from '../../../domain/usecases/selectBack
 import {
   backfillStatusTransitionsOfIssues,
   parseBackfillSince,
+  repositoryKeysOf,
   renderStatusTransitionCsvOfFile,
+  searchIssueSummariesOfRepositories,
 } from './statusTransitionCommands';
 
 const issueUrlOf = (number: number): string =>
@@ -119,6 +121,210 @@ describe('parseBackfillSince', () => {
         outcome: testCase.expectedValue ?? invalidMessageOf(testCase.input),
       })),
     );
+  });
+});
+
+describe('repositoryKeysOf', () => {
+  test('returns cached and stored repository keys in order without duplicates', () => {
+    const cases: {
+      name: string;
+      issueUrls: string[];
+      storedIssueUrls: string[];
+      expectedRepositoryKeys: string[];
+    }[] = [
+      {
+        name: 'cached-only',
+        issueUrls: [
+          'https://github.com/example-org/example-repo/issues/1',
+          'https://github.com/example-org/other-repo/issues/2',
+        ],
+        storedIssueUrls: [],
+        expectedRepositoryKeys: [
+          'example-org/example-repo',
+          'example-org/other-repo',
+        ],
+      },
+      {
+        name: 'stored-only',
+        issueUrls: [],
+        storedIssueUrls: [
+          'https://github.com/example-org/stored-repo/issues/3',
+        ],
+        expectedRepositoryKeys: ['example-org/stored-repo'],
+      },
+      {
+        name: 'both with overlap',
+        issueUrls: [
+          'https://github.com/example-org/example-repo/issues/1',
+          'https://github.com/example-org/example-repo/issues/2',
+        ],
+        storedIssueUrls: [
+          'https://github.com/example-org/example-repo/issues/3',
+          'https://github.com/example-org/stored-repo/issues/4',
+        ],
+        expectedRepositoryKeys: [
+          'example-org/example-repo',
+          'example-org/stored-repo',
+        ],
+      },
+    ];
+
+    const outcomes = cases.map((testCase) => ({
+      name: testCase.name,
+      repositoryKeys: repositoryKeysOf(testCase),
+    }));
+
+    expect(outcomes).toEqual(
+      cases.map((testCase) => ({
+        name: testCase.name,
+        repositoryKeys: testCase.expectedRepositoryKeys,
+      })),
+    );
+  });
+
+  test('throws for an invalid issue URL', () => {
+    const cases = [
+      {
+        issueUrls: ['https://example.com/example-org/example-repo/issues/1'],
+        storedIssueUrls: [],
+      },
+      {
+        issueUrls: [],
+        storedIssueUrls: ['https://github.com/example-org/example-repo/pull/1'],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(() => repositoryKeysOf(testCase)).toThrow(Error);
+    }
+  });
+});
+
+describe('searchIssueSummariesOfRepositories', () => {
+  const pageOf = (input: { remaining: number; nodes: unknown[] }) => ({
+    search: {
+      pageInfo: { hasNextPage: false, endCursor: null },
+      nodes: input.nodes,
+    },
+    rateLimit: { remaining: input.remaining },
+  });
+
+  const issueOf = (number: number) => ({
+    url: `https://github.com/example-org/example-repo/issues/${number}`,
+    createdAt: '2026-01-10T00:00:00Z',
+    updatedAt: '2026-01-10T00:00:00Z',
+  });
+
+  test('searches each repository and combines its issues and counts', async () => {
+    const responses = new Map([
+      [
+        'example-org/example-repo',
+        pageOf({ remaining: 90, nodes: [issueOf(1)] }),
+      ],
+      [
+        'example-org/other-repo',
+        pageOf({
+          remaining: 80,
+          nodes: [
+            {
+              ...issueOf(2),
+              url: 'https://github.com/example-org/other-repo/issues/2',
+            },
+            {
+              ...issueOf(3),
+              url: 'https://github.com/example-org/other-repo/issues/3',
+            },
+          ],
+        }),
+      ],
+    ]);
+    const fetchGraphql = jest.fn(async (query: string) => {
+      const repositoryKey = [...responses.keys()].find((key) =>
+        query.includes(`repo:${key} is:issue`),
+      );
+      return responses.get(repositoryKey as string);
+    });
+
+    const result = await searchIssueSummariesOfRepositories({
+      repositoryKeys: [...responses.keys()],
+      since: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      initialRemainingGraphqlRequestCount: null,
+      fetchGraphql,
+    });
+
+    expect(result).toEqual({
+      issues: [
+        issueOf(1),
+        {
+          ...issueOf(2),
+          url: 'https://github.com/example-org/other-repo/issues/2',
+        },
+        {
+          ...issueOf(3),
+          url: 'https://github.com/example-org/other-repo/issues/3',
+        },
+      ],
+      graphqlCallCount: 2,
+      stoppedForRateLimit: false,
+      unsearchedRepositoryKeys: [],
+      searchedIssueCountByRepositoryKey: {
+        'example-org/example-repo': 1,
+        'example-org/other-repo': 2,
+      },
+    });
+    expect(fetchGraphql).toHaveBeenCalledTimes(2);
+  });
+
+  test('carries the quota across repositories and stops before the next repository', async () => {
+    const fetchGraphql = jest.fn(async () =>
+      pageOf({ remaining: 9, nodes: [issueOf(1)] }),
+    );
+
+    const result = await searchIssueSummariesOfRepositories({
+      repositoryKeys: ['example-org/example-repo', 'example-org/other-repo'],
+      since: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      initialRemainingGraphqlRequestCount: null,
+      fetchGraphql,
+    });
+
+    expect(result).toEqual({
+      issues: [issueOf(1)],
+      graphqlCallCount: 1,
+      stoppedForRateLimit: true,
+      unsearchedRepositoryKeys: ['example-org/other-repo'],
+      searchedIssueCountByRepositoryKey: {
+        'example-org/example-repo': 1,
+      },
+    });
+    expect(fetchGraphql).toHaveBeenCalledTimes(1);
+  });
+
+  test('does not search any repository when the initial quota is below the floor', async () => {
+    const fetchGraphql = jest.fn(async () =>
+      pageOf({ remaining: 90, nodes: [] }),
+    );
+
+    const result = await searchIssueSummariesOfRepositories({
+      repositoryKeys: ['example-org/example-repo', 'example-org/other-repo'],
+      since: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      initialRemainingGraphqlRequestCount: 9,
+      fetchGraphql,
+    });
+
+    expect(result).toEqual({
+      issues: [],
+      graphqlCallCount: 0,
+      stoppedForRateLimit: true,
+      unsearchedRepositoryKeys: [
+        'example-org/example-repo',
+        'example-org/other-repo',
+      ],
+      searchedIssueCountByRepositoryKey: {},
+    });
+    expect(fetchGraphql).not.toHaveBeenCalled();
   });
 });
 

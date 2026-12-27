@@ -135,6 +135,7 @@ describe('fetchRepositoryIssueSummariesUpdatedSince', () => {
         ],
         graphqlCallCount: 2,
         stoppedForRateLimit: false,
+        remainingGraphqlRequestCount: 99,
       },
       callCount: 2,
       queries: [
@@ -173,5 +174,68 @@ describe('fetchRepositoryIssueSummariesUpdatedSince', () => {
     expect(result.stoppedForRateLimit).toBe(true);
     expect(result.graphqlCallCount).toBe(1);
     expect(fetchGraphql).toHaveBeenCalledTimes(1);
+  });
+
+  test('applies the rate-limit floor before the first request and returns the last remaining count', async () => {
+    const cases: {
+      name: string;
+      initialRemainingGraphqlRequestCount: number | null;
+      responses: unknown[];
+      expectedCallCount: number;
+      expectedStoppedForRateLimit: boolean;
+      expectedRemainingGraphqlRequestCount: number | null;
+    }[] = [
+      {
+        name: 'stops when the initial count is below the floor',
+        initialRemainingGraphqlRequestCount: 9,
+        responses: [],
+        expectedCallCount: 0,
+        expectedStoppedForRateLimit: true,
+        expectedRemainingGraphqlRequestCount: null,
+      },
+      {
+        name: 'makes the first request when the initial count is at the floor',
+        initialRemainingGraphqlRequestCount: 10,
+        responses: [
+          pageOf({
+            hasNextPage: false,
+            endCursor: null,
+            remaining: 8,
+            nodes: [],
+          }),
+        ],
+        expectedCallCount: 1,
+        expectedStoppedForRateLimit: false,
+        expectedRemainingGraphqlRequestCount: 8,
+      },
+    ];
+
+    for (const testCase of cases) {
+      const responses = [...testCase.responses];
+      const fetchGraphql = jest.fn(async () => responses.shift());
+
+      const result = await fetchRepositoryIssueSummariesUpdatedSince({
+        owner: 'example-org',
+        repo: 'example-repo',
+        since: '2026-01-10',
+        graphqlRateLimitFloor: 10,
+        initialRemainingGraphqlRequestCount:
+          testCase.initialRemainingGraphqlRequestCount,
+        fetchGraphql,
+      });
+
+      expect({
+        name: testCase.name,
+        callCount: fetchGraphql.mock.calls.length,
+        stoppedForRateLimit: result.stoppedForRateLimit,
+        remainingGraphqlRequestCount: result.remainingGraphqlRequestCount,
+      }).toEqual({
+        name: testCase.name,
+        callCount: testCase.expectedCallCount,
+        stoppedForRateLimit: testCase.expectedStoppedForRateLimit,
+        remainingGraphqlRequestCount:
+          testCase.expectedRemainingGraphqlRequestCount,
+      });
+    }
   });
 });
