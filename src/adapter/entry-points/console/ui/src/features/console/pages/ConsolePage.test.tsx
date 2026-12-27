@@ -322,13 +322,14 @@ describe('ConsolePage queued story writes', () => {
     },
   ];
 
-  it('does not send any story write before the undo window expires', async () => {
-    jest.useFakeTimers();
-    try {
-      for (const action of storyWriteActions) {
+  it.each(storyWriteActions)(
+    'does not send any $name story write before the undo window expires',
+    async ({ invoke }) => {
+      jest.useFakeTimers();
+      try {
         const fetchMock = installStoryWriteFetch();
         const view = await renderStories();
-        action.invoke(view);
+        invoke(view);
         await act(async () => {
           await Promise.resolve();
         });
@@ -336,11 +337,11 @@ describe('ConsolePage queued story writes', () => {
           fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST'),
         ).toHaveLength(0);
         view.unmount();
+      } finally {
+        jest.useRealTimers();
       }
-    } finally {
-      jest.useRealTimers();
-    }
-  });
+    },
+  );
 
   it('keeps story controls enabled and closes story write dialogs immediately', async () => {
     jest.useFakeTimers();
@@ -357,9 +358,12 @@ describe('ConsolePage queued story writes', () => {
           target: { value: 'New story' },
         },
       );
-      fireEvent.click(
-        dialog.querySelector('button[type="submit"]') as HTMLButtonElement,
-      );
+      await act(async () => {
+        fireEvent.click(
+          dialog.querySelector('button[type="submit"]') as HTMLButtonElement,
+        );
+        await Promise.resolve();
+      });
       expect(view.queryByRole('dialog', { name: 'Add story' })).toBeNull();
       expect(view.getByRole('button', { name: 'Sort by color' })).toBeEnabled();
       expect(
@@ -499,12 +503,8 @@ describe('ConsolePage queued story writes', () => {
       ).toHaveLength(1);
 
       postResponses[0]();
-      await act(async () => {
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-      expect(postResponses).toHaveLength(2);
-      expect(view.getByText('Renamed story')).toBeInTheDocument();
+      await waitFor(() => expect(postResponses).toHaveLength(2));
+      expect(view.getByText('Later description')).toBeInTheDocument();
     } finally {
       jest.useRealTimers();
     }
@@ -4205,6 +4205,9 @@ describe('ConsolePage', () => {
       fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
       fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
       fireEvent.click(view.getByRole('button', { name: 'RED' }));
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+      });
       await waitFor(() => {
         expect(
           view.getByRole('button', { name: 'Sort by color' }),
