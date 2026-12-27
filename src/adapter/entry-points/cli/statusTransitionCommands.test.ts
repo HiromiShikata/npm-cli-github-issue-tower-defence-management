@@ -201,53 +201,81 @@ describe('repositoryKeysOf', () => {
 });
 
 describe('searchIssueSummariesOfRepositories', () => {
-  const pageOf = (input: { remaining: number; nodes: unknown[] }) => ({
+  type RoundThreeRepositorySearchInput = {
+    repositoryKeys: string[];
+    projectId: string;
+    since: string;
+    until: string;
+    graphqlRateLimitFloor: number;
+    initialRemainingGraphqlRequestCount: number | null;
+    fetchGraphql: (query: string) => Promise<unknown>;
+  };
+
+  type RoundThreeRepositorySearchResult = {
+    issues: Array<{ url: string; createdAt: string; updatedAt: string | null }>;
+    graphqlCallCount: number;
+    stoppedForRateLimit: boolean;
+    unsearchedRepositoryKeys: string[];
+    truncatedDaysByRepositoryKey: Record<string, string[]>;
+    searchedIssueCountByRepositoryKey: Record<string, number>;
+  };
+
+  const searchIssueSummariesOfRepositoriesForRoundThree =
+    searchIssueSummariesOfRepositories as unknown as (
+      input: RoundThreeRepositorySearchInput,
+    ) => Promise<RoundThreeRepositorySearchResult>;
+
+  const pageOf = (input: {
+    remaining: number;
+    nodes: unknown[];
+    issueCount?: number;
+  }) => ({
     search: {
+      issueCount: input.issueCount ?? input.nodes.length,
       pageInfo: { hasNextPage: false, endCursor: null },
       nodes: input.nodes,
     },
     rateLimit: { remaining: input.remaining },
   });
 
-  const issueOf = (number: number) => ({
+  const issueOf = (number: number, repository = 'example-repo') => ({
+    url: `https://github.com/example-org/${repository}/issues/${number}`,
+    createdAt: '2026-01-10T00:00:00Z',
+    updatedAt: '2026-01-10T00:00:00Z',
+    projectItems: { nodes: [{ project: { id: 'PVT_example_1' } }] },
+  });
+
+  const issueSummaryOf = (number: number) => ({
     url: `https://github.com/example-org/example-repo/issues/${number}`,
     createdAt: '2026-01-10T00:00:00Z',
     updatedAt: '2026-01-10T00:00:00Z',
   });
 
-  test('searches each repository and combines its issues and counts', async () => {
+  test('passes project and day windows into each repository query and reports truncation', async () => {
     const responses = new Map([
       [
         'example-org/example-repo',
-        pageOf({ remaining: 90, nodes: [issueOf(1)] }),
+        pageOf({ remaining: 90, issueCount: 2, nodes: [issueOf(1)] }),
       ],
       [
         'example-org/other-repo',
-        pageOf({
-          remaining: 80,
-          nodes: [
-            {
-              ...issueOf(2),
-              url: 'https://github.com/example-org/other-repo/issues/2',
-            },
-            {
-              ...issueOf(3),
-              url: 'https://github.com/example-org/other-repo/issues/3',
-            },
-          ],
-        }),
+        pageOf({ remaining: 80, nodes: [issueOf(2, 'other-repo')] }),
       ],
     ]);
+    const queries: string[] = [];
     const fetchGraphql = jest.fn(async (query: string) => {
+      queries.push(query);
       const repositoryKey = [...responses.keys()].find((key) =>
         query.includes(`repo:${key} is:issue`),
       );
       return responses.get(repositoryKey as string);
     });
 
-    const result = await searchIssueSummariesOfRepositories({
+    const result = await searchIssueSummariesOfRepositoriesForRoundThree({
       repositoryKeys: [...responses.keys()],
+      projectId: 'PVT_example_1',
       since: '2026-01-10',
+      until: '2026-01-10',
       graphqlRateLimitFloor: 10,
       initialRemainingGraphqlRequestCount: null,
       fetchGraphql,
@@ -255,60 +283,69 @@ describe('searchIssueSummariesOfRepositories', () => {
 
     expect(result).toEqual({
       issues: [
-        issueOf(1),
         {
-          ...issueOf(2),
-          url: 'https://github.com/example-org/other-repo/issues/2',
+          url: 'https://github.com/example-org/example-repo/issues/1',
+          createdAt: '2026-01-10T00:00:00Z',
+          updatedAt: '2026-01-10T00:00:00Z',
         },
         {
-          ...issueOf(3),
-          url: 'https://github.com/example-org/other-repo/issues/3',
+          url: 'https://github.com/example-org/other-repo/issues/2',
+          createdAt: '2026-01-10T00:00:00Z',
+          updatedAt: '2026-01-10T00:00:00Z',
         },
       ],
       graphqlCallCount: 2,
       stoppedForRateLimit: false,
       unsearchedRepositoryKeys: [],
+      truncatedDaysByRepositoryKey: {
+        'example-org/example-repo': ['2026-01-10'],
+      },
       searchedIssueCountByRepositoryKey: {
         'example-org/example-repo': 1,
-        'example-org/other-repo': 2,
+        'example-org/other-repo': 1,
       },
     });
-    expect(fetchGraphql).toHaveBeenCalledTimes(2);
+    expect(queries[0]).toContain(
+      'repo:example-org/example-repo is:issue updated:2026-01-10..2026-01-10',
+    );
+    expect(queries[0]).toContain('PVT_example_1');
+    expect(queries[1]).toContain(
+      'repo:example-org/other-repo is:issue updated:2026-01-10..2026-01-10',
+    );
   });
 
-  test('carries the quota across repositories and stops before the next repository', async () => {
+  test('carries quota across repositories and lists the repository left unsearched', async () => {
     const fetchGraphql = jest.fn(async () =>
       pageOf({ remaining: 9, nodes: [issueOf(1)] }),
     );
-
-    const result = await searchIssueSummariesOfRepositories({
+    const result = await searchIssueSummariesOfRepositoriesForRoundThree({
       repositoryKeys: ['example-org/example-repo', 'example-org/other-repo'],
+      projectId: 'PVT_example_1',
       since: '2026-01-10',
+      until: '2026-01-10',
       graphqlRateLimitFloor: 10,
       initialRemainingGraphqlRequestCount: null,
       fetchGraphql,
     });
 
     expect(result).toEqual({
-      issues: [issueOf(1)],
+      issues: [issueSummaryOf(1)],
       graphqlCallCount: 1,
       stoppedForRateLimit: true,
       unsearchedRepositoryKeys: ['example-org/other-repo'],
-      searchedIssueCountByRepositoryKey: {
-        'example-org/example-repo': 1,
-      },
+      truncatedDaysByRepositoryKey: {},
+      searchedIssueCountByRepositoryKey: { 'example-org/example-repo': 1 },
     });
     expect(fetchGraphql).toHaveBeenCalledTimes(1);
   });
 
-  test('does not search any repository when the initial quota is below the floor', async () => {
-    const fetchGraphql = jest.fn(async () =>
-      pageOf({ remaining: 90, nodes: [] }),
-    );
-
-    const result = await searchIssueSummariesOfRepositories({
+  test('does not search repositories when the initial quota is below the floor', async () => {
+    const fetchGraphql = jest.fn();
+    const result = await searchIssueSummariesOfRepositoriesForRoundThree({
       repositoryKeys: ['example-org/example-repo', 'example-org/other-repo'],
+      projectId: 'PVT_example_1',
       since: '2026-01-10',
+      until: '2026-01-10',
       graphqlRateLimitFloor: 10,
       initialRemainingGraphqlRequestCount: 9,
       fetchGraphql,
@@ -322,6 +359,7 @@ describe('searchIssueSummariesOfRepositories', () => {
         'example-org/example-repo',
         'example-org/other-repo',
       ],
+      truncatedDaysByRepositoryKey: {},
       searchedIssueCountByRepositoryKey: {},
     });
     expect(fetchGraphql).not.toHaveBeenCalled();

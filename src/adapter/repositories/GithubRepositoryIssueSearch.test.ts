@@ -10,36 +10,71 @@ const pageOf = (input: {
   hasNextPage: boolean;
   endCursor: string | null;
   remaining: number;
+  issueCount?: number;
   nodes: unknown[];
 }) => ({
   search: {
-    pageInfo: {
-      hasNextPage: input.hasNextPage,
-      endCursor: input.endCursor,
-    },
+    issueCount: input.issueCount ?? input.nodes.length,
+    pageInfo: { hasNextPage: input.hasNextPage, endCursor: input.endCursor },
     nodes: input.nodes,
   },
   rateLimit: { remaining: input.remaining },
 });
 
+type RoundThreeSearchInput = {
+  owner: string;
+  repo: string;
+  projectId: string;
+  since: string;
+  until: string;
+  graphqlRateLimitFloor: number;
+  initialRemainingGraphqlRequestCount?: number | null;
+  fetchGraphql: (query: string) => Promise<unknown>;
+};
+
+type RoundThreeSearchResult = {
+  issues: Array<{ url: string; createdAt: string; updatedAt: string | null }>;
+  graphqlCallCount: number;
+  stoppedForRateLimit: boolean;
+  remainingGraphqlRequestCount: number | null;
+  truncatedDays: string[];
+};
+
+const fetchRepositoryIssueSummariesUpdatedSinceForRoundThree =
+  fetchRepositoryIssueSummariesUpdatedSince as unknown as (
+    input: RoundThreeSearchInput,
+  ) => Promise<RoundThreeSearchResult>;
+
+const issueNodeOf = (input: {
+  number: number;
+  projectIds: string[];
+  updatedAt?: string | null;
+}) => ({
+  url: issueUrlOf(input.number),
+  createdAt: '2026-01-10T00:00:00Z',
+  updatedAt: input.updatedAt ?? '2026-01-10T00:00:00Z',
+  projectItems: { nodes: input.projectIds.map((id) => ({ project: { id } })) },
+});
+
 describe('parseRepositoryIssueSearchPage', () => {
-  test('parses issue nodes, pagination, and the remaining request count', () => {
+  test('parses issue nodes, project ids, issue count, pagination, and remaining count', () => {
     expect(
       parseRepositoryIssueSearchPage(
         pageOf({
           hasNextPage: true,
           endCursor: 'cursor-1',
           remaining: 123,
+          issueCount: 7,
           nodes: [
-            {
-              url: issueUrlOf(1),
-              createdAt: '2026-01-10T00:00:00Z',
-              updatedAt: '2026-01-11T00:00:00Z',
-            },
+            issueNodeOf({
+              number: 1,
+              projectIds: ['PVT_example_1', 'PVT_other'],
+            }),
             {
               url: 'https://github.com/example-org/example-repo/pull/2',
               createdAt: '2026-01-10T00:00:00Z',
               updatedAt: '2026-01-11T00:00:00Z',
+              projectItems: { nodes: [] },
             },
             { title: 'not an issue node' },
           ],
@@ -50,9 +85,11 @@ describe('parseRepositoryIssueSearchPage', () => {
         {
           url: issueUrlOf(1),
           createdAt: '2026-01-10T00:00:00Z',
-          updatedAt: '2026-01-11T00:00:00Z',
+          updatedAt: '2026-01-10T00:00:00Z',
+          projectIds: ['PVT_example_1', 'PVT_other'],
         },
       ],
+      issueCount: 7,
       hasNextPage: true,
       endCursor: 'cursor-1',
       remainingGraphqlRequestCount: 123,
@@ -65,177 +102,147 @@ describe('parseRepositoryIssueSearchPage', () => {
 });
 
 describe('fetchRepositoryIssueSummariesUpdatedSince', () => {
-  test('collects pages until the first old update and counts both requests', async () => {
+  test('searches one window per day, reads two pages, filters by project, and removes duplicate urls', async () => {
     const responses = [
       pageOf({
         hasNextPage: true,
         endCursor: 'cursor-1',
         remaining: 100,
-        nodes: [
-          {
-            url: issueUrlOf(1),
-            createdAt: '2026-01-09T00:00:00Z',
-            updatedAt: '2026-01-10T00:00:00Z',
-          },
-        ],
+        nodes: [issueNodeOf({ number: 1, projectIds: ['PVT_example_1'] })],
       }),
       pageOf({
         hasNextPage: false,
         endCursor: null,
         remaining: 99,
         nodes: [
-          {
-            url: issueUrlOf(2),
-            createdAt: '2026-01-10T00:00:00Z',
-            updatedAt: '2026-01-10T12:00:00Z',
-          },
-          {
-            url: issueUrlOf(3),
-            createdAt: '2026-01-01T00:00:00Z',
-            updatedAt: '2026-01-09T23:59:59Z',
-          },
-          {
-            url: issueUrlOf(4),
-            createdAt: '2026-01-11T00:00:00Z',
-            updatedAt: '2026-01-11T00:00:00Z',
-          },
+          issueNodeOf({ number: 2, projectIds: ['PVT_other'] }),
+          issueNodeOf({
+            number: 1,
+            projectIds: ['PVT_example_1', 'PVT_other'],
+          }),
         ],
+      }),
+      pageOf({
+        hasNextPage: false,
+        endCursor: null,
+        remaining: 98,
+        nodes: [issueNodeOf({ number: 3, projectIds: ['PVT_example_1'] })],
       }),
     ];
     const fetchedQueries: string[] = [];
 
-    const result = await fetchRepositoryIssueSummariesUpdatedSince({
-      owner: 'example-org',
-      repo: 'example-repo',
-      since: '2026-01-10',
-      graphqlRateLimitFloor: 10,
-      fetchGraphql: async (query: string) => {
-        fetchedQueries.push(query);
-        return responses.shift();
+    const result = await fetchRepositoryIssueSummariesUpdatedSinceForRoundThree(
+      {
+        owner: 'example-org',
+        repo: 'example-repo',
+        projectId: 'PVT_example_1',
+        since: '2026-01-10',
+        until: '2026-01-11',
+        graphqlRateLimitFloor: 10,
+        fetchGraphql: async (query: string) => {
+          fetchedQueries.push(query);
+          return responses.shift();
+        },
       },
-    });
+    );
 
-    expect({
-      result,
-      callCount: fetchedQueries.length,
-      queries: fetchedQueries,
-    }).toEqual({
-      result: {
-        issues: [
-          {
-            url: issueUrlOf(1),
-            createdAt: '2026-01-09T00:00:00Z',
-            updatedAt: '2026-01-10T00:00:00Z',
-          },
-          {
-            url: issueUrlOf(2),
-            createdAt: '2026-01-10T00:00:00Z',
-            updatedAt: '2026-01-10T12:00:00Z',
-          },
-        ],
-        graphqlCallCount: 2,
-        stoppedForRateLimit: false,
-        remainingGraphqlRequestCount: 99,
-      },
-      callCount: 2,
-      queries: [
-        expect.stringContaining('repo:example-org/example-repo is:issue'),
-        expect.stringContaining(
-          'repo:example-org/example-repo is:issue sort:updated-desc", type: ISSUE, first: 100, after: "cursor-1"',
-        ),
+    expect(result).toEqual({
+      issues: [
+        {
+          url: issueUrlOf(1),
+          createdAt: '2026-01-10T00:00:00Z',
+          updatedAt: '2026-01-10T00:00:00Z',
+        },
+        {
+          url: issueUrlOf(3),
+          createdAt: '2026-01-10T00:00:00Z',
+          updatedAt: '2026-01-10T00:00:00Z',
+        },
       ],
+      graphqlCallCount: 3,
+      stoppedForRateLimit: false,
+      remainingGraphqlRequestCount: 98,
+      truncatedDays: [],
     });
+    expect(fetchedQueries[0]).toContain(
+      'repo:example-org/example-repo is:issue updated:2026-01-10..2026-01-10 sort:updated-desc',
+    );
+    expect(fetchedQueries[1]).toContain('after: "cursor-1"');
+    expect(fetchedQueries[2]).toContain(
+      'repo:example-org/example-repo is:issue updated:2026-01-11..2026-01-11 sort:updated-desc',
+    );
   });
 
-  test('stops before the next page when the remaining count is below the floor', async () => {
+  test('reports a day whose issue count exceeds the nodes read', async () => {
+    const fetchGraphql = jest.fn(async () =>
+      pageOf({
+        hasNextPage: false,
+        endCursor: null,
+        remaining: 90,
+        issueCount: 3,
+        nodes: [issueNodeOf({ number: 1, projectIds: ['PVT_example_1'] })],
+      }),
+    );
+    const result = await fetchRepositoryIssueSummariesUpdatedSinceForRoundThree(
+      {
+        owner: 'example-org',
+        repo: 'example-repo',
+        projectId: 'PVT_example_1',
+        since: '2026-01-10',
+        until: '2026-01-10',
+        graphqlRateLimitFloor: 10,
+        fetchGraphql,
+      },
+    );
+    expect(result.truncatedDays).toEqual(['2026-01-10']);
+  });
+
+  test('stops before a request when the known remaining count is below the floor', async () => {
+    const fetchGraphql = jest.fn();
+    const result = await fetchRepositoryIssueSummariesUpdatedSinceForRoundThree(
+      {
+        owner: 'example-org',
+        repo: 'example-repo',
+        projectId: 'PVT_example_1',
+        since: '2026-01-10',
+        until: '2026-01-11',
+        graphqlRateLimitFloor: 10,
+        initialRemainingGraphqlRequestCount: 9,
+        fetchGraphql,
+      },
+    );
+    expect(result).toEqual({
+      issues: [],
+      graphqlCallCount: 0,
+      stoppedForRateLimit: true,
+      remainingGraphqlRequestCount: 9,
+      truncatedDays: [],
+    });
+    expect(fetchGraphql).not.toHaveBeenCalled();
+  });
+
+  test('stops before the next page when the response remaining count is below the floor', async () => {
     const fetchGraphql = jest.fn(async () =>
       pageOf({
         hasNextPage: true,
         endCursor: 'cursor-1',
         remaining: 9,
-        nodes: [
-          {
-            url: issueUrlOf(1),
-            createdAt: '2026-01-10T00:00:00Z',
-            updatedAt: '2026-01-10T00:00:00Z',
-          },
-        ],
+        nodes: [issueNodeOf({ number: 1, projectIds: ['PVT_example_1'] })],
       }),
     );
-
-    const result = await fetchRepositoryIssueSummariesUpdatedSince({
-      owner: 'example-org',
-      repo: 'example-repo',
-      since: '2026-01-10',
-      graphqlRateLimitFloor: 10,
-      fetchGraphql,
-    });
-
+    const result = await fetchRepositoryIssueSummariesUpdatedSinceForRoundThree(
+      {
+        owner: 'example-org',
+        repo: 'example-repo',
+        projectId: 'PVT_example_1',
+        since: '2026-01-10',
+        until: '2026-01-10',
+        graphqlRateLimitFloor: 10,
+        fetchGraphql,
+      },
+    );
     expect(result.stoppedForRateLimit).toBe(true);
     expect(result.graphqlCallCount).toBe(1);
     expect(fetchGraphql).toHaveBeenCalledTimes(1);
-  });
-
-  test('applies the rate-limit floor before the first request and returns the last remaining count', async () => {
-    const cases: {
-      name: string;
-      initialRemainingGraphqlRequestCount: number | null;
-      responses: unknown[];
-      expectedCallCount: number;
-      expectedStoppedForRateLimit: boolean;
-      expectedRemainingGraphqlRequestCount: number | null;
-    }[] = [
-      {
-        name: 'stops when the initial count is below the floor',
-        initialRemainingGraphqlRequestCount: 9,
-        responses: [],
-        expectedCallCount: 0,
-        expectedStoppedForRateLimit: true,
-        expectedRemainingGraphqlRequestCount: null,
-      },
-      {
-        name: 'makes the first request when the initial count is at the floor',
-        initialRemainingGraphqlRequestCount: 10,
-        responses: [
-          pageOf({
-            hasNextPage: false,
-            endCursor: null,
-            remaining: 8,
-            nodes: [],
-          }),
-        ],
-        expectedCallCount: 1,
-        expectedStoppedForRateLimit: false,
-        expectedRemainingGraphqlRequestCount: 8,
-      },
-    ];
-
-    for (const testCase of cases) {
-      const responses = [...testCase.responses];
-      const fetchGraphql = jest.fn(async () => responses.shift());
-
-      const result = await fetchRepositoryIssueSummariesUpdatedSince({
-        owner: 'example-org',
-        repo: 'example-repo',
-        since: '2026-01-10',
-        graphqlRateLimitFloor: 10,
-        initialRemainingGraphqlRequestCount:
-          testCase.initialRemainingGraphqlRequestCount,
-        fetchGraphql,
-      });
-
-      expect({
-        name: testCase.name,
-        callCount: fetchGraphql.mock.calls.length,
-        stoppedForRateLimit: result.stoppedForRateLimit,
-        remainingGraphqlRequestCount: result.remainingGraphqlRequestCount,
-      }).toEqual({
-        name: testCase.name,
-        callCount: testCase.expectedCallCount,
-        stoppedForRateLimit: testCase.expectedStoppedForRateLimit,
-        remainingGraphqlRequestCount:
-          testCase.expectedRemainingGraphqlRequestCount,
-      });
-    }
   });
 });
