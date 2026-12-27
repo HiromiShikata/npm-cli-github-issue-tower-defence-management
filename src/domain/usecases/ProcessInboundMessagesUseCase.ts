@@ -7,6 +7,7 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import {
   eligibleCandidatesOf,
   findSingleThreadMatchedTask,
+  inboundCandidateTasksWithKeysOf,
   isThreadMatchWithDifferentPlatformIdentifiers,
   mergeCandidateTasks,
 } from '../services/inboundMessage/inboundCandidateTaskMatch';
@@ -872,6 +873,26 @@ export class ProcessInboundMessagesUseCase {
             item: candidateItem,
             usage,
           } = await prepared;
+          const linkedTask = inboundSameConversationTaskOf(
+            message,
+            recentInboundTasks.filter(
+              (task) =>
+                inboundCandidateTasksWithKeysOf(message, [task]).length > 0,
+            ),
+          );
+          const candidates =
+            linkedTask === undefined
+              ? candidateItem.candidates
+              : [
+                  linkedTask,
+                  ...candidateItem.candidates.filter(
+                    (candidate) => candidate.issueUrl !== linkedTask.issueUrl,
+                  ),
+                ].slice(0, INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE);
+          const candidateItemWithLinkedTask = {
+            ...candidateItem,
+            candidates,
+          };
           if (usage !== null) triageUsages.push(usage);
           const partyResult = await this.partySentRecordTasksOf(
             message,
@@ -879,18 +900,23 @@ export class ProcessInboundMessagesUseCase {
             input.triageModel,
           );
           if (partyResult.usage !== null) triageUsages.push(partyResult.usage);
-          if (candidateResult.singleThreadMatchUrl !== null)
+          aiItems.push(candidateItemWithLinkedTask);
+          if (
+            linkedTask === undefined &&
+            candidateResult.singleThreadMatchUrl !== null
+          )
             threadTaskByMessageKey.set(
               messageKey,
               candidateResult.singleThreadMatchUrl,
             );
           threadMatchIsActualByMessageKey.set(
             messageKey,
-            candidateResult.singleThreadMatchIsActual,
+            candidateResult.singleThreadMatchIsActual &&
+              linkedTask === undefined,
           );
           trustedSentThreadMatchByMessageKey.set(
             messageKey,
-            candidateResult.trustedSentThreadMatch,
+            candidateResult.trustedSentThreadMatch && linkedTask === undefined,
           );
           if (candidateResult.phoneMatchUrls.length > 0)
             phoneTaskUrlsByMessageKey.set(
@@ -898,7 +924,6 @@ export class ProcessInboundMessagesUseCase {
               candidateResult.phoneMatchUrls,
             );
           sentRecordTasksByMessageKey.set(messageKey, partyResult.tasks);
-          aiItems.push(candidateItem);
         } catch (error) {
           if (error instanceof InboundSearchRateLimitError) {
             searchRateLimitError = error;
@@ -1786,6 +1811,28 @@ export class ProcessInboundMessagesUseCase {
     awaitEarlierBatches: () => Promise<void> = async () => undefined,
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
+    const eligibleRecentInboundTasksOf = (): CandidateTask[] =>
+      recentInboundTasks.filter((task) =>
+        aiItems.some((item) => {
+          const conversationLabel = `Conversation id: ${item.message.conversationId}`;
+          const channelLabel = `Channel: ${item.message.channel}`;
+          const isSameConversation =
+            item.message.conversationId !== '' &&
+            (task.body ?? '').includes(conversationLabel) &&
+            (task.body ?? '').includes(channelLabel);
+          const isBulkOrRoleSender =
+            /(?:^|[._+-])(noreply|no-reply|info|marketing|newsletter|notification)(?:@|$)/i.test(
+              item.message.senderAddress,
+            );
+          const isSenderOnlyBulkTask =
+            isBulkOrRoleSender &&
+            (task.body ?? '').includes(item.message.senderAddress);
+          return (
+            (!isSameConversation && !isSenderOnlyBulkTask) ||
+            inboundCandidateTasksWithKeysOf(item.message, [task]).length > 0
+          );
+        }),
+      );
     let judgements: InboundTriageJudgement[];
     let unjudgedMessageIds: string[];
     const triageMessageKeys = aiItems.map((item) =>
@@ -1801,20 +1848,24 @@ export class ProcessInboundMessagesUseCase {
         prompt: buildInboundTriagePrompt({
           criteriaText: input.criteriaText,
           items: aiItems,
-          recentInboundTasks,
+          recentInboundTasks: eligibleRecentInboundTasksOf(),
         }),
       });
       triageUsages.push({
         inputTokens: run.inputTokens,
         outputTokens: run.outputTokens,
       });
-      return parseInboundTriageOutput(run.rawText, aiItems, recentInboundTasks);
+      return parseInboundTriageOutput(
+        run.rawText,
+        aiItems,
+        eligibleRecentInboundTasksOf(),
+      );
     };
     try {
-      const recentTaskCountInPrompt = recentInboundTasks.length;
+      const recentTaskCountInPrompt = eligibleRecentInboundTasksOf().length;
       ({ judgements, unjudgedMessageIds } = await runTriageOnce());
       await awaitEarlierBatches();
-      if (recentInboundTasks.length !== recentTaskCountInPrompt)
+      if (eligibleRecentInboundTasksOf().length !== recentTaskCountInPrompt)
         ({ judgements, unjudgedMessageIds } = await runTriageOnce());
     } catch (error) {
       const reason = errorReasonOf(error);
@@ -1888,7 +1939,7 @@ export class ProcessInboundMessagesUseCase {
             prompt: buildInboundTriagePrompt({
               criteriaText: input.criteriaText,
               items: unjudgedItems,
-              recentInboundTasks,
+              recentInboundTasks: eligibleRecentInboundTasksOf(),
               strict: true,
             }),
           });
@@ -1899,7 +1950,7 @@ export class ProcessInboundMessagesUseCase {
           const retryResult = parseInboundTriageOutput(
             retryRun.rawText,
             unjudgedItems,
-            recentInboundTasks,
+            eligibleRecentInboundTasksOf(),
           );
           judgements = [...judgements, ...retryResult.judgements];
           unjudgedMessageIds = [
@@ -2152,8 +2203,10 @@ export class ProcessInboundMessagesUseCase {
           message.conversationId === ''
             ? undefined
             : (taskUrlByRecordKey.get(inboundSameConversationKeyOf(message)) ??
-              inboundSameConversationTaskOf(message, recentInboundTasks)
-                ?.issueUrl);
+              inboundSameConversationTaskOf(
+                message,
+                eligibleRecentInboundTasksOf(),
+              )?.issueUrl);
         const sameTaskIssueUrl =
           sameConversationIssueUrl ??
           (await this.sameItemIssueUrlOf(
@@ -2161,48 +2214,48 @@ export class ProcessInboundMessagesUseCase {
             message,
           ));
         const effectiveJudgement: InboundTriageJudgement =
-          sameTaskIssueUrl !== undefined
+          sameTaskIssueUrl !== undefined && judgement.category !== 'action'
             ? {
                 messageId: judgement.messageId,
-                category:
-                  judgement.category === 'action'
-                    ? ('action' as const)
-                    : ('record' as const),
+                category: 'record' as const,
                 destination: {
                   kind: 'existingTask',
                   issueUrl: sameTaskIssueUrl,
                 },
               }
-            : 'destination' in judgement &&
-                judgement.destination.kind === 'sameEventMessage'
-              ? (() => {
-                  const issueUrl = sameEventTaskUrlByMessageId.get(
-                    judgement.destination.messageId,
-                  );
-                  if (issueUrl !== undefined)
+            : sameTaskIssueUrl !== undefined && judgement.category === 'action'
+              ? judgement
+              : 'destination' in judgement &&
+                  judgement.destination.kind === 'sameEventMessage'
+                ? (() => {
+                    const issueUrl = sameEventTaskUrlByMessageId.get(
+                      judgement.destination.messageId,
+                    );
+                    if (issueUrl !== undefined)
+                      return {
+                        messageId: judgement.messageId,
+                        category: judgement.category,
+                        destination: { kind: 'existingTask', issueUrl },
+                      };
+                    if (judgement.category === 'action')
+                      return {
+                        messageId: judgement.messageId,
+                        category: 'action' as const,
+                        destination: judgement.destination
+                          .fallbackDestination ?? {
+                          kind: 'newTask',
+                        },
+                      };
                     return {
                       messageId: judgement.messageId,
-                      category: judgement.category,
-                      destination: { kind: 'existingTask', issueUrl },
-                    };
-                  if (judgement.category === 'action')
-                    return {
-                      messageId: judgement.messageId,
-                      category: 'action' as const,
+                      category: 'record' as const,
                       destination: judgement.destination
                         .fallbackDestination ?? {
-                        kind: 'newTask',
+                        kind: 'withoutDestination',
                       },
                     };
-                  return {
-                    messageId: judgement.messageId,
-                    category: 'record' as const,
-                    destination: judgement.destination.fallbackDestination ?? {
-                      kind: 'withoutDestination',
-                    },
-                  };
-                })()
-              : judgement;
+                  })()
+                : judgement;
         const body = await this.act(
           message,
           effectiveJudgement,
@@ -2681,29 +2734,29 @@ export class ProcessInboundMessagesUseCase {
         );
         if (routed !== null) return routed;
       }
+      if (
+        threadTaskUrl !== null &&
+        threadMatchIsActual &&
+        judgement.category === 'action'
+      ) {
+        await this.dependencies.taskRepository.commentOnTask(
+          threadTaskUrl,
+          inboundTaskCommentBodyOf(message),
+        );
+        onGithubWritten?.(messageKey);
+        await this.clearNextActionAfterRecord(threadTaskUrl);
+        return {
+          outcome: 'threadMatchedWoken',
+          issueUrl: threadTaskUrl,
+          createdTask: false,
+        };
+      }
     }
     if (
       threadTaskUrl !== null &&
       threadMatchIsActual &&
       trustedSentThreadMatch &&
       judgement.category === 'record'
-    ) {
-      await this.dependencies.taskRepository.commentOnTask(
-        threadTaskUrl,
-        inboundTaskCommentBodyOf(message),
-      );
-      onGithubWritten?.(messageKey);
-      await this.clearNextActionAfterRecord(threadTaskUrl);
-      return {
-        outcome: 'threadMatchedWoken',
-        issueUrl: threadTaskUrl,
-        createdTask: false,
-      };
-    }
-    if (
-      threadTaskUrl !== null &&
-      threadMatchIsActual &&
-      judgement.category === 'action'
     ) {
       await this.dependencies.taskRepository.commentOnTask(
         threadTaskUrl,
@@ -2805,7 +2858,8 @@ export class ProcessInboundMessagesUseCase {
       if (
         matterKey !== null &&
         alreadyCreated !== undefined &&
-        alreadyCreated !== null
+        alreadyCreated !== null &&
+        judgement.category !== 'action'
       ) {
         createdBySameMatter.set(matterKey, alreadyCreated);
         return await this.commentOnAlreadyCreatedTask(

@@ -2,11 +2,84 @@ import type {
   CandidateTask,
   InboundMessage,
 } from '../../entities/inboundMessage/InboundMessage';
-import { labeledPlatformIdentifierPairsOf } from './inboundCandidateSearchTerms';
+import {
+  labeledPlatformIdentifierPairsOf,
+  namedSubjectCounterpartyTermsOf,
+  platformIdentifierTermsOf,
+} from './inboundCandidateSearchTerms';
+import { inboundSameItemKeysOf } from './inboundSameItem';
 
 export type ThreadMatchResult =
   | { kind: 'singleThreadMatch'; task: CandidateTask }
   | { kind: 'noSingleThreadMatch' };
+
+const BULK_SENDER_ROLE_PATTERN =
+  /(?:^|[._+-])(noreply|no-reply|info|marketing|newsletter|notification)(?:@|$)/i;
+const PHONE_NUMBER_PATTERN =
+  /(?<!\d)(?:\+81[\s()-]*[1-9](?:[\s()-]*\d){9}|0(?:[\s()-]*\d){9,10})(?!\d)/g;
+
+const normalizedPhoneNumbersOf = (text: string): string[] =>
+  [...text.matchAll(PHONE_NUMBER_PATTERN)].map((match) => {
+    const digits = match[0].replace(/\D/g, '');
+    return digits.startsWith('81') ? `0${digits.slice(2)}` : digits;
+  });
+
+const transactionNumbersOf = (text: string): string[] =>
+  [
+    ...text.matchAll(
+      /(?:案件|取引|注文|予約|受付|申込)(?:番号|No\.?)\D*(\d{6,16})/gi,
+    ),
+  ].map((match) => match[1]);
+
+const containsKey = (text: string, key: string): boolean => {
+  if (key.includes('@') || /^\d+$/.test(key))
+    return text.toLowerCase().includes(key.toLowerCase());
+  return text.toLowerCase().includes(key.toLowerCase());
+};
+
+export const inboundCandidateTaskHasKeyOf = (
+  message: InboundMessage,
+  task: CandidateTask,
+): boolean => {
+  const taskText = `${task.body ?? ''}\n${task.summary ?? ''}`;
+  const senderAddress = message.senderAddress.trim().toLowerCase();
+  const senderDomain = senderAddress.split('@')[1];
+  const senderKeys =
+    senderAddress === '' ||
+    BULK_SENDER_ROLE_PATTERN.test(senderAddress) ||
+    (message.originalHeaderText ?? '').match(/list-unsubscribe\s*:/i) !== null
+      ? []
+      : [senderAddress, ...(senderDomain === undefined ? [] : [senderDomain])];
+  const companyKeys = [
+    ...(message.senderDisplayName?.trim() === undefined
+      ? []
+      : [message.senderDisplayName.trim()]),
+    ...namedSubjectCounterpartyTermsOf(message),
+  ].filter((key) => key.length > 1);
+  const phoneKeys = normalizedPhoneNumbersOf(message.subject);
+  const transactionKeys = [
+    ...platformIdentifierTermsOf(message),
+    ...transactionNumbersOf(`${message.subject}\n${message.body}`),
+  ];
+  const itemKeys = inboundSameItemKeysOf(message.body);
+  const taskItemKeys = inboundSameItemKeysOf(taskText);
+  return (
+    [
+      ...senderKeys,
+      ...companyKeys,
+      ...phoneKeys,
+      ...transactionKeys,
+      ...itemKeys,
+    ].some((key) => containsKey(taskText, key)) ||
+    itemKeys.some((key) => taskItemKeys.includes(key))
+  );
+};
+
+export const inboundCandidateTasksWithKeysOf = (
+  message: InboundMessage,
+  tasks: readonly CandidateTask[],
+): CandidateTask[] =>
+  tasks.filter((task) => inboundCandidateTaskHasKeyOf(message, task));
 
 const containsTrackerKey = (text: string, trackerKey: string): boolean => {
   const escapedTrackerKey = trackerKey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
