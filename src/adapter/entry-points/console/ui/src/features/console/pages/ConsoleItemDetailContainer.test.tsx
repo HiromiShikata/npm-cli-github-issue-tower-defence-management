@@ -245,6 +245,7 @@ const DurableSubmitQueueHarness = ({
           color: 'blue',
           commit: input.commit,
           commitWithActionId: input.commitWithActionId,
+          onUncommitted: input.onUncommitted,
           offline: input.offline,
           advance: () => {},
         });
