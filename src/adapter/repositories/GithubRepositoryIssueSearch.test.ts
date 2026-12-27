@@ -139,6 +139,9 @@ describe('fetchRepositoryIssueSummariesUpdatedSince', () => {
       callCount: 2,
       queries: [
         expect.stringContaining('repo:example-org/example-repo is:issue'),
+        expect.stringContaining(
+          'repo:example-org/example-repo is:issue sort:updated-desc", type: ISSUE, first: 100, after: "cursor-1"',
+        ),
       ],
     });
   });
