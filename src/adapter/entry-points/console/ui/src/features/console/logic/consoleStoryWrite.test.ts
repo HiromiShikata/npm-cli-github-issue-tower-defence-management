@@ -1,5 +1,5 @@
-import type { ConsoleStoryEntry } from './types';
 import { applyConsoleStoryWrite } from './consoleStoryWrite';
+import type { ConsoleStoryEntry } from './types';
 
 const story = (
   storyOptionId: string,
