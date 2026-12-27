@@ -111,6 +111,19 @@ const errorMessageOf = (body: unknown): string => {
   return body.error;
 };
 
+const assertStoryWriteAnswer = (body: unknown): string => {
+  if (
+    !isRecord(body) ||
+    body.ok !== true ||
+    typeof body.storyWriteId !== 'string' ||
+    body.storyWriteId.length === 0
+  ) {
+    throw new Error('response body is not a story write answer');
+  }
+  expect(body).toEqual({ ok: true, storyWriteId: body.storyWriteId });
+  return body.storyWriteId;
+};
+
 describe('consoleOperationApi', () => {
   let baseDir: string;
   let issueRepository: ReturnType<
@@ -11800,12 +11813,8 @@ describe('consoleOperationApi', () => {
         return;
       }
       expect(outcome.response.statusCode).toBe(200);
-      expect(outcome.response.body).toEqual({ ok: true });
-      const storyWriteId = (outcome.response.body as Record<string, unknown>)[
-        'storyWriteId'
-      ];
-      expect(typeof storyWriteId).toBe('string');
-      expect(storyWriteId).not.toBe('');
+      const storyWriteId = assertStoryWriteAnswer(outcome.response.body);
+      expect(storyWriteId.length).toBeGreaterThan(0);
       releaseReorderWrite();
       await reorder;
       await outcome.response.backgroundTask;
@@ -11869,12 +11878,8 @@ describe('consoleOperationApi', () => {
         return;
       }
       expect(outcome.response.statusCode).toBe(200);
-      expect(outcome.response.body).toEqual({ ok: true });
-      const storyWriteId = (outcome.response.body as Record<string, unknown>)[
-        'storyWriteId'
-      ];
-      expect(typeof storyWriteId).toBe('string');
-      expect(storyWriteId).not.toBe('');
+      const storyWriteId = assertStoryWriteAnswer(outcome.response.body);
+      expect(storyWriteId.length).toBeGreaterThan(0);
       releaseReorderWrite();
       await reorder;
       await outcome.response.backgroundTask;
