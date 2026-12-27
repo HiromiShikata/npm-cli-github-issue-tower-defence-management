@@ -1139,6 +1139,48 @@ export const postConsoleComment = async (
 export const ATTACHMENT_UPLOAD_OPERATION_PATH = '/api/upload';
 export const ATTACHMENT_UPLOAD_BROWSER_ABORT_MS = 360000;
 
+// A batch upload request must stay under the server's request body limit
+// (CONSOLE_REQUEST_BODY_MAX_BYTES). A file that alone exceeds this budget is sent by itself.
+export const ATTACHMENT_UPLOAD_GROUP_MAX_BASE64_CHARS = 130_000_000;
+
+export const groupAttachmentFilesForUpload = <
+  T extends { contentBase64: string },
+>(
+  files: T[],
+): T[][] => {
+  const groups: T[][] = [];
+  let current: T[] = [];
+  let currentChars = 0;
+  for (const file of files) {
+    const fileChars = file.contentBase64.length;
+    if (
+      current.length > 0 &&
+      currentChars + fileChars > ATTACHMENT_UPLOAD_GROUP_MAX_BASE64_CHARS
+    ) {
+      groups.push(current);
+      current = [];
+      currentChars = 0;
+    }
+    current.push(file);
+    currentChars += fileChars;
+  }
+  if (current.length > 0) {
+    groups.push(current);
+  }
+  return groups;
+};
+
+export const mergeAttachmentUploadResults = (rawResults: string[]): string =>
+  JSON.stringify(
+    rawResults.flatMap((raw) => {
+      const parsed: unknown = JSON.parse(raw);
+      if (!Array.isArray(parsed)) {
+        throw new Error('attachment results were not returned');
+      }
+      return parsed;
+    }),
+  );
+
 export type ConsoleAttachmentUploadBatchRequest = {
   pjcode: string;
   url: string;

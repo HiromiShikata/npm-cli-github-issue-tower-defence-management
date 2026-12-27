@@ -9,6 +9,8 @@ import {
   type ConsoleReviewRequest,
   type ConsoleTriageRequest,
   encodeAttachmentContent,
+  groupAttachmentFilesForUpload,
+  mergeAttachmentUploadResults,
   postConsoleAttachment,
   postConsoleComment,
   postConsoleDeleteAllComments,
@@ -864,11 +866,17 @@ export const useConsoleOperations = (
           ),
         })),
       );
-      return postConsoleAttachment({
-        pjcode,
-        url: item.url,
-        files: encodedFiles,
-      });
+      const rawResults: string[] = [];
+      for (const group of groupAttachmentFilesForUpload(encodedFiles)) {
+        rawResults.push(
+          await postConsoleAttachment({
+            pjcode,
+            url: item.url,
+            files: group,
+          }),
+        );
+      }
+      return mergeAttachmentUploadResults(rawResults);
     },
     [pjcode],
   );
