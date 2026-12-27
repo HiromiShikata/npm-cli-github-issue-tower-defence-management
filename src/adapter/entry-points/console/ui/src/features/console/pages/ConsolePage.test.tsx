@@ -16075,6 +16075,30 @@ describe('ConsolePage story task row story pulldown', () => {
     },
   ];
 
+  it('keeps every story row control enabled while GitHub has not answered the story move', async () => {
+    const [firstMove] = moveCases;
+    const fetchMock = installStoriesFetch(() => new Promise(() => {}));
+    const view = await renderStoriesWithStoryExpanded(
+      firstMove.sourceStoryName,
+    );
+
+    fireEvent.change(
+      storySelectIn(
+        taskRowTitled(
+          view.container,
+          firstMove.sourceStoryName,
+          firstMove.taskTitle,
+        ),
+      ),
+      { target: { value: firstMove.targetStoryOptionId } },
+    );
+    await settleStoryChange(view.container, fetchMock, 1);
+
+    for (const select of view.getAllByRole('combobox', { name: 'Set story' })) {
+      expect(select).toBeEnabled();
+    }
+  });
+
   it.each(moveCases)(
     'moves $name and updates both open-task counts without waiting for a poll cycle when the triage request succeeds',
     async ({
