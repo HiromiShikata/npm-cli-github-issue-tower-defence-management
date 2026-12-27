@@ -307,6 +307,7 @@ describe('HandleScheduledEventUseCase status transition recording', () => {
           [issueUrlOf(2)]: { status: 'Preparation', statusEnteredAt: null },
           [issueUrlOf(3)]: { status: 'Awaiting Owner', statusEnteredAt: null },
         },
+        lastGraphqlRemainingCount: 4000,
       },
     });
   });
