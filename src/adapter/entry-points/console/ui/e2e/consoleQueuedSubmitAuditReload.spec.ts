@@ -80,21 +80,19 @@ test('offline queued console actions survive reload and produce one receipt and 
 
     await context.setOffline(false);
     await expect
-      .poll(
-        () => {
-          const receiptCount = serverLogLines.filter((line) =>
-            line.startsWith('[console-action-receipt] '),
-          ).length;
-          const auditCount = serverLogLines.filter((line) => {
-            if (!line.startsWith('[console-client-diagnostic] ')) return false;
-            const event = JSON.parse(
-              line.slice('[console-client-diagnostic] '.length),
-            ) as { type?: string };
-            return event.type === 'submit_removal_audit';
-          }).length;
-          return receiptCount === 3 && auditCount === 3;
-        },
-      )
+      .poll(() => {
+        const receiptCount = serverLogLines.filter((line) =>
+          line.startsWith('[console-action-receipt] '),
+        ).length;
+        const auditCount = serverLogLines.filter((line) => {
+          if (!line.startsWith('[console-client-diagnostic] ')) return false;
+          const event = JSON.parse(
+            line.slice('[console-client-diagnostic] '.length),
+          ) as { type?: string };
+          return event.type === 'submit_removal_audit';
+        }).length;
+        return receiptCount === 3 && auditCount === 3;
+      })
       .toBe(true);
 
     const receiptLines = serverLogLines.filter((line) =>

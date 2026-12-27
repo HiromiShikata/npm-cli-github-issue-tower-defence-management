@@ -1,9 +1,7 @@
+import { CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY } from '../logic/clientDiagnosticsRecorder';
 import {
-  CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY,
-} from '../logic/clientDiagnosticsRecorder';
-import {
-  createClientDiagnosticsKeyLock,
   type ClientDiagnosticsLockManager,
+  createClientDiagnosticsKeyLock,
 } from './clientDiagnosticsKeyLock';
 
 type LockRequest = {
@@ -56,10 +54,13 @@ describe('client diagnostics key lock', () => {
       releaseRecovery = resolve;
     });
 
-    const recovery = keyLock.withAbandonedKey('console-client-diagnostics:page', async () => {
-      recoverStarted = true;
-      await recoveryFinished;
-    });
+    const recovery = keyLock.withAbandonedKey(
+      'console-client-diagnostics:page',
+      async () => {
+        recoverStarted = true;
+        await recoveryFinished;
+      },
+    );
 
     await Promise.resolve();
     expect(requests[0]).toEqual(
@@ -98,7 +99,10 @@ describe('client diagnostics key lock', () => {
     const recover = jest.fn(async () => undefined);
 
     keyLock.holdForPageLifetime('console-client-diagnostics:page');
-    await keyLock.withAbandonedKey(CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY, recover);
+    await keyLock.withAbandonedKey(
+      CLIENT_DIAGNOSTICS_LEGACY_STORAGE_KEY,
+      recover,
+    );
     await keyLock.withAbandonedKey('console-client-diagnostics:other', recover);
 
     expect(recover).toHaveBeenCalledTimes(1);
