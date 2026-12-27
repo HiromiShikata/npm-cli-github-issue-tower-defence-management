@@ -98,6 +98,44 @@ describe('parseRepositoryIssueSearchPage', () => {
       input: {
         search: {
           pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            {
+              url: issueUrlOf(1),
+              createdAt: '2026-01-10T00:00:00Z',
+              updatedAt: '2026-01-10T00:00:00Z',
+              projectItems: { nodes: 'not an array' },
+            },
+          ],
+          issueCount: 1,
+        },
+        rateLimit: { remaining: 1 },
+      },
+      message:
+        'Unexpected GraphQL response: search node.projectItems.nodes is not an array',
+    },
+    {
+      input: {
+        search: {
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [
+            {
+              url: issueUrlOf(1),
+              createdAt: '2026-01-10T00:00:00Z',
+              updatedAt: '2026-01-10T00:00:00Z',
+              projectItems: 'not an object',
+            },
+          ],
+          issueCount: 1,
+        },
+        rateLimit: { remaining: 1 },
+      },
+      message:
+        'Unexpected GraphQL response: search node.projectItems is not an object',
+    },
+    {
+      input: {
+        search: {
+          pageInfo: { hasNextPage: false, endCursor: null },
           nodes: [],
           issueCount: 0,
         },
