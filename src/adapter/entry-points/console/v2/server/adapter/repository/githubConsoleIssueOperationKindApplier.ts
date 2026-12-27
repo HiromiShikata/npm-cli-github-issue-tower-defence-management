@@ -20,6 +20,7 @@ import {
 import type { ConsoleOperationApplicationState } from '../../usecase/adapter-interface/consoleOperationApplier';
 import type { ConsoleOperationKindApplierFactory } from './githubConsoleOperationApplierContext';
 import type { GitHubConsoleOperationApplierContext } from './githubConsoleOperationApplierContext';
+import { withConsoleProjectLedgerLock } from '../../usecase/consoleProjectLedgerLock';
 
 const kinds: readonly ConsoleOperationKindName[] = [
   'Close',
@@ -318,7 +319,7 @@ const applyCreateIssue = async (
     creator: login,
     title: effectiveTitle,
     actionId: operation.operationId,
-    createdNotBeforeMs: context.now().getTime() - 87000000,
+    createdNotBeforeMs: 0,
   });
   let url =
     matches.find((item) => item.body.includes(markerOf(operation)))?.url ??
@@ -469,16 +470,19 @@ const applyOperation = async (
             ? uploadResult[0].markdown
             : null;
       if (markdown === null) throw new Error('attachment upload failed');
+      const attachmentMarkdown = markdown;
       if (operationLedgerRepository !== undefined) {
-        const ledger = await operationLedgerRepository.load(projectCode);
-        const result = consoleOperationLedgerRecordUploadedAttachment(
-          ledger,
-          operation,
-          { markdown },
-        );
-        if (result.kind === 'noApplyingEntry')
-          throw new Error('operation ledger entry is not applying');
-        await operationLedgerRepository.save(projectCode, result.ledger);
+        await withConsoleProjectLedgerLock(projectCode, async () => {
+          const ledger = await operationLedgerRepository.load(projectCode);
+          const result = consoleOperationLedgerRecordUploadedAttachment(
+            ledger,
+            operation,
+            { markdown: attachmentMarkdown },
+          );
+          if (result.kind === 'noApplyingEntry')
+            throw new Error('operation ledger entry is not applying');
+          await operationLedgerRepository.save(projectCode, result.ledger);
+        });
       } else repositoryUploadedAttachments.set(operation.operationId, markdown);
     }
     if (await commentExists(repository, url, operation))
@@ -725,7 +729,7 @@ const readState = async (
       creator: login,
       title,
       actionId: operation.operationId,
-      createdNotBeforeMs: context.now().getTime() - 87000000,
+      createdNotBeforeMs: 0,
     });
     const created = matches.find((item) =>
       item.body.includes(markerOf(operation)),

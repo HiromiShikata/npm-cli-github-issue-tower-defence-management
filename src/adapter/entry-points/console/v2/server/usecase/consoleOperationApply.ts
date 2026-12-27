@@ -12,6 +12,7 @@ import type { ConsoleOperationDispatcher } from './adapter-interface/consoleOper
 import type { ConsoleOperationLedgerRepository } from './adapter-interface/consoleOperationLedgerRepository';
 import type { ConsoleProjectItemSource } from './adapter-interface/consoleProjectItemSource';
 import type { ConsoleChangeLogRepository } from './adapter-interface/consoleChangeLogRepository';
+import { withConsoleProjectLedgerLock } from './consoleProjectLedgerLock';
 
 export type ConsoleOperationApplyDependencies = {
   operationApplier: ConsoleOperationDispatcher;
@@ -25,29 +26,6 @@ export type ConsoleOperationApplyResult =
   | { kind: 'unknownProject' }
   | { kind: 'operationIdConflict' };
 
-const projectLedgerLocks = new Map<string, Promise<void>>();
-
-const withProjectLedgerLock = async <T>(
-  projectCode: string,
-  action: () => Promise<T>,
-): Promise<T> => {
-  const previous = projectLedgerLocks.get(projectCode) ?? Promise.resolve();
-  let release!: () => void;
-  const current = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  projectLedgerLocks.set(projectCode, current);
-  await previous;
-  try {
-    return await action();
-  } finally {
-    release();
-    if (projectLedgerLocks.get(projectCode) === current) {
-      projectLedgerLocks.delete(projectCode);
-    }
-  }
-};
-
 export const consoleOperationApply = (
   dependencies: ConsoleOperationApplyDependencies,
 ) => {
@@ -60,7 +38,7 @@ export const consoleOperationApply = (
     if (!dependencies.operationApplier.supports(operation.kind))
       return { kind: 'unsupportedKind', operationKind: operation.kind };
 
-    const initial = await withProjectLedgerLock(projectCode, async () => {
+    const initial = await withConsoleProjectLedgerLock(projectCode, async () => {
       const ledger =
         await dependencies.operationLedgerRepository.load(projectCode);
       const existingEntry = ledger.entries.find(
@@ -121,7 +99,7 @@ export const consoleOperationApply = (
     operation: ConsoleOperation,
     outcome: ConsoleOperationOutcome,
   ): Promise<void> => {
-    await withProjectLedgerLock(projectCode, async () => {
+    await withConsoleProjectLedgerLock(projectCode, async () => {
       const ledger =
         await dependencies.operationLedgerRepository.load(projectCode);
       const result = consoleOperationLedgerRecord(ledger, operation, outcome);
@@ -141,7 +119,7 @@ export const consoleOperationApply = (
   ): Promise<ConsoleOperationApplyResult> => {
     if (operation.projectItemId !== null) {
       const projectItemId = operation.projectItemId;
-      await withProjectLedgerLock(projectCode, async () => {
+      await withConsoleProjectLedgerLock(projectCode, async () => {
         const currentResult =
           await dependencies.projectItemSource.readCurrent(projectCode);
         if (currentResult.kind === 'unknownProject') return;
