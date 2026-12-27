@@ -13,6 +13,11 @@ const CORPORATE_NAME_IN_TEXT_PATTERN = new RegExp(
   'g',
 );
 
+const PREFIX_CORPORATE_NAME_IN_TEXT_PATTERN = new RegExp(
+  `(?:株式会社|有限会社|合同会社)[^\\s${COMPANY_NAME_BOUNDARY}]{1,20}`,
+  'g',
+);
+
 const KATAKANA_READING_PATTERN = /^[ァ-ヶー]+$/;
 
 const KANA_VOWEL_ROWS: readonly { vowel: string; kana: string }[] = [
@@ -64,13 +69,33 @@ const trimmedCorporateNameOf = (match: string): string => {
         match.slice(leadingForm.length).replace(NAME_TERMINATOR_PATTERN, '');
 };
 
-export const corporateNamesInTextOf = (text: string): string[] => [
-  ...new Set(
-    [...text.matchAll(CORPORATE_NAME_IN_TEXT_PATTERN)]
-      .map((match) => trimmedCorporateNameOf(match[0]))
-      .filter((name) => corporateNameCoreOf(name) !== ''),
-  ),
-];
+export const corporateNamesInTextOf = (text: string): string[] => {
+  const prefixMatches = [
+    ...text.matchAll(PREFIX_CORPORATE_NAME_IN_TEXT_PATTERN),
+  ]
+    .map((match) => ({
+      end: (match.index ?? 0) + match[0].length,
+      name: trimmedCorporateNameOf(match[0]),
+      start: match.index ?? 0,
+    }))
+    .filter(({ name }) => corporateNameCoreOf(name) !== '');
+  const names = [...text.matchAll(CORPORATE_NAME_IN_TEXT_PATTERN)]
+    .map((match) => {
+      const start = match.index ?? 0;
+      const prefixMatch = prefixMatches.find(
+        ({ end, start: prefixStart }) =>
+          start < end && prefixStart < start + match[0].length,
+      );
+      return prefixMatch === undefined
+        ? { name: trimmedCorporateNameOf(match[0]), start }
+        : { name: prefixMatch.name, start: prefixMatch.start };
+    })
+    .concat(prefixMatches.map(({ name, start }) => ({ name, start })))
+    .sort((left, right) => left.start - right.start)
+    .map(({ name }) => name)
+    .filter((name) => corporateNameCoreOf(name) !== '');
+  return [...new Set(names)];
+};
 
 export const corporateNameCoresInTextOf = (text: string): string[] => [
   ...new Set(

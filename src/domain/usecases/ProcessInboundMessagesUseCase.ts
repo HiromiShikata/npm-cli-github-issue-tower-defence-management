@@ -1246,6 +1246,7 @@ export class ProcessInboundMessagesUseCase {
       `${message.subject}\n${message.body}`,
     );
     const unmatchedTranscriptNames: string[] = [];
+    const transcriptNameTasks: CandidateTask[] = [];
     for (const name of transcriptNames) {
       const characterMatches = await taskRepository.searchOpenTasksMentioning(
         project,
@@ -1256,10 +1257,25 @@ export class ProcessInboundMessagesUseCase {
           matchAsCounterpartyName: true,
         },
       );
+      transcriptNameTasks.push(...characterMatches);
       if (characterMatches.length === 0)
         unmatchedTranscriptNames.push(corporateNameCoreOf(name));
     }
-    if (unmatchedTranscriptNames.length === 0) return { item, usage: null };
+    if (unmatchedTranscriptNames.length === 0)
+      return {
+        item: {
+          message: item.message,
+          candidates: [
+            ...item.candidates,
+            ...mergeCandidateTasks(transcriptNameTasks).slice(
+              0,
+              INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE -
+                item.candidates.length,
+            ),
+          ],
+        },
+        usage: null,
+      };
     const boardCorporateTasks = mergeCandidateTasks(
       ...(await Promise.all(
         ['株式会社', '有限会社', '合同会社'].map((form) =>
@@ -1347,23 +1363,36 @@ export class ProcessInboundMessagesUseCase {
           message.senderAddress,
         ),
       );
-    const nameTerms = [
-      ...(isNotificationPlatformSenderOf(message) ||
+    const senderSearchTerms =
+      isNotificationPlatformSenderOf(message) ||
       isOwnDomainSenderOf(message, ownDomains)
         ? []
-        : senderFollowUpSearchTermsOf(message)),
-      ...namedSubjectCounterpartyTermsOf(message),
-    ];
+        : senderFollowUpSearchTermsOf(message);
+    const namedCounterpartyTerms = namedSubjectCounterpartyTermsOf(message);
+    const nameTerms = [...senderSearchTerms, ...namedCounterpartyTerms];
+    const nameTermTasks = await Promise.all(
+      nameTerms.map((term) =>
+        taskRepository.searchOpenTasksMentioning(project, term, {
+          includeTitle: true,
+          includeComments: true,
+          matchAsCounterpartyName: true,
+        }),
+      ),
+    );
     groups.push(
-      ...(await Promise.all(
-        nameTerms.map((term) =>
-          taskRepository.searchOpenTasksMentioning(project, term, {
-            includeTitle: true,
-            includeComments: true,
-            matchAsCounterpartyName: true,
-          }),
-        ),
-      )),
+      ...nameTermTasks.map((tasks, index) => {
+        const term = nameTerms[index];
+        if (
+          term === undefined ||
+          !senderSearchTerms.includes(term) ||
+          namedCounterpartyTerms.length > 0
+        )
+          return tasks;
+        return tasks.filter(
+          (task) =>
+            task.title.includes(term) || task.body?.includes(term) === true,
+        );
+      }),
     );
     const callerPhoneTerm = callerPhoneNumberSearchTermOf(message);
     if (callerPhoneTerm !== null)
@@ -1380,9 +1409,25 @@ export class ProcessInboundMessagesUseCase {
     const domainTerm = counterpartyDomainSearchTermOf(message, ownDomains);
     if (domainTerm !== null)
       groups.push(
-        await taskRepository.searchOpenTasksMentioning(project, domainTerm, {
-          includeComments: true,
-        }),
+        (
+          await taskRepository.searchOpenTasksMentioning(project, domainTerm, {
+            includeTitle: true,
+            includeComments: true,
+          })
+        ).filter(
+          (task) =>
+            task.title.includes(domainTerm) ||
+            task.body?.includes(domainTerm) === true ||
+            /(?:株式会社|有限会社|合同会社)/.test(
+              `${message.subject}\n${message.body}`,
+            ) ||
+            (task.mentionExcerpts === undefined &&
+              !nameTermTasks.some((tasks) =>
+                tasks.some(
+                  (nameTermTask) => nameTermTask.issueUrl === task.issueUrl,
+                ),
+              )),
+        ),
       );
     return mergeCandidateTasks(...groups);
   }
