@@ -1,0 +1,289 @@
+import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import type { StatusTransitionRecord } from '../../domain/entities/StatusTransition';
+import { postGithubGraphqlJson } from './githubGraphqlClient';
+import {
+  createStatusTransitionRecorder,
+  statusTransitionLogFilePathOf,
+  statusTransitionSyncStateFilePathOf,
+} from './statusTransitionRecorder';
+
+// The GraphQL client is the only network boundary the recorder reaches.
+// It is replaced at module level because the recorder builds its GitHub
+// repository internally and offers no injection point for the request.
+jest.mock('./githubGraphqlClient', () => ({
+  postGithubGraphqlJson: jest.fn(),
+}));
+
+const postGraphqlMock = jest.mocked(postGithubGraphqlJson);
+
+const projectName = 'example-project';
+const ghToken = 'example-token';
+const issueUrl = 'https://github.com/example-owner/example-repo/issues/42';
+const otherIssueUrl = 'https://github.com/example-owner/example-repo/issues/43';
+const invalidIssueUrl = 'https://example.com/not-a-github-issue';
+
+const timelineData = (
+  remaining: number,
+  nodes: { createdAt: string; previousStatus: string; status: string }[],
+): unknown => ({
+  repository: {
+    issue: {
+      timelineItems: {
+        pageInfo: { hasNextPage: false, endCursor: null },
+        nodes,
+      },
+    },
+  },
+  rateLimit: { remaining },
+});
+
+const successNodes = [
+  {
+    createdAt: '2026-01-05T10:00:00Z',
+    previousStatus: 'Awaiting Owner',
+    status: 'Preparation',
+  },
+  {
+    createdAt: '2026-01-05T11:00:00Z',
+    previousStatus: 'Preparation',
+    status: 'Awaiting Owner',
+  },
+];
+
+let cacheHome: string;
+let previousXdgCacheHome: string | undefined;
+let consoleErrorSpy: jest.SpyInstance;
+
+beforeEach(async () => {
+  cacheHome = await mkdtemp(
+    path.join(os.tmpdir(), 'status-transition-recorder-'),
+  );
+  previousXdgCacheHome = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = cacheHome;
+  postGraphqlMock.mockReset();
+  consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(async () => {
+  if (previousXdgCacheHome === undefined) {
+    delete process.env.XDG_CACHE_HOME;
+  } else {
+    process.env.XDG_CACHE_HOME = previousXdgCacheHome;
+  }
+  consoleErrorSpy.mockRestore();
+  await rm(cacheHome, { recursive: true, force: true });
+});
+
+const createRecorder = (input: {
+  rateLimitFloor?: number;
+  loadGraphqlRateLimitFloor?: () => number;
+}) =>
+  createStatusTransitionRecorder({
+    projectName,
+    ghToken,
+    loadGraphqlRateLimitFloor:
+      input.loadGraphqlRateLimitFloor ?? (() => input.rateLimitFloor ?? 100),
+  });
+
+const readSyncStatePendingUrls = async (): Promise<string[]> => {
+  const content = await readFile(
+    statusTransitionSyncStateFilePathOf(projectName),
+    'utf8',
+  );
+  return (JSON.parse(content) as { pendingIssueUrls: string[] })
+    .pendingIssueUrls;
+};
+
+const readLogRecords = async (): Promise<StatusTransitionRecord[]> => {
+  const content = await readFile(
+    statusTransitionLogFilePathOf(projectName),
+    'utf8',
+  );
+  return content
+    .split('\n')
+    .filter((line) => line !== '')
+    .map((line) => JSON.parse(line) as StatusTransitionRecord);
+};
+
+const logFileExists = async (): Promise<boolean> =>
+  access(statusTransitionLogFilePathOf(projectName))
+    .then(() => true)
+    .catch(() => false);
+
+test('the log and sync state paths sit under the project directory of the tdpm cache', () => {
+  const cases = [
+    {
+      name: 'transition log',
+      actual: statusTransitionLogFilePathOf(projectName),
+      expected: path.join(
+        cacheHome,
+        'tdpm',
+        'cache',
+        projectName,
+        'status-transitions.jsonl',
+      ),
+    },
+    {
+      name: 'sync state',
+      actual: statusTransitionSyncStateFilePathOf(projectName),
+      expected: path.join(
+        cacheHome,
+        'tdpm',
+        'cache',
+        projectName,
+        'status-transition-sync-state.json',
+      ),
+    },
+  ];
+  expect(
+    cases.map((testCase) => ({ name: testCase.name, actual: testCase.actual })),
+  ).toEqual(
+    cases.map((testCase) => ({
+      name: testCase.name,
+      actual: testCase.expected,
+    })),
+  );
+});
+
+test('recording an empty list fetches nothing, reads the rate limit floor once and persists no pending urls', async () => {
+  const loadFloor = jest.fn(() => 100);
+  const result = await createRecorder({
+    loadGraphqlRateLimitFloor: loadFloor,
+  }).recordChangedIssueUrls([]);
+
+  expect(result).toEqual({
+    appendedCount: 0,
+    stoppedForRateLimit: false,
+    pendingIssueUrls: [],
+  });
+  expect(loadFloor).toHaveBeenCalledTimes(1);
+  expect(postGraphqlMock).not.toHaveBeenCalled();
+  expect(await readSyncStatePendingUrls()).toEqual([]);
+});
+
+test('an issue whose url is not a GitHub issue url is kept pending, logged and never sent to GitHub', async () => {
+  const result = await createRecorder({}).recordChangedIssueUrls([
+    invalidIssueUrl,
+  ]);
+
+  expect(result).toEqual({
+    appendedCount: 0,
+    stoppedForRateLimit: false,
+    pendingIssueUrls: [invalidIssueUrl],
+  });
+  expect(postGraphqlMock).not.toHaveBeenCalled();
+  expect(consoleErrorSpy).toHaveBeenCalledWith(
+    expect.stringContaining(`Not a GitHub issue URL: ${invalidIssueUrl}`),
+  );
+  expect(await readSyncStatePendingUrls()).toEqual([invalidIssueUrl]);
+});
+
+const graphqlFailureCases: {
+  name: string;
+  response: unknown;
+  expectedMessage: string;
+}[] = [
+  {
+    name: 'a response with GraphQL errors',
+    response: { errors: [{ message: 'example graphql error' }] },
+    expectedMessage:
+      'GitHub GraphQL returned errors: [{"message":"example graphql error"}]',
+  },
+  {
+    name: 'a response without data',
+    response: {},
+    expectedMessage: 'GitHub GraphQL response has no data',
+  },
+];
+
+test('a GraphQL failure of one issue is logged, the issue stays pending, and nothing is appended', async () => {
+  const outcomes: {
+    name: string;
+    result: unknown;
+    pendingUrls: string[];
+    matchingLogCount: number;
+    requestedTokens: string[];
+    logFileExists: boolean;
+  }[] = [];
+  for (const testCase of graphqlFailureCases) {
+    postGraphqlMock.mockReset();
+    consoleErrorSpy.mockClear();
+    postGraphqlMock.mockResolvedValueOnce(testCase.response as never);
+    const result = await createRecorder({}).recordChangedIssueUrls([issueUrl]);
+    outcomes.push({
+      name: testCase.name,
+      result,
+      pendingUrls: await readSyncStatePendingUrls(),
+      matchingLogCount: consoleErrorSpy.mock.calls.filter((call) =>
+        String(call[0]).includes(testCase.expectedMessage),
+      ).length,
+      requestedTokens: postGraphqlMock.mock.calls.map(
+        (call) => (call[0] as { ghToken: string }).ghToken,
+      ),
+      logFileExists: await logFileExists(),
+    });
+  }
+  expect(outcomes).toEqual(
+    graphqlFailureCases.map((testCase) => ({
+      name: testCase.name,
+      result: {
+        appendedCount: 0,
+        stoppedForRateLimit: false,
+        pendingIssueUrls: [issueUrl],
+      },
+      pendingUrls: [issueUrl],
+      matchingLogCount: 1,
+      requestedTokens: [ghToken],
+      logFileExists: false,
+    })),
+  );
+});
+
+test('a successful fetch appends its status transitions to the log and clears the pending state', async () => {
+  postGraphqlMock.mockResolvedValueOnce({
+    data: timelineData(4990, successNodes),
+  } as never);
+
+  const result = await createRecorder({}).recordChangedIssueUrls([issueUrl]);
+
+  expect(result).toEqual({
+    appendedCount: 2,
+    stoppedForRateLimit: false,
+    pendingIssueUrls: [],
+  });
+  expect(await readLogRecords()).toEqual([
+    {
+      issueUrl,
+      fromStatus: 'Awaiting Owner',
+      toStatus: 'Preparation',
+      transitionedAt: '2026-01-05T10:00:00Z',
+    },
+    {
+      issueUrl,
+      fromStatus: 'Preparation',
+      toStatus: 'Awaiting Owner',
+      transitionedAt: '2026-01-05T11:00:00Z',
+    },
+  ]);
+  expect(await readSyncStatePendingUrls()).toEqual([]);
+});
+
+test('when the remaining GraphQL requests fall below the floor, the remaining issues are left pending', async () => {
+  postGraphqlMock.mockResolvedValueOnce({
+    data: timelineData(4990, successNodes),
+  } as never);
+
+  const result = await createRecorder({
+    rateLimitFloor: 5000,
+  }).recordChangedIssueUrls([issueUrl, otherIssueUrl]);
+
+  expect(result).toEqual({
+    appendedCount: 2,
+    stoppedForRateLimit: true,
+    pendingIssueUrls: [otherIssueUrl],
+  });
+  expect(postGraphqlMock).toHaveBeenCalledTimes(1);
+  expect(await readSyncStatePendingUrls()).toEqual([otherIssueUrl]);
+});
