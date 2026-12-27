@@ -155,8 +155,8 @@ export type ItemDetailSignatureStore = {
 export type ItemDetailPrefetcher = {
   enqueue: (targets: ItemDetailPrefetchTarget[]) => Promise<void>;
   warmStored: (targets: ItemDetailPrefetchTarget[]) => Promise<void>;
-  pause: (reason?: 'offline' | 'row') => void;
-  resume: (reason?: 'offline' | 'row') => void;
+  pause: () => void;
+  resume: () => void;
   resumeAfterNetworkFailure: () => void;
   flush: () => void;
   pendingCount: () => number;
@@ -322,8 +322,7 @@ export const createItemDetailPrefetcher = (options: {
     stage === 'essentials'
       ? Math.min(ESSENTIALS_REQUEST_COUNT, concurrency)
       : 1;
-  const pauseReasons = new Set<'offline' | 'row'>();
-  const isPaused = (): boolean => pauseReasons.size > 0;
+  let paused = false;
   let networkPaused = false;
   let networkRetryTimer: ReturnType<typeof setTimeout> | undefined;
   let networkRetryFailures = 0;
@@ -348,7 +347,7 @@ export const createItemDetailPrefetcher = (options: {
   const resumeAfterNetworkFailure = (): void => {
     if (!networkPaused) return;
     networkPaused = false;
-    pauseReasons.delete('offline');
+    paused = false;
     networkRetryFailures = 0;
     if (networkRetryTimer !== undefined) {
       clearTimeout(networkRetryTimer);
@@ -383,7 +382,7 @@ export const createItemDetailPrefetcher = (options: {
       networkRetryTimer = undefined;
       if (!networkPaused) return;
       networkPaused = false;
-      pauseReasons.delete('offline');
+      paused = false;
       for (const [url, deferred] of deferredNetworkTargets) {
         const retryCount = reconnectRetryCounts.get(url) ?? 0;
         if (retryCount >= RECONNECT_RETRY_LIMIT) {
@@ -487,8 +486,8 @@ export const createItemDetailPrefetcher = (options: {
           networkFailureCounts.delete(target.url);
           deferredNetworkTargets.set(target.url, { target, stage, cause });
           networkPaused = true;
-          if (!isPaused()) {
-            pauseReasons.add('offline');
+          if (!paused) {
+            paused = true;
             onNetworkFailure();
           }
           scheduleNetworkRetry();
@@ -496,8 +495,8 @@ export const createItemDetailPrefetcher = (options: {
         }
         queues[stage].push(target);
         networkPaused = true;
-        if (!isPaused()) {
-          pauseReasons.add('offline');
+        if (!paused) {
+          paused = true;
           onNetworkFailure();
         }
         scheduleNetworkRetry();
@@ -560,7 +559,7 @@ export const createItemDetailPrefetcher = (options: {
 
   const pump = (): void => {
     while (
-      !isPaused() &&
+      !paused &&
       inFlightWeight < concurrency &&
       queues.essentials.length + queues.remainder.length > 0
     ) {
@@ -801,8 +800,8 @@ export const createItemDetailPrefetcher = (options: {
         await rememberLocalMarkdownSources(target);
       }
     },
-    pause: (reason = 'offline'): void => {
-      pauseReasons.add(reason);
+    pause: (): void => {
+      paused = true;
       const interrupted = [...active.values()].filter(
         (entry) => !entry.storePending,
       );
@@ -820,8 +819,8 @@ export const createItemDetailPrefetcher = (options: {
     flush: (): void => {
       if (completedSinceSave > 0) saveSignatures();
     },
-    resume: (reason = 'offline'): void => {
-      pauseReasons.delete(reason);
+    resume: (): void => {
+      paused = false;
       pump();
     },
     resumeAfterNetworkFailure,
@@ -1056,14 +1055,6 @@ export const resumeConsoleItemDetailPrefetch = (): void => {
 
 export const pauseConsoleItemDetailPrefetch = (): void => {
   sharedPrefetcher.pause();
-};
-
-export const resumeConsoleItemDetailPrefetchForRow = (): void => {
-  sharedPrefetcher.resume('row');
-};
-
-export const pauseConsoleItemDetailPrefetchForRow = (): void => {
-  sharedPrefetcher.pause('row');
 };
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {

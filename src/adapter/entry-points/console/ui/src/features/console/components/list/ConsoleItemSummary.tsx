@@ -1,8 +1,4 @@
-import {
-  pauseConsoleItemDetailPrefetchForRow,
-  resumeConsoleItemDetailPrefetchForRow,
-  warmStoredConsoleItemVideos,
-} from '../../lib/consoleItemDetailPrefetch';
+import { warmStoredConsoleItemVideos } from '../../lib/consoleItemDetailPrefetch';
 import { badgeStyle } from '../../logic/colors';
 import { formatFullTimestamp } from '../../logic/relativeTime';
 import type { ConsoleFieldOption, ConsoleListItem } from '../../logic/types';
@@ -28,7 +24,6 @@ export const ConsoleItemSummary = ({
     void warmStoredConsoleItemVideos(item.url).catch((cause: unknown) => {
       console.warn(`Failed to warm stored media for ${item.url}:`, cause);
     });
-    pauseConsoleItemDetailPrefetchForRow();
   };
 
   return (
@@ -38,9 +33,7 @@ export const ConsoleItemSummary = ({
       aria-current={isActive ? 'true' : undefined}
       data-active={isActive ? 'true' : undefined}
       onMouseEnter={warmStoredMedia}
-      onMouseLeave={resumeConsoleItemDetailPrefetchForRow}
       onPointerDown={warmStoredMedia}
-      onPointerCancel={resumeConsoleItemDetailPrefetchForRow}
       onClick={() => onSelect(item)}
     >
       <span className="console-item-meta">

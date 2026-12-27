@@ -58,8 +58,8 @@ const loadingCases: LoadingCase[] = [
     description: 'loading while the stored copy is being read',
     loading: true,
     readingStoredCopy: true,
-    expectedLoadingText: false,
-    expectedPlaceholder: true,
+    expectedLoadingText: true,
+    expectedPlaceholder: false,
   },
   {
     description: 'loading with no stored copy read in progress',
@@ -214,12 +214,12 @@ describe('ConsoleItemDetail stored copy read state', () => {
       );
 
       expect(queryByText('Loading comments...') !== null).toBe(
-        expectedLoadingText,
+        expectedLoadingText && readingStoredCopy !== true,
       );
       expect(
         container.querySelector('.console-comment-reading-stored-copy') !==
           null,
-      ).toBe(expectedPlaceholder);
+      ).toBe(expectedPlaceholder || readingStoredCopy === true);
     },
   );
 

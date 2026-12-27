@@ -11,7 +11,7 @@ const target = (url: string): ItemDetailPrefetchTarget => ({
 });
 
 describe('console item detail prefetch offline pause', () => {
-  it('keeps the offline pause when a row resume is requested', async () => {
+  it('keeps the offline pause until it is resumed', async () => {
     let releaseBody!: () => void;
     const body = new Promise<string>((resolve) => {
       releaseBody = () => resolve('body');
@@ -37,16 +37,11 @@ describe('console item detail prefetch offline pause', () => {
       onNetworkFailure: jest.fn(),
     });
 
-    prefetcher.pause('row');
+    prefetcher.pause();
     await prefetcher.enqueue([target('row-item')]);
     expect(fetchedUrls).toEqual([]);
-    prefetcher.resume('row');
+    prefetcher.resume();
     await Promise.resolve();
-    expect(fetchedUrls).toEqual(['row-item']);
-
-    prefetcher.pause('offline');
-    prefetcher.pause('row');
-    prefetcher.resume('row');
     expect(fetchedUrls).toEqual(['row-item']);
 
     prefetcher.resumeAfterNetworkFailure();

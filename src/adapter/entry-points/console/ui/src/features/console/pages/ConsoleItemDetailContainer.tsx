@@ -53,7 +53,7 @@ import {
   isNetworkError,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
-import { resumeConsoleItemDetailPrefetchForRow } from '../lib/consoleItemDetailPrefetch';
+import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
 import { runWhenConsoleForegroundIdle } from '../lib/consoleRequestPriorityGate';
 import { buildImageProxyUrl } from '../lib/imageProxy';
 import {
@@ -435,7 +435,9 @@ export const ConsoleItemDetailContainer = ({
 }: ConsoleItemDetailContainerProps) => {
   useEffect(() => {
     recordConsoleItemOpened(item.url, Date.now());
-    return runWhenConsoleForegroundIdle(resumeConsoleItemDetailPrefetchForRow);
+    void warmStoredConsoleItemVideos(item.url).catch((cause: unknown) => {
+      console.warn(`Failed to warm stored videos for ${item.url}:`, cause);
+    });
   }, [item.url]);
   const detail = useConsoleItemDetailData(caches, item, tab, pjcode);
   const resolveImageProxyUrl = useCallback(
