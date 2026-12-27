@@ -4,6 +4,9 @@ import { RecordIssueStatusTransitionsUseCase } from './RecordIssueStatusTransiti
 const issueUrl = (issueNumber: number): string =>
   `https://github.com/example-owner/example-repo/issues/${issueNumber}`;
 
+const projectId = 'PVT_example_1';
+const otherProjectId = 'PVT_example_2';
+
 const record = (
   issueNumber: number,
   minute: number,
@@ -359,6 +362,7 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
       const result = await useCase.run({
         changedIssueUrls: scenario.changedIssueUrls,
         graphqlRateLimitFloor: scenario.graphqlRateLimitFloor,
+        projectId,
       });
 
       expect({
@@ -382,5 +386,39 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
         lastWrittenPendingIssueUrls: scenario.expected.pendingIssueUrls,
       });
     }
+  });
+
+  test('every status transition fetch of a run is scoped to the projectId given to that run', async () => {
+    const fetchedProjectIds: string[] = [];
+    const useCase = new RecordIssueStatusTransitionsUseCase({
+      transitionRepository: {
+        fetchStatusTransitionsOfIssue: async (
+          _url: string,
+          fetchProjectId: string,
+        ) => {
+          fetchedProjectIds.push(fetchProjectId);
+          return { transitions: [], remainingGraphqlRequestCount: 4000 };
+        },
+      },
+      transitionLog: {
+        readAll: async () => [],
+        append: async () => undefined,
+      },
+      syncStateRepository: {
+        read: async () => ({ pendingIssueUrls: [] }),
+        write: async () => undefined,
+      },
+    });
+
+    const result = await useCase.run({
+      changedIssueUrls: [issueUrl(1), issueUrl(2)],
+      graphqlRateLimitFloor: 500,
+      projectId: otherProjectId,
+    });
+
+    expect({ fetchedProjectIds, appendedCount: result.appendedCount }).toEqual({
+      fetchedProjectIds: [otherProjectId, otherProjectId],
+      appendedCount: 0,
+    });
   });
 });

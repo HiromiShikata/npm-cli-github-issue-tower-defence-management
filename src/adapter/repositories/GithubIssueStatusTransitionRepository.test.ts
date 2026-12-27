@@ -6,10 +6,20 @@ const repo = 'example-repo';
 const issueNumber = 42;
 const issueUrl = `https://github.com/${owner}/${repo}/issues/${issueNumber}`;
 
+const projectId = 'PVT_example_1';
+const otherProjectId = 'PVT_example_2';
+
+type FakeNode = {
+  createdAt: string;
+  previousStatus: string;
+  status: string;
+  project: { id: string };
+};
+
 type FakePage = {
   hasNextPage: boolean;
   endCursor: string | null;
-  nodes: { createdAt: string; previousStatus: string; status: string }[];
+  nodes: FakeNode[];
   remaining: number;
 };
 
@@ -17,7 +27,13 @@ const node = (
   createdAt: string,
   previousStatus: string,
   status: string,
-): FakePage['nodes'][number] => ({ createdAt, previousStatus, status });
+  nodeProjectId: string = projectId,
+): FakeNode => ({
+  createdAt,
+  previousStatus,
+  status,
+  project: { id: nodeProjectId },
+});
 
 const toGraphqlData = (page: FakePage): unknown => ({
   repository: {
@@ -49,6 +65,12 @@ const secondNode = node(
   'Awaiting Owner',
 );
 const thirdNode = node('2026-01-06T09:00:00Z', 'Awaiting Owner', 'Done');
+const otherProjectNode = node(
+  '2026-01-05T12:00:00Z',
+  'Preparation',
+  'Done',
+  otherProjectId,
+);
 
 const issueNumbersOf = (query: string): string[] =>
   [...query.matchAll(/number:\s*(\d+)/g)].map((match) => match[1]);
@@ -139,6 +161,63 @@ const cases: {
     expectedRecords: [],
     expectedRemaining: 4900,
   },
+  {
+    name: 'an event of another project is excluded and the events of the requested project are kept in order',
+    pages: [
+      {
+        hasNextPage: false,
+        endCursor: null,
+        nodes: [firstNode, otherProjectNode, secondNode],
+        remaining: 4970,
+      },
+    ],
+    expectedRecords: [
+      expectedRecord('2026-01-05T10:00:00Z', 'Awaiting Owner', 'Preparation'),
+      expectedRecord('2026-01-05T11:00:00Z', 'Preparation', 'Awaiting Owner'),
+    ],
+    expectedRemaining: 4970,
+  },
+  {
+    name: 'events of another project on a later page are excluded while pagination continues',
+    pages: [
+      {
+        hasNextPage: true,
+        endCursor: 'cursor-page-1',
+        nodes: [firstNode],
+        remaining: 4990,
+      },
+      {
+        hasNextPage: true,
+        endCursor: 'cursor-page-2',
+        nodes: [otherProjectNode, otherProjectNode],
+        remaining: 4989,
+      },
+      {
+        hasNextPage: false,
+        endCursor: null,
+        nodes: [otherProjectNode, thirdNode],
+        remaining: 4988,
+      },
+    ],
+    expectedRecords: [
+      expectedRecord('2026-01-05T10:00:00Z', 'Awaiting Owner', 'Preparation'),
+      expectedRecord('2026-01-06T09:00:00Z', 'Awaiting Owner', 'Done'),
+    ],
+    expectedRemaining: 4988,
+  },
+  {
+    name: 'an issue whose status changes all belong to other projects yields no records',
+    pages: [
+      {
+        hasNextPage: false,
+        endCursor: null,
+        nodes: [otherProjectNode],
+        remaining: 4800,
+      },
+    ],
+    expectedRecords: [],
+    expectedRemaining: 4800,
+  },
 ];
 
 describe('GithubIssueStatusTransitionRepository', () => {
@@ -158,7 +237,10 @@ describe('GithubIssueStatusTransitionRepository', () => {
         },
       });
 
-      const result = await repository.fetchStatusTransitionsOfIssue(issueUrl);
+      const result = await repository.fetchStatusTransitionsOfIssue(
+        issueUrl,
+        projectId,
+      );
 
       expect({
         case: testCase.name,
@@ -200,7 +282,7 @@ describe('GithubIssueStatusTransitionRepository', () => {
       },
     });
 
-    await repository.fetchStatusTransitionsOfIssue(issueUrl);
+    await repository.fetchStatusTransitionsOfIssue(issueUrl, projectId);
 
     expect(queries).toHaveLength(2);
     for (const query of queries) {
@@ -211,6 +293,7 @@ describe('GithubIssueStatusTransitionRepository', () => {
         requestsStatusChangedEvents: query.includes(
           'PROJECT_V2_ITEM_STATUS_CHANGED_EVENT',
         ),
+        requestsEventProject: query.includes('project {'),
         requestsRateLimit: query.includes('rateLimit'),
         pageSize: query.includes('first: 100'),
       }).toEqual({
@@ -218,6 +301,7 @@ describe('GithubIssueStatusTransitionRepository', () => {
         hasOwner: true,
         hasRepo: true,
         requestsStatusChangedEvents: true,
+        requestsEventProject: true,
         requestsRateLimit: true,
         pageSize: true,
       });
@@ -249,7 +333,7 @@ describe('GithubIssueStatusTransitionRepository', () => {
       },
     });
 
-    await repository.fetchStatusTransitionsOfIssue(issueUrl);
+    await repository.fetchStatusTransitionsOfIssue(issueUrl, projectId);
 
     expect({
       firstQueryHasCursor: queries[0].includes('cursor-page-1'),
@@ -270,7 +354,33 @@ describe('GithubIssueStatusTransitionRepository', () => {
     });
 
     await expect(
-      repository.fetchStatusTransitionsOfIssue(issueUrl),
+      repository.fetchStatusTransitionsOfIssue(issueUrl, projectId),
     ).rejects.toThrow('network unavailable');
+  });
+
+  test('the projectId argument selects the status changes of that project and drops the others', async () => {
+    const repository = new GithubIssueStatusTransitionRepository({
+      owner,
+      repo,
+      fetchGraphql: async () =>
+        toGraphqlData({
+          hasNextPage: false,
+          endCursor: null,
+          nodes: [firstNode, otherProjectNode],
+          remaining: 4950,
+        }),
+    });
+
+    const result = await repository.fetchStatusTransitionsOfIssue(
+      issueUrl,
+      otherProjectId,
+    );
+
+    expect(result).toEqual({
+      transitions: [
+        expectedRecord('2026-01-05T12:00:00Z', 'Preparation', 'Done'),
+      ],
+      remainingGraphqlRequestCount: 4950,
+    });
   });
 });

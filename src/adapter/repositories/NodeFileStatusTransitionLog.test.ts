@@ -1,8 +1,25 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { StatusTransitionRecord } from '../../domain/entities/StatusTransition';
 import { NodeFileStatusTransitionLog } from './NodeFileStatusTransitionLog';
+
+const lockFilePathOf = (filePath: string): string => `${filePath}.lock`;
+
+const sleep = (milliseconds: number): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, milliseconds);
+  });
+
+const nonEmptyLineCountOf = (content: string): number =>
+  content.split('\n').filter((line) => line.trim() !== '').length;
 
 const issueUrl = 'https://github.com/example-owner/example-repo/issues/1';
 
@@ -121,5 +138,74 @@ describe('NodeFileStatusTransitionLog', () => {
     await log.append([recordOne, recordTwo, recordThree]);
 
     expect(await log.readAll()).toEqual([recordOne, recordTwo, recordThree]);
+  });
+
+  test('two instances appending the same records concurrently leave each record in the file once and remove the lock file', async () => {
+    const filePath = path.join(directory, 'concurrent', 'transitions.jsonl');
+    const firstLog = new NodeFileStatusTransitionLog(filePath);
+    const secondLog = new NodeFileStatusTransitionLog(filePath);
+    expect(await firstLog.readAll()).toEqual([]);
+    expect(await secondLog.readAll()).toEqual([]);
+
+    await Promise.all([
+      firstLog.append([recordOne, recordTwo]),
+      secondLog.append([recordOne, recordTwo]),
+    ]);
+
+    const content = await readFile(filePath, 'utf8');
+    expect({
+      records: await firstLog.readAll(),
+      lineCount: nonEmptyLineCountOf(content),
+      lockFileExists: await stat(lockFilePathOf(filePath)).then(
+        () => true,
+        () => false,
+      ),
+    }).toEqual({
+      records: [recordOne, recordTwo],
+      lineCount: 2,
+      lockFileExists: false,
+    });
+  });
+
+  test('concurrent appends of overlapping records keep only the records not yet in the file', async () => {
+    const filePath = path.join(directory, 'overlap', 'transitions.jsonl');
+    const firstLog = new NodeFileStatusTransitionLog(filePath);
+    const secondLog = new NodeFileStatusTransitionLog(filePath);
+
+    await Promise.all([
+      firstLog.append([recordOne, recordTwo]),
+      secondLog.append([recordTwo, recordThree]),
+    ]);
+
+    const records = await firstLog.readAll();
+    expect({
+      count: records.length,
+      distinctKeys: new Set(records.map((record) => JSON.stringify(record)))
+        .size,
+    }).toEqual({ count: 3, distinctKeys: 3 });
+    expect(records).toEqual(
+      expect.arrayContaining([recordOne, recordTwo, recordThree]),
+    );
+  });
+
+  test('append waits while the lock file is held and writes the records once the lock file is removed', async () => {
+    const filePath = path.join(directory, 'held', 'transitions.jsonl');
+    await mkdir(path.dirname(filePath), { recursive: true });
+    await writeFile(lockFilePathOf(filePath), '', 'utf8');
+    const log = new NodeFileStatusTransitionLog(filePath);
+
+    const pendingAppend = log.append([recordOne]);
+    await sleep(100);
+    const recordsWhileLockHeld = await log.readAll();
+    await rm(lockFilePathOf(filePath));
+    await pendingAppend;
+
+    expect({
+      recordsWhileLockHeld,
+      recordsAfterRelease: await log.readAll(),
+    }).toEqual({
+      recordsWhileLockHeld: [],
+      recordsAfterRelease: [recordOne],
+    });
   });
 });
