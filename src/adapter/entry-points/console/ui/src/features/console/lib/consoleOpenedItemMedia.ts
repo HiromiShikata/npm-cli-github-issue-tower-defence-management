@@ -77,18 +77,28 @@ const retainOpenedItemStoredVideos = async (
   );
 };
 
+export type OpenedItemStoredCopy = {
+  detail: Promise<void>;
+  media: Promise<void>;
+};
+
 export const loadOpenedItemStoredCopy = (
   locationHash: string,
-): Promise<void> | null => {
+): OpenedItemStoredCopy | null => {
   const opened = readOpenedItemAttachments(locationHash);
   if (opened === null) return null;
-  return Promise.all([
-    seedOpenedItemDetail(opened.itemUrl),
-    retainOpenedItemStoredVideos(opened),
-  ]).then(
-    () => undefined,
-    (cause: unknown) => {
-      console.warn('Failed to load the stored copy of the opened item:', cause);
-    },
-  );
+  return {
+    detail: seedOpenedItemDetail(opened.itemUrl).then(
+      () => undefined,
+      (cause: unknown) => {
+        console.warn('Failed to load the stored detail of the opened item:', cause);
+      },
+    ),
+    media: retainOpenedItemStoredVideos(opened).then(
+      () => undefined,
+      (cause: unknown) => {
+        console.warn('Failed to load the stored copy of the opened item:', cause);
+      },
+    ),
+  };
 };

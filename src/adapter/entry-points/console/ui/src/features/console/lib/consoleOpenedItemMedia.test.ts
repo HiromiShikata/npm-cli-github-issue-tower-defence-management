@@ -86,7 +86,8 @@ describe('opened item attachment storage', () => {
       attachmentUrls: [videoUrl, imageUrl],
     });
 
-    await loadOpenedItemStoredCopy(locationHash);
+    const copy = loadOpenedItemStoredCopy(locationHash);
+    await Promise.all([copy?.detail, copy?.media]);
 
     expect(readConsoleItemDetailMemory(itemUrl)).toEqual({
       body: 'stored body',
@@ -249,10 +250,11 @@ describe('opened item attachment storage', () => {
         const warn = jest
           .spyOn(console, 'warn')
           .mockImplementation(() => undefined);
-        const resolved = await loadOpenedItemStoredCopy(locationHash);
+        const copy = loadOpenedItemStoredCopy(locationHash);
+        await Promise.all([copy?.detail, copy?.media]);
         observed.push({
           name,
-          resolved,
+          resolved: undefined,
           warnings: warn.mock.calls.filter(
             ([message]) =>
               message === 'Failed to load the stored copy of the opened item:',
