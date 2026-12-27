@@ -573,8 +573,13 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
         const image = document.querySelector<HTMLImageElement>(
           '.console-detail-body img',
         );
-        if (image !== null && image.complete && image.naturalWidth > 0) {
-          state.storedImageMeasurement!.displayedAt ??= performance.now();
+        const measurement = state.storedImageMeasurement;
+        if (
+          image?.complete &&
+          image.naturalWidth > 0 &&
+          measurement !== undefined
+        ) {
+          measurement.displayedAt ??= performance.now();
         }
       };
       new MutationObserver(record).observe(document, {
@@ -621,8 +626,12 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
           };
         }
       ).storedImageMeasurement;
-      return measurement.displayedAt! - measurement.startedAt;
+      if (measurement.displayedAt === null) {
+        throw new Error('stored image display time was not recorded');
+      }
+      return measurement.displayedAt - measurement.startedAt;
     });
+    console.log(`stored-comment-image-direct-ms: ${directElapsedMs}`);
     expect(directElapsedMs).toBeLessThanOrEqual(200);
     await page.reload({ waitUntil: 'commit' });
     await expect(page.locator('.console-detail-body img')).toHaveCount(1);
@@ -643,8 +652,12 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
           };
         }
       ).storedImageMeasurement;
-      return measurement.displayedAt! - measurement.startedAt;
+      if (measurement.displayedAt === null) {
+        throw new Error('stored image display time was not recorded');
+      }
+      return measurement.displayedAt - measurement.startedAt;
     });
+    console.log(`stored-comment-image-reload-ms: ${reloadElapsedMs}`);
     expect(reloadElapsedMs).toBeLessThanOrEqual(200);
   } finally {
     await harness.stop();

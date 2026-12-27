@@ -1,14 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import ts from 'typescript';
-
+import type { ConsoleOpenedItemMediaPageRecord } from './consoleOpenedItemMediaPreview';
 import {
   CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
   consoleOpenedItemMediaPreviewBeforeBundle,
   removeConsoleOpenedItemMediaPreview,
   removeConsoleOpenedItemMediaPreviewSources,
 } from './consoleOpenedItemMediaPreview';
-import type { ConsoleOpenedItemMediaPageRecord } from './consoleOpenedItemMediaPreview';
 
 const records = (media: ConsoleOpenedItemMediaPageRecord['media']): string =>
   JSON.stringify([

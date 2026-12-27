@@ -1,11 +1,11 @@
 import { warmStoredPendingConsoleItemVideos } from './consoleItemDetailPrefetch';
+import type { ConsoleOpenedItemMedia } from './consoleOpenedItemMediaPreview';
+import { CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY } from './consoleOpenedItemMediaPreview';
 import {
   readConsoleOpenedItemMedia,
   recordConsoleOpenedItemMedia,
   warmConsoleOpenedItemMedia,
 } from './consoleOpenedItemMediaRecord';
-import { CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY } from './consoleOpenedItemMediaPreview';
-import type { ConsoleOpenedItemMedia } from './consoleOpenedItemMediaPreview';
 import { retainStoredVideo } from './consoleVideoPrefetch';
 
 jest.mock('./consoleVideoPrefetch', () => ({ retainStoredVideo: jest.fn() }));

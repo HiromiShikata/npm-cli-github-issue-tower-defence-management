@@ -21,11 +21,11 @@ import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
 import { writeStoredConsoleLists } from '../lib/consoleDeviceStore';
 import type { ConsoleStoredTab } from '../lib/consoleListSync';
-import { consoleReloadGate } from '../lib/consoleReloadGate';
 import {
   CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
   consoleOpenedItemMediaPreviewBeforeBundle,
 } from '../lib/consoleOpenedItemMediaPreview';
+import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';

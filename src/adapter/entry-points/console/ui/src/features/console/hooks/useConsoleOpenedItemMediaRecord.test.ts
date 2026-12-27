@@ -1,6 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react';
-import { recordConsoleOpenedItemMedia } from '../lib/consoleOpenedItemMediaRecord';
 import { CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID } from '../lib/consoleOpenedItemMediaPreview';
+import { recordConsoleOpenedItemMedia } from '../lib/consoleOpenedItemMediaRecord';
 import { useConsoleOpenedItemMediaRecord } from './useConsoleOpenedItemMediaRecord';
 
 jest.mock('../lib/consoleOpenedItemMediaRecord', () => ({
@@ -109,8 +109,11 @@ describe('useConsoleOpenedItemMediaRecord', () => {
       '.console-detail-body',
     );
     expect(detailBody).not.toBeNull();
-    detailBody!.style.overflow = 'auto';
-    jest.spyOn(detailBody!, 'getBoundingClientRect').mockReturnValue({
+    if (detailBody === null) {
+      throw new Error('console detail body not found');
+    }
+    detailBody.style.overflow = 'auto';
+    jest.spyOn(detailBody, 'getBoundingClientRect').mockReturnValue({
       left: 50,
       top: 40,
       width: 200,
@@ -170,8 +173,11 @@ describe('useConsoleOpenedItemMediaRecord', () => {
       '.console-detail-body',
     );
     expect(detailBody).not.toBeNull();
-    detailBody!.style.overflow = 'auto';
-    jest.spyOn(detailBody!, 'getBoundingClientRect').mockReturnValue({
+    if (detailBody === null) {
+      throw new Error('console detail body not found');
+    }
+    detailBody.style.overflow = 'auto';
+    jest.spyOn(detailBody, 'getBoundingClientRect').mockReturnValue({
       left: 0,
       top: 0,
       width: 320,
