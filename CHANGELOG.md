@@ -1,3 +1,9 @@
+## [2.307.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.307.0...v2.307.1) (2026-12-27)
+
+### Bug Fixes
+
+* **preparation:** admit dispatch hosts by CPU load before moving issues to Preparation ([#4428](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4428)) ([31b7aab](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/31b7aab94e6718427cd5c6c60f6933fa19924deb))
+
 # [2.307.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.306.2...v2.307.0) (2026-12-27)
 
 ### Bug Fixes
