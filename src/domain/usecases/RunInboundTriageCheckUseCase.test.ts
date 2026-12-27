@@ -1799,6 +1799,124 @@ describe('RunInboundTriageCheckUseCase', () => {
     );
   });
 
+  it('continues checking after a created-by-triage lookup fails', async () => {
+    const issueX = 'https://github.com/example-org/example-tasks/issues/21';
+    const issueY = 'https://github.com/example-org/example-tasks/issues/22';
+    const recordA = {
+      ...makeRecord('record-a', '2026-12-13T01:00:00.000Z'),
+      issueUrl: issueX,
+    };
+    const recordB = {
+      ...makeRecord('record-b', '2026-12-13T01:01:00.000Z'),
+      issueUrl: issueY,
+    };
+    const issueCreatedFromInboundMessage = jest.fn(
+      async (issueUrl: string) => {
+        if (issueUrl === issueX) throw new Error('issue X is gone');
+        return true;
+      },
+    );
+    const commentOnTask = jest.fn(async () => undefined);
+    const createTask = jest.fn(async () => ({ issueUrl: issueY, title: 'rule fix' }));
+    const prompts: string[] = [];
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      },
+      triageLogRepository: { readAll: jest.fn(async () => [recordA, recordB]) },
+      triageRepository: {
+        runTriage: jest.fn(async ({ prompt }: { prompt: string }) => {
+          prompts.push(prompt);
+          return {
+            rawText: correctionOutput('record-b', 'record', issueY),
+            inputTokens: 1,
+            outputTokens: 1,
+          };
+        }),
+      },
+      taskRepository: {
+        ...tasks,
+        issueCreatedFromInboundMessage,
+        commentOnTask,
+        createTask,
+      },
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        failedFollowUps: [
+          { messageId: 'record-a', reason: 'created-by-triage lookup failed: issue X is gone' },
+        ],
+        ruleFixTaskTitle: null,
+      }),
+    );
+    expect(commentOnTask).not.toHaveBeenCalled();
+    expect(createTask).not.toHaveBeenCalled();
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain(`linked issue: ${issueX}`);
+    expect(prompts[0]).not.toContain(
+      `linked issue: ${issueX} (created by the Haiku action triage`,
+    );
+  });
+
+  it.each([
+    { name: 'a string', thrownValue: 'issue X is gone' },
+  ])(
+    'reports a created-by-triage lookup failure thrown as $name',
+    async ({ thrownValue }) => {
+      const issueUrl = 'https://github.com/example-org/example-tasks/issues/21';
+      const record = {
+        ...makeRecord('record-a', '2026-12-13T01:00:00.000Z'),
+        issueUrl,
+      };
+      const issueCreatedFromInboundMessage = jest.fn(async () => {
+        throw thrownValue;
+      });
+      const result = await new RunInboundTriageCheckUseCase({
+        opusCheckStateRepository: {
+          read: jest.fn(async () => initialState()),
+          write: jest.fn(),
+        },
+        triageLogRepository: { readAll: jest.fn(async () => [record]) },
+        triageRepository: {
+          runTriage: jest.fn(async () => ({
+            rawText: '[]',
+            inputTokens: 1,
+            outputTokens: 1,
+          })),
+        },
+        taskRepository: { ...tasks, issueCreatedFromInboundMessage },
+      }).execute({
+        nowIso: '2026-12-13T01:00:00.000Z',
+        opusModel: 'opus',
+        rulesText: 'rules',
+        criteriaText: 'criteria',
+        project,
+        dryRun: false,
+        checkFingerprint: 'test-fingerprint',
+      });
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          kind: 'checked',
+          failedFollowUps: [
+            { messageId: 'record-a', reason: 'created-by-triage lookup failed: issue X is gone' },
+          ],
+        }),
+      );
+    },
+  );
+
   it('propagates a created-task lookup failure before sending a batch', async () => {
     const issueUrl = 'https://github.com/example-org/example-tasks/issues/11';
     const issueCreatedFromInboundMessage = jest.fn(async () => {
