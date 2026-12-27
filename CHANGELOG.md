@@ -1,3 +1,9 @@
+# [2.308.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.307.1...v2.308.0) (2026-12-27)
+
+### Features
+
+* **console:** keep V1 lists synced in the background with web push ([#4423](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4423)) ([3d18b97](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3d18b97c887dba9d62b536bff39fdcf6faabf78c))
+
 ## [2.307.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.307.0...v2.307.1) (2026-12-27)
 
 ### Bug Fixes
