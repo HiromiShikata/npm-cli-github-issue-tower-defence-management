@@ -455,10 +455,7 @@ export class ProcessInboundMessagesUseCase {
         .searchOpenTasksCreatedFromInboundSince !== undefined
     ) {
       const earliestSentAtMs = Math.min(
-        ...messagesToTriage.map((message) => {
-          const sentAtMs = Date.parse(message.sentAtIso);
-          return Number.isNaN(sentAtMs) ? 0 : sentAtMs;
-        }),
+        ...messagesToTriage.map((message) => Date.parse(message.sentAtIso)),
       );
       recentInboundTasks.push(
         ...(await this.dependencies.taskRepository.searchOpenTasksCreatedFromInboundSince(
