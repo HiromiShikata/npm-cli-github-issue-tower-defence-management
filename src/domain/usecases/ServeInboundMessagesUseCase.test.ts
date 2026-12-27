@@ -4554,7 +4554,7 @@ describe('ServeInboundMessagesUseCase', () => {
           .mockResolvedValueOnce({
             kind: 'ok',
             historyId: '6',
-            messageIds: ['m2'],
+            messageIds: ['m1', 'm2'],
             otherMessageIds: [],
           }),
         getMessage: jest.fn(async (messageId: string) =>
@@ -4562,20 +4562,28 @@ describe('ServeInboundMessagesUseCase', () => {
         ),
       },
     });
+    const processedCalls: string[][] = [];
     const writtenMessages: string[] = [];
     fakes.processMessages.execute.mockImplementation(
       async ({ messages }: { messages: InboundMessage[] }) => {
-        const messageId = messages[0]?.messageId;
-        if (messageId === 'm1') {
-          candidateSearchStarted();
-          await candidateSearchBlocked;
-        }
-        if (messageId === 'm2') laterCandidateSearchStarted();
-        if (messageId !== undefined) writtenMessages.push(messageId);
+        processedCalls.push(messages.map((message) => message.messageId));
+        await Promise.all(
+          messages.map(async (message) => {
+            if (message.messageId === 'm1') {
+              candidateSearchStarted();
+              await candidateSearchBlocked;
+            }
+            if (message.messageId === 'm2') laterCandidateSearchStarted();
+            writtenMessages.push(message.messageId);
+          }),
+        );
+        const outcomes: InboundMessageOutcome[] = messages.map((message) => ({
+          messageKey: `gmail:${message.messageId}`,
+          outcome: 'taskCreated',
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+        }));
         return {
-          outcomes: messageId
-            ? [{ messageKey: `gmail:${messageId}`, outcome: 'taskCreated' }]
-            : [],
+          outcomes,
           triageUsages: [],
         };
       },
@@ -4594,11 +4602,16 @@ describe('ServeInboundMessagesUseCase', () => {
         setTimeout(() => resolve('blocked'), 3000),
       ),
     ]);
-    releaseCandidateSearch();
     expect(laterStartResult).toBe('started');
     expect(writtenMessages).toEqual(['m2']);
+    expect(fakes.state.state.gmailHistoryId).toBe('h0');
+    expect(fakes.deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
+    releaseCandidateSearch();
     await Promise.all([firstCycle, secondCycle]);
     expect(writtenMessages).toEqual(['m2', 'm1']);
+    expect(
+      processedCalls.filter((messages) => messages.includes('m1')),
+    ).toHaveLength(1);
     expect(fakes.deps.pushSubscription.acknowledge).toHaveBeenCalledTimes(2);
   });
 
@@ -4618,7 +4631,7 @@ describe('ServeInboundMessagesUseCase', () => {
           .mockResolvedValueOnce({
             kind: 'ok',
             historyId: 'h2',
-            messageIds: ['m2'],
+            messageIds: ['m1', 'm2'],
             otherMessageIds: [],
           })
           .mockResolvedValueOnce({
@@ -4632,44 +4645,70 @@ describe('ServeInboundMessagesUseCase', () => {
         ),
       },
     });
-    const processedMessages: string[] = [];
-    fakes.processMessages.execute
-      .mockImplementationOnce(
-        async ({ messages }: { messages: InboundMessage[] }) => {
-          processedMessages.push(messages[0]?.messageId ?? '');
-          throw new Error('first candidate search failed');
-        },
-      )
-      .mockImplementation(
-        async ({ messages }: { messages: InboundMessage[] }) => {
-          processedMessages.push(messages[0]?.messageId ?? '');
-          return {
-            outcomes: messages.map((message) => ({
-              messageKey: `gmail:${message.messageId}`,
-              outcome: 'taskCreated',
-            })),
-            triageUsages: [],
-          };
-        },
-      );
+    let releaseCandidateSearch: () => void = () => undefined;
+    const candidateSearchBlocked = new Promise<void>((resolve) => {
+      releaseCandidateSearch = resolve;
+    });
+    let candidateSearchStarted: () => void = () => undefined;
+    const candidateSearchStartedPromise = new Promise<void>((resolve) => {
+      candidateSearchStarted = resolve;
+    });
+    let m2Written: () => void = () => undefined;
+    const m2WrittenPromise = new Promise<void>((resolve) => {
+      m2Written = resolve;
+    });
+    const processedCalls: string[][] = [];
+    let m1Attempts = 0;
+    fakes.processMessages.execute.mockImplementation(
+      async ({ messages }: { messages: InboundMessage[] }) => {
+        processedCalls.push(messages.map((message) => message.messageId));
+        const m1Attempt = messages.some((message) => message.messageId === 'm1')
+          ? ++m1Attempts
+          : 0;
+        await Promise.all(
+          messages.map(async (message) => {
+            if (message.messageId === 'm1') {
+              candidateSearchStarted();
+              await candidateSearchBlocked;
+              if (m1Attempt === 1)
+                throw new Error('first candidate search failed');
+            }
+            if (message.messageId === 'm2') m2Written();
+          }),
+        );
+        const outcomes: InboundMessageOutcome[] = messages.map((message) => ({
+          messageKey: `gmail:${message.messageId}`,
+          outcome: 'taskCreated',
+          issueUrl: 'https://github.com/example/tasks/issues/1',
+        }));
+        return {
+          outcomes,
+          triageUsages: [],
+        };
+      },
+    );
     const useCase = new ServeInboundMessagesUseCase(fakes.deps);
-    await Promise.all([
-      useCase
-        .handleGmailDeliveries([
-          {
-            ...delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
-            ackId: 'ack-h1',
-          },
-        ])
-        .catch(() => undefined),
-      useCase.handleGmailDeliveries([
+    const firstCycle = useCase
+      .handleGmailDeliveries([
         {
-          ...delivery({ emailAddress: 'user@example.com', historyId: 'h2' }),
-          ackId: 'ack-h2',
+          ...delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+          ackId: 'ack-h1',
         },
-      ]),
+      ])
+      .catch(() => undefined);
+    await candidateSearchStartedPromise;
+    const secondCycle = useCase.handleGmailDeliveries([
+      {
+        ...delivery({ emailAddress: 'user@example.com', historyId: 'h2' }),
+        ackId: 'ack-h2',
+      },
     ]);
+    await m2WrittenPromise;
 
+    expect(fakes.state.state.gmailHistoryId).toBe('h0');
+    expect(fakes.deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
+    releaseCandidateSearch();
+    await Promise.all([firstCycle, secondCycle]);
     expect(fakes.state.state.gmailHistoryId).not.toBe('h2');
     expect(fakes.deps.pushSubscription.acknowledge).toHaveBeenCalledWith(
       expect.any(String),
@@ -4687,7 +4726,7 @@ describe('ServeInboundMessagesUseCase', () => {
       },
     ]);
     expect(
-      processedMessages.filter((messageId) => messageId === 'm1'),
+      processedCalls.filter((messages) => messages.includes('m1')),
     ).toHaveLength(2);
     expect(fakes.deps.pushSubscription.acknowledge).toHaveBeenCalledWith(
       expect.any(String),
