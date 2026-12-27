@@ -217,9 +217,9 @@ describe('actionToastMessage', () => {
   });
 
   it('labels issue title renames as a blue action that does not advance the list', () => {
-    expect(
-      actionToastMessage({ type: 'issue_rename' }, 'todo-by-human'),
-    ).toBe('Title renamed');
+    expect(actionToastMessage({ type: 'issue_rename' }, 'todo-by-human')).toBe(
+      'Title renamed',
+    );
     expect(actionToastColor({ type: 'issue_rename' })).toBe('blue');
     expect(actionAdvances({ type: 'issue_rename' }, 'todo-by-human')).toBe(
       false,
