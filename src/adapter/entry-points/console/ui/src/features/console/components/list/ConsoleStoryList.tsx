@@ -37,6 +37,10 @@ import { ConsoleStoryStatusFilter } from './ConsoleStoryStatusFilter';
 import { ConsoleStoryTaskCreateModalDialog } from './ConsoleStoryTaskCreateModalDialog';
 
 type RowReorderState = {
+  error: string | null;
+};
+
+type SortByColorState = {
   inProgress: boolean;
   error: string | null;
 };
@@ -734,7 +738,7 @@ export const ConsoleStoryList = ({
   const [rowReorderStates, setRowReorderStates] = useState<
     Record<string, RowReorderState>
   >({});
-  const [sortByColorState, setSortByColorState] = useState<RowReorderState>({
+  const [sortByColorState, setSortByColorState] = useState<SortByColorState>({
     inProgress: false,
     error: null,
   });
@@ -760,7 +764,7 @@ export const ConsoleStoryList = ({
   }, [overflowMenuOpenId]);
 
   const getRowReorderState = (id: string): RowReorderState =>
-    rowReorderStates[id] ?? { inProgress: false, error: null };
+    rowReorderStates[id] ?? { error: null };
 
   const handleReorder = async (
     storyOptionId: string,
@@ -769,7 +773,7 @@ export const ConsoleStoryList = ({
   ): Promise<void> => {
     setRowReorderStates((prev) => ({
       ...prev,
-      [storyOptionId]: { inProgress: false, error: null },
+      [storyOptionId]: { error: null },
     }));
     try {
       await onReorderStory(storyOptionId, direction, targetStoryOptionId);
@@ -777,7 +781,6 @@ export const ConsoleStoryList = ({
       setRowReorderStates((prev) => ({
         ...prev,
         [storyOptionId]: {
-          inProgress: false,
           error: err instanceof Error ? err.message : String(err),
         },
       }));
