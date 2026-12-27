@@ -53,7 +53,7 @@ export const AppShell = () => {
   const [timerStart, setTimerStart] = useState<number | null>(() => {
     try {
       const value = JSON.parse(
-        window.localStorage.getItem('consoleProjectTimerStart') ?? 'null',
+        window.sessionStorage.getItem('consoleProjectTimerStart') ?? 'null',
       ) as { pjcode?: string; startedAtMs?: number } | null;
       return value?.pjcode === pjcode && typeof value.startedAtMs === 'number'
         ? value.startedAtMs
@@ -71,6 +71,7 @@ export const AppShell = () => {
     ReturnType<typeof dexieOpenLocalStore>
   > | null>(null);
   const [project, setProject] = useState<Project | undefined>(undefined);
+  const [isProjectLookupDone, setIsProjectLookupDone] = useState(false);
   const [projectList, setProjectList] = useState<string[]>([]);
   const [tabCounts, setTabCounts] = useState<
     Partial<Record<ProjectTabName, number>>
@@ -100,6 +101,7 @@ export const AppShell = () => {
         (candidate) => candidate.pjcode === pjcode,
       );
       setProject(loadedProject);
+      setIsProjectLookupDone(true);
       setProjectList(heldProjects.map((candidate) => candidate.pjcode));
       const context = {
         assigneeLogin: loadedProject?.assigneeLogin ?? '',
@@ -197,14 +199,14 @@ export const AppShell = () => {
         timerProjectMinutes={timerProjectMinutes}
         onSaveTimerSettings={saveTimerSettings}
         onClearTimerStart={() => {
-          window.localStorage.removeItem('consoleProjectTimerStart');
+          window.sessionStorage.removeItem('consoleProjectTimerStart');
           setTimerStart(null);
         }}
         projectList={projectList}
         githubProjectUrl={project?.githubProjectUrl}
         generatedAt={snapshotGeneratedAt}
         tabCounts={tabCounts}
-        isLoading={localStore === null || project === undefined}
+        isLoading={localStore === null || !isProjectLookupDone}
       />
       <main className="flex-1 text-[#e6edf3]">
         <Outlet />

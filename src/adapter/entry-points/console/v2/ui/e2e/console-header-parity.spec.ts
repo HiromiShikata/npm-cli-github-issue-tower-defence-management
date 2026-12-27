@@ -115,10 +115,6 @@ const openProject = async (
         projectMinutes: { acme: 30 },
       }),
     );
-    localStorage.setItem(
-      'consoleProjectTimerStart',
-      JSON.stringify({ pjcode: 'acme', startedAtMs: Date.now() }),
-    );
     sessionStorage.setItem(
       'consoleProjectTimerStart',
       JSON.stringify({ pjcode: 'acme', startedAtMs: Date.now() }),
@@ -158,12 +154,12 @@ test.describe('V2 header parity acceptance criteria', () => {
       /\d{2}:\d{2}/,
     );
     await page.evaluate(() =>
-      localStorage.removeItem('consoleProjectTimerStart'),
+      sessionStorage.removeItem('consoleProjectTimerStart'),
     );
     await page.reload();
     await expect(page.getByTestId('console-project-timer-band')).toHaveCount(0);
     await page.evaluate(() => {
-      localStorage.setItem(
+      sessionStorage.setItem(
         'consoleProjectTimerStart',
         JSON.stringify({
           pjcode: 'acme',
@@ -457,6 +453,25 @@ test.describe('V2 header parity acceptance criteria', () => {
     ).toHaveText('1');
     await expect(tabs.locator('[data-tab="WorkflowBlocker"]')).toHaveCount(0);
     await expect(tabs.locator('[data-tab="Queued"]')).toBeVisible();
+  });
+
+  test('AC7b hides inactive zero-count tabs when the open project has no held row', async ({
+    page,
+  }) => {
+    await openProject(page, {
+      projects: [
+        {
+          pjcode: 'other',
+          name: 'Other project',
+          githubProjectUrl: 'https://github.com/example/other',
+          assigneeLogin: 'owner',
+        },
+      ],
+    });
+    const tabs = page.getByRole('navigation', { name: 'Console tabs' });
+    await expect(tabs.locator('[data-tab="Queued"]')).toBeVisible();
+    await expect(tabs.locator('[data-tab="AwaitingOwner"]')).toHaveCount(0);
+    await expect(tabs.locator('[data-tab="WorkflowBlocker"]')).toHaveCount(0);
   });
 
   test('AC8 keeps the version selector right-most, visible, and un-clipped at desktop and mobile widths', async ({
