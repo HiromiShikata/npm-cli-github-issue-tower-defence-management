@@ -232,7 +232,7 @@ export const retainStoredVideo = (proxyUrl: string): HTMLVideoElement => {
   const video =
     consoleOpenedItemStartedVideoTake(proxyUrl) ??
     consoleStoredVideoCreate(proxyUrl);
-  storedVideoWarmupHost.append(video);
+  if (video.parentElement === null) storedVideoWarmupHost.append(video);
   retainedStoredVideos.set(key, video);
   return video;
 };

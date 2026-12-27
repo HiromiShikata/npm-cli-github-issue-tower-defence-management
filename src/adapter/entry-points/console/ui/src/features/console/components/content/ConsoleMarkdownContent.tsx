@@ -14,6 +14,7 @@ import {
   lookupRetainedStoredVideo,
   recordVideoShownWhenLoaded,
 } from '../../lib/consoleVideoPrefetch';
+import { removeConsoleOpenedItemMediaPreviewSources } from '../../lib/consoleOpenedItemMediaPreview';
 import {
   type ImageProxyUrlBuilder,
   rewriteGitHubImageSources,
@@ -324,6 +325,8 @@ const ConsoleMarkdownHtmlBlock = ({
     container.replaceChildren(template.content);
     retainedVideoSlots.forEach((retainedVideo, slot) => {
       slot.replaceWith(retainedVideo);
+      const source = retainedVideo.getAttribute('src');
+      if (source !== null) removeConsoleOpenedItemMediaPreviewSources([source]);
     });
     const foregroundMediaReleases: Array<() => void> = [];
     container.querySelectorAll('video').forEach((displayedVideo) => {

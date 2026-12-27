@@ -10,9 +10,10 @@ import {
 } from './src/features/console/lib/mermaidFrameClassicScript';
 import { injectConsoleBundleVersionMeta } from './src/features/console/lib/consoleBundleVersionMeta';
 import {
-  CONSOLE_OPENED_ITEM_VIDEO_STORAGE_KEY,
-  consoleOpenedItemVideoStartBeforeBundle,
-} from './src/features/console/lib/consoleOpenedItemVideoStart';
+  CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY,
+  CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
+  consoleOpenedItemMediaPreviewBeforeBundle,
+} from './src/features/console/lib/consoleOpenedItemMediaPreview';
 
 const MERMAID_FRAME_MODE = 'mermaid-frame';
 const SERVICE_WORKER_PUSH_MODE = 'service-worker-push';
@@ -60,14 +61,14 @@ const versionedMermaidFrameScript = {
   },
 };
 
-const consoleOpenedItemVideoStartScript = {
-  name: 'console-opened-item-video-start-script',
+const consoleOpenedItemMediaPreviewScript = {
+  name: 'console-opened-item-media-preview-script',
   transformIndexHtml: {
     handler: (html: string) =>
       html.replace(
-        '<!-- console-opened-item-video-start -->',
+        '<!-- console-opened-item-media-preview -->',
         () =>
-          `<script>(${consoleOpenedItemVideoStartBeforeBundle.toString()})(${JSON.stringify(CONSOLE_OPENED_ITEM_VIDEO_STORAGE_KEY)});</script>`,
+          `<script>(${consoleOpenedItemMediaPreviewBeforeBundle.toString()})(${JSON.stringify(CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY)}, ${JSON.stringify(CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID)});</script>`,
       ),
   },
 };
@@ -135,7 +136,7 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       consoleBundleVersionMeta,
-      consoleOpenedItemVideoStartScript,
+      consoleOpenedItemMediaPreviewScript,
       ...(isMermaidFrameBuild
         ? [classicMermaidFrameScript, versionedMermaidFrameScript]
         : []),

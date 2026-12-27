@@ -29,7 +29,7 @@ import {
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleItemDetailData } from '../hooks/useConsoleItemDetailData';
-import { useConsoleOpenedItemVideoRecord } from '../hooks/useConsoleOpenedItemVideoRecord';
+import { useConsoleOpenedItemMediaRecord } from '../hooks/useConsoleOpenedItemMediaRecord';
 import {
   AWAITING_WORKSPACE_COMMENT_BODY,
   buildIntmuxRequest,
@@ -1439,7 +1439,7 @@ export const ConsoleItemDetailContainer = ({
     [...new Set(attachmentUrls)],
     item.url,
   );
-  useConsoleOpenedItemVideoRecord(item.url);
+  useConsoleOpenedItemMediaRecord(item.url);
   const currentNextActionDate =
     item.nextActionDate === null ? null : item.nextActionDate.slice(0, 10);
   const appliedReactivationTriggerOverlay =
