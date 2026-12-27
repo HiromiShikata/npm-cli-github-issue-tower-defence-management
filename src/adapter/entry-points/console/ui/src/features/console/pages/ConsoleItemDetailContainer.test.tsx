@@ -5074,6 +5074,37 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     );
   });
 
+  it('keeps the saved Reactivation Trigger value when the queued commit is held offline', async () => {
+    const operations = buildOperations();
+    operations.setNextActionDateValue = jest.fn(() =>
+      Promise.reject(new ConsoleNetworkError('Network unavailable')),
+    );
+    const onQueueAction = jest.fn();
+    const view = renderDetail(operations, currentItem, onQueueAction);
+    const dialog = openModal(view);
+    const dateInput = dialog.querySelector(
+      'input[type="date"]',
+    ) as HTMLInputElement;
+    fireEvent.change(dateInput, { target: { value: '2026-12-15' } });
+    fireEvent.click(view.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() =>
+      expect(
+        view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
+      ).toBeNull(),
+    );
+    const queued = onQueueAction.mock.calls[0]?.[0];
+    await expect(queued.commit(0)).rejects.toThrow('Network unavailable');
+
+    const reopened = openModal(view);
+    await waitFor(() =>
+      expect(
+        (reopened.querySelector('input[type="date"]') as HTMLInputElement)
+          .value,
+      ).toBe('2026-12-15'),
+    );
+  });
+
   it('closes the dialog and leaves the screen usable while the GitHub writes have not returned', async () => {
     const operations = buildOperations();
     operations.setNextActionDateValue = jest.fn(
