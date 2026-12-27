@@ -36,6 +36,7 @@ import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inbound
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
+const MAX_CONCURRENT_COMMENT_LOOKUPS = 4;
 
 const escapeRegExp = (text: string): string =>
   text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -531,28 +532,45 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       items.push(...pageItems);
       if (pageItems.length < 100) break;
     }
-    return Promise.all(
-      items
-        .filter(
-          (item) =>
-            item.state === 'open' &&
-            item.body !== null &&
-            item.body.includes(marker),
-        )
-        .map(async (item) => {
-          const comments =
-            item.comments === undefined || item.comments === 0
-              ? []
-              : await this.issueCommentsOf(item.htmlUrl);
-          return {
-            issueUrl: item.htmlUrl,
-            title: item.title,
-            body: [item.body ?? '', ...comments.map((comment) => comment.body)]
-              .filter((part) => part !== '')
-              .join('\n\n'),
-          };
-        }),
+    const matchingItems = items.filter(
+      (item) =>
+        item.state === 'open' &&
+        item.body !== null &&
+        item.body.includes(marker),
     );
+    const candidates: CandidateTask[] = [];
+    for (
+      let index = 0;
+      index < matchingItems.length;
+      index += MAX_CONCURRENT_COMMENT_LOOKUPS
+    ) {
+      const batch = matchingItems.slice(
+        index,
+        index + MAX_CONCURRENT_COMMENT_LOOKUPS,
+      );
+      candidates.push(
+        ...(await Promise.all(
+          batch.map(async (item) => {
+            let comments: SearchComment[] = [];
+            if (item.comments !== undefined && item.comments !== 0) {
+              try {
+                comments = await this.issueCommentsOf(item.htmlUrl);
+              } catch {
+                comments = [];
+              }
+            }
+            return {
+              issueUrl: item.htmlUrl,
+              title: item.title,
+              body: [item.body, ...comments.map((comment) => comment.body)]
+                .filter((part): part is string => part !== null && part !== '')
+                .join('\n\n'),
+            };
+          }),
+        )),
+      );
+    }
+    return candidates;
   }
 
   async searchOpenTasksRecordingSender(
