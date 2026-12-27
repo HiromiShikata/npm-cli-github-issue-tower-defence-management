@@ -1535,6 +1535,9 @@ export const ConsolePage = () => {
   } | null>(null);
   const [storyWriteCount, setStoryWriteCount] = useState(0);
   const storyReorderPendingRef = useRef(0);
+  const latestSuccessfulStoryReorderRef = useRef<ConsoleStoryEntry[] | null>(
+    null,
+  );
   const [storyReorderPendingCount, setStoryReorderPendingCount] = useState(0);
   const [pendingStoryMoves, setPendingStoryMoves] = useState<
     ConsoleStoryPendingMove[]
@@ -2758,13 +2761,18 @@ export const ConsolePage = () => {
 
   const settleStoryReorder = useCallback(
     async (returnedStories: ConsoleStoryEntry[] | null): Promise<void> => {
+      if (returnedStories !== null) {
+        latestSuccessfulStoryReorderRef.current = returnedStories;
+      }
       storyReorderPendingRef.current -= 1;
       setStoryReorderPendingCount(storyReorderPendingRef.current);
       if (storyReorderPendingRef.current > 0) {
         return;
       }
-      if (returnedStories !== null) {
-        showStoryEntriesAtOnce(returnedStories);
+      const latestSuccessfulStories = latestSuccessfulStoryReorderRef.current;
+      latestSuccessfulStoryReorderRef.current = null;
+      if (latestSuccessfulStories !== null) {
+        showStoryEntriesAtOnce(latestSuccessfulStories);
         return;
       }
       try {
@@ -2788,6 +2796,9 @@ export const ConsolePage = () => {
     ): Promise<void> => {
       if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
+      }
+      if (storyReorderPendingRef.current === 0) {
+        latestSuccessfulStoryReorderRef.current = null;
       }
       const currentEntries = latestStoryEntriesRef.current;
       const index = currentEntries.findIndex(
