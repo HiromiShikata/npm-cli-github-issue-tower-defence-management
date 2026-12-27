@@ -6,7 +6,10 @@ import type {
   DispatchHostLoadRepository,
 } from './adapter-interfaces/DispatchHostLoadRepository';
 import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
-import { StartPreparationUseCase } from './StartPreparationUseCase';
+import {
+  MAX_CONCURRENT_AW_LAUNCHES_PER_RUN,
+  StartPreparationUseCase,
+} from './StartPreparationUseCase';
 import {
   createHarness,
   parameters,
@@ -68,6 +71,16 @@ const createCpuLoadHarness = (withDispatchHostLoads = true) => {
   };
 };
 
+const waitForRunCommandCalls = async (
+  runCommand: jest.Mock,
+  expectedCount: number,
+): Promise<void> => {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (runCommand.mock.calls.length >= expectedCount) return;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+};
+
 describe('StartPreparationUseCase dispatch-host load admission', () => {
   beforeEach(() => {
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -119,6 +132,89 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     expect(
       harness.getDispatchHostLoads.mock.invocationCallOrder[0],
     ).toBeLessThan(harness.runCommand.mock.invocationCallOrder[awLaunchIndex]);
+  });
+
+  it('waits for a launch slot before writing Preparation for the next candidate', async () => {
+    const candidateCount = MAX_CONCURRENT_AW_LAUNCHES_PER_RUN + 1;
+    const harness = createCpuLoadHarness();
+    const storyMap =
+      await harness.issueRepository.getStoryObjectMap(mock<Project>());
+    const story = storyMap.get('Default Story');
+    if (story === undefined) {
+      throw new Error('The test fixture has no Default Story');
+    }
+    story.issues = Array.from({ length: candidateCount }, (_, index) => ({
+      ...story.issues[0],
+      number: index + 1,
+      url: `https://github.com/user/repo/issues/${index + 1}`,
+      itemId: `item-${index + 1}`,
+    }));
+    harness.issueRepository.get.mockImplementation(
+      async (url) => story.issues.find((issue) => issue.url === url) ?? null,
+    );
+    const candidateUrl =
+      story.issues[candidateCount - 1]?.url ??
+      'https://github.com/user/repo/issues/missing';
+    const launchResults = Array.from({ length: candidateCount }, () => {
+      let resolve!: (result: {
+        stdout: string;
+        stderr: string;
+        exitCode: number;
+      }) => void;
+      const promise = new Promise<{
+        stdout: string;
+        stderr: string;
+        exitCode: number;
+      }>((nextResolve) => {
+        resolve = nextResolve;
+      });
+      return { promise, resolve };
+    });
+    let launchIndex = 0;
+    harness.runCommand.mockImplementation(
+      () => launchResults[launchIndex++]?.promise ?? Promise.resolve({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+      }),
+    );
+    harness.getDispatchHostLoads.mockResolvedValue([
+      { hostName: 'local', load1: 1, cpuCount: 4 },
+    ]);
+
+    const run = harness.useCase.run({
+      ...parameters,
+      maximumPreparingIssuesCount: candidateCount,
+      normalConcurrentLimit: candidateCount,
+    });
+    await waitForRunCommandCalls(
+      harness.runCommand,
+      MAX_CONCURRENT_AW_LAUNCHES_PER_RUN,
+    );
+
+    expect(
+      harness.issueRepository.updateStatus.mock.calls.some(
+        ([, issue, statusOptionId]) =>
+          issue.url === candidateUrl && statusOptionId === '2',
+      ),
+    ).toBe(false);
+
+    launchResults[0]?.resolve({ stdout: '', stderr: '', exitCode: 0 });
+    await waitForRunCommandCalls(
+      harness.runCommand,
+      MAX_CONCURRENT_AW_LAUNCHES_PER_RUN + 1,
+    );
+    expect(
+      harness.issueRepository.updateStatus.mock.calls.some(
+        ([, issue, statusOptionId]) =>
+          issue.url === candidateUrl && statusOptionId === '2',
+      ),
+    ).toBe(true);
+
+    launchResults.slice(1).forEach(({ resolve }) =>
+      resolve({ stdout: '', stderr: '', exitCode: 0 }),
+    );
+    await run;
   });
 
   it.each([
