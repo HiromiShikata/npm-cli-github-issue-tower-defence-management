@@ -39,7 +39,7 @@ export const consoleOpenedItemMediaPreviewBeforeBundle = (
       ) {
         throw new Error('Invalid media record');
       }
-      const media = (record.media as unknown[]).map((mediaRecord) => {
+      const media = (record.media as unknown[]).flatMap((mediaRecord) => {
         const mediaRecordValue = mediaRecord as Record<string, unknown> | null;
         if (
           mediaRecordValue === null ||
@@ -64,18 +64,20 @@ export const consoleOpenedItemMediaPreviewBeforeBundle = (
           !mediaRecordValue.source.startsWith('/api/media?') &&
           !mediaRecordValue.source.startsWith('/api/img?')
         ) {
-          return null;
+          return [];
         }
-        return {
-          kind: mediaRecordValue.kind as 'video' | 'image',
-          source: mediaRecordValue.source as string,
-          left: mediaRecordValue.left as number,
-          top: mediaRecordValue.top as number,
-          width: mediaRecordValue.width as number,
-          height: mediaRecordValue.height as number,
-        };
+        return [
+          {
+            kind: mediaRecordValue.kind as 'video' | 'image',
+            source: mediaRecordValue.source as string,
+            left: mediaRecordValue.left as number,
+            top: mediaRecordValue.top as number,
+            width: mediaRecordValue.width as number,
+            height: mediaRecordValue.height as number,
+          },
+        ];
       });
-      return { ...record, media: media.filter((value) => value !== null) };
+      return { ...record, media };
     });
     const record = records.find(
       (candidate) =>

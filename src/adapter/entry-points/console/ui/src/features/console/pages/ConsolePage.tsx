@@ -111,6 +111,7 @@ import {
 } from '../lib/consoleImagePrefetch';
 import { warmStoredPendingConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
+import { removeConsoleOpenedItemMediaPreview } from '../lib/consoleOpenedItemMediaPreview';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../lib/consoleTimings';
 import {
   isServerVersionSkewed,
@@ -1574,6 +1575,16 @@ export const ConsolePage = () => {
     }
     return null;
   }, [selectedItemKey, activeSnapshot]);
+
+  useEffect(() => {
+    if (
+      selectedItemKey !== null &&
+      activeSnapshot !== null &&
+      selectedItem === null
+    ) {
+      removeConsoleOpenedItemMediaPreview();
+    }
+  }, [selectedItemKey, activeSnapshot, selectedItem]);
 
   const activeTabListState = ((): ActiveTabListState => {
     if (activeSnapshot === null) {

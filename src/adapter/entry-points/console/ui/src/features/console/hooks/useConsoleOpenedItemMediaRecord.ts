@@ -44,7 +44,8 @@ export const useConsoleOpenedItemMediaRecord = (
           if (
             rectangle.width <= 0 ||
             rectangle.height <= 0 ||
-            rectangle.top >= window.innerHeight
+            rectangle.top >= window.innerHeight ||
+            rectangle.bottom <= 0
           )
             return;
           media.push({
