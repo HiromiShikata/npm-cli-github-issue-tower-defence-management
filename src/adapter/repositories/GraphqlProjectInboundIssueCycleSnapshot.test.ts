@@ -219,7 +219,7 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
       status: 'In Progress',
     });
 
-    expect(fake.getAllIssues).toHaveBeenCalledTimes(1);
+    expect(fake.getAllIssues).toHaveBeenCalledTimes(0);
     expect(fake.getIssueByUrl).toHaveBeenCalledWith(issueUrls[0], {
       bypassCache: true,
     });
@@ -289,7 +289,7 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
       ]),
     ).resolves.toEqual([issueUrls[1]]);
 
-    expect(fake.getAllIssues).toHaveBeenCalledTimes(1);
+    expect(fake.getAllIssues).toHaveBeenCalledTimes(0);
     expect(fake.getIssueByUrl).toHaveBeenCalledWith(issueUrls[0], {
       bypassCache: true,
     });
@@ -368,12 +368,12 @@ describe('GraphqlProjectInboundIssueCycleSnapshot', () => {
 
     expect(snapshot.isActive()).toBe(true);
     await status.readIssueStatus(issueUrls[1]);
-    expect(fake.getAllIssues).toHaveBeenCalledTimes(1);
+    expect(fake.getAllIssues).toHaveBeenCalledTimes(0);
 
     status.endCycle();
     expect(snapshot.isActive()).toBe(false);
     await status.readIssueStatus(issueUrls[2]);
-    expect(fake.getAllIssues).toHaveBeenCalledTimes(2);
+    expect(fake.getAllIssues).toHaveBeenCalledTimes(1);
   });
 
   it('performs a fresh full read outside a cycle', async () => {

@@ -298,7 +298,6 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
       pullEndedAtIso: '2026-12-24T02:59:00Z',
     });
     const line = parsedLine(fakes.lines);
-    const lineRecord = line as unknown as Record<string, unknown>;
     expect(line).toEqual(
       expect.objectContaining({
         source: 'gmail',
@@ -307,11 +306,11 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
       }),
     );
     expect(typeof line.historyFetchedAtIso).toBe('string');
-    expect(lineRecord.pullStartedAtIso).toBe('2026-12-24T02:58:00Z');
-    expect(lineRecord.pullEndedAtIso).toBe('2026-12-24T02:59:00Z');
-    expect(typeof lineRecord.lockAcquiredAtIso).toBe('string');
-    expect(typeof lineRecord.candidateSearchStartedAtIso).toBe('string');
-    expect(typeof lineRecord.candidateSearchEndedAtIso).toBe('string');
+    expect(line.pullStartedAtIso).toBe('2026-12-24T02:58:00Z');
+    expect(line.pullEndedAtIso).toBe('2026-12-24T02:59:00Z');
+    expect(typeof line.lockAcquiredAtIso).toBe('string');
+    expect(typeof line.candidateSearchStartedAtIso).toBe('string');
+    expect(typeof line.candidateSearchEndedAtIso).toBe('string');
     expect(typeof line.triageStartedAtIso).toBe('string');
     expect(typeof line.triageEndedAtIso).toBe('string');
     const ordered = [
@@ -332,10 +331,9 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
     const fakes = harness();
     await fakes.useCase.handleChatDeliveries([chatDelivery()]);
     const line = parsedLine(fakes.lines);
-    const lineRecord = line as unknown as Record<string, unknown>;
     expect(line.historyFetchedAtIso).toBeNull();
-    expect(lineRecord.pullStartedAtIso).toBeNull();
-    expect(lineRecord.pullEndedAtIso).toBeNull();
+    expect(line.pullStartedAtIso).toBeNull();
+    expect(line.pullEndedAtIso).toBeNull();
   });
 
   it.each([
@@ -361,12 +359,11 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
     const fakes = harness({ skipLabel: true });
     await fakes.useCase.handleGmailDeliveries([gmailDelivery()]);
     const line = parsedLine(fakes.lines);
-    const lineRecord = line as unknown as Record<string, unknown>;
     expect(line.triageStartedAtIso).toBeNull();
     expect(line.triageEndedAtIso).toBeNull();
-    expect(typeof lineRecord.lockAcquiredAtIso).toBe('string');
-    expect(lineRecord.candidateSearchStartedAtIso).toBeNull();
-    expect(lineRecord.candidateSearchEndedAtIso).toBeNull();
+    expect(typeof line.lockAcquiredAtIso).toBe('string');
+    expect(line.candidateSearchStartedAtIso).toBeNull();
+    expect(line.candidateSearchEndedAtIso).toBeNull();
   });
 
   it('continues processing when the stage timing writer fails', async () => {

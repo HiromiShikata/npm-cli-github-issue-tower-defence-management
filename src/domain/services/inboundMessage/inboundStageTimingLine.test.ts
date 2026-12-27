@@ -2,7 +2,7 @@ import { inboundStageTimingLine } from './inboundStageTimingLine';
 import type { InboundStageTimingInput } from './inboundStageTimingLine';
 
 describe('inboundStageTimingLine', () => {
-  it.each([
+  it.each<{ name: string; input: InboundStageTimingInput }>([
     {
       name: 'Gmail with every timestamp',
       input: {
@@ -103,7 +103,7 @@ describe('inboundStageTimingLine', () => {
         dryRun: false,
       },
     },
-  ] as unknown as Array<{ name: string; input: InboundStageTimingInput }>)(
+  ])(
     'serializes $name',
     ({ input }) => {
       expect(inboundStageTimingLine(input)).toBe(`${JSON.stringify(input)}\n`);
