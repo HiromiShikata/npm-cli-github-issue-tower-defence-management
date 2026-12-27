@@ -416,24 +416,29 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
         );
       },
     },
-    {
-      name: 'create task status is a no-op',
-      operation: createOperation(
-        'CreateTaskStatus',
-        {
-          kind: 'CreateTaskStatus',
-          nameWithOwner: 'example/repository',
-          title: 'Task',
-        },
-        null,
-      ),
-      expectedWrites: (repository, context) => {
-        expect(repository.createNewIssue).not.toHaveBeenCalled();
-        expect(repository.updateStatus).not.toHaveBeenCalled();
-        expect(context.writeLogLine).not.toHaveBeenCalled();
-      },
-    },
   ];
+
+  it('rejects create task status without any GitHub write', async () => {
+    const repository = createIssueRepositoryFake();
+    const context = createContext(repository);
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(context).apply(
+        'example',
+        createOperation(
+          'CreateTaskStatus',
+          {
+            kind: 'CreateTaskStatus',
+            nameWithOwner: 'example/repository',
+            title: 'Task',
+          },
+          null,
+        ),
+      ),
+    ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
+    expect(repository.createNewIssue).not.toHaveBeenCalled();
+    expect(repository.updateStatus).not.toHaveBeenCalled();
+  });
 
   it.each(issueCases)(
     'applies $name with the exact write',
@@ -734,6 +739,13 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
         expectedResult: { kind: 'applied' },
         expectedMergeCalls: 1,
         expectedLogError: new Error('GitHub API error: HTTP 422'),
+      },
+      {
+        name: 'approve HTTP 409 because the displayed head changed',
+        approveError: new Error('GitHub API error: HTTP 409'),
+        expectedResult: { kind: 'rejected', reason: 'operationNotApplicable' },
+        expectedMergeCalls: 0,
+        expectedLogError: null,
       },
       {
         name: 'approve other error',
@@ -1597,12 +1609,8 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     });
     const otherOperation = {
       ...createOperation(
-        'CreateTaskStatus',
-        {
-          kind: 'CreateTaskStatus',
-          nameWithOwner: 'example/repository',
-          title: 'Task',
-        },
+        'ClientDiagnosticsBatch',
+        { kind: 'ClientDiagnosticsBatch', events: [] },
         null,
       ),
       operationId: 'operation-2',

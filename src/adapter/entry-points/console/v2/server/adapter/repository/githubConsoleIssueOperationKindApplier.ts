@@ -388,7 +388,14 @@ const applyOperation = async (
       );
     return { kind: 'applied' };
   }
-  if (kind === 'CreateTaskStatus') return { kind: 'applied' };
+  if (kind === 'CreateTaskStatus') {
+    context.logError(
+      new Error(
+        `CreateTaskStatus rejected: the V2 server does not create the task yet (${projectCode})`,
+      ),
+    );
+    return rejected('operationNotApplicable');
+  }
   if (kind === 'CreateIssue' || kind === 'CreateWorkflowIssue') {
     if (value?.kind !== kind) throw new OperationNotApplicableError();
     const project = await context.resolveProject(projectCode);
@@ -714,7 +721,7 @@ const readState = async (
 ): Promise<ConsoleOperationApplicationState> => {
   const value = operation.value;
   const kind = value?.kind ?? operation.kind;
-  if (kind === 'CreateTaskStatus') return { kind: 'applied' };
+  if (kind === 'CreateTaskStatus') return { kind: 'notApplied' };
   if (
     kind === 'ClientDiagnosticsBatch' ||
     (kind === 'Triage' &&
