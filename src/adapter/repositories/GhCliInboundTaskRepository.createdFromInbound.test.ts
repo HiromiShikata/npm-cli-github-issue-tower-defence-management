@@ -132,4 +132,152 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
       'repos/example-org/example-tasks/issues/1/comments',
     );
   });
+
+  it('returns the issue body when one comment lookup fails', async () => {
+    const items = [
+      {
+        html_url: 'https://github.com/example-org/example-tasks/issues/1',
+        title: 'Task with comments',
+        body: `${marker}\n\nFirst issue body`,
+        comments: 1,
+        state: 'open',
+        created_at: '2026-12-25T00:00:00Z',
+      },
+      {
+        html_url: 'https://github.com/example-org/example-tasks/issues/2',
+        title: 'Task with a failed comment lookup',
+        body: `${marker}\n\nSecond issue body`,
+        comments: 1,
+        state: 'open',
+        created_at: '2026-12-25T00:00:00Z',
+      },
+    ];
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes('repos/example-org/example-tasks/issues/1/comments'))
+        return {
+          stdout: JSON.stringify([
+            { body: 'First comment', created_at: '2026-12-25T00:01:00Z' },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.includes('repos/example-org/example-tasks/issues/2/comments'))
+        return {
+          stdout: '',
+          stderr: 'comment lookup failed',
+          exitCode: 1,
+        };
+      return {
+        stdout: JSON.stringify({ total_count: items.length, items }),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      'example-login',
+      undefined,
+      new GitHubSearchPacer({ now: () => 0, sleep: async () => undefined }),
+    );
+
+    await expect(
+      repository.searchOpenTasksCreatedFromInboundSince(
+        'example-org/example-tasks',
+        '2026-12-24T00:00:00Z',
+      ),
+    ).resolves.toEqual([
+      {
+        issueUrl: items[0].html_url,
+        title: items[0].title,
+        body: `${items[0].body}\n\nFirst comment`,
+      },
+      {
+        issueUrl: items[1].html_url,
+        title: items[1].title,
+        body: items[1].body,
+      },
+    ]);
+  });
+
+  it('limits concurrent comment lookups to four', async () => {
+    const items = Array.from({ length: 6 }, (_, index) => ({
+      html_url: `https://github.com/example-org/example-tasks/issues/${index + 1}`,
+      title: `Inbound task ${index + 1}`,
+      body: `${marker}\n\nIssue body ${index + 1}`,
+      comments: 1,
+      state: 'open',
+      created_at: '2026-12-25T00:00:00Z',
+    }));
+    let pendingCommentCalls = 0;
+    let maximumPendingCommentCalls = 0;
+    let completedCommentCalls = 0;
+    const pendingCommentResolvers: Array<() => void> = [];
+    const releasePendingCommentCalls = () => {
+      pendingCommentResolvers.splice(0).forEach((resolve) => resolve());
+    };
+    const runCommand = jest.fn(
+      (
+        _program: string,
+        args: string[],
+      ): Promise<{ stdout: string; stderr: string; exitCode: number }> => {
+        const commentIndex = args.findIndex((argument) =>
+          argument.includes('repos/example-org/example-tasks/issues/'),
+        );
+        if (commentIndex !== -1) {
+          pendingCommentCalls += 1;
+          maximumPendingCommentCalls = Math.max(
+            maximumPendingCommentCalls,
+            pendingCommentCalls,
+          );
+          return new Promise((resolve) => {
+            pendingCommentResolvers.push(() => {
+              pendingCommentCalls -= 1;
+              completedCommentCalls += 1;
+              resolve({
+                stdout: JSON.stringify([
+                  {
+                    body: `Comment ${args[commentIndex].split('/').at(-2)}`,
+                    created_at: '2026-12-25T00:01:00Z',
+                  },
+                ]),
+                stderr: '',
+                exitCode: 0,
+              });
+            });
+          });
+        }
+        return Promise.resolve({
+          stdout: JSON.stringify({ total_count: items.length, items }),
+          stderr: '',
+          exitCode: 0,
+        });
+      },
+    );
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      'example-login',
+      undefined,
+      new GitHubSearchPacer({ now: () => 0, sleep: async () => undefined }),
+    );
+
+    const candidatesPromise = repository.searchOpenTasksCreatedFromInboundSince(
+      'example-org/example-tasks',
+      '2026-12-24T00:00:00Z',
+    );
+    while (completedCommentCalls < items.length) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      releasePendingCommentCalls();
+    }
+
+    const candidates = await candidatesPromise;
+    expect(maximumPendingCommentCalls).toBeLessThanOrEqual(4);
+    expect(candidates).toHaveLength(items.length);
+    expect(candidates).toEqual(
+      items.map((item, index) => ({
+        issueUrl: item.html_url,
+        title: item.title,
+        body: `${item.body}\n\nComment ${index + 1}`,
+      })),
+    );
+  });
 });
