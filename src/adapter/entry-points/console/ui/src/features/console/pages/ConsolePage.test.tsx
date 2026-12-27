@@ -3263,6 +3263,235 @@ describe('ConsolePage', () => {
     });
   });
 
+  describe('a story reorder does not block the screen or the next operation', () => {
+    type PendingReorder = {
+      storyOptionId: string;
+      direction: 'up' | 'down';
+      settle: (ok: boolean) => void;
+    };
+
+    const moveInOrder = (
+      order: string[],
+      storyOptionId: string,
+      direction: 'up' | 'down',
+    ): string[] => {
+      const index = order.indexOf(storyOptionId);
+      const target = direction === 'up' ? index - 1 : index + 1;
+      const next = [...order];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    };
+
+    const setupReorderFetch = (
+      initialOrder: string[],
+      storyNames: Record<string, string>,
+    ) => {
+      let serverOrder = [...initialOrder];
+      const pendingReorders: PendingReorder[] = [];
+      const fetchMock = jest.fn(
+        async (url: string, init?: RequestInit): Promise<Response> => {
+          const listMatch = url.match(
+            /\/projects\/[^/]+\/([^/]+)\/list\.json/,
+          );
+          if (listMatch !== null) {
+            const tab = listMatch[1];
+            if (tab !== 'stories') {
+              return {
+                ok: true,
+                status: 200,
+                json: async () => listPayload(tab),
+              } as Response;
+            }
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                ...listPayload('stories'),
+                storyOptions: serverOrder.map((id) => ({
+                  id,
+                  name: storyNames[id],
+                  color: 'BLUE',
+                })),
+                storyColors: Object.fromEntries(
+                  serverOrder.map((id) => [storyNames[id], { color: 'BLUE' }]),
+                ),
+                stories: serverOrder.map((id) => ({
+                  storyName: storyNames[id],
+                  storyOptionId: id,
+                  color: 'BLUE',
+                  openItemCount: 0,
+                  storyViewUrl: null,
+                })),
+              }),
+            } as Response;
+          }
+          if (url === '/api/projects') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ pjcodes: ['acme'] }),
+            } as Response;
+          }
+          if (url === '/api/reorderstory' && init?.method === 'POST') {
+            const body = JSON.parse(String(init.body)) as {
+              storyOptionId: string;
+              direction: 'up' | 'down';
+            };
+            return new Promise<Response>((resolve) => {
+              pendingReorders.push({
+                storyOptionId: body.storyOptionId,
+                direction: body.direction,
+                settle: (ok) => {
+                  if (ok) {
+                    serverOrder = moveInOrder(
+                      serverOrder,
+                      body.storyOptionId,
+                      body.direction,
+                    );
+                    resolve({
+                      ok: true,
+                      status: 200,
+                      json: async () => ({}),
+                      text: async () => '{}',
+                    } as Response);
+                    return;
+                  }
+                  const message = JSON.stringify({
+                    error: 'GitHub write failed',
+                  });
+                  // A 4xx answer: a 5xx answer leaves module-level server-error
+                  // state that breaks the offline-queue tests that run later.
+                  resolve({
+                    ok: false,
+                    status: 400,
+                    json: async () => JSON.parse(message),
+                    text: async () => message,
+                  } as Response);
+                },
+              });
+            });
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ body: '# body' }),
+          } as Response;
+        },
+      );
+      global.fetch = fetchMock as unknown as typeof fetch;
+      return { fetchMock, pendingReorders };
+    };
+
+    const storyRowNames = (): (string | undefined)[] =>
+      Array.from(
+        document.querySelectorAll(
+          '.console-story-list-row .console-story-name-toggle',
+        ),
+      ).map((element) => element.textContent?.trim());
+
+    it('shows the moved order at once, and a second move on the same story is sent while the first is pending', async () => {
+      const { fetchMock, pendingReorders } = setupReorderFetch(
+        ['st-a', 'st-b', 'st-c'],
+        { 'st-a': 'Alpha story', 'st-b': 'Beta story', 'st-c': 'Gamma story' },
+      );
+      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+      const view = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(storyRowNames()).toEqual([
+          'Alpha story',
+          'Beta story',
+          'Gamma story',
+        ]);
+      });
+
+      fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]);
+      expect(storyRowNames()).toEqual([
+        'Beta story',
+        'Alpha story',
+        'Gamma story',
+      ]);
+      expect(pendingReorders).toHaveLength(1);
+
+      fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[1]);
+      expect(storyRowNames()).toEqual([
+        'Beta story',
+        'Gamma story',
+        'Alpha story',
+      ]);
+      await waitFor(() => {
+        const reorderCalls = fetchMock.mock.calls.filter(
+          ([url, init]) =>
+            url === '/api/reorderstory' && init?.method === 'POST',
+        );
+        expect(reorderCalls).toHaveLength(2);
+      });
+      expect(pendingReorders.map((r) => r.storyOptionId)).toEqual([
+        'st-a',
+        'st-a',
+      ]);
+
+      act(() => {
+        pendingReorders[0].settle(true);
+        pendingReorders[1].settle(true);
+      });
+      await waitFor(() => {
+        expect(storyRowNames()).toEqual([
+          'Beta story',
+          'Gamma story',
+          'Alpha story',
+        ]);
+      });
+    });
+
+    it('shows a failed reorder on its story row and returns to the order the server holds', async () => {
+      const { pendingReorders } = setupReorderFetch(['st-a', 'st-b'], {
+        'st-a': 'Alpha story',
+        'st-b': 'Beta story',
+      });
+      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+      const view = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(storyRowNames()).toEqual(['Alpha story', 'Beta story']);
+      });
+
+      fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]);
+      expect(storyRowNames()).toEqual(['Beta story', 'Alpha story']);
+
+      act(() => {
+        pendingReorders[0].settle(false);
+      });
+      await waitFor(() => {
+        expect(view.getByText('GitHub write failed')).toBeInTheDocument();
+      });
+      // The error shows at once; the order returns once the server list is read.
+      await waitFor(() => {
+        expect(storyRowNames()).toEqual(['Alpha story', 'Beta story']);
+      });
+    });
+
+    it('keeps the sort-by-color button enabled while a reorder is pending', async () => {
+      const { pendingReorders } = setupReorderFetch(['st-a', 'st-b'], {
+        'st-a': 'Alpha story',
+        'st-b': 'Beta story',
+      });
+      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+      const view = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(storyRowNames()).toEqual(['Alpha story', 'Beta story']);
+      });
+
+      fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]);
+      expect(pendingReorders).toHaveLength(1);
+      expect(
+        view.getByRole('button', { name: 'Sort by color' }),
+      ).toBeEnabled();
+
+      act(() => {
+        pendingReorders[0].settle(true);
+      });
+    });
+  });
+
   it('renders reorder buttons in the Stories tab', async () => {
     window.history.replaceState({}, '', '/projects/acme/stories?k=token');
     const { getAllByRole, container } = render(<ConsolePage />);
