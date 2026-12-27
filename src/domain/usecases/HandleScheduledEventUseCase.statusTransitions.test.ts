@@ -262,7 +262,7 @@ describe('HandleScheduledEventUseCase status transition recording', () => {
       rateLimitRepository: {
         getRemainingRequestCount: async () => null,
       },
-    } as ConstructorParameters<typeof RecordIssueStatusTransitionsUseCase>[0]);
+    });
     const recorder: ChangedIssueStatusTransitionRecorder = {
       recordChangedIssueUrls: async (input) => {
         recordedInputs.push(input);

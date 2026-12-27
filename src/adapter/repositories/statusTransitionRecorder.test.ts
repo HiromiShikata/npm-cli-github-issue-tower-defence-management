@@ -16,7 +16,9 @@ jest.mock('./githubGraphqlClient', () => ({
 }));
 
 jest.mock('./githubRateLimitQuota', () => ({
-  ...jest.requireActual('./githubRateLimitQuota'),
+  ...jest.requireActual<typeof import('./githubRateLimitQuota')>(
+    './githubRateLimitQuota',
+  ),
   fetchGithubRateLimitJson: jest.fn(),
 }));
 

@@ -129,7 +129,7 @@ const useCaseWith = (fixture: {
     },
     syncStateRepository: syncState.repository,
     rateLimitRepository,
-  } as ConstructorParameters<typeof RecordIssueStatusTransitionsUseCase>[0]);
+  });
   return { useCase, fetchedIssueUrls, storedLogRecords, syncState };
 };
 
@@ -772,7 +772,7 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
       rateLimitRepository: {
         getRemainingRequestCount: async () => null,
       },
-    } as ConstructorParameters<typeof RecordIssueStatusTransitionsUseCase>[0]);
+    });
 
     const result = await useCase.run({
       candidateIssueUrls: [issueUrl(1), issueUrl(2)],
@@ -812,7 +812,7 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
       rateLimitRepository: {
         getRemainingRequestCount: async () => null,
       },
-    } as ConstructorParameters<typeof RecordIssueStatusTransitionsUseCase>[0]);
+    });
 
     await expect(
       useCase.run({
@@ -914,7 +914,7 @@ describe('RecordIssueStatusTransitionsUseCase', () => {
       rateLimitRepository: {
         getRemainingRequestCount: async () => rateLimitCounts.shift() ?? null,
       },
-    } as ConstructorParameters<typeof RecordIssueStatusTransitionsUseCase>[0]);
+    });
 
     const firstRun = await useCase.run({
       candidateIssueUrls: [issueUrl(1), issueUrl(2)],
