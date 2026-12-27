@@ -595,6 +595,16 @@ const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys, event) => {
 
 self.addEventListener('message', (event) => {
   const data = event.data;
+  if (data?.type === 'console-window-count') {
+    event.waitUntil(
+      self.clients
+        .matchAll({ type: 'window', includeUncontrolled: true })
+        .then((clients) => {
+          event.ports[0]?.postMessage({ count: clients.length });
+        }),
+    );
+    return;
+  }
   if (data?.type === CONSOLE_PREFETCH_ABORT_MESSAGE_TYPE) {
     if (typeof data.id === 'string') {
       consolePrefetchControllers.get(data.id)?.abort();
