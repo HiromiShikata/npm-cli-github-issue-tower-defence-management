@@ -51,6 +51,51 @@ export const parseMemoryUsedPercent = (meminfoText: string): number => {
   return Math.round((used / total) * 100);
 };
 
+export const parseDiskWaitProcessCount = (statText: string): number => {
+  for (const line of statText.split('\n')) {
+    if (!line.startsWith('procs_blocked ')) {
+      continue;
+    }
+    const value = Number(line.slice('procs_blocked '.length).trim());
+    if (Number.isInteger(value) && value >= 0) {
+      return value;
+    }
+    throw new Error('procs_blocked line contains a non-numeric value');
+  }
+  throw new Error('procs_blocked line not found');
+};
+
+export const parseSwapUsedPercent = (meminfoText: string): number | null => {
+  const fields = new Map<string, number>();
+  for (const line of meminfoText.split('\n')) {
+    const separatorIndex = line.indexOf(':');
+    if (separatorIndex <= 0) {
+      continue;
+    }
+    const key = line.slice(0, separatorIndex).trim();
+    const valuePart = line
+      .slice(separatorIndex + 1)
+      .trim()
+      .split(/\s+/)[0];
+    const value = Number(valuePart);
+    if (key === 'SwapTotal' || key === 'SwapFree') {
+      if (!Number.isFinite(value) || value < 0) {
+        throw new Error(`${key} must be a non-negative number`);
+      }
+      fields.set(key, value);
+    }
+  }
+  const total = fields.get('SwapTotal');
+  const free = fields.get('SwapFree');
+  if (total === undefined || free === undefined) {
+    throw new Error('SwapTotal and SwapFree are required');
+  }
+  if (total === 0) {
+    return null;
+  }
+  return Math.round(((total - free) / total) * 100);
+};
+
 export const parseCpuSample = (statText: string): CpuSample => {
   for (const line of statText.split('\n')) {
     if (line.startsWith('cpu ')) {
@@ -150,6 +195,16 @@ export class ProcHostMetricsRepository {
 
   readMemoryUsedPercent = (): number =>
     parseMemoryUsedPercent(
+      fs.readFileSync(path.join(this.procDirectory, 'meminfo'), 'utf8'),
+    );
+
+  readDiskWaitProcessCount = (): number =>
+    parseDiskWaitProcessCount(
+      fs.readFileSync(path.join(this.procDirectory, 'stat'), 'utf8'),
+    );
+
+  readSwapUsedPercent = (): number | null =>
+    parseSwapUsedPercent(
       fs.readFileSync(path.join(this.procDirectory, 'meminfo'), 'utf8'),
     );
 
