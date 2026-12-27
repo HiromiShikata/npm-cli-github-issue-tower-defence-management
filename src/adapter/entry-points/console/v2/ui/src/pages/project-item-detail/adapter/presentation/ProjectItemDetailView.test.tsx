@@ -83,6 +83,141 @@ const makeScreen = (options?: {
 
 describe('ProjectItemDetailView', () => {
   it.each([
+    {
+      name: 'emphasis containing an underscore',
+      body: '*_*',
+      paragraphText: '_',
+      emphasis: ['_'],
+    },
+    {
+      name: 'triple emphasis and strong delimiters',
+      body: '***x***',
+      paragraphText: 'x',
+      emphasis: ['', ''],
+      strong: ['x'],
+    },
+    {
+      name: 'unclosed strong followed by emphasis',
+      body: '**a*',
+      paragraphText: 'a',
+      emphasis: ['', 'a'],
+    },
+    {
+      name: 'strong containing an underscore delimiter',
+      body: '__a_b__',
+      paragraphText: 'ab__',
+      emphasis: ['', 'a'],
+    },
+    {
+      name: 'underscore inside a word',
+      body: 'a_b_c',
+      paragraphText: 'abc',
+      emphasis: ['b'],
+    },
+    {
+      name: 'adjacent code spans',
+      body: '`a``b`',
+      paragraphText: 'ab',
+      code: ['a', 'b'],
+    },
+    {
+      name: 'link label containing an opening bracket',
+      body: '[a [b](https://example.com)',
+      paragraphText: 'a [b',
+      links: [{ text: 'a [b', href: 'https://example.com' }],
+    },
+    {
+      name: 'two https images',
+      body: '![a](https://example.com/a.png) and ![b](https://example.com/b.png)',
+      paragraphText: ' and ',
+      images: [
+        { alt: 'a', src: 'https://example.com/a.png' },
+        { alt: 'b', src: 'https://example.com/b.png' },
+      ],
+    },
+    {
+      name: 'adjacent links',
+      body: '[a](https://example.com)[b](mailto:user@example.com)',
+      paragraphText: 'ab',
+      links: [
+        { text: 'a', href: 'https://example.com' },
+        { text: 'b', href: 'mailto:user@example.com' },
+      ],
+    },
+    {
+      name: 'mixed inline markdown',
+      body: '*a* **b** `c`',
+      paragraphText: 'a b c',
+      emphasis: ['a'],
+      strong: ['b'],
+      code: ['c'],
+    },
+    {
+      name: 'link target stops at the first closing parenthesis',
+      body: '[x](https://example.com/a)b)',
+      paragraphText: 'xb)',
+      links: [{ text: 'x', href: 'https://example.com/a' }],
+    },
+  ])(
+    'pins current inline markdown rendering for $name',
+    ({
+      body,
+      paragraphText,
+      emphasis = [],
+      strong = [],
+      code = [],
+      links = [],
+      images = [],
+    }) => {
+      const markup = renderToStaticMarkup(
+        <ProjectItemDetailView
+          screen={makeScreen({ body })}
+          projectItemId="item"
+          foldSettings={{ oldestCount: 2, latestCount: 2 }}
+          onSubmit={async () => true}
+          notice={null}
+        />,
+      );
+      const renderedBody = document.createElement('div');
+      renderedBody.innerHTML = markup;
+      const markdown = renderedBody.querySelector('.console-markdown');
+      expect(markdown?.querySelector('p')?.textContent).toBe(paragraphText);
+      expect(markdown?.querySelectorAll('em')).toHaveLength(emphasis.length);
+      expect(markdown?.querySelectorAll('strong')).toHaveLength(strong.length);
+      expect(markdown?.querySelectorAll('code')).toHaveLength(code.length);
+      expect(markdown?.querySelectorAll('a')).toHaveLength(links.length);
+      expect(markdown?.querySelectorAll('img')).toHaveLength(images.length);
+      expect(
+        Array.from(markdown?.querySelectorAll('em') ?? []).map(
+          (element) => element.textContent,
+        ),
+      ).toEqual(emphasis);
+      expect(
+        Array.from(markdown?.querySelectorAll('strong') ?? []).map(
+          (element) => element.textContent,
+        ),
+      ).toEqual(strong);
+      expect(
+        Array.from(markdown?.querySelectorAll('code') ?? []).map(
+          (element) => element.textContent,
+        ),
+      ).toEqual(code);
+      expect(
+        Array.from(markdown?.querySelectorAll('a') ?? []).map((element) => ({
+          text: element.textContent,
+          href: element.getAttribute('href'),
+        })),
+      ).toEqual(links);
+      expect(
+        Array.from(markdown?.querySelectorAll('img') ?? []).map((element) => ({
+          alt: element.getAttribute('alt'),
+          src: element.getAttribute('src'),
+        })),
+      ).toEqual(images);
+    },
+  );
+
+  it.each([
     { date: '2026-13-45', shouldSubmit: false },
     { date: '2026-02-30', shouldSubmit: false },
     { date: 'not-a-date', shouldSubmit: false },
