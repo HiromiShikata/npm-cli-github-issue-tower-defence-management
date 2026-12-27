@@ -68,7 +68,7 @@ export const PENDING_OPERATION_VALUE_FIELD_NAMES = {
   DependedIssue: ['dependedIssueUrls', 'replaceExisting'],
   InTmuxByHuman: [],
   Close: ['isClosed', 'closeReason'],
-  Review: ['reviewAction', 'commentBody'],
+  Review: ['reviewAction', 'commentBody', 'displayedHeadSha'],
   Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
   Comment: ['commentBody'],
   DeleteAllComments: [],

@@ -67,7 +67,7 @@ export const consoleOperationKinds: readonly [
 export type ConsoleOperationKind = (typeof consoleOperationKinds)[number];
 export type ConsoleOperationKindName = (typeof consoleOperationKinds)[number];
 
-type DisplayedHeadSha = string & {
+export type DisplayedHeadSha = string & {
   readonly __displayedHeadSha: 'DisplayedHeadSha';
 };
 

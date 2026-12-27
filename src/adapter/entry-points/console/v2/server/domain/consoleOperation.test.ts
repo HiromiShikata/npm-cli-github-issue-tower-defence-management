@@ -35,6 +35,23 @@ const createDependedIssueValue = (
   };
 };
 
+const parsedApproveAndMergeValue = (
+  displayedHeadSha: string,
+): ConsoleOperationValue => {
+  const parsed = consoleOperationValueParse({
+    kind: 'Review',
+    reviewAction: 'approveAndMerge',
+    commentBody: null,
+    displayedHeadSha,
+  });
+  if (parsed.kind !== 'parsed') {
+    throw new Error(
+      'an approveAndMerge with a 40-character head SHA must parse',
+    );
+  }
+  return parsed.value;
+};
+
 const canonicalOperationValues: ReadonlyArray<
   | ConsoleOperationValue
   | {
@@ -61,7 +78,7 @@ const canonicalOperationValues: ReadonlyArray<
   },
   { kind: 'InTmuxByHuman' },
   { kind: 'Close', isClosed: true, closeReason: 'completed' },
-  { kind: 'Review', reviewAction: 'approveAndMerge', commentBody: null },
+  parsedApproveAndMergeValue('a'.repeat(40)),
   { kind: 'Triage', triageAction: 'snooze1Hour', commentBody: null },
   { kind: 'Comment', commentBody: 'Comment body' },
   { kind: 'DeleteAllComments' },
@@ -246,7 +263,7 @@ describe('consoleOperationValueFieldNames', () => {
       DependedIssue: ['dependedIssueUrls', 'replaceExisting'],
       InTmuxByHuman: [],
       Close: ['isClosed', 'closeReason'],
-      Review: ['reviewAction', 'commentBody'],
+      Review: ['reviewAction', 'commentBody', 'displayedHeadSha'],
       Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
       Comment: ['commentBody'],
       DeleteAllComments: [],
@@ -286,6 +303,7 @@ describe('consoleOperationValueParse changed operation shapes', () => {
     {
       reviewAction: 'approveAndMerge',
       commentBody: 'approved',
+      displayedHeadSha: 'a'.repeat(40),
     },
     {
       reviewAction: 'requestChanges',
