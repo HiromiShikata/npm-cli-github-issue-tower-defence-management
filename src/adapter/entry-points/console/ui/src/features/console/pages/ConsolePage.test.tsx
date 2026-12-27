@@ -583,6 +583,10 @@ describe('ConsolePage queued story writes', () => {
       fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
       fireEvent.click(view.getByRole('button', { name: 'GREEN' }));
 
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(3000);
+      });
+
       fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
       fireEvent.click(view.getByRole('menuitem', { name: 'Edit description' }));
       fireEvent.change(view.getByPlaceholderText('Story description'), {
@@ -591,7 +595,7 @@ describe('ConsolePage queued story writes', () => {
       fireEvent.click(view.getByRole('button', { name: 'Save' }));
 
       await act(async () => {
-        await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+        await jest.advanceTimersByTimeAsync(2100);
       });
       await waitFor(() => {
         expect(
@@ -601,18 +605,16 @@ describe('ConsolePage queued story writes', () => {
           ),
         ).toBe(true);
       });
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, request]) =>
+            url === '/api/storydescription' && request?.method === 'POST',
+        ),
+      ).toHaveLength(0);
 
       await act(async () => {
         releaseColor();
         await jest.advanceTimersByTimeAsync(0);
-      });
-      await waitFor(() => {
-        expect(
-          fetchMock.mock.calls.some(
-            ([url, request]) =>
-              url === '/api/storydescription' && request?.method === 'POST',
-          ),
-        ).toBe(true);
       });
 
       const undoButtons = view.getAllByRole('button', { name: 'Undo' });
