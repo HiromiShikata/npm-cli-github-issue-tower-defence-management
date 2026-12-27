@@ -20,6 +20,7 @@ import {
   CLIENT_DIAGNOSTICS_TIMEOUT_MS,
   sendClientDiagnostics,
 } from './clientDiagnosticsTransport';
+import { isOnlyConsoleWindowOpen } from './consoleOpenWindows';
 import {
   createSubmitRemovalAuditRecord,
   flushSubmitRemovalAudits,
@@ -60,6 +61,12 @@ const localStorageKeyValue = {
 const ownStorageKey = `${CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX}${clientDiagnosticsContext.pageLoadId}`;
 const clientDiagnosticsKeyLock = createClientDiagnosticsKeyLock(
   typeof navigator === 'undefined' ? null : (navigator.locks ?? null),
+  () =>
+    isOnlyConsoleWindowOpen(
+      typeof navigator === 'undefined'
+        ? null
+        : (navigator.serviceWorker ?? null),
+    ),
 );
 clientDiagnosticsKeyLock.holdForPageLifetime(ownStorageKey);
 
