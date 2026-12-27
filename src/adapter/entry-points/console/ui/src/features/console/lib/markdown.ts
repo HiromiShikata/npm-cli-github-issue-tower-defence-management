@@ -180,6 +180,26 @@ const withCheckboxIndexes = (
   return template.innerHTML;
 };
 
+const replaceServerAttachmentUrls = (html: string): string => {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  template.content
+    .querySelectorAll<HTMLElement>('[src], [href]')
+    .forEach((element) => {
+      for (const attributeName of ['src', 'href']) {
+        const value = element.getAttribute(attributeName);
+        const match = value?.match(/^server-attachment:([0-9a-f-]+)$/i);
+        if (match !== null && match !== undefined) {
+          element.setAttribute(
+            attributeName,
+            `/api/attachment-local?id=${encodeURIComponent(match[1])}`,
+          );
+        }
+      }
+    });
+  return template.innerHTML;
+};
+
 export const renderMarkdownToSafeHtml = (
   source: string,
   repoContext?: ConsoleRepoContext,
@@ -198,10 +218,13 @@ export const renderMarkdownToSafeHtml = (
   try {
     const parsed = marked.parse(source, { async: false });
     const rawHtml = typeof parsed === 'string' ? parsed : '';
-    const sanitizedHtml = DOMPurify.sanitize(rawHtml, {
-      FORBID_TAGS: ['style'],
-      FORBID_ATTR: ['style'],
-    });
+    const sanitizedHtml = DOMPurify.sanitize(
+      replaceServerAttachmentUrls(rawHtml),
+      {
+        FORBID_TAGS: ['style'],
+        FORBID_ATTR: ['style'],
+      },
+    );
     const mediaHtml =
       attachmentMedia === undefined
         ? sanitizedHtml

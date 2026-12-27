@@ -1,6 +1,11 @@
-import type { ConsoleChangeLog } from '../../domain/consoleChangeLog';
+import type {
+  ConsoleChangeLog,
+  ConsoleLogChange,
+} from '../../domain/consoleChangeLog';
 
 export type ConsoleChangeLogRepository = {
-  load: (projectCode: string) => Promise<ConsoleChangeLog | undefined>;
-  save: (log: ConsoleChangeLog) => Promise<void>;
+  load: (
+    projectCode: string,
+  ) => Promise<ConsoleChangeLog<ConsoleLogChange> | undefined>;
+  save(log: ConsoleChangeLog<ConsoleLogChange>): Promise<void>;
 };

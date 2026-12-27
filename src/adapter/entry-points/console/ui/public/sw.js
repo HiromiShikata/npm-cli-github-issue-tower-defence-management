@@ -5,6 +5,8 @@ const MAX_UNPROTECTED_IMAGE_ENTRIES = 300;
 const IMAGE_CACHE_SNAPSHOT_REFRESH_PUTS = 100;
 const ANONYMOUS_CLIENT_ID = 'anonymous-client';
 const IMAGE_PROTECT_MESSAGE_TYPE = 'console-image-protect';
+const CONSOLE_PREFETCH_ID_HEADER = 'x-console-prefetch-id';
+const CONSOLE_PREFETCH_ABORT_MESSAGE_TYPE = 'abort-console-prefetch';
 const PRESERVED_CACHES = [
   SHELL_CACHE,
   'console-list-v1',
@@ -207,6 +209,7 @@ const buildImageCacheKeyFromProxyUrl = (proxyUrl) => {
   return buildImageCacheKey(
     parsed.searchParams.get('url'),
     parsed.searchParams.get('itemUrl'),
+    parsed.pathname === '/api/media' ? '/api/media' : '/api/img',
   );
 };
 
@@ -374,6 +377,7 @@ let imageTrimRunning = null;
 let imageTrimDirty = false;
 let imageTrimCache = null;
 let imageTrimAddedUrl = null;
+let imageTrimPendingUrls = [];
 
 const readImageCacheUrls = async (cache, addedUrl) => {
   putsSinceImageCacheUrlSnapshot += 1;
@@ -386,6 +390,12 @@ const readImageCacheUrls = async (cache, addedUrl) => {
   } else if (!imageCacheUrlSnapshot.includes(addedUrl)) {
     imageCacheUrlSnapshot.push(addedUrl);
   }
+  for (const pendingUrl of imageTrimPendingUrls) {
+    if (!imageCacheUrlSnapshot.includes(pendingUrl)) {
+      imageCacheUrlSnapshot.push(pendingUrl);
+    }
+  }
+  imageTrimPendingUrls = [];
   return imageCacheUrlSnapshot.slice();
 };
 
@@ -442,7 +452,7 @@ const trimImageCache = (cache, addedUrl) => {
   imageTrimAddedUrl = addedUrl;
   if (imageTrimRunning !== null) {
     imageTrimDirty = true;
-    imageCacheUrlSnapshot = null;
+    imageTrimPendingUrls.push(addedUrl);
     return imageTrimRunning;
   }
   imageTrimRunning = (async () => {
@@ -585,6 +595,12 @@ const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys, event) => {
 
 self.addEventListener('message', (event) => {
   const data = event.data;
+  if (data?.type === CONSOLE_PREFETCH_ABORT_MESSAGE_TYPE) {
+    if (typeof data.id === 'string') {
+      consolePrefetchControllers.get(data.id)?.abort();
+    }
+    return;
+  }
   if (!data || data.type !== IMAGE_PROTECT_MESSAGE_TYPE) {
     return;
   }
@@ -637,8 +653,50 @@ self.addEventListener('message', (event) => {
   );
 });
 
+const consolePrefetchControllers = new Map();
+
+const responseWithPrefetchCleanup = (response, prefetchId) => {
+  if (
+    prefetchId === null ||
+    prefetchId === undefined ||
+    response.body === null
+  ) {
+    if (prefetchId !== null && prefetchId !== undefined) {
+      consolePrefetchControllers.delete(prefetchId);
+    }
+    return response;
+  }
+  const reader = response.body.getReader();
+  const cleanup = () => consolePrefetchControllers.delete(prefetchId);
+  const body = new ReadableStream({
+    async pull(controller) {
+      try {
+        const result = await reader.read();
+        if (result.done) {
+          cleanup();
+          controller.close();
+          return;
+        }
+        controller.enqueue(result.value);
+      } catch (cause) {
+        cleanup();
+        controller.error(cause);
+      }
+    },
+    cancel(reason) {
+      cleanup();
+      return reader.cancel(reason);
+    },
+  });
+  return new Response(body, response);
+};
+
 const fetchImageWithTimeout = (request) => {
   const controller = new AbortController();
+  const prefetchId = request.headers?.get?.(CONSOLE_PREFETCH_ID_HEADER);
+  if (prefetchId !== null && prefetchId !== undefined) {
+    consolePrefetchControllers.set(prefetchId, controller);
+  }
   let timeoutId;
   const network = fetch(request, { signal: controller.signal });
   return new Promise((resolve, reject) => {
@@ -649,10 +707,13 @@ const fetchImageWithTimeout = (request) => {
     network.then(
       (value) => {
         clearTimeout(timeoutId);
-        resolve(value);
+        resolve(responseWithPrefetchCleanup(value, prefetchId));
       },
       (error) => {
         clearTimeout(timeoutId);
+        if (prefetchId !== null && prefetchId !== undefined) {
+          consolePrefetchControllers.delete(prefetchId);
+        }
         reject(error);
       },
     );

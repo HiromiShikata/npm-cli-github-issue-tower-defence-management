@@ -69,6 +69,7 @@ export type SyncCursorRow = Omit<SyncCursor, 'lastFullSyncAt'> & {
 };
 export type ScreenSnapshotRow = {
   screenUrl: string;
+  rejectedOperationCount: number;
   snapshot?: Omit<ScreenSnapshot, 'pinnedAt'> & { pinnedAt: string };
   project?: ProjectRow;
   stories?: StoryRow[];
@@ -119,10 +120,7 @@ const strings = (value: unknown): string[] => {
   if (!Array.isArray(value)) throw new Error('Malformed row');
   return value.map(string);
 };
-const projectStatusOptions = (
-  value: unknown,
-): ProjectStatusOption[] | undefined => {
-  if (value === undefined) return undefined;
+const options = (value: unknown): { name: string; color: string }[] => {
   if (!Array.isArray(value)) throw new Error('Malformed row');
   return value.map((entry) => {
     const option = record(entry);
@@ -198,9 +196,24 @@ export const fromProjectRow = (row: ProjectRow): Project => {
     pjcode: string(value.pjcode),
     name: string(value.name),
     githubProjectUrl: string(value.githubProjectUrl),
-    statusOptions: projectStatusOptions(value.statusOptions),
-    nameWithOwner: optionalString(value.nameWithOwner),
+    assigneeLogin:
+      value.assigneeLogin === undefined
+        ? undefined
+        : string(value.assigneeLogin),
+    visibleAssigneeLogins:
+      value.visibleAssigneeLogins === undefined
+        ? undefined
+        : strings(value.visibleAssigneeLogins),
+    workflowBlockerStoryName:
+      value.workflowBlockerStoryName === undefined
+        ? undefined
+        : nullableString(value.workflowBlockerStoryName),
+    statusOptions:
+      value.statusOptions === undefined
+        ? undefined
+        : options(value.statusOptions),
     agentOptions: projectAgentOptions(value.agentOptions),
+    nameWithOwner: optionalString(value.nameWithOwner),
   };
 };
 
@@ -264,6 +277,20 @@ export const fromProjectItemRow = (row: ProjectItemRow): ProjectItem => {
     dependedIssueUrls: strings(value.dependedIssueUrls),
     statusLabelTargetStatus: nullableString(value.statusLabelTargetStatus),
     hasStatusLabelMismatch: boolean(value.hasStatusLabelMismatch),
+    repositoryNameWithOwner:
+      value.repositoryNameWithOwner === undefined
+        ? undefined
+        : string(value.repositoryNameWithOwner),
+    createdAt:
+      value.createdAt === undefined ? undefined : isoToDate(value.createdAt),
+    executiveSummary:
+      value.executiveSummary === undefined
+        ? undefined
+        : nullableString(value.executiveSummary),
+    boardPosition:
+      value.boardPosition === undefined
+        ? undefined
+        : number(value.boardPosition),
   };
 };
 
@@ -515,6 +542,7 @@ export const toScreenSnapshotRow = (screen: ScreenData): ScreenSnapshotRow => {
     items[index] = toProjectItemRow(screen.project.pjcode, screen.items[index]);
   const row: ScreenSnapshotRow = {
     screenUrl: screen.snapshot.screenUrl,
+    rejectedOperationCount: screen.rejectedOperationCount,
     snapshot: {
       ...screen.snapshot,
       pinnedAt: dateToIso(screen.snapshot.pinnedAt),
@@ -552,6 +580,7 @@ export const fromScreenSnapshotRow = (row: ScreenSnapshotRow): ScreenData => {
     items: items.map((entry) =>
       fromProjectItemRow(record(entry) as ProjectItemRow),
     ),
+    rejectedOperationCount: number(value.rejectedOperationCount),
   };
   if (value.itemDetail !== undefined) {
     const itemDetail = record(value.itemDetail);

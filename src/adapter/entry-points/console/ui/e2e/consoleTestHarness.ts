@@ -36,6 +36,8 @@ import {
   IssueTitleStateCache,
   PullRequestStatusCache,
 } from '../../consoleReadApi';
+import { prepareStaticAssetCompression } from '../../staticAssetDelivery';
+import type { ConsoleWebPushOptions } from '../../webPush/consoleWebPushOptions';
 import { startWebServer, stopWebServer } from '../../webServer';
 
 export const CONSOLE_E2E_PJCODE = 'acme';
@@ -1731,6 +1733,9 @@ export type ConsoleE2eHarness = {
   renameIssueCalls: ConsoleE2eRenameIssueCall[];
   updateIssueBodyCalls: ConsoleE2eUpdateIssueBodyCall[];
   updateIssueCommentBodyCalls: ConsoleE2eUpdateIssueCommentBodyCall[];
+  droppedRequests: { method: string; url: string }[];
+  cutNetwork: () => void;
+  restoreNetwork: () => void;
   restart: (options: { downMs: number }) => Promise<number>;
   setProjectTimer: (durationSeconds: number) => void;
   expireProjectTimer: () => void;
@@ -1743,6 +1748,7 @@ export const startConsoleE2eHarness = async (options?: {
   itemBody?: string;
   commentBody?: string;
   mediaResponse?: { body: Buffer; contentType: string };
+  mediaResponseDelayMs?: number;
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
   getIssueOrPullRequestComments?: (url?: string) => Promise<IssueComment[]>;
@@ -1782,6 +1788,7 @@ export const startConsoleE2eHarness = async (options?: {
   relatedPullRequestBodyImage?: boolean;
   offlineFirstListLayout?: boolean;
   offlineFirstListExecutiveSummaryLength?: number;
+  consoleWebPush?: ConsoleWebPushOptions;
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
@@ -2046,6 +2053,9 @@ export const startConsoleE2eHarness = async (options?: {
   const load = createConsoleE2eLoadCounter();
   const server = await startWebServer({
     accessToken: CONSOLE_E2E_TOKEN,
+    ...(options?.consoleWebPush === undefined
+      ? {}
+      : { consoleWebPush: options.consoleWebPush }),
     isRepositoryConfigured: () => true,
     createdIssueListingDelaysMs: [],
     uiDistDir,
@@ -2083,6 +2093,9 @@ export const startConsoleE2eHarness = async (options?: {
           const endImageFetch = load.beginImageFetch();
           try {
             if (options?.mediaResponse !== undefined) {
+              await new Promise<void>((resolve) =>
+                setTimeout(resolve, options.mediaResponseDelayMs ?? 0),
+              );
               return {
                 status: 200,
                 contentType: options.mediaResponse.contentType,
@@ -2214,6 +2227,35 @@ export const startConsoleE2eHarness = async (options?: {
     port: 0,
   });
   server.on('request', load.observeRequest);
+  let networkCut = false;
+  const droppedRequests: { method: string; url: string }[] = [];
+  const requestListeners = server.listeners('request');
+  server.removeAllListeners('request');
+  server.on('request', (request, response) => {
+    if (networkCut) {
+      droppedRequests.push({
+        method: request.method ?? '',
+        url: request.url ?? '/',
+      });
+      request.socket.destroy();
+      return;
+    }
+    for (const listener of requestListeners) {
+      listener(request, response);
+    }
+  });
+
+  await Promise.all(
+    ['/mermaid-frame.html', '/assets/mermaid-frame.js'].map(
+      async (requestPath) => {
+        const filePath = path.join(uiDistDir, requestPath.slice(1));
+        await prepareStaticAssetCompression({
+          filePath,
+          content: fs.readFileSync(filePath),
+        });
+      },
+    ),
+  );
 
   const address = server.address();
   if (address === null || typeof address === 'string') {
@@ -2261,6 +2303,13 @@ export const startConsoleE2eHarness = async (options?: {
     renameIssueCalls,
     updateIssueBodyCalls,
     updateIssueCommentBodyCalls,
+    droppedRequests,
+    cutNetwork: (): void => {
+      networkCut = true;
+    },
+    restoreNetwork: (): void => {
+      networkCut = false;
+    },
     restart: async ({ downMs }): Promise<number> => {
       const currentAddress = server.address();
       if (currentAddress === null || typeof currentAddress === 'string') {

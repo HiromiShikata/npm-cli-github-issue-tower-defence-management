@@ -5,6 +5,8 @@ import {
   consoleOperationKinds,
   consoleOperationRejectionReasons,
   consoleOperationLedgerRecord,
+  consoleOperationLedgerRecordUploadedAttachment,
+  consoleOperationLedgerUploadedAttachment,
   consoleOperationOutcomeDecide,
   consoleOperationValueParse,
   consoleOperationValueFieldNames,
@@ -13,10 +15,12 @@ import type {
   ConsoleOperation,
   ConsoleOperationCreation,
   ConsoleOperationLedger,
+  ConsoleOperationUploadedAttachment,
   ConsoleOperationOutcome,
   ConsoleOperationValue,
   ConsoleProjectItemAvailability,
   ConsoleOperationKind,
+  ConsoleOperationKindName,
   ConsoleOperationKindParseResult,
 } from './consoleOperation';
 
@@ -31,7 +35,18 @@ const createDependedIssueValue = (
   };
 };
 
-const canonicalOperationValues: ReadonlyArray<ConsoleOperationValue> = [
+const canonicalOperationValues: ReadonlyArray<
+  | ConsoleOperationValue
+  | {
+      kind: 'ClientDiagnosticsBatch';
+      events: Array<{
+        type: string;
+        at: string;
+        pageLoadId: string;
+        bundleVersion: string;
+      }>;
+    }
+> = [
   { kind: 'Status', statusName: 'In progress', commentBody: null },
   { kind: 'Story', storyOptionId: 'story-option' },
   { kind: 'DeleteStory', storyOptionId: 'story-option' },
@@ -104,6 +119,17 @@ const canonicalOperationValues: ReadonlyArray<ConsoleOperationValue> = [
     nameWithOwner: 'example/example',
     title: 'Task status',
   },
+  {
+    kind: 'ClientDiagnosticsBatch',
+    events: [
+      {
+        type: 'submit_persisted',
+        at: '2026-12-25T00:00:00.000Z',
+        pageLoadId: 'page-load',
+        bundleVersion: 'bundle-version',
+      },
+    ],
+  },
   { kind: 'Timer', durationSeconds: null },
   {
     kind: 'TimerSettings',
@@ -146,6 +172,7 @@ describe('consoleOperationKinds', () => {
       'Timer',
       'TimerSettings',
       'ProjectMaximumPreparingIssues',
+      'ClientDiagnosticsBatch',
     ]);
   });
 
@@ -220,7 +247,7 @@ describe('consoleOperationValueFieldNames', () => {
       InTmuxByHuman: [],
       Close: ['isClosed', 'closeReason'],
       Review: ['reviewAction', 'commentBody'],
-      Triage: ['triageAction', 'commentBody'],
+      Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
       Comment: ['commentBody'],
       DeleteAllComments: [],
       IssueRename: ['newTitle'],
@@ -244,12 +271,181 @@ describe('consoleOperationValueFieldNames', () => {
       ],
       CreateWorkflowIssue: ['nameWithOwner', 'title', 'body'],
       CreateTaskStatus: ['nameWithOwner', 'title'],
+      ClientDiagnosticsBatch: ['events'],
       Timer: ['durationSeconds'],
       TimerSettings: ['timerMode', 'projectMinutes'],
       ProjectMaximumPreparingIssues: ['maximumPreparingIssuesCount'],
     };
 
     expect(consoleOperationValueFieldNames).toEqual(expected);
+  });
+});
+
+describe('consoleOperationValueParse changed operation shapes', () => {
+  it.each([
+    {
+      reviewAction: 'approveAndMerge',
+      commentBody: 'approved',
+    },
+    {
+      reviewAction: 'requestChanges',
+      commentBody: 'changes requested',
+    },
+    {
+      reviewAction: 'totallyWrong',
+      commentBody: 'totally wrong',
+    },
+  ])('parses Review action %s and preserves its comment', (review) => {
+    expect(consoleOperationValueParse({ kind: 'Review', ...review })).toEqual({
+      kind: 'parsed',
+      value: { kind: 'Review', ...review },
+    });
+  });
+
+  it('parses an unnecessary Triage issue comment and preserves the old shape', () => {
+    expect(
+      consoleOperationValueParse({
+        kind: 'Triage',
+        triageAction: 'unnecessary',
+        commentBody: 'This pull request is unnecessary.',
+        issueCommentBody: '<text>',
+      }),
+    ).toEqual({
+      kind: 'parsed',
+      value: {
+        kind: 'Triage',
+        triageAction: 'unnecessary',
+        commentBody: 'This pull request is unnecessary.',
+        issueCommentBody: '<text>',
+      },
+    });
+    expect(
+      consoleOperationValueParse({
+        kind: 'Triage',
+        triageAction: 'unnecessary',
+        commentBody: null,
+      }),
+    ).toEqual({
+      kind: 'parsed',
+      value: {
+        kind: 'Triage',
+        triageAction: 'unnecessary',
+        commentBody: null,
+      },
+    });
+  });
+
+  it('rejects a non-string Triage issue comment', () => {
+    expect(
+      consoleOperationValueParse({
+        kind: 'Triage',
+        triageAction: 'unnecessary',
+        commentBody: null,
+        issueCommentBody: 1,
+      }),
+    ).toEqual({ kind: 'invalid' });
+  });
+
+  it('parses one valid ClientDiagnosticsBatch event of every type', () => {
+    const types = [
+      'submit_persisted',
+      'persist_threw',
+      'submit_held_offline',
+      'submit_removed',
+      'submit_marked_failed',
+      'submit_auto_retried',
+      'submit_resend_failed',
+      'mount_snapshot',
+      'queue_load_failed',
+      'connectivity_changed',
+      'media_shown',
+    ];
+    const events = types.map((type) => ({
+      type,
+      at: '2026-12-25T00:00:00.000Z',
+      pageLoadId: 'page-load',
+      bundleVersion: 'bundle-version',
+    }));
+
+    expect(
+      consoleOperationValueParse({ kind: 'ClientDiagnosticsBatch', events }),
+    ).toEqual({
+      kind: 'parsed',
+      value: { kind: 'ClientDiagnosticsBatch', events },
+    });
+  });
+
+  it.each([
+    {
+      name: 'empty events',
+      events: [],
+    },
+    {
+      name: 'more than 50 events',
+      events: Array.from({ length: 51 }, () => ({
+        type: 'submit_persisted',
+        at: 'at',
+        pageLoadId: 'page-load',
+        bundleVersion: 'bundle-version',
+      })),
+    },
+    {
+      name: 'unknown event type',
+      events: [
+        {
+          type: 'unknown',
+          at: 'at',
+          pageLoadId: 'page-load',
+          bundleVersion: 'bundle-version',
+        },
+      ],
+    },
+    {
+      name: 'missing at',
+      events: [
+        {
+          type: 'submit_persisted',
+          pageLoadId: 'page-load',
+          bundleVersion: 'bundle-version',
+        },
+      ],
+    },
+    {
+      name: 'missing pageLoadId',
+      events: [
+        {
+          type: 'submit_persisted',
+          at: 'at',
+          bundleVersion: 'bundle-version',
+        },
+      ],
+    },
+    {
+      name: 'missing bundleVersion',
+      events: [
+        {
+          type: 'submit_persisted',
+          at: 'at',
+          pageLoadId: 'page-load',
+        },
+      ],
+    },
+    {
+      name: 'field outside contract',
+      events: [
+        {
+          type: 'submit_persisted',
+          at: 'at',
+          pageLoadId: 'page-load',
+          bundleVersion: 'bundle-version',
+          outsideContract: true,
+        },
+      ],
+    },
+  ])('rejects ClientDiagnosticsBatch with $name', ({ events }) => {
+    expect(
+      consoleOperationValueParse({ kind: 'ClientDiagnosticsBatch', events }),
+    ).toEqual({ kind: 'invalid' });
   });
 });
 
@@ -796,70 +992,79 @@ describe('consoleOperationCreate', () => {
 });
 
 describe('consoleOperationKindParse', () => {
-  it('parses every client and server operation name from the contract', () => {
-    const operationKindNames = [
-      'Review',
-      'SetNextActionDate',
-      'SetStory',
-      'SetAgent',
-      'SetStatus',
-      'SetInTmuxByHuman',
-      'Close',
-      'OkAndAwaitingWorkspace',
-      'DeleteAllComments',
-      'DeleteStory',
-      'SetDependedIssueUrl',
-      'Status',
-      'Story',
-      'Triage',
-      'Comment',
-      'Agent',
-      'NextActionDate',
-      'NextActionHour',
-      'DependedIssue',
-      'InTmuxByHuman',
-      'DeleteComment',
-    ] as const;
-
-    for (const operationKindName of operationKindNames) {
-      expect(consoleOperationKindParse(operationKindName)).not.toEqual({
-        kind: 'unknownOperationKind',
-      });
-    }
-  });
-
-  it('returns the ambiguous candidates for SetNextActionDate', () => {
-    expect(consoleOperationKindParse('SetNextActionDate')).toEqual({
-      kind: 'ambiguousOperationKind',
-      candidates: ['NextActionDate', 'NextActionHour'],
-    });
-  });
-
-  it('parses aliases to their canonical operation kinds', () => {
+  it('rejects every removed client operation name', () => {
     const cases: ReadonlyArray<{
       value: string;
       expected: ConsoleOperationKindParseResult;
     }> = [
-      {
-        value: 'OkAndAwaitingWorkspace',
-        expected: { kind: 'parsed', operationKind: 'Status' },
-      },
-      {
-        value: 'DeleteComment',
-        expected: { kind: 'parsed', operationKind: 'DeleteAllComments' },
-      },
+      'SetStatus',
+      'SetStory',
+      'SetAgent',
+      'SetNextActionDate',
+      'SetInTmuxByHuman',
+      'SetDependedIssueUrl',
+      'OkAndAwaitingWorkspace',
+      'DeleteComment',
+    ].map((value) => ({
+      value,
+      expected: { kind: 'unknownOperationKind' },
+    }));
+
+    for (const testCase of cases) {
+      expect({
+        value: testCase.value,
+        result: consoleOperationKindParse(testCase.value),
+      }).toEqual({
+        value: testCase.value,
+        result: testCase.expected,
+      });
+    }
+  });
+
+  it('parses every canonical operation name', () => {
+    const cases: ReadonlyArray<{
+      value: ConsoleOperationKindName;
+      expected: ConsoleOperationKindParseResult;
+    }> = consoleOperationKinds.map((value) => ({
+      value,
+      expected: { kind: 'parsed', operationKind: value },
+    }));
+
+    for (const testCase of cases) {
+      expect({
+        value: testCase.value,
+        result: consoleOperationKindParse(testCase.value),
+      }).toEqual({
+        value: testCase.value,
+        result: testCase.expected,
+      });
+    }
+  });
+
+  it('returns unknown for unrecognized operation names', () => {
+    const cases: ReadonlyArray<{
+      value: string;
+      expected: ConsoleOperationKindParseResult;
+    }> = [
+      { value: '', expected: { kind: 'unknownOperationKind' } },
+      { value: 'status', expected: { kind: 'unknownOperationKind' } },
+      { value: 'Unknown', expected: { kind: 'unknownOperationKind' } },
     ];
 
     for (const testCase of cases) {
-      expect(consoleOperationKindParse(testCase.value)).toEqual(
-        testCase.expected,
-      );
+      expect({
+        value: testCase.value,
+        result: consoleOperationKindParse(testCase.value),
+      }).toEqual({
+        value: testCase.value,
+        result: testCase.expected,
+      });
     }
   });
 
   it('parses exactly the enumerated operation kinds', () => {
     const parsedExpected = (
-      operationKind: ConsoleOperationKind,
+      operationKind: ConsoleOperationKindName,
     ): ConsoleOperationKindParseResult => ({
       kind: 'parsed',
       operationKind,
@@ -999,5 +1204,160 @@ describe('consoleOperationLedgerRecord', () => {
       ).toEqual(testCase.expected);
       expect(ledger).toEqual(originalLedger);
     }
+  });
+
+  it('settles an applying entry for the same operation and conflicts for different operation details', () => {
+    const applyingLedger = {
+      entries: [{ operation, outcome: { kind: 'applying' } }],
+    } satisfies ConsoleOperationLedger;
+    expect(
+      consoleOperationLedgerRecord(applyingLedger, operation, appliedOutcome),
+    ).toEqual({
+      kind: 'recorded',
+      ledger: { entries: [{ operation, outcome: appliedOutcome }] },
+      outcome: appliedOutcome,
+    });
+    expect(
+      consoleOperationLedgerRecord(
+        applyingLedger,
+        { ...operation, projectItemId: 'item-2' },
+        appliedOutcome,
+      ),
+    ).toEqual({ kind: 'operationIdConflict', ledger: applyingLedger });
+  });
+});
+
+describe('consoleOperationLedgerUploadedAttachment', () => {
+  const operation: ConsoleOperation = {
+    operationId: 'operation-attachment',
+    kind: 'AttachmentUpload',
+    projectItemId: 'item-attachment',
+  };
+  const uploadedAttachment: ConsoleOperationUploadedAttachment = {
+    markdown: '![example](https://example.com/example.png)',
+  };
+
+  it('records an uploaded attachment only on the matching applying entry', () => {
+    const unrelatedEntry: ConsoleOperationLedger['entries'][number] = {
+      operation: {
+        ...operation,
+        operationId: 'operation-unrelated',
+      },
+      outcome: { kind: 'applying' },
+    };
+    const ledger: ConsoleOperationLedger = {
+      entries: [unrelatedEntry, { operation, outcome: { kind: 'applying' } }],
+    };
+
+    expect(
+      consoleOperationLedgerRecordUploadedAttachment(
+        ledger,
+        operation,
+        uploadedAttachment,
+      ),
+    ).toEqual({
+      kind: 'recorded',
+      ledger: {
+        entries: [
+          unrelatedEntry,
+          { operation, outcome: { kind: 'applying' }, uploadedAttachment },
+        ],
+      },
+    });
+    expect(ledger).toEqual({
+      entries: [unrelatedEntry, { operation, outcome: { kind: 'applying' } }],
+    });
+  });
+
+  it.each<{ name: string; ledger: ConsoleOperationLedger }>([
+    {
+      name: 'does not find a missing entry',
+      ledger: { entries: [] },
+    },
+    {
+      name: 'does not update a settled entry',
+      ledger: {
+        entries: [{ operation, outcome: { kind: 'applied' } }],
+      },
+    },
+    {
+      name: 'does not update an entry with a different kind',
+      ledger: {
+        entries: [
+          {
+            operation: { ...operation, kind: 'Comment' },
+            outcome: { kind: 'applying' },
+          },
+        ],
+      },
+    },
+    {
+      name: 'does not update an entry with a different project item',
+      ledger: {
+        entries: [
+          {
+            operation: { ...operation, projectItemId: 'item-other' },
+            outcome: { kind: 'applying' },
+          },
+        ],
+      },
+    },
+  ])('$name', ({ ledger }) => {
+    expect(
+      consoleOperationLedgerRecordUploadedAttachment(
+        ledger,
+        operation,
+        uploadedAttachment,
+      ),
+    ).toEqual({ kind: 'noApplyingEntry' });
+    expect(consoleOperationLedgerUploadedAttachment(ledger, operation)).toBe(
+      null,
+    );
+  });
+
+  it('returns the uploaded attachment for the matching operation only', () => {
+    const ledger: ConsoleOperationLedger = {
+      entries: [
+        {
+          operation: { ...operation, operationId: 'operation-other' },
+          outcome: { kind: 'applying' },
+          uploadedAttachment,
+        },
+        { operation, outcome: { kind: 'applying' }, uploadedAttachment },
+      ],
+    };
+
+    expect(consoleOperationLedgerUploadedAttachment(ledger, operation)).toEqual(
+      uploadedAttachment,
+    );
+    expect(
+      consoleOperationLedgerUploadedAttachment(ledger, {
+        ...operation,
+        kind: 'Comment',
+      }),
+    ).toBe(null);
+  });
+
+  it('drops the attachment when settling and keeps it when applying again', () => {
+    const ledger: ConsoleOperationLedger = {
+      entries: [
+        { operation, outcome: { kind: 'applying' }, uploadedAttachment },
+      ],
+    };
+
+    expect(
+      consoleOperationLedgerRecord(ledger, operation, { kind: 'applied' }),
+    ).toEqual({
+      kind: 'recorded',
+      ledger: { entries: [{ operation, outcome: { kind: 'applied' } }] },
+      outcome: { kind: 'applied' },
+    });
+    expect(
+      consoleOperationLedgerRecord(ledger, operation, { kind: 'applying' }),
+    ).toEqual({
+      kind: 'alreadyRecorded',
+      ledger,
+      outcome: { kind: 'applying' },
+    });
   });
 });

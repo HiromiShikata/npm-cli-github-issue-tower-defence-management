@@ -4,6 +4,8 @@ import type { ConsoleChangeLogReadChangesAfterResult } from '../../usecase/conso
 import type { ConsoleChangeLogReadFullSnapshotResult } from '../../usecase/consoleChangeLogReadFullSnapshot';
 import type { ConsoleProjectItemDetailReadResult } from '../../usecase/consoleProjectItemDetailRead';
 import { GitHubRateLimitError } from '../../../../../../repositories/issue/githubRateLimitRetry';
+import type { ConsoleOperationApplyResult } from '../../usecase/consoleOperationApply';
+import { parseConsoleOperationRequestBody } from './consoleV2OperationRequest';
 import {
   consoleV2AccessTokenMatches,
   consoleV2AccessTokenPresented,
@@ -14,13 +16,16 @@ import {
   consoleV2ChangeEntryDtoOf,
   consoleV2SnapshotBodyOf,
   consoleV2ProjectItemDetailDtoOf,
+  consoleV2ProjectsBodyOf,
 } from './consoleV2HttpDto';
+import type { ConsoleProjectPreparationLimit } from '../../domain/consoleProjectPreparationLimit';
 import type {
   ConsoleV2HttpRequest,
   ConsoleV2HttpResponse,
 } from './consoleV2HttpRequest';
 import {
   consoleV2SsePatchFrame,
+  consoleV2SseGeneratedFrame,
   consoleV2SseResyncFrame,
 } from './consoleV2SseFrame';
 
@@ -43,6 +48,13 @@ export type ConsoleV2HttpHandlerDependencies = {
     projectCode: string,
     projectItemId: string,
   ) => Promise<ConsoleProjectItemDetailReadResult>;
+  operationApply?: (
+    projectCode: string,
+    operation: import('../../domain/consoleOperation').ConsoleOperation,
+  ) => Promise<ConsoleOperationApplyResult>;
+  readProjectPreparationLimits?: () => Promise<
+    ConsoleProjectPreparationLimit[]
+  >;
 };
 
 const consoleV2Json = (
@@ -64,7 +76,10 @@ const consoleV2InternalError = (
 const consoleV2ProjectRouteOf = (
   request: ConsoleV2HttpRequest,
 ):
-  | { projectCode: string; route: 'changes' | 'snapshot' | 'stream' }
+  | {
+      projectCode: string;
+      route: 'changes' | 'snapshot' | 'stream' | 'operations';
+    }
   | { projectCode: string; projectItemId: string; route: 'detail' }
   | null => {
   const pathParts = request.url.pathname.split('/');
@@ -74,7 +89,8 @@ const consoleV2ProjectRouteOf = (
     pathParts[2] === 'api' &&
     (pathParts[4] === 'changes' ||
       pathParts[4] === 'snapshot' ||
-      pathParts[4] === 'stream')
+      pathParts[4] === 'stream' ||
+      pathParts[4] === 'operations')
   )
     return { projectCode: pathParts[3], route: pathParts[4] };
   if (
@@ -99,18 +115,31 @@ const consoleV2ProjectRouteOf = (
   )
     return null;
   const route = pathParts[5];
-  if (route !== 'changes' && route !== 'snapshot' && route !== 'stream')
+  if (
+    route !== 'changes' &&
+    route !== 'snapshot' &&
+    route !== 'stream' &&
+    route !== 'operations'
+  )
     return null;
   return { projectCode: pathParts[4], route };
 };
 
 const consoleV2ResultError = (
-  result: ConsoleChangeLogReadResult | { kind: 'unknownProject' },
+  result:
+    | ConsoleChangeLogReadResult
+    | ConsoleChangeLogReadChangesAfterResult
+    | { kind: 'unknownProject' },
 ): ConsoleV2HttpResponse | null => {
   if (result.kind === 'unknownProject')
     return consoleV2Error('unknownProject', 404);
   if (result.kind === 'invalidCursorRevision')
     return consoleV2Error('invalidCursor', 400);
+  if (
+    result.kind === 'invalidRetainedEntryLimit' ||
+    result.kind === 'recordedStateMissing'
+  )
+    return consoleV2Error('internal', 500);
   return null;
 };
 
@@ -126,8 +155,54 @@ export const createConsoleV2HttpHandler =
       )
         return consoleV2Json(401, 'Unauthorized');
 
+      if (request.url.pathname === '/v2/api/projects') {
+        if (request.method !== 'GET')
+          return consoleV2Error('methodNotAllowed', 405);
+        if (dependencies.readProjectPreparationLimits === undefined)
+          return consoleV2Error('notFound', 404);
+        try {
+          return consoleV2Json(
+            200,
+            consoleV2ProjectsBodyOf(
+              await dependencies.readProjectPreparationLimits(),
+            ),
+          );
+        } catch (error) {
+          return consoleV2InternalError(dependencies, error);
+        }
+      }
+
       const projectRoute = consoleV2ProjectRouteOf(request);
       if (projectRoute === null) return consoleV2Error('notFound', 404);
+      if (projectRoute.route === 'operations') {
+        if (request.method !== 'POST')
+          return consoleV2Error('methodNotAllowed', 405);
+        if (dependencies.operationApply === undefined)
+          return consoleV2Error('methodNotAllowed', 405);
+        const operation = parseConsoleOperationRequestBody(
+          request.body ?? '',
+          request.headers['idempotency-key'] ?? null,
+        );
+        if (operation === null) return consoleV2Error('invalidOperation', 400);
+        try {
+          const result = await dependencies.operationApply(
+            projectRoute.projectCode,
+            operation,
+          );
+          if (result.kind === 'retryable') return consoleV2Json(503, result);
+          if (result.kind === 'operationIdConflict')
+            return consoleV2Json(409, result);
+          if (result.kind === 'unknownProject')
+            return consoleV2Json(404, result);
+          if (result.kind === 'unsupportedKind')
+            return consoleV2Json(501, result);
+          return consoleV2Json(200, result);
+        } catch (error) {
+          if (error instanceof ConsoleV2InvalidProjectCodeError)
+            return consoleV2Error('invalidProjectCode', 400);
+          return consoleV2InternalError(dependencies, error);
+        }
+      }
       if (request.method !== 'GET')
         return consoleV2Error('methodNotAllowed', 405);
 
@@ -171,6 +246,19 @@ export const createConsoleV2HttpHandler =
             return consoleV2Error('unknownProject', 404);
           if (result.kind === 'invalidCursorRevision')
             return consoleV2Error('invalidCursor', 400);
+          if (
+            result.kind === 'invalidRetainedEntryLimit' ||
+            result.kind === 'recordedStateMissing'
+          ) {
+            return consoleV2InternalError(dependencies, result);
+          }
+          if (
+            result.kind !== 'upToDate' &&
+            result.kind !== 'changes' &&
+            result.kind !== 'fullResyncRequired'
+          ) {
+            return consoleV2InternalError(dependencies, result);
+          }
           return consoleV2Json(200, consoleV2ChangesBodyOf(result));
         } catch (error) {
           if (error instanceof ConsoleV2InvalidProjectCodeError)
@@ -232,6 +320,12 @@ export const createConsoleV2HttpHandler =
                 );
                 return;
               }
+              if (
+                (result.kind === 'upToDate' || result.kind === 'changes') &&
+                result.generatedAt !== undefined
+              ) {
+                write(consoleV2SseGeneratedFrame(result.generatedAt));
+              }
               if (result.kind === 'changes') {
                 for (const entry of result.entries)
                   write(
@@ -249,8 +343,9 @@ export const createConsoleV2HttpHandler =
                 currentRevision,
               );
               if (
-                result.kind === 'unknownProject' ||
-                result.kind === 'invalidCursorRevision'
+                result.kind !== 'upToDate' &&
+                result.kind !== 'changes' &&
+                result.kind !== 'fullResyncRequired'
               ) {
                 dependencies.logError(
                   new Error(`console V2 change stream stopped: ${result.kind}`),

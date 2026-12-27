@@ -96,6 +96,24 @@ describe('readJsonWithLocalCopy saved-copy event', () => {
 
     expect(eventListener).toHaveBeenCalledTimes(1);
   });
+
+  it('does not dispatch while a stored copy is served before a pending network read', async () => {
+    const entries = installFakeCaches();
+    entries.set(URL_KEY, JSON.stringify({ comments: ['stored'] }));
+    let resolveNetwork: (value: { comments: string[] }) => void = () => {};
+    const networkRead = new Promise<{ comments: string[] }>((resolve) => {
+      resolveNetwork = resolve;
+    });
+
+    await expect(
+      readJsonWithLocalCopy(URL_KEY, () => networkRead),
+    ).resolves.toEqual({ comments: ['stored'] });
+    expect(eventListener).not.toHaveBeenCalled();
+
+    resolveNetwork({ comments: ['fresh'] });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(eventListener).not.toHaveBeenCalled();
+  });
 });
 
 describe('readJsonWithLocalCopy event pinning', () => {

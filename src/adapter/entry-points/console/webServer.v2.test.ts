@@ -7,8 +7,13 @@ import {
   type CachedProjectIssues,
 } from '../../repositories/ProjectIssuesCacheRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { Project } from '../../../domain/entities/Project';
 import { mock } from 'jest-mock-extended';
 import { createWebServer } from './webServer';
+import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
+import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
+import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
+import { projectReadmeDiskCacheKey } from '../cli/projectConfig';
 
 const request = (port: number, requestPath: string) =>
   new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
@@ -26,8 +31,42 @@ const request = (port: number, requestPath: string) =>
       .on('error', reject);
   });
 
+const project = {
+  id: 'project-id',
+  url: 'https://github.com/users/owner/projects/1',
+  databaseId: 1,
+  name: 'Example project',
+  status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+  nextActionDate: null,
+  nextActionHour: null,
+  story: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
+} satisfies Project;
+
 describe('createWebServer V2 routing', () => {
   const projectNodeId = 'PVT_fixture_node_id_1';
+  let previousXdgCacheHome: string | undefined;
+  let temporaryXdgCacheHome: string;
+
+  beforeEach(() => {
+    previousXdgCacheHome = process.env.XDG_CACHE_HOME;
+    temporaryXdgCacheHome = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-v2-webserver-cache-'),
+    );
+    process.env.XDG_CACHE_HOME = temporaryXdgCacheHome;
+  });
+
+  afterEach(() => {
+    if (previousXdgCacheHome === undefined) {
+      delete process.env.XDG_CACHE_HOME;
+    } else {
+      process.env.XDG_CACHE_HOME = previousXdgCacheHome;
+    }
+    fs.rmSync(temporaryXdgCacheHome, { recursive: true, force: true });
+  });
 
   it('serves V1 and V2 UI while preserving the V1 project route', async () => {
     const fixtureDirectory = fs.mkdtempSync(
@@ -70,6 +109,93 @@ describe('createWebServer V2 routing', () => {
       await expect(
         request(address.port, '/projects/abc/todo-by-human'),
       ).resolves.toMatchObject({ statusCode: 200, body: 'v1-index' });
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('wires V2 operation POSTs through the project resolvers', async () => {
+    const fixtureDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-web-server-v2-operation-'),
+    );
+    const v1Directory = path.join(fixtureDirectory, 'v1');
+    const v2Directory = path.join(fixtureDirectory, 'v2');
+    fs.mkdirSync(v1Directory, { recursive: true });
+    fs.mkdirSync(v2Directory, { recursive: true });
+    fs.writeFileSync(path.join(v1Directory, 'index.html'), 'v1-index');
+    fs.writeFileSync(path.join(v2Directory, 'index.html'), 'v2-index');
+    const resolveProject = jest.fn().mockResolvedValue({
+      pjcode: 'example',
+      project,
+    });
+    const resolveProjectRepository = jest.fn().mockReturnValue({
+      updateStoryList: jest.fn(),
+      getProject: jest.fn(),
+    });
+    const server = createWebServer({
+      accessToken: 'test-token',
+      uiDistDir: v1Directory,
+      v2UiDistDir: v2Directory,
+      consoleDataOutputDir: fixtureDirectory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      projectIssuesCacheRepository: { read: jest.fn().mockResolvedValue(null) },
+      resolveProject,
+      resolveProjectRepository,
+      resolveUnqueuedIssueRepository: jest.fn(),
+      resolveUnqueuedProjectRepository: resolveProjectRepository,
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
+    const body = JSON.stringify({
+      operationId: 'operation-1',
+      kind: 'Status',
+      projectItemId: 'item-1',
+      value: { kind: 'Status', statusName: 'Done', commentBody: null },
+    });
+    try {
+      const response = await new Promise<{ statusCode: number; body: string }>(
+        (resolve, reject) => {
+          const clientRequest = http.request(
+            {
+              host: '127.0.0.1',
+              port: address.port,
+              path: '/v2/api/projects/example/operations',
+              method: 'POST',
+              headers: {
+                'x-pv-token': 'test-token',
+                'content-type': 'application/json',
+                'content-length': String(Buffer.byteLength(body)),
+              },
+            },
+            (response) => {
+              const chunks: Buffer[] = [];
+              response.on('data', (chunk: Buffer) => chunks.push(chunk));
+              response.on('end', () =>
+                resolve({
+                  statusCode: response.statusCode ?? 0,
+                  body: Buffer.concat(chunks).toString('utf8'),
+                }),
+              );
+            },
+          );
+          clientRequest.on('error', reject);
+          clientRequest.end(body);
+        },
+      );
+      expect(response).toEqual({
+        statusCode: 501,
+        body: '{"kind":"unsupportedKind","operationKind":"Status"}',
+      });
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
@@ -175,6 +301,14 @@ describe('createWebServer V2 routing', () => {
           cachedEntries.get(cacheKey(projectId)) ?? null,
       ),
     };
+    await new LocalStorageCacheRepository(
+      new LocalStorageRepository(),
+      projectCacheDirectory('side-project'),
+    ).setSingle(projectReadmeDiskCacheKey(cachedProjectIssues.project.url), {
+      fetchedAtMs: Date.now(),
+      readme:
+        '<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 12\n</details>',
+    });
     const options = {
       accessToken: 'test-token',
       uiDistDir: v1Directory,
@@ -186,6 +320,7 @@ describe('createWebServer V2 routing', () => {
       dashboardProjectNames: ['side-project'],
       projectIssuesCacheRepository,
       resolveProject,
+      resolveGithubToken: jest.fn().mockReturnValue('github-token'),
     };
     const server = createWebServer(options);
     await new Promise<void>((resolve) =>
@@ -218,6 +353,8 @@ describe('createWebServer V2 routing', () => {
         pjcode: 'side-project',
         name: 'Cached project',
         githubProjectUrl: 'https://github.com/users/owner/projects/1',
+        maximumPreparingIssuesCount: 12,
+        statusOptions: [],
       });
       expect(Array.isArray(body.stories)).toBe(true);
       expect(Array.isArray(body.projectItems)).toBe(true);
@@ -369,6 +506,17 @@ describe('createWebServer V2 routing', () => {
           path.join(cacheDirectory, 'latest.json'),
           JSON.stringify(cachedProjectIssues),
         );
+        const readmeCacheDirectory = path.join(
+          fixtureDirectory,
+          'tdpm/cache',
+          pjcode,
+          projectReadmeDiskCacheKey(cachedProjectIssues.project.url),
+        );
+        fs.mkdirSync(readmeCacheDirectory, { recursive: true });
+        fs.writeFileSync(
+          path.join(readmeCacheDirectory, 'latest.json'),
+          JSON.stringify({ fetchedAtMs: Date.now(), readme: null }),
+        );
       }
       const server = createWebServer({
         accessToken: 'test-token',
@@ -379,6 +527,7 @@ describe('createWebServer V2 routing', () => {
         dashboardDir: null,
         dashboardDataDir: null,
         dashboardProjectNames: ['A', 'B'],
+        resolveGithubToken: jest.fn().mockReturnValue('github-token'),
         resolveProject: jest.fn(async (pjcode: string) => ({
           pjcode,
           project: cachedProjectIssuesByPjcode[pjcode].project,

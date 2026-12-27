@@ -253,3 +253,67 @@ describe('ProcessInboundMessagesUseCase no-reply-header routing, other candidate
     );
   });
 });
+
+describe('ProcessInboundMessagesUseCase no-reply-header thread match by recorded sender', () => {
+  it('wakes a thread task only when its body records both the thread and the message sender', async () => {
+    const cases: {
+      name: string;
+      taskBody: string;
+      expectedWoken: boolean;
+    }[] = [
+      {
+        name: 'records the same conversation and sender',
+        taskBody:
+          'Conversation id: thread-m1\nSender: sender@example.com\nSubject: New message',
+        expectedWoken: true,
+      },
+      {
+        name: 'records the same conversation for another sender',
+        taskBody:
+          'Conversation id: thread-m1\nSender: other@example.com\nSubject: New message',
+        expectedWoken: false,
+      },
+      {
+        name: 'records the same sender without the conversation',
+        taskBody: 'Sender: sender@example.com\nSubject: New message',
+        expectedWoken: false,
+      },
+      {
+        name: 'records the conversation without a sender line',
+        taskBody: 'Conversation id: thread-m1\nSubject: New message',
+        expectedWoken: false,
+      },
+    ];
+    const results: { name: string; woken: boolean }[] = [];
+    for (const testCase of cases) {
+      const recordingTask: CandidateTask = {
+        issueUrl: threadTask.issueUrl,
+        title: 'recording task',
+        body: testCase.taskBody,
+      };
+      const { outcomes } = await run(
+        recordingTask,
+        messageWith({
+          body: 'Login code 135790',
+          threadHeaders: 'noReplyHeader',
+        }),
+        { category: 'action', candidateIssueUrl: recordingTask.issueUrl },
+      );
+      results.push({
+        name: testCase.name,
+        woken: outcomes.some(
+          (outcome) =>
+            outcome.outcome === threadWoken.outcome &&
+            'issueUrl' in outcome &&
+            outcome.issueUrl === threadWoken.issueUrl,
+        ),
+      });
+    }
+    expect(results).toEqual(
+      cases.map((testCase) => ({
+        name: testCase.name,
+        woken: testCase.expectedWoken,
+      })),
+    );
+  });
+});

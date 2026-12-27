@@ -1,4 +1,5 @@
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundMessage } from '../entities/inboundMessage/InboundMessage';
 import type { InboundTriageRecord } from '../entities/inboundMessage/InboundTriageRecord';
 import type { PendingFollowUp } from '../entities/inboundMessage/InboundPendingFollowUp';
 import type { OpusCheckState } from '../services/inboundMessage/inboundOpusCheckSchedule';
@@ -7,6 +8,7 @@ import {
   buildInboundOpusCheckPrompt,
   inboundRuleFixTaskBodyOf,
   inboundRuleFixTaskTitleOf,
+  isInboundOpusErrorForTriageCreatedIssue,
   packInboundOpusCheckBatches,
   parseInboundOpusCheckOutput,
 } from '../services/inboundMessage/inboundOpusCheck';
@@ -14,6 +16,7 @@ import { INBOUND_TRIAGE_PROMPT_MAX_BYTES } from '../services/inboundMessage/inbo
 import {
   initialOpusCheckState,
   isOpusCheckDue,
+  opusCheckStateForFingerprint,
   opusCheckStateAfter,
 } from '../services/inboundMessage/inboundOpusCheckSchedule';
 import {
@@ -72,6 +75,45 @@ const isAllowedFollowUpDestination = (input: {
 }): boolean =>
   input.issueUrl === input.candidateIssueUrl ||
   isIssueInTaskRepository(input.issueUrl, input.taskRepository);
+const recordsWithDerivedIssueCreatedByTriage = async (
+  records: InboundTriageRecord[],
+  taskRepository: InboundTaskRepository,
+): Promise<{
+  records: InboundTriageRecord[];
+  failures: { record: InboundTriageRecord; error: unknown }[];
+}> => {
+  const issueCreatedFromInboundMessage =
+    taskRepository.issueCreatedFromInboundMessage?.bind(taskRepository);
+  if (issueCreatedFromInboundMessage === undefined)
+    return { records, failures: [] };
+  const results = await Promise.all(
+    records.map(async (record) => {
+      if (
+        record.category !== 'action' ||
+        record.issueUrl === null ||
+        record.issueCreatedByTriage === true
+      )
+        return { record };
+      try {
+        if (
+          await issueCreatedFromInboundMessage(record.issueUrl, record.message)
+        )
+          return {
+            record: { ...record, issueCreatedByTriage: true as const },
+          };
+        return { record };
+      } catch (error) {
+        return { record, error };
+      }
+    }),
+  );
+  return {
+    records: results.map(({ record }) => record),
+    failures: results.flatMap((result) =>
+      'error' in result ? [{ record: result.record, error: result.error }] : [],
+    ),
+  };
+};
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isPendingFollowUp = (value: unknown): value is PendingFollowUp => {
@@ -97,6 +139,8 @@ const isPendingFollowUp = (value: unknown): value is PendingFollowUp => {
 const isOpusCheckState = (value: unknown): value is OpusCheckState =>
   isRecord(value) &&
   typeof value.startedAtIso === 'string' &&
+  (!('checkFingerprint' in value) ||
+    typeof value.checkFingerprint === 'string') &&
   typeof value.checksCompleted === 'number' &&
   Number.isFinite(value.checksCompleted) &&
   Object.hasOwn(value, 'lastCheckedAtIso') &&
@@ -149,6 +193,42 @@ export class RunInboundTriageCheckUseCase {
       taskRepository: InboundTaskRepository;
     },
   ) {}
+  private async commentUnlessRecorded(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<void> {
+    const taskRepository = this.dependencies.taskRepository;
+    if (
+      taskRepository.inboundMessageRecordedOn !== undefined &&
+      (await taskRepository.inboundMessageRecordedOn(issueUrl, message))
+    )
+      return;
+    await taskRepository.commentOnTask(
+      issueUrl,
+      inboundTaskCommentBodyOf(message),
+    );
+  }
+  private async createTaskUnlessCreated(
+    project: InboundIngestProjectConfig,
+    message: InboundMessage,
+  ): Promise<void> {
+    const taskRepository = this.dependencies.taskRepository;
+    if (
+      taskRepository.findTaskCreatedFromInboundMessage !== undefined &&
+      (await taskRepository.findTaskCreatedFromInboundMessage({
+        taskRepository: project.taskRepository,
+        message,
+      })) !== null
+    )
+      return;
+    const title = inboundNewTaskTitleOf(message);
+    await taskRepository.createTask({
+      taskRepository: project.taskRepository,
+      title,
+      body: inboundNewTaskBodyOf(message),
+      labelNames: newTaskLabelNamesOf({ title, project }),
+    });
+  }
   async execute(input: {
     nowIso: string;
     opusModel: string;
@@ -156,12 +236,16 @@ export class RunInboundTriageCheckUseCase {
     criteriaText: string;
     project: InboundIngestProjectConfig;
     dryRun: boolean;
+    checkFingerprint: string;
   }): Promise<RunInboundTriageCheckResult> {
     const persistedState =
       await this.dependencies.opusCheckStateRepository.read();
     let state: OpusCheckState;
     if (persistedState === null) {
-      state = initialOpusCheckState(input.nowIso);
+      state = {
+        ...initialOpusCheckState(input.nowIso),
+        checkFingerprint: input.checkFingerprint,
+      };
       if (!input.dryRun)
         await this.dependencies.opusCheckStateRepository.write(state);
     } else {
@@ -169,15 +253,37 @@ export class RunInboundTriageCheckUseCase {
         throw new Error('inbound Opus state has an unexpected shape');
       state = persistedState;
     }
+    const fingerprintState = opusCheckStateForFingerprint({
+      state,
+      checkFingerprint: input.checkFingerprint,
+      nowIso: input.nowIso,
+    });
+    if (fingerprintState.reset) {
+      state = fingerprintState.state;
+      if (!input.dryRun)
+        await this.dependencies.opusCheckStateRepository.write(state);
+      return { kind: 'notDue', nextDueAtIso: state.nextDueAtIso };
+    }
     if (state.stable && !hasPendingFollowUps(state)) return { kind: 'stable' };
     if (!isOpusCheckDue(state, input.nowIso))
       return { kind: 'notDue', nextDueAtIso: state.nextDueAtIso };
-    const window = (
+    const selectedWindow = (
       await this.dependencies.triageLogRepository.readAll()
     ).slice(state.consumedRecordCount);
+    const derivedIssueCreatedByTriage =
+      await recordsWithDerivedIssueCreatedByTriage(
+        selectedWindow,
+        this.dependencies.taskRepository,
+      );
+    const window = derivedIssueCreatedByTriage.records;
     const existingPendingFollowUps: PendingFollowUp[] =
       state.pendingFollowUps ?? [];
     const failedFollowUps: { messageId: string; reason: string }[] = [];
+    for (const failure of derivedIssueCreatedByTriage.failures)
+      failedFollowUps.push({
+        messageId: failure.record.message.messageId,
+        reason: `created-by-triage lookup failed: ${reasonOf(failure.error)}`,
+      });
     const pendingFollowUps: PendingFollowUp[] = input.dryRun
       ? [...existingPendingFollowUps]
       : [];
@@ -218,20 +324,12 @@ export class RunInboundTriageCheckUseCase {
             continue;
           }
           if (pending.correctIssueUrl !== null)
-            await this.dependencies.taskRepository.commentOnTask(
+            await this.commentUnlessRecorded(
               pending.correctIssueUrl,
-              inboundTaskCommentBodyOf(pending.message),
+              pending.message,
             );
           else
-            await this.dependencies.taskRepository.createTask({
-              taskRepository: input.project.taskRepository,
-              title: inboundNewTaskTitleOf(pending.message),
-              body: inboundNewTaskBodyOf(pending.message),
-              labelNames: newTaskLabelNamesOf({
-                title: inboundNewTaskTitleOf(pending.message),
-                project: input.project,
-              }),
-            });
+            await this.createTaskUnlessCreated(input.project, pending.message);
         }
         if (input.dryRun) continue;
       } catch (error) {
@@ -308,11 +406,12 @@ export class RunInboundTriageCheckUseCase {
         ...(skippedRecordCount > 0 ? { skippedRecordCount } : {}),
       };
     }
-    const batchesToSend = isolationMode
-      ? [(batches[0] ?? []).slice(0, 1)]
-      : batches.length > 0
-        ? batches
-        : [[]];
+    const batchesToSend =
+      window.length === 0
+        ? []
+        : isolationMode
+          ? [(batches[0] ?? []).slice(0, 1)]
+          : batches;
     for (const batch of batchesToSend) {
       let outputReceived = false;
       const prompt = buildInboundOpusCheckPrompt({
@@ -344,7 +443,19 @@ export class RunInboundTriageCheckUseCase {
         );
         sentRecords = [...sentRecords, ...batch];
         consumedRecordCount += batch.length;
-        errors = [...errors, ...batchErrors];
+        errors = [
+          ...errors,
+          ...batchErrors.filter(
+            (error) =>
+              !isInboundOpusErrorForTriageCreatedIssue({
+                error,
+                record:
+                  batch.find(
+                    (record) => record.message.messageId === error.messageId,
+                  ) ?? null,
+              }),
+          ),
+        ];
         processedBatchCount += 1;
       } catch (error) {
         if (processedBatchCount === 0) {
@@ -414,22 +525,14 @@ export class RunInboundTriageCheckUseCase {
             issueUrl: error.correctIssueUrl,
           });
           if (!input.dryRun)
-            await this.dependencies.taskRepository.commentOnTask(
+            await this.commentUnlessRecorded(
               error.correctIssueUrl,
-              inboundTaskCommentBodyOf(record.message),
+              record.message,
             );
         } else {
           followUps.push({ messageId: error.messageId, kind: 'createTask' });
           if (!input.dryRun)
-            await this.dependencies.taskRepository.createTask({
-              taskRepository: input.project.taskRepository,
-              title: inboundNewTaskTitleOf(record.message),
-              body: inboundNewTaskBodyOf(record.message),
-              labelNames: newTaskLabelNamesOf({
-                title: inboundNewTaskTitleOf(record.message),
-                project: input.project,
-              }),
-            });
+            await this.createTaskUnlessCreated(input.project, record.message);
         }
       } catch (failure) {
         failedFollowUps.push({

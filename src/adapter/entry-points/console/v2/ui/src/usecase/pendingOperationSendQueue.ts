@@ -56,6 +56,8 @@ export const pendingOperationSendQueue =
     }
     const appliedOperationIds: string[] = [];
     const rejectedOperationIds: string[] = [];
+    const submissionErrors: unknown[] = [];
+    const failedProjectItemIds = new Set<string | null>();
     let unreachedOperationId: string | null = null;
     for (const operation of operationsToSend) {
       if (
@@ -68,6 +70,7 @@ export const pendingOperationSendQueue =
     }
     for (const operation of operationsToSend) {
       if (operation.state !== 'Queued') continue;
+      if (failedProjectItemIds.has(operation.projectItemId)) continue;
       const sending = requireTransitioned(
         transitionPendingOperation(operation, { type: 'Send' }),
       );
@@ -87,7 +90,9 @@ export const pendingOperationSendQueue =
           transitionPendingOperation(sending, { type: 'ServerUnreached' }),
         );
         await localStore.pendingOperationRepository.save(pjcode, queued);
-        throw error;
+        failedProjectItemIds.add(operation.projectItemId);
+        submissionErrors.push(error);
+        continue;
       }
       if (result.kind === 'applied') {
         const applied = transitionPendingOperation(sending, {
@@ -119,6 +124,8 @@ export const pendingOperationSendQueue =
         break;
       }
     }
+    if (submissionErrors.length === 1) throw submissionErrors[0];
+    if (submissionErrors.length > 1) throw new AggregateError(submissionErrors);
     return {
       kind: 'sent',
       appliedOperationIds,

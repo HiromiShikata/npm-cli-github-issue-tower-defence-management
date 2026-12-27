@@ -2,7 +2,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import type { CandidateTask } from '../../domain/entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../../domain/entities/inboundMessage/InboundMessage';
 import { INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE } from '../../domain/services/inboundMessage/inboundTriage';
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import {
@@ -18,7 +21,10 @@ import {
 } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import {
+  inboundNewTaskTitleOf,
   inboundTaskBodyPartsOf,
+  inboundTaskCommentHeaderOf,
+  isInboundNewTaskBodyOf,
   isInboundTaskCommentBody,
 } from '../../domain/services/inboundMessage/inboundTaskComment';
 import type {
@@ -88,6 +94,27 @@ const hasConversationRecordLine = (
   text
     .split('\n')
     .some((line) => line.trim() === `Conversation id: ${conversationId}`);
+
+export const mentionExcerptsOf = (
+  text: string,
+  conversationId: string,
+): string[] => {
+  const excerpts: string[] = [];
+  let searchStart = 0;
+  while (excerpts.length < 5) {
+    const occurrenceIndex = text.indexOf(conversationId, searchStart);
+    if (occurrenceIndex === -1) break;
+    const start = Math.max(0, occurrenceIndex - 200);
+    const end = Math.min(
+      text.length,
+      occurrenceIndex + conversationId.length + 200,
+    );
+    const excerpt = text.slice(start, end);
+    if (!excerpts.includes(excerpt)) excerpts.push(excerpt);
+    searchStart = occurrenceIndex + conversationId.length;
+  }
+  return excerpts;
+};
 
 const hasSenderRecordLine = (
   text: string | null,
@@ -345,6 +372,11 @@ const itemMentionsTerm = (
 };
 
 export class GhCliInboundTaskRepository implements InboundTaskRepository {
+  private readonly recentOpenIssueItemsCache = new Map<
+    string,
+    Promise<SearchItem[]>
+  >();
+
   constructor(
     private readonly commandRunner: LocalCommandRunner,
     private readonly assigneeLogin: string,
@@ -355,6 +387,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       throw new Error('assigneeLogin must be a non-blank GitHub login');
     }
   }
+
+  beginSearchCycle(): void {
+    this.recentOpenIssueItemsCache.clear();
+  }
+
+  endSearchCycle(): void {}
 
   async searchOpenTasksMentioning(
     taskRepository: string,
@@ -420,7 +458,12 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const searchInTitle = options?.includeTitle === true;
     const filteredItems =
       options?.includeComments === true
-        ? await this.filterItemsMentioningAnyTerm(items, terms, searchInTitle)
+        ? await this.filterItemsMentioningAnyTerm(
+            items,
+            terms,
+            searchInTitle,
+            options?.includeInboundWrittenComments === true,
+          )
         : items;
     const recentItems = await this.recentOpenIssueItems(taskRepository);
     const recentMatches = recentItems.filter((item) =>
@@ -691,11 +734,31 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           conversationMentionedIssueUrls.has(item.htmlUrl),
       )
       .map((item) => {
+        const mentionTexts = [
+          ...(mentionDecidingBodiesByUrl.get(item.htmlUrl) ?? []),
+          ...(commentsByUrl.get(item.htmlUrl) ?? [])
+            .filter((comment) => !isInboundTaskCommentBody(comment.body))
+            .map((comment) => comment.body),
+        ];
+        const mentionedIds =
+          conversationId === undefined
+            ? [
+                ...new Set(
+                  mentions
+                    .filter((mention) => mention.issueUrl === item.htmlUrl)
+                    .map((mention) => mention.sentMessageId),
+                ),
+              ]
+            : [conversationId];
+        const mentionExcerpts = mentionedIds.flatMap((mentionedId) =>
+          mentionTexts.flatMap((text) => mentionExcerptsOf(text, mentionedId)),
+        );
         const task: CandidateTask = {
           issueUrl: item.htmlUrl,
           title: item.title,
         };
         if (item.body !== null) task.body = item.body;
+        task.mentionExcerpts = [...new Set(mentionExcerpts)].slice(0, 5);
         return task;
       });
   }
@@ -775,6 +838,25 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       );
     cache.set(htmlUrl, mentionDecidingBodies);
     return mentionDecidingBodies;
+  }
+
+  private async issueBodyOf(htmlUrl: string): Promise<string | null> {
+    const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      `repos/${repository}/issues/${number}`,
+    ]);
+    if (result.exitCode !== 0)
+      throw new Error(failureMessageOf('gh issue lookup', result));
+    const parsed: unknown = JSON.parse(result.stdout);
+    if (
+      typeof parsed !== 'object' ||
+      parsed === null ||
+      !('body' in parsed) ||
+      (typeof parsed.body !== 'string' && parsed.body !== null)
+    )
+      throw new Error('gh issue lookup returned an unexpected shape');
+    return parsed.body;
   }
 
   private async issueCommentsOf(htmlUrl: string): Promise<SearchComment[]> {
@@ -1053,6 +1135,16 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   private async recentOpenIssueItems(
     taskRepository: string,
   ): Promise<SearchItem[]> {
+    const cached = this.recentOpenIssueItemsCache.get(taskRepository);
+    if (cached !== undefined) return cached;
+    const listing = this.loadRecentOpenIssueItems(taskRepository);
+    this.recentOpenIssueItemsCache.set(taskRepository, listing);
+    return listing;
+  }
+
+  private async loadRecentOpenIssueItems(
+    taskRepository: string,
+  ): Promise<SearchItem[]> {
     const since = new Date(
       this.clock().getTime() - RECENT_OPEN_ISSUE_WINDOW_MS,
     ).toISOString();
@@ -1147,6 +1239,73 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     );
   }
 
+  async inboundMessageRecordedOn(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<boolean> {
+    const header = inboundTaskCommentHeaderOf(message);
+    const body = await this.issueBodyOf(issueUrl);
+    if (body !== null && body.includes(header)) return true;
+    const comments = await this.issueCommentsOf(issueUrl);
+    return comments.some((comment) => comment.body.includes(header));
+  }
+
+  async issueCreatedFromInboundMessage(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<boolean> {
+    const body = await this.issueBodyOf(issueUrl);
+    return body !== null && isInboundNewTaskBodyOf(body, message);
+  }
+
+  async findTaskCreatedFromInboundMessage(input: {
+    taskRepository: string;
+    message: InboundMessage;
+  }): Promise<CandidateTask | null> {
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      '--paginate',
+      `repos/${input.taskRepository}/issues?state=all&since=${encodeURIComponent(input.message.sentAtIso)}&per_page=100`,
+      '--jq',
+      '.[]',
+    ]);
+    if (result.exitCode !== 0) {
+      const message = failureMessageOf('gh issue lookup', result);
+      if (isSearchRateLimitStderr(result.stderr)) {
+        throw new InboundSearchRateLimitError(
+          message,
+          rateLimitResetEpochSecondsOf(result.stderr) ??
+            (await this.rateLimitResetEpochSeconds('core')),
+        );
+      }
+      throw new Error(message);
+    }
+    const header = inboundTaskCommentHeaderOf(input.message);
+    const title = inboundNewTaskTitleOf(input.message);
+    const items = jsonValuesOf(result.stdout).flatMap((value) =>
+      isUnknownArray(value) ? value : [value],
+    );
+    for (const item of items) {
+      if (
+        typeof item !== 'object' ||
+        item === null ||
+        !('html_url' in item) ||
+        typeof item.html_url !== 'string' ||
+        !('title' in item) ||
+        typeof item.title !== 'string' ||
+        !('body' in item) ||
+        (typeof item.body !== 'string' && item.body !== null)
+      )
+        throw new Error('gh issue lookup item has an unexpected shape');
+      if ('pull_request' in item) continue;
+      if (item.title !== title) continue;
+      if (typeof item.body !== 'string' || !item.body.includes(header))
+        continue;
+      return { issueUrl: item.html_url, title: item.title, body: item.body };
+    }
+    return null;
+  }
+
   async commentOnTask(issueUrl: string, body: string): Promise<void> {
     const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
     for (const bodyPart of inboundTaskBodyPartsOf(body)) {
@@ -1207,6 +1366,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     issueRepositoryAndNumberOf(issueUrl);
     for (const bodyPart of bodyParts.slice(1))
       await this.commentOnTask(issueUrl, bodyPart);
+    this.recentOpenIssueItemsCache.delete(input.taskRepository);
     return { issueUrl, title: input.title };
   }
 }

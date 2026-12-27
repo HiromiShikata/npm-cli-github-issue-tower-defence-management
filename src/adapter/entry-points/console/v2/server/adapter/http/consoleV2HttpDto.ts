@@ -1,11 +1,27 @@
 import type {
   ConsoleChangeLogEntry,
-  ConsoleChangeLogReadResult,
+  ConsoleLogChange,
 } from '../../domain/consoleChangeLog';
 import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
 import type { ConsoleProject } from '../../domain/consoleProject';
 import type { ConsoleStory } from '../../domain/consoleStory';
+import type { ConsoleProjectChange } from '../../domain/consoleProjectChange';
 import type { ConsoleProjectItemDetail } from '../../domain/consoleProjectItemDetail';
+import type { ConsoleChangeLogReadChangesAfterResult } from '../../usecase/consoleChangeLogReadChangesAfter';
+import type { ConsoleProjectPreparationLimit } from '../../domain/consoleProjectPreparationLimit';
+
+export type ConsoleV2ProjectsBody = {
+  projects: {
+    pjcode: string;
+    maximumPreparingIssuesCount: number | null;
+  }[];
+};
+
+export const consoleV2ProjectsBodyOf = (
+  limits: ConsoleProjectPreparationLimit[],
+): ConsoleV2ProjectsBody => ({
+  projects: limits.map((limit) => ({ ...limit })),
+});
 
 export type ConsoleV2ProjectItemDto = {
   projectItemId: string;
@@ -23,13 +39,20 @@ export type ConsoleV2ProjectItemDto = {
   dependedIssueUrls: string[];
   statusLabelTargetStatus: string | null;
   hasStatusLabelMismatch: boolean;
+  url?: string;
+  repositoryNameWithOwner?: string;
+  labels?: string[];
+  relatedOpenPullRequestUrls?: string[];
+  createdAt?: string;
+  executiveSummary?: string | null;
 };
 
 export type ConsoleV2ChangeDto =
   | { kind: 'upsert'; projectItem: ConsoleV2ProjectItemDto }
   | { kind: 'delete'; projectItemId: string }
   | { kind: 'upsertStory'; story: ConsoleStory }
-  | { kind: 'deleteStory'; storyOptionId: string };
+  | { kind: 'deleteStory'; storyOptionId: string }
+  | ConsoleProjectChange;
 
 export type ConsoleV2ChangeEntryDto = {
   revision: number;
@@ -37,11 +60,12 @@ export type ConsoleV2ChangeEntryDto = {
 };
 
 export type ConsoleV2ChangesBody =
-  | { kind: 'upToDate'; latestRevision: number }
+  | { kind: 'upToDate'; latestRevision: number; generatedAt?: string }
   | {
       kind: 'changes';
       latestRevision: number;
       entries: ConsoleV2ChangeEntryDto[];
+      generatedAt?: string;
     }
   | {
       kind: 'fullResyncRequired';
@@ -54,6 +78,7 @@ export type ConsoleV2SnapshotBody = {
   project: ConsoleProject;
   stories: ConsoleStory[];
   projectItems: ConsoleV2ProjectItemDto[];
+  generatedAt?: string;
 };
 
 export const consoleV2ProjectItemDtoOf = (
@@ -74,10 +99,16 @@ export const consoleV2ProjectItemDtoOf = (
   dependedIssueUrls: projectItem.dependedIssueUrls,
   statusLabelTargetStatus: projectItem.statusLabelTargetStatus,
   hasStatusLabelMismatch: projectItem.hasStatusLabelMismatch,
+  url: projectItem.url,
+  repositoryNameWithOwner: projectItem.repositoryNameWithOwner,
+  labels: projectItem.labels,
+  relatedOpenPullRequestUrls: projectItem.relatedOpenPullRequestUrls,
+  createdAt: projectItem.createdAt,
+  executiveSummary: projectItem.executiveSummary,
 });
 
 export const consoleV2ChangeEntryDtoOf = (
-  entry: ConsoleChangeLogEntry,
+  entry: ConsoleChangeLogEntry<ConsoleLogChange>,
 ): ConsoleV2ChangeEntryDto => ({
   revision: entry.revision,
   change:
@@ -90,13 +121,21 @@ export const consoleV2ChangeEntryDtoOf = (
         ? { kind: 'delete', projectItemId: entry.change.projectItemId }
         : entry.change.kind === 'upsertStory'
           ? { kind: 'upsertStory', story: entry.change.story }
-          : { kind: 'deleteStory', storyOptionId: entry.change.storyOptionId },
+          : entry.change.kind === 'deleteStory'
+            ? { kind: 'deleteStory', storyOptionId: entry.change.storyOptionId }
+            : { kind: 'upsertProject', project: entry.change.project },
 });
 
 export const consoleV2ChangesBodyOf = (
   result: Exclude<
-    ConsoleChangeLogReadResult,
-    { kind: 'invalidCursorRevision' }
+    ConsoleChangeLogReadChangesAfterResult,
+    {
+      kind:
+        | 'invalidCursorRevision'
+        | 'unknownProject'
+        | 'invalidRetainedEntryLimit'
+        | 'recordedStateMissing';
+    }
   >,
 ): ConsoleV2ChangesBody => {
   if (result.kind === 'changes') {
@@ -104,6 +143,9 @@ export const consoleV2ChangesBodyOf = (
       kind: 'changes',
       latestRevision: result.latestRevision,
       entries: result.entries.map(consoleV2ChangeEntryDtoOf),
+      ...(result.generatedAt === undefined
+        ? {}
+        : { generatedAt: result.generatedAt }),
     };
   }
   return result;
@@ -114,11 +156,15 @@ export const consoleV2SnapshotBodyOf = (snapshot: {
   project: ConsoleProject;
   stories: ConsoleStory[];
   projectItems: ConsoleProjectItem[];
+  generatedAt?: string;
 }): ConsoleV2SnapshotBody => ({
   latestRevision: snapshot.latestRevision,
   project: snapshot.project,
   stories: snapshot.stories,
   projectItems: snapshot.projectItems.map(consoleV2ProjectItemDtoOf),
+  ...(snapshot.generatedAt === undefined
+    ? {}
+    : { generatedAt: snapshot.generatedAt }),
 });
 
 export const consoleV2ProjectItemDetailDtoOf = (

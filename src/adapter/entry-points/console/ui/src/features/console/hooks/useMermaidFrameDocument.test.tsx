@@ -1,45 +1,94 @@
 import { act, renderHook } from '@testing-library/react';
+import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
   loadMermaidFrameDocument,
   resetMermaidFrameDocumentLoaderForTest,
 } from '../lib/mermaidFrameDocumentLoader';
 import { useMermaidFrameDocument } from './useMermaidFrameDocument';
 
+const javascriptResponse = (body: string): Response => {
+  const response = new Response(body);
+  Object.assign(response, {
+    ok: true,
+    headers: new Headers({ 'content-type': 'text/javascript' }),
+  });
+  return response;
+};
+
 describe('useMermaidFrameDocument', () => {
+  const originalFetch = globalThis.fetch;
+
   beforeEach(() => {
     resetMermaidFrameDocumentLoaderForTest();
   });
 
-  it('does not fetch by itself and picks up the document when it is loaded', async () => {
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  it('starts pending and resolves the document', async () => {
     const fetcher = jest.fn(() =>
-      Promise.resolve({
-        ok: true,
-        headers: new Headers({ 'content-type': 'text/javascript' }),
-        text: () => Promise.resolve('window.a = 1;'),
-      } as Response),
+      Promise.resolve(javascriptResponse('window.a = 1;')),
     );
+    globalThis.fetch = fetcher;
     const { result } = renderHook(() => useMermaidFrameDocument());
-    expect(fetcher).not.toHaveBeenCalled();
-    expect(result.current).toBeNull();
+    expect(result.current).toEqual({ status: 'pending' });
+    expect(fetcher).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      await loadMermaidFrameDocument(fetcher);
+      await Promise.resolve();
     });
 
-    expect(result.current).toContain('window.a = 1;');
+    expect(result.current).toEqual({
+      status: 'ready',
+      document: expect.stringContaining('window.a = 1;'),
+    });
   });
 
   it('starts with the document that was already loaded', async () => {
     await loadMermaidFrameDocument(() =>
-      Promise.resolve({
-        ok: true,
-        headers: new Headers({ 'content-type': 'text/javascript' }),
-        text: () => Promise.resolve('window.b = 2;'),
-      } as Response),
+      Promise.resolve(javascriptResponse('window.b = 2;')),
     );
 
     const { result } = renderHook(() => useMermaidFrameDocument());
 
-    expect(result.current).toContain('window.b = 2;');
+    expect(result.current).toEqual({
+      status: 'ready',
+      document: expect.stringContaining('window.b = 2;'),
+    });
+  });
+
+  it('defers loading while foreground media is pending', async () => {
+    const fetcher = jest.fn(() =>
+      Promise.resolve(javascriptResponse('window.c = 3;')),
+    );
+    globalThis.fetch = fetcher;
+    const releaseMedia =
+      sharedConsoleRequestPriorityGate.beginForegroundMedia();
+
+    renderHook(() => useMermaidFrameDocument());
+    expect(fetcher).not.toHaveBeenCalled();
+
+    releaseMedia();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not load after unmounting while foreground media is pending', () => {
+    const fetcher = jest.fn(() =>
+      Promise.resolve(javascriptResponse('window.d = 4;')),
+    );
+    globalThis.fetch = fetcher;
+    const releaseMedia =
+      sharedConsoleRequestPriorityGate.beginForegroundMedia();
+    const { unmount } = renderHook(() => useMermaidFrameDocument());
+
+    unmount();
+    releaseMedia();
+
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });

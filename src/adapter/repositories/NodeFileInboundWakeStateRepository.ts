@@ -48,4 +48,22 @@ export class NodeFileInboundWakeStateRepository implements InboundWakeStateRepos
       });
     });
   }
+  async updatePending(input: {
+    remove: InboundWakePending[];
+    replace: InboundWakePending[];
+  }): Promise<void> {
+    const keyOf = (entry: InboundWakePending): string =>
+      `${entry.issueUrl}\u0000${entry.recordedAtIso}`;
+    const removeKeys = new Set(input.remove.map(keyOf));
+    const replacements = new Map<string, InboundWakePending>();
+    for (const entry of input.replace) replacements.set(keyOf(entry), entry);
+    await withInboundStateFileLock(this.filePath, async () => {
+      const pending = await this.readPending();
+      await writeJsonFileAtomically(this.filePath, {
+        pending: pending
+          .filter((entry) => !removeKeys.has(keyOf(entry)))
+          .map((entry) => replacements.get(keyOf(entry)) ?? entry),
+      });
+    });
+  }
 }

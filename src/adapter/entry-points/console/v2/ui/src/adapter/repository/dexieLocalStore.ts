@@ -22,6 +22,7 @@ import {
   toStoryRow,
   toSyncCursorRow,
 } from './dexieLocalStoreMapping';
+import { screenSnapshotSaveNotify } from './screenSnapshotSaveEvents';
 
 export type DexieLocalStore = {
   repositories: LocalStoreRepositories;
@@ -138,6 +139,9 @@ export const dexieOpenLocalStore = async (
       save: async (detail) => {
         await database.projectItemDetails.put(toProjectItemDetailRow(detail));
       },
+      delete: async (projectItemId) => {
+        await database.projectItemDetails.delete(projectItemId);
+      },
     },
     commentRepository: {
       listByProjectItem: async (projectItemId) =>
@@ -196,6 +200,7 @@ export const dexieOpenLocalStore = async (
           'rw',
           database.projectItems,
           database.stories,
+          database.projects,
           database.syncCursors,
           async () => {
             const itemRows = patch.upserts.map((item) =>
@@ -215,6 +220,8 @@ export const dexieOpenLocalStore = async (
             await database.projectItems.bulkDelete(deletedItemKeys);
             await database.stories.bulkPut(storyRows);
             await database.stories.bulkDelete(deletedStoryKeys);
+            if (patch.project)
+              await database.projects.put(toProjectRow(patch.project));
             await database.syncCursors.put(cursorRow);
           },
         ),
@@ -222,10 +229,13 @@ export const dexieOpenLocalStore = async (
     screenSnapshotRepository: {
       load: async (screenUrl) => {
         const row = await database.screenSnapshots.get(screenUrl);
-        return row === undefined ? undefined : fromScreenSnapshotRow(row);
+        if (row === undefined || typeof row.rejectedOperationCount !== 'number')
+          return undefined;
+        return fromScreenSnapshotRow(row);
       },
       save: async (screen) => {
         await database.screenSnapshots.put(toScreenSnapshotRow(screen));
+        screenSnapshotSaveNotify(screen);
       },
     },
   };

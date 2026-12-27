@@ -1,3 +1,4 @@
+import { readBoundedRequestBody } from '../../http/boundedRequestBody';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
@@ -5,6 +6,13 @@ import * as https from 'https';
 import * as path from 'path';
 import YAML from 'yaml';
 import * as zlib from 'zlib';
+import { getConsoleWebPushSubscriptionStore } from './webPush/consoleWebPushSubscriptionStore';
+import {
+  handleConsoleWebPushSubscriptionRequest,
+  readConsoleWebPushSubscriptionBody,
+} from './webPush/consoleWebPushSubscriptionRequest';
+import { startConsoleWebPushPolling } from './webPush/consoleWebPushPolling';
+import type { ConsoleWebPushOptions } from './webPush/consoleWebPushOptions';
 import { Readable, Writable } from 'stream';
 import { pipeline } from 'stream/promises';
 import type { Project } from '../../../domain/entities/Project';
@@ -153,6 +161,7 @@ import {
   writeConsoleTimerSettings,
 } from './consoleProjectTimerStore';
 import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSelectionSync';
+import { startConsoleStatusLabelSyncForProjects } from './consoleStatusLabelSync';
 import {
   buildComposeDashboardInput,
   readProjectRowWithFreshness,
@@ -183,6 +192,10 @@ import {
   createConsoleHttpRequestListener,
   type ConsoleHttpRequestListener,
 } from './consoleHttpHost';
+import {
+  formatConsoleRequestLogLine,
+  redactConsoleRequestLogPathname,
+} from './consoleRequestLog';
 
 export const DEFAULT_WEB_PORT = 9980;
 
@@ -377,12 +390,10 @@ export const describePresentedConsoleToken = (input: {
 export type ConsoleRequestAuthorization =
   | { outcome: 'rejected' }
   | { outcome: 'current' }
-  | { outcome: 'dashboardOnly' }
   | { outcome: 'previous'; via: ConsoleTokenSource };
 
 export const authorizeConsoleRequest = (input: {
   accessToken: string;
-  dashboardOnlyAccessToken?: string | null;
   previousAccessToken: PreviousConsoleAccessToken | null;
   previousAccessTokens?: PreviousConsoleAccessToken[];
   secure: boolean;
@@ -398,14 +409,6 @@ export const authorizeConsoleRequest = (input: {
   }
   if (isTokenValid(input.accessToken, providedToken)) {
     return { outcome: 'current' };
-  }
-  if (
-    input.secure &&
-    typeof input.dashboardOnlyAccessToken === 'string' &&
-    input.dashboardOnlyAccessToken.length > 0 &&
-    isTokenValid(input.dashboardOnlyAccessToken, providedToken)
-  ) {
-    return { outcome: 'dashboardOnly' };
   }
   const previousAccessTokens = [
     input.previousAccessToken,
@@ -431,7 +434,7 @@ export const formatRejectedConsoleAccessTokenLog = (input: {
   userAgent: string | undefined;
   remoteAddress?: string;
 }): string =>
-  `consoleAuth: rejected access token path=${input.pathname} via=${input.via} tokenSha256Prefix=${input.tokenSha256Prefix ?? 'none'} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
+  `${new Date().toISOString()} consoleAuth: rejected access token path=${input.pathname} via=${input.via} tokenSha256Prefix=${input.tokenSha256Prefix ?? 'none'} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
 
 export const createConsoleRejectionLogLimiter = (input: {
   intervalMs: number;
@@ -536,7 +539,7 @@ export const formatPreviousConsoleAccessTokenLog = (input: {
   userAgent: string | undefined;
   remoteAddress?: string;
 }): string =>
-  `consoleAuth: issued current access token to previous token client path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
+  `${new Date().toISOString()} consoleAuth: issued current access token to previous token client path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
 
 export const CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
@@ -555,7 +558,7 @@ const handoffCurrentAccessToken = (
   response.setHeader(CONSOLE_CURRENT_ACCESS_TOKEN_HEADER, options.accessToken);
   console.info(
     formatPreviousConsoleAccessTokenLog({
-      pathname: requestUrl.pathname,
+      pathname: redactConsoleRequestLogPathname(requestUrl.pathname),
       via: authorization.via,
       userAgent: request.headers['user-agent'],
       remoteAddress: request.socket.remoteAddress,
@@ -623,7 +626,7 @@ export type LiveSessionCloser = {
 
 export type WebServerOptions = {
   accessToken: string;
-  dashboardOnlyAccessToken?: string | null;
+  requestBodyMaxBytes?: number;
   listenHost?: string;
   previousAccessToken?: PreviousConsoleAccessToken | null;
   previousAccessTokens?: PreviousConsoleAccessToken[];
@@ -636,6 +639,7 @@ export type WebServerOptions = {
     pjcode: string,
   ) => Pick<ProjectIssuesCacheRepository, 'read'>;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
+  consoleWebPush?: ConsoleWebPushOptions | null;
   consoleActionStoreDir?: string | null;
   attachmentOutbox?: ConsoleAttachmentOutbox;
   createdIssueListingDelaysMs?: readonly number[];
@@ -657,11 +661,13 @@ export type WebServerOptions = {
   liveSessionSideband?: LiveSessionSidebandConnector | null;
   liveSessionCloser?: LiveSessionCloser | null;
   resolveIssueRepository?: ConsoleIssueRepositoryResolver | null;
+  resolveUnqueuedIssueRepository?: ConsoleIssueRepositoryResolver | null;
   resolveProject?: ConsoleProjectResolver | null;
   isPjcodeConfigured?: ConsolePjcodeValidator | null;
   isRepositoryConfigured?:
     ((owner: string, repository: string) => boolean) | null;
   resolveProjectRepository?: ConsoleProjectRepositoryResolver | null;
+  resolveUnqueuedProjectRepository?: ConsoleProjectRepositoryResolver | null;
   invalidateProject?: ((pjcode: string) => void) | null;
   issueAttachmentRepository?: IssueAttachmentRepository | null;
   updateProjectCacheEntry?:
@@ -698,6 +704,7 @@ export const DASHBOARD_REQUEST_PATH = '/tdpm.txt';
 export const CONSOLE_OPERATION_SLOW_LOG_MS = 5000;
 
 export const IMAGE_PROXY_REQUEST_PATH = '/api/img';
+export const LOCAL_ATTACHMENT_REQUEST_PATH = '/api/attachment-local';
 
 export type AttachmentMediaFetcher = (
   url: string,
@@ -770,33 +777,6 @@ const sendUnauthorized = (response: http.ServerResponse): void => {
     'Cache-Control': 'no-store',
   });
   response.end('Unauthorized');
-};
-
-const isDashboardOnlyTokenRejected = (input: {
-  requestPath: string;
-  secure: boolean;
-  accessToken: string;
-  dashboardOnlyAccessToken: string | null;
-  queryToken: string | null;
-  headerToken: string | string[] | undefined;
-  cookieToken: string | null;
-}): boolean => {
-  if (
-    input.dashboardOnlyAccessToken === null ||
-    input.dashboardOnlyAccessToken.length === 0 ||
-    (input.requestPath === DASHBOARD_REQUEST_PATH && input.secure)
-  ) {
-    return false;
-  }
-  const presentedToken = extractProvidedToken(
-    input.queryToken,
-    input.headerToken,
-    input.cookieToken,
-  );
-  return (
-    !isTokenValid(input.accessToken, presentedToken) &&
-    isTokenValid(input.dashboardOnlyAccessToken, presentedToken)
-  );
 };
 
 const sendBadRequest = (response: http.ServerResponse): void => {
@@ -1059,6 +1039,33 @@ const handleImageProxy = async (
   }
   response.setHeader('Accept-Ranges', 'bytes');
   sendImage(response, result.contentType, result.body, cacheControl, entityTag);
+};
+
+const handleLocalAttachment = async (
+  options: WebServerOptions,
+  response: http.ServerResponse,
+  searchParams: URLSearchParams,
+): Promise<void> => {
+  const outbox = options.attachmentOutbox;
+  const id = searchParams.get('id');
+  if (outbox === undefined || id === null) {
+    sendNotFound(response);
+    return;
+  }
+  const attachment = await outbox.readAttachment(id);
+  if (attachment === null) {
+    sendNotFound(response);
+    return;
+  }
+  response.writeHead(200, {
+    'Content-Type': attachment.contentType,
+    'Content-Length': String(attachment.content.length),
+    'Cache-Control': 'private, max-age=300',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Disposition': 'inline',
+  });
+  response.end(attachment.content);
 };
 
 const handleAttachmentKind = async (
@@ -1366,13 +1373,10 @@ const sendReadApiJsonResponse = async (
   );
 };
 
-const readRequestBody = (request: http.IncomingMessage): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const chunks: Uint8Array[] = [];
-    request.on('data', (chunk: Uint8Array) => chunks.push(chunk));
-    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
-    request.on('error', reject);
-  });
+const sendRequestBodyTooLarge = (response: http.ServerResponse): void => {
+  response.setHeader('Connection', 'close');
+  sendJson(response, 413, { error: 'request body is too large' });
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -1652,6 +1656,9 @@ const handleReadApi = async (
         workflowStoryEntries,
         workflowAgentOptions,
         actionableCounts,
+        ...(options.consoleWebPush == null
+          ? {}
+          : { webPushVapidPublicKey: options.consoleWebPush.vapidPublicKey }),
       },
     };
   }
@@ -1682,7 +1689,7 @@ const handleReadApi = async (
     case '/api/itembody':
       return handleItemBody(issueRepository, url);
     case '/api/comments':
-      return handleComments(issueRepository, url);
+      return handleComments(issueRepository, url, options.attachmentOutbox);
     case '/api/crossreferences':
       return handleCrossReferences(issueRepository, url);
     case '/api/prfiles':
@@ -2164,7 +2171,15 @@ const handleLiveSessionCreate = async (
     .split(';')[0]
     .trim()
     .toLowerCase();
-  const sdpOffer = await readRequestBody(request);
+  const sdpOfferBody = await readBoundedRequestBody(
+    request,
+    options.requestBodyMaxBytes,
+  );
+  if (!sdpOfferBody.ok) {
+    sendRequestBodyTooLarge(response);
+    return;
+  }
+  const sdpOffer = sdpOfferBody.raw;
   if (mediaType !== 'application/sdp' || sdpOffer.trim() === '') {
     sendJson(response, 400, { error: 'sdp_offer_required' });
     return;
@@ -2220,6 +2235,34 @@ const handleTokenedRequest = async (
   const method = (request.method ?? 'GET').toUpperCase();
 
   if (requestPath.startsWith('/api/')) {
+    if (
+      requestPath === '/api/web-push-subscriptions' &&
+      method === 'PUT' &&
+      options.consoleWebPush != null &&
+      options.consoleDataOutputDir !== null
+    ) {
+      const store = getConsoleWebPushSubscriptionStore({
+        optionsKey: options,
+        dataDirectory: options.consoleDataOutputDir,
+        actionStoreDirectory: options.consoleActionStoreDir,
+      });
+      const syncService = options.consoleSyncService;
+      if (syncService === undefined) {
+        sendJson(response, 500, { error: 'console sync service unavailable' });
+        return;
+      }
+      await handleConsoleWebPushSubscriptionRequest({
+        request,
+        response,
+        readBody: readConsoleWebPushSubscriptionBody,
+        sendJson,
+        store,
+        dataDirectory: options.consoleDataOutputDir,
+        projectCodes: options.dashboardProjectNames,
+        readLists: syncService.readLists.bind(syncService),
+      });
+      return;
+    }
     if (requestPath === CLIENT_DIAGNOSTICS_REQUEST_PATH && method === 'POST') {
       await handleClientDiagnosticsPost(request, response);
       return;
@@ -2248,6 +2291,10 @@ const handleTokenedRequest = async (
       }
       if (requestPath === ATTACHMENT_MEDIA_REQUEST_PATH) {
         await handleAttachmentMedia(options, request, response, searchParams);
+        return;
+      }
+      if (requestPath === LOCAL_ATTACHMENT_REQUEST_PATH) {
+        await handleLocalAttachment(options, response, searchParams);
         return;
       }
       if (requestPath === CONNECTIVITY_PROBE_REQUEST_PATH) {
@@ -2286,8 +2333,15 @@ const handleTokenedRequest = async (
       return;
     }
     if (method === 'POST') {
-      const raw = await readRequestBody(request);
-      const parsedBody = parseRequestBody(raw);
+      const requestBody = await readBoundedRequestBody(
+        request,
+        options.requestBodyMaxBytes,
+      );
+      if (!requestBody.ok) {
+        sendRequestBodyTooLarge(response);
+        return;
+      }
+      const parsedBody = parseRequestBody(requestBody.raw);
       if (parsedBody === null) {
         sendJson(response, 400, { error: 'invalid JSON body' });
         return;
@@ -2455,24 +2509,6 @@ export const handleWebRequest = async (
   }
   const requestPath = requestUrl.pathname;
 
-  const queryToken = requestUrl.searchParams.get('k');
-  const headerToken = request.headers[CONSOLE_TOKEN_HEADER];
-  const cookieToken = extractCookieToken(request.headers.cookie, secure);
-  if (
-    isDashboardOnlyTokenRejected({
-      requestPath,
-      secure,
-      accessToken: options.accessToken,
-      dashboardOnlyAccessToken: options.dashboardOnlyAccessToken ?? null,
-      queryToken,
-      headerToken,
-      cookieToken,
-    })
-  ) {
-    sendUnauthorized(response);
-    return;
-  }
-
   if (hasDotSegment(requestPath)) {
     sendNotFound(response);
     return;
@@ -2486,10 +2522,6 @@ export const handleWebRequest = async (
     }
     const authorization = authorizeConsoleRequest({
       accessToken: options.accessToken,
-      dashboardOnlyAccessToken:
-        requestPath === DASHBOARD_REQUEST_PATH
-          ? (options.dashboardOnlyAccessToken ?? null)
-          : null,
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
       secure,
@@ -2509,21 +2541,6 @@ export const handleWebRequest = async (
       );
       sendUnauthorized(response);
       return;
-    }
-    if (authorization.outcome === 'dashboardOnly') {
-      console.info(
-        `dashboard-only console access token accepted: sha256=${createHash(
-          'sha256',
-        )
-          .update(
-            extractProvidedToken(queryToken, headerToken, cookieToken) ?? '',
-          )
-          .digest('hex')
-          .slice(
-            0,
-            8,
-          )} userAgent=${request.headers['user-agent'] ?? 'unknown'}`,
-      );
     }
     handoffCurrentAccessToken(
       options,
@@ -2555,7 +2572,6 @@ export const handleWebRequest = async (
   ) {
     const authorization = authorizeConsoleRequest({
       accessToken: options.accessToken,
-      dashboardOnlyAccessToken: null,
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
       secure,
@@ -2600,7 +2616,6 @@ export const handleWebRequest = async (
   if (requiresToken(requestPath)) {
     const authorization = authorizeConsoleRequest({
       accessToken: options.accessToken,
-      dashboardOnlyAccessToken: null,
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
       secure,
@@ -2647,7 +2662,6 @@ export const handleWebRequest = async (
     if (redirectQueryToken && queryToken !== null && queryToken.length > 0) {
       const authorization = authorizeConsoleRequest({
         accessToken: options.accessToken,
-        dashboardOnlyAccessToken: null,
         previousAccessToken: options.previousAccessToken ?? null,
         previousAccessTokens: options.previousAccessTokens,
         secure,
@@ -2826,6 +2840,133 @@ const applyStaticFileHeaders = (
   }
 };
 
+const byteLengthOfResponseChunk = (
+  chunk: unknown,
+  encoding: BufferEncoding | undefined,
+): number => {
+  if (typeof chunk === 'string') return Buffer.byteLength(chunk, encoding);
+  if (Buffer.isBuffer(chunk) || chunk instanceof Uint8Array) {
+    return chunk.byteLength;
+  }
+  return 0;
+};
+
+const createConsoleRequestLogHandler =
+  (listener: ConsoleHttpRequestListener): ConsoleHttpRequestListener =>
+  (request, response) => {
+    const startedAt = new Date();
+    const remoteAddress = request.socket.remoteAddress;
+    const monotonicStartedAt = process.hrtime.bigint();
+    let bytesSent = 0;
+    let accessLogWritten = false;
+    const logRequest = (outcome: 'completed' | 'aborted'): void => {
+      if (accessLogWritten) return;
+      accessLogWritten = true;
+      try {
+        console.info(
+          formatConsoleRequestLogLine({
+            startedAt,
+            method: request.method ?? '',
+            pathname: redactConsoleRequestLogPathname(
+              new URL(request.url ?? '/', 'http://localhost').pathname,
+            ),
+            statusCode:
+              outcome === 'aborted' && !response.headersSent
+                ? null
+                : response.statusCode,
+            bytesSent,
+            durationMs: Math.round(
+              Number(process.hrtime.bigint() - monotonicStartedAt) / 1_000_000,
+            ),
+            remoteAddress,
+            outcome,
+          }),
+        );
+      } catch (error) {
+        console.error(
+          `consoleRequest log failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    };
+    const responseWrite = response.write.bind(response);
+    function responseWriteWithByteCount(
+      callback?: (error: Error | null | undefined) => void,
+    ): boolean;
+    function responseWriteWithByteCount(
+      chunk: Uint8Array | string,
+      callback?: (error: Error | null | undefined) => void,
+    ): boolean;
+    function responseWriteWithByteCount(
+      chunk: Uint8Array | string,
+      encoding: BufferEncoding,
+      callback?: (error: Error | null | undefined) => void,
+    ): boolean;
+    function responseWriteWithByteCount(
+      chunkOrCallback?:
+        Uint8Array | string | ((error: Error | null | undefined) => void),
+      encodingOrCallback?:
+        BufferEncoding | ((error: Error | null | undefined) => void),
+      callback?: (error: Error | null | undefined) => void,
+    ): boolean {
+      const chunk =
+        typeof chunkOrCallback === 'function' ? undefined : chunkOrCallback;
+      const result =
+        chunkOrCallback === undefined
+          ? responseWrite('')
+          : typeof chunkOrCallback === 'function'
+            ? responseWrite(chunkOrCallback)
+            : typeof encodingOrCallback === 'string'
+              ? responseWrite(chunkOrCallback, encodingOrCallback, callback)
+              : responseWrite(chunkOrCallback, encodingOrCallback);
+      bytesSent += byteLengthOfResponseChunk(
+        chunk,
+        typeof encodingOrCallback === 'string' ? encodingOrCallback : undefined,
+      );
+      return result;
+    }
+    response.write = responseWriteWithByteCount;
+    const responseEnd = response.end.bind(response);
+    function responseEndWithByteCount(
+      callback?: () => void,
+    ): http.ServerResponse;
+    function responseEndWithByteCount(
+      chunk: Uint8Array | string,
+      callback?: () => void,
+    ): http.ServerResponse;
+    function responseEndWithByteCount(
+      chunk: Uint8Array | string,
+      encoding: BufferEncoding,
+      callback?: () => void,
+    ): http.ServerResponse;
+    function responseEndWithByteCount(
+      chunkOrCallback?: Uint8Array | string | (() => void),
+      encodingOrCallback?: BufferEncoding | (() => void),
+      callback?: () => void,
+    ): http.ServerResponse {
+      const chunk =
+        typeof chunkOrCallback === 'function' ? undefined : chunkOrCallback;
+      const result =
+        typeof chunkOrCallback === 'function'
+          ? responseEnd(chunkOrCallback)
+          : chunkOrCallback === undefined
+            ? responseEnd(callback)
+            : typeof encodingOrCallback === 'string'
+              ? responseEnd(chunkOrCallback, encodingOrCallback, callback)
+              : responseEnd(chunkOrCallback, encodingOrCallback);
+      bytesSent += byteLengthOfResponseChunk(
+        chunk,
+        typeof encodingOrCallback === 'string' ? encodingOrCallback : undefined,
+      );
+      return result;
+    }
+    response.end = responseEndWithByteCount;
+    response.once('finish', () => logRequest('completed'));
+    response.once('close', () => {
+      if (!response.writableFinished) logRequest('aborted');
+    });
+    listener(request, response);
+  };
+
 const createRequestHandler = (
   options: WebServerOptions,
   secure: boolean,
@@ -2894,7 +3035,7 @@ const createRequestHandler = (
       sendInternalServerError(response);
     });
   };
-  return createConsoleHttpRequestListener({
+  const requestHandler = createConsoleHttpRequestListener({
     handleV1,
     v2: {
       accessToken: options.accessToken,
@@ -2915,10 +3056,28 @@ const createRequestHandler = (
               const binding = await options.resolveProject?.(projectCode);
               return binding?.project.id ?? null;
             },
+      resolveProject:
+        options.resolveProject === null || options.resolveProject === undefined
+          ? undefined
+          : async (projectCode) => {
+              const binding = await options.resolveProject?.(projectCode);
+              return binding?.project ?? null;
+            },
+      listProjectCodes: () => Promise.resolve(options.dashboardProjectNames),
+      consoleProjectConfigDirectory:
+        options.dashboardProjectConfigDirectory ?? null,
+      resolveGithubToken: options.resolveGithubToken ?? null,
+      resolveProjectRepository:
+        options.resolveUnqueuedProjectRepository ?? null,
+      resolveUnqueuedProjectRepository:
+        options.resolveUnqueuedProjectRepository ?? null,
       resolveContentRepository: options.resolveIssueRepository ?? undefined,
+      resolveUnqueuedContentRepository:
+        options.resolveUnqueuedIssueRepository ?? undefined,
       issueRepository: options.issueRepository ?? undefined,
     },
   });
+  return createConsoleRequestLogHandler(requestHandler);
 };
 
 type ConsoleWebServer = http.Server & {
@@ -2952,7 +3111,9 @@ export const createWebServer = (
     httpsServer: null,
     renewalTimer: null,
     stopConsoleTimeTrackingSelectionSync: null,
+    stopConsoleStatusLabelSync: null,
     consoleSyncService: options.consoleSyncService,
+    consoleWebPushTimer: null,
   });
   return server;
 };
@@ -2966,7 +3127,9 @@ type WebServerResources = {
   httpsServer: https.Server | null;
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
+  stopConsoleStatusLabelSync: (() => void) | null;
   consoleSyncService: ConsoleSyncService;
+  consoleWebPushTimer: NodeJS.Timeout | null;
 };
 const webServerResources = new WeakMap<http.Server, WebServerResources>();
 
@@ -3118,6 +3281,46 @@ export const logConsoleWarmUpFailure = (error: unknown): void => {
   console.error('Console issue cache warm-up failed:', message);
 };
 
+const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 60_000;
+
+const safeStatusLabelSyncMessage = (value: unknown): string => {
+  const raw = value instanceof Error ? value.message : String(value);
+  const envTokens = [process.env.GH_TOKEN, process.env.GITHUB_TOKEN].filter(
+    (token): token is string => typeof token === 'string' && token.length > 0,
+  );
+  const withoutEnvTokens = envTokens.reduce(
+    (message, token) => message.replaceAll(token, '[redacted]'),
+    raw,
+  );
+  return withoutEnvTokens.replace(
+    /gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+/g,
+    '[redacted]',
+  );
+};
+
+const startConsoleStatusLabelSyncForWebServer = (
+  options: WebServerOptions,
+): (() => void) => {
+  const context = operationContextOf(options);
+  if (context === null) {
+    return () => undefined;
+  }
+  return startConsoleStatusLabelSyncForProjects({
+    intervalMs: CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS,
+    listPjcodes: () =>
+      options.dashboardProjectNames.filter(
+        (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
+      ),
+    context,
+    onError: (target, error) => {
+      const targetLabel = target === '' ? '' : ` for project ${target}`;
+      console.error(
+        `Console status label sync failed${targetLabel}: ${safeStatusLabelSyncMessage(error)}`,
+      );
+    },
+  });
+};
+
 export const startWebServer = async (
   options: StartWebServerOptions,
 ): Promise<http.Server> => {
@@ -3211,6 +3414,8 @@ export const startWebServer = async (
           (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
         ),
     });
+  const stopConsoleStatusLabelSync =
+    startConsoleStatusLabelSyncForWebServer(options);
   let httpsServer: https.Server | null = null;
   if (shouldScheduleCertificateRenewal(options)) {
     httpsServer = await certificateAcquisition(
@@ -3230,12 +3435,33 @@ export const startWebServer = async (
         );
       }, CERTIFICATE_RENEWAL_INTERVAL_MS)
     : null;
+  const consoleWebPushTimer =
+    options.consoleWebPush == null || options.consoleDataOutputDir === null
+      ? null
+      : startConsoleWebPushPolling({
+          options: options.consoleWebPush,
+          store: getConsoleWebPushSubscriptionStore({
+            optionsKey: options,
+            dataDirectory: options.consoleDataOutputDir,
+            actionStoreDirectory: options.consoleActionStoreDir,
+          }),
+          dataDirectory: options.consoleDataOutputDir,
+          projectCodes: options.dashboardProjectNames,
+          readLists: server.consoleSyncService.readLists.bind(
+            server.consoleSyncService,
+          ),
+          now: Date.now,
+          onError: (error) =>
+            console.error('Console web push notification failed:', error),
+        });
   renewalTimer?.unref();
   webServerResources.set(server, {
     httpsServer,
     renewalTimer,
     stopConsoleTimeTrackingSelectionSync,
+    stopConsoleStatusLabelSync,
     consoleSyncService: server.consoleSyncService,
+    consoleWebPushTimer,
   });
   return server;
 };
@@ -3244,7 +3470,13 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
   const resources = webServerResources.get(server);
   if (resources?.renewalTimer !== null && resources?.renewalTimer !== undefined)
     clearInterval(resources.renewalTimer);
+  if (
+    resources?.consoleWebPushTimer !== null &&
+    resources?.consoleWebPushTimer !== undefined
+  )
+    clearInterval(resources.consoleWebPushTimer);
   resources?.stopConsoleTimeTrackingSelectionSync?.();
+  resources?.stopConsoleStatusLabelSync?.();
   const closeServer = (target: http.Server | https.Server): Promise<void> =>
     new Promise((resolve, reject) => {
       target.close((error) => (error ? reject(error) : resolve()));

@@ -124,6 +124,7 @@ import {
   startWebServer,
   stopWebServer,
 } from './webServer';
+import type { ConsoleProjectBinding } from './consoleOperationApi';
 
 const reserveHttpsPort = (): Promise<number> =>
   new Promise<number>((resolve, reject) => {
@@ -424,6 +425,15 @@ describe('webServer pure helpers', () => {
 });
 
 describe('previous console access token web server behavior', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-25T01:02:03.456Z'));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   type TestServerResponse = Omit<http.ServerResponse, 'writeHead'> & {
     writeHead: {
       (
@@ -506,7 +516,7 @@ describe('previous console access token web server behavior', () => {
       expect(
         formatPreviousConsoleAccessTokenLog({ pathname, via, userAgent }),
       ).toBe(
-        `consoleAuth: issued current access token to previous token client path=${pathname} via=${via} userAgent=${expectedUserAgent} remoteAddress=`,
+        `2026-12-25T01:02:03.456Z consoleAuth: issued current access token to previous token client path=${pathname} via=${via} userAgent=${expectedUserAgent} remoteAddress=`,
       );
     },
   );
@@ -575,7 +585,7 @@ describe('previous console access token web server behavior', () => {
         const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
         expect(previousLog).toEqual(
           expect.stringContaining(
-            `consoleAuth: issued current access token to previous token client path=${pathname} via=query userAgent= remoteAddress=203.0.113.10`,
+            `2026-12-25T01:02:03.456Z consoleAuth: issued current access token to previous token client path=${pathname} via=query userAgent= remoteAddress=203.0.113.10`,
           ),
         );
         expect(previousLog).not.toContain(previousToken);
@@ -848,7 +858,7 @@ describe('previous console access token web server behavior', () => {
       expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
       const previousLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
       expect(previousLog).toBe(
-        'consoleAuth: issued current access token to previous token client path=/tdpm.txt via=query userAgent=test-agent remoteAddress=203.0.113.10',
+        '2026-12-25T01:02:03.456Z consoleAuth: issued current access token to previous token client path=/tdpm.txt via=query userAgent=test-agent remoteAddress=203.0.113.10',
       );
       expect(previousLog).not.toContain(previousToken);
       expect(previousLog).not.toContain(currentToken);
@@ -905,7 +915,7 @@ describe('previous console access token web server behavior', () => {
         );
         expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
         expect(consoleInfoSpy.mock.calls[0]?.[0]).toBe(
-          `consoleAuth: issued current access token to previous token client path=${pathname} via=query userAgent=redirect-agent remoteAddress=203.0.113.10`,
+          `2026-12-25T01:02:03.456Z consoleAuth: issued current access token to previous token client path=${pathname} via=query userAgent=redirect-agent remoteAddress=203.0.113.10`,
         );
       } finally {
         consoleInfoSpy.mockRestore();
@@ -972,7 +982,7 @@ describe('previous console access token web server behavior', () => {
         expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
         expect(consoleInfoSpy.mock.calls[0]?.[0]).toEqual(
           expect.stringMatching(
-            /^consoleAuth: issued current access token to previous token client path=.* via=(header|cookie) userAgent= remoteAddress=203\.0\.113\.10$/,
+            /^2026-12-25T01:02:03.456Z consoleAuth: issued current access token to previous token client path=.* via=(header|cookie) userAgent= remoteAddress=203\.0\.113\.10$/,
           ),
         );
         expect(response.writeHead).toHaveBeenCalled();
@@ -1090,7 +1100,7 @@ describe('previous console access token web server behavior', () => {
         );
         expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
         expect(consoleInfoSpy.mock.calls[0]?.[0]).toBe(
-          `consoleAuth: issued current access token to previous token client path=${new URL(url, 'http://localhost').pathname} via=header userAgent= remoteAddress=203.0.113.10`,
+          `2026-12-25T01:02:03.456Z consoleAuth: issued current access token to previous token client path=${new URL(url, 'http://localhost').pathname} via=header userAgent= remoteAddress=203.0.113.10`,
         );
       } finally {
         consoleInfoSpy.mockRestore();
@@ -1139,6 +1149,15 @@ describe('previous console access token web server behavior', () => {
 });
 
 describe('rejected console access token logging', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-25T01:02:03.456Z'));
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   type TestServerResponse = Omit<http.ServerResponse, 'writeHead'> & {
     writeHead: {
       (
@@ -1317,7 +1336,7 @@ describe('rejected console access token logging', () => {
         remoteAddress: '198.51.100.46',
       }),
     ).toBe(
-      `consoleAuth: rejected access token path=/api/review via=header tokenSha256Prefix=0123abcd userAgent=${'u'.repeat(120)} remoteAddress=198.51.100.46`,
+      `2026-12-25T01:02:03.456Z consoleAuth: rejected access token path=/api/review via=header tokenSha256Prefix=0123abcd userAgent=${'u'.repeat(120)} remoteAddress=198.51.100.46`,
     );
   });
 
@@ -1412,7 +1431,7 @@ describe('rejected console access token logging', () => {
           .map((argumentsForCall) => argumentsForCall.map(String).join(' '))
           .join('\n');
         expect(serializedLog).toContain(
-          `consoleAuth: rejected access token path=/api/:redacted via=none tokenSha256Prefix=none userAgent= remoteAddress=${remoteAddress}`,
+          `2026-12-25T01:02:03.456Z consoleAuth: rejected access token path=/api/:redacted via=none tokenSha256Prefix=none userAgent= remoteAddress=${remoteAddress}`,
         );
         expect(serializedLog).not.toContain(token);
       } finally {
@@ -8582,5 +8601,187 @@ describe('duplicate sweep production wiring across a process restart', () => {
     expect(record?.statusCode).toBeGreaterThanOrEqual(200);
     expect(record?.statusCode).toBeLessThan(300);
     expect(record?.body).toMatchObject({ ok: true });
+  });
+});
+
+describe('console status label sync wiring in the web server', () => {
+  const testToken = 'status-label-sync-token';
+  const syncIntervalMs = 60_000;
+  const openServers: http.Server[] = [];
+  let tmpDir: string;
+  let issueRepository: ReturnType<typeof mock<IssueRepository>>;
+
+  const projectBindingOf = (pjcode: string) => ({
+    pjcode,
+    project: {
+      ...mock<Project>(),
+      id: `PVT_${pjcode}`,
+      url: `https://github.com/orgs/${pjcode}-owner/projects/1`,
+    },
+  });
+
+  const startServer = async (input: {
+    dashboardProjectNames: string[];
+    resolveProject: (pjcode: string) => Promise<ConsoleProjectBinding | null>;
+    isPjcodeConfigured: (pjcode: string) => boolean;
+  }): Promise<http.Server> => {
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: input.dashboardProjectNames,
+      issueRepository,
+      resolveProject: input.resolveProject,
+      resolveIssueRepository: () => issueRepository,
+      isPjcodeConfigured: input.isPjcodeConfigured,
+      isRepositoryConfigured: () => true,
+      port: 0,
+    });
+    openServers.push(server);
+    return server;
+  };
+
+  const resolvedPjcodesOf = (resolveProject: {
+    mock: { calls: [string][] };
+  }): string[] => resolveProject.mock.calls.map(([pjcode]) => pjcode);
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'status-label-sync-wiring-'),
+    );
+    issueRepository = mock<IssueRepository>();
+    issueRepository.getAllIssues.mockImplementation(async (projectId) => ({
+      issues: [],
+      project: { ...mock<Project>(), id: projectId },
+      cacheUsed: false,
+    }));
+    jest.useFakeTimers({ now: Date.now() });
+  });
+
+  afterEach(async () => {
+    for (const server of openServers.splice(0)) {
+      if (server.listening) {
+        await stopWebServer(server);
+      }
+    }
+    jest.useRealTimers();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('runs the status label sync for each configured pjcode when the web server starts', async () => {
+    const resolveProject = jest.fn(async (pjcode: string) =>
+      projectBindingOf(pjcode),
+    );
+    await startServer({
+      dashboardProjectNames: ['alpha', 'beta'],
+      resolveProject,
+      isPjcodeConfigured: () => true,
+    });
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(resolvedPjcodesOf(resolveProject)).toEqual(['alpha', 'beta']);
+    expect(issueRepository.getAllIssues).toHaveBeenCalledTimes(2);
+  });
+
+  it('runs the status label sync again for each configured pjcode after 60000 ms', async () => {
+    const resolveProject = jest.fn(async (pjcode: string) =>
+      projectBindingOf(pjcode),
+    );
+    await startServer({
+      dashboardProjectNames: ['alpha', 'beta'],
+      resolveProject,
+      isPjcodeConfigured: () => true,
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(syncIntervalMs);
+
+    expect(resolvedPjcodesOf(resolveProject)).toEqual([
+      'alpha',
+      'beta',
+      'alpha',
+      'beta',
+    ]);
+  });
+
+  it('syncs only the pjcodes that are configured', async () => {
+    const rows = [
+      { unconfiguredPjcode: 'alpha', expectedSyncedPjcodes: ['beta'] },
+      { unconfiguredPjcode: 'beta', expectedSyncedPjcodes: ['alpha'] },
+    ];
+    for (const row of rows) {
+      const resolveProject = jest.fn(async (pjcode: string) =>
+        projectBindingOf(pjcode),
+      );
+      const server = await startServer({
+        dashboardProjectNames: ['alpha', 'beta'],
+        resolveProject,
+        isPjcodeConfigured: (pjcode) => pjcode !== row.unconfiguredPjcode,
+      });
+      await jest.advanceTimersByTimeAsync(0);
+      await jest.advanceTimersByTimeAsync(syncIntervalMs);
+
+      expect(resolvedPjcodesOf(resolveProject)).toEqual([
+        ...row.expectedSyncedPjcodes,
+        ...row.expectedSyncedPjcodes,
+      ]);
+      await stopWebServer(server);
+    }
+  });
+
+  it('stops the status label sync when the web server stops', async () => {
+    const resolveProject = jest.fn(async (pjcode: string) =>
+      projectBindingOf(pjcode),
+    );
+    const server = await startServer({
+      dashboardProjectNames: ['alpha', 'beta'],
+      resolveProject,
+      isPjcodeConfigured: () => true,
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    const callsBeforeStop = resolveProject.mock.calls.length;
+    await stopWebServer(server);
+    await jest.advanceTimersByTimeAsync(syncIntervalMs);
+
+    expect(server.listening).toBe(false);
+    expect(resolveProject.mock.calls.length).toBe(callsBeforeStop);
+  });
+
+  it('keeps the server starting and the other project syncing when resolveProject throws', async () => {
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
+    try {
+      const resolveProject = jest.fn(async (pjcode: string) => {
+        if (pjcode === 'alpha') {
+          throw new Error('alpha resolve failed');
+        }
+        return projectBindingOf(pjcode);
+      });
+      const server = await startServer({
+        dashboardProjectNames: ['alpha', 'beta'],
+        resolveProject,
+        isPjcodeConfigured: () => true,
+      });
+      await jest.advanceTimersByTimeAsync(0);
+      await jest.advanceTimersByTimeAsync(syncIntervalMs);
+
+      expect(server.listening).toBe(true);
+      expect(resolvedPjcodesOf(resolveProject)).toEqual([
+        'alpha',
+        'beta',
+        'alpha',
+        'beta',
+      ]);
+      expect(issueRepository.getAllIssues).toHaveBeenCalledTimes(2);
+      expect(issueRepository.getAllIssues).toHaveBeenCalledWith('PVT_beta', {
+        refresh: true,
+      });
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('Console status label sync failed'),
+      );
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

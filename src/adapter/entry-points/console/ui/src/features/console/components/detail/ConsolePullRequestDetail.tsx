@@ -1,3 +1,4 @@
+import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { ImageProxyUrlBuilder } from '../../lib/imageProxy';
 import { parseGitHubReferenceUrl } from '../../logic/references';
 import type {
@@ -29,7 +30,7 @@ export type ConsolePullRequestSectionProps = {
   buildImageProxyUrl?: ImageProxyUrlBuilder;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
   onAddInlineComment?: ConsoleAddInlineComment;
-  mermaidFrameDocument?: string | null;
+  mermaidFrameDocument?: MermaidFrameDocumentState;
 };
 
 export const ConsolePullRequestDetail = ({

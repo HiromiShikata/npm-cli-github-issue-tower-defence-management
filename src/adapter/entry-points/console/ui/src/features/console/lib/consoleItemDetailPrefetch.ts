@@ -1,6 +1,10 @@
 import { prefetchAttachmentKinds } from '../hooks/useAttachmentKinds';
 import type { ConsoleTabName } from '../logic/types';
-import { collectBareAttachmentUrls } from './attachmentMedia';
+import {
+  buildAttachmentMediaUrl,
+  collectBareAttachmentUrls,
+  readStoredVideoAttachmentKind,
+} from './attachmentMedia';
 import {
   CONSOLE_SERVER_REACHABLE_EVENT,
   type ConsoleApiClient,
@@ -26,15 +30,18 @@ import { itemDetailLoadsRelatedPullRequests } from './consoleItemDetailResources
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
+  waitForConsoleForegroundIdle,
 } from './consoleRequestPriorityGate';
-import { prefetchAttachmentVideos } from './consoleVideoPrefetch';
+import {
+  prefetchAttachmentVideos,
+  retainStoredVideo,
+} from './consoleVideoPrefetch';
 import { buildImageProxyUrl } from './imageProxy';
 import { yieldToMainThread } from './yieldToMainThread';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
 const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
 const ESSENTIALS_SIGNATURE_KEY_PREFIX = 'essentials:';
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -174,6 +181,7 @@ const fetchItemEssentials = async (
   target: ItemDetailPrefetchTarget,
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void,
   signal?: AbortSignal,
+  onNetworkFetched?: () => void,
 ): Promise<void> => {
   const [body, comments] = await Promise.all([
     signal === undefined
@@ -183,6 +191,7 @@ const fetchItemEssentials = async (
       ? client.fetchComments(target.url)
       : client.fetchComments(target.url, signal),
   ]);
+  onNetworkFetched?.();
   await storeLocalItemDetailCopies(target.url, body, comments);
   seedConsoleItemDetailMemory(target.url, body, comments);
   if (onMarkdownFetched !== undefined) {
@@ -304,6 +313,7 @@ export const createItemDetailPrefetcher = (options: {
       stage: ItemDetailPrefetchStage;
       controller: AbortController;
       release: () => void;
+      storePending: boolean;
     }
   >();
   let inFlight = 0;
@@ -426,6 +436,7 @@ export const createItemDetailPrefetcher = (options: {
     target: ItemDetailPrefetchTarget,
     stage: ItemDetailPrefetchStage,
     signal?: AbortSignal,
+    onNetworkFetched?: () => void,
   ): Promise<void> => {
     try {
       if (stage === 'essentials') {
@@ -434,6 +445,7 @@ export const createItemDetailPrefetcher = (options: {
           target,
           deliverMarkdown(target),
           signal,
+          onNetworkFetched,
         );
         networkRetryFailures = 0;
         networkFailureCounts.delete(target.url);
@@ -446,6 +458,7 @@ export const createItemDetailPrefetcher = (options: {
         completedSinceSave += 1;
         if (completedSinceSave >= 25) saveSignatures();
         queues.remainder.push(target);
+        pump();
         await yieldToMainThread();
         return;
       }
@@ -565,12 +578,42 @@ export const createItemDetailPrefetcher = (options: {
       }
       inFlight += 1;
       inFlightWeight += weight;
+      let unitReleased = false;
+      const releaseUnit = (): void => {
+        if (unitReleased) return;
+        unitReleased = true;
+        inFlight -= 1;
+        inFlightWeight -= weight;
+        release();
+      };
       const controller = gate === undefined ? undefined : new AbortController();
-      if (controller !== undefined) {
-        active.set(target.url, { target, stage, controller, release });
+      const activeEntry =
+        controller === undefined
+          ? undefined
+          : {
+              target,
+              stage,
+              controller,
+              release: releaseUnit,
+              storePending: false,
+            };
+      if (activeEntry !== undefined) {
+        active.set(target.url, activeEntry);
       }
-      void runTarget(target, stage, controller?.signal).then(
+      void runTarget(
+        target,
+        stage,
+        controller?.signal,
+        stage === 'essentials'
+          ? () => {
+              if (activeEntry !== undefined) activeEntry.storePending = true;
+              releaseUnit();
+              pump();
+            }
+          : undefined,
+      ).then(
         () => {
+          if (activeEntry !== undefined) activeEntry.storePending = false;
           if (
             controller !== undefined &&
             active.get(target.url)?.controller !== controller
@@ -578,9 +621,7 @@ export const createItemDetailPrefetcher = (options: {
             return;
           }
           active.delete(target.url);
-          inFlight -= 1;
-          inFlightWeight -= weight;
-          release();
+          releaseUnit();
           pump();
           if (
             queues.essentials.length + queues.remainder.length + inFlight ===
@@ -591,6 +632,7 @@ export const createItemDetailPrefetcher = (options: {
           }
         },
         () => {
+          if (activeEntry !== undefined) activeEntry.storePending = false;
           if (
             controller !== undefined &&
             active.get(target.url)?.controller !== controller
@@ -598,9 +640,7 @@ export const createItemDetailPrefetcher = (options: {
             return;
           }
           active.delete(target.url);
-          inFlight -= 1;
-          inFlightWeight -= weight;
-          release();
+          releaseUnit();
           pump();
         },
       );
@@ -608,17 +648,17 @@ export const createItemDetailPrefetcher = (options: {
   };
 
   gate?.onForegroundStart(() => {
-    const interrupted = [...active.values()];
+    const interrupted = [...active.values()].filter(
+      (entry) => !entry.storePending,
+    );
     for (const { controller } of interrupted) controller.abort();
-    for (const { target, stage } of interrupted.reverse()) {
+    for (const { target, stage, release } of interrupted.reverse()) {
       queues[stage].unshift(target);
       headRequeues.add(target.url);
-      inFlight -= 1;
-      inFlightWeight -= weightOf(stage);
-    }
-    interrupted.forEach(({ target, release }) => {
-      active.delete(target.url);
       release();
+    }
+    interrupted.forEach(({ target }) => {
+      active.delete(target.url);
     });
     pump();
   });
@@ -672,8 +712,9 @@ export const createItemDetailPrefetcher = (options: {
       const markdownSources = await readLocalMarkdownSources(target);
       if (markdownSources !== null) {
         const body = markdownSources[0];
-        if (body !== undefined)
+        if (body !== undefined) {
           seedConsoleItemDetailBodyMemory(target.url, body);
+        }
         deliverMarkdown(target)(target.url, markdownSources);
       }
       const storedDetail = await readLocalItemDetailCopies(target.url);
@@ -694,14 +735,14 @@ export const createItemDetailPrefetcher = (options: {
   const deliverMarkdown =
     (target: ItemDetailPrefetchTarget) =>
     (itemUrl: string, markdownSources: string[]): void => {
-      onMarkdownFetched?.(itemUrl, markdownSources);
-      queueStoredItemImageWarmup(itemUrl, markdownSources);
       if (
         (target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) ===
         ITEM_DETAIL_PREFETCH_PRIORITY_OPEN
       ) {
         onOpenItemMarkdownFetched?.(itemUrl, markdownSources);
       }
+      onMarkdownFetched?.(itemUrl, markdownSources);
+      queueStoredItemImageWarmup(itemUrl, markdownSources);
     };
 
   return {
@@ -760,6 +801,18 @@ export const createItemDetailPrefetcher = (options: {
     },
     pause: (): void => {
       paused = true;
+      const interrupted = [...active.values()].filter(
+        (entry) => !entry.storePending,
+      );
+      for (const { controller } of interrupted) controller.abort();
+      for (const { target, stage } of interrupted.reverse()) {
+        queues[stage].unshift(target);
+        headRequeues.add(target.url);
+      }
+      interrupted.forEach(({ target, release }) => {
+        active.delete(target.url);
+        release();
+      });
       if (completedSinceSave > 0) saveSignatures();
     },
     flush: (): void => {
@@ -816,7 +869,12 @@ const sharedPrefetcher = createItemDetailPrefetcher({
       collectBareAttachmentUrls(source),
     );
     void prefetchAttachmentKinds(itemUrl, attachmentUrls);
-    void prefetchAttachmentVideos(itemUrl, attachmentUrls);
+    void prefetchAttachmentVideos(
+      itemUrl,
+      attachmentUrls,
+      undefined,
+      sharedConsoleRequestPriorityGate,
+    );
   },
   readLocalMarkdownSources: (target) =>
     readLocalItemMarkdownSources(target.url),
@@ -883,6 +941,25 @@ export const warmStoredConsoleItemDetails = async (
   await sharedPrefetcher.warmStored(
     itemDetailTargetsFromListPayload(listPayload, tab),
   );
+};
+
+export const warmStoredConsoleItemVideos = async (
+  itemUrl: string,
+): Promise<void> => {
+  const markdownSources = await readLocalItemMarkdownSources(itemUrl);
+  if (markdownSources === null) return;
+  const proxyUrls: string[] = [];
+  for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {
+    const proxyUrl = buildAttachmentMediaUrl(source, itemUrl);
+    if ((await readStoredVideoAttachmentKind(source, itemUrl)) !== 'video') {
+      continue;
+    }
+    proxyUrls.push(proxyUrl);
+  }
+  await waitForConsoleForegroundIdle();
+  for (const proxyUrl of proxyUrls) {
+    retainStoredVideo(proxyUrl);
+  }
 };
 
 export const resumeConsoleItemDetailPrefetch = (): void => {

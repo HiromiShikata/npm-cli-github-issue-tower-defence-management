@@ -20,36 +20,45 @@ const LEGACY_REMOTE_SUBAGENT_FACTS_COMMAND = `for directory in "\${TDPM_PROC_DIR
     config=$(cat "$directory/environ" | tr '\\0' '\\n' | sed -n 's/^CLAUDE_CONFIG_DIR=//p')
     home=$(cat "$directory/environ" | tr '\\0' '\\n' | sed -n 's/^HOME=//p')
     [ -n "$config" ] || config="$home/.claude"
-    session=$(cat "$directory/environ" | tr '\\0' '\\n' | sed -n 's/^CLAUDE_CODE_SESSION_ID=//p')
     printf '%s\\t%s\\tclaude-worker\\t%s\\t-\\n' "$pid" "$ppid" "$issueUrl"
     if ! cat "$directory/environ" >/dev/null 2>&1; then
       printf '%s\\tmeta\\t!\\n' "$pid"
       continue
     fi
-    for project in "$config"/projects/*; do
-      [ -d "$project" ] || continue
-      if [ -n "$session" ]; then sessions="$project/$session"; else sessions="$project"/*; fi
-      for sessionDirectory in $sessions; do
-        [ -d "$sessionDirectory/subagents" ] || continue
-        for meta in "$sessionDirectory/subagents"/*.meta.json; do
-          [ -f "$meta" ] || continue
-          encoded=$(base64 < "$meta" 2>/dev/null | tr -d '\\n') && [ -n "$encoded" ] || encoded='!'
-          printf '%s\\tmeta\\t%s\\n' "$pid" "$encoded"
-        done
+    cwd=$(readlink "$directory/cwd" 2>/dev/null) || cwd=
+    btime=$(sed -n 's/^btime //p' "\${TDPM_PROC_DIR:-/proc}/stat" 2>/dev/null)
+    ticks=$(sed 's/.*) //' "$directory/stat" | awk '{ print $20 }')
+    if [ -z "$cwd" ] || [ -z "$btime" ] || [ -z "$ticks" ]; then printf '%s\\tmeta\\t!\\n' "$pid"; continue; fi
+    started=$(awk -v b="$btime" -v t="$ticks" 'BEGIN { print b + t / 100 }')
+    encodedCwd=$(printf '%s' "$cwd" | sed 's/[^A-Za-z0-9]/-/g')
+    project="$config/projects/$encodedCwd"
+    for sessionDirectory in "$project"/*; do
+      [ -d "$sessionDirectory/subagents" ] || continue
+      modified=$(stat -c %Y "$sessionDirectory.jsonl" 2>/dev/null) || continue
+      awk -v m="$modified" -v s="$started" 'BEGIN { exit !(m >= s) }' || continue
+      for meta in "$sessionDirectory/subagents"/*.meta.json; do
+        [ -f "$meta" ] || continue
+        encoded=$(base64 < "$meta" 2>/dev/null | tr -d '\\n') && [ -n "$encoded" ] || encoded='!'
+        printf '%s\\tmeta\\t%s\\n' "$pid" "$encoded"
       done
     done
     continue
   fi
   
-if [ "\${first##*/}" = node ] && cat "$directory/cmdline" | tr '\\0' '\\n' | sed -n '2p' | grep -q '/codex$' && [ "$(cat "$directory/cmdline" | tr '\\0' '\\n' | sed -n '3p')" = exec ]; then printf '%s\\t%s\\tcodex-launcher\\t-\\t-\\n' "$pid" "$ppid"; else printf '%s\\t%s\\tother\\t-\\t-\\n' "$pid" "$ppid"; fi; done`;
+if { [ "\${first##*/}" = node ] && cat "$directory/cmdline" | tr '\\0' '\\n' | sed -n '2p' | grep -q '/codex$' && [ "$(cat "$directory/cmdline" | tr '\\0' '\\n' | sed -n '3p')" = exec ]; } || { [ "\${first##*/}" = codex ] && [ "$(cat "$directory/cmdline" | tr '\\0' '\\n' | sed -n '2p')" = exec ]; }; then printf '%s\\t%s\\tcodex-launcher\\t-\\t-\\n' "$pid" "$ppid"; else printf '%s\\t%s\\tother\\t-\\t-\\n' "$pid" "$ppid"; fi; done`;
 
 type Layout = { root: string; proc: string; config: string; home: string };
+
+const PROJECT_DIRECTORY_NAME = '-demo';
 
 type ProcessFiles = {
   stat?: string;
   cmdline?: Buffer;
   environ?: Buffer;
+  cwd?: string;
 };
+
+const WORKING_DIRECTORY = '/demo';
 
 const ISSUE_URL = 'https://github.com/example-org/example-repo/issues/101';
 const OTHER_ISSUE_URL =
@@ -71,6 +80,7 @@ const makeLayout = (): Layout => {
   };
   for (const directory of [layout.proc, layout.config, layout.home])
     fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(path.join(layout.proc, 'stat'), 'cpu 0 0 0 0\nbtime 1000\n');
   return layout;
 };
 
@@ -83,6 +93,8 @@ const writeProcess = (layout: Layout, pid: string, files: ProcessFiles) => {
     fs.writeFileSync(path.join(directory, 'cmdline'), files.cmdline);
   if (files.environ !== undefined)
     fs.writeFileSync(path.join(directory, 'environ'), files.environ);
+  if (files.cwd !== undefined)
+    fs.symlinkSync(files.cwd, path.join(directory, 'cwd'));
 };
 
 const writeWorker = (
@@ -96,6 +108,7 @@ const writeWorker = (
     stat: statLine(pid, 'claude', ppid),
     cmdline: nulJoined(['claude', '-p', `Take ownership of ${issueUrl}`]),
     environ: environ === null ? undefined : nulJoined(environ),
+    cwd: WORKING_DIRECTORY,
   });
 
 const writeCodexLauncher = (layout: Layout, pid: string, ppid: string) =>
@@ -121,6 +134,10 @@ const writeMeta = (
   );
   fs.mkdirSync(directory, { recursive: true });
   fs.writeFileSync(path.join(directory, name), content);
+  fs.writeFileSync(
+    path.join(configDirectory, 'projects', project, `${session}.jsonl`),
+    '{}\n',
+  );
 };
 
 const runCommand = (
@@ -150,22 +167,28 @@ const scenarios: { name: string; setup: (layout: Layout) => void }[] = [
       ]);
       writeMeta(
         layout.config,
-        'demo',
+        PROJECT_DIRECTORY_NAME,
         'session-one',
         'a.meta.json',
         '{"finished":true}',
       );
       writeMeta(
         layout.config,
-        'demo',
+        PROJECT_DIRECTORY_NAME,
         'session-one',
         'b.meta.json',
         '{"finished":false}',
       );
-      writeMeta(layout.config, 'demo', 'session-one', 'c.meta.json', '{}');
       writeMeta(
         layout.config,
-        'demo',
+        PROJECT_DIRECTORY_NAME,
+        'session-one',
+        'c.meta.json',
+        '{}',
+      );
+      writeMeta(
+        layout.config,
+        PROJECT_DIRECTORY_NAME,
         'session-two',
         'other.meta.json',
         '{"finished":false}',
@@ -186,21 +209,21 @@ const scenarios: { name: string; setup: (layout: Layout) => void }[] = [
       ]);
       writeMeta(
         layout.config,
-        'demo',
+        PROJECT_DIRECTORY_NAME,
         'session-one',
         'a.meta.json',
         '{"finished":false}',
       );
       writeMeta(
         layout.config,
-        'demo',
+        PROJECT_DIRECTORY_NAME,
         'session-two',
         'b.meta.json',
         '{"finished":true}',
       );
       writeMeta(
         layout.config,
-        'demo',
+        PROJECT_DIRECTORY_NAME,
         'session-one',
         '.hidden.meta.json',
         '{"finished":false}',
@@ -220,7 +243,7 @@ const scenarios: { name: string; setup: (layout: Layout) => void }[] = [
       writeWorker(layout, '10', '1', OTHER_ISSUE_URL, null);
       writeMeta(
         layout.config,
-        'demo',
+        PROJECT_DIRECTORY_NAME,
         'session-one',
         'a.meta.json',
         '{"finished":false}',
@@ -244,6 +267,63 @@ const scenarios: { name: string; setup: (layout: Layout) => void }[] = [
       writeProcess(layout, '13', {
         stat: statLine('13', 'kthreadd', '2'),
         cmdline: Buffer.alloc(0),
+      });
+    },
+  },
+  {
+    name: 'an inherited session id names another session, so the worker real session is counted',
+    setup: (layout) => {
+      writeWorker(layout, '10', '1', ISSUE_URL, [
+        `CLAUDE_CONFIG_DIR=${layout.config}`,
+        'CLAUDE_CODE_SESSION_ID=inherited-from-launcher',
+      ]);
+      writeMeta(
+        layout.config,
+        PROJECT_DIRECTORY_NAME,
+        'real-session',
+        'a.meta.json',
+        '{"finished":false}',
+      );
+      writeMeta(
+        layout.config,
+        PROJECT_DIRECTORY_NAME,
+        'inherited-from-launcher',
+        'b.meta.json',
+        '{"finished":false}',
+      );
+    },
+  },
+  {
+    name: 'a session transcript last updated before the worker started is skipped',
+    setup: (layout) => {
+      writeWorker(layout, '10', '1', ISSUE_URL, [
+        `CLAUDE_CONFIG_DIR=${layout.config}`,
+      ]);
+      fs.writeFileSync(
+        path.join(layout.proc, 'stat'),
+        'cpu 0 0 0 0\nbtime 9999999999\n',
+      );
+      writeMeta(
+        layout.config,
+        PROJECT_DIRECTORY_NAME,
+        'old-session',
+        'a.meta.json',
+        '{"finished":false}',
+      );
+    },
+  },
+  {
+    name: 'a native Codex binary running exec',
+    setup: (layout) => {
+      writeProcess(layout, '15', {
+        stat: statLine('15', 'codex', '1'),
+        cmdline: nulJoined([
+          '/usr/local/lib/node_modules/@openai/codex/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex',
+          'exec',
+          '-m',
+          'gpt-6-luna',
+        ]),
+        environ: nulJoined([]),
       });
     },
   },
@@ -286,7 +366,7 @@ const scenarios: { name: string; setup: (layout: Layout) => void }[] = [
       ]);
       writeMeta(
         path.join(layout.home, '.claude'),
-        'demo',
+        PROJECT_DIRECTORY_NAME,
         'session-one',
         'a.meta.json',
         '{"finished":false}',
@@ -302,7 +382,7 @@ const scenarios: { name: string; setup: (layout: Layout) => void }[] = [
       ]);
       writeMeta(
         layout.config,
-        'demo',
+        PROJECT_DIRECTORY_NAME,
         'session-one',
         'a.meta.json',
         '{"finished":false}',
@@ -316,7 +396,13 @@ const scenarios: { name: string; setup: (layout: Layout) => void }[] = [
         `CLAUDE_CONFIG_DIR=${layout.config}`,
         'CLAUDE_CODE_SESSION_ID=session-one',
       ]);
-      writeMeta(layout.config, 'demo', 'session-one', 'empty.meta.json', '');
+      writeMeta(
+        layout.config,
+        PROJECT_DIRECTORY_NAME,
+        'session-one',
+        'empty.meta.json',
+        '',
+      );
     },
   },
   {
@@ -330,7 +416,7 @@ const scenarios: { name: string; setup: (layout: Layout) => void }[] = [
         path.join(
           layout.config,
           'projects',
-          'demo',
+          PROJECT_DIRECTORY_NAME,
           'session-one',
           'subagents',
           'dir.meta.json',
@@ -400,7 +486,7 @@ const scenarios: { name: string; setup: (layout: Layout) => void }[] = [
       ]);
       writeMeta(
         layout.config,
-        'demo',
+        PROJECT_DIRECTORY_NAME,
         'session-one',
         'broken.meta.json',
         '{garbage}',
@@ -416,14 +502,14 @@ const scenarios: { name: string; setup: (layout: Layout) => void }[] = [
       ]);
       writeMeta(
         layout.config,
-        'demo',
+        PROJECT_DIRECTORY_NAME,
         'session-one',
         'binary.meta.json',
         Buffer.from([0x00, 0xff, 0x10]),
       );
       writeMeta(
         layout.config,
-        'demo',
+        PROJECT_DIRECTORY_NAME,
         'session-one',
         'long.meta.json',
         `{"finished":false,"padding":"${'x'.repeat(300)}"}`,

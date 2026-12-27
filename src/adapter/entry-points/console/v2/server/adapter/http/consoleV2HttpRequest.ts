@@ -2,6 +2,7 @@ export type ConsoleV2HttpRequest = {
   method: string;
   url: URL;
   headers: Readonly<Record<string, string | undefined>>;
+  body?: string;
 };
 
 export type ConsoleV2HttpResponse =

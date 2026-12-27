@@ -66,6 +66,9 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
       save: async (detail) => {
         details.set(detail.projectItemId, detail);
       },
+      delete: async (id) => {
+        details.delete(id);
+      },
     },
     commentRepository: {
       listByProjectItem: async (id) => [...(comments.get(id) ?? [])],
@@ -138,6 +141,7 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
         const nextStories = [...nextStoriesById.values()].filter(
           (story) => !deletedStoryIds.has(story.storyOptionId),
         );
+        if (patch.project) projects.set(pjcode, patch.project);
         items.set(pjcode, nextItems);
         stories.set(pjcode, nextStories);
         cursors.set(pjcode, patch.cursor);

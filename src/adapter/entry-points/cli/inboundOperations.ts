@@ -45,7 +45,14 @@ import {
   NoOpInboundWorkNeedGateSkippedMessageLog,
 } from '../../repositories/NoOpInboundWorkNeedGateLogs';
 import { readInboundWorkNeedGateDutiesText } from '../../repositories/NodeFileInboundWorkNeedGateDuties';
+import { inboundOpusCheckFingerprintOf } from '../../repositories/inboundOpusCheckFingerprintHash';
+import { inboundOpusCheckFingerprintSourceOf } from '../../../domain/services/inboundMessage/inboundOpusCheckFingerprint';
+import {
+  buildInboundWorkNeedGateSystemPrompt,
+  INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE,
+} from '../../../domain/services/inboundMessage/inboundWorkNeedGate';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
+import { GitHubIssueCommentRepository } from '../../repositories/GitHubIssueCommentRepository';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundTriageLogRepository } from '../../repositories/NodeFileInboundTriageLogRepository';
 import { NodeFileInboundWakeStateRepository } from '../../repositories/NodeFileInboundWakeStateRepository';
@@ -278,7 +285,11 @@ export const inboundGithubRepositories = (
     undefined,
     readTokenSource,
   );
-  return { issueRepository, projectRepository };
+  return {
+    issueRepository,
+    projectRepository,
+    issueCommentRepository: new GitHubIssueCommentRepository(token),
+  };
 };
 
 export const runInboundInterimReplyTimer = async (
@@ -352,6 +363,10 @@ export const runWakeInboundRecordedIssues = async (
   deps: {
     issueRepository: IssueRepository;
     projectRepository: ProjectRepository;
+    issueCommentRepository: Pick<
+      GitHubIssueCommentRepository,
+      'getCommentsFromIssue'
+    >;
   },
 ): Promise<WakeInboundRecordedIssuesResult> => {
   const config = readInboundOperationsConfig(options.configFilePath);
@@ -362,6 +377,7 @@ export const runWakeInboundRecordedIssues = async (
     ),
     projectRepository: deps.projectRepository,
     issueRepository: deps.issueRepository,
+    issueCommentRepository: deps.issueCommentRepository,
   }).execute({
     projectUrl: operations.projectUrl,
     nowIso: options.nowIso,
@@ -387,6 +403,19 @@ export const runInboundTriageCheck = async (
     'utf8',
   );
   const criteriaText = fs.readFileSync(ingest.criteriaFilePath, 'utf8');
+  const gateModel = config.ingest.workNeedGate?.model ?? null;
+  const gateSystemPrompt =
+    config.ingest.workNeedGate === undefined
+      ? null
+      : buildInboundWorkNeedGateSystemPrompt('', criteriaText);
+  const checkFingerprint = inboundOpusCheckFingerprintOf(
+    inboundOpusCheckFingerprintSourceOf({
+      gateModel,
+      gateSystemPrompt,
+      gateUserPromptTemplate: INBOUND_WORK_NEED_GATE_USER_PROMPT_TEMPLATE,
+      rulesText,
+    }),
+  );
   const taskRepository = options.dryRun
     ? new DryRunInboundTaskRepository({
         reader: deps.taskRepository,
@@ -435,6 +464,7 @@ export const runInboundTriageCheck = async (
     criteriaText,
     project: ingest,
     dryRun: options.dryRun,
+    checkFingerprint,
   });
 };
 export const persistInboundIngestRecords = async (options: {

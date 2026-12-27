@@ -87,12 +87,18 @@ export const useConsoleResource = <T>(
       if (changedKey !== key) return;
       const seeded = cache.peek(key);
       if (seeded === undefined) return;
-      localCopyShown = true;
       setData(seeded);
       setIsLoading(false);
       setIsReadingStoredCopy(false);
       setError(null);
     });
+    const unsubscribeFromRefreshFailure = cache.subscribeToRefreshFailed(
+      (changedKey) => {
+        if (changedKey !== key || stopped) return;
+        setIsUnconfirmedCopy(true);
+        setError(null);
+      },
+    );
     if (existing === undefined) {
       void cache.readLocal(url).then((localCopy) => {
         if (stopped) {
@@ -144,7 +150,9 @@ export const useConsoleResource = <T>(
           JSON.stringify(current) === JSON.stringify(value) ? current : value,
         );
         setError(null);
-        setIsUnconfirmedCopy(cache.wasServedFromLocalCopy(url));
+        setIsUnconfirmedCopy(
+          cache.wasServedFromLocalCopy(url) && !localCopyShown,
+        );
         setIsLoading(false);
         onSuccess?.(value);
       },
@@ -173,6 +181,7 @@ export const useConsoleResource = <T>(
     return () => {
       stopped = true;
       unsubscribeFromSeed();
+      unsubscribeFromRefreshFailure();
       retrying.stop();
     };
   }, [cache, key, url, priorityGate, reuseInMemoryCopy, onSuccess]);

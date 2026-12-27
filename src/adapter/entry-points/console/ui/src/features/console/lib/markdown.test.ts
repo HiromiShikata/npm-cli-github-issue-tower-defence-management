@@ -13,6 +13,16 @@ const stripKey = (segment: ConsoleMarkdownSegment): Record<string, unknown> => {
 };
 
 describe('renderMarkdownToSafeHtml', () => {
+  it('resolves a server attachment image to the local attachment endpoint', () => {
+    const html = renderMarkdownToSafeHtml(
+      '![image](server-attachment:aaaaaaaa-0000-4000-8000-000000000001)',
+    );
+
+    expect(html).toContain(
+      'src="/api/attachment-local?id=aaaaaaaa-0000-4000-8000-000000000001"',
+    );
+  });
+
   it('renders headings and lists', () => {
     const html = renderMarkdownToSafeHtml('# Title\n\n- one\n- two');
     expect(html).toContain('<h1');

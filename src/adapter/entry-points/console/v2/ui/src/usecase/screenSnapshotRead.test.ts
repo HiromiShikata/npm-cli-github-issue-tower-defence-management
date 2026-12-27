@@ -14,6 +14,7 @@ describe('screenSnapshotRead', () => {
       project: { pjcode: 'p', name: 'P', githubProjectUrl: 'u' },
       stories: [],
       items: [],
+      rejectedOperationCount: 0,
     };
     await localStore.screenSnapshotRepository.save(screen);
     expect(await screenSnapshotRead({ localStore })('/p')).toEqual({

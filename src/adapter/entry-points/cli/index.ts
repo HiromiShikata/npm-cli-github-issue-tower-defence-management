@@ -71,6 +71,7 @@ import {
   realSleep,
 } from '../../repositories/issue/githubRateLimitRetry';
 import { LocalCommandIssueAttachmentRepository } from '../../repositories/LocalCommandIssueAttachmentRepository';
+import { LocalCommandDispatchHostLoadRepository } from '../../repositories/LocalCommandDispatchHostLoadRepository';
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import {
@@ -157,6 +158,11 @@ import {
 } from '../console/consoleReadApi';
 import { ensureConsoleRunning } from '../console/ensureConsoleRunning';
 import { DEFAULT_WEB_PORT, startWebServer } from '../console/webServer';
+import {
+  createInTmuxListRefresherBindingsResolver,
+  startInTmuxByHumanListRefresher,
+} from '../console/inTmuxByHumanListRefresher';
+import type { ConsoleWebPushOptions } from '../console/webPush/consoleWebPushOptions';
 import { runServeConsoleDevCommand } from '../console/devEnvironment/serveConsoleDevEnvironment';
 import {
   resolvePreviousConsoleAccessToken,
@@ -351,6 +357,49 @@ type ServeWebOptions = {
   dashboardDataDir?: string;
   dashboardProjectNames?: string;
   fleetConfigFilePath?: string;
+};
+
+const consoleWebPushOptionsFromConfig = (
+  config: ConfigFile,
+): ConsoleWebPushOptions | undefined => {
+  if (config.consoleWebPushEnabled !== true) return undefined;
+  const {
+    consoleWebPushVapidPublicKey: vapidPublicKey,
+    consoleWebPushVapidPrivateKey: vapidPrivateKey,
+    consoleWebPushVapidSubject: vapidSubject,
+  } = config;
+  const missingKeys: string[] = [];
+  const requireConfigString = (key: string, value: unknown): string => {
+    if (typeof value !== 'string' || value.length === 0) {
+      missingKeys.push(key);
+      return '';
+    }
+    return value;
+  };
+  const validVapidPublicKey = requireConfigString(
+    'consoleWebPushVapidPublicKey',
+    vapidPublicKey,
+  );
+  const validVapidPrivateKey = requireConfigString(
+    'consoleWebPushVapidPrivateKey',
+    vapidPrivateKey,
+  );
+  const validVapidSubject = requireConfigString(
+    'consoleWebPushVapidSubject',
+    vapidSubject,
+  );
+  if (missingKeys.length > 0) {
+    console.error(
+      `${missingKeys.join(', ')} is required when consoleWebPushEnabled is true`,
+    );
+    process.exit(1);
+    return undefined;
+  }
+  return {
+    vapidPublicKey: validVapidPublicKey,
+    vapidPrivateKey: validVapidPrivateKey,
+    vapidSubject: validVapidSubject,
+  };
 };
 
 type OwnerCallFileAppendOptions = {
@@ -866,6 +915,7 @@ program
         previousDispatchRecordPathOf(resolveCacheDirectory(null)),
       ),
       os.hostname(),
+      new LocalCommandDispatchHostLoadRepository(localCommandRunner),
     );
 
     const rawAllowedIssueAuthors = config.allowedIssueAuthors;
@@ -1759,13 +1809,27 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     issueRepository,
   );
 
+  startInTmuxByHumanListRefresher({
+    dataDir: inTmuxDataDir,
+    resolveBindings: createInTmuxListRefresherBindingsResolver({
+      pjcodeToProjectUrl,
+      resolveProject,
+      resolveGithubTokenByProjectUrl,
+      onError: (message) => console.error(message),
+    }),
+    intervalMs: 60000,
+    onError: (message) =>
+      console.error(`Failed to refresh in-tmux-by-human list: ${message}`),
+  });
+  const consoleWebPush = consoleWebPushOptionsFromConfig(config);
+
   await startWebServer({
     accessToken,
-    dashboardOnlyAccessToken: config.dashboardOnlyConsoleAccessToken,
     previousAccessToken: previousResolution.previous,
     previousAccessTokens: previousListResolution.previous,
     uiDistDir,
     consoleDataOutputDir,
+    ...(consoleWebPush === undefined ? {} : { consoleWebPush }),
     consoleTimeTrackingSelection: config.consoleTimeTrackingSelection,
     consoleActionStoreDir,
     inTmuxDataDir,
@@ -1784,11 +1848,13 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     liveSessionCloser: liveSessionSidebandInstance,
     liveSessionSideband: liveSessionSidebandInstance,
     resolveIssueRepository,
+    resolveUnqueuedIssueRepository: rawResolveIssueRepository,
     resolveProject,
     isPjcodeConfigured,
     isRepositoryConfigured: (owner, repository) =>
       resolveProjectName(owner, repository) !== null,
     resolveProjectRepository,
+    resolveUnqueuedProjectRepository: rawResolveProjectRepository,
     invalidateProject,
     updateProjectCacheEntry,
     issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(

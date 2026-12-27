@@ -5292,7 +5292,7 @@ describe('GraphqlProjectItemRepository', () => {
 
       await expect(
         repository.clearProjectField('proj-id', 'field-id', 'item-id'),
-      ).resolves.toBeUndefined();
+      ).resolves.toBe('skipped');
 
       expect(mockPost).toHaveBeenCalledTimes(1);
     });

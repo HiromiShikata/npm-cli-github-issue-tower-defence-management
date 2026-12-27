@@ -192,6 +192,7 @@ describe('ProcessInboundMessagesUseCase HTML stylesheet identifiers', () => {
 
     expect(search).toHaveBeenCalledWith(project.taskRepository, '98765432', {
       includeComments: true,
+      includeInboundWrittenComments: true,
     });
     expect(comment).toHaveBeenCalledWith(
       transactionTask.issueUrl,

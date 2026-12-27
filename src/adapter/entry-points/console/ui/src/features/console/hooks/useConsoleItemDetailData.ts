@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
-import { isConsoleServerSideFailure } from '../lib/consoleApi';
+import {
+  isConsoleServerSideFailure,
+  readLocalItemBodyCopy,
+} from '../lib/consoleApi';
 import { readStoredConsoleDetail } from '../lib/consoleDeviceStore';
 import { readConsoleItemDetailMemory } from '../lib/consoleItemDetailMemory';
 import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
@@ -105,8 +108,7 @@ export const useConsoleItemDetailData = (
   const isStoredDetailLoading =
     pjcode !== null && pjcode !== undefined && !storedDetailReady;
   const resourceKey = hasInMemoryDetail || !isStoredDetailLoading ? key : null;
-  const commentsResourceKey =
-    key !== null && caches.comments.peek(key) !== undefined ? key : resourceKey;
+  const commentsResourceKey = key;
   useEffect(() => {
     if (
       item === null ||
@@ -116,7 +118,6 @@ export const useConsoleItemDetailData = (
     )
       return;
     let active = true;
-    setStoredDetailReady(false);
     if (
       key !== null &&
       caches.body.peek(key) !== undefined &&
@@ -126,6 +127,15 @@ export const useConsoleItemDetailData = (
         active = false;
       };
     }
+    setStoredDetailReady(false);
+    void readLocalItemBodyCopy(item.url)
+      .then((body) => {
+        if (!active || body === null) return;
+        if (caches.body.peek(key ?? '') === undefined)
+          caches.body.seed(key ?? '', body, true);
+        setStoredDetailReady(true);
+      })
+      .catch(() => undefined);
     void readStoredConsoleDetail(pjcode, item.projectItemId)
       .then((record: unknown) => {
         if (!active || record === null || typeof record !== 'object') return;
@@ -283,6 +293,7 @@ export const useConsoleItemDetailData = (
   const relatedPullRequests = boardListsRelatedPullRequests
     ? relatedPrs.data
     : EMPTY_RELATED;
+  const hasStoredBody = key !== null && caches.body.peek(key) !== undefined;
   const [stableRelatedPullRequests, setStableRelatedPullRequests] =
     useState(relatedPullRequests);
   if (
@@ -447,7 +458,7 @@ export const useConsoleItemDetailData = (
     body: body.data,
     bodyIsLoading: body.isLoading,
     bodyIsReadingStoredCopy: body.isReadingStoredCopy,
-    bodyError: body.error,
+    bodyError: hasStoredBody ? null : storedDetailReady ? body.error : null,
     comments: comments.data,
     commentsAreLoading: comments.isLoading,
     commentsAreReadingStoredCopy: comments.isReadingStoredCopy,

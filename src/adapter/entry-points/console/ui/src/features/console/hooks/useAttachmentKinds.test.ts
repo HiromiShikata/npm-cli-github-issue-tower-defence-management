@@ -1,6 +1,10 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import * as ReactModule from 'react';
 import {
+  buildAttachmentMediaUrl,
+  storedMediaCacheKeyOf,
+} from '../lib/attachmentMedia';
+import {
   resetAttachmentKindCacheForTests,
   useAttachmentKinds,
 } from './useAttachmentKinds';
@@ -11,6 +15,12 @@ const itemUrl = 'https://github.com/acme/repo/issues/1';
 describe('useAttachmentKinds', () => {
   beforeEach(() => {
     resetAttachmentKindCacheForTests();
+    localStorage.removeItem('console-attachment-kinds-v1');
+    Reflect.deleteProperty(globalThis as Record<string, unknown>, 'caches');
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(globalThis as Record<string, unknown>, 'caches');
   });
 
   it('fetches each URL once and returns the fetched kind', async () => {
@@ -27,6 +37,57 @@ describe('useAttachmentKinds', () => {
     await act(async () => undefined);
     expect(second.result.current.get(videoUrl)).toBe('video');
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { name: 'stored video media', stored: true, expectedKind: 'video' },
+    { name: 'unstored media', stored: false, expectedKind: 'image' },
+  ])('uses the expected source for $name', async ({ stored, expectedKind }) => {
+    const cacheKey = storedMediaCacheKeyOf(
+      buildAttachmentMediaUrl(videoUrl, itemUrl),
+    );
+    expect(cacheKey).not.toBeNull();
+    const storedVideoResponse = {
+      headers: new Map([['content-type', 'video/mp4']]),
+    } as unknown as Response;
+    const responses = new Map<string, Response>();
+    if (stored) responses.set(cacheKey as string, storedVideoResponse);
+    const cache = {
+      match: async (key: RequestInfo) => {
+        const exactKey = typeof key === 'string' ? key : key.toString();
+        return responses.get(exactKey);
+      },
+    };
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: { open: async () => cache },
+    });
+    Object.defineProperty(window, 'caches', {
+      configurable: true,
+      value: { open: async () => cache },
+    });
+    if (stored) {
+      expect(cacheKey).not.toBeNull();
+    }
+    const fetcher = stored
+      ? jest.fn(() => new Promise<never>(() => {}))
+      : jest.fn(async () => ({
+          ok: true,
+          json: async () => ({ kind: 'image' }),
+        }));
+    global.fetch = fetcher as unknown as typeof fetch;
+    const { result } = renderHook(() =>
+      useAttachmentKinds([videoUrl], itemUrl),
+    );
+
+    await waitFor(() =>
+      expect(result.current.get(videoUrl)).toBe(expectedKind),
+    );
+    if (!stored) {
+      expect(fetcher).toHaveBeenCalledWith(
+        expect.stringContaining('/api/attachment-kind'),
+      );
+    }
   });
 
   it('stores other when the request fails', async () => {

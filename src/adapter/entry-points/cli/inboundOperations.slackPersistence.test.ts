@@ -407,6 +407,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
           messageSource: {
             channel: 'slack',
             messageId: 'C1EXAMPLE/1797175800.000000',
+            sentAtIso: '2026-12-13T15:30:00.000Z',
           },
         },
       ],
@@ -885,6 +886,7 @@ describe('persistInboundIngestRecords', () => {
           messageSource: {
             channel: 'slack',
             messageId: 'slack:C1EXAMPLE/1797175800.000000',
+            sentAtIso: '2026-12-13T15:30:00.000Z',
           },
         },
       ],
@@ -975,13 +977,21 @@ describe('persistInboundRecords', () => {
           issueUrl: issueUrls[1],
           recordedAtIso,
           reason: 'actionOnExistingTask',
-          messageSource: { channel: 'slack', messageId: 'existing-task' },
+          messageSource: {
+            channel: 'slack',
+            messageId: 'existing-task',
+            sentAtIso: '2026-12-13T15:30:00.000Z',
+          },
         },
         {
           issueUrl: issueUrls[4],
           recordedAtIso,
           reason: 'threadMatchedWoken',
-          messageSource: { channel: 'slack', messageId: 'thread-matched' },
+          messageSource: {
+            channel: 'slack',
+            messageId: 'thread-matched',
+            sentAtIso: '2026-12-13T15:30:00.000Z',
+          },
         },
       ],
     });

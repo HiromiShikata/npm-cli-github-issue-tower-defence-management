@@ -1,11 +1,16 @@
-import type { ConsoleChangeLog } from '../../domain/consoleChangeLog';
+import type {
+  ConsoleChangeLog,
+  ConsoleLogChange,
+} from '../../domain/consoleChangeLog';
 import {
   consoleOperationKindTargetsProject,
   consoleOperationKinds,
+  consoleOperationRejectionReasons,
   consoleOperationValueParse,
   type ConsoleOperationLedger,
 } from '../../domain/consoleOperation';
 import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
+import type { ConsoleProject } from '../../domain/consoleProject';
 import type { ConsoleStory } from '../../domain/consoleStory';
 
 export class ConsoleV2StoredRecordError extends Error {
@@ -72,17 +77,60 @@ const isStory = (value: unknown): value is ConsoleStory =>
   typeof value.order === 'number' &&
   Number.isInteger(value.order);
 
+const isProject = (value: unknown): value is ConsoleProject => {
+  if (!isRecord(value)) return false;
+  return (
+    isNonEmptyString(value.pjcode) &&
+    typeof value.name === 'string' &&
+    typeof value.githubProjectUrl === 'string' &&
+    (value.assigneeLogin === undefined ||
+      typeof value.assigneeLogin === 'string') &&
+    (value.visibleAssigneeLogins === undefined ||
+      (Array.isArray(value.visibleAssigneeLogins) &&
+        value.visibleAssigneeLogins.every(
+          (login) => typeof login === 'string',
+        ))) &&
+    (value.workflowBlockerStoryName === undefined ||
+      value.workflowBlockerStoryName === null ||
+      typeof value.workflowBlockerStoryName === 'string') &&
+    (value.statusOptions === undefined ||
+      (Array.isArray(value.statusOptions) &&
+        value.statusOptions.every(
+          (option) =>
+            isRecord(option) &&
+            typeof option.name === 'string' &&
+            typeof option.color === 'string',
+        ))) &&
+    (value.agentOptions === undefined ||
+      (Array.isArray(value.agentOptions) &&
+        value.agentOptions.every(
+          (option) =>
+            isRecord(option) &&
+            isNonEmptyString(option.agentOptionId) &&
+            typeof option.name === 'string' &&
+            typeof option.color === 'string',
+        ))) &&
+    (value.nameWithOwner === undefined ||
+      typeof value.nameWithOwner === 'string') &&
+    (value.maximumPreparingIssuesCount === undefined ||
+      value.maximumPreparingIssuesCount === null ||
+      (typeof value.maximumPreparingIssuesCount === 'number' &&
+        Number.isInteger(value.maximumPreparingIssuesCount)))
+  );
+};
+
 const isConsoleChange = (value: unknown): boolean => {
   if (!isRecord(value) || typeof value.kind !== 'string') return false;
   if (value.kind === 'delete') return isNonEmptyString(value.projectItemId);
   if (value.kind === 'upsert') return isProjectItem(value.projectItem);
+  if (value.kind === 'upsertProject') return isProject(value.project);
   if (value.kind === 'upsertStory') return isStory(value.story);
   return value.kind === 'deleteStory' && isNonEmptyString(value.storyOptionId);
 };
 
 export const isConsoleChangeLog = (
   value: unknown,
-): value is ConsoleChangeLog => {
+): value is ConsoleChangeLog<ConsoleLogChange> => {
   if (!isRecord(value)) return false;
   if (
     !isNonEmptyString(value.projectCode) ||
@@ -131,10 +179,12 @@ export const isConsoleOperationLedger = (
           consoleOperationKindTargetsProject(operationKind))) &&
       parsedValue.kind === 'parsed' &&
       parsedValue.value.kind === operationKind &&
-      (outcome.kind === 'applied' ||
+      (outcome.kind === 'applying' ||
+        outcome.kind === 'applied' ||
         (outcome.kind === 'rejected' &&
-          (outcome.reason === 'projectItemClosedElsewhere' ||
-            outcome.reason === 'projectItemNotFound')))
+          consoleOperationRejectionReasons.some(
+            (reason) => reason === outcome.reason,
+          )))
     );
   });
 };

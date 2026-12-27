@@ -7,8 +7,13 @@ import {
   useState,
 } from 'react';
 import { createPortal } from 'react-dom';
+import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
-import { recordVideoShownWhenLoaded } from '../../lib/consoleVideoPrefetch';
+import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
+import {
+  lookupRetainedStoredVideo,
+  recordVideoShownWhenLoaded,
+} from '../../lib/consoleVideoPrefetch';
 import {
   type ImageProxyUrlBuilder,
   rewriteGitHubImageSources,
@@ -41,7 +46,7 @@ export type ConsoleMarkdownViewProps = {
   body: string;
   deferRendering?: boolean;
   mermaidFrameSource?: string;
-  mermaidFrameDocument?: string | null;
+  mermaidFrameDocument?: MermaidFrameDocumentState;
   buildImageProxyUrl?: ImageProxyUrlBuilder;
   itemUrl?: string;
   renderReferenceLink?: ConsoleReferenceLinkRenderer;
@@ -273,6 +278,8 @@ const ConsoleMarkdownHtmlBlock = ({
     [],
   );
   const [imageMounts, setImageMounts] = useState<ImageMount[]>([]);
+  const mountMediaReleaseRef = useRef<(() => void) | null>(null);
+  const pendingImageMountsRef = useRef<ImageMount[] | null>(null);
 
   const latestOnCheckboxToggleRef = useRef(onCheckboxToggle);
   useLayoutEffect(() => {
@@ -285,9 +292,49 @@ const ConsoleMarkdownHtmlBlock = ({
     if (container === null) {
       return;
     }
+    mountMediaReleaseRef.current?.();
+    mountMediaReleaseRef.current =
+      sharedConsoleRequestPriorityGate.beginForegroundMedia();
     container.innerHTML = html;
-    container.querySelectorAll('video').forEach(recordVideoShownWhenLoaded);
-    setImageMounts(collectImageMounts(container));
+    const foregroundMediaReleases: Array<() => void> = [];
+    container.querySelectorAll('video').forEach((video) => {
+      const proxyUrl = video.getAttribute('src');
+      const retainedVideo =
+        proxyUrl === null ? null : lookupRetainedStoredVideo(proxyUrl);
+      if (retainedVideo !== null) {
+        for (const attribute of Array.from(retainedVideo.attributes)) {
+          if (attribute.name !== 'src') {
+            retainedVideo.removeAttribute(attribute.name);
+          }
+        }
+        for (const attribute of video.attributes) {
+          if (attribute.name !== 'src') {
+            retainedVideo.setAttribute(attribute.name, attribute.value);
+          }
+        }
+        video.replaceWith(retainedVideo);
+      }
+      const displayedVideo = retainedVideo ?? video;
+      recordVideoShownWhenLoaded(displayedVideo);
+      const releaseForegroundMedia =
+        sharedConsoleRequestPriorityGate.beginForegroundMedia();
+      const releaseWhenLoaded = (): void => {
+        releaseForegroundMedia();
+        displayedVideo.removeEventListener('loadeddata', releaseWhenLoaded);
+        displayedVideo.removeEventListener('error', releaseWhenLoaded);
+      };
+      displayedVideo.addEventListener('loadeddata', releaseWhenLoaded, {
+        once: true,
+      });
+      displayedVideo.addEventListener('error', releaseWhenLoaded, {
+        once: true,
+      });
+      if (displayedVideo.readyState >= 2) releaseWhenLoaded();
+      foregroundMediaReleases.push(releaseForegroundMedia);
+    });
+    const nextImageMounts = collectImageMounts(container);
+    pendingImageMountsRef.current = nextImageMounts;
+    setImageMounts(nextImageMounts);
     setCodeBlockMounts(collectCodeBlockMounts(container));
     setInlineCodeMounts(collectInlineCodeMounts(container));
     setReferenceMounts(
@@ -295,14 +342,29 @@ const ConsoleMarkdownHtmlBlock = ({
         ? []
         : collectReferenceMounts(container),
     );
-    return attachCheckboxClickHandlers(
+    const detachCheckboxClickHandlers = attachCheckboxClickHandlers(
       container,
       isCheckboxToggleHandlerPresent
         ? (checkboxIndex, checked) =>
             latestOnCheckboxToggleRef.current?.(checkboxIndex, checked)
         : undefined,
     );
+    return () => {
+      detachCheckboxClickHandlers();
+      foregroundMediaReleases.forEach((release) => {
+        release();
+      });
+      mountMediaReleaseRef.current?.();
+      mountMediaReleaseRef.current = null;
+    };
   }, [html, renderReferenceLink, isCheckboxToggleHandlerPresent]);
+
+  useLayoutEffect(() => {
+    if (imageMounts !== pendingImageMountsRef.current) return;
+    pendingImageMountsRef.current = null;
+    mountMediaReleaseRef.current?.();
+    mountMediaReleaseRef.current = null;
+  }, [imageMounts]);
 
   return (
     <div ref={containerRef} className="console-markdown">

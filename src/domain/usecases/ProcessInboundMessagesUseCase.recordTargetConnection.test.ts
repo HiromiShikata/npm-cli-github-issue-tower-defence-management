@@ -124,6 +124,7 @@ describe('ProcessInboundMessagesUseCase record target connection', () => {
 
       expect(search).toHaveBeenCalledWith(project.taskRepository, '12345678', {
         includeComments: true,
+        includeInboundWrittenComments: true,
       });
       expect(comment).not.toHaveBeenCalled();
       expect(result.outcomes[0]?.outcome).toBe('ignored');
@@ -141,6 +142,7 @@ describe('ProcessInboundMessagesUseCase record target connection', () => {
 
     expect(search).toHaveBeenCalledWith(project.taskRepository, '12345678', {
       includeComments: true,
+      includeInboundWrittenComments: true,
     });
     expect(comment).not.toHaveBeenCalledWith(
       identifierTask.issueUrl,

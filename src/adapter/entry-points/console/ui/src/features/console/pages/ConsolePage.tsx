@@ -103,6 +103,7 @@ import {
   buildBoardImageGroups,
   buildBoardItemUrls,
 } from '../lib/consoleImagePrefetch';
+import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../lib/consoleTimings';
 import {
@@ -1571,6 +1572,19 @@ export const ConsolePage = () => {
   );
 
   useConsoleDetailPrefetch(caches, selectedItem, pendingItems);
+  const nextOpenedItemUrl =
+    selectedItem === null ? (pendingItems[0]?.url ?? null) : null;
+  useEffect(() => {
+    if (nextOpenedItemUrl === null) return;
+    void warmStoredConsoleItemVideos(nextOpenedItemUrl).catch(
+      (cause: unknown) => {
+        console.warn(
+          `Failed to warm stored videos for ${nextOpenedItemUrl}:`,
+          cause,
+        );
+      },
+    );
+  }, [nextOpenedItemUrl]);
   useConsoleImageProtection(
     allBoardItemUrls,
     selectedItem,

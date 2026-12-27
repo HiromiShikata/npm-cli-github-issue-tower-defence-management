@@ -33,7 +33,10 @@ export type ConfigFile = {
   consoleDataOutputDir?: string;
   workerHostsPath?: string;
   consoleAccessToken?: string;
-  dashboardOnlyConsoleAccessToken?: string;
+  consoleWebPushEnabled?: boolean;
+  consoleWebPushVapidPublicKey?: string;
+  consoleWebPushVapidPrivateKey?: string;
+  consoleWebPushVapidSubject?: string;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   previousConsoleAccessToken?: string;
   previousConsoleAccessTokenExpiresAt?: string;
@@ -72,6 +75,10 @@ export type LocalOnlyConfigKey =
   | 'agentDefinitionsDirectoryPath'
   | 'consoleDataOutputDir'
   | 'consoleTimeTrackingSelection'
+  | 'consoleWebPushEnabled'
+  | 'consoleWebPushVapidPublicKey'
+  | 'consoleWebPushVapidPrivateKey'
+  | 'consoleWebPushVapidSubject'
   | 'workerHostsPath';
 
 export type ProjectReadmeConfig = Omit<ConfigFile, LocalOnlyConfigKey>;
@@ -88,6 +95,12 @@ const getStringValue = (
   const value = obj[key];
   return typeof value === 'string' ? value : undefined;
 };
+
+const getBooleanValue = (
+  obj: Record<string, unknown>,
+  key: string,
+): boolean | undefined =>
+  typeof obj[key] === 'boolean' ? obj[key] : undefined;
 
 const getNumberValue = (
   obj: Record<string, unknown>,
@@ -345,9 +358,18 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
       consoleDataOutputDir: getStringValue(parsed, 'consoleDataOutputDir'),
       workerHostsPath: getStringValue(parsed, 'workerHostsPath'),
       consoleAccessToken: getStringValue(parsed, 'consoleAccessToken'),
-      dashboardOnlyConsoleAccessToken: getStringValue(
+      consoleWebPushEnabled: getBooleanValue(parsed, 'consoleWebPushEnabled'),
+      consoleWebPushVapidPublicKey: getStringValue(
         parsed,
-        'dashboardOnlyConsoleAccessToken',
+        'consoleWebPushVapidPublicKey',
+      ),
+      consoleWebPushVapidPrivateKey: getStringValue(
+        parsed,
+        'consoleWebPushVapidPrivateKey',
+      ),
+      consoleWebPushVapidSubject: getStringValue(
+        parsed,
+        'consoleWebPushVapidSubject',
       ),
       consoleTimeTrackingSelection:
         getConsoleTimeTrackingSelectionValue(parsed),
@@ -553,6 +575,17 @@ export const mergeConfigs = (
   workerHostsPath: cliOverrides.workerHostsPath ?? configFile.workerHostsPath,
   consoleAccessToken:
     cliOverrides.consoleAccessToken ?? configFile.consoleAccessToken,
+  consoleWebPushEnabled:
+    cliOverrides.consoleWebPushEnabled ?? configFile.consoleWebPushEnabled,
+  consoleWebPushVapidPublicKey:
+    cliOverrides.consoleWebPushVapidPublicKey ??
+    configFile.consoleWebPushVapidPublicKey,
+  consoleWebPushVapidPrivateKey:
+    cliOverrides.consoleWebPushVapidPrivateKey ??
+    configFile.consoleWebPushVapidPrivateKey,
+  consoleWebPushVapidSubject:
+    cliOverrides.consoleWebPushVapidSubject ??
+    configFile.consoleWebPushVapidSubject,
   consoleTimeTrackingSelection:
     cliOverrides.consoleTimeTrackingSelection ??
     configFile.consoleTimeTrackingSelection,
@@ -804,7 +837,7 @@ type ProjectReadmeDiskCache = {
   readme: string | null;
 };
 
-const isProjectReadmeDiskCache = (
+export const isProjectReadmeDiskCache = (
   value: unknown,
 ): value is ProjectReadmeDiskCache => {
   if (!isRecord(value)) return false;
@@ -830,7 +863,7 @@ export const resetProjectReadmeInMemoryCacheForTesting = (): void => {
   projectReadmeInMemoryCache.clear();
 };
 
-const projectReadmeDiskCacheKey = (projectUrl: string): string => {
+export const projectReadmeDiskCacheKey = (projectUrl: string): string => {
   const urlParts = projectUrl.split('/');
   const projectNumber = urlParts[urlParts.length - 1];
   const owner = urlParts[urlParts.length - 3];

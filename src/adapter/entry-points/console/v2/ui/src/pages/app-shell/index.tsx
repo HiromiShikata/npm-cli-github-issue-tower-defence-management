@@ -1,4 +1,4 @@
-import { Outlet, useParams } from '@tanstack/react-router';
+import { Outlet, useLocation, useParams } from '@tanstack/react-router';
 import { useEffect, useState } from 'react';
 import {
   readStoredConsoleVersionValue,
@@ -17,13 +17,14 @@ export const AppShell = () => {
     tabSegment?: string;
   };
   const pjcode = params.pjcode ?? '';
+  const screenUrl = useLocation({ select: (location) => location.pathname });
   const parsedTabName = parseProjectTabName(params.tabSegment ?? '');
   const tabName = parsedTabName ?? 'TodoByHuman';
   const isKnownTab = params.tabSegment === undefined || parsedTabName !== null;
   const [selectedVersion, setSelectedVersion] = useState(() =>
     parseConsoleVersionPreference(readStoredConsoleVersionValue()),
   );
-  const rejectedOperationCount = useRejectedOperationCount(pjcode);
+  const rejectedOperationCount = useRejectedOperationCount(pjcode, screenUrl);
 
   useEffect(() => {
     if (!isKnownTab || pjcode === '') return;

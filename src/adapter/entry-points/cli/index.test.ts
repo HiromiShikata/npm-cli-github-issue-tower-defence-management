@@ -25,6 +25,8 @@ import {
   parseDashboardProjectNames,
 } from './index';
 import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { mock } from 'jest-mock-extended';
 import { NotifyFinishedIssuePreparationUseCase } from '../../../domain/usecases/NotifyFinishedIssuePreparationUseCase';
 import { CheckIssueReviewReadinessUseCase } from '../../../domain/usecases/CheckIssueReviewReadinessUseCase';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
@@ -5798,6 +5800,32 @@ ${removedSettingName}: 'claude-sonnet-4-6'
             resolveProjectKeyForRepositoryOwner(repositoryOwner),
         })),
       ).toEqual(repositoryOwnerToExpectedProjectKey);
+    });
+
+    it('should pass the raw repository resolvers to the V2 web server', async () => {
+      const rawIssueRepository = mock<IssueRepository>();
+      const rawResolveIssueRepository = jest.fn<IssueRepository, [string]>(
+        () => rawIssueRepository,
+      );
+      jest
+        .mocked(buildReadIssueRepositoryResolver)
+        .mockResolvedValueOnce(rawResolveIssueRepository);
+
+      await runServeWebWithConfig({});
+
+      const callArg = mockStartWebServer.mock.calls[0][0];
+      expect(callArg.resolveUnqueuedIssueRepository).toBe(
+        rawResolveIssueRepository,
+      );
+      expect(callArg.resolveUnqueuedIssueRepository).not.toBe(
+        callArg.resolveIssueRepository,
+      );
+      expect(callArg.resolveUnqueuedProjectRepository).toEqual(
+        expect.any(Function),
+      );
+      expect(callArg.resolveUnqueuedProjectRepository).not.toBe(
+        callArg.resolveProjectRepository,
+      );
     });
 
     it('should pass no app private key paths to the console read issue repository resolver when only the top-level githubAppPrivateKeyPaths is set', async () => {

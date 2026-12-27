@@ -1,3 +1,202 @@
+# [2.308.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.307.1...v2.308.0) (2026-12-27)
+
+### Features
+
+* **console:** keep V1 lists synced in the background with web push ([#4423](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4423)) ([3d18b97](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/3d18b97c887dba9d62b536bff39fdcf6faabf78c))
+
+## [2.307.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.307.0...v2.307.1) (2026-12-27)
+
+### Bug Fixes
+
+* **preparation:** admit dispatch hosts by CPU load before moving issues to Preparation ([#4428](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4428)) ([31b7aab](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/31b7aab94e6718427cd5c6c60f6933fa19924deb))
+
+# [2.307.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.306.2...v2.307.0) (2026-12-27)
+
+### Bug Fixes
+
+* **dispatch-loop:** escalate only when the latest report adds no new evidence ([#4420](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4420)) ([948cf27](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/948cf27d7a5d5de744294fe9a0bb26b8bc62a98b))
+
+### Features
+
+* **console-v2:** deliver project settings and the projects route ([#4414](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4414)) ([79231b3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/79231b3d8fdafc17007d44a190e89782f4ab5cbd))
+
+## [2.306.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.306.1...v2.306.2) (2026-12-27)
+
+### Bug Fixes
+
+* **console-v2-ui:** default branch: Console V2 UI CI failure ([#4433](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4433)) ([c094ead](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c094ead7e4bfb3ee04a1bee012a380c6855e96e7))
+* **inbound:** treat work-need gate input as untrusted data ([#4429](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4429)) ([6f22ae6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6f22ae69a73c38896516e27d485e22c7be73ea67))
+
+## [2.306.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.306.0...v2.306.1) (2026-12-26)
+
+### Bug Fixes
+
+* **inbound:** drop wake reservations answered by agent reports and skip duplicate follow-up records ([#4421](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4421)) ([e8d4232](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e8d42320e3625e573a3902bdbc18c478fcce0f06))
+
+# [2.306.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.4...v2.306.0) (2026-12-26)
+
+### Bug Fixes
+
+* **intmux:** drop in-tmux-by-human entries whose live status left the list ([#4424](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4424)) ([b7a385c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/b7a385c2e1b98ad52c603b210d8d100bb79b93e5))
+
+### Features
+
+* **console-v2:** add the V2 item detail page ([#4381](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4381)) ([bcb0752](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/bcb0752d4ee91fd69cb3b339e5d78d4003999ffb))
+
+## [2.305.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.3...v2.305.4) (2026-12-26)
+
+### Bug Fixes
+
+* **inbound:** never route an inbound message to a rule-fix task ([#4426](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4426)) ([fdcb2d9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fdcb2d924355924d8bd1a11b62d89d5f8ff0fdf8))
+
+## [2.305.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.2...v2.305.3) (2026-12-26)
+
+### Bug Fixes
+
+* **inbound:** keep header-less thread match for a task recording the same sender ([#4425](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4425)) ([82b7ef6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/82b7ef67c6d2f8ae7b39bdb371598d9714e8d33f))
+
+## [2.305.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.1...v2.305.2) (2026-12-26)
+
+### Bug Fixes
+
+* **inbound:** include inbound-record comments in identifier search ([#4416](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4416)) ([66f632b](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/66f632b105aaad716a38b84dc804fb8ee01b2b1d))
+
+## [2.305.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.305.0...v2.305.1) (2026-12-26)
+
+### Bug Fixes
+
+* **inbound:** classify login-related notices as work-needed in the work-need gate ([#4422](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4422)) ([6ce6434](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/6ce643484ee0d10eff1ffaa02390d9dd689a3ff8))
+
+# [2.305.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.304.0...v2.305.0) (2026-12-26)
+
+### Bug Fixes
+
+* **console:** remove the dashboard-only access token for tdpm.txt ([#4419](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4419)) ([21a1f02](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/21a1f026abbffcf8138de836d4cfe332856a9693))
+
+### Features
+
+* **console-v2:** record an uploaded attachment on the operation ledger entry ([#4418](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4418)) ([fa6f9f7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/fa6f9f7210339a301384e7dc788a52eb729f43f1))
+
+# [2.304.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.303.1...v2.304.0) (2026-12-26)
+
+### Features
+
+* **console-v2:** connect the V2 UI to the server and start the sync worker ([#4362](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4362)) ([8fb5dc4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/8fb5dc4010ab9fb42f272b7afc6aff7e719354c2))
+
+## [2.303.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.303.0...v2.303.1) (2026-12-26)
+
+### Performance Improvements
+
+* **console:** start reading the saved lists at page load ([#4412](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4412)) ([1f313b4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/1f313b458b6594196002785532ebe176e9f85aa7))
+
+# [2.303.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.302.2...v2.303.0) (2026-12-26)
+
+### Bug Fixes
+
+* **console-v2:** draw the header rejected count from the pinned screen snapshot ([#4343](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4343)) ([d7b2d34](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d7b2d34ac7839f20585987fe0e7f19ca3844e84a))
+
+### Features
+
+* **console-v2:** deliver project patches and generated time from the read use cases ([#4379](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4379)) ([f4a70fb](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f4a70fb491d1de1ca9ce6fa9079a5a03fac097b2))
+
+## [2.302.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.302.1...v2.302.2) (2026-12-26)
+
+### Bug Fixes
+
+* **console:** show on-screen media ahead of background prefetch and resolve attachment placeholders ([#4313](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4313)) ([f1bae62](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/f1bae62e28a4a0b5b3eb6c010f685994e39a389c))
+
+## [2.302.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.302.0...v2.302.1) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** show the enlarged Mermaid diagram without re-rendering ([#4407](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4407)) ([9103788](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/91037884de470397c70eb9935d60529669e9db02))
+* **inbound:** count opus checks only when records were examined and reset on gate or rules change ([#4409](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4409)) ([9030ee1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/9030ee1013c956cc4818607d489c945d6fa79f66))
+
+# [2.302.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.9...v2.302.0) (2026-12-25)
+
+### Features
+
+* **inbound:** overlap Gmail pull with processing and bound lookup concurrency ([#4395](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4395)) ([732ad21](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/732ad215991001525914cea00700a0c3628f00ab))
+
+## [2.301.9](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.8...v2.301.9) (2026-12-25)
+
+### Bug Fixes
+
+* **inbound:** give the work-need gate the triage criteria so action items need work ([#4406](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4406)) ([ff3699a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ff3699a079cf7c8762a29e37fe8f08bde08cef54))
+
+## [2.301.8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.7...v2.301.8) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** keep item detail and image prefetches within their windows ([#4405](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4405)) ([c2cb0ef](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c2cb0ef53f4f70719aed59b00603f65cdb401bc1))
+
+## [2.301.7](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.6...v2.301.7) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** start opened item comments before the stored detail read ([#4404](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4404)) ([d4fb2c0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d4fb2c030edfbd7b913d62a3bfc9bf43b3b5666e))
+
+## [2.301.6](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.5...v2.301.6) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** stabilize offline Mermaid diagram rendering ([#4387](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4387)) ([558de58](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/558de58a7331fb6f2e51c5725b2d606508eaae00))
+* **inbound:** record replies on mention-found tasks only for their parties ([#4394](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4394)) ([2e344a3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/2e344a3f7b512e0fc2f5f5772335c6bf6ae220b3))
+
+## [2.301.5](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.4...v2.301.5) (2026-12-25)
+
+### Bug Fixes
+
+* **console-ui:** make offline submit bar header e2e deterministic ([#4402](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4402)) ([ad77f48](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/ad77f484c45638f367061c5d7a8a4aec399be9ca))
+* **inbound:** treat service outage and end-of-support notices as needing work ([#4403](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4403)) ([764ad1a](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/764ad1a654445fdbcbbb8ed4b51f261a9d3487a9))
+
+## [2.301.4](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.3...v2.301.4) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** record remote address when the request is received ([#4401](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4401)) ([d6ca101](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/d6ca10138810eddf124eacf07fa8f11a62755876))
+
+## [2.301.3](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.2...v2.301.3) (2026-12-25)
+
+### Bug Fixes
+
+* **inbound:** keep sent-record fanout copies out of triage records ([#4400](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4400)) ([e20f369](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/e20f3699e422bf5f40462a013adb6025b7ba7748))
+
+## [2.301.2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.1...v2.301.2) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** log no status for requests aborted before response headers ([#4399](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4399)) ([0c96978](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0c969782dda98dc0307dd476d27596cc26e95a3c))
+
+## [2.301.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.301.0...v2.301.1) (2026-12-25)
+
+### Bug Fixes
+
+* **console:** sync Status from status labels every minute ([#4393](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4393)) ([c4a08b0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/c4a08b040f9ffcc7ff29a3f978d8af38f18c3da4))
+
+# [2.301.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.300.1...v2.301.0) (2026-12-25)
+
+### Features
+
+* **console:** log one line per request and UTC consoleAuth timestamps ([#4397](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4397)) ([193860c](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/193860c3c8c6b40f0272d47a815251d9d1e72919))
+
+## [2.300.1](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.300.0...v2.300.1) (2026-12-25)
+
+### Bug Fixes
+
+* **subagent-count:** count native-binary Codex and worker-session Agent subagents ([#4392](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4392)) ([0999ae8](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0999ae82700e5d28426e7cc3f75f17ff0aea2438))
+
+# [2.300.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.299.0...v2.300.0) (2026-12-25)
+
+### Features
+
+* **console-v2:** add server write path for operations ([#4367](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4367)) ([a90879f](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/a90879f63d79a514e323a879a248ad48979a6f4e))
+* **inbound:** gate inbound messages on whether they need work ([#4280](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4280)) ([45d5ae2](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/45d5ae2a22f2840e679fd2322b84b50d50be2478))
+
+### Performance Improvements
+
+* **console:** paint the leading list rows first and keep browser E2E jobs within their time limit ([#4380](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/4380)) ([0a83100](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/commit/0a83100b69cd52d28fb6ccd07894cc501e297fe3))
+
 # [2.299.0](https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/compare/v2.298.2...v2.299.0) (2026-12-25)
 
 ### Bug Fixes

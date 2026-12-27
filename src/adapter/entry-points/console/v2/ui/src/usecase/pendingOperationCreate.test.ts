@@ -37,6 +37,16 @@ describe('pendingOperationCreate', () => {
     const clock = createInMemoryClock();
     await localStore.projectRepository.save(project);
     await localStore.projectItemRepository.replaceAll('p', [item]);
+    await localStore.pendingOperationRepository.save('p', {
+      operationId: 'rejected',
+      kind: 'Status',
+      projectItemId: 'item-1',
+      value: { statusName: 'Done', commentBody: null },
+      state: 'Rejected',
+      attemptCount: 1,
+      rejectionReason: 'invalid',
+      createdAt: clock.now(),
+    });
     const result = await pendingOperationCreate({ localStore, clock })({
       pjcode: 'p',
       screenUrl: '/p',
@@ -47,6 +57,7 @@ describe('pendingOperationCreate', () => {
       screen: {
         snapshot: { screenUrl: '/p', revision: 0 },
         items: [{ status: 'new' }],
+        rejectedOperationCount: 1,
       },
     });
     expect(

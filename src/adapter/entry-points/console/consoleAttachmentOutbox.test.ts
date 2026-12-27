@@ -79,6 +79,44 @@ type ExecuteWrite = (
   body: Record<string, unknown>,
 ) => Promise<ConsoleOperationResponse>;
 
+const originalRename = fs.rename;
+
+const observeAttachmentRecordRenames = (delayMs = 0) => {
+  let attachmentRecordRenames = 0;
+  const waiters = new Map<number, () => void>();
+  const renameSpy = jest
+    .spyOn(fs, 'rename')
+    .mockImplementation(async (source, target) => {
+      if (
+        String(target).endsWith('.json') &&
+        String(target).includes('/attachments/') &&
+        delayMs > 0
+      )
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      const result = await originalRename(source, target);
+      if (
+        String(target).endsWith('.json') &&
+        String(target).includes('/attachments/')
+      ) {
+        attachmentRecordRenames += 1;
+        for (const [expected, resolve] of waiters) {
+          if (attachmentRecordRenames >= expected) {
+            waiters.delete(expected);
+            resolve();
+          }
+        }
+      }
+      return result;
+    });
+  return {
+    renameSpy,
+    waitForAttachmentRecordRenames: (expected: number): Promise<void> => {
+      if (attachmentRecordRenames >= expected) return Promise.resolve();
+      return new Promise((resolve) => waiters.set(expected, resolve));
+    },
+  };
+};
+
 describe('console attachment outbox', () => {
   const executeWrite = (): jest.MockedFunction<ExecuteWrite> =>
     jest
@@ -92,6 +130,8 @@ describe('console attachment outbox', () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames(100);
     try {
       let now = 1_700_000_000_000;
       const outbox = new ConsoleAttachmentOutbox({
@@ -131,6 +171,7 @@ describe('console attachment outbox', () => {
       });
 
       const markdown = markdownFromUploadResponse(uploadResponse);
+      await waitForAttachmentRecordRenames(2);
       const commentResponse = await handleComment(context, {
         pjcode: 'acme',
         url: issueUrl,
@@ -161,6 +202,7 @@ describe('console attachment outbox', () => {
       );
       expect(uploadAttachment).toHaveBeenCalledTimes(2);
     } finally {
+      renameSpy?.mockRestore();
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -169,6 +211,8 @@ describe('console attachment outbox', () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames();
     try {
       let now = 1_700_000_000_000;
       const outbox = new ConsoleAttachmentOutbox({
@@ -197,6 +241,7 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         files: [{ fileName: 'a.txt', contentBase64: 'AQI=' }],
       });
+      await waitForAttachmentRecordRenames(2);
       const writes = executeWrite();
       now += 89_999;
       await outbox.processDue({ uploadAttachment, executeWrite: writes });
@@ -220,6 +265,7 @@ describe('console attachment outbox', () => {
       }
       expect(uploadAttachment).toHaveBeenCalled();
     } finally {
+      renameSpy.mockRestore();
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -229,17 +275,27 @@ describe('console attachment outbox', () => {
       join(tmpdir(), 'console-attachment-outbox-'),
     );
     let resolveUpload!: (result: IssueAttachmentUploadResult[]) => void;
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames(100);
+    let uploadSettled = false;
     try {
       const outbox = new ConsoleAttachmentOutbox({
         directory,
         inlineUploadWaitMs: 0,
       });
-      const upload = uploadMock().mockImplementation(
-        () =>
-          new Promise<IssueAttachmentUploadResult[]>((resolve) => {
-            resolveUpload = resolve;
-          }),
-      ) satisfies jest.MockedFunction<
+      let uploadStarted!: () => void;
+      const uploadStartedPromise = new Promise<void>((resolve) => {
+        uploadStarted = resolve;
+      });
+      const upload = uploadMock().mockImplementation(() => {
+        uploadStarted();
+        return new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+          resolveUpload = (result) => {
+            uploadSettled = true;
+            resolve(result);
+          };
+        });
+      }) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const responsePromise = handleAttachmentUpload(
@@ -251,11 +307,13 @@ describe('console attachment outbox', () => {
         },
       );
 
-      const returnedImmediately = await Promise.race([
-        responsePromise.then(() => true),
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 50)),
-      ]);
+      await uploadStartedPromise;
+      const returnedImmediately = await responsePromise.then(
+        () => !uploadSettled,
+      );
       expect(returnedImmediately).toBe(true);
+      const response = await responsePromise;
+      expect(response.body).toMatchObject({ ok: true });
       resolveUpload([
         {
           fileName: 'a.txt',
@@ -264,7 +322,9 @@ describe('console attachment outbox', () => {
         },
       ]);
       await responsePromise;
+      await waitForAttachmentRecordRenames(2);
     } finally {
+      renameSpy?.mockRestore();
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -274,18 +334,28 @@ describe('console attachment outbox', () => {
       join(tmpdir(), 'console-attachment-outbox-'),
     );
     let resolveUpload!: (result: IssueAttachmentUploadResult[]) => void;
+    let uploadSettled = false;
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames(250);
     try {
       const first = new ConsoleAttachmentOutbox({
         directory,
         inlineUploadWaitMs: 0,
       });
+      let uploadStarted!: () => void;
+      const uploadStartedPromise = new Promise<void>((resolve) => {
+        uploadStarted = resolve;
+      });
       const upload = uploadMock()
-        .mockImplementationOnce(
-          () =>
-            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
-              resolveUpload = resolve;
-            }),
-        )
+        .mockImplementationOnce(() => {
+          uploadStarted();
+          return new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+            resolveUpload = (result) => {
+              uploadSettled = true;
+              resolve(result);
+            };
+          });
+        })
         .mockResolvedValue([]) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
@@ -297,10 +367,10 @@ describe('console attachment outbox', () => {
           files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
         },
       );
-      const returnedImmediately = await Promise.race([
-        responsePromise.then(() => true),
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 50)),
-      ]);
+      await uploadStartedPromise;
+      const returnedImmediately = await responsePromise.then(
+        () => !uploadSettled,
+      );
       expect(returnedImmediately).toBe(true);
       const response = await responsePromise;
       const placeholder = markdownFromUploadResponse(response);
@@ -316,7 +386,7 @@ describe('console attachment outbox', () => {
           markdown: '![image.png](https://github.com/user-attachments/image)',
         },
       ]);
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await waitForAttachmentRecordRenames(2);
 
       const restarted = new ConsoleAttachmentOutbox({ directory });
       const write = executeWrite();
@@ -334,6 +404,7 @@ describe('console attachment outbox', () => {
       );
     } finally {
       resolveUpload?.([]);
+      renameSpy.mockRestore();
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -342,8 +413,19 @@ describe('console attachment outbox', () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames();
     let resolveFirst!: (result: IssueAttachmentUploadResult[]) => void;
     let resolveSecond!: (result: IssueAttachmentUploadResult[]) => void;
+    let secondUploadSettled = false;
+    let firstUploadStarted!: () => void;
+    let secondUploadStarted!: () => void;
+    const firstUploadStartedPromise = new Promise<void>((resolve) => {
+      firstUploadStarted = resolve;
+    });
+    const secondUploadStartedPromise = new Promise<void>((resolve) => {
+      secondUploadStarted = resolve;
+    });
     try {
       let now = 1_700_000_000_000;
       const outbox = new ConsoleAttachmentOutbox({
@@ -353,18 +435,21 @@ describe('console attachment outbox', () => {
       });
       const upload = uploadMock()
         .mockRejectedValueOnce(new Error('initial failure'))
-        .mockImplementationOnce(
-          () =>
-            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
-              resolveFirst = resolve;
-            }),
-        )
-        .mockImplementationOnce(
-          () =>
-            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
-              resolveSecond = resolve;
-            }),
-        ) satisfies jest.MockedFunction<
+        .mockImplementationOnce(() => {
+          firstUploadStarted();
+          return new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+            resolveFirst = resolve;
+          });
+        })
+        .mockImplementationOnce(() => {
+          secondUploadStarted();
+          return new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+            resolveSecond = (result) => {
+              secondUploadSettled = true;
+              resolve(result);
+            };
+          });
+        }) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const context = makeContext(outbox, upload);
@@ -379,28 +464,24 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         body: `First ${firstPlaceholder}`,
       });
+      await waitForAttachmentRecordRenames(2);
       now += 30_000;
       const write = executeWrite();
       const processing = outbox.processDue({
         uploadAttachment: upload,
         executeWrite: write,
       });
-      for (
-        let attempt = 0;
-        upload.mock.calls.length < 2 && attempt < 20;
-        attempt++
-      )
-        await new Promise((resolve) => setTimeout(resolve, 10));
+      await firstUploadStartedPromise;
 
       const secondResponsePromise = handleAttachmentUpload(context, {
         pjcode: 'acme',
         url: issueUrl,
         files: [{ fileName: 'second.txt', contentBase64: 'AgM=' }],
       });
-      const secondReturnedImmediately = await Promise.race([
-        secondResponsePromise.then(() => true),
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 50)),
-      ]);
+      await secondUploadStartedPromise;
+      const secondReturnedImmediately = await secondResponsePromise.then(
+        () => !secondUploadSettled,
+      );
       expect(secondReturnedImmediately).toBe(true);
       const secondResponse = await secondResponsePromise;
       const secondPlaceholder = markdownFromUploadResponse(secondResponse);
@@ -424,8 +505,8 @@ describe('console attachment outbox', () => {
         },
       ]);
       await processing;
+      await waitForAttachmentRecordRenames(4);
 
-      await new Promise((resolve) => setTimeout(resolve, 200));
       await outbox.processDue({
         uploadAttachment: upload,
         executeWrite: write,
@@ -447,17 +528,34 @@ describe('console attachment outbox', () => {
     } finally {
       resolveFirst?.([]);
       resolveSecond?.([]);
+      renameSpy.mockRestore();
       await rm(directory, { recursive: true, force: true });
     }
   });
 
   const runDeferredWriteWithPendingUpload = async (
-    secondUploadCompletesAfterMs: number,
+    filesystemDelayMs: number,
+    releaseSecondBeforeProcessDue: boolean,
   ): Promise<void> => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
     let resolveFirst!: (result: IssueAttachmentUploadResult[]) => void;
+    const readdir = fs.readdir;
+    const readdirSpy =
+      filesystemDelayMs === 0
+        ? null
+        : jest
+            .spyOn(fs, 'readdir')
+            .mockImplementation(async (path, options) => {
+              if (String(path).endsWith('/attachments'))
+                await new Promise((resolve) =>
+                  setTimeout(resolve, filesystemDelayMs),
+                );
+              return readdir(path, options);
+            });
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames();
     try {
       const now = 1_700_000_000_000;
       const outbox = new ConsoleAttachmentOutbox({
@@ -465,6 +563,7 @@ describe('console attachment outbox', () => {
         now: () => now,
         inlineUploadWaitMs: 0,
       });
+      let resolveSecondUpload!: (result: IssueAttachmentUploadResult[]) => void;
       const upload = uploadMock()
         .mockImplementationOnce(
           () =>
@@ -472,20 +571,12 @@ describe('console attachment outbox', () => {
               resolveFirst = resolve;
             }),
         )
-        .mockImplementationOnce(async () => {
-          if (secondUploadCompletesAfterMs > 0)
-            await new Promise((resolve) =>
-              setTimeout(resolve, secondUploadCompletesAfterMs),
-            );
-          return [
-            {
-              fileName: 'second.txt',
-              status: 'uploaded',
-              markdown:
-                '[second.txt](https://github.com/user-attachments/second)',
-            },
-          ];
-        }) satisfies jest.MockedFunction<
+        .mockImplementationOnce(
+          () =>
+            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+              resolveSecondUpload = resolve;
+            }),
+        ) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
       const context = makeContext(outbox, upload);
@@ -495,17 +586,19 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         files: [{ fileName: 'first.txt', contentBase64: 'AQI=' }],
       });
+      await waitForAttachmentRecordRenames(1);
       const secondResponse = await handleAttachmentUpload(context, {
         pjcode: 'acme',
         url: issueUrl,
         files: [{ fileName: 'second.txt', contentBase64: 'AgM=' }],
       });
       const secondPlaceholder = markdownFromUploadResponse(secondResponse);
-      await handleComment(context, {
+      const commentResponse = await handleComment(context, {
         pjcode: 'acme',
         url: issueUrl,
         body: `Second ${secondPlaceholder}`,
       });
+      expect(commentResponse.body).toMatchObject({ ok: true, deferred: true });
 
       let resolveWrite!: () => void;
       const writeCalled = new Promise<void>((resolve) => {
@@ -515,10 +608,21 @@ describe('console attachment outbox', () => {
         resolveWrite();
         return { statusCode: 200, body: { ok: true } };
       });
+      const secondUploadResult = [
+        {
+          fileName: 'second.txt',
+          status: 'uploaded' as const,
+          markdown: '[second.txt](https://github.com/user-attachments/second)',
+        },
+      ];
+      if (releaseSecondBeforeProcessDue)
+        resolveSecondUpload(secondUploadResult);
       const processing = outbox.processDue({
         uploadAttachment: upload,
         executeWrite: write,
       });
+      if (!releaseSecondBeforeProcessDue)
+        resolveSecondUpload(secondUploadResult);
       await writeCalled;
       expect(write).toHaveBeenCalledWith(
         '/api/comment',
@@ -529,17 +633,25 @@ describe('console attachment outbox', () => {
       resolveFirst([]);
       await processing;
     } finally {
+      readdirSpy?.mockRestore();
+      renameSpy.mockRestore();
       resolveFirst?.([]);
       await rm(directory, { recursive: true, force: true });
     }
   };
 
-  test('does not let an upload that never resolves block another deferred write', async () => {
-    await runDeferredWriteWithPendingUpload(0);
-  });
+  test.each([
+    { name: 'without a filesystem delay', delayMs: 0 },
+    { name: 'with the attachment listing delayed', delayMs: 100 },
+  ])(
+    'does not let an upload that never resolves block another deferred write $name',
+    async ({ delayMs }) => {
+      await runDeferredWriteWithPendingUpload(delayMs, true);
+    },
+  );
 
   test('does not let an upload that never resolves block another deferred write whose upload completes late', async () => {
-    await runDeferredWriteWithPendingUpload(2_000);
+    await runDeferredWriteWithPendingUpload(0, false);
   });
 
   test('does not let an upload that is still pending block another deferred write', async () => {
@@ -600,17 +712,19 @@ describe('console attachment outbox', () => {
       });
 
       now += 60_000;
-      const write = executeWrite();
+      let resolveWriteCalled!: () => void;
+      const writeCalled = new Promise<void>((resolve) => {
+        resolveWriteCalled = resolve;
+      });
+      const write = executeWrite().mockImplementation(async () => {
+        resolveWriteCalled();
+        return { statusCode: 200, body: { ok: true } };
+      });
       processing = outbox.processDue({
         uploadAttachment: upload,
         executeWrite: write,
       });
-      for (
-        let attempt = 0;
-        write.mock.calls.length === 0 && attempt < 30;
-        attempt++
-      )
-        await new Promise((resolve) => setTimeout(resolve, 10));
+      await writeCalled;
       expect(write).toHaveBeenCalledWith(
         '/api/comment',
         expect.objectContaining({
@@ -663,6 +777,13 @@ describe('console attachment outbox', () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
+    let abandonedUpload: jest.MockedFunction<UploadAttachment> | undefined;
+    let abandonedProcessing: Promise<void> | undefined;
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames();
+    let resolveAbandonedUpload!: (
+      result: IssueAttachmentUploadResult[],
+    ) => void;
     try {
       let now = 1_700_000_000_000;
       const first = new ConsoleAttachmentOutbox({
@@ -689,23 +810,26 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         body: `See ${placeholder}`,
       });
+      await waitForAttachmentRecordRenames(2);
       now += 30_000;
 
-      const abandonedUpload = uploadMock().mockImplementation(
-        () => new Promise<IssueAttachmentUploadResult[]>(() => undefined),
-      ) satisfies jest.MockedFunction<
+      let abandonedUploadStarted!: () => void;
+      const abandonedUploadStartedPromise = new Promise<void>((resolve) => {
+        abandonedUploadStarted = resolve;
+      });
+      abandonedUpload = uploadMock().mockImplementation(() => {
+        abandonedUploadStarted();
+        return new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+          resolveAbandonedUpload = resolve;
+        });
+      }) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
-      void first.processDue({
+      abandonedProcessing = first.processDue({
         uploadAttachment: abandonedUpload,
         executeWrite: executeWrite(),
       });
-      for (
-        let attempt = 0;
-        abandonedUpload.mock.calls.length === 0 && attempt < 20;
-        attempt++
-      )
-        await new Promise((resolve) => setTimeout(resolve, 10));
+      await abandonedUploadStartedPromise;
       expect(abandonedUpload).toHaveBeenCalledTimes(1);
       await rm(join(directory, 'process.lock'), { force: true });
 
@@ -732,6 +856,9 @@ describe('console attachment outbox', () => {
         }),
       );
     } finally {
+      renameSpy.mockRestore();
+      resolveAbandonedUpload?.([]);
+      if (abandonedProcessing) await abandonedProcessing;
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -740,6 +867,8 @@ describe('console attachment outbox', () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames();
     try {
       const now = 1_700_000_000_000;
       const first = new ConsoleAttachmentOutbox({
@@ -766,6 +895,7 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         body: `See ${placeholder}`,
       });
+      await waitForAttachmentRecordRenames(2);
 
       const restarted = new ConsoleAttachmentOutbox({
         directory,
@@ -793,6 +923,7 @@ describe('console attachment outbox', () => {
         }),
       );
     } finally {
+      renameSpy.mockRestore();
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -801,6 +932,8 @@ describe('console attachment outbox', () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames();
     try {
       let now = 1_700_000_000_000;
       const outbox = new ConsoleAttachmentOutbox({
@@ -826,6 +959,7 @@ describe('console attachment outbox', () => {
         files: [{ fileName: 'a.txt', contentBase64: 'AQI=' }],
       });
       const placeholder = markdownFromUploadResponse(uploadResponse);
+      await waitForAttachmentRecordRenames(2);
       const triage = await handleTriage(context, {
         pjcode: 'acme',
         action: 'set_status',
@@ -864,6 +998,7 @@ describe('console attachment outbox', () => {
       });
       expect(write.mock.calls[1][1]).not.toHaveProperty('commentBody');
     } finally {
+      renameSpy.mockRestore();
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -920,6 +1055,8 @@ describe('console attachment outbox', () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames();
     try {
       const now = 1_700_000_000_000;
       const outbox = new ConsoleAttachmentOutbox({
@@ -942,6 +1079,7 @@ describe('console attachment outbox', () => {
         files: [{ fileName: 'a.txt', contentBase64: 'AQI=' }],
       });
       const placeholder = markdownFromUploadResponse(uploadResponse);
+      await waitForAttachmentRecordRenames(1);
       const placeholderMatch = placeholder.match(/server-attachment:([^)]+)/);
       if (placeholderMatch === null) throw new Error('missing placeholder id');
       await handleComment(context, {
@@ -949,6 +1087,10 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         body: `See ${placeholder}`,
       });
+      await waitForAttachmentRecordRenames(2);
+      expect(await outbox.markdownFor(placeholderMatch[1])).toBe(
+        '(attachment upload failed: a.txt)',
+      );
 
       const write = executeWrite();
       await outbox.processDue({
@@ -966,6 +1108,7 @@ describe('console attachment outbox', () => {
       const storedFiles = await fs.readdir(join(directory, 'data'));
       expect(storedFiles).toHaveLength(1);
     } finally {
+      renameSpy.mockRestore();
       await rm(directory, { recursive: true, force: true });
     }
   });

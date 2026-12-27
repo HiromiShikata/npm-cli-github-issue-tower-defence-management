@@ -14,6 +14,7 @@ export type ConsoleChangeLogReadFullSnapshotResult =
       project: ConsoleProject;
       stories: ConsoleStory[];
       projectItems: ConsoleProjectItem[];
+      generatedAt?: string;
     }
   | { kind: 'unknownProject' }
   | { kind: 'invalidRetainedEntryLimit' }
@@ -27,22 +28,21 @@ export const consoleChangeLogReadFullSnapshot =
   async (
     projectCode: string,
   ): Promise<ConsoleChangeLogReadFullSnapshotResult> => {
-    const sourceResult =
-      await dependencies.projectItemSource.readCurrent(projectCode);
-    if (sourceResult.kind === 'unknownProject') return sourceResult;
-    if (!('project' in sourceResult)) return { kind: 'recordedStateMissing' };
     const result: ConsoleChangeLogAppendResult =
       await consoleChangeLogAppendProjectItemChanges(
         dependencies,
         retainedEntryLimit,
       )(projectCode);
     if (result.kind === 'appended' || result.kind === 'unchanged') {
+      if (result.project === undefined || result.stories === undefined)
+        return { kind: 'recordedStateMissing' };
       return {
         kind: 'snapshot',
         latestRevision: result.latestRevision,
-        project: sourceResult.project,
-        stories: sourceResult.stories,
+        project: result.project,
+        stories: result.stories,
         projectItems: result.projectItems,
+        generatedAt: result.generatedAt,
       };
     }
     return result;

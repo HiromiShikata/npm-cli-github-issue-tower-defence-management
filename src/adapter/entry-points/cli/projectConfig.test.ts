@@ -13,7 +13,28 @@ import {
   fetchProjectReadmeWithCache,
   PROJECT_README_CACHE_TTL_MS,
   resetProjectReadmeInMemoryCacheForTesting,
+  projectReadmeDiskCacheKey,
+  isProjectReadmeDiskCache,
 } from './projectConfig';
+
+describe('project README disk cache helpers', () => {
+  it.each([
+    ['https://github.com/users/owner/projects/7', 'projectReadme/v3/owner/7'],
+    ['https://github.com/orgs/acme/projects/12', 'projectReadme/v3/acme/12'],
+  ])('builds the cache key for %s', (projectUrl, expectedKey) => {
+    expect(projectReadmeDiskCacheKey(projectUrl)).toBe(expectedKey);
+  });
+
+  it.each([
+    [{ fetchedAtMs: 1, readme: null }, true],
+    [{ fetchedAtMs: 1, readme: 'x' }, true],
+    [null, false],
+    [{ readme: 'x' }, false],
+    [{ fetchedAtMs: '1', readme: 'x' }, false],
+  ])('guards %j as %s', (value, expected) => {
+    expect(isProjectReadmeDiskCache(value)).toBe(expected);
+  });
+});
 
 describe('loadConfigFile disks', () => {
   let dir: string;
@@ -180,6 +201,31 @@ describe('loadConfigFile consoleDataOutputDir', () => {
   it('yields undefined consoleDataOutputDir when the key is absent', () => {
     const filePath = writeConfig("projectName: 'demo'\n");
     expect(loadConfigFile(filePath).consoleDataOutputDir).toBeUndefined();
+  });
+});
+
+describe('loadConfigFile ignores removed dashboardOnlyConsoleAccessToken key', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-config-removed-dashboard-only-key-'),
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('loads the file without throwing and does not expose the key', () => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(
+      filePath,
+      "projectName: 'demo'\nconsoleAccessToken: 'current-token'\ndashboardOnlyConsoleAccessToken: 'dashboard-token'\n",
+    );
+    const config = loadConfigFile(filePath);
+    expect(config.consoleAccessToken).toBe('current-token');
+    expect('dashboardOnlyConsoleAccessToken' in config).toBe(false);
   });
 });
 

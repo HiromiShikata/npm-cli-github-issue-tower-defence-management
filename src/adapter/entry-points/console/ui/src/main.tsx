@@ -2,12 +2,14 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hydrateConsoleActionQueue } from '@/features/console/hooks/consoleActionDelivery';
 import { consoleReloadGate } from '@/features/console/lib/consoleReloadGate';
+import { startConsoleStoredListsPreload } from '@/features/console/lib/consoleStoredListsPreload';
 import { wrapFetchWithVersionObserver } from '@/features/console/lib/consoleVersionSkew';
 import { preloadMermaidFrame } from '@/features/console/lib/mermaidFramePreload';
 import { removeRetiredAirplaneModeFlag } from '@/features/console/lib/retiredAirplaneModeFlag';
 import { ConsolePage } from '@/features/console/pages/ConsolePage';
 import './index.css';
 
+startConsoleStoredListsPreload(window.location.pathname);
 removeRetiredAirplaneModeFlag(window.localStorage);
 
 const reloadGate = consoleReloadGate;

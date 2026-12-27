@@ -4,9 +4,9 @@ import { transitionPendingOperation } from './PendingOperationTransition';
 
 const base: PendingOperation = {
   operationId: 'operation-1',
-  kind: 'SetStatus',
+  kind: 'Status',
   projectItemId: 'item-1',
-  change: { field: 'status', status: 'Preparation' },
+  value: { statusName: 'Preparation', commentBody: null },
   state: 'Queued',
   attemptCount: 2,
   rejectionReason: null,

@@ -1,21 +1,29 @@
 import type { PendingOperationState } from '../domain/PendingOperation';
 import { transitionPendingOperation } from '../domain/PendingOperationTransition';
+import type { Clock } from './adapter-interface/clock';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
+import { pendingOperationScreenRedraw } from './pendingOperationCreate';
 export type PendingOperationDeleteDependencies = {
   localStore: LocalStoreRepositories;
+  clock: Clock;
 };
 export type PendingOperationDeleteResult =
   | { kind: 'deleted' }
   | { kind: 'notFound'; operationId: string }
-  | { kind: 'refused'; from: PendingOperationState };
+  | { kind: 'refused'; from: PendingOperationState }
+  | { kind: 'projectNotCached'; pjcode: string };
 export const pendingOperationDelete =
-  ({ localStore }: PendingOperationDeleteDependencies) =>
+  ({ localStore, clock }: PendingOperationDeleteDependencies) =>
   async ({
     pjcode,
     operationId,
+    screenUrl,
+    itemDetailProjectItemId,
   }: {
     pjcode: string;
     operationId: string;
+    screenUrl: string;
+    itemDetailProjectItemId?: string;
   }): Promise<PendingOperationDeleteResult> => {
     const operation = await localStore.pendingOperationRepository.find(
       pjcode,
@@ -29,9 +37,17 @@ export const pendingOperationDelete =
       return { kind: 'refused', from: transition.from };
     if (transition.outcome === 'Transitioned')
       throw new Error('Pending operation transition invariant violated');
+    const project = await localStore.projectRepository.load(pjcode);
+    if (!project) return { kind: 'projectNotCached', pjcode };
     await localStore.pendingOperationRepository.delete(
       pjcode,
       transition.operationId,
     );
+    await pendingOperationScreenRedraw({ localStore, clock })({
+      pjcode,
+      screenUrl,
+      project,
+      itemDetailProjectItemId,
+    });
     return { kind: 'deleted' };
   };

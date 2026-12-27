@@ -6,7 +6,9 @@ const consoleStoryEquals = (left: ConsoleStory, right: ConsoleStory): boolean =>
   left.name === right.name &&
   left.color === right.color &&
   left.description === right.description &&
-  left.order === right.order;
+  left.order === right.order &&
+  left.openItemCount === right.openItemCount &&
+  left.storyViewUrl === right.storyViewUrl;
 
 export const consoleStoryChangesCompute = (
   recordedStories: ConsoleStory[],

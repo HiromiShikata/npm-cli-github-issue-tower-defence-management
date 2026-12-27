@@ -8,7 +8,9 @@ export type ServerProjectItemChange =
 export type ServerStoryChange =
   | { kind: 'upsertStory'; story: Story }
   | { kind: 'deleteStory'; storyOptionId: string };
-export type ServerChange = ServerProjectItemChange | ServerStoryChange;
+export type ServerProjectChange = { kind: 'upsertProject'; project: Project };
+export type ServerChange =
+  ServerProjectItemChange | ServerStoryChange | ServerProjectChange;
 export type ServerChangeEntry = {
   revision: number;
   change: ServerChange;

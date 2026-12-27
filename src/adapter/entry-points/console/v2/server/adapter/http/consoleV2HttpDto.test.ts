@@ -1,12 +1,16 @@
 import type { ConsoleProjectItem } from '../../domain/consoleProjectItem';
 import type { ConsoleProjectItemDetail } from '../../domain/consoleProjectItemDetail';
-import type { ConsoleChangeLogEntry } from '../../domain/consoleChangeLog';
+import type {
+  ConsoleChangeLogEntry,
+  ConsoleLogChange,
+} from '../../domain/consoleChangeLog';
 import {
   consoleV2ChangeEntryDtoOf,
   consoleV2ChangesBodyOf,
   consoleV2ProjectItemDtoOf,
   consoleV2SnapshotBodyOf,
   consoleV2ProjectItemDetailDtoOf,
+  consoleV2ProjectsBodyOf,
 } from './consoleV2HttpDto';
 
 const projectItem: ConsoleProjectItem & { extra: string } = {
@@ -25,6 +29,12 @@ const projectItem: ConsoleProjectItem & { extra: string } = {
   dependedIssueUrls: [],
   statusLabelTargetStatus: null,
   hasStatusLabelMismatch: false,
+  url: 'https://github.com/owner/repository/issues/7',
+  repositoryNameWithOwner: 'owner/repository',
+  labels: ['bug'],
+  relatedOpenPullRequestUrls: ['https://github.com/owner/repository/pull/8'],
+  createdAt: '2026-12-23T00:00:00.000Z',
+  executiveSummary: 'Summary',
   extra: 'not transported',
 };
 
@@ -46,13 +56,37 @@ describe('consoleV2ProjectItemDtoOf', () => {
       dependedIssueUrls: [],
       statusLabelTargetStatus: null,
       hasStatusLabelMismatch: false,
+      url: 'https://github.com/owner/repository/issues/7',
+      repositoryNameWithOwner: 'owner/repository',
+      labels: ['bug'],
+      relatedOpenPullRequestUrls: [
+        'https://github.com/owner/repository/pull/8',
+      ],
+      createdAt: '2026-12-23T00:00:00.000Z',
+      executiveSummary: 'Summary',
+    });
+  });
+});
+
+describe('consoleV2ProjectsBodyOf', () => {
+  it('maps preparation limits in source order', () => {
+    expect(
+      consoleV2ProjectsBodyOf([
+        { pjcode: 'project-b', maximumPreparingIssuesCount: 12 },
+        { pjcode: 'project-a', maximumPreparingIssuesCount: null },
+      ]),
+    ).toEqual({
+      projects: [
+        { pjcode: 'project-b', maximumPreparingIssuesCount: 12 },
+        { pjcode: 'project-a', maximumPreparingIssuesCount: null },
+      ],
     });
   });
 });
 
 describe('consoleV2ChangeEntryDtoOf', () => {
   it('maps upsert and delete entries without changing their revisions', () => {
-    const cases: ConsoleChangeLogEntry[] = [
+    const cases: ConsoleChangeLogEntry<ConsoleLogChange>[] = [
       { revision: 2, change: { kind: 'upsert', projectItem } },
       { revision: 3, change: { kind: 'delete', projectItemId: 'item-2' } },
       {
@@ -71,6 +105,17 @@ describe('consoleV2ChangeEntryDtoOf', () => {
       {
         revision: 5,
         change: { kind: 'deleteStory', storyOptionId: 'story-2' },
+      },
+      {
+        revision: 6,
+        change: {
+          kind: 'upsertProject',
+          project: {
+            pjcode: 'PROJECT-1',
+            name: 'Project',
+            githubProjectUrl: 'https://github.com/users/owner/projects/1',
+          },
+        },
       },
     ];
 
@@ -99,6 +144,17 @@ describe('consoleV2ChangeEntryDtoOf', () => {
       {
         revision: 5,
         change: { kind: 'deleteStory', storyOptionId: 'story-2' },
+      },
+      {
+        revision: 6,
+        change: {
+          kind: 'upsertProject',
+          project: {
+            pjcode: 'PROJECT-1',
+            name: 'Project',
+            githubProjectUrl: 'https://github.com/users/owner/projects/1',
+          },
+        },
       },
     ]);
   });
@@ -135,6 +191,20 @@ describe('consoleV2ChangesBodyOf', () => {
       },
       {
         input: {
+          kind: 'changes' as const,
+          latestRevision: 4,
+          generatedAt: '2026-12-25T00:00:00Z',
+          entries: [],
+        },
+        expected: {
+          kind: 'changes',
+          latestRevision: 4,
+          generatedAt: '2026-12-25T00:00:00Z',
+          entries: [],
+        },
+      },
+      {
+        input: {
           kind: 'fullResyncRequired' as const,
           latestRevision: 8,
           reason: 'cursorOlderThanRetainedRange' as const,
@@ -159,7 +229,7 @@ describe('consoleV2SnapshotBodyOf', () => {
       consoleV2SnapshotBodyOf({
         latestRevision: 5,
         project: {
-          pjcode: 'UMINO-1',
+          pjcode: 'PROJECT-1',
           name: 'Project',
           githubProjectUrl: 'https://github.com/users/owner/projects/1',
         },
@@ -173,11 +243,12 @@ describe('consoleV2SnapshotBodyOf', () => {
           },
         ],
         projectItems: [projectItem],
+        generatedAt: '2026-12-25T00:00:00Z',
       }),
     ).toEqual({
       latestRevision: 5,
       project: {
-        pjcode: 'UMINO-1',
+        pjcode: 'PROJECT-1',
         name: 'Project',
         githubProjectUrl: 'https://github.com/users/owner/projects/1',
       },
@@ -191,6 +262,7 @@ describe('consoleV2SnapshotBodyOf', () => {
         },
       ],
       projectItems: [consoleV2ProjectItemDtoOf(projectItem)],
+      generatedAt: '2026-12-25T00:00:00Z',
     });
   });
 });

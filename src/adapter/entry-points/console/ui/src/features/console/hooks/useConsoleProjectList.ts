@@ -3,7 +3,12 @@ import {
   fetchProjectList,
   type ProjectActionableCounts,
   type ProjectListResponse,
+  saveConsoleWebPushSubscription,
 } from '../lib/consoleApi';
+import {
+  enableConsoleWebPush,
+  subscribeConsoleWebPush,
+} from '../lib/consoleWebPushSubscription';
 import type { ConsoleFieldOption, ConsoleStoryEntry } from '../logic/types';
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from './useConsoleTabData';
 
@@ -101,6 +106,25 @@ export const useConsoleProjectList = (
           setWorkflowStoryEntries(result.workflowStoryEntries);
           setWorkflowAgentOptions(result.workflowAgentOptions);
           setActionableCounts(result.actionableCounts);
+          if (result.webPushVapidPublicKey !== undefined) {
+            enableConsoleWebPush();
+            if (
+              'Notification' in globalThis &&
+              'serviceWorker' in navigator &&
+              'PushManager' in window &&
+              window.PushManager !== undefined
+            ) {
+              void subscribeConsoleWebPush({
+                vapidPublicKey: result.webPushVapidPublicKey,
+                notification: Notification,
+                serviceWorkerReady: navigator.serviceWorker.ready,
+                storage: window.localStorage,
+                saveSubscription: saveConsoleWebPushSubscription,
+              }).catch((cause: unknown) =>
+                console.warn('Console web push subscription failed:', cause),
+              );
+            }
+          }
           failedAttemptsRef.current = 0;
           setHasLoaded(true);
           setError(null);

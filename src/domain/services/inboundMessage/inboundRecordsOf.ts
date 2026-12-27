@@ -18,6 +18,8 @@ export const inboundTriageRecordsOf = (input: {
   for (const outcome of input.outcomes) {
     const message = messages.get(outcome.messageKey);
     if (!message) continue;
+    if (outcome.outcome === 'threadMatchedWoken' && outcome.sentRecordFanout)
+      continue;
     const cappedMessage = {
       ...message,
       body: message.body.slice(0, INBOUND_RECORD_BODY_MAX_CHARS),
@@ -53,9 +55,16 @@ export const inboundTriageRecordsOf = (input: {
         issueUrl: outcome.issueUrl,
         message: cappedMessage,
       });
+    else if (outcome.outcome === 'taskCreated')
+      records.push({
+        recordedAtIso: input.recordedAtIso,
+        category: 'action',
+        issueUrl: outcome.issueUrl,
+        issueCreatedByTriage: true,
+        message: cappedMessage,
+      });
     else if (
       outcome.outcome === 'actionOnExistingTask' ||
-      outcome.outcome === 'taskCreated' ||
       outcome.outcome === 'threadMatchedWoken'
     )
       records.push({
@@ -96,7 +105,11 @@ export const inboundWakePendingOf = (input: {
   return input.outcomes.flatMap((outcome): InboundWakePending[] => {
     const message = messages.get(outcome.messageKey);
     const messageSource = message
-      ? { channel: message.channel, messageId: message.messageId }
+      ? {
+          channel: message.channel,
+          messageId: message.messageId,
+          sentAtIso: message.sentAtIso,
+        }
       : undefined;
     if (
       outcome.outcome === 'actionOnExistingTask' ||

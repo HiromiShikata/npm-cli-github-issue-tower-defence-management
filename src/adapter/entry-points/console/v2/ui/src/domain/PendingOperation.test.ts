@@ -120,7 +120,11 @@ const valueOperations: PendingOperation[] = [
     operationId: 'triage',
     kind: 'Triage',
     projectItemId: 'item-1',
-    value: { triageAction: 'unnecessary', commentBody: null },
+    value: {
+      triageAction: 'unnecessary',
+      commentBody: null,
+      issueCommentBody: null,
+    },
     state: 'Queued',
     attemptCount: 0,
     rejectionReason: null,
@@ -318,6 +322,25 @@ const valueOperations: PendingOperation[] = [
     kind: 'ProjectMaximumPreparingIssues',
     projectItemId: 'item-1',
     value: { maximumPreparingIssuesCount: 3 },
+    state: 'Queued',
+    attemptCount: 0,
+    rejectionReason: null,
+    createdAt: new Date('2026-12-24T00:00:00Z'),
+  }),
+  operation({
+    operationId: 'client-diagnostics-batch',
+    kind: 'ClientDiagnosticsBatch',
+    projectItemId: 'item-1',
+    value: {
+      events: [
+        {
+          type: 'submit_persisted',
+          at: '2026-12-24T00:00:00.000Z',
+          pageLoadId: 'page-load-1',
+          bundleVersion: 'bundle-1',
+        },
+      ],
+    },
     state: 'Queued',
     attemptCount: 0,
     rejectionReason: null,
@@ -533,9 +556,10 @@ describe('PendingOperation value contract', () => {
       'Timer',
       'TimerSettings',
       'ProjectMaximumPreparingIssues',
+      'ClientDiagnosticsBatch',
     ];
-    expect(new Set(PENDING_OPERATION_VALUE_KINDS).size).toBe(30);
-    expect(PENDING_OPERATION_VALUE_KINDS).toHaveLength(30);
+    expect(new Set(PENDING_OPERATION_VALUE_KINDS).size).toBe(31);
+    expect(PENDING_OPERATION_VALUE_KINDS).toHaveLength(31);
     expect(PENDING_OPERATION_VALUE_KINDS).toEqual(expectedKinds);
   });
 
@@ -551,7 +575,7 @@ describe('PendingOperation value contract', () => {
       InTmuxByHuman: [],
       Close: ['isClosed', 'closeReason'],
       Review: ['reviewAction', 'commentBody'],
-      Triage: ['triageAction', 'commentBody'],
+      Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
       Comment: ['commentBody'],
       DeleteAllComments: [],
       IssueRename: ['newTitle'],
@@ -578,16 +602,20 @@ describe('PendingOperation value contract', () => {
       Timer: ['durationSeconds'],
       TimerSettings: ['timerMode', 'projectMinutes'],
       ProjectMaximumPreparingIssues: ['maximumPreparingIssuesCount'],
+      ClientDiagnosticsBatch: ['events'],
     };
     for (const kind of PENDING_OPERATION_VALUE_KINDS) {
       expect(PENDING_OPERATION_VALUE_FIELD_NAMES[kind]).toEqual(
         expectedFieldNames[kind],
       );
     }
+    expect(Object.keys(PENDING_OPERATION_VALUE_FIELD_NAMES)).toEqual(
+      PENDING_OPERATION_VALUE_KINDS,
+    );
   });
 
   it('constructs one value-carrying union member for every canonical kind', () => {
-    expect(valueOperations).toHaveLength(30);
+    expect(valueOperations).toHaveLength(31);
     expect(valueOperations.map(({ kind }) => kind)).toEqual(
       PENDING_OPERATION_VALUE_KINDS,
     );

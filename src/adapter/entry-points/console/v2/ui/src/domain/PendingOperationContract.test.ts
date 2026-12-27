@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 import {
   consoleOperationKinds,
   consoleOperationKindTargetsProject,
+  consoleOperationValueFieldNames,
 } from '../../../server/domain/consoleOperation';
+import * as pendingOperationModule from './PendingOperation';
 import {
   PENDING_OPERATION_VALUE_FIELD_NAMES,
   PENDING_OPERATION_VALUE_KINDS,
@@ -44,12 +46,18 @@ describe('PendingOperation shared contract', () => {
 
   it('exports the contract kinds in the canonical order', () => {
     expect(PENDING_OPERATION_VALUE_KINDS).toEqual(contractKinds);
+    expect(PENDING_OPERATION_VALUE_KINDS).toEqual(consoleOperationKinds);
   });
 
   it('exports the contract field names for every canonical kind', () => {
     for (const { kind, valueFields } of contract.kinds) {
       expect(PENDING_OPERATION_VALUE_FIELD_NAMES[kind]).toEqual(valueFields);
+      expect(consoleOperationValueFieldNames[kind]).toEqual(valueFields);
     }
+  });
+
+  it('exports only value-kind pending operations', () => {
+    expect('PENDING_OPERATION_KINDS' in pendingOperationModule).toBe(false);
   });
 
   it('exports the depended issue and close fields from the shared contract', () => {

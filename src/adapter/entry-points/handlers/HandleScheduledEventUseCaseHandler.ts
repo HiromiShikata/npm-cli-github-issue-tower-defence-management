@@ -19,6 +19,7 @@ import { FileSystemCodexRolloutRateLimitRepository } from '../../repositories/Fi
 import { ProcCodexRunningWorkerRepository } from '../../repositories/ProcCodexRunningWorkerRepository';
 import { handleSubscriptionDisabledTokens } from './subscriptionDisabledTokenHandler';
 import { writeInTmuxByHumanData } from './inTmuxByHumanDataWriter';
+import { fetchInTmuxByHumanLiveIssueStates } from '../../repositories/issue/GraphqlIssueLiveStateRepository';
 import { cleanClosedIssueOwnerCallFiles } from './ownerCallFileCleaner';
 import { reconcileInTmuxByHumanSessions } from './inTmuxByHumanSessionReconciler';
 import { handleTokenExhaustionHandover } from './tokenExhaustionHandover';
@@ -72,6 +73,7 @@ import { UpdateIssueStatusByLabelUseCase } from '../../../domain/usecases/Update
 import { IssueNoStatusUpdateUseCase } from '../../../domain/usecases/IssueNoStatusUpdateUseCase';
 import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
 import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
+import { LocalCommandDispatchHostLoadRepository } from '../../repositories/LocalCommandDispatchHostLoadRepository';
 import { CliGitHubGraphqlRateLimitRepository } from '../../repositories/CliGitHubGraphqlRateLimitRepository';
 import { AwLogIssueLatestSessionBranchRepository } from '../../repositories/AwLogIssueLatestSessionBranchRepository';
 import { FileSystemPreviousDispatchOauthTokenRepository } from '../../repositories/FileSystemPreviousDispatchOauthTokenRepository';
@@ -647,6 +649,7 @@ export class HandleScheduledEventUseCaseHandler {
         previousDispatchRecordPathOf(resolveCacheDirectory(null)),
       ),
       os.hostname(),
+      new LocalCommandDispatchHostLoadRepository(nodeLocalCommandRunner),
     );
     const proxyRateLimitCacheRepository = new ProxyRateLimitCacheRepository(
       mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
@@ -977,7 +980,7 @@ export class HandleScheduledEventUseCaseHandler {
       const inTmuxNow = new Date();
 
       try {
-        writeInTmuxByHumanData({
+        await writeInTmuxByHumanData({
           inTmuxDataOutputDir: mergedInput.inTmuxDataOutputDir ?? null,
           inTmuxConsoleBaseUrl: mergedInput.inTmuxConsoleBaseUrl ?? null,
           inTmuxConsoleToken: mergedInput.inTmuxConsoleToken ?? null,
@@ -993,6 +996,12 @@ export class HandleScheduledEventUseCaseHandler {
           project: result.project,
           issues: result.issues,
           now: inTmuxNow,
+          liveIssueStatesOf: (issueUrls) =>
+            fetchInTmuxByHumanLiveIssueStates({
+              ghToken: input.credentials.bot.github.token,
+              issueUrls,
+              projectId: result.project.id,
+            }),
         });
       } catch (error) {
         console.error(

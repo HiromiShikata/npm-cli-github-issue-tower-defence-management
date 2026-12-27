@@ -9,6 +9,7 @@ describe('ConsoleMermaidDiagramModalScreen', () => {
     const { container } = render(
       <ConsoleMermaidDiagramModalScreen
         code={codeFixture}
+        frameDocument={{ status: 'failed' }}
         onClose={() => {}}
       />,
     );
@@ -28,6 +29,7 @@ describe('ConsoleMermaidDiagramModalScreen', () => {
     const { container } = render(
       <ConsoleMermaidDiagramModalScreen
         code={codeFixture}
+        frameDocument={{ status: 'failed' }}
         onClose={() => {}}
       />,
     );
@@ -43,6 +45,7 @@ describe('ConsoleMermaidDiagramModalScreen', () => {
     render(
       <ConsoleMermaidDiagramModalScreen
         code={codeFixture}
+        frameDocument={{ status: 'failed' }}
         onClose={() => {}}
       />,
     );
@@ -62,6 +65,7 @@ describe('ConsoleMermaidDiagramModalScreen', () => {
     render(
       <ConsoleMermaidDiagramModalScreen
         code={codeFixture}
+        frameDocument={{ status: 'failed' }}
         onClose={() => {}}
       />,
     );
@@ -72,6 +76,7 @@ describe('ConsoleMermaidDiagramModalScreen', () => {
     render(
       <ConsoleMermaidDiagramModalScreen
         code={codeFixture}
+        frameDocument={{ status: 'failed' }}
         onClose={() => {}}
       />,
     );
@@ -90,7 +95,11 @@ describe('ConsoleMermaidDiagramModalScreen', () => {
   it('closes on the close control', () => {
     const onClose = jest.fn();
     render(
-      <ConsoleMermaidDiagramModalScreen code={codeFixture} onClose={onClose} />,
+      <ConsoleMermaidDiagramModalScreen
+        code={codeFixture}
+        frameDocument={{ status: 'failed' }}
+        onClose={onClose}
+      />,
     );
     fireEvent.click(screen.getByLabelText('Close enlarged diagram'));
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -99,7 +108,11 @@ describe('ConsoleMermaidDiagramModalScreen', () => {
   it('closes on the escape key', () => {
     const onClose = jest.fn();
     render(
-      <ConsoleMermaidDiagramModalScreen code={codeFixture} onClose={onClose} />,
+      <ConsoleMermaidDiagramModalScreen
+        code={codeFixture}
+        frameDocument={{ status: 'failed' }}
+        onClose={onClose}
+      />,
     );
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);

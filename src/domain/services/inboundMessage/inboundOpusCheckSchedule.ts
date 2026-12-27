@@ -14,6 +14,7 @@ export type OpusCheckState = {
   consecutiveFailedChecks?: number;
   pendingFollowUps?: PendingFollowUp[];
   pendingRuleFixTask?: { title: string; body: string } | null;
+  checkFingerprint?: string;
 };
 const addHours = (iso: string, hours: number): string =>
   new Date(Date.parse(iso) + hours * 3600000).toISOString();
@@ -46,6 +47,24 @@ export type OpusCheckOutcome =
   | { kind: 'zeroErrors' }
   | { kind: 'errors'; errorCount: number }
   | { kind: 'failed'; reason: string; unparseable?: boolean };
+export const opusCheckStateForFingerprint = (input: {
+  state: OpusCheckState;
+  checkFingerprint: string;
+  nowIso: string;
+}): { state: OpusCheckState; reset: boolean } => {
+  if (input.state.checkFingerprint === input.checkFingerprint)
+    return { state: input.state, reset: false };
+  return {
+    reset: true,
+    state: {
+      ...input.state,
+      checksCompleted: 0,
+      stable: false,
+      nextDueAtIso: addHours(input.nowIso, 1),
+      checkFingerprint: input.checkFingerprint,
+    },
+  };
+};
 export const opusCheckStateAfter = (input: {
   state: OpusCheckState;
   checkedAtIso: string;
@@ -89,6 +108,13 @@ export const opusCheckStateAfter = (input: {
       consecutiveFailedChecks: 0,
     };
   if (input.hasLeftover === true)
+    return {
+      ...state,
+      lastCheckedAtIso: input.checkedAtIso,
+      nextDueAtIso: addHours(input.checkedAtIso, 1),
+      consecutiveFailedChecks: 0,
+    };
+  if (input.sentRecordCount === 0)
     return {
       ...state,
       lastCheckedAtIso: input.checkedAtIso,

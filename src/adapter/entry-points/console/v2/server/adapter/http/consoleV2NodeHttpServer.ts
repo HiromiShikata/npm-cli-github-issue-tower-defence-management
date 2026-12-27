@@ -1,8 +1,13 @@
 import http from 'node:http';
+import { readBoundedRequestBody } from '../../../../../../http/boundedRequestBody';
 import type {
   ConsoleV2HttpRequest,
   ConsoleV2HttpResponse,
 } from './consoleV2HttpRequest';
+import {
+  consoleV2AccessTokenMatches,
+  consoleV2AccessTokenPresented,
+} from './consoleV2AccessToken';
 
 export const consoleV2WaitMilliseconds = (
   milliseconds: number,
@@ -29,6 +34,8 @@ export const handleConsoleV2NodeHttpRequest = async (
   input: {
     handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
     logError: (error: unknown) => void;
+    accessToken: string;
+    requestBodyMaxBytes?: number;
   },
   request: http.IncomingMessage,
   response: http.ServerResponse,
@@ -45,7 +52,31 @@ export const handleConsoleV2NodeHttpRequest = async (
     url: requestUrl,
     headers,
   };
+  if (
+    requestUrl.pathname.startsWith('/v2/api/') &&
+    !consoleV2AccessTokenMatches(
+      input.accessToken,
+      consoleV2AccessTokenPresented(consoleRequest),
+    )
+  ) {
+    response.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
+    response.end('Unauthorized');
+    return;
+  }
   try {
+    const requestBody = await readBoundedRequestBody(
+      request,
+      input.requestBodyMaxBytes,
+    );
+    if (!requestBody.ok) {
+      response.writeHead(413, {
+        'content-type': 'application/json; charset=utf-8',
+        connection: 'close',
+      });
+      response.end(JSON.stringify({ error: 'request body is too large' }));
+      return;
+    }
+    if (requestBody.raw.length > 0) consoleRequest.body = requestBody.raw;
     const result = await input.handle(consoleRequest);
     if (result.kind === 'json') {
       if (result.statusCode === 401 && result.body === 'Unauthorized') {
@@ -98,6 +129,8 @@ export const handleConsoleV2NodeHttpRequest = async (
 export const createConsoleV2NodeHttpServer = (input: {
   handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
   logError: (error: unknown) => void;
+  accessToken: string;
+  requestBodyMaxBytes?: number;
 }): http.Server =>
   http.createServer((request, response) => {
     void handleConsoleV2NodeHttpRequest(input, request, response);

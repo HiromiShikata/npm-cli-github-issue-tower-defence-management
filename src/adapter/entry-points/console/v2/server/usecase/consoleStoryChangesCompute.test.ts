@@ -10,6 +10,36 @@ const story = (storyOptionId: string, name = 'Story'): ConsoleStory => ({
 });
 
 describe('consoleStoryChangesCompute', () => {
+  it('upserts a story when an optional overview field differs', () => {
+    const cases: Array<keyof ConsoleStory> = ['openItemCount', 'storyViewUrl'];
+    const changedValues: Record<
+      keyof ConsoleStory,
+      string | number | undefined
+    > = {
+      storyOptionId: undefined,
+      name: undefined,
+      color: undefined,
+      description: undefined,
+      order: undefined,
+      openItemCount: 2,
+      storyViewUrl: 'https://github.com/orgs/owner/projects/1/views/1',
+    };
+
+    for (const field of cases) {
+      expect(
+        consoleStoryChangesCompute(
+          [story('story-1')],
+          [{ ...story('story-1'), [field]: changedValues[field] }],
+        ),
+      ).toEqual([
+        {
+          kind: 'upsertStory',
+          story: { ...story('story-1'), [field]: changedValues[field] },
+        },
+      ]);
+    }
+  });
+
   it('upserts current stories that are new or differ, then deletes missing recorded stories', () => {
     const recordedStories = [story('same'), story('removed')];
     const currentStories = [story('same', 'Changed'), story('new')];

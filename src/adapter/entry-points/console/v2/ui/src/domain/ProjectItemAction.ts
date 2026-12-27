@@ -1,7 +1,4 @@
-import type {
-  PendingOperation,
-  PendingOperationValue,
-} from './PendingOperation';
+import type { PendingOperationValue } from './PendingOperation';
 import type { ProjectItem } from './ProjectItem';
 import {
   PROJECT_TAB_NAMES,
@@ -47,20 +44,18 @@ export type ProjectItemAction =
 type ProjectItemActionValue = {
   [Kind in PendingOperationValue['kind']]: {
     kind: Kind;
-    value: Omit<Extract<PendingOperationValue, { kind: Kind }>, 'kind'>;
+    value: Extract<
+      PendingOperationValue,
+      { kind: Kind }
+    > extends infer Operation
+      ? Operation extends { kind: Kind }
+        ? Omit<Operation, 'kind'>
+        : never
+      : never;
   };
 }[PendingOperationValue['kind']];
 
-export type ProjectItemActionChange =
-  | ProjectItemActionValue
-  | Pick<PendingOperation, 'kind' | 'change'>
-  | {
-      kind: 'Close';
-      value:
-        | { isClosed: false }
-        | { isClosed: true; closeReason?: 'completed' | 'notPlanned' };
-    }
-  | { kind: 'Agent'; value: { agentOptionId: string | null } };
+export type ProjectItemActionChange = ProjectItemActionValue;
 
 const nextActionDateAtUtcMidnight = (now: Date, daysFromNow: number): Date =>
   new Date(

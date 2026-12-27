@@ -45,6 +45,11 @@ const runFactsCommand = (scenario: Scenario) => {
       `CLAUDE_CONFIG_DIR=${configDirectory}`,
       'CLAUDE_CODE_SESSION_ID=session-one',
     ];
+    fs.symlinkSync('/demo', path.join(processDirectory, 'cwd'));
+    fs.writeFileSync(
+      path.join(procDirectory, 'stat'),
+      'cpu 0 0 0 0\nbtime 1000\n',
+    );
     if (scenario.environMode !== 'absent')
       fs.writeFileSync(
         path.join(processDirectory, 'environ'),
@@ -63,15 +68,19 @@ const runFactsCommand = (scenario: Scenario) => {
     fs.writeFileSync(path.join(codexDirectory, 'environ'), '');
     if (scenario.createProjects) {
       fs.mkdirSync(
-        path.join(configDirectory, 'projects', 'demo', 'session-one'),
+        path.join(configDirectory, 'projects', '-demo', 'session-one'),
         { recursive: true },
+      );
+      fs.writeFileSync(
+        path.join(configDirectory, 'projects', '-demo', 'session-one.jsonl'),
+        '{}\n',
       );
     }
     if (scenario.metadataFiles !== null) {
       const subagents = path.join(
         configDirectory,
         'projects',
-        'demo',
+        '-demo',
         'session-one',
         'subagents',
       );

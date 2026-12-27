@@ -52,6 +52,7 @@ const run = async ({
   matchingTerm: string;
   matchingOptions: {
     includeComments?: boolean;
+    includeInboundWrittenComments?: boolean;
     includeTitle?: boolean;
   };
   useBatchedSearch?: boolean;
@@ -79,6 +80,7 @@ const run = async ({
       term: string,
       options?: {
         includeComments?: boolean;
+        includeInboundWrittenComments?: boolean;
         includeTitle?: boolean;
       },
     ) =>
@@ -94,6 +96,7 @@ const run = async ({
       terms: string[],
       options?: {
         includeComments?: boolean;
+        includeInboundWrittenComments?: boolean;
         includeTitle?: boolean;
       },
     ) =>
@@ -147,7 +150,10 @@ describe('ProcessInboundMessagesUseCase dated notes identifier candidates', () =
       ),
       candidate,
       matchingTerm: '12345678',
-      matchingOptions: { includeComments: true },
+      matchingOptions: {
+        includeComments: true,
+        includeInboundWrittenComments: true,
+      },
     });
 
     expect(triage.mock.calls[0][0].prompt).not.toContain(candidate.issueUrl);
@@ -163,7 +169,10 @@ describe('ProcessInboundMessagesUseCase dated notes identifier candidates', () =
       ),
       candidate,
       matchingTerm: '87654321',
-      matchingOptions: { includeComments: true },
+      matchingOptions: {
+        includeComments: true,
+        includeInboundWrittenComments: true,
+      },
     });
 
     expect(triage.mock.calls[0][0].prompt).not.toContain(candidate.issueUrl);
@@ -212,7 +221,10 @@ describe('ProcessInboundMessagesUseCase dated notes identifier candidates', () =
         ),
         candidate,
         matchingTerm,
-        matchingOptions: { includeComments: true },
+        matchingOptions: {
+          includeComments: true,
+          includeInboundWrittenComments: true,
+        },
         useBatchedSearch,
       });
 
@@ -245,7 +257,10 @@ describe('ProcessInboundMessagesUseCase dated notes identifier candidates', () =
       body: 'Please reply on the platform.',
       title: 'Weekly sync follow-up',
       matchingTerm: '12345678',
-      matchingOptions: { includeComments: true },
+      matchingOptions: {
+        includeComments: true,
+        includeInboundWrittenComments: true,
+      },
     },
     {
       name: 'tracker key in the subject',
@@ -279,7 +294,10 @@ describe('ProcessInboundMessagesUseCase dated notes identifier candidates', () =
       ),
       candidate,
       matchingTerm: '12345678',
-      matchingOptions: { includeComments: true },
+      matchingOptions: {
+        includeComments: true,
+        includeInboundWrittenComments: true,
+      },
     });
 
     expect(triage.mock.calls[0][0].prompt).toContain(candidate.issueUrl);

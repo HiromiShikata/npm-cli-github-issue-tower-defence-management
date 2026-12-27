@@ -1,4 +1,7 @@
-import type { CandidateTask } from '../../entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../../entities/inboundMessage/InboundMessage';
 import type { SentMessage } from '../../services/inboundMessage/inboundSentMessageOwner';
 
 export type InboundTaskSearchOptions = {
@@ -10,6 +13,8 @@ export type InboundTaskSearchOptions = {
 };
 
 export interface InboundTaskRepository {
+  beginSearchCycle?(): void;
+  endSearchCycle?(): void;
   searchOpenTasksMentioning(
     taskRepository: string,
     searchText: string,
@@ -46,6 +51,18 @@ export interface InboundTaskRepository {
     taskRepository: string;
     title: string;
     updatedSinceIso: string;
+  }): Promise<CandidateTask | null>;
+  inboundMessageRecordedOn?(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<boolean>;
+  issueCreatedFromInboundMessage?(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<boolean>;
+  findTaskCreatedFromInboundMessage?(input: {
+    taskRepository: string;
+    message: InboundMessage;
   }): Promise<CandidateTask | null>;
   commentOnTask(issueUrl: string, body: string): Promise<void>;
   createTask(input: {

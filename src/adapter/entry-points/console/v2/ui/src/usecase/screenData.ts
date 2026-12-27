@@ -1,5 +1,5 @@
 import type { Comment } from '../domain/Comment';
-import { overlayCommentsWithPendingOperations } from '../domain/CommentOverlay';
+import { overlayCommentsWithPendingComments } from '../domain/CommentOverlay';
 import type { ProjectOrItemPendingOperation } from '../domain/PendingOperation';
 import type { Project } from '../domain/Project';
 import type { ProjectItem } from '../domain/ProjectItem';
@@ -13,6 +13,7 @@ export type ScreenData = {
   project: Project;
   stories: Story[];
   items: ProjectItem[];
+  rejectedOperationCount: number;
   itemDetail?: ScreenItemDetail;
 };
 
@@ -35,14 +36,18 @@ export const screenDataBuild = (
     project,
     stories,
     items: reconcileProjectItemsWithServer(items, pendingOperations),
+    rejectedOperationCount: pendingOperations.filter(
+      (operation) => operation.state === 'Rejected',
+    ).length,
   };
   if (itemDetail)
     screen.itemDetail = {
       ...itemDetail,
-      comments: overlayCommentsWithPendingOperations(
+      comments: overlayCommentsWithPendingComments(
         itemDetail.projectItemId,
         itemDetail.comments,
         pendingOperations,
+        'You',
       ),
     };
   return screen;

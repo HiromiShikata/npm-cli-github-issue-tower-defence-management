@@ -57,6 +57,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     totalInputTokens: 0,
     totalOutputTokens: 0,
     consumedRecordCount,
+    checkFingerprint: 'test-fingerprint',
   });
   const errorOutput = (messageId: string, correctIssueUrl: string | null) =>
     JSON.stringify([
@@ -101,6 +102,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result.kind).toBe('notDue');
     expect(state.write).toHaveBeenCalledTimes(1);
@@ -136,6 +138,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result).toEqual(
       expect.objectContaining({ kind: 'checked', recordsChecked: 1 }),
@@ -191,6 +194,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(first.kind).toBe('checked');
     if (first.kind !== 'checked') return;
@@ -261,6 +265,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
     const firstBatchSize = [
@@ -289,6 +294,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(second).toEqual(
       expect.objectContaining({
@@ -344,6 +350,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result.kind).toBe('checked');
     if (result.kind !== 'checked') return;
@@ -391,6 +398,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result.kind).toBe('checked');
     if (result.kind !== 'checked') return;
@@ -411,6 +419,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(next).toEqual(
       expect.objectContaining({ kind: 'checked', leftoverRecordCount: 0 }),
@@ -450,6 +459,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result).toEqual(
       expect.objectContaining({
@@ -505,6 +515,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
     expect(result).toEqual(expect.objectContaining({ kind: 'checked' }));
@@ -540,6 +551,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result).toEqual(
       expect.objectContaining({
@@ -553,18 +565,17 @@ describe('RunInboundTriageCheckUseCase', () => {
     );
   });
 
-  it('calls Opus once for a due check with zero records', async () => {
+  it('skips Opus for a due check with zero records', async () => {
     const state = {
       read: jest.fn(async () => initialState()),
       write: jest.fn(),
     };
     const triage = {
-      runTriage: jest.fn(async (input: { model: string; prompt: string }) => {
-        expect(input.prompt).toContain('rules');
-        expect(input.prompt).toContain('criteria');
-        expect(input.prompt).not.toContain('messageId:');
-        return { rawText: '[]', inputTokens: 1, outputTokens: 1 };
-      }),
+      runTriage: jest.fn(async () => ({
+        rawText: '[]',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
     };
     const result = await new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
@@ -578,6 +589,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result).toEqual(
       expect.objectContaining({
@@ -586,12 +598,72 @@ describe('RunInboundTriageCheckUseCase', () => {
         leftoverRecordCount: 0,
       }),
     );
-    expect(triage.runTriage).toHaveBeenCalledTimes(1);
+    expect(triage.runTriage).not.toHaveBeenCalled();
     expect(state.write).toHaveBeenLastCalledWith(
       expect.objectContaining({
         consumedRecordCount: 0,
-        checksCompleted: 1,
+        checksCompleted: 0,
+        stable: false,
         lastCheckedAtIso: '2026-12-13T01:00:00.000Z',
+        nextDueAtIso: '2026-12-13T02:00:00.000Z',
+        totalInputTokens: 0,
+        totalOutputTokens: 0,
+      }),
+    );
+  });
+
+  it('does not call Opus during a quiet period of successive due checks', async () => {
+    let currentState: OpusCheckState = {
+      ...initialState(),
+      checksCompleted: 2,
+    };
+    const state = {
+      read: jest.fn(async () => currentState),
+      write: jest.fn(async (nextState: OpusCheckState) => {
+        currentState = nextState;
+      }),
+    };
+    const triage = { runTriage: jest.fn() };
+    const useCase = new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: triage,
+      taskRepository: tasks,
+    });
+
+    await useCase.execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+    await useCase.execute({
+      nowIso: '2026-12-13T02:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+    await useCase.execute({
+      nowIso: '2026-12-13T03:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+
+    expect(triage.runTriage).not.toHaveBeenCalled();
+    expect(currentState).toEqual(
+      expect.objectContaining({
+        checksCompleted: 2,
+        nextDueAtIso: '2026-12-13T04:00:00.000Z',
       }),
     );
   });
@@ -631,6 +703,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result).toEqual(
       expect.objectContaining({
@@ -693,7 +766,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     };
     const useCase = new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
-      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageLogRepository: { readAll: jest.fn(async () => [record]) },
       triageRepository: triage,
       taskRepository,
     });
@@ -705,6 +778,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(finalCheck).toEqual(expect.objectContaining({ kind: 'checked' }));
     expect(currentState).toEqual(
@@ -722,6 +796,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(beforeDue).toEqual(expect.objectContaining({ kind: 'notDue' }));
     expect(triage.runTriage).toHaveBeenCalledTimes(1);
@@ -733,6 +808,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(retry).toEqual(expect.objectContaining({ kind: 'checked' }));
     expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(2);
@@ -790,6 +866,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(1);
     expect(result).toEqual(
@@ -844,6 +921,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(result).toEqual(
       expect.objectContaining({
@@ -916,6 +994,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(first).toEqual(expect.objectContaining({ kind: 'checked' }));
     if (first.kind !== 'checked') return;
@@ -937,6 +1016,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(taskRepository.createTask).toHaveBeenCalledTimes(2);
     expect(second).toEqual(
@@ -976,6 +1056,10 @@ describe('RunInboundTriageCheckUseCase', () => {
       ],
       pendingRuleFixTask: { title: 'pending rule fix', body: 'rule fix body' },
     };
+    const triageRecord = makeRecord(
+      'opus-check-record',
+      '2026-12-13T01:00:00.000Z',
+    );
     const state = {
       read: jest.fn(async () => currentState),
       write: jest.fn(async (next: OpusCheckState) => {
@@ -1007,7 +1091,7 @@ describe('RunInboundTriageCheckUseCase', () => {
     };
     const useCase = new RunInboundTriageCheckUseCase({
       opusCheckStateRepository: state,
-      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageLogRepository: { readAll: jest.fn(async () => [triageRecord]) },
       triageRepository: triage,
       taskRepository,
     });
@@ -1018,6 +1102,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(first).toEqual(
       expect.objectContaining({ kind: 'failed', reason: 'opus unavailable' }),
@@ -1051,6 +1136,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(taskRepository.createTask).toHaveBeenCalledTimes(1);
     expect(taskRepository.commentOnTask).toHaveBeenCalledTimes(3);
@@ -1131,6 +1217,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
     expect(taskRepository.createTask).toHaveBeenCalledTimes(1);
@@ -1161,6 +1248,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
     expect(taskRepository.createTask).toHaveBeenCalledTimes(1);
@@ -1217,6 +1305,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
     expect(result).toEqual(expect.objectContaining({ kind: 'checked' }));
@@ -1277,6 +1366,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
 
     expect(result).toEqual(expect.objectContaining({ kind: 'checked' }));
@@ -1365,6 +1455,7 @@ describe('RunInboundTriageCheckUseCase', () => {
           criteriaText: 'criteria',
           project,
           dryRun: false,
+          checkFingerprint: 'test-fingerprint',
         }),
       );
     }
@@ -1439,7 +1530,363 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project: projectOverride,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
+
+  it.each([
+    {
+      name: 'drops a correction for the task created by action triage',
+      issueCreatedByTriage: true,
+      recordIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      correctCategory: 'record' as const,
+      correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      expectedErrors: 0,
+      expectedFollowUps: [],
+      expectedCommentCalls: 0,
+      expectedCreateCalls: 0,
+      expectedRuleFixTaskTitle: null,
+    },
+    {
+      name: 'keeps a correction for a different pre-existing task',
+      issueCreatedByTriage: true,
+      recordIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      correctCategory: 'record' as const,
+      correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/12',
+      expectedErrors: 1,
+      expectedFollowUps: [
+        {
+          messageId: 'message',
+          kind: 'commentOnTask' as const,
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/12',
+        },
+      ],
+      expectedCommentCalls: 1,
+      expectedCreateCalls: 1,
+      expectedRuleFixTaskTitle: '2026-12-13',
+    },
+    {
+      name: 'keeps a correction for an unmarked existing-task record',
+      issueCreatedByTriage: false,
+      recordIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      correctCategory: 'record' as const,
+      correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      expectedErrors: 1,
+      expectedFollowUps: [
+        {
+          messageId: 'message',
+          kind: 'commentOnTask' as const,
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+        },
+      ],
+      expectedCommentCalls: 1,
+      expectedCreateCalls: 1,
+      expectedRuleFixTaskTitle: '2026-12-13',
+    },
+    {
+      name: 'keeps an ignore correction for a created task',
+      issueCreatedByTriage: true,
+      recordIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      correctCategory: 'ignore' as const,
+      correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      expectedErrors: 1,
+      expectedFollowUps: [{ messageId: 'message', kind: 'none' as const }],
+      expectedCommentCalls: 0,
+      expectedCreateCalls: 1,
+      expectedRuleFixTaskTitle: '2026-12-13',
+    },
+  ])('$name', async (testCase) => {
+    const record = {
+      ...makeRecord('message', '2026-12-13T01:00:00.000Z'),
+      issueUrl: testCase.recordIssueUrl,
+      ...(testCase.issueCreatedByTriage
+        ? { issueCreatedByTriage: true as const }
+        : {}),
+    };
+    const commentOnTask = jest.fn(async () => undefined);
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/13',
+      title: 'rule fix',
+    }));
+    const taskRepository = { ...tasks, commentOnTask, createTask };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      },
+      triageLogRepository: { readAll: jest.fn(async () => [record]) },
+      triageRepository: {
+        runTriage: jest.fn(async () => ({
+          rawText: correctionOutput(
+            'message',
+            testCase.correctCategory,
+            testCase.correctIssueUrl,
+          ),
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      },
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        followUps: testCase.expectedFollowUps,
+      }),
+    );
+    if (result.kind !== 'checked') return;
+    if (testCase.expectedRuleFixTaskTitle === null) {
+      expect(result.ruleFixTaskTitle).toBeNull();
+    } else {
+      if (typeof result.ruleFixTaskTitle !== 'string') {
+        throw new Error('Expected ruleFixTaskTitle to be a string');
+      }
+      expect(result.ruleFixTaskTitle).toContain(
+        testCase.expectedRuleFixTaskTitle,
+      );
+    }
+    expect(result.errors).toHaveLength(testCase.expectedErrors);
+    expect(result.failedFollowUps).toEqual([]);
+    expect(commentOnTask).toHaveBeenCalledTimes(testCase.expectedCommentCalls);
+    expect(createTask).toHaveBeenCalledTimes(testCase.expectedCreateCalls);
+  });
+
+  it.each([
+    {
+      name: 'derives the marker when the linked task body proves triage creation',
+      lookupResult: true,
+      expectedErrorCount: 0,
+      expectedFollowUps: [],
+      expectedCommentCalls: 0,
+      expectedCreateCalls: 0,
+      expectedRuleFixTaskTitle: null,
+      expectedPromptIssue:
+        'https://github.com/example-org/example-tasks/issues/11 (created by the Haiku action triage of this message; it did not exist when this message was triaged, so it is not a candidate task)',
+    },
+    {
+      name: 'keeps the existing correction when the linked task body does not prove triage creation',
+      lookupResult: false,
+      expectedErrorCount: 1,
+      expectedFollowUps: [
+        {
+          messageId: 'stored-action',
+          kind: 'commentOnTask' as const,
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+        },
+      ],
+      expectedCommentCalls: 1,
+      expectedCreateCalls: 1,
+      expectedRuleFixTaskTitle: '2026-12-13',
+      expectedPromptIssue:
+        'https://github.com/example-org/example-tasks/issues/11',
+    },
+  ])('$name', async (testCase) => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/11';
+    const record = {
+      ...makeRecord('stored-action', '2026-12-13T01:00:00.000Z'),
+      issueUrl,
+    };
+    const issueCreatedFromInboundMessage = jest.fn(
+      async () => testCase.lookupResult,
+    );
+    const commentOnTask = jest.fn(async () => undefined);
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/13',
+      title: 'rule fix',
+    }));
+    const taskRepository = {
+      ...tasks,
+      issueCreatedFromInboundMessage,
+      commentOnTask,
+      createTask,
+    };
+    const prompts: string[] = [];
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      },
+      triageLogRepository: { readAll: jest.fn(async () => [record]) },
+      triageRepository: {
+        runTriage: jest.fn(async ({ prompt }: { prompt: string }) => {
+          prompts.push(prompt);
+          return {
+            rawText: correctionOutput('stored-action', 'record', issueUrl),
+            inputTokens: 1,
+            outputTokens: 1,
+          };
+        }),
+      },
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        followUps: testCase.expectedFollowUps,
+      }),
+    );
+    if (result.kind !== 'checked') return;
+    if (testCase.expectedRuleFixTaskTitle === null) {
+      expect(result.ruleFixTaskTitle).toBeNull();
+    } else {
+      if (typeof result.ruleFixTaskTitle !== 'string') {
+        throw new Error('Expected ruleFixTaskTitle to be a string');
+      }
+      expect(result.ruleFixTaskTitle).toContain(
+        testCase.expectedRuleFixTaskTitle,
+      );
+    }
+    expect(result.errors).toHaveLength(testCase.expectedErrorCount);
+    expect(commentOnTask).toHaveBeenCalledTimes(testCase.expectedCommentCalls);
+    expect(createTask).toHaveBeenCalledTimes(testCase.expectedCreateCalls);
+    expect(prompts[0]).toContain(
+      `linked issue: ${testCase.expectedPromptIssue}`,
+    );
+    expect(issueCreatedFromInboundMessage).toHaveBeenCalledWith(
+      issueUrl,
+      record.message,
+    );
+  });
+
+  it('only looks up linked issue bodies for action records with an issue URL', async () => {
+    const issueCreatedFromInboundMessage = jest.fn(async () => false);
+    const records = [
+      {
+        ...makeRecord('action-with-issue', '2026-12-13T01:00:00.000Z'),
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      },
+      {
+        ...makeRecord('ignore-with-issue', '2026-12-13T01:01:00.000Z'),
+        category: 'ignore' as const,
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/12',
+      },
+      {
+        ...makeRecord('record-with-issue', '2026-12-13T01:02:00.000Z'),
+        category: 'record' as const,
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/13',
+      },
+      makeRecord('action-without-issue', '2026-12-13T01:03:00.000Z'),
+    ];
+    await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      },
+      triageLogRepository: { readAll: jest.fn(async () => records) },
+      triageRepository: {
+        runTriage: jest.fn(async () => ({
+          rawText: '[]',
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      },
+      taskRepository: { ...tasks, issueCreatedFromInboundMessage },
+    }).execute({
+      nowIso: '2026-12-13T02:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+    expect(issueCreatedFromInboundMessage).toHaveBeenCalledTimes(1);
+    expect(issueCreatedFromInboundMessage).toHaveBeenCalledWith(
+      records[0].issueUrl,
+      records[0].message,
+    );
+  });
+
+  it('continues checking after a created-by-triage lookup fails', async () => {
+    const issueX = 'https://github.com/example-org/example-tasks/issues/21';
+    const issueY = 'https://github.com/example-org/example-tasks/issues/22';
+    const recordA = {
+      ...makeRecord('record-a', '2026-12-13T01:00:00.000Z'),
+      issueUrl: issueX,
+    };
+    const recordB = {
+      ...makeRecord('record-b', '2026-12-13T01:01:00.000Z'),
+      issueUrl: issueY,
+    };
+    const issueCreatedFromInboundMessage = jest.fn(async (issueUrl: string) => {
+      if (issueUrl === issueX) throw new Error('issue X is gone');
+      return true;
+    });
+    const commentOnTask = jest.fn(async () => undefined);
+    const createTask = jest.fn(async () => ({
+      issueUrl: issueY,
+      title: 'rule fix',
+    }));
+    const prompts: string[] = [];
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      },
+      triageLogRepository: { readAll: jest.fn(async () => [recordA, recordB]) },
+      triageRepository: {
+        runTriage: jest.fn(async ({ prompt }: { prompt: string }) => {
+          prompts.push(prompt);
+          return {
+            rawText: correctionOutput('record-b', 'record', issueY),
+            inputTokens: 1,
+            outputTokens: 1,
+          };
+        }),
+      },
+      taskRepository: {
+        ...tasks,
+        issueCreatedFromInboundMessage,
+        commentOnTask,
+        createTask,
+      },
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        failedFollowUps: [
+          {
+            messageId: 'record-a',
+            reason: 'created-by-triage lookup failed: issue X is gone',
+          },
+        ],
+        ruleFixTaskTitle: null,
+      }),
+    );
+    expect(commentOnTask).not.toHaveBeenCalled();
+    expect(createTask).not.toHaveBeenCalled();
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain(`linked issue: ${issueX}`);
+    expect(prompts[0]).not.toContain(
+      `linked issue: ${issueX} (created by the Haiku action triage`,
+    );
+  });
 
   it('creates no message task and posts no comment for a record correction with no issue URL', async () => {
     const record = makeRecord('message', '2026-12-13T01:00:00.000Z');
@@ -1594,6 +2041,7 @@ describe('RunInboundTriageCheckUseCase', () => {
         criteriaText: 'criteria',
         project,
         dryRun: false,
+        checkFingerprint: 'test-fingerprint',
       });
       expect(commentOnTask).toHaveBeenCalledWith(
         correctionIssueUrl,
@@ -1633,6 +2081,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     expect(commentOnTask).not.toHaveBeenCalled();
     expect(result).toMatchObject({
@@ -1686,6 +2135,7 @@ describe('RunInboundTriageCheckUseCase', () => {
       criteriaText: 'criteria',
       project,
       dryRun: false,
+      checkFingerprint: 'test-fingerprint',
     });
     if (allowed)
       expect(commentOnTask).toHaveBeenCalledWith(issueUrl, expect.any(String));
@@ -1700,5 +2150,353 @@ describe('RunInboundTriageCheckUseCase', () => {
         ],
       });
     }
+  });
+
+  it('resets a changed fingerprint before due checks and does not call Opus', async () => {
+    const state = {
+      read: jest.fn(async () => ({
+        ...initialState(),
+        checkFingerprint: 'old',
+      })),
+      write: jest.fn(),
+    };
+    const triage = { runTriage: jest.fn() };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: triage,
+      taskRepository: tasks,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'new',
+    });
+    expect(result).toEqual({
+      kind: 'notDue',
+      nextDueAtIso: '2026-12-13T02:00:00.000Z',
+    });
+    expect(state.write).toHaveBeenCalledWith(
+      expect.objectContaining({
+        checksCompleted: 0,
+        stable: false,
+        nextDueAtIso: '2026-12-13T02:00:00.000Z',
+        checkFingerprint: 'new',
+      }),
+    );
+    expect(triage.runTriage).not.toHaveBeenCalled();
+  });
+
+  it('resets legacy state once and proceeds on the next matching run', async () => {
+    const legacyState = { ...initialState() };
+    delete legacyState.checkFingerprint;
+    const records = [
+      makeRecord('legacy-state-record', '2026-12-13T01:00:00.000Z'),
+    ];
+    let currentState: OpusCheckState | null = legacyState;
+    const state = {
+      read: jest.fn(async () => currentState),
+      write: jest.fn(async (next: OpusCheckState) => {
+        currentState = next;
+      }),
+    };
+    const triage = {
+      runTriage: jest.fn(async () => ({
+        rawText: '[]',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
+    const useCase = new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => records) },
+      triageRepository: triage,
+      taskRepository: tasks,
+    });
+    const first = await useCase.execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'new',
+    });
+    const second = await useCase.execute({
+      nowIso: '2026-12-13T02:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'new',
+    });
+    expect(first).toEqual({
+      kind: 'notDue',
+      nextDueAtIso: '2026-12-13T02:00:00.000Z',
+    });
+    expect(second).toEqual(expect.objectContaining({ kind: 'checked' }));
+    expect(triage.runTriage).toHaveBeenCalledTimes(1);
+    expect(state.write).toHaveBeenLastCalledWith(
+      expect.objectContaining({ checkFingerprint: 'new' }),
+    );
+  });
+
+  it('does not write a changed fingerprint during a dry run', async () => {
+    const state = {
+      read: jest.fn(async () => ({
+        ...initialState(),
+        checkFingerprint: 'old',
+      })),
+      write: jest.fn(),
+    };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: { runTriage: jest.fn() },
+      taskRepository: tasks,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: true,
+      checkFingerprint: 'new',
+    });
+    expect(result).toEqual({
+      kind: 'notDue',
+      nextDueAtIso: '2026-12-13T02:00:00.000Z',
+    });
+    expect(state.write).not.toHaveBeenCalled();
+  });
+
+  it('applies duplicate record and duplicate task decisions on immediate paths', async () => {
+    const cases = [
+      {
+        name: 'skips an already recorded comment',
+        judgement: errorOutput(
+          'message',
+          'https://github.com/example-org/example-tasks/issues/1',
+        ),
+        recorded: true,
+        existingTask: null,
+        expectedCommentCalls: 0,
+        expectedCreateCalls: 0,
+      },
+      {
+        name: 'posts a comment when no record exists',
+        judgement: errorOutput(
+          'message',
+          'https://github.com/example-org/example-tasks/issues/1',
+        ),
+        recorded: false,
+        existingTask: null,
+        expectedCommentCalls: 1,
+        expectedCreateCalls: 0,
+      },
+      {
+        name: 'skips creating a task when a matching task exists',
+        judgement: correctionOutput('message', 'action', null),
+        recorded: false,
+        existingTask: {
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+          title: 'existing',
+        },
+        expectedCommentCalls: 0,
+        expectedCreateCalls: 0,
+      },
+      {
+        name: 'creates a task when no matching task exists',
+        judgement: correctionOutput('message', 'action', null),
+        recorded: false,
+        existingTask: null,
+        expectedCommentCalls: 0,
+        expectedCreateCalls: 1,
+      },
+    ];
+    for (const testCase of cases) {
+      const commentOnTask = jest.fn(async () => undefined);
+      const createTask = jest.fn(
+        async (_request: { title: string; body: string }) => ({
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+          title: 'created',
+        }),
+      );
+      const inboundMessageRecordedOn = jest.fn(async () => testCase.recorded);
+      const findTaskCreatedFromInboundMessage = jest.fn(
+        async () => testCase.existingTask,
+      );
+      const taskRepository = {
+        ...tasks,
+        commentOnTask,
+        createTask,
+        inboundMessageRecordedOn,
+        findTaskCreatedFromInboundMessage,
+      };
+      await checkWithCorrection(testCase.judgement, taskRepository);
+      expect(commentOnTask).toHaveBeenCalledTimes(
+        testCase.expectedCommentCalls,
+      );
+      expect(
+        createTask.mock.calls.filter(([request]) =>
+          request.body.startsWith('Created from an inbound message'),
+        ),
+      ).toHaveLength(testCase.expectedCreateCalls);
+    }
+  });
+
+  it('skips duplicate comments and tasks during pending follow-up retries', async () => {
+    const record = makeRecord('retry-message', '2026-12-13T01:00:00.000Z');
+    const pendingFollowUps = [
+      {
+        message: record.message,
+        correctCategory: 'record' as const,
+        correctIssueUrl:
+          'https://github.com/example-org/example-tasks/issues/1',
+        reason: 'retry comment',
+      },
+      {
+        message: { ...record.message, messageId: 'retry-create' },
+        correctCategory: 'action' as const,
+        correctIssueUrl: null,
+        reason: 'retry create',
+      },
+    ];
+    const state = {
+      read: jest.fn(async () => ({ ...initialState(), pendingFollowUps })),
+      write: jest.fn(),
+    };
+    const commentOnTask = jest.fn(async () => undefined);
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/3',
+      title: 'created',
+    }));
+    const taskRepository = {
+      ...tasks,
+      commentOnTask,
+      createTask,
+      inboundMessageRecordedOn: jest.fn(async () => true),
+      findTaskCreatedFromInboundMessage: jest.fn(async () => ({
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/4',
+        title: 'existing',
+      })),
+    };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: { runTriage: jest.fn() },
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+    expect(result).toEqual(expect.objectContaining({ kind: 'checked' }));
+    expect(commentOnTask).not.toHaveBeenCalled();
+    expect(createTask).not.toHaveBeenCalled();
+  });
+
+  it('does not call duplicate lookup methods or writes during a dry run', async () => {
+    const commentOnTask = jest.fn(async () => undefined);
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/2',
+      title: 'created',
+    }));
+    const inboundMessageRecordedOn = jest.fn(async () => false);
+    const findTaskCreatedFromInboundMessage = jest.fn(async () => null);
+    const taskRepository = {
+      ...tasks,
+      commentOnTask,
+      createTask,
+      inboundMessageRecordedOn,
+      findTaskCreatedFromInboundMessage,
+    };
+    await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      },
+      triageLogRepository: {
+        readAll: jest.fn(async () => [
+          makeRecord('message', '2026-12-13T01:00:00.000Z'),
+        ]),
+      },
+      triageRepository: {
+        runTriage: jest.fn(async () => ({
+          rawText: correctionOutput('message', 'action', null),
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      },
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: true,
+      checkFingerprint: 'test-fingerprint',
+    });
+    expect(inboundMessageRecordedOn).not.toHaveBeenCalled();
+    expect(findTaskCreatedFromInboundMessage).not.toHaveBeenCalled();
+    expect(commentOnTask).not.toHaveBeenCalled();
+    expect(createTask).not.toHaveBeenCalled();
+  });
+
+  it('keeps a pending follow-up and reports a duplicate lookup failure', async () => {
+    const record = makeRecord('lookup-error', '2026-12-13T01:00:00.000Z');
+    const pendingFollowUp = {
+      message: record.message,
+      correctCategory: 'record' as const,
+      correctIssueUrl: 'https://github.com/example-org/example-tasks/issues/1',
+      reason: 'retry comment',
+    };
+    const state = {
+      read: jest.fn(async () => ({
+        ...initialState(),
+        pendingFollowUps: [pendingFollowUp],
+      })),
+      write: jest.fn(),
+    };
+    const taskRepository = {
+      ...tasks,
+      commentOnTask: jest.fn(async () => undefined),
+      inboundMessageRecordedOn: jest.fn(async () => {
+        throw new Error('record lookup unavailable');
+      }),
+    };
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: state,
+      triageLogRepository: { readAll: jest.fn(async () => []) },
+      triageRepository: { runTriage: jest.fn() },
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        failedFollowUps: [
+          { messageId: 'lookup-error', reason: 'record lookup unavailable' },
+        ],
+      }),
+    );
+    expect(state.write).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pendingFollowUps: [pendingFollowUp] }),
+    );
   });
 });

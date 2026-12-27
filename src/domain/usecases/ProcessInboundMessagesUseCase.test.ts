@@ -514,12 +514,14 @@ describe('ProcessInboundMessagesUseCase', () => {
           outcome: 'threadMatchedWoken',
           issueUrl: sentRecordTasks[1].issueUrl,
           createdTask: false,
+          sentRecordFanout: true,
         },
         {
           messageKey: 'gmail:m1',
           outcome: 'threadMatchedWoken',
           issueUrl: sentRecordTasks[2].issueUrl,
           createdTask: false,
+          sentRecordFanout: true,
         },
         {
           messageKey: 'gmail:m1',
@@ -545,6 +547,7 @@ describe('ProcessInboundMessagesUseCase', () => {
         outcome: 'threadMatchedWoken',
         issueUrl: taskB.issueUrl,
         createdTask: false,
+        sentRecordFanout: true,
       },
     ]);
     expect([...fakes.processed]).toContain('gmail:m1');
@@ -617,6 +620,7 @@ describe('ProcessInboundMessagesUseCase', () => {
         outcome: 'threadMatchedWoken',
         issueUrl: taskB.issueUrl,
         createdTask: false,
+        sentRecordFanout: true,
       },
     ]);
     expect([...fakes.processed]).toContain('gmail:m1');
@@ -1399,6 +1403,7 @@ describe('ProcessInboundMessagesUseCase', () => {
           outcome: 'threadMatchedWoken',
           issueUrl: sentRecordTask.issueUrl,
           createdTask: false,
+          sentRecordFanout: true,
         },
       ]),
     );
@@ -1528,12 +1533,14 @@ describe('ProcessInboundMessagesUseCase', () => {
           outcome: 'threadMatchedWoken',
           issueUrl: sentRecordTasks[0].issueUrl,
           createdTask: false,
+          sentRecordFanout: true,
         },
         {
           messageKey: 'gmail:m1',
           outcome: 'threadMatchedWoken',
           issueUrl: sentRecordTasks[2].issueUrl,
           createdTask: false,
+          sentRecordFanout: true,
         },
         {
           messageKey: 'gmail:m1',
@@ -2326,6 +2333,29 @@ describe('ProcessInboundMessagesUseCase', () => {
     });
     const result = await run(fakes, [message('m1')]);
     expect(fakes.processed.size).toBe(0);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'unjudged',
+        reason: 'triage returned no judgement for this message',
+      },
+    ]);
+  });
+
+  it('retries one unjudged message once before recording it as unjudged', async () => {
+    const triage = jest.fn(async () => ({
+      rawText: '{"judgements":[]}',
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+    const fakes = fakesWith({ triage });
+
+    const result = await run(fakes, [message('m1')]);
+
+    expect(triage).toHaveBeenCalledTimes(2);
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.processed).toEqual(new Set());
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:m1',

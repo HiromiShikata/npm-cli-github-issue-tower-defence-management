@@ -1,6 +1,8 @@
 export type ResourceFetcher<T> = (
   url: string,
   signal?: AbortSignal,
+  onNetworkSource?: (value: T) => void,
+  onNetworkFailure?: (cause: unknown) => void,
 ) => Promise<T>;
 
 export const RESOURCE_CACHE_MAX_ENTRIES = 200;
@@ -32,6 +34,7 @@ export class ResourceCache<T> {
   private requestSequence = 0;
   private readonly appliedSequenceByKey = new Map<string, number>();
   private readonly listeners = new Set<(key: string) => void>();
+  private readonly failureListeners = new Set<(key: string) => void>();
 
   constructor(
     private readonly fetcher: ResourceFetcher<T>,
@@ -138,11 +141,25 @@ export class ResourceCache<T> {
       return pending;
     }
     const sequence = ++this.requestSequence;
-    const promise: Promise<T> = this.fetcher(url)
+    let networkSourceReported = false;
+    const promise: Promise<T> = this.fetcher(
+      url,
+      undefined,
+      (value) => {
+        networkSourceReported = true;
+        this.commit(key, value, sequence);
+        for (const listener of this.listeners) listener(key);
+      },
+      () => {
+        for (const listener of this.failureListeners) listener(key);
+      },
+    )
       .then((value) => {
         this.commit(key, value, sequence);
-        for (const listener of this.listeners) {
-          listener(key);
+        if (!networkSourceReported) {
+          for (const listener of this.listeners) {
+            listener(key);
+          }
         }
         return value;
       })
@@ -176,6 +193,15 @@ export class ResourceCache<T> {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  };
+
+  subscribeToRefreshFailed = (
+    listener: (key: string) => void,
+  ): (() => void) => {
+    this.failureListeners.add(listener);
+    return () => {
+      this.failureListeners.delete(listener);
     };
   };
 

@@ -40,6 +40,12 @@ describe('consoleProjectItemEquals', () => {
       'dependedIssueUrls',
       'statusLabelTargetStatus',
       'hasStatusLabelMismatch',
+      'url',
+      'repositoryNameWithOwner',
+      'labels',
+      'relatedOpenPullRequestUrls',
+      'createdAt',
+      'executiveSummary',
     ];
     const changedValues: Record<
       keyof ConsoleProjectItem,

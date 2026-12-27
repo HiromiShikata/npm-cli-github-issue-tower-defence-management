@@ -41,30 +41,16 @@ const actionChanges = (
 
 const applyAction = (action: ProjectItemAction): ProjectItem => {
   const pendingOperations = actionChanges(action).map(
-    (actionChange, index): PendingOperation => {
-      if ('value' in actionChange) {
-        return {
-          operationId: `${action.type}-${index}`,
-          kind: actionChange.kind,
-          projectItemId: 'item-1',
-          value: actionChange.value,
-          state: 'Queued',
-          attemptCount: 0,
-          rejectionReason: null,
-          createdAt: now,
-        } as PendingOperation;
-      }
-      return {
-        operationId: `${action.type}-${index}`,
-        kind: actionChange.kind,
-        projectItemId: 'item-1',
-        change: actionChange.change,
-        state: 'Queued',
-        attemptCount: 0,
-        rejectionReason: null,
-        createdAt: now,
-      } as PendingOperation;
-    },
+    (actionChange, index): PendingOperation => ({
+      operationId: `${action.type}-${index}`,
+      kind: actionChange.kind,
+      projectItemId: 'item-1',
+      value: actionChange.value,
+      state: 'Queued',
+      attemptCount: 0,
+      rejectionReason: null,
+      createdAt: now,
+    }),
   );
   return overlayProjectItemWithPendingOperations(item(), pendingOperations);
 };
