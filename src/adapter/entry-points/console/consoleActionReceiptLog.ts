@@ -3,7 +3,7 @@ import type { EventEmitter } from 'node:events';
 export const CONSOLE_ACTION_RECEIPT_LOG_TAG = '[console-action-receipt]';
 
 export type ConsoleActionReceiptOutcome =
-  'responded' | 'client_aborted' | 'unanswered';
+  'received' | 'responded' | 'client_aborted' | 'unanswered';
 
 export type ConsoleActionReceipt = {
   receivedAt: string;
@@ -11,7 +11,7 @@ export type ConsoleActionReceipt = {
   route: string;
   outcome: ConsoleActionReceiptOutcome;
   statusCode: number | null;
-  durationMs: number;
+  durationMs: number | null;
 };
 
 export const formatConsoleActionReceiptLine = (
@@ -49,11 +49,21 @@ export const startConsoleActionReceipt = (input: {
   input.response.once('close', () => {
     if (!input.response.writableFinished) closedBeforeEnd = true;
   });
-  let written = false;
+  input.write(
+    formatConsoleActionReceiptLine({
+      receivedAt,
+      actionId: input.actionId,
+      route: input.route,
+      outcome: 'received',
+      statusCode: null,
+      durationMs: null,
+    }),
+  );
+  let finished = false;
   return {
     finish: (): void => {
-      if (written) return;
-      written = true;
+      if (finished) return;
+      finished = true;
       const outcome: ConsoleActionReceiptOutcome = closedBeforeEnd
         ? 'client_aborted'
         : input.response.writableEnded

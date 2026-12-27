@@ -201,9 +201,16 @@ export const createOrphanedClientDiagnosticsRecovery =
       );
     for (const key of orphanKeys) {
       await options.withAbandonedKey(key, async () => {
+        let storedRaw: string | null;
+        try {
+          storedRaw = options.storage.getItem(key);
+        } catch (cause: unknown) {
+          options.onStorageError('load', cause);
+          return;
+        }
         let pending: ClientDiagnosticEvent[];
         try {
-          pending = parseStoredEvents(options.storage.getItem(key));
+          pending = parseStoredEvents(storedRaw);
         } catch (cause: unknown) {
           options.onStorageError('load', cause);
           return;
@@ -224,6 +231,8 @@ export const createOrphanedClientDiagnosticsRecovery =
           pending = pending.slice(batch.length);
         }
         try {
+          const currentRaw = options.storage.getItem(key);
+          if (currentRaw !== storedRaw) return;
           if (pending.length === 0) {
             options.storage.removeItem(key);
           } else {
