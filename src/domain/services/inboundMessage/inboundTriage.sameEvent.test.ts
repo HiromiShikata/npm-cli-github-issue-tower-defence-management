@@ -110,6 +110,48 @@ describe('same-event inbound triage contract', () => {
 
   it.each([
     {
+      name: 'non-empty recent inbound tasks',
+      recentInboundTasks: [task],
+      hasRecentInboundTaskRule: true,
+    },
+    {
+      name: 'empty recent inbound tasks',
+      recentInboundTasks: [],
+      hasRecentInboundTaskRule: false,
+    },
+    {
+      name: 'absent recent inbound tasks',
+      recentInboundTasks: undefined,
+      hasRecentInboundTaskRule: false,
+    },
+  ])(
+    'states the recent inbound task candidate contract for $name',
+    ({ recentInboundTasks, hasRecentInboundTaskRule }) => {
+      const prompt = buildInboundTriagePrompt({
+        criteriaText: 'criteria',
+        items: [{ message: message('first'), candidates: [] }],
+        ...(recentInboundTasks === undefined ? {} : { recentInboundTasks }),
+      });
+
+      const recentInboundTaskRule =
+        'or one of the task URLs listed under Recent inbound tasks when the message notifies the same event as that task';
+      const noRecentInboundTaskRule =
+        'For a message with no candidate task and no Recent inbound task notifying the same event,';
+
+      if (hasRecentInboundTaskRule) {
+        expect(prompt).toContain(recentInboundTaskRule);
+        expect(prompt).toContain(noRecentInboundTaskRule);
+        expect(prompt).toContain('## Recent inbound tasks');
+      } else {
+        expect(prompt).not.toContain(recentInboundTaskRule);
+        expect(prompt).not.toContain(noRecentInboundTaskRule);
+        expect(prompt).not.toContain('## Recent inbound tasks');
+      }
+    },
+  );
+
+  it.each([
+    {
       name: 'action new',
       judgement: {
         messageId: 'first',
