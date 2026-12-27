@@ -155,13 +155,29 @@ const installNavigationMediaMeasurement = async (
       requestStartMs: null,
     };
     state.navigationMediaMeasurement = measurement;
+    let frameCheckScheduled = false;
     const recordFrame = (): void => {
       const video = document.querySelector<HTMLVideoElement>(
         '.console-detail-body video',
       );
-      if (video !== null && video.readyState >= 2) {
+      const rect = video?.getBoundingClientRect();
+      if (
+        video !== null &&
+        video.readyState >= 2 &&
+        rect !== undefined &&
+        rect.width > 0 &&
+        rect.height > 0
+      ) {
         measurement.firstFrameElapsedMs ??=
           performance.now() - measurement.startedAt;
+        return;
+      }
+      if (measurement.firstFrameElapsedMs === null && !frameCheckScheduled) {
+        frameCheckScheduled = true;
+        requestAnimationFrame(() => {
+          frameCheckScheduled = false;
+          recordFrame();
+        });
       }
     };
     document.addEventListener('loadeddata', recordFrame, true);
@@ -569,17 +585,30 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
         startedAt: performance.now(),
         displayedAt: null,
       };
+      let displayCheckScheduled = false;
       const record = (): void => {
         const image = document.querySelector<HTMLImageElement>(
           '.console-detail-body img',
         );
         const measurement = state.storedImageMeasurement;
+        const rect = image?.getBoundingClientRect();
         if (
           image?.complete &&
           image.naturalWidth > 0 &&
-          measurement !== undefined
+          measurement !== undefined &&
+          rect !== undefined &&
+          rect.width > 0 &&
+          rect.height > 0
         ) {
           measurement.displayedAt ??= performance.now();
+          return;
+        }
+        if (measurement?.displayedAt === null && !displayCheckScheduled) {
+          displayCheckScheduled = true;
+          requestAnimationFrame(() => {
+            displayCheckScheduled = false;
+            record();
+          });
         }
       };
       new MutationObserver(record).observe(document, {

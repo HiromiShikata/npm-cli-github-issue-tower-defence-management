@@ -203,6 +203,38 @@ describe('console opened item media preview', () => {
         `#${CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID} video, #${CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID} img`,
       ),
     ).toHaveLength(2);
+    const previewMedia = document.querySelectorAll<
+      HTMLVideoElement | HTMLImageElement
+    >(
+      `#${CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID} video, #${CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID} img`,
+    );
+    expect(
+      Array.from(previewMedia).map((media) => ({
+        maxWidth: media.style.maxWidth,
+        maxHeight: media.style.maxHeight,
+        margin: media.style.margin,
+        boxSizing: media.style.boxSizing,
+        width: media.style.width,
+        height: media.style.height,
+      })),
+    ).toEqual([
+      {
+        maxWidth: 'none',
+        maxHeight: 'none',
+        margin: '0px',
+        boxSizing: 'border-box',
+        width: '300px',
+        height: '200px',
+      },
+      {
+        maxWidth: 'none',
+        maxHeight: 'none',
+        margin: '0px',
+        boxSizing: 'border-box',
+        width: '301px',
+        height: '201px',
+      },
+    ]);
     expect(window.consoleOpenedItemStartedVideo).toBe(
       document.querySelector(`#${CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID} video`),
     );
