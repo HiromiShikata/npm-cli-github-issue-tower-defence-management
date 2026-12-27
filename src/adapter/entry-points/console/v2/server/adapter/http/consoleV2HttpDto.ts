@@ -8,6 +8,20 @@ import type { ConsoleStory } from '../../domain/consoleStory';
 import type { ConsoleProjectChange } from '../../domain/consoleProjectChange';
 import type { ConsoleProjectItemDetail } from '../../domain/consoleProjectItemDetail';
 import type { ConsoleChangeLogReadChangesAfterResult } from '../../usecase/consoleChangeLogReadChangesAfter';
+import type { ConsoleProjectPreparationLimit } from '../../domain/consoleProjectPreparationLimit';
+
+export type ConsoleV2ProjectsBody = {
+  projects: {
+    pjcode: string;
+    maximumPreparingIssuesCount: number | null;
+  }[];
+};
+
+export const consoleV2ProjectsBodyOf = (
+  limits: ConsoleProjectPreparationLimit[],
+): ConsoleV2ProjectsBody => ({
+  projects: limits.map((limit) => ({ ...limit })),
+});
 
 export type ConsoleV2ProjectItemDto = {
   projectItemId: string;

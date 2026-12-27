@@ -5,10 +5,15 @@ import {
 } from '../../../../../../../domain/usecases/statusLabelMismatch';
 import type { ProjectIssuesCacheRepository } from '../../../../../../repositories/ProjectIssuesCacheRepository';
 import type { ConsoleProjectItemSource } from '../../usecase/adapter-interface/consoleProjectItemSource';
+import type { TdpmConsoleProjectSettingsReader } from './tdpmConsoleProjectSettingsReader';
 
 export const createLocalStorageCacheConsoleProjectItemSource = (input: {
   projectIssuesCacheReader: Pick<ProjectIssuesCacheRepository, 'read'>;
   resolveProjectId: (projectCode: string) => Promise<string | null>;
+  settingsReader: Pick<
+    TdpmConsoleProjectSettingsReader,
+    'readSettings' | 'readMaximumPreparingIssuesCount'
+  >;
 }): ConsoleProjectItemSource => ({
   readCurrent: async (projectCode) => {
     const projectId = await input.resolveProjectId(projectCode);
@@ -56,13 +61,48 @@ export const createLocalStorageCacheConsoleProjectItemSource = (input: {
         order,
       }),
     );
+    let maximumPreparingIssuesCount: number | null;
+    try {
+      maximumPreparingIssuesCount =
+        await input.settingsReader.readMaximumPreparingIssuesCount(
+          projectCode,
+          cached.project.url,
+        );
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      console.warn(
+        `failed to read maximum preparing issues count for ${projectCode}: ${errorMessage}`,
+      );
+      maximumPreparingIssuesCount = null;
+    }
     return {
       kind: 'found',
       project: {
         pjcode: projectCode,
         name: cached.project.name,
         githubProjectUrl: cached.project.url,
+        statusOptions: cached.project.status.statuses.map(
+          ({ name, color }) => ({
+            name,
+            color,
+          }),
+        ),
+        ...(cached.project.agent === null
+          ? {}
+          : {
+              agentOptions: cached.project.agent.options.map(
+                ({ id, name, color }) => ({
+                  agentOptionId: id,
+                  name,
+                  color,
+                }),
+              ),
+            }),
+        ...(await input.settingsReader.readSettings(projectCode)),
+        maximumPreparingIssuesCount,
       },
+      generatedAt: cached.lastFetchedAt,
       stories,
       projectItems,
     };
