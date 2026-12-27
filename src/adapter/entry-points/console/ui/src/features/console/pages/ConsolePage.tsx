@@ -2741,6 +2741,7 @@ export const ConsolePage = () => {
     entries: ConsoleStoryEntry[];
   } | null>(null);
   const pendingStoryWriteCountRef = useRef(0);
+  const settledStoryWriteSequencesRef = useRef(new Set<number>());
 
   useEffect(() => {
     if (
@@ -2753,17 +2754,19 @@ export const ConsolePage = () => {
   }, [localStoryEntriesOverride, storiesSnapshot?.generatedAt]);
 
   const finishStoryWrite = useCallback(
-    async (
+    (
       sequence: number,
       entries: ConsoleStoryEntry[] | null,
       error: unknown,
       target?: {
         storyOptionId?: string;
-        isAdd?: boolean;
+        isGeneralError?: boolean;
         isColor?: boolean;
         isReorder?: boolean;
       },
-    ): Promise<void> => {
+    ): void => {
+      if (settledStoryWriteSequencesRef.current.has(sequence)) return;
+      settledStoryWriteSequencesRef.current.add(sequence);
       if (entries !== null) {
         const remembered = latestSuccessfulStoryWriteRef.current;
         if (remembered === null || sequence > remembered.sequence) {
@@ -2785,9 +2788,26 @@ export const ConsolePage = () => {
             ...previous,
             [target.storyOptionId as string]: message,
           }));
-        } else if (target?.isAdd === true) {
+        } else if (target?.isGeneralError === true) {
           setStoryWriteGeneralError(message);
         }
+      } else if (
+        target?.isColor === true &&
+        target.storyOptionId !== undefined
+      ) {
+        setStoryColorErrors((previous) => {
+          const next = { ...previous };
+          delete next[target.storyOptionId as string];
+          return next;
+        });
+      } else if (target?.storyOptionId !== undefined) {
+        setStoryWriteErrors((previous) => {
+          const next = { ...previous };
+          delete next[target.storyOptionId as string];
+          return next;
+        });
+      } else if (target?.isGeneralError === true) {
+        setStoryWriteGeneralError(null);
       }
       pendingStoryWriteCountRef.current -= 1;
       setStoryWriteCount(pendingStoryWriteCountRef.current);
@@ -2795,7 +2815,14 @@ export const ConsolePage = () => {
       const remembered = latestSuccessfulStoryWriteRef.current;
       latestSuccessfulStoryWriteRef.current = null;
       if (remembered !== null) showStoryEntriesAtOnce(remembered.entries);
-      else await applyStoryListFromServer();
+      else {
+        void applyStoryListFromServer().catch((refreshError: unknown) => {
+          console.error(
+            'Failed to refresh console stories after a write:',
+            refreshError,
+          );
+        });
+      }
       setStoryOptimisticColors({});
     },
     [applyStoryListFromServer, showStoryEntriesAtOnce],
@@ -2806,12 +2833,27 @@ export const ConsolePage = () => {
       write: () => Promise<unknown>,
       target?: {
         storyOptionId?: string;
-        isAdd?: boolean;
+        isGeneralError?: boolean;
         isColor?: boolean;
         isReorder?: boolean;
       },
     ): Promise<void> => {
       const sequence = ++storyWriteSequenceRef.current;
+      if (target?.isColor === true && target.storyOptionId !== undefined) {
+        setStoryColorErrors((previous) => {
+          const next = { ...previous };
+          delete next[target.storyOptionId as string];
+          return next;
+        });
+      } else if (target?.storyOptionId !== undefined) {
+        setStoryWriteErrors((previous) => {
+          const next = { ...previous };
+          delete next[target.storyOptionId as string];
+          return next;
+        });
+      } else if (target?.isGeneralError === true) {
+        setStoryWriteGeneralError(null);
+      }
       pendingStoryWriteCountRef.current += 1;
       setStoryWriteCount(pendingStoryWriteCountRef.current);
       try {
@@ -2836,14 +2878,14 @@ export const ConsolePage = () => {
             );
           return;
         }
-        await finishStoryWrite(
+        finishStoryWrite(
           sequence,
           storyEntriesFromWriteResult(result),
           null,
           target,
         );
       } catch (error) {
-        await finishStoryWrite(sequence, null, error, target);
+        finishStoryWrite(sequence, null, error, target);
         throw error;
       }
     },
@@ -2856,8 +2898,9 @@ export const ConsolePage = () => {
       direction: 'up' | 'down',
       targetStoryOptionId?: string,
     ): Promise<void> => {
-      if (pjcode === null)
+      if (pjcode === null) {
         throw new Error('No project specified in the URL path.');
+      }
       const currentEntries = latestStoryEntriesRef.current;
       const index = currentEntries.findIndex(
         (entry) => entry.storyOptionId === storyOptionId,
@@ -2877,11 +2920,9 @@ export const ConsolePage = () => {
         const swapped = [...currentEntries];
         const [storyToMove] = swapped.splice(index, 1);
         const adjustedTargetIndex = targetIndex - (targetIndex > index ? 1 : 0);
-        swapped.splice(
-          direction === 'up' ? adjustedTargetIndex : adjustedTargetIndex + 1,
-          0,
-          storyToMove,
-        );
+        const insertionIndex =
+          direction === 'up' ? adjustedTargetIndex : adjustedTargetIndex + 1;
+        swapped.splice(insertionIndex, 0, storyToMove);
         showStoryEntriesAtOnce(swapped);
       }
       await runStoryWrite(
@@ -2906,7 +2947,7 @@ export const ConsolePage = () => {
     );
     setDeferredSortStoriesError(null);
     await runStoryWrite(() => postConsoleSortStoriesByColor({ pjcode }), {
-      isAdd: true,
+      isGeneralError: true,
     }).catch((error: unknown) => {
       setDeferredSortStoriesError(
         error instanceof Error ? error.message : String(error),
@@ -2919,26 +2960,12 @@ export const ConsolePage = () => {
     async (storyName: string, color: ConsoleColor): Promise<void> => {
       if (pjcode === null)
         throw new Error('No project specified in the URL path.');
-      if (pendingStoryWriteCountRef.current > 0) {
-        showStoryEntriesAtOnce([
-          ...latestStoryEntriesRef.current,
-          {
-            storyOptionId: `pending-story-${storyWriteSequenceRef.current + 1}`,
-            storyName,
-            color,
-            description: '',
-            openItemCount: 0,
-            storyViewUrl: null,
-            items: [],
-          },
-        ]);
-      }
       await runStoryWrite(
         () => postConsoleAddStory({ pjcode, storyName, color }),
-        { isAdd: true },
+        { isGeneralError: true },
       );
     },
-    [pjcode, runStoryWrite, showStoryEntriesAtOnce],
+    [pjcode, runStoryWrite],
   );
 
   const handleStoryTaskCreateEdit = useCallback(
