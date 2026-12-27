@@ -83,7 +83,11 @@ describe('durableSubmitQueueStore', () => {
 
       try {
         await operation(store);
-        expect(openSpy).toHaveBeenCalledTimes(2);
+        expect(
+          openSpy.mock.calls.filter(
+            ([databaseName]) => databaseName === 'console-submit-queue',
+          ),
+        ).toHaveLength(2);
         if (_operation === 'removeAction') {
           expect(await listIds(store)).not.toContain('closed-remove');
         } else {
