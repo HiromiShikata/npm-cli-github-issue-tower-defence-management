@@ -1,5 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 
+test.use({ serviceWorkers: 'block' });
+
 const projectCode = 'fictional-project';
 const projectItemId = 'fictional-pull-request';
 const issueItemId = 'fictional-issue';
