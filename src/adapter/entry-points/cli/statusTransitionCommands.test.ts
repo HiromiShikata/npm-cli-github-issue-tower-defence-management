@@ -8,9 +8,9 @@ import type { BackfillCandidateIssue } from '../../../domain/usecases/selectBack
 import {
   backfillStatusTransitionsOfIssues,
   parseBackfillSince,
-  repositoryKeysOf,
+  ownersOf,
   renderStatusTransitionCsvOfFile,
-  searchIssueSummariesOfRepositories,
+  searchIssueSummariesOfOwners,
 } from './statusTransitionCommands';
 
 const issueUrlOf = (number: number): string =>
@@ -124,86 +124,54 @@ describe('parseBackfillSince', () => {
   });
 });
 
-describe('repositoryKeysOf', () => {
-  test('returns cached and stored repository keys in order without duplicates', () => {
-    const cases: {
-      name: string;
-      issueUrls: string[];
-      storedIssueUrls: string[];
-      expectedRepositoryKeys: string[];
-    }[] = [
-      {
-        name: 'cached-only',
-        issueUrls: [
-          'https://github.com/example-org/example-repo/issues/1',
-          'https://github.com/example-org/other-repo/issues/2',
-        ],
-        storedIssueUrls: [],
-        expectedRepositoryKeys: [
-          'example-org/example-repo',
-          'example-org/other-repo',
-        ],
-      },
-      {
-        name: 'stored-only',
-        issueUrls: [],
-        storedIssueUrls: [
-          'https://github.com/example-org/stored-repo/issues/3',
-        ],
-        expectedRepositoryKeys: ['example-org/stored-repo'],
-      },
-      {
-        name: 'both with overlap',
-        issueUrls: [
-          'https://github.com/example-org/example-repo/issues/1',
-          'https://github.com/example-org/example-repo/issues/2',
-        ],
-        storedIssueUrls: [
-          'https://github.com/example-org/example-repo/issues/3',
-          'https://github.com/example-org/stored-repo/issues/4',
-        ],
-        expectedRepositoryKeys: [
-          'example-org/example-repo',
-          'example-org/stored-repo',
-        ],
-      },
-    ];
+describe('ownersOf', () => {
+  const cases = [
+    {
+      name: 'cached only',
+      issueUrls: ['https://github.com/example-org/example-repo/issues/1'],
+      storedIssueUrls: [],
+      expectedOwners: ['example-org'],
+    },
+    {
+      name: 'stored only',
+      issueUrls: [],
+      storedIssueUrls: [
+        'https://github.com/example-user/example-repo/issues/2',
+      ],
+      expectedOwners: ['example-user'],
+    },
+    {
+      name: 'both with overlap',
+      issueUrls: [
+        'https://github.com/example-org/example-repo/issues/1',
+        'https://github.com/example-user/example-repo/issues/2',
+      ],
+      storedIssueUrls: [
+        'https://github.com/example-user/other-repo/issues/3',
+        'https://github.com/example-org/stored-repo/issues/4',
+      ],
+      expectedOwners: ['example-org', 'example-user'],
+    },
+  ];
 
-    const outcomes = cases.map((testCase) => ({
-      name: testCase.name,
-      repositoryKeys: repositoryKeysOf(testCase),
-    }));
-
-    expect(outcomes).toEqual(
-      cases.map((testCase) => ({
-        name: testCase.name,
-        repositoryKeys: testCase.expectedRepositoryKeys,
-      })),
-    );
-  });
+  test.each(cases)(
+    '$name returns distinct owners in source order',
+    (testCase) => {
+      expect(ownersOf(testCase)).toEqual(testCase.expectedOwners);
+    },
+  );
 
   test('throws for an invalid issue URL', () => {
-    const cases = [
-      {
+    expect(() =>
+      ownersOf({
         issueUrls: ['https://example.com/example-org/example-repo/issues/1'],
         storedIssueUrls: [],
-      },
-      {
-        issueUrls: [],
-        storedIssueUrls: ['https://github.com/example-org/example-repo/pull/1'],
-      },
-    ];
-
-    for (const testCase of cases) {
-      expect(() => repositoryKeysOf(testCase)).toThrow(Error);
-    }
+      }),
+    ).toThrow(Error);
   });
 });
 
-describe('searchIssueSummariesOfRepositories', () => {
-  const searchIssueSummariesOfRepositoriesForProjectAndDayWindows =
-    searchIssueSummariesOfRepositories;
-
+describe('searchIssueSummariesOfOwners', () => {
   const pageOf = (input: {
     remaining: number;
     nodes: unknown[];
@@ -217,137 +185,112 @@ describe('searchIssueSummariesOfRepositories', () => {
     rateLimit: { remaining: input.remaining },
   });
 
-  const issueOf = (number: number, repository = 'example-repo') => ({
-    url: `https://github.com/example-org/${repository}/issues/${number}`,
+  const issueOf = (owner: string, number: number) => ({
+    url: `https://github.com/${owner}/example-repo/issues/${number}`,
     createdAt: '2026-01-10T00:00:00Z',
     updatedAt: '2026-01-10T00:00:00Z',
     projectItems: { nodes: [{ project: { id: 'PVT_example_1' } }] },
   });
 
-  const issueSummaryOf = (number: number) => ({
-    url: `https://github.com/example-org/example-repo/issues/${number}`,
-    createdAt: '2026-01-10T00:00:00Z',
-    updatedAt: '2026-01-10T00:00:00Z',
-  });
-
-  test('passes project and day windows into each repository query and reports truncation', async () => {
-    const responses = new Map([
-      [
-        'example-org/example-repo',
-        pageOf({ remaining: 90, issueCount: 2, nodes: [issueOf(1)] }),
-      ],
-      [
-        'example-org/other-repo',
-        pageOf({ remaining: 80, nodes: [issueOf(2, 'other-repo')] }),
-      ],
-    ]);
+  test('searches two owners in order, sums counts, and includes each owner in its query', async () => {
     const queries: string[] = [];
     const fetchGraphql = jest.fn(async (query: string) => {
       queries.push(query);
-      const repositoryKey = [...responses.keys()].find((key) =>
-        query.includes(`repo:${key} is:issue`),
-      );
-      if (repositoryKey === undefined) {
-        throw new Error(`No response configured for query: ${query}`);
-      }
-      return responses.get(repositoryKey);
-    });
-
-    const result =
-      await searchIssueSummariesOfRepositoriesForProjectAndDayWindows({
-        repositoryKeys: [...responses.keys()],
-        projectId: 'PVT_example_1',
-        since: '2026-01-10',
-        until: '2026-01-10',
-        graphqlRateLimitFloor: 10,
-        initialRemainingGraphqlRequestCount: null,
-        fetchGraphql,
+      const owner = query.includes('user:example-org')
+        ? 'example-org'
+        : 'example-user';
+      return pageOf({
+        remaining: owner === 'example-org' ? 80 : 70,
+        nodes: [issueOf(owner, owner === 'example-org' ? 1 : 2)],
       });
-
-    expect(result).toEqual({
-      issues: [
-        {
-          url: 'https://github.com/example-org/example-repo/issues/1',
-          createdAt: '2026-01-10T00:00:00Z',
-          updatedAt: '2026-01-10T00:00:00Z',
-        },
-        {
-          url: 'https://github.com/example-org/other-repo/issues/2',
-          createdAt: '2026-01-10T00:00:00Z',
-          updatedAt: '2026-01-10T00:00:00Z',
-        },
-      ],
-      graphqlCallCount: 2,
-      stoppedForRateLimit: false,
-      unsearchedRepositoryKeys: [],
-      truncatedDaysByRepositoryKey: {
-        'example-org/example-repo': ['2026-01-10'],
-      },
-      searchedIssueCountByRepositoryKey: {
-        'example-org/example-repo': 1,
-        'example-org/other-repo': 1,
-      },
     });
-    expect(queries[0]).toContain(
-      'repo:example-org/example-repo is:issue updated:2026-01-10..2026-01-10',
-    );
-    expect(queries[0]).toContain('PVT_example_1');
-    expect(queries[1]).toContain(
-      'repo:example-org/other-repo is:issue updated:2026-01-10..2026-01-10',
-    );
+    const result = await searchIssueSummariesOfOwners({
+      owners: ['example-org', 'example-user'],
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      initialRemainingGraphqlRequestCount: null,
+      fetchGraphql,
+    });
+    expect(result.issues.map((issue) => issue.url)).toEqual([
+      'https://github.com/example-org/example-repo/issues/1',
+      'https://github.com/example-user/example-repo/issues/2',
+    ]);
+    expect(result.graphqlCallCount).toBe(2);
+    expect(result.searchedIssueCountByOwner).toEqual({
+      'example-org': 1,
+      'example-user': 1,
+    });
+    expect(result.unsearchedOwners).toEqual([]);
+    expect(queries[0]).toContain('user:example-org');
+    expect(queries[1]).toContain('user:example-user');
   });
 
-  test('carries quota across repositories and lists the repository left unsearched', async () => {
-    const fetchGraphql = jest.fn(async () =>
-      pageOf({ remaining: 9, nodes: [issueOf(1)] }),
-    );
-    const result =
-      await searchIssueSummariesOfRepositoriesForProjectAndDayWindows({
-        repositoryKeys: ['example-org/example-repo', 'example-org/other-repo'],
-        projectId: 'PVT_example_1',
-        since: '2026-01-10',
-        until: '2026-01-10',
-        graphqlRateLimitFloor: 10,
-        initialRemainingGraphqlRequestCount: null,
-        fetchGraphql,
-      });
-
-    expect(result).toEqual({
-      issues: [issueSummaryOf(1)],
-      graphqlCallCount: 1,
-      stoppedForRateLimit: true,
-      unsearchedRepositoryKeys: ['example-org/other-repo'],
-      truncatedDaysByRepositoryKey: {},
-      searchedIssueCountByRepositoryKey: { 'example-org/example-repo': 1 },
+  test('searches an owner present only in stored URLs', async () => {
+    const owners = ownersOf({
+      issueUrls: [],
+      storedIssueUrls: [
+        'https://github.com/example-user/example-repo/issues/8',
+      ],
     });
+    const queries: string[] = [];
+    const result = await searchIssueSummariesOfOwners({
+      owners,
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      initialRemainingGraphqlRequestCount: null,
+      fetchGraphql: async (query: string) => {
+        queries.push(query);
+        return pageOf({ remaining: 50, nodes: [issueOf('example-user', 8)] });
+      },
+    });
+    expect(result.issues).toHaveLength(1);
+    expect(queries[0]).toContain('user:example-user');
+  });
+
+  test('carries quota across owners and leaves later owners unsearched', async () => {
+    const fetchGraphql = jest.fn(async () =>
+      pageOf({ remaining: 9, nodes: [issueOf('example-org', 1)] }),
+    );
+    const result = await searchIssueSummariesOfOwners({
+      owners: ['example-org', 'example-user'],
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      initialRemainingGraphqlRequestCount: null,
+      fetchGraphql,
+    });
+    expect(result.stoppedForRateLimit).toBe(true);
+    expect(result.unsearchedOwners).toEqual(['example-user']);
+    expect(result.searchedIssueCountByOwner).toEqual({ 'example-org': 1 });
     expect(fetchGraphql).toHaveBeenCalledTimes(1);
   });
 
-  test('does not search repositories when the initial quota is below the floor', async () => {
-    const fetchGraphql = jest.fn();
-    const result =
-      await searchIssueSummariesOfRepositoriesForProjectAndDayWindows({
-        repositoryKeys: ['example-org/example-repo', 'example-org/other-repo'],
-        projectId: 'PVT_example_1',
-        since: '2026-01-10',
-        until: '2026-01-10',
-        graphqlRateLimitFloor: 10,
-        initialRemainingGraphqlRequestCount: 9,
-        fetchGraphql,
-      });
-
-    expect(result).toEqual({
-      issues: [],
-      graphqlCallCount: 0,
-      stoppedForRateLimit: true,
-      unsearchedRepositoryKeys: [
-        'example-org/example-repo',
-        'example-org/other-repo',
-      ],
-      truncatedDaysByRepositoryKey: {},
-      searchedIssueCountByRepositoryKey: {},
+  test('reports truncated windows by owner', async () => {
+    let requestCount = 0;
+    const result = await searchIssueSummariesOfOwners({
+      owners: ['example-user'],
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      initialRemainingGraphqlRequestCount: null,
+      fetchGraphql: async () => {
+        requestCount += 1;
+        return pageOf({
+          remaining: 80,
+          issueCount: requestCount === 1 || requestCount === 2 ? 5 : 1,
+          nodes: [issueOf('example-user', requestCount)],
+        });
+      },
     });
-    expect(fetchGraphql).not.toHaveBeenCalled();
+    expect(result.truncatedWindowsByOwner).toEqual({
+      'example-user': ['2026-01-10T00:00:00Z..2026-01-10T05:59:59Z'],
+    });
   });
 });
 

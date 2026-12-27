@@ -1,5 +1,5 @@
 import {
-  fetchRepositoryIssueSummariesUpdatedSince,
+  fetchOwnerIssueSummariesUpdatedSince,
   parseRepositoryIssueSearchPage,
 } from './GithubRepositoryIssueSearch';
 
@@ -21,15 +21,13 @@ const pageOf = (input: {
   rateLimit: { remaining: input.remaining },
 });
 
-const fetchRepositoryIssueSummariesUpdatedSinceForProjectAndDayWindows =
-  fetchRepositoryIssueSummariesUpdatedSince;
-
 const issueNodeOf = (input: {
   number: number;
   projectIds: string[];
+  owner?: string;
   updatedAt?: string | null;
 }) => ({
-  url: issueUrlOf(input.number),
+  url: `https://github.com/${input.owner ?? 'example-org'}/example-repo/issues/${input.number}`,
   createdAt: '2026-01-10T00:00:00Z',
   updatedAt: input.updatedAt ?? '2026-01-10T00:00:00Z',
   projectItems: { nodes: input.projectIds.map((id) => ({ project: { id } })) },
@@ -215,166 +213,221 @@ describe('parseRepositoryIssueSearchPage', () => {
   });
 });
 
-describe('fetchRepositoryIssueSummariesUpdatedSince', () => {
-  test('searches one window per day, reads two pages, filters by project, and removes duplicate urls', async () => {
+describe('fetchOwnerIssueSummariesUpdatedSince', () => {
+  test('queries each day and reads two pages for each day', async () => {
     const responses = [
       pageOf({
         hasNextPage: true,
-        endCursor: 'cursor-1',
+        endCursor: 'day-one',
         remaining: 100,
+        issueCount: 2,
         nodes: [issueNodeOf({ number: 1, projectIds: ['PVT_example_1'] })],
       }),
       pageOf({
         hasNextPage: false,
         endCursor: null,
         remaining: 99,
-        nodes: [
-          issueNodeOf({ number: 2, projectIds: ['PVT_other'] }),
-          issueNodeOf({
-            number: 1,
-            projectIds: ['PVT_example_1', 'PVT_other'],
-          }),
-        ],
+        issueCount: 2,
+        nodes: [issueNodeOf({ number: 2, projectIds: ['PVT_example_1'] })],
       }),
       pageOf({
-        hasNextPage: false,
-        endCursor: null,
+        hasNextPage: true,
+        endCursor: 'day-two',
         remaining: 98,
+        issueCount: 2,
         nodes: [issueNodeOf({ number: 3, projectIds: ['PVT_example_1'] })],
       }),
-    ];
-    const fetchedQueries: string[] = [];
-
-    const result =
-      await fetchRepositoryIssueSummariesUpdatedSinceForProjectAndDayWindows({
-        owner: 'example-org',
-        repo: 'example-repo',
-        projectId: 'PVT_example_1',
-        since: '2026-01-10',
-        until: '2026-01-11',
-        graphqlRateLimitFloor: 10,
-        fetchGraphql: async (query: string) => {
-          fetchedQueries.push(query);
-          return responses.shift();
-        },
-      });
-
-    expect(result).toEqual({
-      issues: [
-        {
-          url: issueUrlOf(1),
-          createdAt: '2026-01-10T00:00:00Z',
-          updatedAt: '2026-01-10T00:00:00Z',
-        },
-        {
-          url: issueUrlOf(3),
-          createdAt: '2026-01-10T00:00:00Z',
-          updatedAt: '2026-01-10T00:00:00Z',
-        },
-      ],
-      graphqlCallCount: 3,
-      stoppedForRateLimit: false,
-      remainingGraphqlRequestCount: 98,
-      truncatedDays: [],
-    });
-    expect(fetchedQueries[0]).toContain(
-      'repo:example-org/example-repo is:issue updated:2026-01-10..2026-01-10 sort:updated-desc',
-    );
-    expect(fetchedQueries[1]).toContain('after: "cursor-1"');
-    expect(fetchedQueries[2]).toContain(
-      'repo:example-org/example-repo is:issue updated:2026-01-11..2026-01-11 sort:updated-desc',
-    );
-  });
-
-  test('reports a day whose issue count exceeds the nodes read', async () => {
-    const fetchGraphql = jest.fn(async () =>
       pageOf({
         hasNextPage: false,
         endCursor: null,
-        remaining: 90,
-        issueCount: 3,
-        nodes: [issueNodeOf({ number: 1, projectIds: ['PVT_example_1'] })],
+        remaining: 97,
+        issueCount: 2,
+        nodes: [issueNodeOf({ number: 4, projectIds: ['PVT_example_1'] })],
       }),
+    ];
+    const queries: string[] = [];
+    const result = await fetchOwnerIssueSummariesUpdatedSince({
+      owner: 'example-org',
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-11',
+      graphqlRateLimitFloor: 10,
+      fetchGraphql: async (query: string) => {
+        queries.push(query);
+        return responses.shift();
+      },
+    });
+    expect(result.issues.map((issue) => issue.url)).toEqual([
+      issueUrlOf(1),
+      issueUrlOf(2),
+      issueUrlOf(3),
+      issueUrlOf(4),
+    ]);
+    expect(result.graphqlCallCount).toBe(4);
+    expect(queries[0]).toContain(
+      'user:example-org is:issue updated:2026-01-10..2026-01-10 sort:updated-desc',
     );
-    const result =
-      await fetchRepositoryIssueSummariesUpdatedSinceForProjectAndDayWindows({
-        owner: 'example-org',
-        repo: 'example-repo',
-        projectId: 'PVT_example_1',
-        since: '2026-01-10',
-        until: '2026-01-10',
-        graphqlRateLimitFloor: 10,
-        fetchGraphql,
-      });
-    expect(result.truncatedDays).toEqual(['2026-01-10']);
+    expect(queries[1]).toContain('after: "day-one"');
+    expect(queries[2]).toContain(
+      'user:example-org is:issue updated:2026-01-11..2026-01-11 sort:updated-desc',
+    );
+    expect(queries[3]).toContain('after: "day-two"');
   });
 
-  test('stops before a request when the known remaining count is below the floor', async () => {
+  test('drops issues without the target project and keeps one among several project items', async () => {
+    const result = await fetchOwnerIssueSummariesUpdatedSince({
+      owner: 'example-org',
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      fetchGraphql: async () =>
+        pageOf({
+          hasNextPage: false,
+          endCursor: null,
+          remaining: 90,
+          nodes: [
+            issueNodeOf({ number: 1, projectIds: ['PVT_other'] }),
+            issueNodeOf({
+              number: 2,
+              projectIds: ['PVT_other', 'PVT_example_1', 'PVT_third'],
+            }),
+          ],
+        }),
+    });
+    expect(result.issues.map((issue) => issue.url)).toEqual([issueUrlOf(2)]);
+  });
+
+  test('splits a crowded day into four six-hour windows', async () => {
+    const queries: string[] = [];
+    const result = await fetchOwnerIssueSummariesUpdatedSince({
+      owner: 'example-org',
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      fetchGraphql: async (query: string) => {
+        queries.push(query);
+        return pageOf({
+          hasNextPage: false,
+          endCursor: null,
+          remaining: 90,
+          issueCount: queries.length === 1 ? 5 : 1,
+          nodes: [
+            issueNodeOf({
+              number: queries.length,
+              projectIds: ['PVT_example_1'],
+            }),
+          ],
+        });
+      },
+    });
+    expect(result.graphqlCallCount).toBe(5);
+    expect(queries.slice(1)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining(
+          'updated:2026-01-10T00:00:00Z..2026-01-10T05:59:59Z',
+        ),
+        expect.stringContaining(
+          'updated:2026-01-10T06:00:00Z..2026-01-10T11:59:59Z',
+        ),
+        expect.stringContaining(
+          'updated:2026-01-10T12:00:00Z..2026-01-10T17:59:59Z',
+        ),
+        expect.stringContaining(
+          'updated:2026-01-10T18:00:00Z..2026-01-10T23:59:59Z',
+        ),
+      ]),
+    );
+  });
+
+  test('records a six-hour window that remains truncated', async () => {
+    let requestCount = 0;
+    const result = await fetchOwnerIssueSummariesUpdatedSince({
+      owner: 'example-org',
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      fetchGraphql: async () => {
+        requestCount += 1;
+        return pageOf({
+          hasNextPage: false,
+          endCursor: null,
+          remaining: 90,
+          issueCount: requestCount === 1 || requestCount === 2 ? 5 : 1,
+          nodes: [
+            issueNodeOf({
+              number: requestCount,
+              projectIds: ['PVT_example_1'],
+            }),
+          ],
+        });
+      },
+    });
+    expect(result.truncatedWindows).toEqual([
+      '2026-01-10T00:00:00Z..2026-01-10T05:59:59Z',
+    ]);
+  });
+
+  test('stops before the first request when initial quota is below the floor', async () => {
     const fetchGraphql = jest.fn();
-    const result =
-      await fetchRepositoryIssueSummariesUpdatedSinceForProjectAndDayWindows({
-        owner: 'example-org',
-        repo: 'example-repo',
-        projectId: 'PVT_example_1',
-        since: '2026-01-10',
-        until: '2026-01-11',
-        graphqlRateLimitFloor: 10,
-        initialRemainingGraphqlRequestCount: 9,
-        fetchGraphql,
-      });
+    const result = await fetchOwnerIssueSummariesUpdatedSince({
+      owner: 'example-org',
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-11',
+      graphqlRateLimitFloor: 10,
+      initialRemainingGraphqlRequestCount: 9,
+      fetchGraphql,
+    });
     expect(result).toEqual({
       issues: [],
       graphqlCallCount: 0,
       stoppedForRateLimit: true,
       remainingGraphqlRequestCount: 9,
-      truncatedDays: [],
+      truncatedWindows: [],
     });
     expect(fetchGraphql).not.toHaveBeenCalled();
   });
 
-  test('stops before the next page when the response remaining count is below the floor', async () => {
+  test('stops between days when the last response is below the floor', async () => {
     const fetchGraphql = jest.fn(async () =>
       pageOf({
-        hasNextPage: true,
-        endCursor: 'cursor-1',
+        hasNextPage: false,
+        endCursor: null,
         remaining: 9,
         nodes: [issueNodeOf({ number: 1, projectIds: ['PVT_example_1'] })],
       }),
     );
-    const result =
-      await fetchRepositoryIssueSummariesUpdatedSinceForProjectAndDayWindows({
-        owner: 'example-org',
-        repo: 'example-repo',
-        projectId: 'PVT_example_1',
-        since: '2026-01-10',
-        until: '2026-01-10',
-        graphqlRateLimitFloor: 10,
-        fetchGraphql,
-      });
+    const result = await fetchOwnerIssueSummariesUpdatedSince({
+      owner: 'example-org',
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-11',
+      graphqlRateLimitFloor: 10,
+      fetchGraphql,
+    });
     expect(result.stoppedForRateLimit).toBe(true);
     expect(result.graphqlCallCount).toBe(1);
     expect(fetchGraphql).toHaveBeenCalledTimes(1);
   });
 
-  test('rejects a next page without an end cursor', async () => {
-    await expect(
-      fetchRepositoryIssueSummariesUpdatedSinceForProjectAndDayWindows({
-        owner: 'example-org',
-        repo: 'example-repo',
-        projectId: 'PVT_example_1',
-        since: '2026-01-10',
-        until: '2026-01-10',
-        graphqlRateLimitFloor: 10,
-        fetchGraphql: async () =>
-          pageOf({
-            hasNextPage: true,
-            endCursor: null,
-            remaining: 100,
-            nodes: [],
-          }),
-      }),
-    ).rejects.toThrow(
-      'GitHub GraphQL reported a next page without an end cursor',
-    );
+  test('returns the last known remaining request count', async () => {
+    const result = await fetchOwnerIssueSummariesUpdatedSince({
+      owner: 'example-org',
+      projectId: 'PVT_example_1',
+      since: '2026-01-10',
+      until: '2026-01-10',
+      graphqlRateLimitFloor: 10,
+      fetchGraphql: async () =>
+        pageOf({
+          hasNextPage: false,
+          endCursor: null,
+          remaining: 73,
+          nodes: [],
+        }),
+    });
+    expect(result.remainingGraphqlRequestCount).toBe(73);
   });
 });
