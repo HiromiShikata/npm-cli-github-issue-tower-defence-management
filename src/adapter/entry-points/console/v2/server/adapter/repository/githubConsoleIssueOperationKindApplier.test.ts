@@ -15,6 +15,7 @@ import type { ConsoleOperationLedger } from '../../domain/consoleOperation';
 import { consoleOperationApply } from '../../usecase/consoleOperationApply';
 import { consoleOperationDispatcher } from '../../usecase/consoleOperationDispatcher';
 import type { ConsoleProjectItemLocateResult } from '../../usecase/adapter-interface/consoleProjectItemLocator';
+import type { ConsoleOperationLedgerRepository } from '../../usecase/adapter-interface/consoleOperationLedgerRepository';
 import { createGitHubConsoleIssueOperationKindApplier } from './githubConsoleIssueOperationKindApplier';
 
 const itemUrl = 'https://github.com/example/repository/issues/12';
@@ -215,6 +216,9 @@ const createAttachmentRepositoryFake = (): IssueAttachmentRepositoryFake => ({
   uploadAttachment: jest.fn().mockResolvedValue([]),
 });
 
+const createOptionalOperationLedgerRepository =
+  (): ConsoleOperationLedgerRepository | undefined => undefined;
+
 const createContext = (repository: IssueRepository) => ({
   resolveProject: jest.fn().mockResolvedValue(project),
   resolveContentRepository: jest.fn().mockReturnValue(repository),
@@ -232,6 +236,7 @@ const createContext = (repository: IssueRepository) => ({
     }),
   },
   attachmentRepository: createAttachmentRepositoryFake(),
+  operationLedgerRepository: createOptionalOperationLedgerRepository(),
   isRepositoryConfigured: jest.fn().mockReturnValue(true),
   writeLogLine: jest.fn(),
   logError: jest.fn(),
@@ -1507,7 +1512,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     const operationLedgerRepository = {
       load: async () => {
         loadCount += 1;
-        if (loadCount === 3) {
+        if (loadCount === 2) {
           const snapshot = ledger;
           attachmentLedgerSnapshotReady();
           await attachmentLedgerLoadReleased;
@@ -1566,9 +1571,10 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
 
   it('does not create a second issue when replayed after 25 hours', async () => {
     const repository = createIssueRepositoryFake();
+    let issueCreated = false;
     repository.listIssuesCreatedSince.mockImplementation(
-      async ({ createdNotBeforeMs }: { createdNotBeforeMs: number }) =>
-        createdNotBeforeMs <= now.getTime()
+      async () =>
+        issueCreated
           ? [
               {
                 url: 'https://github.com/example/repository/issues/14',
@@ -1579,11 +1585,18 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
             ]
           : [],
     );
+    repository.createNewIssue.mockImplementationOnce(async () => {
+      issueCreated = true;
+      return 14;
+    });
     let currentTime = now;
+    let releaseFirstAddIssue!: () => void;
     const firstAddStarted = new Promise<void>((resolve) => {
       repository.addIssueToProject.mockImplementationOnce(async () => {
         resolve();
-        await new Promise<void>(() => undefined);
+        await new Promise<void>((resolveAddIssue) => {
+          releaseFirstAddIssue = resolveAddIssue;
+        });
       });
     });
     const context = createContext(repository);
@@ -1638,6 +1651,8 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     await expect(
       consoleOperationApply(createDependencies())('example', operation),
     ).resolves.toEqual({ kind: 'applied' });
+    releaseFirstAddIssue();
+    await expect(firstApply).resolves.toEqual({ kind: 'applied' });
     expect(repository.createNewIssue).toHaveBeenCalledTimes(1);
   });
 
