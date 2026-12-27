@@ -26,7 +26,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-const openedItemCopy = loadOpenedItemStoredCopy(window.location.hash);
+void loadOpenedItemStoredCopy(window.location.hash);
 
 const container = document.getElementById('root');
 if (container === null) {
@@ -56,18 +56,7 @@ if (document.readyState === 'complete') {
   window.addEventListener('load', startMermaidFramePreload);
 }
 
-const renderAfterOpenedItemCopy = (): void => {
-  if (openedItemCopy === null) {
-    renderConsolePage();
-    return;
-  }
-  void openedItemCopy.then(renderConsolePage);
-};
-
-void hydrateConsoleActionQueue().then(
-  renderAfterOpenedItemCopy,
-  (cause: unknown) => {
-    console.error('Failed to load the saved submits:', cause);
-    renderAfterOpenedItemCopy();
-  },
-);
+void hydrateConsoleActionQueue().then(renderConsolePage, (cause: unknown) => {
+  console.error('Failed to load the saved submits:', cause);
+  renderConsolePage();
+});
