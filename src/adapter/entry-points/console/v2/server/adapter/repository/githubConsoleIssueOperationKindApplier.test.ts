@@ -1500,19 +1500,27 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     const secondContext = createContext(repository);
     secondContext.attachmentRepository = attachmentRepository;
     let ledger: ConsoleOperationLedger = { entries: [] };
-    let loadCount = 0;
     let releaseAttachmentLedgerLoad!: () => void;
     const attachmentLedgerLoadReleased = new Promise<void>((resolve) => {
       releaseAttachmentLedgerLoad = resolve;
     });
+    let attachmentUploadFinished = false;
+    let attachmentLedgerReadPaused = false;
     let attachmentLedgerSnapshotReady!: () => void;
     const attachmentLedgerLoadReady = new Promise<void>((resolve) => {
       attachmentLedgerSnapshotReady = resolve;
     });
     const operationLedgerRepository = {
       load: async () => {
-        loadCount += 1;
-        if (loadCount === 2) {
+        const attachmentEntry = ledger.entries.find(
+          (entry) => entry.operation.operationId === operation.operationId,
+        );
+        if (
+          attachmentUploadFinished &&
+          attachmentEntry?.outcome.kind === 'applying' &&
+          !attachmentLedgerReadPaused
+        ) {
+          attachmentLedgerReadPaused = true;
           const snapshot = ledger;
           attachmentLedgerSnapshotReady();
           await attachmentLedgerLoadReleased;
@@ -1527,6 +1535,10 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
         ledger = nextLedger;
       },
     };
+    attachmentRepository.uploadAttachment.mockImplementationOnce(async () => {
+      attachmentUploadFinished = true;
+      return '![a](url)';
+    });
     firstContext.operationLedgerRepository = operationLedgerRepository;
     secondContext.operationLedgerRepository = operationLedgerRepository;
     const createDependencies = (context: ReturnType<typeof createContext>) => ({
@@ -1553,8 +1565,9 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     const secondResult = consoleOperationApply(
       createDependencies(secondContext),
     )('example', otherOperation);
-    await expect(secondResult).resolves.toEqual({ kind: 'applied' });
+    await new Promise<void>((resolve) => setImmediate(resolve));
     releaseAttachmentLedgerLoad();
+    await expect(secondResult).resolves.toEqual({ kind: 'applied' });
     await expect(firstResult).resolves.toEqual({ kind: 'applied' });
 
     expect(ledger.entries).toEqual([
@@ -1571,9 +1584,14 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
 
   it('does not create a second issue when replayed after 25 hours', async () => {
     const repository = createIssueRepositoryFake();
+    let issueCreated = false;
+    repository.createNewIssue.mockImplementationOnce(async () => {
+      issueCreated = true;
+      return 14;
+    });
     repository.listIssuesCreatedSince.mockImplementation(
       async ({ createdNotBeforeMs }: { createdNotBeforeMs: number }) =>
-        createdNotBeforeMs <= now.getTime()
+        issueCreated && createdNotBeforeMs <= now.getTime()
           ? [
               {
                 url: 'https://github.com/example/repository/issues/14',
