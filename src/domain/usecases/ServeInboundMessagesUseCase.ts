@@ -1240,14 +1240,15 @@ export class ServeInboundMessagesUseCase {
       if (labelFailures.length > 0) markCycleFailed();
       const ackIds = ack.filter((id) => id.length > 0);
       await previousCommit;
+      const currentState = this.namedState.load();
       const hasRetryableEarlierCycle = this.commitBlocked[source];
       const hasRetryForEarlierCycle =
         source === 'gmail'
-          ? (s.gmailPendingRetries ?? []).length > 0
-          : (s.gmailHeldDeliveryKeys ?? []).length > 0;
+          ? (currentState.gmailPendingRetries ?? []).length > 0
+          : (currentState.chatHeldDeliveryKeys ?? []).length > 0;
       const commitAllowed =
-        !hasRetryableEarlierCycle || hasRetryForEarlierCycle || cycleFailed;
-      if (!cycleFailed && commitAllowed) {
+        !hasRetryableEarlierCycle || !hasRetryForEarlierCycle || cycleFailed;
+      if (!cycleFailed && !hasRetryForEarlierCycle) {
         this.commitBlocked[source] = false;
       }
       if (cycleFailed) this.commitBlocked[source] = true;
