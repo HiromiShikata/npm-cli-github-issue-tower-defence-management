@@ -1222,7 +1222,10 @@ export const ConsoleItemDetailContainer = ({
       : undefined;
 
   const commentDraftRef = useRef<string>(initialCommentDraft ?? '');
-  const openedCommentCountRef = useRef(detail.comments.length);
+  const firstLoadedCommentCountRef = useRef<{
+    itemKey: string;
+    count: number | null;
+  }>({ itemKey: item.projectItemId, count: null });
   const [showNewCommentNotice, setShowNewCommentNotice] = useState(false);
   const composerKeyRef = useRef<number>(commentDraftRevision ?? 0);
   const previousCommentDraftRevisionRef = useRef(commentDraftRevision);
@@ -1261,17 +1264,38 @@ export const ConsoleItemDetailContainer = ({
   );
 
   useEffect(() => {
+    if (firstLoadedCommentCountRef.current.itemKey !== item.projectItemId) {
+      firstLoadedCommentCountRef.current = {
+        itemKey: item.projectItemId,
+        count: null,
+      };
+      setShowNewCommentNotice(false);
+      return;
+    }
+    if (detail.commentsAreLoading || detail.commentsAreReadingStoredCopy) {
+      return;
+    }
     const currentCommentCount = detail.comments.length;
+    const firstLoadedCommentCount = firstLoadedCommentCountRef.current.count;
+    if (firstLoadedCommentCount === null) {
+      firstLoadedCommentCountRef.current.count = currentCommentCount;
+      return;
+    }
     if (
       shouldShowNewCommentNotice(
-        openedCommentCountRef.current,
+        firstLoadedCommentCount,
         currentCommentCount,
         commentDraftRef.current,
       )
     ) {
       setShowNewCommentNotice(true);
     }
-  }, [detail.comments.length]);
+  }, [
+    detail.comments.length,
+    detail.commentsAreLoading,
+    detail.commentsAreReadingStoredCopy,
+    item.projectItemId,
+  ]);
 
   const commentAndClose = async (body: string): Promise<void> => {
     const timing = consoleItemActionTiming(item, {
