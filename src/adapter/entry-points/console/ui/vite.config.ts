@@ -147,7 +147,9 @@ export default defineConfig(({ mode }) => {
       tailwindcss(),
       consoleBundleVersionMeta,
       consoleOpenedItemMediaPreviewScript,
-      consoleBundleBootScript,
+      ...(isMermaidFrameBuild || isServiceWorkerPushBuild
+        ? []
+        : [consoleBundleBootScript]),
       ...(isMermaidFrameBuild
         ? [classicMermaidFrameScript, versionedMermaidFrameScript]
         : []),

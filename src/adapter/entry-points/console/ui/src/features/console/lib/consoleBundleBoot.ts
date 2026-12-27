@@ -31,11 +31,11 @@ export const startConsoleBundleAfterPreviewVideo = (
 
 export const deferConsoleBundleUntilPreviewVideo = (html: string): string => {
   const moduleScriptPattern =
-    /<script type="module" crossorigin src="([^"]+)"><\/script>/;
+    /<script type="module" crossorigin src="(\/assets\/index-[A-Za-z0-9_-]+\.js)"><\/script>/;
   const moduleScript = html.match(moduleScriptPattern);
   if (moduleScript === null) return html;
   const [, bundlePath] = moduleScript;
-  const inlineScript = `(${startConsoleBundleAfterPreviewVideo.toString()})(window.consoleOpenedItemStartedVideo, ${CONSOLE_PREVIEW_VIDEO_WAIT_LIMIT_MS}, () => import(${JSON.stringify(bundlePath)}));`;
+  const inlineScript = `(${startConsoleBundleAfterPreviewVideo.toString()})(window.consoleOpenedItemStartedVideo, ${CONSOLE_PREVIEW_VIDEO_WAIT_LIMIT_MS}, () => import("${bundlePath}"));`;
   return html.replace(
     moduleScriptPattern,
     `<link rel="modulepreload" crossorigin href="${bundlePath}"><script>${inlineScript}</script>`,
