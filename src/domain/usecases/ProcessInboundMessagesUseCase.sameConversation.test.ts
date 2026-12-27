@@ -101,7 +101,7 @@ const everyMessageIsNewTask = (messageIds: string[]) =>
 const ISSUE_URL = 'https://github.com/example-org/example-tasks/issues/51';
 
 describe('ProcessInboundMessagesUseCase same sender in the same conversation', () => {
-  it('records a later notice of the same sender and conversation on the task the earlier one of this run created', async () => {
+  it('creates a task for each action in the same conversation', async () => {
     const createTask = jest.fn(async () => ({
       issueUrl: ISSUE_URL,
       title: 'Sign-in task',
@@ -127,11 +127,8 @@ describe('ProcessInboundMessagesUseCase same sender in the same conversation', (
       taskRepository: repositoryOf({ createTask, commentOnTask }),
     });
 
-    expect(createTask).toHaveBeenCalledTimes(1);
-    expect(commentOnTask).toHaveBeenCalledWith(
-      ISSUE_URL,
-      expect.stringContaining('Notice body of second.'),
-    );
+    expect(createTask).toHaveBeenCalledTimes(2);
+    expect(commentOnTask).not.toHaveBeenCalled();
   });
 
   it('records a notice on the open task an earlier run created for the same sender and conversation without judging it a new task', async () => {
@@ -254,7 +251,7 @@ describe('ProcessInboundMessagesUseCase same sender in the same conversation', (
       expect.anything(),
     );
   });
-  it('records a later notice on the task its earlier same-conversation notice was recorded on', async () => {
+  it('records the first notice and creates a task for a later action in the same conversation', async () => {
     const createTask = jest.fn(async () => ({
       issueUrl: 'https://github.com/example-org/example-tasks/issues/60',
       title: 'Other task',
@@ -298,21 +295,25 @@ describe('ProcessInboundMessagesUseCase same sender in the same conversation', (
             issueUrl: ISSUE_URL,
             title: 'Earlier sign-in task',
             body: inboundTaskBody({
-              senderAddress: 'other@example.com',
-              conversationId: 'thread-z',
+              senderAddress: 'service@example.com',
+              conversationId: 'thread-a',
             }),
           },
         ]),
       }),
     });
 
-    expect(createTask).not.toHaveBeenCalled();
+    expect(createTask).toHaveBeenCalledTimes(1);
     expect(commentOnTask).toHaveBeenCalledWith(
+      ISSUE_URL,
+      expect.stringContaining('Notice body of first.'),
+    );
+    expect(commentOnTask).not.toHaveBeenCalledWith(
       ISSUE_URL,
       expect.stringContaining('Notice body of second.'),
     );
   });
-  it('acts on the earlier notice first when the model lists the later one first', async () => {
+  it('creates separate tasks when same-conversation actions are listed out of order', async () => {
     const createTask = jest.fn(async () => ({
       issueUrl: ISSUE_URL,
       title: 'Sign-in task',
@@ -338,10 +339,7 @@ describe('ProcessInboundMessagesUseCase same sender in the same conversation', (
       taskRepository: repositoryOf({ createTask, commentOnTask }),
     });
 
-    expect(createTask).toHaveBeenCalledTimes(1);
-    expect(commentOnTask).toHaveBeenCalledWith(
-      ISSUE_URL,
-      expect.stringContaining('Notice body of second.'),
-    );
+    expect(createTask).toHaveBeenCalledTimes(2);
+    expect(commentOnTask).not.toHaveBeenCalled();
   });
 });
