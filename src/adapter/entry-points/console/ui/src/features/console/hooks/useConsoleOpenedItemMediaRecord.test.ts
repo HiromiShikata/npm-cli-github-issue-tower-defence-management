@@ -15,18 +15,21 @@ describe('useConsoleOpenedItemMediaRecord', () => {
     tagName: 'video' | 'img',
     source: string,
     parent = document.querySelector('.console-detail-body'),
-  ) => {
-    const media = document.createElement(tagName);
-    media.src = source;
-    jest.spyOn(media, 'getBoundingClientRect').mockReturnValue({
+    rectangle = {
       left: 12,
       top: 24,
       width: 320,
       height: 180,
-      right: 332,
-      bottom: 204,
-      x: 12,
-      y: 24,
+    },
+  ) => {
+    const media = document.createElement(tagName);
+    media.src = source;
+    jest.spyOn(media, 'getBoundingClientRect').mockReturnValue({
+      ...rectangle,
+      right: rectangle.left + rectangle.width,
+      bottom: rectangle.top + rectangle.height,
+      x: rectangle.left,
+      y: rectangle.top,
       toJSON: () => ({}),
     });
     parent?.append(media);
@@ -56,6 +59,7 @@ describe('useConsoleOpenedItemMediaRecord', () => {
               top: 24,
               width: 320,
               height: 180,
+              visibleInset: { top: 0, right: 0, bottom: 0, left: 0 },
             }),
             expect.objectContaining({ kind: 'image', source: imageSource }),
           ]),
@@ -93,6 +97,106 @@ describe('useConsoleOpenedItemMediaRecord', () => {
               top: 30,
               width: 400,
               height: 220,
+            }),
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('records the visible inset from a clipped ancestor', async () => {
+    const detailBody = document.querySelector<HTMLElement>(
+      '.console-detail-body',
+    );
+    expect(detailBody).not.toBeNull();
+    detailBody!.style.overflow = 'auto';
+    jest.spyOn(detailBody!, 'getBoundingClientRect').mockReturnValue({
+      left: 50,
+      top: 40,
+      width: 200,
+      height: 100,
+      right: 250,
+      bottom: 140,
+      x: 50,
+      y: 40,
+      toJSON: () => ({}),
+    });
+    renderHook(() => useConsoleOpenedItemMediaRecord(itemUrl));
+    const source = `/api/media?url=video&itemUrl=${encodeURIComponent(itemUrl)}`;
+    appendMedia('video', source, detailBody);
+    await waitFor(() =>
+      expect(recordConsoleOpenedItemMedia).toHaveBeenCalledWith(
+        window.localStorage,
+        expect.objectContaining({
+          media: [
+            expect.objectContaining({
+              left: 12,
+              top: 24,
+              width: 320,
+              height: 180,
+              visibleInset: { top: 16, right: 82, bottom: 64, left: 38 },
+            }),
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('records the visible inset from the viewport', async () => {
+    renderHook(() => useConsoleOpenedItemMediaRecord(itemUrl));
+    const source = `/api/media?url=video&itemUrl=${encodeURIComponent(itemUrl)}`;
+    appendMedia('video', source, document.querySelector('.console-comment'), {
+      left: -12,
+      top: -8,
+      width: 100,
+      height: 60,
+    });
+    await waitFor(() =>
+      expect(recordConsoleOpenedItemMedia).toHaveBeenCalledWith(
+        window.localStorage,
+        expect.objectContaining({
+          media: [
+            expect.objectContaining({
+              visibleInset: { top: 8, right: 0, bottom: 0, left: 12 },
+            }),
+          ],
+        }),
+      ),
+    );
+  });
+
+  it('records fully hidden media with an inset covering its rectangle', async () => {
+    const detailBody = document.querySelector<HTMLElement>(
+      '.console-detail-body',
+    );
+    expect(detailBody).not.toBeNull();
+    detailBody!.style.overflow = 'auto';
+    jest.spyOn(detailBody!, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 320,
+      height: 100,
+      right: 320,
+      bottom: 100,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+    renderHook(() => useConsoleOpenedItemMediaRecord(itemUrl));
+    const source = `/api/media?url=video&itemUrl=${encodeURIComponent(itemUrl)}`;
+    appendMedia('video', source, detailBody, {
+      left: 0,
+      top: 200,
+      width: 320,
+      height: 180,
+    });
+    await waitFor(() =>
+      expect(recordConsoleOpenedItemMedia).toHaveBeenCalledWith(
+        window.localStorage,
+        expect.objectContaining({
+          media: [
+            expect.objectContaining({
+              visibleInset: { top: 0, right: 0, bottom: 180, left: 0 },
             }),
           ],
         }),

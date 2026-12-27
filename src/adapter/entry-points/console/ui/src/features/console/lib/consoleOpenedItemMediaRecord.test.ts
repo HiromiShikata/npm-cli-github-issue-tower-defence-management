@@ -75,6 +75,46 @@ describe('console opened item media records', () => {
     expect(readConsoleOpenedItemMedia(storage, '/issues/42')).toBeNull();
   });
 
+  it('records and reads media with a visible inset', () => {
+    const storage = new MemoryStorage();
+    const record = {
+      pageLocation: '/issues/42',
+      viewportWidth: 390,
+      media: [
+        {
+          ...video('/api/media?url=v'),
+          visibleInset: { top: 1, right: 2, bottom: 3, left: 4 },
+        },
+      ],
+    };
+    recordConsoleOpenedItemMedia(storage, record);
+    expect(readConsoleOpenedItemMedia(storage, record.pageLocation)).toEqual(
+      record,
+    );
+  });
+
+  it.each([
+    ['top', Number.NaN],
+    ['right', Number.POSITIVE_INFINITY],
+    ['bottom', Number.NaN],
+    ['left', Number.POSITIVE_INFINITY],
+  ] as const)('rejects non-finite visible inset %s values', (key, value) => {
+    const storage = new MemoryStorage();
+    const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const media = {
+      ...video('/api/media?url=v'),
+      visibleInset: { top: 0, right: 0, bottom: 0, left: 0 },
+    };
+    media.visibleInset[key] = value;
+    recordConsoleOpenedItemMedia(storage, {
+      pageLocation: '/issues/42',
+      viewportWidth: 390,
+      media: [media],
+    });
+    expect(warning).toHaveBeenCalled();
+    expect(storage.getItem(CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY)).toBeNull();
+  });
+
   it('keeps the 20 most recently recorded page locations', () => {
     const storage = new MemoryStorage();
     for (let index = 0; index < 21; index += 1)

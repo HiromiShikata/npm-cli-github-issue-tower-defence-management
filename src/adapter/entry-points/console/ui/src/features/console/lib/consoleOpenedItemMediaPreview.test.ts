@@ -209,6 +209,33 @@ describe('console opened item media preview', () => {
     );
   });
 
+  it('clips each preview media element to its recorded visible inset', () => {
+    window.localStorage.setItem(
+      'records',
+      records([
+        {
+          kind: 'video',
+          source: '/api/media?url=v',
+          left: 10,
+          top: 20,
+          width: 300,
+          height: 200,
+          visibleInset: { top: 4, right: 8, bottom: 12, left: 16 },
+        },
+      ]),
+    );
+    consoleOpenedItemMediaPreviewBeforeBundle(
+      'records',
+      CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
+    );
+    const preview = document.getElementById(
+      CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
+    );
+    const media = preview?.querySelector('video');
+    expect(preview?.style.overflow).toBe('visible');
+    expect(media?.style.clipPath).toBe('inset(4px 8px 12px 16px)');
+  });
+
   it('warns without throwing for invalid data', () => {
     window.localStorage.setItem('records', '{');
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
