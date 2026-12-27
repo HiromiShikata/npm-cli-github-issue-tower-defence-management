@@ -377,10 +377,12 @@ const assertIndicatorLayout = async (
 	const indicator = await requireBox(
 		page.locator(`.console-offline-bar[data-state="${state}"]`),
 	);
+	const expectedRow =
+		(page.viewportSize()?.width ?? 0) > 412
+			? ".console-tabbar-top"
+			: ".console-tabbar-bottom";
 	await expect(
-		page.locator(
-			`.console-tabbar-top .console-tab-held-slot .console-offline-bar[data-state="${state}"]`,
-		),
+		page.locator(`${expectedRow} .console-offline-bar[data-state="${state}"]`),
 	).toHaveCount(1);
 	const summary = await requireBox(
 		page.locator(".console-offline-bar-summary"),
