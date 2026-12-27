@@ -184,6 +184,7 @@ import {
   applyConsoleStoryWrite,
   type ConsoleStoryWrite,
 } from '../logic/consoleStoryWrite';
+import { consoleStoryEntriesFromWriteResult } from '../logic/consoleStoryWriteResult';
 import type {
   ConsoleCommentCreateTaskRestore,
   ConsoleCreateTaskBridge,
@@ -237,48 +238,6 @@ const emptyCounts = (): Record<ConsoleTabName, number> => {
     result[tab.name] = 0;
   }
   return result;
-};
-
-const consoleStoryEntriesFromWriteResult = (
-  result: unknown,
-  existingStories: ConsoleStoryEntry[],
-): ConsoleStoryEntry[] | null => {
-  const rawStories = Array.isArray(result)
-    ? result
-    : typeof result === 'object' &&
-        result !== null &&
-        'stories' in result &&
-        Array.isArray(result.stories)
-      ? result.stories
-      : null;
-  if (rawStories === null) return null;
-  const entries: ConsoleStoryEntry[] = [];
-  for (const rawStory of rawStories) {
-    if (
-      typeof rawStory !== 'object' ||
-      rawStory === null ||
-      !('id' in rawStory) ||
-      typeof rawStory.id !== 'string' ||
-      !('name' in rawStory) ||
-      typeof rawStory.name !== 'string' ||
-      !('color' in rawStory) ||
-      typeof rawStory.color !== 'string'
-    )
-      return null;
-    const existing = existingStories.find(
-      (entry) => entry.storyOptionId === rawStory.id,
-    );
-    entries.push({
-      storyOptionId: rawStory.id,
-      storyName: rawStory.name,
-      color: rawStory.color as ConsoleColor,
-      description: existing?.description ?? '',
-      openItemCount: existing?.openItemCount ?? 0,
-      storyViewUrl: existing?.storyViewUrl ?? null,
-      items: existing?.items ?? [],
-    });
-  }
-  return entries;
 };
 
 const OVERLAY_NAMESPACE_FALLBACK = 'console';
@@ -2152,9 +2111,9 @@ export const ConsolePage = () => {
       ),
     [pendingStoryWrites, storyEntriesBeforeWrites],
   );
-  const latestStoryEntriesRef = useRef(storyEntries);
+  const latestConfirmedStoryEntriesRef = useRef(storyEntriesBeforeWrites);
   const latestStoriesGeneratedAtRef = useRef(storiesSnapshot?.generatedAt);
-  latestStoryEntriesRef.current = storyEntries;
+  latestConfirmedStoryEntriesRef.current = storyEntriesBeforeWrites;
   latestStoriesGeneratedAtRef.current = storiesSnapshot?.generatedAt;
   const storyEntriesWithClosedOverlay = useMemo(
     () =>
@@ -2735,7 +2694,7 @@ export const ConsolePage = () => {
               } else {
                 const returnedStories = consoleStoryEntriesFromWriteResult(
                   result,
-                  latestStoryEntriesRef.current,
+                  latestConfirmedStoryEntriesRef.current,
                 );
                 if (returnedStories !== null) {
                   showStoryEntriesAtOnce(returnedStories);
@@ -2827,118 +2786,41 @@ export const ConsolePage = () => {
     [openHeaderCreateDialog],
   );
 
-  const [storyOptimisticColors, setStoryOptimisticColors] = useState<
-    Record<string, ConsoleColor>
-  >({});
   const [storyColorErrors, setStoryColorErrors] = useState<
     Record<string, string>
   >({});
-  const [, setPendingStoryColorWrites] = useState<
-    {
-      id: string;
-      storyOptionId: string;
-      originalColor: ConsoleColor | undefined;
-      newColor: ConsoleColor;
-    }[]
-  >([]);
-  const removePendingStoryColorWrite = useCallback(
-    (id: string, restoreOriginal: boolean): void => {
-      setPendingStoryColorWrites((previous) => {
-        const removed = previous.find((write) => write.id === id);
-        const remaining = previous.filter((write) => write.id !== id);
-        if (removed !== undefined) {
-          setStoryOptimisticColors((current) => {
-            const laterWrite = [...remaining]
-              .reverse()
-              .find((write) => write.storyOptionId === removed.storyOptionId);
-            if (laterWrite !== undefined) {
-              return {
-                ...current,
-                [removed.storyOptionId]: laterWrite.newColor,
-              };
-            }
-            const next = { ...current };
-            if (!restoreOriginal || removed.originalColor === undefined) {
-              delete next[removed.storyOptionId];
-            } else {
-              next[removed.storyOptionId] = removed.originalColor;
-            }
-            return next;
-          });
-        }
-        return remaining;
-      });
-    },
-    [],
-  );
 
   const handleSelectColor = useCallback(
     (storyOptionId: string, newColor: ConsoleColor): void => {
       const originalEntry = storyEntries.find(
         (e) => e.storyOptionId === storyOptionId,
       );
-      const originalColor =
-        storyOptimisticColors[storyOptionId] ?? originalEntry?.color;
-      setStoryOptimisticColors((prev) => ({
-        ...prev,
-        [storyOptionId]: newColor,
-      }));
-      setStoryColorErrors((prev) => {
-        const next = { ...prev };
-        delete next[storyOptionId];
-        return next;
-      });
       if (pjcode === null || defaultNameWithOwner === null) {
-        setStoryOptimisticColors((prev) =>
-          originalColor !== undefined
-            ? { ...prev, [storyOptionId]: originalColor }
-            : prev,
-        );
-        setStoryColorErrors((prev) => ({
-          ...prev,
+        setStoryColorErrors((previous) => ({
+          ...previous,
           [storyOptionId]: 'No project or repository configured.',
         }));
         return;
       }
+      setStoryColorErrors((previous) => {
+        const next = { ...previous };
+        delete next[storyOptionId];
+        return next;
+      });
       const storyName = originalEntry?.storyName ?? storyOptionId;
-      let pendingColorWriteId = '';
-      pendingColorWriteId = enqueueStoryWrite(
-        null,
+      enqueueStoryWrite(
+        { type: 'color', storyOptionId, color: newColor },
         `Story color changed — ${storyName}`,
-        async () => {
-          const returnedStories = await postConsoleStoryColor({
+        () =>
+          postConsoleStoryColor({
             pjcode,
             storyOptionId,
             newColor,
             nameWithOwner: defaultNameWithOwner,
-          });
-          removePendingStoryColorWrite(pendingColorWriteId, false);
-          return returnedStories;
-        },
-        (outcome) => {
-          if (outcome === 'undone' || outcome === 'failed') {
-            removePendingStoryColorWrite(pendingColorWriteId, true);
-          }
-        },
+          }),
       );
-      setPendingStoryColorWrites((previous) => [
-        ...previous,
-        {
-          id: pendingColorWriteId,
-          storyOptionId,
-          originalColor,
-          newColor,
-        },
-      ]);
     },
-    [
-      pjcode,
-      defaultNameWithOwner,
-      storyEntries,
-      storyOptimisticColors,
-      enqueueStoryWrite,
-      removePendingStoryColorWrite,
-    ],
+    [pjcode, defaultNameWithOwner, storyEntries, enqueueStoryWrite],
   );
 
   const handleStoryDelete = useCallback(
@@ -3563,7 +3445,7 @@ export const ConsolePage = () => {
             onRenameStory={handleStoryRename}
             onUpdateDescription={handleStoryUpdateDescription}
             onStoryTaskCreateEdit={handleStoryTaskCreateEdit}
-            optimisticColors={storyOptimisticColors}
+            optimisticColors={{}}
             colorChangeInFlight={null}
             colorErrors={storyColorErrors}
             onOpenItem={(item) => navigation.openItem(item.projectItemId)}

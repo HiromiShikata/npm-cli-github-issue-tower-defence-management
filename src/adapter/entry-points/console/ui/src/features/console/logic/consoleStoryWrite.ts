@@ -1,5 +1,5 @@
 import { sortFieldOptionsByColor } from '../../../../../../../../domain/entities/FieldOptionColorOrder';
-import type { ConsoleStoryEntry } from './types';
+import type { ConsoleColor, ConsoleStoryEntry } from './types';
 
 export type ConsoleStoryWrite =
   | {
@@ -9,6 +9,7 @@ export type ConsoleStoryWrite =
       targetStoryOptionId?: string;
     }
   | { type: 'sort_by_color' }
+  | { type: 'color'; storyOptionId: string; color: ConsoleColor }
   | { type: 'delete'; storyOptionId: string }
   | { type: 'rename'; storyOptionId: string; newName: string }
   | {
@@ -27,6 +28,17 @@ export const applyConsoleStoryWrite = (
   if (write.type === 'delete') {
     return stories.filter(
       (story) => story.storyOptionId !== write.storyOptionId,
+    );
+  }
+  if (write.type === 'color') {
+    const storyIndex = stories.findIndex(
+      (story) => story.storyOptionId === write.storyOptionId,
+    );
+    if (storyIndex < 0) {
+      return [...stories];
+    }
+    return stories.map((story, index) =>
+      index === storyIndex ? { ...story, color: write.color } : story,
     );
   }
   if (write.type === 'rename' || write.type === 'update_description') {
