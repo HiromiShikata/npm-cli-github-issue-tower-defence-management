@@ -97,7 +97,6 @@ import {
   postConsoleStoryColor,
   postConsoleStoryRename,
   postConsoleUpdateStoryDescription,
-  SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
 import {
   buildBoardImageGroups,
@@ -140,6 +139,7 @@ import {
   publishConsoleCreateTaskDelivered,
   subscribeConsoleCreateTaskDelivered,
 } from '../logic/consoleCreateTaskDelivered';
+import { isDependedIssueSubmissionAction } from '../logic/consoleDependedIssueSubmission';
 import { consoleStoryEntriesWithClosedOverlay } from '../logic/consoleStoryClosedOverlay';
 import {
   CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY,
@@ -256,10 +256,6 @@ const isSameNavigationPosition = (
   left.pjcode === right.pjcode &&
   left.tab === right.tab &&
   left.itemKey === right.itemKey;
-
-const isDependedIssueSubmission = (input: ConsoleQueueActionInput): boolean =>
-  input.kind.type !== 'reactivation_trigger' &&
-  input.offline?.[0]?.apiPath === SET_DEPENDED_ISSUE_URL_OPERATION_PATH;
 
 type AttachmentProgressSnapshot = {
   issueUrl: string | null;
@@ -1824,7 +1820,7 @@ export const ConsolePage = () => {
       const actedKey = overlayKeyForItem(input.item);
       const overlayPatch = input.overlayPatch;
       const dependedIssueSubmission: ConsoleDependedIssueSubmission | null =
-        isDependedIssueSubmission(input)
+        isDependedIssueSubmissionAction(input.kind, input.offline?.[0]?.apiPath)
           ? {
               actedKey,
               tabAtSubmission: activeTab,
