@@ -1548,6 +1548,8 @@ export const ConsolePage = () => {
   const [pendingStoryWrites, setPendingStoryWrites] = useState<
     { id: string; write: ConsoleStoryWrite }[]
   >([]);
+  const pendingStoryWritesRef = useRef(pendingStoryWrites);
+  pendingStoryWritesRef.current = pendingStoryWrites;
   const [pendingStoryMoves, setPendingStoryMoves] = useState<
     ConsoleStoryPendingMove[]
   >([]);
@@ -2719,27 +2721,34 @@ export const ConsolePage = () => {
             .then(async () => {
               try {
                 const result = await commitWrite();
-                removePendingWrite();
-                try {
-                  if (result === null) {
-                    await applyStoryListFromServer();
-                  } else {
-                    const returnedStories = consoleStoryEntriesFromWriteResult(
-                      result,
-                      latestConfirmedStoryEntriesRef.current,
-                    );
-                    if (returnedStories !== null) {
-                      showStoryEntriesAtOnce(returnedStories);
-                    } else {
-                      await applyStoryListFromServer();
-                    }
-                  }
-                } catch (refreshError: unknown) {
-                  console.error(
-                    'Failed to refresh stories after write:',
-                    refreshError,
+                const hasPendingStoryWrites =
+                  pendingStoryWritesRef.current.some(
+                    (pendingWrite) => pendingWrite.id !== pendingWriteId,
                   );
+                if (!hasPendingStoryWrites) {
+                  try {
+                    if (result === null) {
+                      await applyStoryListFromServer();
+                    } else {
+                      const returnedStories =
+                        consoleStoryEntriesFromWriteResult(
+                          result,
+                          latestConfirmedStoryEntriesRef.current,
+                        );
+                      if (returnedStories !== null) {
+                        showStoryEntriesAtOnce(returnedStories);
+                      } else {
+                        await applyStoryListFromServer();
+                      }
+                    }
+                  } catch (refreshError: unknown) {
+                    console.error(
+                      'Failed to refresh stories after write:',
+                      refreshError,
+                    );
+                  }
                 }
+                removePendingWrite();
               } catch (error: unknown) {
                 if (!isHeldOfflineCommitFailure(error, 0, 1)) {
                   try {
