@@ -1358,8 +1358,8 @@ const readStoriesFromWriteResponse = async (
   }
   const stories = Array.isArray(payload.stories)
     ? payload.stories.filter(isRecord).map((s) => ({
-        id: getString(s.id),
-        name: getString(s.name),
+        id: getString(s.id ?? s.storyOptionId),
+        name: getString(s.name ?? s.storyName),
         color: getString(s.color),
       }))
     : null;

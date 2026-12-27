@@ -1535,9 +1535,6 @@ export const ConsolePage = () => {
     stories: ConsoleStoryEntry[];
   } | null>(null);
   const [storyWriteCount, setStoryWriteCount] = useState(0);
-  const [storyWriteRequestCount, setStoryWriteRequestCount] = useState(0);
-  void storyWriteCount;
-  const storyReorderPendingRef = useRef(0);
   const [pendingStoryMoves, setPendingStoryMoves] = useState<
     ConsoleStoryPendingMove[]
   >([]);
@@ -2098,7 +2095,9 @@ export const ConsolePage = () => {
   );
   const storyEntries =
     localStoryEntriesOverride !== null &&
-    localStoryEntriesOverride.pjcode === pjcode
+    localStoryEntriesOverride.pjcode === pjcode &&
+    (storyWriteCount > 0 ||
+      localStoryEntriesOverride.generatedAt === storiesSnapshot?.generatedAt)
       ? localStoryEntriesOverride.stories
       : pendingAppliedStoryEntries;
   const storyEntriesWithClosedOverlay = useMemo(
@@ -2633,9 +2632,7 @@ export const ConsolePage = () => {
   // reuse that stale copy.
   const applyStoryListFromServer = useCallback(async (): Promise<void> => {
     await refreshSingleTab('stories');
-    if (storyReorderPendingRef.current === 0) {
-      setLocalStoryEntriesOverride(null);
-    }
+    setLocalStoryEntriesOverride(null);
   }, [refreshSingleTab]);
 
   const [storyOptimisticColors, setStoryOptimisticColors] = useState<
@@ -2691,24 +2688,36 @@ export const ConsolePage = () => {
       }
       const entries: ConsoleStoryEntry[] = [];
       for (const rawStory of rawStories) {
+        if (typeof rawStory !== 'object' || rawStory === null) {
+          return null;
+        }
+        const storyOptionId =
+          'id' in rawStory && typeof rawStory.id === 'string'
+            ? rawStory.id
+            : 'storyOptionId' in rawStory &&
+                typeof rawStory.storyOptionId === 'string'
+              ? rawStory.storyOptionId
+              : null;
+        const storyName =
+          'name' in rawStory && typeof rawStory.name === 'string'
+            ? rawStory.name
+            : 'storyName' in rawStory && typeof rawStory.storyName === 'string'
+              ? rawStory.storyName
+              : null;
         if (
-          typeof rawStory !== 'object' ||
-          rawStory === null ||
-          !('id' in rawStory) ||
-          typeof rawStory.id !== 'string' ||
-          !('name' in rawStory) ||
-          typeof rawStory.name !== 'string' ||
+          storyOptionId === null ||
+          storyName === null ||
           !('color' in rawStory) ||
           typeof rawStory.color !== 'string'
         ) {
           return null;
         }
         const existing = latestStoryEntriesRef.current.find(
-          (entry) => entry.storyOptionId === rawStory.id,
+          (entry) => entry.storyOptionId === storyOptionId,
         );
         entries.push({
-          storyOptionId: rawStory.id,
-          storyName: rawStory.name,
+          storyOptionId,
+          storyName,
           color: rawStory.color as ConsoleColor,
           description:
             existing?.description ??
@@ -2731,8 +2740,17 @@ export const ConsolePage = () => {
     sequence: number;
     entries: ConsoleStoryEntry[];
   } | null>(null);
-  const latestAppliedStoryWriteSequenceRef = useRef(0);
   const pendingStoryWriteCountRef = useRef(0);
+
+  useEffect(() => {
+    if (
+      pendingStoryWriteCountRef.current === 0 &&
+      localStoryEntriesOverride !== null &&
+      localStoryEntriesOverride.generatedAt !== storiesSnapshot?.generatedAt
+    ) {
+      setLocalStoryEntriesOverride(null);
+    }
+  }, [localStoryEntriesOverride, storiesSnapshot?.generatedAt]);
 
   const finishStoryWrite = useCallback(
     async (
@@ -2750,10 +2768,6 @@ export const ConsolePage = () => {
         const remembered = latestSuccessfulStoryWriteRef.current;
         if (remembered === null || sequence > remembered.sequence) {
           latestSuccessfulStoryWriteRef.current = { sequence, entries };
-        }
-        if (sequence >= latestAppliedStoryWriteSequenceRef.current) {
-          latestAppliedStoryWriteSequenceRef.current = sequence;
-          showStoryEntriesAtOnce(entries);
         }
       }
       if (error !== null) {
@@ -2777,7 +2791,6 @@ export const ConsolePage = () => {
       if (pendingStoryWriteCountRef.current !== 0) return;
       const remembered = latestSuccessfulStoryWriteRef.current;
       latestSuccessfulStoryWriteRef.current = null;
-      latestAppliedStoryWriteSequenceRef.current = remembered?.sequence ?? 0;
       if (remembered !== null) showStoryEntriesAtOnce(remembered.entries);
       else await applyStoryListFromServer();
       setStoryOptimisticColors({});
@@ -2798,12 +2811,8 @@ export const ConsolePage = () => {
       const sequence = ++storyWriteSequenceRef.current;
       pendingStoryWriteCountRef.current += 1;
       setStoryWriteCount(pendingStoryWriteCountRef.current);
-      if (target?.isReorder !== true)
-        setStoryWriteRequestCount((count) => count + 1);
       try {
         const result = await write();
-        if (target?.isReorder !== true)
-          setStoryWriteRequestCount((count) => count - 1);
         if (
           result &&
           typeof result === 'object' &&
@@ -2831,8 +2840,6 @@ export const ConsolePage = () => {
           target,
         );
       } catch (error) {
-        if (target?.isReorder !== true)
-          setStoryWriteRequestCount((count) => count - 1);
         await finishStoryWrite(sequence, null, error, target);
         throw error;
       }
