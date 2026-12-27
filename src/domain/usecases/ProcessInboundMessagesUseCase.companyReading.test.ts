@@ -1,0 +1,157 @@
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../entities/inboundMessage/InboundMessage';
+import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundNextActionRepository } from './adapter-interfaces/InboundNextActionRepository';
+import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+
+const project: InboundIngestProjectConfig = {
+  projectCode: 'example',
+  taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
+  criteriaFilePath: '/unused',
+  skipLabelIds: [],
+  newTaskLabelNames: ['inbound-message'],
+  newTaskLabelRules: [],
+  maxNewTasksPer10Minutes: 5,
+};
+
+// Fictional names. The transcript spells the company with a long vowel mark,
+// and the task spells the same sound with kanji, so only the reading matches.
+const transcriptCompany = '株式会社ミホンテッコー';
+const readingByCompanyCore: Readonly<Record<string, string>> = {
+  見本鉄工: 'ミホンテッコウ',
+  架空商事: 'カクウショウジ',
+  ミホンテッコー: 'ミホンテッコー',
+};
+
+const sameCompanyTask: CandidateTask = {
+  issueUrl: 'https://github.com/example-owner/example-tasks/issues/50',
+  title: '株式会社見本鉄工 見積もりの件',
+};
+const otherCompanyTask: CandidateTask = {
+  issueUrl: 'https://github.com/example-owner/example-tasks/issues/51',
+  title: '株式会社架空商事 依頼の件',
+};
+
+const voicemail: InboundMessage = {
+  messageId: 'voicemail-reading-1',
+  channel: 'gmail',
+  conversationId: 'voicemail-thread-reading-1',
+  senderAddress: 'notice@example.test',
+  sentAtIso: '2026-12-26T00:00:00Z',
+  subject: '(09000000003)さんから留守電メッセージ',
+  body: `留守電の文字起こし: ${transcriptCompany}様より、折り返しのご依頼です。`,
+  labelIds: [],
+  isSentByMailbox: false,
+  senderDisplayName: null,
+};
+
+type Judgement = {
+  category: 'action' | 'ignore' | 'record';
+  candidateIssueUrl?: string | null;
+};
+
+const run = async (judgement: Judgement) => {
+  const runTriage = jest.fn(async ({ prompt }: { prompt: string }) => {
+    if (prompt.startsWith('Give the katakana reading')) {
+      const readings = Object.entries(readingByCompanyCore)
+        .filter(([core]) => prompt.split('\n').includes(core))
+        .map(([core, reading]) => ({ name: core, reading }));
+      return {
+        rawText: JSON.stringify({ readings }),
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    }
+    return {
+      rawText: JSON.stringify({
+        judgements: [{ messageId: voicemail.messageId, ...judgement }],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    };
+  });
+  const triageRepository: InboundTriageRepository = { runTriage };
+  const searchOpenTasksMentioning = jest.fn(
+    async (
+      _repository: { taskRepository: string; projectUrl: string },
+      searchText: string,
+    ): Promise<CandidateTask[]> => {
+      if (searchText === '株式会社') return [sameCompanyTask, otherCompanyTask];
+      return [];
+    },
+  );
+  const createTask = jest.fn(async () => ({
+    issueUrl: 'https://github.com/example-owner/example-tasks/issues/99',
+    title: 'new task',
+  }));
+  const commentOnTask = jest.fn(async () => undefined);
+  const taskRepository: InboundTaskRepository = {
+    searchOpenTasksMentioning,
+    searchOpenTasksRecordingConversation: jest.fn(async () => []),
+    findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+    commentOnTask,
+    createTask,
+  };
+  const processedStateRepository: InboundProcessedStateRepository = {
+    isProcessed: jest.fn(async () => false),
+    markProcessed: jest.fn(async () => undefined),
+  };
+  const nextActionRepository: InboundNextActionRepository = {
+    clearNextActionIfSet: jest.fn(async () => true),
+  };
+
+  await new ProcessInboundMessagesUseCase({
+    taskRepository,
+    triageRepository,
+    processedStateRepository,
+    threadIdOfRfcMessageId: jest.fn(async () => null),
+    nextActionRepository,
+  }).execute({
+    project,
+    triageModel: 'triage-model',
+    criteriaText: 'criteria',
+    messages: [voicemail],
+    reserveNewTask: () => true,
+  });
+
+  return { runTriage, searchOpenTasksMentioning, createTask, commentOnTask };
+};
+
+describe('ProcessInboundMessagesUseCase company name reading match', () => {
+  it('offers the open board task whose company name reads the same and records the voicemail there when the triage judges the same matter', async () => {
+    const fakes = await run({
+      category: 'record',
+      candidateIssueUrl: sameCompanyTask.issueUrl,
+    });
+
+    expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
+      project,
+      transcriptCompany,
+      expect.objectContaining({ matchAsCounterpartyName: true }),
+    );
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      sameCompanyTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+
+  it('does not record the voicemail on a reading match whose matter the triage judges different, and creates a new task as before', async () => {
+    const fakes = await run({
+      category: 'record',
+      candidateIssueUrl: null,
+    });
+
+    expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
+      sameCompanyTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.createTask).toHaveBeenCalled();
+  });
+});

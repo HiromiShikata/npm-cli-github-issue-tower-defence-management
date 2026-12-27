@@ -56,6 +56,14 @@ import {
   buildInboundDistinctiveNamesPrompt,
   parseInboundDistinctiveNames,
 } from '../services/inboundMessage/inboundDistinctiveNames';
+import {
+  buildInboundCompanyReadingPrompt,
+  companyReadingKeyOf,
+  corporateNameCoreOf,
+  corporateNameCoresInTextOf,
+  corporateNamesInTextOf,
+  parseInboundCompanyReadings,
+} from '../services/inboundMessage/inboundCompanyReading';
 import { meetingNameOfInboundMessage } from '../services/inboundMessage/inboundMeetingNotes';
 import {
   buildInboundMatterContinuationPrompt,
@@ -77,7 +85,10 @@ import {
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
-import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import type {
+  InboundTriageRepository,
+  InboundTriageRunResult,
+} from './adapter-interfaces/InboundTriageRepository';
 import type { InboundWorkNeedGateConfig } from '../entities/inboundMessage/InboundWorkNeedGateConfig';
 import type { InboundWorkNeedGateRepository } from './adapter-interfaces/InboundWorkNeedGateRepository';
 import type {
@@ -368,8 +379,27 @@ type InboundCandidateResult = {
   sentRecordTasks: CandidateTask[];
 };
 
+const INBOUND_COMPANY_READING_BATCH_SIZE = 50;
+
+const usageOfRun = (run: InboundTriageRunResult): InboundTriageUsage => ({
+  inputTokens: run.inputTokens,
+  outputTokens: run.outputTokens,
+});
+
+const sumTriageUsages = (
+  usages: readonly InboundTriageUsage[],
+): InboundTriageUsage | null =>
+  usages.length === 0
+    ? null
+    : usages.reduce((total, usage) => ({
+        inputTokens: total.inputTokens + usage.inputTokens,
+        outputTokens: total.outputTokens + usage.outputTokens,
+      }));
+
 export class ProcessInboundMessagesUseCase {
   private readonly dependencies: ProcessInboundMessagesDependencies;
+  // Company name readings are fixed per name, so they are read once per process.
+  private readonly companyReadingCache = new Map<string, string | null>();
 
   constructor(dependencies: ProcessInboundMessagesDependencies) {
     this.dependencies = {
@@ -481,16 +511,26 @@ export class ProcessInboundMessagesUseCase {
                 message,
                 input.project,
               );
-              const item = await this.appendDistinctiveNameCandidates(
+              const distinctNames = await this.appendDistinctiveNameCandidates(
                 message,
                 input.project,
                 candidateResult.item,
                 input.triageModel,
               );
+              const companyReadings = await this.appendCompanyReadingCandidates(
+                message,
+                input.project,
+                distinctNames.item,
+                input.triageModel,
+              );
               return {
                 candidateResult,
-                item: item.item,
-                usage: item.usage,
+                item: companyReadings.item,
+                usage: sumTriageUsages(
+                  [distinctNames.usage, companyReadings.usage].filter(
+                    (usage): usage is InboundTriageUsage => usage !== null,
+                  ),
+                ),
               };
             })();
             candidatePreparationByMessageKey.set(
@@ -832,16 +872,26 @@ export class ProcessInboundMessagesUseCase {
                 message,
                 input.project,
               );
-              const item = await this.appendDistinctiveNameCandidates(
+              const distinctNames = await this.appendDistinctiveNameCandidates(
                 message,
                 input.project,
                 candidateResult.item,
                 input.triageModel,
               );
+              const companyReadings = await this.appendCompanyReadingCandidates(
+                message,
+                input.project,
+                distinctNames.item,
+                input.triageModel,
+              );
               return {
                 candidateResult,
-                item: item.item,
-                usage: item.usage,
+                item: companyReadings.item,
+                usage: sumTriageUsages(
+                  [distinctNames.usage, companyReadings.usage].filter(
+                    (usage): usage is InboundTriageUsage => usage !== null,
+                  ),
+                ),
               };
             })();
           const {
@@ -1140,6 +1190,139 @@ export class ProcessInboundMessagesUseCase {
         inputTokens: extraction.inputTokens,
         outputTokens: extraction.outputTokens,
       },
+    };
+  }
+
+  private async companyReadingsOf(
+    names: readonly string[],
+    model: string,
+    usages: InboundTriageUsage[],
+  ): Promise<Map<string, string | null>> {
+    const missingNames = names.filter(
+      (name) => !this.companyReadingCache.has(name),
+    );
+    for (
+      let start = 0;
+      start < missingNames.length;
+      start += INBOUND_COMPANY_READING_BATCH_SIZE
+    ) {
+      const batch = missingNames.slice(
+        start,
+        start + INBOUND_COMPANY_READING_BATCH_SIZE,
+      );
+      const extraction = await this.dependencies.triageRepository.runTriage({
+        model,
+        prompt: buildInboundCompanyReadingPrompt(batch),
+      });
+      usages.push(usageOfRun(extraction));
+      const readings = parseInboundCompanyReadings(extraction.rawText, batch);
+      for (const name of batch)
+        this.companyReadingCache.set(name, readings.get(name) ?? null);
+    }
+    return new Map(
+      names.map((name) => [name, this.companyReadingCache.get(name) ?? null]),
+    );
+  }
+
+  // A voicemail transcript writes a company name by its sound, while the task
+  // writes it by its characters, so no character match finds the task. For a
+  // transcript company name with no character match, the open tasks of the
+  // board whose company name reads the same are added as candidates. The
+  // triage judgement then decides whether the matter is the same one.
+  private async appendCompanyReadingCandidates(
+    message: InboundMessage,
+    project: InboundIngestProjectConfig,
+    item: InboundTriageBatchItem,
+    model: string,
+  ): Promise<{
+    item: InboundTriageBatchItem;
+    usage: InboundTriageUsage | null;
+  }> {
+    if (
+      !isCallNoticeInboundMessage(message) ||
+      item.candidates.length >= INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE
+    )
+      return { item, usage: null };
+    const taskRepository = this.dependencies.taskRepository;
+    const usages: InboundTriageUsage[] = [];
+    const transcriptNames = corporateNamesInTextOf(
+      `${message.subject}\n${message.body}`,
+    );
+    const unmatchedTranscriptNames: string[] = [];
+    for (const name of transcriptNames) {
+      const characterMatches = await taskRepository.searchOpenTasksMentioning(
+        project,
+        name,
+        {
+          includeTitle: true,
+          includeComments: true,
+          matchAsCounterpartyName: true,
+        },
+      );
+      if (characterMatches.length === 0)
+        unmatchedTranscriptNames.push(corporateNameCoreOf(name));
+    }
+    if (unmatchedTranscriptNames.length === 0) return { item, usage: null };
+    const boardCorporateTasks = mergeCandidateTasks(
+      ...(await Promise.all(
+        ['株式会社', '有限会社', '合同会社'].map((form) =>
+          taskRepository.searchOpenTasksMentioning(project, form, {
+            includeTitle: true,
+          }),
+        ),
+      )),
+    );
+    const coresByIssueUrl = new Map(
+      boardCorporateTasks.map((task) => [
+        task.issueUrl,
+        corporateNameCoresInTextOf(task.title),
+      ]),
+    );
+    const readings = await this.companyReadingsOf(
+      [
+        ...new Set([
+          ...unmatchedTranscriptNames,
+          ...[...coresByIssueUrl.values()].flat(),
+        ]),
+      ],
+      model,
+      usages,
+    );
+    const transcriptKeys = new Set(
+      unmatchedTranscriptNames.flatMap((core) => {
+        const reading = readings.get(core);
+        return reading === null || reading === undefined
+          ? []
+          : [companyReadingKeyOf(reading)];
+      }),
+    );
+    const takenIssueUrls = new Set(
+      item.candidates.map((candidate) => candidate.issueUrl),
+    );
+    const readingMatchedTasks = boardCorporateTasks.filter(
+      (task) =>
+        !takenIssueUrls.has(task.issueUrl) &&
+        (coresByIssueUrl.get(task.issueUrl) ?? []).some((core) => {
+          const reading = readings.get(core);
+          return (
+            reading !== null &&
+            reading !== undefined &&
+            transcriptKeys.has(companyReadingKeyOf(reading))
+          );
+        }),
+    );
+    return {
+      item: {
+        message: item.message,
+        candidates: [
+          ...item.candidates,
+          ...readingMatchedTasks.slice(
+            0,
+            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE - item.candidates.length,
+          ),
+        ],
+      },
+      usage: sumTriageUsages(usages),
     };
   }
 

@@ -1,0 +1,83 @@
+import {
+  buildInboundCompanyReadingPrompt,
+  companyReadingKeyOf,
+  corporateNameCoreOf,
+  corporateNameCoresInTextOf,
+  corporateNamesInTextOf,
+  parseInboundCompanyReadings,
+} from './inboundCompanyReading';
+
+describe('companyReadingKeyOf', () => {
+  it.each([
+    ['ミホンテッコー', 'ミホンテッコオ'],
+    ['ミホンテッコウ', 'ミホンテッコオ'],
+    ['みほんてっこう', 'ミホンテッコオ'],
+    ['トーキョー', 'トオキョオ'],
+    ['トウキョウ', 'トオキョオ'],
+    ['ミホンテッコ', 'ミホンテッコ'],
+    ['ケイエス', 'ケエエス'],
+    ['ケエエス', 'ケエエス'],
+  ])('reads %s as the key %s', (reading, expected) => {
+    expect(companyReadingKeyOf(reading)).toBe(expected);
+  });
+});
+
+describe('corporateNameCoreOf', () => {
+  it.each([
+    ['株式会社見本鉄工', '見本鉄工'],
+    ['見本鉄工株式会社', '見本鉄工'],
+    ['(株)見本鉄工', '見本鉄工'],
+    ['有限会社 見本 鉄工', '見本鉄工'],
+  ])('keeps only the name core of %s', (name, expected) => {
+    expect(corporateNameCoreOf(name)).toBe(expected);
+  });
+});
+
+describe('corporateNamesInTextOf and corporateNameCoresInTextOf', () => {
+  it('finds company names written in front of or behind the legal form', () => {
+    const text =
+      '【依頼】株式会社見本鉄工 見積もりの件 / 架空商事株式会社様より';
+    expect(corporateNamesInTextOf(text)).toEqual([
+      '株式会社見本鉄工',
+      '架空商事株式会社',
+    ]);
+    expect(corporateNameCoresInTextOf(text)).toEqual(['見本鉄工', '架空商事']);
+  });
+
+  it('stops a company name before the words that follow it in a sentence', () => {
+    expect(
+      corporateNamesInTextOf(
+        '株式会社ミホンテッコー様より、折り返しのご依頼です。',
+      ),
+    ).toEqual(['株式会社ミホンテッコー']);
+  });
+
+  it('returns nothing when the text carries no legal form', () => {
+    expect(corporateNamesInTextOf('見積もりの件')).toEqual([]);
+    expect(corporateNameCoresInTextOf('見積もりの件')).toEqual([]);
+  });
+});
+
+describe('buildInboundCompanyReadingPrompt and parseInboundCompanyReadings', () => {
+  it('asks for katakana readings and returns the reading of each requested name', () => {
+    const prompt = buildInboundCompanyReadingPrompt(['見本鉄工', '架空商事']);
+    expect(prompt).toContain('katakana reading');
+    expect(prompt).toContain('見本鉄工');
+    const readings = parseInboundCompanyReadings(
+      JSON.stringify({
+        readings: [
+          { name: '見本鉄工', reading: 'ミホンテッコウ' },
+          { name: '別の名前', reading: 'ベツ' },
+        ],
+      }),
+      ['見本鉄工', '架空商事'],
+    );
+    expect([...readings.entries()]).toEqual([['見本鉄工', 'ミホンテッコウ']]);
+  });
+
+  it('throws when the reading answer is not JSON', () => {
+    expect(() => parseInboundCompanyReadings('not json', ['見本鉄工'])).toThrow(
+      'Company reading returned invalid JSON',
+    );
+  });
+});

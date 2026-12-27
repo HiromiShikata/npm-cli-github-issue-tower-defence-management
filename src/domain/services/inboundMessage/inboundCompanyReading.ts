@@ -1,0 +1,132 @@
+const LEGAL_FORM_PATTERN =
+  /株式会社|有限会社|合同会社|\(株\)|（株）|㈱|\(有\)|（有）|㈲|\(同\)|（同）/g;
+
+const LEADING_LEGAL_FORM_PATTERN = /^(株式会社|有限会社|合同会社)/;
+
+// Words that follow a company name in a sentence, such as 様 or より.
+const NAME_TERMINATOR_PATTERN =
+  /(?:様|御中|さん|殿|宛|から|より|の|にて|ご).*$/;
+
+const COMPANY_NAME_BOUNDARY = '【】\\[\\]「」()（）、。,:：';
+
+const CORPORATE_NAME_IN_TEXT_PATTERN = new RegExp(
+  `(?:株式会社|有限会社|合同会社)[^\\s${COMPANY_NAME_BOUNDARY}]{1,20}|[^\\s${COMPANY_NAME_BOUNDARY}]{1,20}(?:株式会社|有限会社|合同会社)`,
+  'g',
+);
+
+const KATAKANA_READING_PATTERN = /^[ァ-ヶー]+$/;
+
+const KANA_VOWEL_ROWS: readonly { vowel: string; kana: string }[] = [
+  { vowel: 'ア', kana: 'ァアカガサザタダナハバパマャヤラワヮ' },
+  { vowel: 'イ', kana: 'ィイキギシジチヂニヒビピミリヰ' },
+  { vowel: 'ウ', kana: 'ゥウクグスズツヅヌフブプムュユルヴ' },
+  { vowel: 'エ', kana: 'ェエケゲセゼテデネヘベペメレヱ' },
+  { vowel: 'オ', kana: 'ォオコゴソゾトドノホボポモョヨロヲ' },
+];
+
+const VOWEL_OF_KANA: ReadonlyMap<string, string> = new Map(
+  KANA_VOWEL_ROWS.flatMap(({ vowel, kana }) =>
+    [...kana].map((char): [string, string] => [char, vowel]),
+  ),
+);
+
+const toKatakana = (text: string): string =>
+  text.replace(/[ぁ-ゖ]/g, (char) =>
+    String.fromCharCode(char.charCodeAt(0) + 0x60),
+  );
+
+// Reads a katakana reading as the sequence of vowels it is spoken with, so that
+// a lengthened vowel mark (ー) and the long-vowel spellings (ウ after オ, イ after エ)
+// compare equal: タカショー, タカショウ and タカショオ share one key.
+export const companyReadingKeyOf = (reading: string): string => {
+  const output: string[] = [];
+  for (const char of toKatakana(reading).replace(/[\s・]/g, '')) {
+    const previous = output[output.length - 1];
+    const previousVowel =
+      previous === undefined ? undefined : VOWEL_OF_KANA.get(previous);
+    if (char === 'ー') {
+      output.push(previousVowel ?? char);
+    } else if (char === 'ウ' && previousVowel === 'オ') {
+      output.push('オ');
+    } else if (char === 'イ' && previousVowel === 'エ') {
+      output.push('エ');
+    } else {
+      output.push(char);
+    }
+  }
+  return output.join('');
+};
+
+export const corporateNameCoreOf = (name: string): string =>
+  name.replace(LEGAL_FORM_PATTERN, '').replace(/\s+/g, '');
+
+const trimmedCorporateNameOf = (match: string): string => {
+  const leadingForm = LEADING_LEGAL_FORM_PATTERN.exec(match)?.[0];
+  return leadingForm === undefined
+    ? match
+    : leadingForm +
+        match.slice(leadingForm.length).replace(NAME_TERMINATOR_PATTERN, '');
+};
+
+// Company names written with their legal form, as they appear in the text.
+export const corporateNamesInTextOf = (text: string): string[] => [
+  ...new Set(
+    [...text.matchAll(CORPORATE_NAME_IN_TEXT_PATTERN)]
+      .map((match) => trimmedCorporateNameOf(match[0]))
+      .filter((name) => corporateNameCoreOf(name) !== ''),
+  ),
+];
+
+export const corporateNameCoresInTextOf = (text: string): string[] => [
+  ...new Set(
+    corporateNamesInTextOf(text).map((name) => corporateNameCoreOf(name)),
+  ),
+];
+
+export const buildInboundCompanyReadingPrompt = (
+  names: readonly string[],
+): string =>
+  [
+    'Give the katakana reading of each company name as it is pronounced in Japanese.',
+    'The name is the company name without its legal form (株式会社 and similar).',
+    'Use the name exactly as given in "name".',
+    'Output only JSON shaped exactly as {"readings": [{"name": string, "reading": string}]}.',
+    'names:',
+    ...names,
+  ].join('\n');
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const readingOfAnswer = (reading: string): string =>
+  toKatakana(reading).replace(/\s/g, '');
+
+export const parseInboundCompanyReadings = (
+  rawText: string,
+  names: readonly string[],
+): Map<string, string> => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error('Company reading returned invalid JSON');
+  }
+  const readings = isRecord(parsed) ? parsed.readings : undefined;
+  if (!Array.isArray(readings))
+    throw new Error('Company reading returned no readings array');
+  const requested = new Set(names);
+  const result = new Map<string, string>();
+  for (const entry of readings) {
+    if (!isRecord(entry)) continue;
+    const { name, reading } = entry;
+    if (
+      typeof name !== 'string' ||
+      typeof reading !== 'string' ||
+      !requested.has(name) ||
+      !KATAKANA_READING_PATTERN.test(readingOfAnswer(reading))
+    )
+      continue;
+    result.set(name, readingOfAnswer(reading));
+  }
+  return result;
+};
