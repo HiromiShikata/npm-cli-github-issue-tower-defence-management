@@ -2,6 +2,7 @@ import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { StatusTransitionRecord } from '../../domain/entities/StatusTransition';
+import type { IssueStatusSnapshot } from '../../domain/usecases/issueStatusSnapshotOf';
 import { postGithubGraphqlJson } from './githubGraphqlClient';
 import {
   createStatusTransitionRecorder,
@@ -58,6 +59,13 @@ const successNodes = [
   },
 ];
 
+const issueSnapshotsOf = (issueUrls: string[]): IssueStatusSnapshot[] =>
+  issueUrls.map((url) => ({
+    issueUrl: url,
+    status: 'Preparation',
+    statusEnteredAt: '2026-01-05T10:00:00Z',
+  }));
+
 let cacheHome: string;
 let previousXdgCacheHome: string | undefined;
 let consoleErrorSpy: jest.SpyInstance<
@@ -92,7 +100,6 @@ const createRecorder = (input: {
   createStatusTransitionRecorder({
     projectName,
     ghToken,
-    projectId,
     loadGraphqlRateLimitFloor:
       input.loadGraphqlRateLimitFloor ?? (() => input.rateLimitFloor ?? 100),
   });
@@ -192,7 +199,11 @@ test('recording an empty list fetches nothing, reads the rate limit floor once a
   const loadFloor = jest.fn(() => 100);
   const result = await createRecorder({
     loadGraphqlRateLimitFloor: loadFloor,
-  }).recordChangedIssueUrls([]);
+  }).recordChangedIssueUrls({
+    candidateIssueUrls: [],
+    issues: [],
+    projectId,
+  });
 
   expect(result).toEqual({
     appendedCount: 0,
@@ -205,9 +216,11 @@ test('recording an empty list fetches nothing, reads the rate limit floor once a
 });
 
 test('an issue whose url is not a GitHub issue url is kept pending, logged and never sent to GitHub', async () => {
-  const result = await createRecorder({}).recordChangedIssueUrls([
-    invalidIssueUrl,
-  ]);
+  const result = await createRecorder({}).recordChangedIssueUrls({
+    candidateIssueUrls: [invalidIssueUrl],
+    issues: issueSnapshotsOf([invalidIssueUrl]),
+    projectId,
+  });
 
   expect(result).toEqual({
     appendedCount: 0,
@@ -252,7 +265,11 @@ test('a GraphQL failure of one issue is logged, the issue stays pending, and not
     postGraphqlMock.mockReset();
     consoleErrorSpy.mockClear();
     postGraphqlMock.mockResolvedValueOnce(testCase.response);
-    const result = await createRecorder({}).recordChangedIssueUrls([issueUrl]);
+    const result = await createRecorder({}).recordChangedIssueUrls({
+      candidateIssueUrls: [issueUrl],
+      issues: issueSnapshotsOf([issueUrl]),
+      projectId,
+    });
     outcomes.push({
       name: testCase.name,
       result,
@@ -287,7 +304,11 @@ test('a successful fetch appends its status transitions to the log and clears th
     data: timelineData(4990, successNodes),
   });
 
-  const result = await createRecorder({}).recordChangedIssueUrls([issueUrl]);
+  const result = await createRecorder({}).recordChangedIssueUrls({
+    candidateIssueUrls: [issueUrl],
+    issues: issueSnapshotsOf([issueUrl]),
+    projectId,
+  });
 
   expect(result).toEqual({
     appendedCount: 2,
@@ -329,7 +350,11 @@ test('only transitions of this project are appended and transitions of another p
     ]),
   });
 
-  const result = await createRecorder({}).recordChangedIssueUrls([issueUrl]);
+  const result = await createRecorder({}).recordChangedIssueUrls({
+    candidateIssueUrls: [issueUrl],
+    issues: issueSnapshotsOf([issueUrl]),
+    projectId,
+  });
 
   expect(result).toEqual({
     appendedCount: 1,
@@ -354,7 +379,11 @@ test('when the remaining GraphQL requests fall below the floor, the remaining is
 
   const result = await createRecorder({
     rateLimitFloor: 5000,
-  }).recordChangedIssueUrls([issueUrl, otherIssueUrl]);
+  }).recordChangedIssueUrls({
+    candidateIssueUrls: [issueUrl, otherIssueUrl],
+    issues: issueSnapshotsOf([issueUrl, otherIssueUrl]),
+    projectId,
+  });
 
   expect(result).toEqual({
     appendedCount: 2,
