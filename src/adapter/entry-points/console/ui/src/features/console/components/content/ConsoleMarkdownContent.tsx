@@ -9,12 +9,12 @@ import {
 import { createPortal } from 'react-dom';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
+import { removeConsoleOpenedItemMediaPreviewSources } from '../../lib/consoleOpenedItemMediaPreview';
 import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import {
   lookupRetainedStoredVideo,
   recordVideoShownWhenLoaded,
 } from '../../lib/consoleVideoPrefetch';
-import { removeConsoleOpenedItemMediaPreviewSources } from '../../lib/consoleOpenedItemMediaPreview';
 import {
   type ImageProxyUrlBuilder,
   rewriteGitHubImageSources,
