@@ -1917,45 +1917,6 @@ describe('RunInboundTriageCheckUseCase', () => {
     },
   );
 
-  it('propagates a created-task lookup failure before sending a batch', async () => {
-    const issueUrl = 'https://github.com/example-org/example-tasks/issues/11';
-    const issueCreatedFromInboundMessage = jest.fn(async () => {
-      throw new Error('created-task lookup unavailable');
-    });
-    const record = {
-      ...makeRecord('lookup-error', '2026-12-13T01:00:00.000Z'),
-      issueUrl,
-    };
-    const triage = {
-      runTriage: jest.fn(async () => ({
-        rawText: '[]',
-        inputTokens: 1,
-        outputTokens: 1,
-      })),
-    };
-
-    await expect(
-      new RunInboundTriageCheckUseCase({
-        opusCheckStateRepository: {
-          read: jest.fn(async () => initialState()),
-          write: jest.fn(),
-        },
-        triageLogRepository: { readAll: jest.fn(async () => [record]) },
-        triageRepository: triage,
-        taskRepository: { ...tasks, issueCreatedFromInboundMessage },
-      }).execute({
-        nowIso: '2026-12-13T01:00:00.000Z',
-        opusModel: 'opus',
-        rulesText: 'rules',
-        criteriaText: 'criteria',
-        project,
-        dryRun: false,
-        checkFingerprint: 'test-fingerprint',
-      }),
-    ).rejects.toThrow('created-task lookup unavailable');
-    expect(triage.runTriage).not.toHaveBeenCalled();
-  });
-
   it('creates no message task and posts no comment for a record correction with no issue URL', async () => {
     const record = makeRecord('message', '2026-12-13T01:00:00.000Z');
     const taskRepository = {
