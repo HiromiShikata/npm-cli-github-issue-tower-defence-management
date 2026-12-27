@@ -69,7 +69,7 @@ import {
 } from './isTransientApiError';
 import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
 import { hasStatusLabelMismatch } from './statusLabelMismatch';
-import { selectStatusChangedIssueUrls } from './selectStatusChangedIssueUrls';
+import { selectStatusTransitionCandidateUrls } from './selectStatusTransitionCandidateUrls';
 import {
   issueStatusSnapshotOf,
   type IssueStatusSnapshot,
@@ -207,7 +207,7 @@ export class HandleScheduledEventUseCase {
     try {
       const issueStatuses = input.issues.map(issueStatusSnapshotOf);
       const storedState = await syncStateRepository.read();
-      const candidateIssueUrls = selectStatusChangedIssueUrls({
+      const candidateIssueUrls = selectStatusTransitionCandidateUrls({
         issues: issueStatuses,
         statusByIssueUrl: storedState.statusByIssueUrl,
       });

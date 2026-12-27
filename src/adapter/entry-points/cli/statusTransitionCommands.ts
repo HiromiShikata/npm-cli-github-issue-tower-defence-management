@@ -3,6 +3,7 @@ import { aggregateStatusTransitionsByDay } from '../../../domain/usecases/aggreg
 import { renderDailyStatusTransitionSummaryCsv } from '../../../domain/usecases/renderDailyStatusTransitionSummaryCsv';
 import { issueStatusSnapshotOf } from '../../../domain/usecases/issueStatusSnapshotOf';
 import { selectBackfillIssueUrls } from '../../../domain/usecases/selectBackfillIssueUrls';
+import type { BackfillCandidateIssue } from '../../../domain/usecases/selectBackfillIssueUrls';
 import type { StatusTransitionRecorder } from '../../repositories/statusTransitionRecorder';
 import { NodeFileStatusTransitionLog } from '../../repositories/NodeFileStatusTransitionLog';
 
@@ -36,15 +37,24 @@ export const backfillStatusTransitionsOfIssues = async (input: {
   since: string;
   recorder: StatusTransitionRecorder;
   projectId: string;
+  searchedIssues?: BackfillCandidateIssue[];
 }) => {
+  const cachedIssues: BackfillCandidateIssue[] = input.issues
+    .filter((issue) => issue.isPr !== true)
+    .map((issue) => ({
+      url: issue.url,
+      createdAt: issue.createdAt.toISOString(),
+      updatedAt: issue.updatedAt ? issue.updatedAt.toISOString() : null,
+    }));
+  const candidateIssuesByUrl = new Map<string, BackfillCandidateIssue>();
+  for (const issue of [...cachedIssues, ...(input.searchedIssues ?? [])]) {
+    if (!candidateIssuesByUrl.has(issue.url)) {
+      candidateIssuesByUrl.set(issue.url, issue);
+    }
+  }
+  const candidateIssues = [...candidateIssuesByUrl.values()];
   const selectedIssueUrls = selectBackfillIssueUrls({
-    issues: input.issues
-      .filter((issue) => issue.isPr !== true)
-      .map((issue) => ({
-        url: issue.url,
-        createdAt: issue.createdAt.toISOString(),
-        updatedAt: issue.updatedAt ? issue.updatedAt.toISOString() : null,
-      })),
+    issues: candidateIssues,
     since: input.since,
   });
   const result = await input.recorder.recordChangedIssueUrls({
