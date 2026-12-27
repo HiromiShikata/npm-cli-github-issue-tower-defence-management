@@ -153,6 +153,10 @@ export const consoleOpenedItemMediaPreviewBeforeBundle = (
       element.style.top = `${mediaRecord.top}px`;
       element.style.width = `${mediaRecord.width}px`;
       element.style.height = `${mediaRecord.height}px`;
+      element.style.maxWidth = 'none';
+      element.style.maxHeight = 'none';
+      element.style.margin = '0px';
+      element.style.boxSizing = 'border-box';
       if (mediaRecord.visibleInset !== undefined) {
         const { top, right, bottom, left } = mediaRecord.visibleInset;
         element.style.clipPath = `inset(${top}px ${right}px ${bottom}px ${left}px)`;

@@ -200,6 +200,7 @@ const consoleOpenedItemStartedVideoTake = (
     return null;
   }
   delete window.consoleOpenedItemStartedVideo;
+  video.style.cssText = '';
   return video;
 };
 
