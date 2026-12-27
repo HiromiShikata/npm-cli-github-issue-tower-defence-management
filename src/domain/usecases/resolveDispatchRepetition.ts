@@ -499,21 +499,6 @@ const countReportsWhenLatestReportIsStalled = (
     : 1;
 };
 
-const countDispatchesInCurrentCycle = <
-  CommentLike extends { author: string; content: string; createdAt: Date },
->(params: {
-  agentFieldValue: string | null;
-  comments: CommentLike[];
-  isTrustedAuthor: (author: string) => boolean;
-  latestReopenedAt: Date | null;
-}): number => {
-  const countedReportBodies = getCountedReportBodiesInCurrentCycle(params);
-  return Math.max(
-    1,
-    countReportsWhenLatestReportIsStalled(countedReportBodies),
-  );
-};
-
 export const resolveDispatchRepetition = <
   CommentLike extends { author: string; content: string; createdAt: Date },
 >(params: {
@@ -588,14 +573,15 @@ Failed to receive a report from the dispatched agent for ${params.thresholdForAu
       comment: SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
     };
   }
-  const dispatchesInCycle = countDispatchesInCurrentCycle({
+  const countedReportBodies = getCountedReportBodiesInCurrentCycle({
     ...params,
     latestReopenedAt: params.latestReopenedAt ?? null,
   });
-  const countedReportCount = getCountedReportBodiesInCurrentCycle({
-    ...params,
-    latestReopenedAt: params.latestReopenedAt ?? null,
-  }).length;
+  const dispatchesInCycle = Math.max(
+    1,
+    countReportsWhenLatestReportIsStalled(countedReportBodies),
+  );
+  const countedReportCount = countedReportBodies.length;
   const reportCeilingReached =
     countedReportCount >= DISPATCH_LOOP_REPORT_CEILING;
   if (
