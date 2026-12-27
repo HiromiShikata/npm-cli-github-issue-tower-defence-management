@@ -18,12 +18,10 @@ export const useConsoleOpenedItemVideoRecord = (
 ): void => {
   useEffect(() => {
     if (itemUrl === null) return;
-    const detailBody = document.body;
     const recordedVideos = new Set<string>();
     const recordFirstMatchingVideo = (): void => {
       const firstVideo =
-        detailBody.querySelector<HTMLVideoElement>(videoSelector) ??
-        document.querySelector<HTMLVideoElement>('video');
+        document.querySelector<HTMLVideoElement>(videoSelector);
       const videoSource = firstVideo?.getAttribute('src');
       if (
         videoSource === null ||
@@ -45,7 +43,7 @@ export const useConsoleOpenedItemVideoRecord = (
 
     recordFirstMatchingVideo();
     const observer = new MutationObserver(recordFirstMatchingVideo);
-    observer.observe(detailBody, {
+    observer.observe(document.body, {
       attributes: true,
       attributeFilter: ['src'],
       childList: true,
