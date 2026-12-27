@@ -98,7 +98,7 @@ describe('console bundle boot', () => {
       uninstrumentedConsoleBundleBoot().deferConsoleBundleUntilPreviewVideo(
         builtIndexHtml(),
       );
-    const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+    const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/i)?.[1];
     const bundlePath = html.match(/(?:src|href)="(\/assets\/[^"]+)"/g);
     const video = videoWithReadyState(1);
     const startedBundles: string[] = [];
@@ -129,6 +129,23 @@ describe('console bundle boot', () => {
   it('leaves development HTML without the built module script unchanged', () => {
     const html = '<!doctype html><html><head></head><body></body></html>';
 
+    expect(deferConsoleBundleUntilPreviewVideo(html)).toBe(html);
+  });
+
+  it.each([
+    [
+      'the mermaid frame bundle',
+      '<!doctype html><html><body><script type="module" crossorigin src="/assets/mermaid-frame.js"></script></body></html>',
+    ],
+    [
+      'a module script path containing a quote',
+      '<!doctype html><html><body><script type="module" crossorigin src="/assets/index-foo\"bar.js"></script></body></html>',
+    ],
+    [
+      'a module script path containing a less-than sign',
+      '<!doctype html><html><body><script type="module" crossorigin src="/assets/index-foo<bar.js"></script></body></html>',
+    ],
+  ])('leaves HTML with %s unchanged', (_caseName, html) => {
     expect(deferConsoleBundleUntilPreviewVideo(html)).toBe(html);
   });
 });
