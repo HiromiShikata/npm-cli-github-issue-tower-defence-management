@@ -339,14 +339,6 @@ export const parseInboundTriageOutput = (
     if (judgement === null || !unjudged.has(judgement.messageId)) continue;
     judgements.push(judgement);
     unjudged.delete(judgement.messageId);
-    if (
-      judgement.category === 'ignore' &&
-      isRecord(raw) &&
-      typeof raw.sameEventMessageId === 'string' &&
-      raw.sameEventMessageId !== '' &&
-      raw.sameEventMessageId !== 'none'
-    )
-      unjudged.delete(raw.sameEventMessageId);
   }
   return { judgements, unjudgedMessageIds: [...unjudged] };
 };

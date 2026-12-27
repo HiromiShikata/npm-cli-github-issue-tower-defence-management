@@ -520,12 +520,17 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const marker =
       'Created from an inbound message by the inbound message ingest.';
     const inboundQuery = `repo:${taskRepository} is:issue is:open "${marker}" in:body created:>=${createdSinceIso}`;
-    const items = await this.searchIssueItems(
-      inboundQuery,
-      10,
-      undefined,
-      'created',
-    );
+    const items: SearchItem[] = [];
+    for (let page = 1; page <= GITHUB_SEARCH_MAX_PAGES; page += 1) {
+      const pageItems = await this.searchIssueItems(
+        inboundQuery,
+        100,
+        page,
+        'created',
+      );
+      items.push(...pageItems);
+      if (pageItems.length < 100) break;
+    }
     return items
       .filter(
         (item) =>
@@ -533,7 +538,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           item.body !== null &&
           item.body.includes(marker),
       )
-      .slice(0, 10)
       .map((item) => ({
         issueUrl: item.htmlUrl,
         title: item.title,
