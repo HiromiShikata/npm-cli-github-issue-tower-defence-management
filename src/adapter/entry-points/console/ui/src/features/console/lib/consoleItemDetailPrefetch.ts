@@ -30,6 +30,7 @@ import { itemDetailLoadsRelatedPullRequests } from './consoleItemDetailResources
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
+  waitForConsoleForegroundIdle,
 } from './consoleRequestPriorityGate';
 import {
   prefetchAttachmentVideos,
@@ -1023,6 +1024,7 @@ export const warmStoredPendingConsoleItemVideos = async (
     const markdownSources = await readStoredItemMarkdownSources(itemUrl);
     if (markdownSources === null) continue;
     const proxyUrls = await readStoredVideoProxyUrls(itemUrl, markdownSources);
+    await waitForConsoleForegroundIdle();
     if (generation !== pendingVideoWarmupGeneration) return;
     for (const proxyUrl of proxyUrls.slice(
       0,
