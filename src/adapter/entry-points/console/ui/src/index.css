@@ -2187,6 +2187,12 @@ body {
   color: #8b949e;
 }
 
+.console-composer-new-comments {
+  margin: 0 0 6px;
+  font-size: 0.75rem;
+  color: #d29922;
+}
+
 .console-composer-error {
   color: #f85149;
 }

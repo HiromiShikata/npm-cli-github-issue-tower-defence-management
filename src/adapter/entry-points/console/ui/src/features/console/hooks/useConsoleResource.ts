@@ -76,12 +76,11 @@ export const useConsoleResource = <T>(
     setIsLoading(existing === undefined);
     setIsReadingStoredCopy(existing === undefined);
     setError(null);
-    setIsUnconfirmedCopy(false);
+    setIsUnconfirmedCopy(existing !== undefined);
     let stopped = false;
     let networkSettled = false;
     let localCopyShown = false;
     let networkFailure: unknown;
-    let refreshFailed = false;
     let refreshFailedOnServer = false;
     const unsubscribeFromSeed = cache.subscribeToRefreshed((changedKey) => {
       if (changedKey !== key) return;
@@ -91,6 +90,7 @@ export const useConsoleResource = <T>(
       setIsLoading(false);
       setIsReadingStoredCopy(false);
       setError(null);
+      setIsUnconfirmedCopy(cache.wasServedFromLocalCopy(url));
     });
     const unsubscribeFromRefreshFailure = cache.subscribeToRefreshFailed(
       (changedKey) => {
@@ -121,7 +121,7 @@ export const useConsoleResource = <T>(
         localCopyShown = true;
         setData(localCopy);
         setError(null);
-        setIsUnconfirmedCopy(refreshFailed);
+        setIsUnconfirmedCopy(true);
         setIsLoading(false);
         if (networkFailure !== undefined) {
           setIsUnconfirmedCopy(true);
@@ -150,14 +150,11 @@ export const useConsoleResource = <T>(
           JSON.stringify(current) === JSON.stringify(value) ? current : value,
         );
         setError(null);
-        setIsUnconfirmedCopy(
-          cache.wasServedFromLocalCopy(url) && !localCopyShown,
-        );
+        setIsUnconfirmedCopy(cache.wasServedFromLocalCopy(url));
         setIsLoading(false);
         onSuccess?.(value);
       },
       onFailure: (cause) => {
-        refreshFailed = true;
         networkFailure = cause;
         setIsReadingStoredCopy(false);
         refreshFailedOnServer = isConsoleServerSideFailure(cause);

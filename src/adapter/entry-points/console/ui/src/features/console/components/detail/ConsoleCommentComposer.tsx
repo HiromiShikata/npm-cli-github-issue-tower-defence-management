@@ -34,6 +34,7 @@ export type ConsoleCommentComposerProps = {
   onRetryHeldUpload?: (heldId: string) => Promise<string>;
   onOpenChange?: (open: boolean) => void;
   clearDraftRevision?: number;
+  newCommentCount?: number;
 };
 
 type ComposerStatus =
@@ -155,6 +156,7 @@ export const ConsoleCommentComposer = ({
   onRetryHeldUpload,
   onOpenChange,
   clearDraftRevision,
+  newCommentCount = 0,
 }: ConsoleCommentComposerProps) => {
   const [open, setOpen] = useState<boolean>(initiallyOpen);
   const initialDraftValue = initialDraft ?? '';
@@ -892,6 +894,11 @@ export const ConsoleCommentComposer = ({
       </button>
       {open && (
         <div className="console-composer-form">
+          {newCommentCount > 0 && (
+            <p aria-live="polite" className="console-composer-new-comments">
+              {`新しいコメントが ${newCommentCount} 件届きました`}
+            </p>
+          )}
           <textarea
             ref={textareaRef}
             className="console-composer-input"

@@ -151,3 +151,11 @@ export const ComposerWithHeldAttachment: Story = {
     ]);
   },
 };
+
+export const ComposerWithNewCommentNotice: Story = {
+  args: {
+    initiallyOpen: true,
+    initialDraft: 'reply being written',
+    newCommentCount: 2,
+  },
+};

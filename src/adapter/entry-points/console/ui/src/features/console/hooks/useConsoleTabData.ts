@@ -607,6 +607,10 @@ export const useConsoleTabData = (
               if (stored.revision <= publishedRevision) return;
               rememberStoredConsoleLists(stored);
               publish(snapshotsFromStored(stored, true), stored.revision);
+              prefetchChangedTabs(
+                stored,
+                CONSOLE_TABS.map((tab) => tab.name),
+              );
             })
             .catch((cause: unknown) =>
               console.error(

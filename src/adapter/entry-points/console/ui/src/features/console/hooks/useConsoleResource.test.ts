@@ -378,7 +378,7 @@ describe('useConsoleResource network retry', () => {
     expect(requestedUrls(fetcher)).toEqual(['u', 'u']);
   });
 
-  it('does not flag a stored copy shown while the first network read is pending and keeps it unflagged when the response arrives', async () => {
+  it('flags a stored copy shown while the first network read is pending and clears the flag when the response arrives', async () => {
     let resolveFetch: ((value: string) => void) | undefined;
     const cache = new ResourceCache<string>(
       () =>
@@ -392,7 +392,7 @@ describe('useConsoleResource network retry', () => {
     );
     await waitFor(() => expect(result.current.data).toBe('stored copy'));
     expect(result.current.isLoading).toBe(false);
-    expect(result.current.isUnconfirmedCopy).toBe(false);
+    expect(result.current.isUnconfirmedCopy).toBe(true);
     act(() => resolveFetch?.('fresh'));
     await waitFor(() => expect(result.current.data).toBe('fresh'));
     expect(result.current.isUnconfirmedCopy).toBe(false);

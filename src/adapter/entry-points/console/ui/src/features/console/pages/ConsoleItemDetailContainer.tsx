@@ -81,6 +81,7 @@ import {
 } from '../logic/consoleReactivationTrigger';
 import type { ConsoleCreateTaskBridge } from '../logic/createTaskProject';
 import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
+import { newCommentCountSinceBaseline } from '../logic/newCommentNotice';
 import { resolveStoryColorEnum } from '../logic/grouping';
 import {
   AWAITING_WORKSPACE_NAME,
@@ -1185,11 +1186,23 @@ export const ConsoleItemDetailContainer = ({
   const [isCommentComposerOpen, setIsCommentComposerOpen] =
     useState<boolean>(true);
   const [clearDraftRevision, setClearDraftRevision] = useState(0);
+  const [draftBaselineCommentCount, setDraftBaselineCommentCount] = useState<
+    number | null
+  >(null);
+  const latestCommentCountRef = useRef(0);
+
+  useEffect(() => {
+    setDraftBaselineCommentCount(null);
+  }, [item.url]);
 
   const handleDraftChange = useCallback(
     (draft: string) => {
       commentDraftRef.current = draft;
       setIsDraftEmpty(draft.trim().length === 0);
+      setDraftBaselineCommentCount((previous) => {
+        if (draft.trim().length === 0) return null;
+        return previous ?? latestCommentCountRef.current;
+      });
       onCommentDraftChange?.(draft);
     },
     [onCommentDraftChange],
@@ -1384,6 +1397,7 @@ export const ConsoleItemDetailContainer = ({
       ? { ...comment, body: commentBodyOverrides[comment.id] }
       : comment,
   );
+  latestCommentCountRef.current = displayedComments.length;
   const attachmentUrls = [
     ...collectBareAttachmentUrls(displayedBody),
     ...displayedComments.flatMap((comment) =>
@@ -1599,6 +1613,10 @@ export const ConsoleItemDetailContainer = ({
             onRetryHeldUpload={onRetryHeldUpload}
             onOpenChange={setIsCommentComposerOpen}
             clearDraftRevision={clearDraftRevision}
+            newCommentCount={newCommentCountSinceBaseline(
+              draftBaselineCommentCount,
+              displayedComments.length,
+            )}
           />
         }
         operationBar={

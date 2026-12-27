@@ -4,7 +4,7 @@ import { ConsoleCommentComposer } from './ConsoleCommentComposer';
 describe('ConsoleCommentComposer new comment notice', () => {
   it('shows the arrival near the reply box and keeps the typed reply', () => {
     const onSubmit = jest.fn();
-    const { getByPlaceholderText, getByRole, rerender } = render(
+    const { getByPlaceholderText, getByText, rerender } = render(
       <ConsoleCommentComposer
         initiallyOpen
         initialDraft=""
@@ -24,17 +24,18 @@ describe('ConsoleCommentComposer new comment notice', () => {
     );
 
     expect({
-      notice: getByRole('status').textContent,
+      notice:
+        getByText('新しいコメントが 2 件届きました').getAttribute('aria-live'),
       draft: (getByPlaceholderText('Leave a comment…') as HTMLTextAreaElement)
         .value,
     }).toEqual({
-      notice: '新しいコメントが 2 件届きました',
+      notice: 'polite',
       draft: 'my unfinished reply',
     });
   });
 
   it('shows no notice when no comment arrived', () => {
-    const { queryByRole } = render(
+    const { queryByText } = render(
       <ConsoleCommentComposer
         initiallyOpen
         initialDraft=""
@@ -42,6 +43,6 @@ describe('ConsoleCommentComposer new comment notice', () => {
         onSubmit={jest.fn()}
       />,
     );
-    expect(queryByRole('status')).toBeNull();
+    expect(queryByText(/新しいコメント/)).toBeNull();
   });
 });

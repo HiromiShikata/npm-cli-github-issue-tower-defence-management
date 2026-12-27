@@ -480,6 +480,7 @@ export const readJsonWithLocalCopy = async (
     onSource?.(true);
     void networkResult.then((result) => {
       if (result.ok) {
+        onSource?.(false);
         onNetworkSource?.(result.value);
         void storeLocalCopyJson(url, result.value);
         announceServerReachable(requestStartedAt);
