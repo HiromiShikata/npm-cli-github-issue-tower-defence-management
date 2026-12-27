@@ -2698,12 +2698,19 @@ export const ConsolePage = () => {
       const pendingWriteId = `${Date.now()}-${Math.random()}`;
       const actionId = generateActionId();
       if (write !== null) {
+        pendingStoryWritesRef.current = [
+          ...pendingStoryWritesRef.current,
+          { id: pendingWriteId, write },
+        ];
         setPendingStoryWrites((previous) => [
           ...previous,
           { id: pendingWriteId, write },
         ]);
       }
       const removePendingWrite = (): void => {
+        pendingStoryWritesRef.current = pendingStoryWritesRef.current.filter(
+          (pendingWrite) => pendingWrite.id !== pendingWriteId,
+        );
         setPendingStoryWrites((previous) =>
           previous.filter((pendingWrite) => pendingWrite.id !== pendingWriteId),
         );
@@ -2737,6 +2744,13 @@ export const ConsolePage = () => {
                         );
                       if (returnedStories !== null) {
                         showStoryEntriesAtOnce(returnedStories);
+                      } else if (write?.type === 'update_description') {
+                        showStoryEntriesAtOnce(
+                          applyConsoleStoryWrite(
+                            latestConfirmedStoryEntriesRef.current,
+                            write,
+                          ),
+                        );
                       } else {
                         await applyStoryListFromServer();
                       }
@@ -2769,8 +2783,10 @@ export const ConsolePage = () => {
           try {
             await currentCommit;
           } catch (error) {
-            removePendingWrite();
-            onUncommitted?.('failed');
+            if (!isHeldOfflineCommitFailure(error, 0, 1)) {
+              removePendingWrite();
+              onUncommitted?.('failed');
+            }
             throw error;
           }
         },
@@ -2781,8 +2797,8 @@ export const ConsolePage = () => {
           },
         ],
         onUncommitted: (outcome) => {
-          removePendingWrite();
           if (outcome.status === 'undone' || outcome.status === 'failed') {
+            removePendingWrite();
             onUncommitted?.(outcome.status);
           }
         },
