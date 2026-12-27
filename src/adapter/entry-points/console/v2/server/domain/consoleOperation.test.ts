@@ -302,6 +302,38 @@ describe('consoleOperationValueParse changed operation shapes', () => {
     });
   });
 
+  it.each([
+    {
+      name: 'without displayed head SHA',
+      raw: {
+        kind: 'Review',
+        reviewAction: 'approveAndMerge',
+        commentBody: null,
+      },
+      expected: { kind: 'invalid' },
+    },
+    {
+      name: 'with a displayed head SHA',
+      raw: {
+        kind: 'Review',
+        reviewAction: 'approveAndMerge',
+        commentBody: null,
+        displayedHeadSha: 'a'.repeat(40),
+      },
+      expected: {
+        kind: 'parsed',
+        value: {
+          kind: 'Review',
+          reviewAction: 'approveAndMerge',
+          commentBody: null,
+          displayedHeadSha: 'a'.repeat(40),
+        },
+      },
+    },
+  ])('validates approveAndMerge $name', ({ raw, expected }) => {
+    expect(consoleOperationValueParse(raw)).toEqual(expected);
+  });
+
   it('parses an unnecessary Triage issue comment and preserves the old shape', () => {
     expect(
       consoleOperationValueParse({

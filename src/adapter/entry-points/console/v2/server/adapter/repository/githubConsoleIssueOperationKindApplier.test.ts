@@ -593,6 +593,89 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     expect(repository.mergePullRequest).toHaveBeenCalledWith(pullRequestUrl);
   });
 
+  it('passes the displayed head SHA to approve and merge', async () => {
+    const displayedHeadSha = 'a'.repeat(40);
+    const repository = createIssueRepositoryFake();
+    repository.getAuthenticatedUserLogin.mockResolvedValue('reviewer');
+    repository.getOpenPullRequest.mockResolvedValue({
+      url: pullRequestUrl,
+      branchName: 'main',
+      createdAt: now,
+      isDraft: false,
+      isConflicted: false,
+      mergeable: 'MERGEABLE',
+      isPassedAllCiJob: true,
+      isCiStateSuccess: true,
+      isResolvedAllReviewComments: true,
+      isBranchOutOfDate: false,
+      missingRequiredCheckNames: [],
+      reviewDecision: null,
+      ciStatusAvailability: 'AVAILABLE',
+    });
+    const context = createContext(repository);
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(context).apply(
+        'example',
+        createOperation('Review', {
+          kind: 'Review',
+          reviewAction: 'approveAndMerge',
+          commentBody: null,
+          displayedHeadSha,
+        } as ConsoleOperationValue),
+      ),
+    ).resolves.toEqual({ kind: 'applied' });
+    expect(repository.approvePullRequest).toHaveBeenCalledWith(
+      pullRequestUrl,
+      displayedHeadSha,
+    );
+    expect(repository.mergePullRequest).toHaveBeenCalledWith(
+      pullRequestUrl,
+      displayedHeadSha,
+    );
+  });
+
+  it('rejects approve and merge when the displayed head has changed', async () => {
+    const repository = createIssueRepositoryFake();
+    repository.getAuthenticatedUserLogin.mockResolvedValue('reviewer');
+    repository.getOpenPullRequest.mockResolvedValue({
+      url: pullRequestUrl,
+      branchName: 'main',
+      createdAt: now,
+      isDraft: false,
+      isConflicted: false,
+      mergeable: 'MERGEABLE',
+      isPassedAllCiJob: true,
+      isCiStateSuccess: true,
+      isResolvedAllReviewComments: true,
+      isBranchOutOfDate: false,
+      missingRequiredCheckNames: [],
+      reviewDecision: null,
+      ciStatusAvailability: 'AVAILABLE',
+    });
+    repository.mergePullRequest.mockRejectedValue(
+      new Error('GitHub API error: HTTP 409 head changed'),
+    );
+    const context = createContext(repository);
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(context).apply(
+        'example',
+        createOperation('Review', {
+          kind: 'Review',
+          reviewAction: 'approveAndMerge',
+          commentBody: null,
+          displayedHeadSha: 'a'.repeat(40),
+        } as ConsoleOperationValue),
+      ),
+    ).resolves.toEqual({
+      kind: 'rejected',
+      reason: 'operationNotApplicable',
+    });
+    expect(repository.createCommentByUrl).not.toHaveBeenCalled();
+    expect(repository.updateStatus).not.toHaveBeenCalled();
+  });
+
   it('handles every approve and merge error branch', async () => {
     const errorCases: Array<{
       name: string;
