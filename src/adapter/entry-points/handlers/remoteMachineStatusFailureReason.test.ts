@@ -27,6 +27,8 @@ const makeTempDirectory = (): string => {
 const metricsOutput = [
   'MemTotal: 1000 kB',
   'MemAvailable: 750 kB',
+  'SwapTotal: 0 kB',
+  'SwapFree: 0 kB',
   '#TDPM-SEP',
   'cpu  100 0 100 800 0 0 0 0 0 0',
   'cpu  130 0 130 840 0 0 0 0 0 0',
