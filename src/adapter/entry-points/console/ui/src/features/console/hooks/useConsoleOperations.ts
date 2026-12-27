@@ -277,6 +277,7 @@ export const buildTriageRequest = (
     elapsedAction?: string;
     elapsedValue?: string;
   },
+  includeExpectedStatusName = true,
 ): ConsoleTriageRequest => {
   const { actionId, ...requestExtra } = extra ?? {};
   return {
@@ -284,7 +285,7 @@ export const buildTriageRequest = (
     action,
     issueUrl: item.url,
     projectItemId: item.projectItemId,
-    expectedStatusName: item.status,
+    ...(includeExpectedStatusName ? { expectedStatusName: item.status } : {}),
     ...requestExtra,
     ...(actionId === undefined ? {} : { actionId }),
   };

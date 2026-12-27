@@ -200,6 +200,7 @@ export const buildTriageOfflinePayload = (
     item,
     action,
     extra,
+    action !== 'set_story' && action !== 'set_agent',
   ) as unknown as Record<string, unknown>,
 });
 
