@@ -5,6 +5,7 @@ import {
   inboundNewTaskTitleOf,
   inboundTaskBodyPartsOf,
   inboundTaskCommentBodyOf,
+  isInboundNewTaskBodyOf,
 } from './inboundTaskComment';
 
 const message: InboundMessage = {
@@ -158,4 +159,34 @@ describe('inboundNewTaskTitleOf', () => {
       expect(result).not.toContain('[truncated');
     },
   );
+});
+
+describe('isInboundNewTaskBodyOf', () => {
+  it.each([
+    {
+      name: 'accepts a created task body for this message',
+      body: inboundNewTaskBodyOf(message),
+      expected: true,
+    },
+    {
+      name: 'rejects a comment-style body that includes this message header',
+      body: inboundTaskCommentBodyOf(message),
+      expected: false,
+    },
+    {
+      name: 'rejects a created task body for a different message',
+      body: inboundNewTaskBodyOf({
+        ...message,
+        conversationId: 'spaces/other/threads/other',
+      }),
+      expected: false,
+    },
+    {
+      name: 'rejects a prefixed body without this message header',
+      body: 'Created from an inbound message by the inbound message ingest.\n\nunrelated fictional body',
+      expected: false,
+    },
+  ])('$name', ({ body, expected }) => {
+    expect(isInboundNewTaskBodyOf(body, message)).toBe(expected);
+  });
 });

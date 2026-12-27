@@ -1653,6 +1653,191 @@ describe('RunInboundTriageCheckUseCase', () => {
     expect(createTask).toHaveBeenCalledTimes(testCase.expectedCreateCalls);
   });
 
+  it.each([
+    {
+      name: 'derives the marker when the linked task body proves triage creation',
+      lookupResult: true,
+      expectedErrorCount: 0,
+      expectedFollowUps: [],
+      expectedCommentCalls: 0,
+      expectedCreateCalls: 0,
+      expectedRuleFixTaskTitle: null,
+      expectedPromptIssue: 'https://github.com/example-org/example-tasks/issues/11 (created by the Haiku action triage of this message; it did not exist when this message was triaged, so it is not a candidate task)',
+    },
+    {
+      name: 'keeps the existing correction when the linked task body does not prove triage creation',
+      lookupResult: false,
+      expectedErrorCount: 1,
+      expectedFollowUps: [
+        {
+          messageId: 'stored-action',
+          kind: 'commentOnTask' as const,
+          issueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+        },
+      ],
+      expectedCommentCalls: 1,
+      expectedCreateCalls: 1,
+      expectedRuleFixTaskTitle: '2026-12-13',
+      expectedPromptIssue:
+        'https://github.com/example-org/example-tasks/issues/11',
+    },
+  ])('$name', async (testCase) => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/11';
+    const record = {
+      ...makeRecord('stored-action', '2026-12-13T01:00:00.000Z'),
+      issueUrl,
+    };
+    const issueCreatedFromInboundMessage = jest.fn(
+      async () => testCase.lookupResult,
+    );
+    const commentOnTask = jest.fn(async () => undefined);
+    const createTask = jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/13',
+      title: 'rule fix',
+    }));
+    const taskRepository = {
+      ...tasks,
+      issueCreatedFromInboundMessage,
+      commentOnTask,
+      createTask,
+    };
+    const prompts: string[] = [];
+    const result = await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      },
+      triageLogRepository: { readAll: jest.fn(async () => [record]) },
+      triageRepository: {
+        runTriage: jest.fn(async ({ prompt }: { prompt: string }) => {
+          prompts.push(prompt);
+          return {
+            rawText: correctionOutput('stored-action', 'record', issueUrl),
+            inputTokens: 1,
+            outputTokens: 1,
+          };
+        }),
+      },
+      taskRepository,
+    }).execute({
+      nowIso: '2026-12-13T01:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        kind: 'checked',
+        followUps: testCase.expectedFollowUps,
+        ruleFixTaskTitle:
+          testCase.expectedRuleFixTaskTitle === null
+            ? null
+            : expect.stringContaining(testCase.expectedRuleFixTaskTitle),
+      }),
+    );
+    if (result.kind !== 'checked') return;
+    expect(result.errors).toHaveLength(testCase.expectedErrorCount);
+    expect(commentOnTask).toHaveBeenCalledTimes(testCase.expectedCommentCalls);
+    expect(createTask).toHaveBeenCalledTimes(testCase.expectedCreateCalls);
+    expect(prompts[0]).toContain(`linked issue: ${testCase.expectedPromptIssue}`);
+    expect(issueCreatedFromInboundMessage).toHaveBeenCalledWith(
+      issueUrl,
+      record.message,
+    );
+  });
+
+  it('only looks up linked issue bodies for action records with an issue URL', async () => {
+    const issueCreatedFromInboundMessage = jest.fn(async () => false);
+    const records = [
+      {
+        ...makeRecord('action-with-issue', '2026-12-13T01:00:00.000Z'),
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/11',
+      },
+      {
+        ...makeRecord('ignore-with-issue', '2026-12-13T01:01:00.000Z'),
+        category: 'ignore' as const,
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/12',
+      },
+      {
+        ...makeRecord('record-with-issue', '2026-12-13T01:02:00.000Z'),
+        category: 'record' as const,
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/13',
+      },
+      makeRecord('action-without-issue', '2026-12-13T01:03:00.000Z'),
+    ];
+    await new RunInboundTriageCheckUseCase({
+      opusCheckStateRepository: {
+        read: jest.fn(async () => initialState()),
+        write: jest.fn(),
+      },
+      triageLogRepository: { readAll: jest.fn(async () => records) },
+      triageRepository: {
+        runTriage: jest.fn(async () => ({
+          rawText: '[]',
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      },
+      taskRepository: { ...tasks, issueCreatedFromInboundMessage },
+    }).execute({
+      nowIso: '2026-12-13T02:00:00.000Z',
+      opusModel: 'opus',
+      rulesText: 'rules',
+      criteriaText: 'criteria',
+      project,
+      dryRun: false,
+      checkFingerprint: 'test-fingerprint',
+    });
+    expect(issueCreatedFromInboundMessage).toHaveBeenCalledTimes(1);
+    expect(issueCreatedFromInboundMessage).toHaveBeenCalledWith(
+      records[0].issueUrl,
+      records[0].message,
+    );
+  });
+
+  it('propagates a created-task lookup failure before sending a batch', async () => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/11';
+    const issueCreatedFromInboundMessage = jest.fn(async () => {
+      throw new Error('created-task lookup unavailable');
+    });
+    const record = {
+      ...makeRecord('lookup-error', '2026-12-13T01:00:00.000Z'),
+      issueUrl,
+    };
+    const triage = {
+      runTriage: jest.fn(async () => ({
+        rawText: '[]',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
+
+    await expect(
+      new RunInboundTriageCheckUseCase({
+        opusCheckStateRepository: {
+          read: jest.fn(async () => initialState()),
+          write: jest.fn(),
+        },
+        triageLogRepository: { readAll: jest.fn(async () => [record]) },
+        triageRepository: triage,
+        taskRepository: { ...tasks, issueCreatedFromInboundMessage },
+      }).execute({
+        nowIso: '2026-12-13T01:00:00.000Z',
+        opusModel: 'opus',
+        rulesText: 'rules',
+        criteriaText: 'criteria',
+        project,
+        dryRun: false,
+        checkFingerprint: 'test-fingerprint',
+      }),
+    ).rejects.toThrow('created-task lookup unavailable');
+    expect(triage.runTriage).not.toHaveBeenCalled();
+  });
+
   it('creates no message task and posts no comment for a record correction with no issue URL', async () => {
     const record = makeRecord('message', '2026-12-13T01:00:00.000Z');
     const taskRepository = {

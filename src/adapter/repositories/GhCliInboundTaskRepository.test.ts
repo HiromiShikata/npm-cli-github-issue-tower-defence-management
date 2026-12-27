@@ -4,6 +4,7 @@ import type { LocalCommandRunner } from '../../domain/usecases/adapter-interface
 import type { InboundMessage } from '../../domain/entities/inboundMessage/InboundMessage';
 import { InboundSearchRateLimitError } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import {
+  inboundNewTaskBodyOf,
   inboundNewTaskTitleOf,
   inboundTaskCommentHeaderOf,
 } from '../../domain/services/inboundMessage/inboundTaskComment';
@@ -160,6 +161,45 @@ describe('GhCliInboundTaskRepository', () => {
     `Conversation id: ${inboundMessage.conversationId}`,
     `Subject: ${inboundMessage.subject}`,
   ].join('\n');
+
+  it.each([
+    {
+      name: 'returns true for a created task body',
+      body: inboundNewTaskBodyOf(inboundMessage),
+      expected: true,
+    },
+    {
+      name: 'returns false for a non-created body containing the header',
+      body: `Existing task note\n${inboundHeader}`,
+      expected: false,
+    },
+    {
+      name: 'returns false when the issue body is null',
+      body: null,
+      expected: false,
+    },
+  ])('$name', async ({ body, expected }) => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes(`repos/example-org/example-tasks/issues/1`))
+        return {
+          stdout: JSON.stringify({ body }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+
+    await expect(
+      repository.issueCreatedFromInboundMessage?.(issueUrl, inboundMessage),
+    ).resolves.toBe(expected);
+  });
 
   it('finds an inbound record in an issue body or comment only when all header lines match', async () => {
     const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';

@@ -248,6 +248,35 @@ describe('DryRunInboundTaskRepository duplicate checks', () => {
   };
   const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
 
+  it.each([true, false])(
+    'delegates the created-task lookup and returns %s',
+    async (readerResult) => {
+      const issueCreatedFromInboundMessage = jest.fn(
+        async () => readerResult,
+      );
+      const reader: InboundTaskRepository = {
+        searchOpenTasksMentioning: jest.fn(async () => []),
+        searchOpenTasksRecordingConversation: jest.fn(async () => []),
+        findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+        commentOnTask: jest.fn(),
+        createTask: jest.fn(),
+        issueCreatedFromInboundMessage,
+      };
+      const repository = new DryRunInboundTaskRepository({
+        reader,
+        intendedActions: [],
+      });
+
+      await expect(
+        repository.issueCreatedFromInboundMessage?.(issueUrl, message),
+      ).resolves.toBe(readerResult);
+      expect(issueCreatedFromInboundMessage).toHaveBeenCalledWith(
+        issueUrl,
+        message,
+      );
+    },
+  );
+
   it.each([
     {
       name: 'forwards the record check to the reader',
