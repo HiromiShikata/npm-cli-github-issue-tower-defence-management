@@ -1,8 +1,10 @@
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 
 const DATABASE_NAME = 'console-submit-queue';
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 1;
 const STORE_NAME = 'submits';
+const AUDIT_DATABASE_NAME = 'console-submit-removal-audit';
+const AUDIT_DATABASE_VERSION = 1;
 const AUDIT_STORE_NAME = 'submitRemovalAudits';
 const ID_INDEX_NAME = 'byId';
 const ID_KEY_PATH = 'id';
@@ -14,11 +16,6 @@ const LEGACY_SUBMIT_STORAGE_KEYS: ReadonlyArray<string> = [
   LEGACY_OFFLINE_QUEUE_STORAGE_KEY,
 ];
 
-/**
- * A record of one removal from the durable send queue. It is written in the
- * same IndexedDB transaction as the delete and stays on the device until the
- * server acknowledges it.
- */
 export type SubmitRemovalAuditRecord = {
   id: string;
   type: 'submit_removal_audit';
@@ -57,25 +54,17 @@ const transactionDone = (transaction: IDBTransaction): Promise<void> =>
 
 const openDatabase = (
   factory: IDBFactory,
+  name: string,
+  version: number,
   onClose: (database: IDBDatabase) => void,
   onCreated: () => void,
+  createStore: (database: IDBDatabase) => void,
 ): Promise<IDBDatabase> =>
   new Promise((resolve, reject) => {
-    const request = factory.open(DATABASE_NAME, DATABASE_VERSION);
+    const request = factory.open(name, version);
     request.onupgradeneeded = (event) => {
       if (event.oldVersion === 0) onCreated();
-      const upgradingDatabase = request.result;
-      if (!upgradingDatabase.objectStoreNames.contains(STORE_NAME)) {
-        const store = upgradingDatabase.createObjectStore(STORE_NAME, {
-          autoIncrement: true,
-        });
-        store.createIndex(ID_INDEX_NAME, ID_KEY_PATH, { unique: true });
-      }
-      if (!upgradingDatabase.objectStoreNames.contains(AUDIT_STORE_NAME)) {
-        upgradingDatabase.createObjectStore(AUDIT_STORE_NAME, {
-          keyPath: 'id',
-        });
-      }
+      createStore(request.result);
     };
     request.onsuccess = () => {
       const database = request.result;
@@ -124,7 +113,6 @@ const upsertInTransaction = async (
 const removeInTransaction = async (
   transaction: IDBTransaction,
   id: string,
-  audit: SubmitRemovalAuditRecord,
 ): Promise<void> => {
   const store = transaction.objectStore(STORE_NAME);
   const existingKey = await requestToPromise(
@@ -133,23 +121,32 @@ const removeInTransaction = async (
   if (existingKey !== undefined) {
     store.delete(existingKey);
   }
-  transaction.objectStore(AUDIT_STORE_NAME).put(audit);
 };
 
 export const createDurableSubmitQueueStore = (
   getFactory: () => IDBFactory | null,
 ): DurableSubmitQueueStore => {
-  let databasePromise: Promise<IDBDatabase> | null = null;
-  let databaseConnection: IDBDatabase | null = null;
+  type DatabaseState = {
+    promise: Promise<IDBDatabase> | null;
+    connection: IDBDatabase | null;
+  };
+  const queueState: DatabaseState = { promise: null, connection: null };
+  const auditState: DatabaseState = { promise: null, connection: null };
   let created = false;
-  const dropDatabase = (database: IDBDatabase): void => {
-    if (databaseConnection === database) {
-      databaseConnection = null;
-      databasePromise = null;
+  const dropDatabase = (state: DatabaseState, database: IDBDatabase): void => {
+    if (state.connection === database) {
+      state.connection = null;
+      state.promise = null;
     }
     database.close();
   };
-  const database = (): Promise<IDBDatabase> => {
+  const database = (
+    state: DatabaseState,
+    name: string,
+    version: number,
+    createStore: (database: IDBDatabase) => void,
+    onCreated: () => void,
+  ): Promise<IDBDatabase> => {
     const factory = getFactory();
     if (factory === null) {
       return Promise.reject(
@@ -158,40 +155,73 @@ export const createDurableSubmitQueueStore = (
         ),
       );
     }
-    if (databasePromise === null) {
+    if (state.promise === null) {
       let opening: Promise<IDBDatabase>;
       opening = openDatabase(
         factory,
+        name,
+        version,
         (closedDatabase) => {
           if (
-            databaseConnection === closedDatabase ||
-            databasePromise === opening
+            state.connection === closedDatabase ||
+            state.promise === opening
           ) {
-            databasePromise = null;
+            state.promise = null;
           }
-          dropDatabase(closedDatabase);
+          dropDatabase(state, closedDatabase);
         },
-        () => {
-          created = true;
-        },
+        onCreated,
+        createStore,
       ).then((openedDatabase) => {
-        databaseConnection = openedDatabase;
+        state.connection = openedDatabase;
         return openedDatabase;
       });
-      databasePromise = opening.catch((cause: unknown): never => {
-        databasePromise = null;
+      state.promise = opening.catch((cause: unknown): never => {
+        state.promise = null;
         throw cause;
       });
     }
-    return databasePromise;
+    return state.promise;
   };
+  const queueDatabase = (): Promise<IDBDatabase> =>
+    database(
+      queueState,
+      DATABASE_NAME,
+      DATABASE_VERSION,
+      (upgradingDatabase) => {
+        if (upgradingDatabase.objectStoreNames.contains(STORE_NAME)) return;
+        const store = upgradingDatabase.createObjectStore(STORE_NAME, {
+          autoIncrement: true,
+        });
+        store.createIndex(ID_INDEX_NAME, ID_KEY_PATH, { unique: true });
+      },
+      () => {
+        created = true;
+      },
+    );
+  const auditDatabase = (): Promise<IDBDatabase> =>
+    database(
+      auditState,
+      AUDIT_DATABASE_NAME,
+      AUDIT_DATABASE_VERSION,
+      (upgradingDatabase) => {
+        if (!upgradingDatabase.objectStoreNames.contains(AUDIT_STORE_NAME)) {
+          upgradingDatabase.createObjectStore(AUDIT_STORE_NAME, {
+            keyPath: 'id',
+          });
+        }
+      },
+      () => undefined,
+    );
   const runTransaction = async <T>(
+    loadDatabase: () => Promise<IDBDatabase>,
+    state: DatabaseState,
     mode: IDBTransactionMode,
     scope: ReadonlyArray<string>,
     operation: (transaction: IDBTransaction) => Promise<T>,
   ): Promise<T> => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const db = await database();
+      const db = await loadDatabase();
       let transaction: IDBTransaction;
       try {
         transaction =
@@ -200,7 +230,7 @@ export const createDurableSubmitQueueStore = (
             : db.transaction(scope as string[], mode);
       } catch (cause: unknown) {
         if (!isInvalidStateError(cause) || attempt === 1) throw cause;
-        dropDatabase(db);
+        dropDatabase(state, db);
         continue;
       }
       return operation(transaction);
@@ -210,15 +240,22 @@ export const createDurableSubmitQueueStore = (
 
   return {
     putAction: async (action) => {
-      await runTransaction('readwrite', [STORE_NAME], (transaction) =>
-        Promise.all([
-          upsertInTransaction(transaction, action),
-          transactionDone(transaction),
-        ]).then(() => undefined),
+      await runTransaction(
+        queueDatabase,
+        queueState,
+        'readwrite',
+        [STORE_NAME],
+        (transaction) =>
+          Promise.all([
+            upsertInTransaction(transaction, action),
+            transactionDone(transaction),
+          ]).then(() => undefined),
       );
     },
     listActions: async () => {
       return runTransaction(
+        queueDatabase,
+        queueState,
         'readonly',
         [STORE_NAME],
         async (transaction) =>
@@ -230,17 +267,32 @@ export const createDurableSubmitQueueStore = (
     databaseWasCreated: () => created,
     removeAction: async (id, audit) => {
       await runTransaction(
+        auditDatabase,
+        auditState,
         'readwrite',
-        [STORE_NAME, AUDIT_STORE_NAME],
+        [AUDIT_STORE_NAME],
         (transaction) =>
           Promise.all([
-            removeInTransaction(transaction, id, audit),
+            transaction.objectStore(AUDIT_STORE_NAME).put(audit),
+            transactionDone(transaction),
+          ]).then(() => undefined),
+      );
+      await runTransaction(
+        queueDatabase,
+        queueState,
+        'readwrite',
+        [STORE_NAME],
+        (transaction) =>
+          Promise.all([
+            removeInTransaction(transaction, id),
             transactionDone(transaction),
           ]).then(() => undefined),
       );
     },
     listSubmitRemovalAudits: async () =>
       runTransaction(
+        auditDatabase,
+        auditState,
         'readonly',
         [AUDIT_STORE_NAME],
         async (transaction) =>
@@ -250,11 +302,17 @@ export const createDurableSubmitQueueStore = (
       ),
     deleteSubmitRemovalAudits: async (ids) => {
       if (ids.length === 0) return;
-      await runTransaction('readwrite', [AUDIT_STORE_NAME], (transaction) => {
-        const store = transaction.objectStore(AUDIT_STORE_NAME);
-        for (const id of ids) store.delete(id);
-        return transactionDone(transaction);
-      });
+      await runTransaction(
+        auditDatabase,
+        auditState,
+        'readwrite',
+        [AUDIT_STORE_NAME],
+        (transaction) => {
+          const store = transaction.objectStore(AUDIT_STORE_NAME);
+          for (const id of ids) store.delete(id);
+          return transactionDone(transaction);
+        },
+      );
     },
   };
 };

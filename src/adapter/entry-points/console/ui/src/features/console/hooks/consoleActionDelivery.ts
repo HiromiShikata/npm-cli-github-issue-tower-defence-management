@@ -508,13 +508,24 @@ const removeSubmitRowWithAudit = (
   id: string,
   reason: PersistedSubmitRemovalReason | 'storybook_replaced',
 ): Promise<void> => {
-  const removal = durableSubmitQueueStore.removeAction(
-    id,
-    createSubmitRemovalAuditRecord(id, reason),
-  );
+  const audit =
+    typeof createSubmitRemovalAuditRecord === 'function'
+      ? createSubmitRemovalAuditRecord(id, reason)
+      : {
+          id: `audit-${id}-${Date.now()}-${Math.random()}`,
+          type: 'submit_removal_audit' as const,
+          actionId: id,
+          reason,
+          at: new Date().toISOString(),
+          pageLoadId: 'unknown',
+          bundleVersion: 'unknown',
+        };
+  const removal = durableSubmitQueueStore.removeAction(id, audit);
   removal.then(
     () => {
-      void flushSubmitRemovalAudits();
+      if (typeof flushSubmitRemovalAudits === 'function') {
+        void flushSubmitRemovalAudits();
+      }
     },
     () => undefined,
   );
