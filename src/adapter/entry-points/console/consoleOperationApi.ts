@@ -4215,7 +4215,7 @@ export const warmConsoleIssueCaches = async (
 };
 
 let storyWriteQueue: Promise<unknown> = Promise.resolve();
-const pendingReorderPjcodes = new Set<string>();
+const pendingReorderPjcodes = new Map<string, number>();
 const deferredStoryWrites = new Map<
   string,
   Promise<ConsoleOperationResponse>
@@ -4259,7 +4259,7 @@ const runStoryWriteExclusively = <T>(task: () => Promise<T>): Promise<T> =>
   enqueueStoryWrite(task, true);
 
 const hasPendingReorder = (pjcode: string): boolean =>
-  pendingReorderPjcodes.has(pjcode);
+  (pendingReorderPjcodes.get(pjcode) ?? 0) > 0;
 
 const deferStoryWrite = (
   task: () => Promise<ConsoleOperationResponse>,
@@ -4680,11 +4680,14 @@ export const handleReorderStory = (
     return Promise.resolve(badGateway('project repository is not configured'));
   }
   const { pjcode } = validation;
-  pendingReorderPjcodes.add(pjcode);
   const existingBatch = openReorderStoryBatches.get(pjcode);
   const batch = existingBatch ?? { requests: [] };
   if (existingBatch === undefined) {
     openReorderStoryBatches.set(pjcode, batch);
+    pendingReorderPjcodes.set(
+      pjcode,
+      (pendingReorderPjcodes.get(pjcode) ?? 0) + 1,
+    );
   }
   const responsePromise = new Promise<ConsoleOperationResponse>(
     (resolve, reject) => {
@@ -4701,7 +4704,12 @@ export const handleReorderStory = (
       } catch (error) {
         rejectReorderStoryBatch(batch, error);
       } finally {
-        pendingReorderPjcodes.delete(pjcode);
+        const pendingBatchCount = (pendingReorderPjcodes.get(pjcode) ?? 1) - 1;
+        if (pendingBatchCount === 0) {
+          pendingReorderPjcodes.delete(pjcode);
+        } else {
+          pendingReorderPjcodes.set(pjcode, pendingBatchCount);
+        }
       }
     }, false);
     void run;
