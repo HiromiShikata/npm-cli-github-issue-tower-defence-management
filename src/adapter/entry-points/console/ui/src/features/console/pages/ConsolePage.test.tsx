@@ -891,6 +891,8 @@ describe('ConsolePage queued story writes', () => {
       expect(view.getByText('Red description')).toBeInTheDocument();
       expect(view.queryByText('Updated description')).toBeNull();
       releaseDescription();
+      await Promise.resolve();
+      await Promise.resolve();
     } finally {
       jest.useRealTimers();
     }
