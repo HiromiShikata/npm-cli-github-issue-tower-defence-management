@@ -1,16 +1,11 @@
 import { render } from '@testing-library/react';
 import { buildAttachmentMediaUrl } from '../../lib/attachmentMedia';
+import { recordConsoleOpenedItemVideo } from '../../lib/consoleOpenedItemVideoRecord';
 import { ConsoleMarkdownContent } from './ConsoleMarkdownContent';
 
-const recordConsoleOpenedItemVideo = jest.fn();
-
-jest.mock(
-  '../../lib/consoleOpenedItemVideoRecord',
-  () => ({
-    recordConsoleOpenedItemVideo,
-  }),
-  { virtual: true },
-);
+jest.mock('../../lib/consoleOpenedItemVideoRecord', () => ({
+  recordConsoleOpenedItemVideo: jest.fn(),
+}));
 
 describe('ConsoleMarkdownContent opened item video', () => {
   it('records the first video source in a console detail body', () => {
