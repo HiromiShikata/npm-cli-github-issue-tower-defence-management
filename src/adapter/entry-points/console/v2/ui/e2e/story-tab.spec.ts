@@ -425,36 +425,32 @@ test('submits each story-level operation once with its contract value', async ({
   await page.getByRole('button', { name: 'Save story' }).click();
 
   await expect
-    .poll(async () => {
-      const operations = await readPendingOperations(page);
-      expect(operations).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            kind: 'StoryAdd',
-            value: { storyName: 'Delivery', color: 'RED' },
-          }),
-          expect.objectContaining({
-            kind: 'StoryRename',
-            value: { storyOptionId: 'story-a', newName: 'Planning renamed' },
-          }),
-        ]),
-      );
-      expect(
-        operations.filter(
-          (operation): operation is PendingOperationRecord =>
-            isPendingOperationRecord(operation) &&
-            operation.kind === 'StoryAdd',
-        ),
-      ).toHaveLength(1);
-      expect(
-        operations.filter(
-          (operation): operation is PendingOperationRecord =>
-            isPendingOperationRecord(operation) &&
-            operation.kind === 'StoryRename',
-        ),
-      ).toHaveLength(1);
-    })
-    .toBeUndefined();
+    .poll(() => readPendingOperations(page))
+    .toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: 'StoryAdd',
+          value: { storyName: 'Delivery', color: 'RED' },
+        }),
+        expect.objectContaining({
+          kind: 'StoryRename',
+          value: { storyOptionId: 'story-a', newName: 'Planning renamed' },
+        }),
+      ]),
+    );
+  const operations = await readPendingOperations(page);
+  expect(
+    operations.filter(
+      (operation): operation is PendingOperationRecord =>
+        isPendingOperationRecord(operation) && operation.kind === 'StoryAdd',
+    ),
+  ).toHaveLength(1);
+  expect(
+    operations.filter(
+      (operation): operation is PendingOperationRecord =>
+        isPendingOperationRecord(operation) && operation.kind === 'StoryRename',
+    ),
+  ).toHaveLength(1);
 });
 
 test('commits story drafts only on submit and leaves unsent typing out of the store', async ({

@@ -7,6 +7,7 @@ import type { Story } from '../../../domain/Story';
 import { createInMemoryClock } from '../../../usecase/inMemoryClock';
 import type { PendingOperationDraft } from '../../../usecase/pendingOperationCreate';
 import { StoryTabList } from './adapter/presentation/StoryTabList';
+import { createReusableStoryTabLocalStore } from './adapter/repository/storyTabLocalStore';
 import {
   readStoryTabPreference,
   writeStoryTabPreference,
@@ -42,6 +43,9 @@ export const StoryTabPage = ({
         }
       : window.localStorage;
   const state = useStoryTabScreen(pjcode, screenUrl);
+  const [getLocalStore] = useState(() =>
+    createReusableStoryTabLocalStore(dexieOpenLocalStore),
+  );
   const [expandedStoryIds, setExpandedStoryIds] = useState<string[]>([]);
   const [viewState, setViewState] = useState(() =>
     readStoryTabViewState(window.location.search),
@@ -118,12 +122,11 @@ export const StoryTabPage = ({
   };
   const storyOperation = async (draft: PendingOperationDraft) => {
     flushSync(() => setRevision((value) => value + 1));
-    const store = await dexieOpenLocalStore();
+    const store = await getLocalStore();
     const result = await storyTabStoryOperation({
       localStore: store.repositories,
       clock: createInMemoryClock(),
     })({ pjcode, screenUrl, draft });
-    store.close();
     if (result.kind !== 'created')
       throw new Error('Could not create pending operation');
     setDisplayState({
@@ -183,13 +186,12 @@ export const StoryTabPage = ({
         };
       });
     });
-    const store = await dexieOpenLocalStore();
+    const store = await getLocalStore();
     const result = await storyTabTaskChange({
       localStore: store.repositories,
       clock: createInMemoryClock(),
       createOperationId: () => crypto.randomUUID(),
     })({ pjcode, screenUrl, projectItemId, change });
-    store.close();
     if (result.kind === 'loaded') {
       setDisplayState({ pjcode, stories: result.stories, items: result.items });
     } else {
