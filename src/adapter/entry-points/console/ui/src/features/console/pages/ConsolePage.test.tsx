@@ -3529,16 +3529,17 @@ describe('ConsolePage', () => {
               pendingReorders.push({
                 settle: (ok) => {
                   if (ok) {
-                    servedOrder = ['st-b', 'st-a', 'st-c'];
+                    const successfulOrder = ['st-b', 'st-a', 'st-c'];
                     resolve({
                       ok: true,
                       status: 200,
                       json: async () => ({
                         ok: true,
-                        stories: servedOrder.map((id) => ({
-                          storyName: storyNames[id],
-                          storyOptionId: id,
+                        stories: successfulOrder.map((id) => ({
+                          id,
+                          name: storyNames[id],
                           color: 'BLUE',
+                          description: '',
                         })),
                       }),
                       text: async () => '{}',
@@ -3582,15 +3583,6 @@ describe('ConsolePage', () => {
       });
       fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]);
       await waitFor(() => expect(pendingReorders).toHaveLength(1));
-      act(() => pendingReorders[0].settle(true));
-      await waitFor(() =>
-        expect(storyRowNames()).toEqual([
-          'Beta story',
-          'Alpha story',
-          'Gamma story',
-        ]),
-      );
-
       fireEvent.click(view.getAllByRole('button', { name: 'Move down' })[0]);
       expect(storyRowNames()).toEqual([
         'Alpha story',
@@ -3598,6 +3590,7 @@ describe('ConsolePage', () => {
         'Gamma story',
       ]);
       await waitFor(() => expect(pendingReorders).toHaveLength(2));
+      act(() => pendingReorders[0].settle(true));
       act(() => pendingReorders[1].settle(false));
       await waitFor(() => {
         expect(view.getByText('GitHub write failed')).toBeInTheDocument();
