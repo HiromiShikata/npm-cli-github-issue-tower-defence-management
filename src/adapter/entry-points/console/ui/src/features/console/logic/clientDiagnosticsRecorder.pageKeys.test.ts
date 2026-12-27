@@ -40,6 +40,11 @@ const permanentFailure = (): Error & { status: number } =>
 const ownKeyOf = (pageLoadId: string): string =>
   `${CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX}${pageLoadId}`;
 
+const recoverAbandonedKey = async (
+  _key: string,
+  recover: () => Promise<void>,
+): Promise<void> => recover();
+
 describe('client diagnostics per-page buffers', () => {
   it('keeps the unsent events of another page load when a later page load starts', async () => {
     const { storage, values } = createSharedStorage();
@@ -107,6 +112,7 @@ describe('client diagnostics per-page buffers', () => {
       send: async (events) => {
         sent.push(...events.map((event) => event.id));
       },
+      withAbandonedKey: recoverAbandonedKey,
       onStorageError: () => undefined,
       onSendError: () => undefined,
     });
@@ -131,6 +137,7 @@ describe('client diagnostics per-page buffers', () => {
       send: async () => {
         throw transientFailure();
       },
+      withAbandonedKey: recoverAbandonedKey,
       onStorageError: () => undefined,
       onSendError: (cause) => sendErrors.push(cause),
     });
@@ -153,6 +160,7 @@ describe('client diagnostics per-page buffers', () => {
       send: async () => {
         throw permanentFailure();
       },
+      withAbandonedKey: recoverAbandonedKey,
       onStorageError: () => undefined,
       onSendError: () => undefined,
       onEventRejected: (event) => rejected.push(event.id),
@@ -161,5 +169,64 @@ describe('client diagnostics per-page buffers', () => {
 
     expect(rejected).toEqual(['a-1']);
     expect(values.has(ownKeyOf('a'))).toBe(false);
+  });
+
+  it('recovers only keys whose page has been abandoned', async () => {
+    const { storage, values } = createSharedStorage({
+      [ownKeyOf('live')]: JSON.stringify([eventOf('live-1')]),
+      [ownKeyOf('abandoned')]: JSON.stringify([eventOf('abandoned-1')]),
+    });
+    const sent: string[] = [];
+    const recover = createOrphanedClientDiagnosticsRecovery({
+      storage,
+      ownStorageKey: ownKeyOf('current'),
+      send: async (events) => {
+        sent.push(...events.map((event) => event.id));
+      },
+      withAbandonedKey: async (
+        key: string,
+        recoverKey: () => Promise<void>,
+      ) => {
+        if (key === ownKeyOf('abandoned')) await recoverKey();
+      },
+      onStorageError: () => undefined,
+      onSendError: () => undefined,
+    });
+
+    await recover();
+
+    expect(sent).toEqual(['abandoned-1']);
+    expect(values.has(ownKeyOf('live'))).toBe(true);
+    expect(values.has(ownKeyOf('abandoned'))).toBe(false);
+  });
+
+  it('keeps malformed orphan keys while continuing with valid orphan keys', async () => {
+    const { storage, values } = createSharedStorage({
+      [ownKeyOf('malformed-json')]: '{',
+      [ownKeyOf('malformed-list')]: JSON.stringify({ event: eventOf('bad') }),
+      [ownKeyOf('valid')]: JSON.stringify([eventOf('valid-1')]),
+    });
+    const sent: string[] = [];
+    const storageErrors: Array<'load' | 'save'> = [];
+    const recover = createOrphanedClientDiagnosticsRecovery({
+      storage,
+      ownStorageKey: ownKeyOf('current'),
+      send: async (events) => {
+        sent.push(...events.map((event) => event.id));
+      },
+      withAbandonedKey: recoverAbandonedKey,
+      onStorageError: (operation) => storageErrors.push(operation),
+      onSendError: () => undefined,
+    });
+
+    await recover();
+
+    expect(storageErrors).toEqual(['load', 'load']);
+    expect(sent).toEqual(['valid-1']);
+    expect(values.get(ownKeyOf('malformed-json'))).toBe('{');
+    expect(values.get(ownKeyOf('malformed-list'))).toBe(
+      JSON.stringify({ event: eventOf('bad') }),
+    );
+    expect(values.has(ownKeyOf('valid'))).toBe(false);
   });
 });
