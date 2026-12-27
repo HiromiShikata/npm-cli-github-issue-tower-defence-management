@@ -1287,7 +1287,6 @@ export type ConsoleAddStoryRequest = {
   pjcode: string;
   storyName: string;
   color: ConsoleColor;
-  actionId?: string;
 };
 
 export const postConsoleAddStory = async (
@@ -1340,7 +1339,6 @@ export type ConsoleStoryColorRequest = {
   storyOptionId: string;
   newColor: ConsoleColor;
   nameWithOwner: string;
-  actionId?: string;
 };
 
 export type WrittenStory = { id: string; name: string; color: string };
@@ -1412,7 +1410,6 @@ export type ConsoleReorderStoryRequest = {
   storyOptionId: string;
   direction: 'up' | 'down';
   targetStoryOptionId?: string;
-  actionId?: string;
 };
 
 export const postConsoleReorderStory = async (
@@ -1433,7 +1430,6 @@ export const SORT_STORIES_BY_COLOR_OPERATION_PATH = '/api/sortstoriesbycolor';
 
 export type ConsoleSortStoriesByColorRequest = {
   pjcode: string;
-  actionId?: string;
 };
 
 export const postConsoleSortStoriesByColor = async (
@@ -1475,7 +1471,6 @@ export const DELETE_STORY_OPERATION_PATH = '/api/deletestory';
 export type ConsoleDeleteStoryRequest = {
   pjcode: string;
   storyOptionId: string;
-  actionId?: string;
 };
 
 export const postConsoleDeleteStory = async (
@@ -1498,7 +1493,6 @@ export type ConsoleRenameStoryRequest = {
   pjcode: string;
   storyOptionId: string;
   newName: string;
-  actionId?: string;
 };
 
 export const postConsoleStoryRename = async (
@@ -1521,7 +1515,6 @@ export type ConsoleUpdateStoryDescriptionRequest = {
   pjcode: string;
   storyOptionId: string;
   description: string;
-  actionId?: string;
 };
 
 export const postConsoleUpdateStoryDescription = async (
@@ -1719,7 +1712,6 @@ export const ISSUE_RENAME_OPERATION_PATH = '/api/renameissue';
 export type ConsoleIssueRenameRequest = {
   issueUrl: string;
   newTitle: string;
-  actionId?: string;
 };
 
 export const postConsoleIssueRename = async (
@@ -1784,7 +1776,6 @@ export type ConsoleSetDependedIssueUrlRequest = {
   dependedIssueUrl: string;
   projectItemId?: string;
   replaceExisting?: boolean;
-  actionId?: string;
 };
 
 export const postConsoleSetDependedIssueUrl = async (
