@@ -91,13 +91,19 @@ export const loadOpenedItemStoredCopy = (
     detail: seedOpenedItemDetail(opened.itemUrl).then(
       () => undefined,
       (cause: unknown) => {
-        console.warn('Failed to load the stored detail of the opened item:', cause);
+        console.warn(
+          'Failed to load the stored detail of the opened item:',
+          cause,
+        );
       },
     ),
     media: retainOpenedItemStoredVideos(opened).then(
       () => undefined,
       (cause: unknown) => {
-        console.warn('Failed to load the stored copy of the opened item:', cause);
+        console.warn(
+          'Failed to load the stored copy of the opened item:',
+          cause,
+        );
       },
     ),
   };
