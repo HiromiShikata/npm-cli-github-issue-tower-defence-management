@@ -1,4 +1,7 @@
-import type { MessagePort } from 'node:worker_threads';
+import {
+  type MessagePort,
+  MessageChannel as NodeMessageChannel,
+} from 'node:worker_threads';
 
 import { isOnlyConsoleWindowOpen } from './consoleOpenWindows';
 
@@ -14,9 +17,20 @@ const createContainer = (
   postMessage: ServiceWorkerController['postMessage'],
 ): ConsoleServiceWorkerContainer => ({ controller: { postMessage } });
 
+const originalMessageChannel = globalThis.MessageChannel;
+
 describe('isOnlyConsoleWindowOpen', () => {
+  beforeAll(() => {
+    globalThis.MessageChannel =
+      NodeMessageChannel as unknown as typeof MessageChannel;
+  });
+
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  afterAll(() => {
+    globalThis.MessageChannel = originalMessageChannel;
   });
 
   it.each([
@@ -33,7 +47,9 @@ describe('isOnlyConsoleWindowOpen', () => {
   it('posts the window count request and resolves true for one window', async () => {
     const postMessage = jest.fn(
       (_message: unknown, transfer: Transferable[]) => {
-        (transfer[0] as MessagePort).postMessage({ count: 1 });
+        const replyPort = transfer[0] as MessagePort;
+        replyPort.postMessage({ count: 1 });
+        replyPort.close();
       },
     );
 
@@ -53,7 +69,9 @@ describe('isOnlyConsoleWindowOpen', () => {
     async (count) => {
       const postMessage = jest.fn(
         (_message: unknown, transfer: Transferable[]) => {
-          (transfer[0] as MessagePort).postMessage({ count });
+          const replyPort = transfer[0] as MessagePort;
+          replyPort.postMessage({ count });
+          replyPort.close();
         },
       );
 
@@ -65,11 +83,39 @@ describe('isOnlyConsoleWindowOpen', () => {
 
   it('resolves false when the service worker does not reply within three seconds', async () => {
     jest.useFakeTimers();
-    const postMessage = jest.fn();
+    let requestPort: MessagePort | null = null;
+    const postMessage = jest.fn(
+      (_message: unknown, transfer: Transferable[]) => {
+        requestPort = transfer[0] as MessagePort;
+      },
+    );
     const result = isOnlyConsoleWindowOpen(createContainer(postMessage));
 
     await jest.advanceTimersByTimeAsync(3000);
 
     await expect(result).resolves.toBe(false);
+    (requestPort as MessagePort | null)?.close();
+  });
+
+  it('resolves false and warns when posting the window count request throws', async () => {
+    const cause = new Error('postMessage failed');
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    let requestPort: MessagePort | null = null;
+    const postMessage = jest.fn(
+      (_message: unknown, transfer: Transferable[]) => {
+        requestPort = transfer[0] as MessagePort;
+        throw cause;
+      },
+    );
+
+    await expect(
+      isOnlyConsoleWindowOpen(createContainer(postMessage)),
+    ).resolves.toBe(false);
+
+    expect(warn).toHaveBeenCalledWith(cause);
+    (requestPort as MessagePort | null)?.close();
+    warn.mockRestore();
   });
 });
