@@ -774,6 +774,10 @@ describe('ConsolePage queued story writes', () => {
       });
       await waitFor(() => expect(postResponses).toHaveLength(2));
       expect(view.getByText('Later description')).toBeInTheDocument();
+      await act(async () => {
+        postResponses[1]();
+        await settlePersistence();
+      });
     } finally {
       jest.useRealTimers();
     }
@@ -890,9 +894,10 @@ describe('ConsolePage queued story writes', () => {
       fireEvent.click(undoButtons[undoButtons.length - 1]);
       expect(view.getByText('Red description')).toBeInTheDocument();
       expect(view.queryByText('Updated description')).toBeNull();
-      releaseDescription();
-      await Promise.resolve();
-      await Promise.resolve();
+      await act(async () => {
+        releaseDescription();
+        await settlePersistence();
+      });
     } finally {
       jest.useRealTimers();
     }
