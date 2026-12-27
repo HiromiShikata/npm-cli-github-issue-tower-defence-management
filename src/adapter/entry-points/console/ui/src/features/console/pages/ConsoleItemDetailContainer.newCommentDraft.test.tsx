@@ -2,10 +2,7 @@ import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import type { ConsoleOperationsApi } from '../hooks/useConsoleOperations';
 import { ResourceCache } from '../lib/resourceCache';
-import type {
-  ConsoleComment,
-  ConsoleListItem,
-} from '../logic/types';
+import type { ConsoleComment, ConsoleListItem } from '../logic/types';
 import {
   consoleAgentOptionsFixture,
   consoleListItemsFixture,

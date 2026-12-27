@@ -24,7 +24,7 @@ const item: ConsoleListItem = {
   relatedOpenPullRequestUrls: [],
 };
 
-const pending = <T,>(): Promise<T> => new Promise<T>(() => {});
+const pending = <T>(): Promise<T> => new Promise<T>(() => {});
 
 const buildCaches = (): ConsoleCaches => {
   const client = {
