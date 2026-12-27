@@ -36,7 +36,7 @@ describe('corporateNameCoreOf', () => {
 describe('corporateNamesInTextOf and corporateNameCoresInTextOf', () => {
   it.each([
     {
-      text: 'お世話になります株式会社テストアルファの清水と申します',
+      text: 'お世話になります株式会社テストアルファの佐藤と申します',
       expectedCores: ['テストアルファ'],
     },
     {
