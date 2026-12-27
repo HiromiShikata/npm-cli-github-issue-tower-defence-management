@@ -188,11 +188,33 @@ describe('ConsolePage queued story writes', () => {
       },
     ],
   };
+  const storyListsResponse = {
+    ...storyListPayload,
+    revision: 1,
+    mode: 'full',
+    tabs: {
+      stories: {
+        document: storyListPayload,
+        order: storyListPayload.stories.map((story) => story.storyOptionId),
+        upserts: storyListPayload.stories.map((story) => ({
+          id: story.storyOptionId,
+          row: story,
+        })),
+      },
+    },
+    removedTabs: [],
+  };
 
   const installStoryWriteFetch = (
     postResponse: Response = new Response('{}'),
   ): jest.Mock => {
     const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/projects/acme/lists')) {
+        return new Response(JSON.stringify(storyListsResponse), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
         return new Response(
@@ -428,6 +450,11 @@ describe('ConsolePage queued story writes', () => {
     try {
       const postResponses: (() => void)[] = [];
       const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+        if (url.includes('/projects/acme/lists')) {
+          return new Response(JSON.stringify(storyListsResponse), {
+            status: 200,
+          });
+        }
         const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
         if (listMatch !== null) {
           return new Response(
@@ -3495,6 +3522,7 @@ describe('ConsolePage', () => {
   });
 
   it('shows the order the server holds after a reorder that follows a sort, not a copy from before the sort', async () => {
+    jest.useFakeTimers();
     // The server, not the page, decides the order after each write. The
     // reorder here leaves the order as the server returns it, which differs
     // from what a local swap of the previous list would show.
@@ -3590,6 +3618,7 @@ describe('ConsolePage', () => {
     fireEvent.click(moveUpButtons[moveUpButtons.length - 1]);
 
     await waitFor(() => {
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
       const reorderCalls = fetchMock.mock.calls.filter(
         ([url, init]) => url === '/api/reorderstory' && init?.method === 'POST',
       );
@@ -3627,6 +3656,7 @@ describe('ConsolePage', () => {
   });
 
   it('sorts stories by color and refreshes the Stories tab through page wiring', async () => {
+    jest.useFakeTimers();
     let storiesFetchCount = 0;
     const fetchMock = jest.fn(
       async (url: string, init?: RequestInit): Promise<Response> => {
@@ -3720,6 +3750,7 @@ describe('ConsolePage', () => {
       expect(storyNames).toEqual(['Red story', 'Blue story']);
     });
 
+    jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
     const sortCalls = fetchMock.mock.calls.filter(
       ([url, init]) =>
         url === '/api/sortstoriesbycolor' && init?.method === 'POST',
@@ -3731,6 +3762,7 @@ describe('ConsolePage', () => {
   });
 
   it('shows stories in color order right after sort-by-color even when the stories snapshot is unchanged', async () => {
+    jest.useFakeTimers();
     localStorage.setItem('console-story-show-archived', 'true');
     const snapshotStories = [
       {
@@ -3863,6 +3895,7 @@ describe('ConsolePage', () => {
       ]);
     });
 
+    jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
     const sortCalls = fetchMock.mock.calls.filter(
       ([url, init]) =>
         url === '/api/sortstoriesbycolor' && init?.method === 'POST',
@@ -3874,6 +3907,7 @@ describe('ConsolePage', () => {
   });
 
   it('keeps the color order the sort answered with while the stories file still holds the order from before the sort', async () => {
+    jest.useFakeTimers();
     localStorage.setItem('console-story-show-archived', 'true');
     const snapshotStories = [
       {
@@ -4049,6 +4083,7 @@ describe('ConsolePage', () => {
       ]);
     });
 
+    jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
     const sortCalls = fetchMock.mock.calls.filter(
       ([url, init]) =>
         url === '/api/sortstoriesbycolor' && init?.method === 'POST',
@@ -4319,6 +4354,7 @@ describe('ConsolePage', () => {
       fireEvent.click(view.getAllByRole('button', { name: 'More options' })[0]);
       fireEvent.click(view.getByRole('menuitem', { name: 'Change color' }));
       fireEvent.click(view.getByRole('button', { name: 'RED' }));
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
       await waitFor(() => {
         expect(
           fetchMock.mock.calls.some(([url]) => url === '/api/storycolor'),
