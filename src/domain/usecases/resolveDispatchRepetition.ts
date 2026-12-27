@@ -22,6 +22,7 @@ const REPORTING_LOOP_ESCALATION_PHRASE_LEGACY =
 export const DISPATCH_LOOP_ESCALATION_PHRASE =
   'the issue is escalated for a decision';
 export const DEFAULT_THRESHOLD_FOR_DISPATCH_LOOP = 6;
+export const DISPATCH_LOOP_REPORT_CEILING = 54;
 
 export type DispatchRepetition =
   | { type: 'notRepeated' }
@@ -411,35 +412,14 @@ const isReportOfAssignedAgent = (
   );
 };
 
-const countReportsWhenLatestReportIsStalled = (
-  reportBodies: string[],
-): number => {
-  const seenUrls = new Set<string>();
-  const seenLines = new Set<string>();
-  const advancingFlags = reportBodies.map((reportBody) => {
-    const reportUrls = extractReportUrls(reportBody);
-    const reportLines = extractReportLineKeys(reportBody);
-    const hasNewUrl = reportUrls.some((url) => !seenUrls.has(url));
-    const newLineCount = new Set(
-      reportLines.filter((line) => !seenLines.has(line)),
-    ).size;
-    reportUrls.forEach((url) => seenUrls.add(url));
-    reportLines.forEach((line) => seenLines.add(line));
-    return hasNewUrl || newLineCount >= 2;
-  });
-  return advancingFlags[advancingFlags.length - 1] === false
-    ? reportBodies.length
-    : 1;
-};
-
-const countDispatchesInCurrentCycle = <
+const getCountedReportBodiesInCurrentCycle = <
   CommentLike extends { author: string; content: string; createdAt: Date },
 >(params: {
   agentFieldValue: string | null;
   comments: CommentLike[];
   isTrustedAuthor: (author: string) => boolean;
   latestReopenedAt: Date | null;
-}): number => {
+}): string[] => {
   const lastHumanCommentIndex = findLastHumanCommentIndex(
     params.comments,
     params.isTrustedAuthor,
@@ -489,13 +469,45 @@ const countDispatchesInCurrentCycle = <
         isAgentReportBody(comment.content),
     );
   const lastReportIndex = reportsInCurrentCycle.length - 1;
-  const countedReportBodies = reportsInCurrentCycle
+  return reportsInCurrentCycle
     .filter(
       (comment, index) =>
         index === lastReportIndex ||
         isReportOfAssignedAgent(comment.content, params.agentFieldValue),
     )
     .map((comment) => comment.content);
+};
+
+const countReportsWhenLatestReportIsStalled = (
+  reportBodies: string[],
+): number => {
+  const seenUrls = new Set<string>();
+  const seenLines = new Set<string>();
+  const advancingFlags = reportBodies.map((reportBody) => {
+    const reportUrls = extractReportUrls(reportBody);
+    const reportLines = extractReportLineKeys(reportBody);
+    const hasNewUrl = reportUrls.some((url) => !seenUrls.has(url));
+    const newLineCount = new Set(
+      reportLines.filter((line) => !seenLines.has(line)),
+    ).size;
+    reportUrls.forEach((url) => seenUrls.add(url));
+    reportLines.forEach((line) => seenLines.add(line));
+    return hasNewUrl || newLineCount >= 2;
+  });
+  return advancingFlags[advancingFlags.length - 1] === false
+    ? reportBodies.length
+    : 1;
+};
+
+const countDispatchesInCurrentCycle = <
+  CommentLike extends { author: string; content: string; createdAt: Date },
+>(params: {
+  agentFieldValue: string | null;
+  comments: CommentLike[];
+  isTrustedAuthor: (author: string) => boolean;
+  latestReopenedAt: Date | null;
+}): number => {
+  const countedReportBodies = getCountedReportBodiesInCurrentCycle(params);
   return Math.max(
     1,
     countReportsWhenLatestReportIsStalled(countedReportBodies),
@@ -580,13 +592,21 @@ Failed to receive a report from the dispatched agent for ${params.thresholdForAu
     ...params,
     latestReopenedAt: params.latestReopenedAt ?? null,
   });
+  const countedReportCount = getCountedReportBodiesInCurrentCycle({
+    ...params,
+    latestReopenedAt: params.latestReopenedAt ?? null,
+  }).length;
+  const reportCeilingReached =
+    countedReportCount >= DISPATCH_LOOP_REPORT_CEILING;
   if (
     !isSelfReference &&
-    dispatchesInCycle >= params.thresholdForDispatchLoop
+    (reportCeilingReached ||
+      dispatchesInCycle >= params.thresholdForDispatchLoop)
   ) {
     const agentLabel = effectiveAgentName ?? '(no next-step agent)';
-    const dispatchLoopBody =
-      effectiveAgentName === null
+    const dispatchLoopBody = reportCeilingReached
+      ? `This task has been dispatched ${DISPATCH_LOOP_REPORT_CEILING} times since the last human comment, so ${DISPATCH_LOOP_ESCALATION_PHRASE} instead of being dispatched again.`
+      : effectiveAgentName === null
         ? `This no-next-step-agent task has been dispatched ${params.thresholdForDispatchLoop} times since the last human comment without advancing, so ${DISPATCH_LOOP_ESCALATION_PHRASE} instead of being dispatched again.`
         : `This agent has been dispatched ${params.thresholdForDispatchLoop} times since the last human comment on this issue and the task has not moved past it, so ${DISPATCH_LOOP_ESCALATION_PHRASE} instead of being dispatched again.`;
     return {
