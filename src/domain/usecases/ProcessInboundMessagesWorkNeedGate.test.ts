@@ -639,6 +639,71 @@ describe('work-need gate: no-work message recorded on the counterparty open task
     },
   );
 
+  it.each([
+    {
+      name: 'domain appears only in a comment',
+      whereDomainAppears: 'comment',
+      task: {
+        ...task,
+        title: '株式会社テストアルファとは無関係のタスク',
+        mentionExcerpts: ['alpha-test.example.co.jp'],
+      },
+      expectedOutcome: 'ignored' as const,
+    },
+    {
+      name: 'domain appears in the title',
+      whereDomainAppears: 'title',
+      task: {
+        ...task,
+        title: 'alpha-test.example.co.jp の確認',
+      },
+      expectedOutcome: 'recorded' as const,
+    },
+    {
+      name: 'domain appears in the body',
+      whereDomainAppears: 'body',
+      task: {
+        ...task,
+        title: '株式会社テストアルファの確認',
+        body: '連絡先ドメイン: alpha-test.example.co.jp',
+      },
+      expectedOutcome: 'recorded' as const,
+    },
+  ])(
+    'handles $name when the message has a legal form and the domain appears in the $whereDomainAppears',
+    async ({ task: matchingTask, expectedOutcome }) => {
+      const fakes = fakesWith(noWorkReply);
+      const inboundMessage = counterpartyMessage({
+        senderAddress: 'staff@alpha-test.example.co.jp',
+        subject: '株式会社テストアルファへのご連絡',
+        body: '株式会社テストアルファです。ご確認ください。',
+      });
+      fakes.mention.mockImplementation(async (_scope, searchText) =>
+        searchText === 'alpha-test.example.co.jp' ? [matchingTask] : [],
+      );
+
+      const result = await run(fakes, true, [inboundMessage]);
+
+      if (expectedOutcome === 'recorded') {
+        expect(fakes.comment).toHaveBeenCalledTimes(1);
+        expect(fakes.comment.mock.calls[0]?.[0]).toBe(matchingTask.issueUrl);
+        expect(result.outcomes).toEqual([
+          {
+            messageKey: 'gmail:m1',
+            outcome: 'threadMatchedNotWoken',
+            issueUrl: matchingTask.issueUrl,
+            category: 'record',
+          },
+        ]);
+      } else {
+        expect(fakes.comment).not.toHaveBeenCalled();
+        expect(result.outcomes).toEqual([
+          { messageKey: 'gmail:m1', outcome: 'ignored' },
+        ]);
+      }
+    },
+  );
+
   it('ignores a no-work message when two open tasks match its counterparty, since the record target is ambiguous', async () => {
     const fakes = fakesWith(noWorkReply);
     const otherTask = {
