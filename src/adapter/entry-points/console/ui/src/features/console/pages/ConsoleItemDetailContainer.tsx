@@ -1524,11 +1524,17 @@ export const ConsoleItemDetailContainer = ({
     onQueueAction({
       kind: { type: 'reactivation_trigger' },
       item,
-      commit: (sentStepCount) =>
-        consoleActionStepsRun(
-          planned.map((step) => step.run),
-          sentStepCount,
-        ),
+      commit: async (sentStepCount) => {
+        try {
+          await consoleActionStepsRun(
+            planned.map((step) => step.run),
+            sentStepCount,
+          );
+        } catch (caught: unknown) {
+          setSavedReactivationTriggerOverlay(null);
+          throw caught;
+        }
+      },
       offline: planned.map((step) => step.offline),
       skipAdvance: true,
       onUncommitted: (outcome) => {
