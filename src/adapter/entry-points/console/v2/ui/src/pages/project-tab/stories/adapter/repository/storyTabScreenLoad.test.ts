@@ -66,6 +66,7 @@ describe('storyTabScreenLoad', () => {
       project,
       stories: seededStories,
       items: seededItems,
+      rejectedOperationCount: 0,
     };
     await localStore.screenSnapshotRepository.save(pinned);
 

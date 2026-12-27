@@ -1,5 +1,4 @@
 import { type FormEvent, useRef, useState } from 'react';
-import type { ProjectItemFieldChange } from '../../../../../domain/PendingOperation';
 import type { ProjectItem } from '../../../../../domain/ProjectItem';
 import { Badge } from '../../../../../shared/ui/Badge';
 import {
@@ -33,10 +32,13 @@ const rowLabels: Record<StoryTabRowField, string> = {
   nextActionHour: 'Next Action Hour',
   agent: 'Agent',
 };
-type ChangeType = Exclude<
-  ProjectItemFieldChange,
-  { field: 'isClosed' } | { field: 'none' }
->;
+type ChangeType =
+  | { field: 'status'; status: string }
+  | { field: 'storyOptionId'; storyOptionId: string | null }
+  | { field: 'agent'; agent: string | null }
+  | { field: 'nextActionDate'; nextActionDate: Date | null }
+  | { field: 'nextActionHour'; nextActionHour: number | null }
+  | { field: 'dependedIssueUrls'; dependedIssueUrls: string[] };
 
 export const StoryTabSummary = ({
   summary,

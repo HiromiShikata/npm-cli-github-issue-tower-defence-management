@@ -1,3 +1,4 @@
+import { PROJECT_TARGETED_PENDING_OPERATION_KINDS } from '../../../../../domain/PendingOperation';
 import type { ProjectItem } from '../../../../../domain/ProjectItem';
 import type { Clock } from '../../../../../usecase/adapter-interface/clock';
 import type { LocalStoreRepositories } from '../../../../../usecase/adapter-interface/localStoreRepositories';
@@ -103,9 +104,15 @@ export const storyTabStoryOperation =
     draft: PendingOperationDraft;
   }) => {
     await applyLocalStoryChange(localStore, pjcode, draft, clock);
+    const operationDraft: PendingOperationDraft =
+      PROJECT_TARGETED_PENDING_OPERATION_KINDS.includes(
+        draft.kind as (typeof PROJECT_TARGETED_PENDING_OPERATION_KINDS)[number],
+      )
+        ? ({ ...draft, projectItemId: null } as PendingOperationDraft)
+        : draft;
     return pendingOperationCreate({ localStore, clock })({
       pjcode,
       screenUrl,
-      draft,
+      draft: operationDraft,
     });
   };

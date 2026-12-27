@@ -378,12 +378,12 @@ body {
   background: #161b22;
 }
 
-.console-story-overflow-option {
-  border: none !important;
-  background: transparent !important;
+.console-story-overflow-menu > .console-story-overflow-option {
+  border: none;
+  background: transparent;
   text-align: left;
 }
 
-.console-story-overflow-option--danger {
-  color: #f85149 !important;
+.console-story-overflow-menu > .console-story-overflow-option--danger {
+  color: #f85149;
 }

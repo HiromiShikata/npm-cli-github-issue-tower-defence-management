@@ -12,11 +12,7 @@ import {
   PENDING_OPERATION_VALUE_KINDS,
   PROJECT_TARGETED_PENDING_OPERATION_KINDS,
 } from '../../domain/PendingOperation';
-import type {
-  Project,
-  ProjectAgentOption,
-  ProjectStatusOption,
-} from '../../domain/Project';
+import type { Project, ProjectAgentOption } from '../../domain/Project';
 import type { ProjectItem, ProjectItemKind } from '../../domain/ProjectItem';
 import { PROJECT_ITEM_KINDS } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';

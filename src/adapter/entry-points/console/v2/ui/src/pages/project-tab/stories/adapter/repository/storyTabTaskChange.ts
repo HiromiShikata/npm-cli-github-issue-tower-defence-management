@@ -1,20 +1,17 @@
-import type { ProjectItemFieldChange } from '../../../../../domain/PendingOperation';
+import type { ProjectItemActionChange } from '../../../../../domain/ProjectItemAction';
 import type { Clock } from '../../../../../usecase/adapter-interface/clock';
 import type { LocalStoreRepositories } from '../../../../../usecase/adapter-interface/localStoreRepositories';
-import {
-  type PendingOperationDraft,
-  pendingOperationCreate,
-} from '../../../../../usecase/pendingOperationCreate';
+import { pendingOperationCreate } from '../../../../../usecase/pendingOperationCreate';
 import { storyTabScreenLoad } from './storyTabScreenLoad';
 
 export type StoryTabTaskChange =
-  | Exclude<ProjectItemFieldChange, { field: 'isClosed' } | { field: 'none' }>
+  | { field: 'status'; status: string }
+  | { field: 'storyOptionId'; storyOptionId: string | null }
+  | { field: 'agent'; agent: string | null }
+  | { field: 'nextActionDate'; nextActionDate: Date | null }
+  | { field: 'nextActionHour'; nextActionHour: number | null }
   | { field: 'dependedIssueUrls'; dependedIssueUrls: readonly string[] };
-type StoryTabTaskOperation = PendingOperationDraft extends infer Draft
-  ? Draft extends { operationId: string; projectItemId: string }
-    ? Omit<Draft, 'operationId' | 'projectItemId'>
-    : never
-  : never;
+type StoryTabTaskOperation = ProjectItemActionChange;
 export const storyTabTaskChange =
   ({
     localStore,
