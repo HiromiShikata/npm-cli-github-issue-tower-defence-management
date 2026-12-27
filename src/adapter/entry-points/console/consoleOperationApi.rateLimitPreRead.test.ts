@@ -387,6 +387,49 @@ describe('console write pre-reads use the App read-token path', () => {
   );
 });
 
+test('does not reuse a rate-limited pre-read marker in a later request', async () => {
+  const scopedIssueUrl = 'https://github.com/acme/portal/issues/77';
+  const repository = mock<WritePreReadIssueRepository>();
+  repository.getIssueByUrlForWritePreRead.mockRejectedValue(
+    new GitHubRateLimitError('all read tokens are rate limited'),
+  );
+  repository.getIssueByUrl.mockRejectedValue(
+    new GitHubRateLimitError('all read tokens are rate limited'),
+  );
+  repository.updateLabels.mockResolvedValue(undefined);
+  repository.getProjectItemById.mockResolvedValue({
+    projectId: project.id,
+    itemId: issue.itemId,
+    url: 'https://github.com/acme/portal/issues/999',
+    isPr: false,
+  });
+  await handleReview(contextFor(repository), {
+    action: 'unnecessary',
+    pjcode: 'acme',
+    nameWithOwner: 'acme/portal',
+    prUrl: scopedIssueUrl,
+    issueUrl: scopedIssueUrl,
+    projectItemId: issue.itemId,
+  });
+  expect(repository.getIssueByUrlForWritePreRead).toHaveBeenCalledTimes(2);
+
+  const response = await handleTriage(contextFor(repository), {
+    action: 'close',
+    issueUrl: scopedIssueUrl,
+    projectItemId: issue.itemId,
+    pjcode: 'acme',
+  });
+
+  expect(response).toEqual({
+    statusCode: 403,
+    body: {
+      error: `url "${scopedIssueUrl}" is not the url of project item "${issue.itemId}"`,
+    },
+  });
+  expect(repository.getProjectItemById).toHaveBeenCalledWith(issue.itemId);
+  expect(repository.closeIssueByUrl).not.toHaveBeenCalled();
+});
+
 describe('console writes with both pre-read repositories rate limited', () => {
   it.each([
     {

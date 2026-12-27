@@ -251,6 +251,63 @@ const pendingWithIssueUrls = (
 };
 
 describe('runIngestSlackInboundMessages persistence', () => {
+  test('does not persist processed keys when inbound record persistence fails', async () => {
+    const paths = await createTestPaths();
+    await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
+    const { runner, runCommand } = createCommandRunner();
+    const originalRename = fs.promises.rename;
+    const rename = jest
+      .spyOn(fs.promises, 'rename')
+      .mockImplementation(async (source, destination) => {
+        if (
+          destination ===
+          path.join(paths.stateDirectoryPath, 'wake-pending.json')
+        )
+          throw new Error('wake-pending persistence failed');
+        return originalRename.call(fs.promises, source, destination);
+      });
+
+    await expect(
+      runIngestSlackInboundMessages(
+        {
+          configFilePath: paths.configFilePath,
+          projectCode: 'example',
+          dryRun: false,
+          nowIso: '2026-12-13T16:00:00.000Z',
+        },
+        {
+          commandRunner: runner,
+          slackSource: createSlackSource(),
+          nextActionRepository: emptyNextActionRepository,
+        },
+      ),
+    ).rejects.toThrow('wake-pending persistence failed');
+
+    expect(fs.existsSync(paths.stateFilePath)).toBe(false);
+    rename.mockRestore();
+
+    const secondRun = await runIngestSlackInboundMessages(
+      {
+        configFilePath: paths.configFilePath,
+        projectCode: 'example',
+        dryRun: false,
+        nowIso: '2026-12-13T16:01:00.000Z',
+      },
+      {
+        commandRunner: runner,
+        slackSource: createSlackSource(),
+        nextActionRepository: emptyNextActionRepository,
+      },
+    );
+
+    expect(secondRun.outcomes).toHaveLength(1);
+    expect(
+      runCommand.mock.calls.filter(([, args]) =>
+        args.some((argument) => argument.endsWith('/comments')),
+      ),
+    ).toHaveLength(2);
+  });
+
   test('recovers processed keys after persistence succeeds but cursor writing fails', async () => {
     const paths = await createTestPaths();
     await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
