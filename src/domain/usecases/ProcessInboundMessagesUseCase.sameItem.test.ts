@@ -61,8 +61,9 @@ const executeWith = (input: {
         rawText: JSON.stringify({
           judgements: input.messages.map((item) => ({
             messageId: item.messageId,
-            category: 'action',
-            candidateIssueUrl: 'new',
+            category: item.messageId === 'republished' ? 'record' : 'action',
+            candidateIssueUrl:
+              item.messageId === 'republished' ? ISSUE_URL : 'new',
           })),
         }),
         inputTokens: 1,

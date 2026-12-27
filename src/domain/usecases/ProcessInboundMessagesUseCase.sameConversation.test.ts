@@ -98,6 +98,21 @@ const everyMessageIsNewTask = (messageIds: string[]) =>
     outputTokens: 1,
   }));
 
+const messageIsRecordedOnTask = (messageId: string) =>
+  jest.fn(async () => ({
+    rawText: JSON.stringify({
+      judgements: [
+        {
+          messageId,
+          category: 'record',
+          candidateIssueUrl: ISSUE_URL,
+        },
+      ],
+    }),
+    inputTokens: 1,
+    outputTokens: 1,
+  }));
+
 const ISSUE_URL = 'https://github.com/example-org/example-tasks/issues/51';
 
 describe('ProcessInboundMessagesUseCase same sender in the same conversation', () => {
@@ -137,7 +152,7 @@ describe('ProcessInboundMessagesUseCase same sender in the same conversation', (
       title: 'Unexpected task',
     }));
     const commentOnTask = jest.fn(async () => undefined);
-    const runTriage = everyMessageIsNewTask(['later']);
+    const runTriage = messageIsRecordedOnTask('later');
 
     await executeWith({
       messages: [
