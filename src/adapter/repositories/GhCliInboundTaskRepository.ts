@@ -555,7 +555,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             if (item.comments !== undefined && item.comments !== 0) {
               try {
                 comments = await this.issueCommentsOf(item.htmlUrl);
-              } catch {
+              } catch (error) {
+                console.warn(
+                  `GhCliInboundTaskRepository: failed to look up comments for ${item.htmlUrl}; using the task with its body only: ${error instanceof Error ? error.message : String(error)}`,
+                );
                 comments = [];
               }
             }
