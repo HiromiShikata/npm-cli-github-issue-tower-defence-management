@@ -329,14 +329,33 @@ body {
 
 .console-tab-geninfo {
   align-self: center;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
   padding: 0 4px;
   color: #8b949e;
   font-size: 0.6875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .console-tab-refreshinfo {
   max-width: 6rem;
   line-height: 1.2;
+}
+
+@media (max-width: 412px) {
+  .console-tab-geninfo {
+    flex: 0 1 0;
+    max-width: 0;
+    padding-left: 0;
+    padding-right: 0;
+    transform: translateX(-68px);
+  }
+
+  .console-tab-refreshinfo {
+    margin-right: 68px;
+  }
 }
 
 .console-tab-settings {
