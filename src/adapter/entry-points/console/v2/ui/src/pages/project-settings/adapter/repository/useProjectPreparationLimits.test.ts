@@ -1,14 +1,39 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
-import { act, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
+import { act, createElement } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useProjectPreparationLimits } from './useProjectPreparationLimits';
 
-const rootReactPath = vi.hoisted(
-  () => `${process.cwd()}/../../../../../../node_modules/react/index.js`,
-);
-vi.mock('react', async () => import(rootReactPath));
+type HookResult = ReturnType<typeof useProjectPreparationLimits>;
+type LatestResult = { current: HookResult | null };
+
+const HookProbe = ({ latest }: { latest: LatestResult }) => {
+  latest.current = useProjectPreparationLimits();
+  return null;
+};
+
+const renderHookForTest = async () => {
+  const latest: LatestResult = { current: null };
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root: Root = createRoot(container);
+  await act(async () => {
+    root.render(createElement(HookProbe, { latest }));
+  });
+  return { latest, root };
+};
+
+const waitForCondition = async (condition: () => boolean) => {
+  const deadline = Date.now() + 1000;
+  while (!condition() && Date.now() < deadline) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+  expect(condition()).toBe(true);
+};
 
 describe('useProjectPreparationLimits error paths', () => {
   afterEach(() => {
@@ -48,14 +73,16 @@ describe('useProjectPreparationLimits error paths', () => {
       const consoleError = vi
         .spyOn(console, 'error')
         .mockImplementation(() => undefined);
-      const rendered = renderHook(() => useProjectPreparationLimits());
+      const rendered = await renderHookForTest();
 
-      await waitFor(() => {
-        expect(rendered.result.current.isLoadingProjects).toBe(false);
-      });
-      expect(rendered.result.current.loadError).toBe(testCase.expectedError);
+      await waitForCondition(
+        () => rendered.latest.current?.isLoadingProjects === false,
+      );
+      expect(rendered.latest.current?.loadError).toBe(testCase.expectedError);
       expect(consoleError).toHaveBeenCalled();
-      act(() => rendered.unmount());
+      act(() => {
+        rendered.root.unmount();
+      });
       vi.restoreAllMocks();
     }
   });
