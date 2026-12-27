@@ -146,7 +146,8 @@ export const actionAdvances = (
   }
   if (
     kind.type === 'delete_all_comments' ||
-    kind.type === 'reactivation_trigger'
+    kind.type === 'reactivation_trigger' ||
+    kind.type === 'issue_rename'
   ) {
     return false;
   }
