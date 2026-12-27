@@ -654,6 +654,7 @@ test.describe('V2 header parity acceptance criteria', () => {
         },
       ]);
       await page.reload();
+      await expect.poll(() => readPendingOperations(page)).toEqual([]);
 
       const topRow = page
         .locator('header')
@@ -688,13 +689,15 @@ test.describe('V2 header parity acceptance criteria', () => {
       await dialog.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(dialog).toHaveCount(0);
       await expect
-        .poll(() => readPendingOperations(page))
-        .toEqual([
-          {
-            kind: 'ProjectMaximumPreparingIssues',
-            maximumPreparingIssuesCount: 7,
-          },
-        ]);
+        .poll(async () => {
+          const rows = await readPendingOperations(page);
+          expect(rows).toHaveLength(1);
+          return rows[0];
+        })
+        .toMatchObject({
+          kind: 'ProjectMaximumPreparingIssues',
+          maximumPreparingIssuesCount: 7,
+        });
       expect(requests.filter((url) => /apply/i.test(url))).toEqual([]);
     }
 
@@ -707,6 +710,7 @@ test.describe('V2 header parity acceptance criteria', () => {
       },
     ]);
     await page.reload();
+    await expect.poll(() => readPendingOperations(page)).toEqual([]);
     await page.getByRole('button', { name: 'Open max settings' }).click();
     const dialog = page.getByRole('dialog', { name: 'Max settings' });
     const input = dialog.getByLabel('Maximum preparing issues count for acme');
@@ -774,16 +778,18 @@ test.describe('V2 header parity acceptance criteria', () => {
     await dialog.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect
-      .poll(() => readPendingOperations(page))
-      .toEqual([
-        {
-          kind: 'CreateIssue',
-          nameWithOwner: 'example/acme',
-          title: 'New task',
-          body: 'Details',
-          storyName: 'Story one',
-        },
-      ]);
+      .poll(async () => {
+        const rows = await readPendingOperations(page);
+        expect(rows).toHaveLength(1);
+        return rows[0];
+      })
+      .toMatchObject({
+        kind: 'CreateIssue',
+        nameWithOwner: 'example/acme',
+        title: 'New task',
+        body: 'Details',
+        storyName: 'Story one',
+      });
 
     await openProject(page);
     await seedPreparationLimitList(page, [
