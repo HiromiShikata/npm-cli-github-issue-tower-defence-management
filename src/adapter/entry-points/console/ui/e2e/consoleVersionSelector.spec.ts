@@ -94,18 +94,20 @@ test('the selector does not overlap top row status text at narrow viewport width
 
         expect(statusBox.x).toBeGreaterThanOrEqual(topRowBox.x);
         expect(statusBox.y).toBeGreaterThanOrEqual(topRowBox.y);
-        expect.soft(statusBox.x + statusBox.width).toBeLessThanOrEqual(
-          topRowBox.x + topRowBox.width,
-        );
-        expect.soft(statusBox.y + statusBox.height).toBeLessThanOrEqual(
-          topRowBox.y + topRowBox.height,
-        );
-        expect.soft(
-          selectorBox.x >= statusBox.x + statusBox.width ||
-            statusBox.x >= selectorBox.x + selectorBox.width ||
-            selectorBox.y >= statusBox.y + statusBox.height ||
-            statusBox.y >= selectorBox.y + selectorBox.height,
-        ).toBe(true);
+        expect
+          .soft(statusBox.x + statusBox.width)
+          .toBeLessThanOrEqual(topRowBox.x + topRowBox.width);
+        expect
+          .soft(statusBox.y + statusBox.height)
+          .toBeLessThanOrEqual(topRowBox.y + topRowBox.height);
+        expect
+          .soft(
+            selectorBox.x >= statusBox.x + statusBox.width ||
+              statusBox.x >= selectorBox.x + selectorBox.width ||
+              selectorBox.y >= statusBox.y + statusBox.height ||
+              statusBox.y >= selectorBox.y + selectorBox.height,
+          )
+          .toBe(true);
       }
 
       const topRowHeightWithoutSelector = await selector.evaluate((element) => {
