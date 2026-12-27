@@ -8,6 +8,7 @@ import type {
   IssueStatusEntry,
   StatusTransitionSyncStateRepository,
 } from './adapter-interfaces/StatusTransitionSyncStateRepository';
+import type { GitHubGraphqlRateLimitRepository } from './adapter-interfaces/GitHubGraphqlRateLimitRepository';
 import type { IssueStatusSnapshot } from './issueStatusSnapshotOf';
 import { selectNewStatusTransitions } from './selectNewStatusTransitions';
 
@@ -96,6 +97,7 @@ export class RecordIssueStatusTransitionsUseCase {
       transitionRepository: IssueStatusTransitionRepository;
       transitionLog: StatusTransitionLog;
       syncStateRepository: StatusTransitionSyncStateRepository;
+      rateLimitRepository: GitHubGraphqlRateLimitRepository;
     },
   ) {}
 
@@ -105,8 +107,12 @@ export class RecordIssueStatusTransitionsUseCase {
     graphqlRateLimitFloor: number;
     projectId: string;
   }): Promise<RecordIssueStatusTransitionsResult> => {
-    const { transitionRepository, transitionLog, syncStateRepository } =
-      this.dependencies;
+    const {
+      transitionRepository,
+      transitionLog,
+      syncStateRepository,
+      rateLimitRepository,
+    } = this.dependencies;
     const persistedState = await syncStateRepository.read();
     const candidateIssueUrls = uniqueUrlsInOrder([
       ...input.candidateIssueUrls,
@@ -121,17 +127,21 @@ export class RecordIssueStatusTransitionsUseCase {
       );
     let appendedCount = 0;
     let stoppedForRateLimit = false;
-    let lastRemainingGraphqlRequestCount: number | null =
-      persistedState.lastGraphqlRemainingCount ?? null;
+    const remainingGraphqlRequestCount =
+      await rateLimitRepository.getRemainingRequestCount();
     try {
-      for (const issueUrl of candidateIssueUrls) {
-        if (
-          lastRemainingGraphqlRequestCount !== null &&
-          lastRemainingGraphqlRequestCount < input.graphqlRateLimitFloor
-        ) {
-          stoppedForRateLimit = true;
-          break;
-        }
+      if (
+        remainingGraphqlRequestCount !== null &&
+        remainingGraphqlRequestCount < input.graphqlRateLimitFloor
+      ) {
+        stoppedForRateLimit = true;
+        return {
+          appendedCount,
+          stoppedForRateLimit,
+          pendingIssueUrls: pendingIssueUrls(),
+        };
+      }
+      for (const [index, issueUrl] of candidateIssueUrls.entries()) {
         const outcome = await fetchOrLogFailure(
           transitionRepository,
           issueUrl,
@@ -145,7 +155,12 @@ export class RecordIssueStatusTransitionsUseCase {
           continue;
         }
         const { fetched } = outcome;
-        lastRemainingGraphqlRequestCount = fetched.remainingGraphqlRequestCount;
+        if (
+          index < candidateIssueUrls.length - 1 &&
+          fetched.remainingGraphqlRequestCount < input.graphqlRateLimitFloor
+        ) {
+          stoppedForRateLimit = true;
+        }
         const newRecords = selectNewStatusTransitions({
           existing: storedRecords,
           fetched: fetched.transitions,
@@ -154,6 +169,9 @@ export class RecordIssueStatusTransitionsUseCase {
         storedRecords.push(...newRecords);
         appendedCount += newRecords.length;
         succeededIssueUrls.add(issueUrl);
+        if (stoppedForRateLimit) {
+          break;
+        }
       }
     } finally {
       await syncStateRepository.write({
@@ -162,7 +180,6 @@ export class RecordIssueStatusTransitionsUseCase {
           persistedState.statusByIssueUrl,
           input.issues,
         ),
-        lastGraphqlRemainingCount: lastRemainingGraphqlRequestCount,
       });
     }
     return {

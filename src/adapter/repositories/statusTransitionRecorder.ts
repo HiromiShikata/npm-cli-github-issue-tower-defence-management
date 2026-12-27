@@ -12,6 +12,10 @@ import {
 import { postGithubGraphqlJson } from './githubGraphqlClient';
 import { NodeFileStatusSyncStateRepository } from './NodeFileStatusSyncStateRepository';
 import { NodeFileStatusTransitionLog } from './NodeFileStatusTransitionLog';
+import {
+  fetchGithubRateLimitJson,
+  readGithubRateLimitQuota,
+} from './githubRateLimitQuota';
 import { projectCacheDirectory } from './localStorageCacheDirectory';
 
 export const statusTransitionLogFilePathOf = (projectName: string): string =>
@@ -94,6 +98,15 @@ export const createStatusTransitionRecorder = (input: {
     transitionLog: new NodeFileStatusTransitionLog(
       statusTransitionLogFilePathOf(input.projectName),
     ),
+    rateLimitRepository: {
+      getRemainingRequestCount: async () =>
+        (
+          await readGithubRateLimitQuota(
+            input.ghToken,
+            fetchGithubRateLimitJson,
+          )
+        )?.graphql ?? null,
+    },
     syncStateRepository: new NodeFileStatusSyncStateRepository(
       statusTransitionSyncStateFilePathOf(input.projectName),
     ),
