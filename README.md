@@ -1126,7 +1126,7 @@ This command does not yet receive messages from Gmail, Google Chat or Slack, and
 
 ## Status transition history
 
-The scheduled cycle records each Status change of the project issues into a JSON Lines log, so the time an issue spends in each Status can be measured afterwards. All times in the log and in the summary are UTC.
+The scheduled cycle records each Status change of the project issues into a JSON Lines log, so the time an issue spends in each Status can be measured afterwards. The log keeps only the transitions of the configured project, and concurrent writers do not duplicate rows. All times in the log and in the summary are UTC.
 
 ### File location
 

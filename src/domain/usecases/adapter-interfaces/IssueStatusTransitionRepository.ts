@@ -8,5 +8,6 @@ export type FetchedIssueStatusTransitions = {
 export interface IssueStatusTransitionRepository {
   fetchStatusTransitionsOfIssue: (
     issueUrl: string,
+    projectId: string,
   ) => Promise<FetchedIssueStatusTransitions>;
 }

@@ -52,7 +52,10 @@ import { RestIssueRepository } from '../../repositories/issue/RestIssueRepositor
 import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlProjectItemRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
 import { createGithubAppReadTokenSource } from '../cli/githubAppTokenMinter';
-import { HandleScheduledEventUseCase } from '../../../domain/usecases/HandleScheduledEventUseCase';
+import {
+  type ChangedIssueStatusTransitionRecorder,
+  HandleScheduledEventUseCase,
+} from '../../../domain/usecases/HandleScheduledEventUseCase';
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
 import { createStatusTransitionRecorder } from '../../repositories/statusTransitionRecorder';
@@ -413,13 +416,20 @@ export class HandleScheduledEventUseCaseHandler {
       loadStartPreparationFleetSettings(fleetConfigFilePath);
     const workflowImprovementIssueUrl =
       loadWorkflowImprovementIssueUrl(fleetConfigFilePath);
-    const statusTransitionRecorder = createStatusTransitionRecorder({
-      projectName: input.projectName,
-      ghToken: managerToken,
-      loadGraphqlRateLimitFloor: () =>
-        loadPreparationWorkerSettings(fleetConfigFilePath)
-          .graphqlRateLimitFloor,
-    });
+    const statusTransitionRecorder: ChangedIssueStatusTransitionRecorder = {
+      recordChangedIssueUrls: ({
+        changedIssueUrls,
+        projectId,
+        graphqlRateLimitFloor,
+      }) =>
+        createStatusTransitionRecorder({
+          projectName: input.projectName,
+          ghToken: managerToken,
+          projectId,
+          loadGraphqlRateLimitFloor: () => graphqlRateLimitFloor,
+        }).recordChangedIssueUrls(changedIssueUrls),
+    };
+
     const allowedDependencyRepoNameWithOwner = (() => {
       if (!workflowImprovementIssueUrl) return null;
       const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\//.exec(
@@ -850,6 +860,9 @@ export class HandleScheduledEventUseCaseHandler {
       result = await handleScheduledEventUseCase.run({
         ...mergedInput,
         projectScope: this.projectScopeOf(configFilePath),
+        loadStatusTransitionGraphqlRateLimitFloor: () =>
+          loadPreparationWorkerSettings(fleetConfigFilePath)
+            .graphqlRateLimitFloor,
         afterIssuesFetched,
         allowedDependencyRepoNameWithOwner,
         llmModelNameByAgentName:

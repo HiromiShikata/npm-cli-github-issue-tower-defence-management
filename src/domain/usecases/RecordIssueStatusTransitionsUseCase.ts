@@ -18,9 +18,13 @@ const uniqueUrlsInOrder = (urls: string[]): string[] => [...new Set(urls)];
 const fetchOrLogFailure = async (
   transitionRepository: IssueStatusTransitionRepository,
   issueUrl: string,
+  projectId: string,
 ): Promise<FetchedIssueStatusTransitions | null> => {
   try {
-    return await transitionRepository.fetchStatusTransitionsOfIssue(issueUrl);
+    return await transitionRepository.fetchStatusTransitionsOfIssue(
+      issueUrl,
+      projectId,
+    );
   } catch (error) {
     console.error(
       `[RecordIssueStatusTransitions] Failed to fetch status transitions of ${issueUrl}: ${error instanceof Error ? error.message : String(error)}`,
@@ -41,6 +45,7 @@ export class RecordIssueStatusTransitionsUseCase {
   run = async (input: {
     changedIssueUrls: string[];
     graphqlRateLimitFloor: number;
+    projectId: string;
   }): Promise<RecordIssueStatusTransitionsResult> => {
     const { transitionRepository, transitionLog, syncStateRepository } =
       this.dependencies;
@@ -64,7 +69,11 @@ export class RecordIssueStatusTransitionsUseCase {
           stoppedForRateLimit = true;
           break;
         }
-        const fetched = await fetchOrLogFailure(transitionRepository, issueUrl);
+        const fetched = await fetchOrLogFailure(
+          transitionRepository,
+          issueUrl,
+          input.projectId,
+        );
         if (fetched === null) {
           continue;
         }

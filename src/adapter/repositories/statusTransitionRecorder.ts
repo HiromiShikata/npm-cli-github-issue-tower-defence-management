@@ -52,6 +52,7 @@ const fetchGraphqlData = async (
 export const createStatusTransitionRecorder = (input: {
   projectName: string;
   ghToken: string;
+  projectId: string;
   loadGraphqlRateLimitFloor: () => number;
 }): StatusTransitionRecorder => {
   const repositoryByOwnerAndRepo = new Map<
@@ -77,8 +78,11 @@ export const createStatusTransitionRecorder = (input: {
   };
   const useCase = new RecordIssueStatusTransitionsUseCase({
     transitionRepository: {
-      fetchStatusTransitionsOfIssue: (issueUrl) =>
-        repositoryOfIssueUrl(issueUrl).fetchStatusTransitionsOfIssue(issueUrl),
+      fetchStatusTransitionsOfIssue: (issueUrl, projectId) =>
+        repositoryOfIssueUrl(issueUrl).fetchStatusTransitionsOfIssue(
+          issueUrl,
+          projectId,
+        ),
     },
     transitionLog: new NodeFileStatusTransitionLog(
       statusTransitionLogFilePathOf(input.projectName),
@@ -92,6 +96,7 @@ export const createStatusTransitionRecorder = (input: {
       useCase.run({
         changedIssueUrls,
         graphqlRateLimitFloor: input.loadGraphqlRateLimitFloor(),
+        projectId: input.projectId,
       }),
   };
 };

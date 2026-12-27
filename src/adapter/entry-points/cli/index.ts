@@ -2236,6 +2236,7 @@ program
     const recorder = createStatusTransitionRecorder({
       projectName,
       ghToken: token,
+      projectId,
       loadGraphqlRateLimitFloor: () =>
         loadPreparationWorkerSettings(resolveFleetConfigFilePath(null))
           .graphqlRateLimitFloor,

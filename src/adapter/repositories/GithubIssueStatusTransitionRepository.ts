@@ -85,6 +85,12 @@ const parseTimelinePage = (data: unknown): TimelinePage => {
   };
 };
 
+const isNodeOfProject = (node: unknown, projectId: string): boolean => {
+  const fields = asRecord(node, 'timeline node');
+  const project = asRecord(fields.project, 'project');
+  return asString(project.id, 'project.id') === projectId;
+};
+
 const statusTransitionOfNode = (
   node: unknown,
   issueUrl: string,
@@ -119,6 +125,9 @@ const buildTimelineQuery = (input: {
             createdAt
             previousStatus
             status
+            project {
+              id
+            }
           }
         }
       }
@@ -141,6 +150,7 @@ export class GithubIssueStatusTransitionRepository implements IssueStatusTransit
 
   fetchStatusTransitionsOfIssue = async (
     issueUrl: string,
+    projectId: string,
   ): Promise<FetchedIssueStatusTransitions> => {
     const { owner, repo, number } = parseGithubIssueUrl(issueUrl);
     if (owner !== this.dependencies.owner || repo !== this.dependencies.repo) {
@@ -162,7 +172,9 @@ export class GithubIssueStatusTransitionRepository implements IssueStatusTransit
       );
       page = parseTimelinePage(data);
       transitions.push(
-        ...page.nodes.map((node) => statusTransitionOfNode(node, issueUrl)),
+        ...page.nodes
+          .filter((node) => isNodeOfProject(node, projectId))
+          .map((node) => statusTransitionOfNode(node, issueUrl)),
       );
       cursor = page.endCursor;
       if (page.hasNextPage && cursor === null) {

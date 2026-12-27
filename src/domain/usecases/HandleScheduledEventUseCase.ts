@@ -139,8 +139,14 @@ type OperationFailure = {
 };
 
 export type ChangedIssueStatusTransitionRecorder = {
-  recordChangedIssueUrls: (changedIssueUrls: string[]) => Promise<unknown>;
+  recordChangedIssueUrls: (input: {
+    changedIssueUrls: string[];
+    projectId: Project['id'];
+    graphqlRateLimitFloor: number;
+  }) => Promise<unknown>;
 };
+
+const DEFAULT_STATUS_TRANSITION_GRAPHQL_RATE_LIMIT_FLOOR = 500;
 
 export class HandleScheduledEventUseCase {
   constructor(
@@ -199,18 +205,26 @@ export class HandleScheduledEventUseCase {
 
   private async recordStatusTransitionsOfChangedIssues(
     recorder: ChangedIssueStatusTransitionRecorder,
-    previousIssues: Issue[],
-    currentIssues: Issue[],
+    input: {
+      projectId: Project['id'];
+      loadGraphqlRateLimitFloor: () => number;
+      previousIssues: Issue[];
+      currentIssues: Issue[];
+    },
   ): Promise<void> {
     try {
       const changedIssueUrls = selectStatusChangedIssueUrls({
-        previousIssues,
-        currentIssues,
+        previousIssues: input.previousIssues,
+        currentIssues: input.currentIssues,
       });
       if (changedIssueUrls.length === 0) {
         return;
       }
-      await recorder.recordChangedIssueUrls(changedIssueUrls);
+      await recorder.recordChangedIssueUrls({
+        changedIssueUrls,
+        projectId: input.projectId,
+        graphqlRateLimitFloor: input.loadGraphqlRateLimitFloor(),
+      });
     } catch (error) {
       console.error(
         `[HandleScheduledEvent] Failed to record status transitions: ${error instanceof Error ? error.message : String(error)}`,
@@ -260,6 +274,7 @@ export class HandleScheduledEventUseCase {
     thresholdForAutoReject?: number;
     thresholdForDispatchLoop?: number;
     queryToAddProjectEnabled?: boolean;
+    loadStatusTransitionGraphqlRateLimitFloor?: () => number;
     queryToAddProject?: string | null;
     queryToAddManagerAssignedIssues?: string | null;
     addManagerAssignedIssuesFromAnyAuthor?: boolean;
@@ -363,8 +378,14 @@ export class HandleScheduledEventUseCase {
     if (statusTransitionRecorder !== null && previousCachedIssues !== null) {
       await this.recordStatusTransitionsOfChangedIssues(
         statusTransitionRecorder,
-        previousCachedIssues,
-        issues,
+        {
+          projectId,
+          loadGraphqlRateLimitFloor:
+            input.loadStatusTransitionGraphqlRateLimitFloor ??
+            (() => DEFAULT_STATUS_TRANSITION_GRAPHQL_RATE_LIMIT_FLOOR),
+          previousIssues: previousCachedIssues,
+          currentIssues: issues,
+        },
       );
     }
     const storyIssues: StoryObjectMap = await this.storyIssues({
