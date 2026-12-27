@@ -245,6 +245,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
       project(),
       expect.objectContaining({ itemId, url: itemUrl }),
       'ok',
+      false,
     );
   });
 
@@ -686,6 +687,7 @@ describe('createGitHubConsoleProjectFieldOperationApplier', () => {
           project(),
           expect.objectContaining({ itemId, url: itemUrl }),
           'ok',
+          false,
         ),
     ],
     [
