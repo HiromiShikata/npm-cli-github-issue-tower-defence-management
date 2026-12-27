@@ -211,9 +211,7 @@ export const ConsoleItemDetail = ({
   const commitsCount =
     commitsAreLoading || commitsError !== null ? null : commits.length;
   const descriptionInitiallyCollapsed =
-    (bodyIsLoading && commentsAreLoading) ||
-    (bodyIsReadingStoredCopy && commentsAreReadingStoredCopy) ||
-    (commentsError === null && bodyError === null && comments.length > 0);
+    commentsError === null && bodyError === null && comments.length > 0;
   const formatReferenceFallbackText = (
     url: string,
     labelPrefix: string,
@@ -456,8 +454,9 @@ export const ConsoleItemDetail = ({
             <p className="console-detail-body-notloaded" title={bodyError}>
               Not loaded. Fetch failed.
             </p>
-          ) : bodyIsLoading ||
-            (body.length === 0 && bodyIsReadingStoredCopy) ? (
+          ) : bodyIsLoading && bodyIsReadingStoredCopy ? (
+            <div className="console-detail-body-reading-stored-copy" />
+          ) : bodyIsLoading ? (
             <p className="console-detail-body-loading">
               Loading description...
             </p>

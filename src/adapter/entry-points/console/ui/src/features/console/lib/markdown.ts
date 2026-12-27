@@ -395,7 +395,10 @@ export const hasMermaidFence = (source: string): boolean =>
 const MARKDOWN_RENDERER_WARMUP_SOURCE =
   'https://github.com/user-attachments/assets/console-markdown-warmup\n\n![warmup](<https://github.com/user-attachments/assets/console-markdown-warmup-image>) [warmup](https://github.com/o/r/issues/1)';
 
-if (typeof window !== 'undefined') {
+if (
+  typeof window !== 'undefined' &&
+  !window.location.hash.startsWith('#item/')
+) {
   setTimeout(() => {
     renderMarkdownToSafeHtml(
       MARKDOWN_RENDERER_WARMUP_SOURCE,
