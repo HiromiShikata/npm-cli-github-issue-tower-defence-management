@@ -219,7 +219,7 @@ export const formatMachineStatusLines = (
       formatComposedAtStamp(composedAtMs),
       STATUS_DOT_DISPLAY_WIDTH + nameWidth,
     ) +
-    ['M', 'C', 'D', 'S', 'cy', 'LA', 'dw', 'sw']
+    ['M', 'C', 'D', 'S', 'cy', 'LA', '', '', 'dw', 'sw']
       .map((label) => ` ${padStart(label, 2)}`)
       .join('');
   const formatValue = (value: number | null, isLoad: boolean): string =>
