@@ -5,7 +5,7 @@ import { GitHubSearchPacer } from './GitHubSearchPacer';
 const marker = 'Created from an inbound message by the inbound message ingest.';
 
 describe('GhCliInboundTaskRepository inbound-created task search', () => {
-  it('returns recent open inbound-created issues in descending creation order, limited to ten', async () => {
+  it('returns every open inbound-created issue in the window, across result pages', async () => {
     const createdAt = (hoursAgo: number) =>
       new Date(
         Date.parse('2026-12-25T00:00:00Z') - hoursAgo * 3600000,
@@ -31,13 +31,6 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
         body: 'Unrelated body',
         state: 'open',
         created_at: createdAt(1),
-      },
-      {
-        html_url: 'https://github.com/example-org/example-tasks/issues/92',
-        title: 'Old inbound task',
-        body: marker,
-        state: 'open',
-        created_at: '2026-12-20T00:00:00Z',
       },
     ];
     const runCommand = jest.fn(async (_program: string, args: string[]) => ({
@@ -67,7 +60,7 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
     );
 
     expect(candidates).toEqual(
-      Array.from({ length: 10 }, (_, index) => ({
+      Array.from({ length: 11 }, (_, index) => ({
         issueUrl: `https://github.com/example-org/example-tasks/issues/${index + 1}`,
         title: `Inbound task ${index + 1}`,
         body: `${marker}\n\nMessage ${index + 1}`,

@@ -184,7 +184,7 @@ describe('same-event inbound triage contract', () => {
     },
   );
 
-  it('ignores same-event references on ignore judgements', () => {
+  it('keeps the message an ignore judgement refers to unjudged, so it is judged or retried', () => {
     const result = parseInboundTriageOutput(
       JSON.stringify({
         judgements: [
@@ -203,7 +203,7 @@ describe('same-event inbound triage contract', () => {
 
     expect(result).toEqual({
       judgements: [{ messageId: 'second', category: 'ignore' }],
-      unjudgedMessageIds: [],
+      unjudgedMessageIds: ['first'],
     });
   });
 
