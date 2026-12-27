@@ -74,6 +74,7 @@ const createdRoots: string[] = [];
 let slackCalls: SlackCall[] = [];
 let slackAnswers: SlackAnswers = {};
 let fetchSpy: { mockRestore: () => void } | undefined;
+let homedirSpy: { mockRestore: () => void } | undefined;
 
 const ingestCommand = () => {
   const command = program.commands.find(
@@ -293,6 +294,9 @@ const userTokenAnswers = (): SlackAnswers => ({
 const userCursors = { C_TEST_1: tsAt(600), D_TEST_1: tsAt(600) };
 
 beforeEach(() => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-ingest-home-'));
+  createdRoots.push(home);
+  homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(home);
   slackCalls = [];
   slackAnswers = {};
   mockRunCommand.mockReset();
@@ -347,6 +351,8 @@ beforeEach(() => {
 afterEach(() => {
   fetchSpy?.mockRestore();
   fetchSpy = undefined;
+  homedirSpy?.mockRestore();
+  homedirSpy = undefined;
   jest.useRealTimers();
   process.exitCode = undefined;
   for (const root of createdRoots.splice(0))
