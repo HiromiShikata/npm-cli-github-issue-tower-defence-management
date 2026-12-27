@@ -1,9 +1,9 @@
-import {
-  consoleListsProjectConfigPath,
-  readConsoleListsProjectSettings,
-} from '../../../../../cli/consoleListsProjectSettings';
-import { parseProjectReadmeConfig } from '../../../../../cli/projectConfig';
 import type { LocalStorageCacheRepository } from '../../../../../../repositories/LocalStorageCacheRepository';
+import {
+  consoleProjectConfigPath,
+  readConsoleProjectSettings,
+} from '../../consoleProjectSettings';
+import { parseConsoleProjectReadmeConfig } from '../../consoleProjectReadmeConfig';
 
 type ConsoleGithubTokenResolver = (repositoryOwner: string) => string;
 
@@ -47,7 +47,7 @@ export const createTdpmConsoleProjectSettingsReader = (input: {
     if (input.consoleProjectConfigDirectory === null) return {};
     let configPath: string;
     try {
-      configPath = consoleListsProjectConfigPath(
+      configPath = consoleProjectConfigPath(
         input.consoleProjectConfigDirectory,
         pjcode,
       );
@@ -63,7 +63,7 @@ export const createTdpmConsoleProjectSettingsReader = (input: {
       }
       throw error;
     }
-    const settings = readConsoleListsProjectSettings(configPath);
+    const settings = readConsoleProjectSettings(configPath);
     return {
       ...(settings.manager === null ? {} : { assigneeLogin: settings.manager }),
       ...(settings.consoleVisibleAssigneeLogins === null
@@ -80,22 +80,14 @@ export const createTdpmConsoleProjectSettingsReader = (input: {
       );
     if (input.resolveGithubToken === null)
       throw new Error(`github token is not configured for project ${pjcode}`);
-    let readme: string | null;
-    try {
-      readme = await input.fetchReadme(
-        projectUrl,
-        input.resolveGithubToken(projectOwner),
-        input.readmeCacheOf(pjcode),
-      );
-    } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : String(error);
-      console.warn(`README fetch failed for ${pjcode}: ${errorMessage}`);
-      return null;
-    }
+    const readme = await input.fetchReadme(
+      projectUrl,
+      input.resolveGithubToken(projectOwner),
+      input.readmeCacheOf(pjcode),
+    );
     if (readme === null) return null;
     return (
-      parseProjectReadmeConfig(readme, projectUrl)
+      parseConsoleProjectReadmeConfig(readme, projectUrl)
         .maximumPreparingIssuesCount ?? null
     );
   },

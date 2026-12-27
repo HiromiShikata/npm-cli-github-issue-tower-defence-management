@@ -61,6 +61,21 @@ export const createLocalStorageCacheConsoleProjectItemSource = (input: {
         order,
       }),
     );
+    let maximumPreparingIssuesCount: number | null;
+    try {
+      maximumPreparingIssuesCount =
+        await input.settingsReader.readMaximumPreparingIssuesCount(
+          projectCode,
+          cached.project.url,
+        );
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      console.warn(
+        `failed to read maximum preparing issues count for ${projectCode}: ${errorMessage}`,
+      );
+      maximumPreparingIssuesCount = null;
+    }
     return {
       kind: 'found',
       project: {
@@ -85,11 +100,7 @@ export const createLocalStorageCacheConsoleProjectItemSource = (input: {
               ),
             }),
         ...(await input.settingsReader.readSettings(projectCode)),
-        maximumPreparingIssuesCount:
-          await input.settingsReader.readMaximumPreparingIssuesCount(
-            projectCode,
-            cached.project.url,
-          ),
+        maximumPreparingIssuesCount,
       },
       generatedAt: cached.lastFetchedAt,
       stories,
