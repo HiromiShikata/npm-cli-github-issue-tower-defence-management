@@ -35,7 +35,9 @@ export class NodeFileInboundWakeStateRepository implements InboundWakeStateRepos
         existingEntries.flatMap((entry) =>
           entry.messageSource === undefined
             ? []
-            : [`${entry.messageSource.channel}:${entry.messageSource.messageId}`],
+            : [
+                `${entry.messageSource.channel}:${entry.messageSource.messageId}`,
+              ],
         ),
       );
       const entriesToAppend = entries.filter((entry) => {
