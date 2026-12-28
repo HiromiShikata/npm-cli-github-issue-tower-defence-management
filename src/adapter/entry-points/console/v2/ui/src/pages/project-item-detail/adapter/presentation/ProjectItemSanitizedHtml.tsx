@@ -1,17 +1,19 @@
-import { useLayoutEffect, useRef } from 'react';
+import { type RefObject, useLayoutEffect, useRef } from 'react';
 
 export type ProjectItemSanitizedHtmlProps = {
   html: string;
   className: string;
   style?: React.CSSProperties;
+  tagName?: 'div' | 'span';
 };
 
 export const ProjectItemSanitizedHtml = ({
   html,
   className,
   style,
+  tagName = 'div',
 }: ProjectItemSanitizedHtmlProps) => {
-  const hostRef = useRef<HTMLDivElement>(null);
+  const hostRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     const host = hostRef.current;
     if (host === null) {
@@ -21,5 +23,20 @@ export const ProjectItemSanitizedHtml = ({
     template.innerHTML = html;
     host.replaceChildren(template.content.cloneNode(true));
   }, [html]);
-  return <div className={className} ref={hostRef} style={style} />;
+  if (tagName === 'span') {
+    return (
+      <span
+        className={className}
+        ref={hostRef as RefObject<HTMLSpanElement>}
+        style={style}
+      />
+    );
+  }
+  return (
+    <div
+      className={className}
+      ref={hostRef as RefObject<HTMLDivElement>}
+      style={style}
+    />
+  );
 };

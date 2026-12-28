@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ProjectItemCopyCodeButton } from './ProjectItemCopyCodeButton';
+import { ProjectItemInlineCodeCopy } from './ProjectItemInlineCodeCopy';
 import { sanitizeProjectItemHtml } from './ProjectItemMarkdownSanitizer';
 import { ProjectItemMermaidDiagram } from './ProjectItemMermaidDiagram';
 import { ProjectItemSanitizedHtml } from './ProjectItemSanitizedHtml';
@@ -16,6 +17,55 @@ export const safeExternalHref = (target: string): string | null => {
   return /^(https:|mailto:)/.test(normalized) ? target : null;
 };
 
+const INLINE_HTML_OR_URL_PATTERN =
+  /(<([a-zA-Z][\w-]*)\b[^>]*>[^<]*<\/\2>|https:\/\/[^\s<>]*[^\s<>.,;:!?"')\]])/g;
+
+const lineNodes = (line: string, keyPrefix: string): ReactNode[] => {
+  const nodes: ReactNode[] = [];
+  let lastIndex = 0;
+  for (const match of line.matchAll(INLINE_HTML_OR_URL_PATTERN)) {
+    const start = match.index ?? 0;
+    const token = match[0];
+    if (start > lastIndex) nodes.push(line.slice(lastIndex, start));
+    const key = `${keyPrefix}-${start}`;
+    if (token.startsWith('<')) {
+      nodes.push(
+        <ProjectItemSanitizedHtml
+          className="console-markdown-inline-html"
+          html={sanitizeProjectItemHtml(token)}
+          key={key}
+          tagName="span"
+        />,
+      );
+    } else {
+      const href = safeExternalHref(token);
+      nodes.push(
+        href ? (
+          <a href={href} key={key} rel="noreferrer" target="_blank">
+            {token}
+          </a>
+        ) : (
+          token
+        ),
+      );
+    }
+    lastIndex = start + token.length;
+  }
+  if (lastIndex < line.length) nodes.push(line.slice(lastIndex));
+  return nodes;
+};
+
+const plainText = (text: string, keyPrefix: string): ReactNode[] => {
+  const nodes: ReactNode[] = [];
+  let offset = 0;
+  for (const line of text.split('\n')) {
+    if (offset > 0) nodes.push(<br key={`${keyPrefix}-br-${offset}`} />);
+    nodes.push(...lineNodes(line, `${keyPrefix}-${offset}`));
+    offset += line.length + 1;
+  }
+  return nodes;
+};
+
 const inlineMarkdown = (text: string): ReactNode[] => {
   const next = (character: string): number[] => {
     const positions = Array<number>(text.length + 1).fill(-1);
@@ -30,7 +80,8 @@ const inlineMarkdown = (text: string): ReactNode[] => {
   const nextAsterisk = next('*');
   const nextUnderscore = next('_');
   const nextBacktick = next('`');
-  const tokens = /(!?\[|\*\*|__|`|\*|_)/g;
+  const nextTilde = next('~');
+  const tokens = /(!?\[|\*\*|__|~~|`|\*|_)/g;
   const parts: string[] = [];
   let plainTextEnd = 0;
   let match = tokens.exec(text);
@@ -51,12 +102,14 @@ const inlineMarkdown = (text: string): ReactNode[] => {
       const nextDelimiter =
         token === '`'
           ? nextBacktick[start + 1]
-          : token.includes('*')
-            ? nextAsterisk[start + token.length]
-            : nextUnderscore[start + token.length];
+          : token === '~~'
+            ? nextTilde[start + token.length]
+            : token.includes('*')
+              ? nextAsterisk[start + token.length]
+              : nextUnderscore[start + token.length];
       if (nextDelimiter > start + token.length) {
         if (
-          (token === '**' || token === '__') &&
+          (token === '**' || token === '__' || token === '~~') &&
           text[nextDelimiter + 1] === token[0]
         ) {
           end = nextDelimiter + 2;
@@ -77,7 +130,7 @@ const inlineMarkdown = (text: string): ReactNode[] => {
     match = tokens.exec(text);
   }
   if (plainTextEnd < text.length) parts.push(text.slice(plainTextEnd));
-  return parts.map((part) => {
+  return parts.map((part, partIndex) => {
     const link = part.match(/^(!?)\[([^\]]+)\]\(([^)]*)\)$/);
     if (link) {
       const target = link[3].trim();
@@ -112,8 +165,16 @@ const inlineMarkdown = (text: string): ReactNode[] => {
     ) {
       return <strong key={`strong-${part}`}>{part.slice(2, -2)}</strong>;
     }
+    if (part.startsWith('~~') && part.endsWith('~~')) {
+      return <del key={`del-${part}`}>{part.slice(2, -2)}</del>;
+    }
     if (part.startsWith('`') && part.endsWith('`')) {
-      return <code key={`code-${part}`}>{part.slice(1, -1)}</code>;
+      return (
+        <ProjectItemInlineCodeCopy
+          code={part.slice(1, -1)}
+          key={`code-${part}`}
+        />
+      );
     }
     if (
       (part.startsWith('*') && part.endsWith('*')) ||
@@ -121,8 +182,19 @@ const inlineMarkdown = (text: string): ReactNode[] => {
     ) {
       return <em key={`em-${part}`}>{part.slice(1, -1)}</em>;
     }
-    return part;
+    return plainText(part, `plain-${partIndex}`);
   });
+};
+
+const tableCellAlignment = (
+  separator: string,
+): 'center' | 'left' | 'right' | undefined => {
+  const leftColon = separator.startsWith(':');
+  const rightColon = separator.endsWith(':');
+  if (leftColon && rightColon) return 'center';
+  if (rightColon) return 'right';
+  if (leftColon) return 'left';
+  return undefined;
 };
 
 const LIST_ITEM_PATTERN = /^(\s*)([-*+]|\d+\.)\s+(.*)$/;
@@ -368,20 +440,31 @@ const markdown = (body: string): ReactNode => {
         index += 1;
       }
       const [header, ...bodyRows] = rows;
+      const alignments = bodyRows[0].map(tableCellAlignment);
       blocks.push(
         <table key={`table-${index}`}>
           <thead>
             <tr>
-              {header.map((cell) => (
-                <th key={`header-${cell}`}>{inlineMarkdown(cell)}</th>
+              {header.map((cell, cellIndex) => (
+                <th
+                  key={`header-${cell}`}
+                  style={{ textAlign: alignments[cellIndex] }}
+                >
+                  {inlineMarkdown(cell)}
+                </th>
               ))}
             </tr>
           </thead>
           <tbody>
             {bodyRows.slice(1).map((row) => (
               <tr key={`row-${row.join('|')}`}>
-                {row.map((cell) => (
-                  <td key={`cell-${cell}`}>{inlineMarkdown(cell)}</td>
+                {row.map((cell, cellIndex) => (
+                  <td
+                    key={`cell-${cell}`}
+                    style={{ textAlign: alignments[cellIndex] }}
+                  >
+                    {inlineMarkdown(cell)}
+                  </td>
                 ))}
               </tr>
             ))}

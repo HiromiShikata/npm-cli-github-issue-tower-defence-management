@@ -125,3 +125,100 @@ describe('ProjectItemMarkdown block elements', () => {
     expect(root.querySelector('a')).toBeNull();
   });
 });
+
+describe('ProjectItemMarkdown inline elements V1 parity', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const mount = async (body: string): Promise<HTMLDivElement> => {
+    await act(async () => {
+      root.render(<ProjectItemMarkdown body={body} />);
+    });
+    await flush();
+    return container;
+  };
+
+  it.each([
+    ['strikethrough', 'a ~~struck~~ word', 'del', 'struck'],
+    [
+      'bare https URL',
+      'see https://example.com/page.',
+      'a',
+      'https://example.com/page',
+    ],
+    ['inline raw HTML pair', 'press <kbd>Ctrl</kbd> now', 'kbd', 'Ctrl'],
+  ])('renders %s as an element', async (_label, body, tagName, text) => {
+    const rendered = await mount(body);
+    const element = rendered.querySelector(tagName);
+    expect(element?.textContent).toBe(text);
+  });
+
+  it('opens a bare URL in a new tab, as a markdown link does', async () => {
+    const rendered = await mount('https://example.com/page');
+    const anchor = rendered.querySelector('a');
+    expect(anchor?.getAttribute('target')).toBe('_blank');
+    expect(anchor?.getAttribute('rel')).toBe('noreferrer');
+  });
+
+  it('turns a single newline inside a paragraph into a line break', async () => {
+    const rendered = await mount('first line\nsecond line');
+    expect(rendered.querySelectorAll('p br')).toHaveLength(1);
+  });
+
+  it('does not turn a bare javascript URL into a link', async () => {
+    const rendered = await mount('javascript:alert(1)');
+    expect(rendered.querySelector('a')).toBeNull();
+  });
+
+  it('aligns table cells from the separator row', async () => {
+    const rendered = await mount(
+      '| Name | Count |\n| :--- | ---: |\n| Alpha | 181 |',
+    );
+    const headerCells = rendered.querySelectorAll('th');
+    const bodyCells = rendered.querySelectorAll('td');
+    expect(headerCells[0].style.textAlign).toBe('left');
+    expect(headerCells[1].style.textAlign).toBe('right');
+    expect(bodyCells[1].style.textAlign).toBe('right');
+  });
+});
+
+describe('ProjectItemMarkdown inline code copy', () => {
+  it('copies the inline code text when its button is clicked', async () => {
+    vi.resetModules();
+    const clipboard = await import('./ProjectItemClipboard');
+    const copySpy = vi
+      .spyOn(clipboard, 'copyTextToClipboard')
+      .mockResolvedValue(undefined);
+    const { ProjectItemMarkdown: Markdown } = await import(
+      './ProjectItemMarkdown'
+    );
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<Markdown body="run `npm test` now" />);
+    });
+    await flush();
+    const trigger = container.querySelector<HTMLButtonElement>(
+      '.console-inline-code-copy-trigger',
+    );
+    expect(trigger?.textContent).toBe('npm test');
+    await act(async () => {
+      trigger?.click();
+    });
+    expect(copySpy).toHaveBeenCalledWith('npm test');
+    act(() => root.unmount());
+    container.remove();
+  });
+});

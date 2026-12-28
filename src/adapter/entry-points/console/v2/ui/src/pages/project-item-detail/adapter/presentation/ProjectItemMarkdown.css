@@ -107,3 +107,11 @@
 .console-mermaid-failed p {
   color: #f85149;
 }
+
+.console-inline-code-copy-trigger {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
