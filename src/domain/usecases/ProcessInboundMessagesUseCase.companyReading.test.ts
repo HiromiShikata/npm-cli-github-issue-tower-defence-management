@@ -54,17 +54,32 @@ type Judgement = {
   candidateIssueUrl?: string | null;
 };
 
+type TimingCallbacks = Pick<
+  Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+  'onCandidateSearchStarted' | 'onCandidateSearchEnded'
+>;
+
 const run = async (
   judgement: Judgement,
   boardTasks: CandidateTask[] = [sameCompanyTask, otherCompanyTask],
   readingOverrides: Readonly<Record<string, readonly string[]>> = {},
+  options: {
+    messages?: InboundMessage[];
+    callbacks?: TimingCallbacks;
+    failCompanyReading?: boolean;
+    events?: string[];
+  } = {},
 ) => {
   const readingsByCompanyCore = {
     ...readingByCompanyCore,
     ...readingOverrides,
   };
+  const messages = options.messages ?? [voicemail];
+  const events = options.events ?? [];
   const runTriage = jest.fn(async ({ prompt }: { prompt: string }) => {
     if (prompt.startsWith('Give the katakana reading')) {
+      events.push('reading');
+      if (options.failCompanyReading) throw new Error('reading failed');
       const readings = Object.entries(readingsByCompanyCore)
         .filter(([core]) => prompt.split('\n').includes(core))
         .flatMap(([core, readings]) =>
@@ -84,7 +99,10 @@ const run = async (
       };
     return {
       rawText: JSON.stringify({
-        judgements: [{ messageId: voicemail.messageId, ...judgement }],
+        judgements: messages.map((message) => ({
+          messageId: message.messageId,
+          ...judgement,
+        })),
       }),
       inputTokens: 1,
       outputTokens: 1,
@@ -133,8 +151,9 @@ const run = async (
     project,
     triageModel: 'triage-model',
     criteriaText: 'criteria',
-    messages: [voicemail],
+    messages,
     reserveNewTask: () => true,
+    ...options.callbacks,
   });
 
   return {
@@ -143,6 +162,7 @@ const run = async (
     listOpenBoardTasks,
     createTask,
     commentOnTask,
+    events,
   };
 };
 
@@ -154,6 +174,79 @@ const promptsOf = (runTriage: { mock: { calls: unknown[][] } }): string[] =>
   );
 
 describe('ProcessInboundMessagesUseCase company name reading match', () => {
+  it('reports candidate search around company reading for a single message', async () => {
+    const events: string[] = [];
+    await run(
+      { category: 'record', candidateIssueUrl: null },
+      undefined,
+      undefined,
+      {
+        events,
+        callbacks: {
+          onCandidateSearchStarted: (messageKey) =>
+            events.push(`search-started:${messageKey}`),
+          onCandidateSearchEnded: (messageKey) =>
+            events.push(`search-ended:${messageKey}`),
+        },
+      },
+    );
+
+    expect(events).toEqual([
+      'search-started:gmail:voicemail-reading-1',
+      'reading',
+      'search-ended:gmail:voicemail-reading-1',
+    ]);
+  });
+
+  it('reports candidate search around company reading for every message in a multi-message batch', async () => {
+    const secondVoicemail: InboundMessage = {
+      ...voicemail,
+      messageId: 'voicemail-reading-2',
+      conversationId: 'voicemail-thread-reading-2',
+      body: '留守電の文字起こし: 株式会社架空商事様より、折り返しのご依頼です。',
+    };
+    const events: string[] = [];
+    await run({ category: 'ignore' }, [], undefined, {
+      messages: [voicemail, secondVoicemail],
+      events,
+      callbacks: {
+        onCandidateSearchStarted: (messageKey) =>
+          events.push(`search-started:${messageKey}`),
+        onCandidateSearchEnded: (messageKey) =>
+          events.push(`search-ended:${messageKey}`),
+      },
+    });
+
+    expect(events).toEqual([
+      'search-started:gmail:voicemail-reading-1',
+      'reading',
+      'search-ended:gmail:voicemail-reading-1',
+      'search-started:gmail:voicemail-reading-2',
+      'reading',
+      'search-ended:gmail:voicemail-reading-2',
+    ]);
+  });
+
+  it('reports candidate search end when company reading fails', async () => {
+    const events: string[] = [];
+    await run({ category: 'ignore' }, undefined, undefined, {
+      events,
+      failCompanyReading: true,
+      callbacks: {
+        onCandidateSearchStarted: (messageKey) =>
+          events.push(`search-started:${messageKey}`),
+        onCandidateSearchEnded: (messageKey) =>
+          events.push(`search-ended:${messageKey}`),
+      },
+    });
+
+    expect(events).toEqual([
+      'search-started:gmail:voicemail-reading-1',
+      'reading',
+      'search-ended:gmail:voicemail-reading-1',
+    ]);
+  });
+
   it('offers the open board task whose company name reads the same and records the voicemail there when the triage judges the same matter', async () => {
     const fakes = await run({
       category: 'record',
