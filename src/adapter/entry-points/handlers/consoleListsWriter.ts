@@ -20,6 +20,7 @@ import { CONSOLE_LIST_TAB_NAMES, isRecord } from '../console/consoleTabNames';
 import { readConsoleTabListJson } from './FileSystemConsoleTabsRepository';
 
 export const CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS = 30 * 1000;
+const CONSOLE_WRITE_LOCK_WAIT_INTERVAL_MS = 10;
 
 export type ConsoleListsWriterParams = {
   consoleDataOutputDir: string | null | undefined;
@@ -56,6 +57,30 @@ const tryCreateLock = (lockPath: string): boolean => {
     if (errorCode(err) === 'EEXIST') return false;
     throw err;
   }
+};
+
+const acquireLock = (lockPath: string): boolean => {
+  const deadline = Date.now() + CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS;
+  while (Date.now() <= deadline) {
+    if (tryCreateLock(lockPath)) return true;
+    try {
+      const stat = fs.statSync(lockPath);
+      if (Date.now() - stat.mtimeMs >= CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS) {
+        fs.unlinkSync(lockPath);
+        continue;
+      }
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') continue;
+      throw error;
+    }
+    Atomics.wait(
+      new Int32Array(new SharedArrayBuffer(4)),
+      0,
+      0,
+      CONSOLE_WRITE_LOCK_WAIT_INTERVAL_MS,
+    );
+  }
+  return false;
 };
 
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
@@ -207,30 +232,6 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
   fs.mkdirSync(lockDir, { recursive: true });
   const lockPath = path.join(lockDir, '.console-list-write.lock');
 
-  let lockAcquired = tryCreateLock(lockPath);
-  if (!lockAcquired) {
-    try {
-      const stat = fs.statSync(lockPath);
-      if (Date.now() - stat.mtimeMs >= CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS) {
-        fs.unlinkSync(lockPath);
-        lockAcquired = tryCreateLock(lockPath);
-      }
-    } catch {}
-  }
-
-  if (lockAcquired) {
-    try {
-      recordNewlyClosedItems(
-        consoleDataOutputDir,
-        pjcode,
-        params.issues,
-        nowMs,
-      );
-    } finally {
-      fs.unlinkSync(lockPath);
-    }
-  }
-
   const generatedAt =
     params.generatedAt ?? formatConsoleGeneratedAt(new Date());
   const lists: ConsoleLists = new GenerateConsoleListsUseCase().run({
@@ -246,18 +247,24 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
     defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
     summarizeLastComments: summarizeLastCommentBodies,
   });
-  const listsWithPreservedUpdates = preserveNewerIssueUpdates(
-    consoleDataOutputDir,
-    pjcode,
-    lists,
-  );
-
-  for (const tab of CONSOLE_LIST_TAB_NAMES) {
-    writeJsonAtomic(
-      path.join(consoleDataOutputDir, pjcode, tab, 'list.json'),
-      listsWithPreservedUpdates[tab],
+  if (!acquireLock(lockPath)) return;
+  try {
+    recordNewlyClosedItems(consoleDataOutputDir, pjcode, params.issues, nowMs);
+    const listsWithPreservedUpdates = preserveNewerIssueUpdates(
+      consoleDataOutputDir,
+      pjcode,
+      lists,
     );
-  }
 
-  resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
+    for (const tab of CONSOLE_LIST_TAB_NAMES) {
+      writeJsonAtomic(
+        path.join(consoleDataOutputDir, pjcode, tab, 'list.json'),
+        listsWithPreservedUpdates[tab],
+      );
+    }
+
+    resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
+  } finally {
+    fs.unlinkSync(lockPath);
+  }
 };

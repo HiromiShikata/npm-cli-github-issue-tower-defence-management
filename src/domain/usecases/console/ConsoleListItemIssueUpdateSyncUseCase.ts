@@ -13,6 +13,8 @@ type ConsoleTabsRepositoryIssueUpdateSync = Pick<
   >;
 
 export class ConsoleListItemIssueUpdateSyncUseCase {
+  private readonly fallbackSinceByRepository = new Map<string, Date>();
+
   constructor(
     private readonly resolveIssueRepository: (
       repositoryNameWithOwner: string,
@@ -49,18 +51,33 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
       null,
     );
     const since =
-      storedSince ?? new Date(this.now().getTime() - 2 * 60 * 60 * 1000);
+      storedSince ??
+      this.fallbackSinceByRepository.get(repositoryNameWithOwner) ??
+      new Date(this.now().getTime() - 2 * 60 * 60 * 1000);
     const updates = await this.resolveIssueRepository(
       repositoryNameWithOwner,
     ).listRecentlyUpdatedIssues(repositoryNameWithOwner, since);
-    if (updates.length === 0) return;
-    for (const repository of repositories) {
-      repository.patchIssueUpdates(updates);
+    if (updates.length === 0) {
+      this.fallbackSinceByRepository.set(repositoryNameWithOwner, since);
+      for (const repository of repositories) {
+        if (typeof repository.writeIssueUpdateWatermark === 'function') {
+          repository.writeIssueUpdateWatermark(repositoryNameWithOwner, since);
+        }
+      }
+      return;
     }
+    const allRepositoriesPatched = repositories.every(
+      (repository) => repository.patchIssueUpdates(updates) !== false,
+    );
+    if (!allRepositoriesPatched) return;
     const newestUpdatedAt = updates.reduce(
       (newest, update) =>
         update.updatedAt > newest ? update.updatedAt : newest,
       updates[0].updatedAt,
+    );
+    this.fallbackSinceByRepository.set(
+      repositoryNameWithOwner,
+      newestUpdatedAt,
     );
     for (const repository of repositories) {
       if (typeof repository.writeIssueUpdateWatermark === 'function') {

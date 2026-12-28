@@ -117,6 +117,36 @@ const isMissingFileError = (error: unknown): boolean =>
   isRecord(error) && error.code === 'ENOENT';
 
 const issueUpdateWatermarksFileName = '.issue-update-watermarks.json';
+const consoleWriteLockFileName = '.console-list-write.lock';
+const consoleWriteLockStaleTimeoutMs = 30 * 1000;
+
+const tryCreateConsoleWriteLock = (lockPath: string): boolean => {
+  try {
+    const fileDescriptor = fs.openSync(
+      lockPath,
+      fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY,
+    );
+    fs.closeSync(fileDescriptor);
+    return true;
+  } catch (error) {
+    if (isRecord(error) && error.code === 'EEXIST') return false;
+    throw error;
+  }
+};
+
+const acquireConsoleWriteLockForPatch = (lockPath: string): boolean => {
+  if (tryCreateConsoleWriteLock(lockPath)) return true;
+  try {
+    const stat = fs.statSync(lockPath);
+    if (Date.now() - stat.mtimeMs < consoleWriteLockStaleTimeoutMs) {
+      return false;
+    }
+    fs.unlinkSync(lockPath);
+  } catch (error) {
+    if (!isMissingFileError(error)) throw error;
+  }
+  return tryCreateConsoleWriteLock(lockPath);
+};
 
 const readIssueUpdateWatermarks = (
   filePath: string,
@@ -226,53 +256,65 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
     return [...repositories];
   };
 
-  patchIssueUpdates = (updates: IssueUpdate[]): void => {
+  patchIssueUpdates = (updates: IssueUpdate[]): boolean => {
+    const lockPath = path.join(
+      this.consoleDataOutputDir,
+      this.pjcode,
+      consoleWriteLockFileName,
+    );
+    fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+    if (!acquireConsoleWriteLockForPatch(lockPath)) return false;
     const updatesByUrl = new Map(updates.map((update) => [update.url, update]));
-    for (const tabName of CONSOLE_LIST_TAB_NAMES) {
-      const filePath = path.join(
-        this.consoleDataOutputDir,
-        this.pjcode,
-        tabName,
-        'list.json',
-      );
-      const existing = readConsoleTabListJson(filePath);
-      if (existing === null) continue;
-      let changed = false;
-      const patch = (value: unknown): unknown => {
-        if (!Array.isArray(value)) return value;
-        return value.map((item: unknown) => {
-          if (!isRecord(item) || typeof item.url !== 'string') return item;
-          const update = updatesByUrl.get(item.url);
-          const current =
-            typeof item.updatedAt === 'string'
-              ? new Date(item.updatedAt)
-              : null;
-          if (
-            update === undefined ||
-            (current !== null &&
-              current.getTime() >= update.updatedAt.getTime())
-          ) {
-            return item;
-          }
-          changed = true;
-          return {
-            ...item,
-            updatedAt: update.updatedAt.toISOString(),
-            commentCount: update.commentCount,
-          };
-        });
-      };
-      const items = patch(existing.items);
-      const stories = Array.isArray(existing.stories)
-        ? existing.stories.map((story: unknown) =>
-            isRecord(story) ? { ...story, items: patch(story.items) } : story,
-          )
-        : existing.stories;
-      if (changed) {
-        const patched = { ...existing, items, stories };
-        writeJsonAtomic(filePath, patched);
-        consoleTabListCache.delete(filePath);
+    try {
+      for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+        const filePath = path.join(
+          this.consoleDataOutputDir,
+          this.pjcode,
+          tabName,
+          'list.json',
+        );
+        const existing = readConsoleTabListJson(filePath);
+        if (existing === null) continue;
+        let changed = false;
+        const patch = (value: unknown): unknown => {
+          if (!Array.isArray(value)) return value;
+          return value.map((item: unknown) => {
+            if (!isRecord(item) || typeof item.url !== 'string') return item;
+            const update = updatesByUrl.get(item.url);
+            const current =
+              typeof item.updatedAt === 'string'
+                ? new Date(item.updatedAt)
+                : null;
+            if (
+              update === undefined ||
+              (current !== null &&
+                current.getTime() >= update.updatedAt.getTime())
+            ) {
+              return item;
+            }
+            changed = true;
+            return {
+              ...item,
+              updatedAt: update.updatedAt.toISOString(),
+              commentCount: update.commentCount,
+            };
+          });
+        };
+        const items = patch(existing.items);
+        const stories = Array.isArray(existing.stories)
+          ? existing.stories.map((story: unknown) =>
+              isRecord(story) ? { ...story, items: patch(story.items) } : story,
+            )
+          : existing.stories;
+        if (changed) {
+          const patched = { ...existing, items, stories };
+          writeJsonAtomic(filePath, patched);
+          consoleTabListCache.delete(filePath);
+        }
       }
+      return true;
+    } finally {
+      fs.unlinkSync(lockPath);
     }
   };
 

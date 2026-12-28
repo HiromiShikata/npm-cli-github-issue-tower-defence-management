@@ -6,7 +6,7 @@ import { IssueUpdate } from '../../entities/IssueUpdate';
 
 export interface ConsoleTabsRepository {
   listRepositoryNamesWithOwner(): string[];
-  patchIssueUpdates(updates: IssueUpdate[]): void;
+  patchIssueUpdates(updates: IssueUpdate[]): boolean;
   readIssueUpdateWatermark?(repositoryNameWithOwner: string): Date | null;
   writeIssueUpdateWatermark?(
     repositoryNameWithOwner: string,
