@@ -1,4 +1,6 @@
+import { MessageChannel as NodeMessageChannel } from 'node:worker_threads';
 import {
+  protectConsoleImagesAndAwaitConfirmation,
   sendConsoleImageProtectionAdditionToServiceWorker,
   sendConsoleImageProtectionToServiceWorker,
 } from './consoleImageProtection';
@@ -119,4 +121,57 @@ describe('sendConsoleImageProtectionAdditionToServiceWorker', () => {
       expect(postMessage).toHaveBeenCalledWith(expected);
     },
   );
+});
+
+describe('protectConsoleImagesAndAwaitConfirmation', () => {
+  const originalMessageChannel = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'MessageChannel',
+  );
+
+  beforeAll(() => {
+    Object.defineProperty(globalThis, 'MessageChannel', {
+      configurable: true,
+      value: NodeMessageChannel,
+    });
+  });
+
+  afterAll(() => {
+    if (originalMessageChannel === undefined) {
+      Reflect.deleteProperty(globalThis, 'MessageChannel');
+    } else {
+      Object.defineProperty(globalThis, 'MessageChannel', originalMessageChannel);
+    }
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+  });
+
+  it('resolves only after the service worker confirms the protect message on the reply port', async () => {
+    let replyPort: MessagePort | undefined;
+    const postMessage = jest.fn((_message: unknown, transfer: MessagePort[]) => {
+      replyPort = transfer[0];
+    });
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { ready: Promise.resolve({ active: { postMessage } }) },
+    });
+
+    let confirmed = false;
+    const sending = protectConsoleImagesAndAwaitConfirmation([
+      '/api/img?url=a&itemUrl=b',
+    ]).then(() => {
+      confirmed = true;
+    });
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(confirmed).toBe(false);
+
+    replyPort?.postMessage({ type: 'console-image-protect-confirmed' });
+    await sending;
+
+    expect(confirmed).toBe(true);
+  });
 });

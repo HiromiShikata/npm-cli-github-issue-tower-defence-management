@@ -1529,6 +1529,35 @@ describe('sw.js image cache protection', () => {
     return keys.filter((key) => store.has(key)).length;
   }
 
+  it('confirms a protect message on its reply port only after the protected set is stored', async () => {
+    const harness = createSwHarness();
+    const handler = harness.listeners.message;
+    if (handler === undefined) {
+      throw new Error('sw.js did not register a message listener');
+    }
+    const channel = new MessageChannel();
+    const confirmations: unknown[] = [];
+    channel.port1.onmessage = (message: { data: unknown }) => {
+      confirmations.push(message.data);
+    };
+    const event = {
+      data: {
+        type: 'console-image-protect',
+        imageProxyUrls: proxyUrlsFor('kept', 3),
+      },
+      source: undefined,
+      ports: [channel.port2],
+      waitUntil: jest.fn(),
+    };
+    handler(event);
+    expect(event.waitUntil).toHaveBeenCalledTimes(1);
+    await event.waitUntil.mock.calls[0][0];
+    await settle();
+    channel.port1.close();
+
+    expect(confirmations).toEqual([{ type: 'console-image-protect-confirmed' }]);
+  });
+
   it('evicts the oldest unprotected entries first when nothing is protected', async () => {
     const harness = createSwHarness();
     const seededKeys = seedImages(harness, 'plain', 300);

@@ -344,3 +344,38 @@ describe('createImagePrefetcher background and open board of the same project', 
     ]);
   });
 });
+
+describe('createImagePrefetcher starts fetches only after the protection notice is confirmed', () => {
+  const settle = (): Promise<void> =>
+    new Promise<void>((resolve) => setTimeout(resolve, 0));
+  const buildProxyUrl = (src: string, itemUrl: string): string =>
+    `${itemUrl}:${src}`;
+  const asset = (name: string): string =>
+    `https://github.com/user-attachments/assets/${name}`;
+  const markdownOf = (...names: string[]): string =>
+    names.map((name) => `![${name}](${asset(name)})`).join('\n');
+
+  it('does not fetch an image while the protection notice sent before it is unconfirmed', async () => {
+    let confirmProtection: () => void = () => undefined;
+    const fetchImage = jest.fn(() => Promise.resolve());
+    const prefetcher = createImagePrefetcher({
+      concurrency: 2,
+      buildProxyUrl,
+      fetchImage,
+      protectImages: () =>
+        new Promise<void>((resolve) => {
+          confirmProtection = resolve;
+        }),
+    });
+    prefetcher.protectItems(['item-a']);
+    prefetcher.enqueue('item-a', [markdownOf('one', 'two')]);
+    await settle();
+
+    expect(fetchImage).not.toHaveBeenCalled();
+
+    confirmProtection();
+    await settle();
+
+    expect(fetchImage).toHaveBeenCalledTimes(2);
+  });
+});
