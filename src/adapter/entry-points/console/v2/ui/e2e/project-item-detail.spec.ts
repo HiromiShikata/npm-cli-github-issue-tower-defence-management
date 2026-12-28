@@ -440,7 +440,7 @@ test('displays stored detail and ignores background updates', async ({
   await page.goto(detailUrl);
   await expect(
     page.getByRole('heading', {
-      name: 'Fictional pull request PR #42',
+      name: 'Fictional pull request Edit title PR #42',
       exact: true,
     }),
   ).toBeVisible();
@@ -484,7 +484,10 @@ test('displays stored detail and ignores background updates', async ({
   await seedLocalDatabase(page);
   await page.goto(issueDetailUrl);
   await expect(
-    page.getByRole('heading', { name: 'Fictional issue #43', exact: true }),
+    page.getByRole('heading', {
+      name: 'Fictional issue Edit title #43',
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Unnecessary', exact: true }),
