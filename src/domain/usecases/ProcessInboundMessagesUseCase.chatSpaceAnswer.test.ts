@@ -396,4 +396,77 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
       answeredAtIso: '2026-12-18T10:00:00Z',
     });
   });
+
+  it('marks a thread-answer message before posting the next message task', async () => {
+    const threadAnswerMessage = chatMessage({
+      messageId: 'spaces/A/messages/ANSWER',
+      senderAddress: 'users/owner',
+      chatSpaceName: 'spaces/A',
+    });
+    const taskMessage = chatMessage({
+      messageId: 'spaces/A/messages/TASK',
+      senderAddress: 'users/sender',
+      chatSpaceName: 'spaces/A',
+    });
+    const processed = new Set<string>();
+    const markProcessed = jest.fn(async (keys: string[]) => {
+      keys.forEach((key) => processed.add(key));
+    });
+    let firstKeyWasMarkedBeforeTaskPost = false;
+    const createTask = jest.fn(async () => {
+      firstKeyWasMarkedBeforeTaskPost = processed.has(
+        'chat:spaces/A/messages/ANSWER',
+      );
+      return { issueUrl: 'https://github.com/o/r/issues/9', title: 'Task' };
+    });
+    const runTriage = jest.fn(async () => ({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: threadAnswerMessage.messageId,
+            category: 'ignore',
+          },
+          {
+            messageId: taskMessage.messageId,
+            category: 'action',
+            candidateIssueUrl: 'new',
+          },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+    const useCase = new ProcessInboundMessagesUseCase({
+      triageRepository: { runTriage: withDistinctiveNameExtraction(runTriage) },
+      taskRepository: {
+        searchOpenTasksMentioning: jest.fn(async () => []),
+        searchOpenTasksRecordingConversation: jest.fn(async () => []),
+        searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
+        findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+        commentOnTask: jest.fn(async () => undefined),
+        createTask,
+      },
+      processedStateRepository: {
+        isProcessed: async (key) => processed.has(key),
+        markProcessed,
+      },
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+      threadAnswerRepository: {
+        readAnswers: async () => [],
+        recordAnswer: jest.fn(async () => undefined),
+      },
+    });
+
+    await useCase.execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [threadAnswerMessage, taskMessage],
+      ownerSenderIds: ['users/owner'],
+      reserveNewTask: () => true,
+    });
+
+    expect(createTask).toHaveBeenCalledTimes(1);
+    expect(firstKeyWasMarkedBeforeTaskPost).toBe(true);
+  });
 });

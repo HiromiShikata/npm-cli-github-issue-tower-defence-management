@@ -185,6 +185,7 @@ const fakes = (
     _rules: InboundCounterpartyKeyRules,
   ) => Promise<CandidateTask[]> = async () => [],
   messageOverrides: Partial<typeof gmailMessage> = {},
+  processedKeys: Set<string> = new Set<string>(),
 ) => {
   const message = { ...gmailMessage, ...messageOverrides };
   const logs: string[] = [];
@@ -214,7 +215,6 @@ const fakes = (
     recentNewTaskCreatedAtIso,
   };
   const sleepCalls: number[] = [];
-  const processedKeys = new Set<string>();
   const recordIngestResult = jest.fn().mockResolvedValue(undefined);
   const createTask = jest.fn(async (task: { title: string }) => ({
     issueUrl: 'https://github.com/example/tasks/issues/9',
@@ -459,6 +459,91 @@ describe('serveInboundMessageIngest', () => {
     expect(gmailPulls).toBeGreaterThanOrEqual(5);
     expect(gmailPulls).toBeLessThanOrEqual(7);
   });
+
+  it('does not post the same message again when the serve loop restarts after posting', async () => {
+    const persistedProcessedKeys = new Set<string>();
+    const first = fakes(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        if (firstGmailPulls++ === 0) return [notification('h1')];
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      persistedProcessedKeys,
+    );
+    let firstGmailPulls = 0;
+    first.triageRun.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        first.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(first.createTask).toHaveBeenCalledTimes(1);
+
+    const second = fakes(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        if (secondGmailPulls++ === 0) return [notification('h2')];
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      persistedProcessedKeys,
+    );
+    let secondGmailPulls = 0;
+    second.triageRun.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        second.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(second.createTask).not.toHaveBeenCalled();
+  }, 120000);
 
   it('waits for the rate-limit window when Gmail batch handling is rate limited', async () => {
     let gmailPulls = 0;
