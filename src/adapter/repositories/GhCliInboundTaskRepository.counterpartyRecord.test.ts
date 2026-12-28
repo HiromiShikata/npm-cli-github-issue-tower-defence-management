@@ -247,6 +247,83 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     ]);
   });
 
+  it('records the labelled recipient address from a send line with received-mail wording', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 89,
+          state: 'open',
+          createdAt: '2026-12-01T09:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: '2026-12-01T10:00:00Z 宛先は taro@client-a.example、CC は ours@own-mailbox.example です。件名は「Re: 見積もり」で送りました。',
+              createdAt: '2026-12-01T10:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'client-a.example' }],
+      ownDomains,
+    );
+
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]?.recordedCounterpartyKeys?.[0]).toMatchObject({
+      recipientAddress: 'taro@client-a.example',
+    });
+  });
+
+  it('keeps each destination address with its own domain', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 90,
+          state: 'open',
+          createdAt: '2026-12-01T09:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: [
+                '2026-12-01T10:00:00Z 宛先: taro@client-a.example、backup@client-b.example、送信先: jiro@client-b.example',
+                '件名は「見積もり」で送りました。',
+              ].join(' '),
+              createdAt: '2026-12-01T10:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [
+        { kind: 'emailDomain', value: 'client-a.example' },
+        { kind: 'emailDomain', value: 'client-b.example' },
+      ],
+      ownDomains,
+    );
+
+    expect(
+      tasks[0]?.recordedCounterpartyKeys?.map((record) => ({
+        key: record.key,
+        recipientAddress: record.recipientAddress,
+      })),
+    ).toEqual([
+      {
+        key: { kind: 'emailDomain', value: 'client-a.example' },
+        recipientAddress: 'taro@client-a.example',
+      },
+      {
+        key: { kind: 'emailDomain', value: 'client-b.example' },
+        recipientAddress: 'jiro@client-b.example',
+      },
+    ]);
+  });
+
   it('uses the send-record comment creation time when it is posted at 13:20Z after the 13:10Z receipt', async () => {
     const queries: string[] = [];
     const tasks = await repositoryFor(
@@ -421,10 +498,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
         ownDomains,
       );
 
-      if (testCase.expected === undefined)
-        expect(tasks[0]?.recordedCounterpartyKeys?.[0]).not.toHaveProperty(
-          'recipientAddress',
-        );
+      if (testCase.expected === undefined) expect(tasks).toEqual([]);
       else
         expect(tasks[0]?.recordedCounterpartyKeys?.[0]).toMatchObject({
           recipientAddress: testCase.expected,
@@ -618,7 +692,8 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       },
     ];
 
-    const actualIssueNumbersByCase: { name: string; issueNumbers: number[] }[] = [];
+    const actualIssueNumbersByCase: { name: string; issueNumbers: number[] }[] =
+      [];
     for (const testCase of cases) {
       const queries: string[] = [];
       const tasks = await repositoryFor(

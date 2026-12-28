@@ -5,6 +5,7 @@ import {
   counterpartyKeysOfInboundMessage,
   counterpartyRecordCandidatesOf,
   counterpartyRecordOwnerIssueUrls,
+  isReceivedMailDescriptionLine,
   isInboundTaskTextMentioningCounterparty,
 } from './inboundCounterpartyKey';
 import type { CounterpartyKey } from './inboundCounterpartyKey';
@@ -269,6 +270,78 @@ describe('counterparty keys of inbound messages', () => {
 });
 
 describe('counterparty keys in record text', () => {
+  it('keeps destinations when send records also describe received mail', () => {
+    const cases: { line: string; expected: CounterpartyKey[] }[] = [
+      {
+        line: '2026-12-01T10:00:00Z 宛先は taro@client-a.example、CC は ours@own-mailbox.example です。件名は「Re: 見積もり」で送りました。',
+        expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
+      },
+      {
+        line: '- 送った文面: 宛先 taro@client-a.example、件名「見積もりの件」 2026-12-01T10:00:00Z',
+        expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
+      },
+      {
+        line: '2026-12-01T10:00:00Z に taro@client-a.example へ送った「お願い」があります。同社からの返事は届いていません',
+        expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
+      },
+      {
+        line: '2026-12-01T10:00:00Z taro@client-a.example に送信済み。返信を受信したら進める',
+        expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
+      },
+      {
+        line: '2026-12-01T10:00:00Z 株式会社サンプル商事へ送信した。返事を受信したら進める',
+        expected: [{ kind: 'companyName', value: 'サンプル商事' }],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(isReceivedMailDescriptionLine(testCase.line)).toBe(false);
+      expect(counterpartyKeysInRecordText(testCase.line, ownDomains)).toEqual(
+        testCase.expected,
+      );
+    }
+  });
+
+  it('rejects received descriptions without a destination send context', () => {
+    const cases: { line: string; expected: CounterpartyKey[] }[] = [
+      {
+        line: '> 宛先: taro@client-a.example',
+        expected: [],
+      },
+      {
+        line: '差出人: taro@client-a.example 宛先: ours@own-mailbox.example',
+        expected: [],
+      },
+      {
+        line: '2026-12-01T10:00:00Z 受信: taro@client-a.example からの見積もり依頼',
+        expected: [],
+      },
+      {
+        line: 'Gmail を「to:taro@client-a.example」で検索し、受信は 0 件',
+        expected: [],
+      },
+      {
+        line: 'taro@client-a.example に届いた通知',
+        expected: [],
+      },
+      {
+        line: '件名: 「株式会社サンプル商事」からの返事',
+        expected: [],
+      },
+      {
+        line: '2026-12-01T10:00:00Z > taro@client-a.example',
+        expected: [],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(isReceivedMailDescriptionLine(testCase.line)).toBe(true);
+      expect(counterpartyKeysInRecordText(testCase.line, ownDomains)).toEqual(
+        testCase.expected,
+      );
+    }
+  });
+
   it('filters received-notice descriptions by each rule for every key type', () => {
     const cases: { text: string; expected: CounterpartyKey[] }[] = [
       {
