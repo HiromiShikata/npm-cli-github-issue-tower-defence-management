@@ -600,7 +600,7 @@ describe('InTmuxByHumanSessionReconcileUseCase', () => {
       });
       const issueRepository = createFakeIssueStateRepository();
       issueRepository.get = jest.fn().mockResolvedValue(
-        liveStatus === null ? null : { ...issue, status: liveStatus },
+        { ...issue, status: liveStatus },
       );
       const useCase = new InTmuxByHumanSessionReconcileUseCase(
         repository,
