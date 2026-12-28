@@ -409,6 +409,11 @@ describe('wrapWithRateLimitWriteQueue', () => {
     const replayTarget = {
       postComment: jest.fn().mockRejectedValue(replayError),
     };
+    const expectedReplayResult: Record<string, unknown> = {
+      sent: 0,
+      failed: 1,
+      waitingUntil: expect.any(String),
+    };
     await expect(
       resendQueuedRateLimitWrites({
         queue,
@@ -416,13 +421,7 @@ describe('wrapWithRateLimitWriteQueue', () => {
         now: () => new Date(RESET_AT),
         log: () => undefined,
       }),
-    ).resolves.toEqual(
-      expect.objectContaining({
-        sent: 0,
-        failed: 1,
-        waitingUntil: expect.any(String),
-      }),
-    );
+    ).resolves.toEqual(expect.objectContaining(expectedReplayResult));
     expect(queue.list()).toHaveLength(1);
     expect(queue.list()[0]?.resendAttempts).toBe(0);
   });

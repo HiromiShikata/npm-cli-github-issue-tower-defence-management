@@ -216,18 +216,23 @@ describe('raw REST rate-limit responses', () => {
         now: () => new Date('2026-10-25T00:00:00.000Z'),
         log: () => undefined,
       });
-      const operation = () => wrapped[methodName]('issue-1', 'value');
+      const callWrapped: Record<
+        string,
+        (...args: unknown[]) => Promise<unknown>
+      > = wrapped;
+      const operation = () => callWrapped[methodName]('issue-1', 'value');
 
       const result: unknown =
         methodName === 'updateIssue'
           ? await invokeWithWriteContext(methodName, operation)
           : await operation();
 
-      expect(result).toEqual({
+      const expectedResult: Record<string, unknown> = {
         ok: true,
         queued: true,
         queueEntryId: expect.any(String),
-      });
+      };
+      expect(result).toEqual(expectedResult);
       expect(queue.list()).toEqual([
         expect.objectContaining({
           method: methodName,
@@ -256,9 +261,13 @@ describe('raw REST rate-limit responses', () => {
         now: () => new Date('2026-10-25T00:00:00.000Z'),
         log: () => undefined,
       });
+      const callWrapped: Record<
+        string,
+        (...args: unknown[]) => Promise<unknown>
+      > = wrapped;
 
       const result: unknown = await invokeWithWriteContext(methodName, () =>
-        wrapped[methodName]('issue-1', 'value'),
+        callWrapped[methodName]('issue-1', 'value'),
       );
 
       expect(result).toEqual({
@@ -304,9 +313,13 @@ describe('raw REST rate-limit responses', () => {
           now: () => new Date('2026-10-25T00:00:00.000Z'),
           log: () => undefined,
         });
+        const callWrapped: Record<
+          string,
+          (...args: unknown[]) => Promise<unknown>
+        > = wrapped;
 
         const result: unknown = await invokeWithWriteContext(methodName, () =>
-          wrapped[methodName]('issue-1', 'value'),
+          callWrapped[methodName]('issue-1', 'value'),
         );
 
         expect(result).toEqual(
@@ -339,10 +352,14 @@ describe('raw REST rate-limit responses', () => {
           now: () => new Date('2026-10-25T00:00:00.000Z'),
           log: () => undefined,
         });
+        const callWrapped: Record<
+          string,
+          (...args: unknown[]) => Promise<unknown>
+        > = wrapped;
 
         await expect(
           invokeWithWriteContext(methodName, () =>
-            wrapped[methodName]('issue-1', 'value'),
+            callWrapped[methodName]('issue-1', 'value'),
           ),
         ).rejects.toBe(error);
         expect(queue.list()).toEqual([]);
@@ -411,8 +428,12 @@ describe('retryable console writes', () => {
       now: () => new Date('2026-10-25T00:00:00.000Z'),
       log: () => undefined,
     });
+    const callWrapped: Record<
+      string,
+      (...args: unknown[]) => Promise<unknown>
+    > = wrapped;
 
-    await expect(wrapped[methodName]('first')).resolves.toEqual(
+    await expect(callWrapped[methodName]('first')).resolves.toEqual(
       expect.objectContaining({ ok: true, queued: true }),
     );
     const resendTarget = {
@@ -464,8 +485,12 @@ describe('project-field rate-limit writes', () => {
         now: () => new Date('2026-10-25T00:00:00.000Z'),
         log: () => undefined,
       });
+      const callWrapped: Record<
+        string,
+        (...args: unknown[]) => Promise<unknown>
+      > = wrapped;
 
-      const result: unknown = await wrapped[methodName](
+      const result: unknown = await callWrapped[methodName](
         'project-item',
         'new-value',
       );
@@ -502,11 +527,15 @@ describe('story list rate-limit replay', () => {
       now: () => new Date('2026-10-25T00:00:00.000Z'),
       log: () => undefined,
     });
+    const callWrapped: Record<
+      string,
+      (...args: unknown[]) => Promise<unknown>
+    > = wrapped;
     const originalArguments = ['project-item', ['story-a', 'story-b']];
 
-    await expect(wrapped.updateStoryList(...originalArguments)).resolves.toEqual(
-      expect.objectContaining({ ok: true, queued: true }),
-    );
+    await expect(
+      callWrapped.updateStoryList(...originalArguments),
+    ).resolves.toEqual(expect.objectContaining({ ok: true, queued: true }));
 
     const resendTarget = {
       updateStoryList: jest.fn().mockResolvedValue(undefined),
@@ -560,8 +589,12 @@ describe('all other console writes', () => {
       now: () => new Date('2026-10-25T00:00:00.000Z'),
       log: () => undefined,
     });
+    const callWrapped: Record<
+      string,
+      (...args: unknown[]) => Promise<unknown>
+    > = wrapped;
 
-    await expect(wrapped[methodName]('first')).resolves.toEqual(
+    await expect(callWrapped[methodName]('first')).resolves.toEqual(
       expect.objectContaining({ ok: true, queued: true }),
     );
     const resendTarget = {

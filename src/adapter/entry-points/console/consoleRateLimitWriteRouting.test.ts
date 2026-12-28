@@ -120,7 +120,9 @@ describe('createLiveIssueReplayGuard', () => {
         args: [{}, { title: 'T2' }],
       });
       const guard = createLiveIssueReplayGuardTyped({
-        readLiveIssue: jest.fn().mockResolvedValue(liveIssue({ title: liveTitle })),
+        readLiveIssue: jest
+          .fn()
+          .mockResolvedValue(liveIssue({ title: liveTitle })),
         resolveTarget: () => ({ createCommentByUrl }),
         log: () => undefined,
       });
