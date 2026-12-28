@@ -567,7 +567,10 @@ export const serveInboundMessageIngest = async (
     label: string,
     source: Source,
     pull: () => Promise<InboundPushDelivery[]>,
-    handle: (deliveries: InboundPushDelivery[]) => Promise<void>,
+    handle: (
+      deliveries: InboundPushDelivery[],
+      pullTiming: { pullStartedAtIso: string; pullEndedAtIso: string },
+    ) => Promise<void>,
   ): Promise<void> => {
     const guard = guarded(label, source);
     const batches = new Set<Promise<void>>();
@@ -584,6 +587,7 @@ export const serveInboundMessageIngest = async (
         const activeCapWait = activeNewTaskCapWait;
         if (activeCapWait !== null) await activeCapWait;
         let deliveries: InboundPushDelivery[];
+        const pullStartedAtIso = new Date().toISOString();
         try {
           deliveries = await pull();
         } catch (error: unknown) {
@@ -591,7 +595,11 @@ export const serveInboundMessageIngest = async (
           await sleep(guard.failure(error));
           continue;
         }
-        const batch = handle(deliveries)
+        const pullEndedAtIso = new Date().toISOString();
+        const batch = handle(deliveries, {
+          pullStartedAtIso,
+          pullEndedAtIso,
+        })
           .then(() => {
             guard.success();
             return waitForNewTaskCap();
@@ -625,7 +633,8 @@ export const serveInboundMessageIngest = async (
           'Gmail pull',
           'gmail',
           () => pull(config.gmail.subscriptionName),
-          (deliveries) => serve.handleGmailDeliveries(deliveries),
+          (deliveries, pullTiming) =>
+            serve.handleGmailDeliveries(deliveries, pullTiming),
         ),
         DRY_RUN_PULL_TIMEOUT_MILLISECONDS,
       ),
@@ -634,7 +643,8 @@ export const serveInboundMessageIngest = async (
           'Chat pull',
           'chat',
           () => pull(config.chat.subscriptionPullName),
-          (deliveries) => serve.handleChatDeliveries(deliveries),
+          (deliveries, pullTiming) =>
+            serve.handleChatDeliveries(deliveries, pullTiming),
         ),
         DRY_RUN_PULL_TIMEOUT_MILLISECONDS,
       ),
@@ -749,13 +759,15 @@ export const serveInboundMessageIngest = async (
     'Gmail pull',
     'gmail',
     () => pull(config.gmail.subscriptionName),
-    (deliveries) => serve.handleGmailDeliveries(deliveries),
+    (deliveries, pullTiming) =>
+      serve.handleGmailDeliveries(deliveries, pullTiming),
   );
   void createPullLoop(
     'Chat pull',
     'chat',
     () => pull(config.chat.subscriptionPullName),
-    (deliveries) => serve.handleChatDeliveries(deliveries),
+    (deliveries, pullTiming) =>
+      serve.handleChatDeliveries(deliveries, pullTiming),
   );
   interval('Gmail sweep', config.sweepIntervalMinutes, 'gmail', () =>
     serve.sweepGmail(),

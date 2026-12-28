@@ -2,7 +2,7 @@ import { inboundStageTimingLine } from './inboundStageTimingLine';
 import type { InboundStageTimingInput } from './inboundStageTimingLine';
 
 describe('inboundStageTimingLine', () => {
-  it.each([
+  it.each<{ name: string; input: InboundStageTimingInput }>([
     {
       name: 'Gmail with every timestamp',
       input: {
@@ -11,6 +11,11 @@ describe('inboundStageTimingLine', () => {
         publishTimeIso: '2026-12-24T02:59:00Z',
         receivedAtIso: '2026-12-24T03:00:01Z',
         historyFetchedAtIso: '2026-12-24T03:00:02Z',
+        pullStartedAtIso: '2026-12-24T02:59:59Z',
+        pullEndedAtIso: '2026-12-24T03:00:00Z',
+        lockAcquiredAtIso: '2026-12-24T03:00:01Z',
+        candidateSearchStartedAtIso: '2026-12-24T03:00:02Z',
+        candidateSearchEndedAtIso: '2026-12-24T03:00:02Z',
         triageStartedAtIso: '2026-12-24T03:00:03Z',
         triageEndedAtIso: '2026-12-24T03:00:04Z',
         githubWrittenAtIso: '2026-12-24T03:00:05Z',
@@ -26,6 +31,11 @@ describe('inboundStageTimingLine', () => {
         publishTimeIso: '2026-12-24T02:59:00Z',
         receivedAtIso: '2026-12-24T03:00:01Z',
         historyFetchedAtIso: null,
+        pullStartedAtIso: null,
+        pullEndedAtIso: null,
+        lockAcquiredAtIso: null,
+        candidateSearchStartedAtIso: null,
+        candidateSearchEndedAtIso: null,
         triageStartedAtIso: '2026-12-24T03:00:02Z',
         triageEndedAtIso: '2026-12-24T03:00:03Z',
         githubWrittenAtIso: null,
@@ -41,6 +51,11 @@ describe('inboundStageTimingLine', () => {
         publishTimeIso: '2026-12-24T02:59:00Z',
         receivedAtIso: '2026-12-24T03:00:01Z',
         historyFetchedAtIso: '2026-12-24T03:00:02Z',
+        pullStartedAtIso: null,
+        pullEndedAtIso: null,
+        lockAcquiredAtIso: null,
+        candidateSearchStartedAtIso: null,
+        candidateSearchEndedAtIso: null,
         triageStartedAtIso: null,
         triageEndedAtIso: null,
         githubWrittenAtIso: null,
@@ -56,6 +71,11 @@ describe('inboundStageTimingLine', () => {
         publishTimeIso: '2026-12-24T02:59:00Z',
         receivedAtIso: '2026-12-24T03:00:01Z',
         historyFetchedAtIso: null,
+        pullStartedAtIso: null,
+        pullEndedAtIso: null,
+        lockAcquiredAtIso: null,
+        candidateSearchStartedAtIso: null,
+        candidateSearchEndedAtIso: null,
         triageStartedAtIso: '2026-12-24T03:00:02Z',
         triageEndedAtIso: '2026-12-24T03:00:03Z',
         githubWrittenAtIso: null,
@@ -71,6 +91,11 @@ describe('inboundStageTimingLine', () => {
         publishTimeIso: '',
         receivedAtIso: '2026-12-24T03:00:01Z',
         historyFetchedAtIso: null,
+        pullStartedAtIso: null,
+        pullEndedAtIso: null,
+        lockAcquiredAtIso: null,
+        candidateSearchStartedAtIso: null,
+        candidateSearchEndedAtIso: null,
         triageStartedAtIso: null,
         triageEndedAtIso: null,
         githubWrittenAtIso: null,

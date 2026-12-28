@@ -261,6 +261,15 @@ const isInboundStageTimingInput = (
   typeof value.receivedAtIso === 'string' &&
   (value.historyFetchedAtIso === null ||
     typeof value.historyFetchedAtIso === 'string') &&
+  (value.pullStartedAtIso === null ||
+    typeof value.pullStartedAtIso === 'string') &&
+  (value.pullEndedAtIso === null || typeof value.pullEndedAtIso === 'string') &&
+  (value.lockAcquiredAtIso === null ||
+    typeof value.lockAcquiredAtIso === 'string') &&
+  (value.candidateSearchStartedAtIso === null ||
+    typeof value.candidateSearchStartedAtIso === 'string') &&
+  (value.candidateSearchEndedAtIso === null ||
+    typeof value.candidateSearchEndedAtIso === 'string') &&
   (value.triageStartedAtIso === null ||
     typeof value.triageStartedAtIso === 'string') &&
   (value.triageEndedAtIso === null ||
@@ -284,7 +293,10 @@ const parsedLine = (lines: string[]): InboundStageTimingInput => {
 describe('ServeInboundMessagesUseCase stage timing', () => {
   it('writes Gmail stage timing for a processed message with ordered fake-clock timestamps', async () => {
     const fakes = harness();
-    await fakes.useCase.handleGmailDeliveries([gmailDelivery()]);
+    await fakes.useCase.handleGmailDeliveries([gmailDelivery()], {
+      pullStartedAtIso: '2026-12-24T02:58:00Z',
+      pullEndedAtIso: '2026-12-24T02:59:00Z',
+    });
     const line = parsedLine(fakes.lines);
     expect(line).toEqual(
       expect.objectContaining({
@@ -294,6 +306,11 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
       }),
     );
     expect(typeof line.historyFetchedAtIso).toBe('string');
+    expect(line.pullStartedAtIso).toBe('2026-12-24T02:58:00Z');
+    expect(line.pullEndedAtIso).toBe('2026-12-24T02:59:00Z');
+    expect(typeof line.lockAcquiredAtIso).toBe('string');
+    expect(typeof line.candidateSearchStartedAtIso).toBe('string');
+    expect(typeof line.candidateSearchEndedAtIso).toBe('string');
     expect(typeof line.triageStartedAtIso).toBe('string');
     expect(typeof line.triageEndedAtIso).toBe('string');
     const ordered = [
@@ -314,6 +331,8 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
     const fakes = harness();
     await fakes.useCase.handleChatDeliveries([chatDelivery()]);
     expect(parsedLine(fakes.lines).historyFetchedAtIso).toBeNull();
+    expect(parsedLine(fakes.lines).pullStartedAtIso).toBeNull();
+    expect(parsedLine(fakes.lines).pullEndedAtIso).toBeNull();
   });
 
   it.each([
@@ -341,6 +360,9 @@ describe('ServeInboundMessagesUseCase stage timing', () => {
     const line = parsedLine(fakes.lines);
     expect(line.triageStartedAtIso).toBeNull();
     expect(line.triageEndedAtIso).toBeNull();
+    expect(typeof line.lockAcquiredAtIso).toBe('string');
+    expect(line.candidateSearchStartedAtIso).toBeNull();
+    expect(line.candidateSearchEndedAtIso).toBeNull();
   });
 
   it('continues processing when the stage timing writer fails', async () => {
