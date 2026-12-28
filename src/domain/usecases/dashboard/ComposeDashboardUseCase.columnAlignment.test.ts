@@ -3,7 +3,6 @@ import {
   ComposeDashboardInput,
   ComposeDashboardUseCase,
   SEVEN_DAY_UTILIZATION_COLUMN_START,
-  TOKEN_SESSION_COLUMN_START,
   formatTokenRowLine,
   formatTokenSectionHeaderLine,
   formatTokenSessionTotalLine,
