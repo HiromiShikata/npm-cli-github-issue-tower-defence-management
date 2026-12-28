@@ -171,19 +171,23 @@ describe('ConsolePage held story writes', () => {
     for (const testCase of cases) {
       queuedActions.length = 0;
       const view = await renderStories();
-      testCase.submit(view);
-      const action = queuedActions.at(-1);
-      if (action?.commitWithActionId === undefined) throw new Error('story action was not queued');
-      const commitWithActionId = action.commitWithActionId;
-      global.fetch = jest.fn(async () => {
-        throw new TypeError('offline');
-      }) as unknown as typeof fetch;
-      await act(async () => {
-        await expect(
-          commitWithActionId(0, String(action.offline?.[0]?.id)),
-        ).rejects.toThrow('offline');
-      });
-      expect(view.getByText(testCase.expected)).toBeInTheDocument();
+      try {
+        testCase.submit(view);
+        const action = queuedActions.at(-1);
+        if (action?.commitWithActionId === undefined) throw new Error('story action was not queued');
+        const commitWithActionId = action.commitWithActionId;
+        global.fetch = jest.fn(async () => {
+          throw new TypeError('offline');
+        }) as unknown as typeof fetch;
+        await act(async () => {
+          await expect(
+            commitWithActionId(0, String(action.offline?.[0]?.id)),
+          ).rejects.toThrow('offline');
+        });
+        expect(view.getByText(testCase.expected)).toBeInTheDocument();
+      } finally {
+        view.unmount();
+      }
     }
   });
 
