@@ -59,6 +59,7 @@ import {
   removePersistedConsoleAction,
   retryFailedPersistedConsoleAction,
   sendableSubmitsInPressOrder,
+  subscribeConsoleActionQueueChanged,
   setPersistedSubmitFailureHandler,
   subscribeConsoleActionDelivered,
   whenConsoleActionQueueHydrated,
@@ -510,6 +511,11 @@ export const useConsoleActionQueue = (
         setError((prev) => removeDeliveredActionFromErrors(prev, delivered.id));
       }),
     [clearPersistedActionFailureHandler],
+  );
+
+  useEffect(
+    () => subscribeConsoleActionQueueChanged(syncPersistedSubmits),
+    [syncPersistedSubmits],
   );
 
   useEffect(() => {

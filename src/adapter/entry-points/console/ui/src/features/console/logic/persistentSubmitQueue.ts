@@ -43,11 +43,20 @@ export type PersistentSubmitQueue<T extends PersistentSubmitEntry> = {
 const isPending = (entry: PersistentSubmitEntry): boolean =>
   entry.failedReason === undefined;
 
-const deliveryKeyOf = (entry: PersistentSubmitEntry): string => {
+export const deliveryKeyOf = (entry: PersistentSubmitEntry): string => {
   if ('projectItemId' in entry && typeof entry.projectItemId === 'string') {
     return entry.projectItemId;
   }
-  return 'story';
+  if (
+    'apiPath' in entry &&
+    typeof entry.apiPath === 'string' &&
+    /^\/api\/(addstory|deletestory|renamestory|reorderstory|sortstoriesbycolor|storycolor|storydescription)$/.test(
+      entry.apiPath,
+    )
+  ) {
+    return 'story';
+  }
+  return entry.id;
 };
 
 const updateEntry = <T extends PersistentSubmitEntry>(
@@ -125,16 +134,6 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
     };
-    const keys = [
-      ...new Set(
-        store
-          .load()
-          .filter((entry) => isPending(entry) && !deferredIds.has(entry.id))
-          .map((entry) => deliveryKeyOf(entry)),
-      ),
-    ];
-    const outcomes = await Promise.all(keys.map((key) => runLane(key)));
-    if (outcomes.includes('offline')) return 'offline';
     for (;;) {
       const nextKeys = [
         ...new Set(

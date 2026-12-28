@@ -1762,7 +1762,6 @@ const validateAcceptedConsoleAction = (
 };
 
 const consoleItemOperationQueues = new Map<string, Promise<void>>();
-const consoleItemQueueAliases = new Map<string, string>();
 
 const itemOperationIdentifiersOf = (body: Record<string, unknown>): string[] =>
   ['projectItemId', 'itemUrl', 'issueUrl', 'url']
@@ -1778,25 +1777,22 @@ const queueConsoleItemOperation = <T>(
 ): Promise<T> => {
   const identifiers = itemOperationIdentifiersOf(body);
   if (identifiers.length === 0) return operation();
-  const existingKey = identifiers
-    .map((identifier) => consoleItemQueueAliases.get(identifier))
-    .find((key): key is string => key !== undefined);
-  const key = existingKey ?? identifiers[0];
-  for (const identifier of identifiers) {
-    consoleItemQueueAliases.set(identifier, key);
-  }
-  const previous = consoleItemOperationQueues.get(key) ?? Promise.resolve();
-  const queued = previous.catch(() => undefined).then(operation);
+  const previous = identifiers.map(
+    (identifier) => consoleItemOperationQueues.get(identifier) ?? Promise.resolve(),
+  );
+  const queued = Promise.all(previous).then(operation);
   const lane = queued.then(
     () => undefined,
     () => undefined,
   );
-  consoleItemOperationQueues.set(key, lane);
-  void lane.then(() => {
-    if (consoleItemOperationQueues.get(key) === lane) {
-      consoleItemOperationQueues.delete(key);
-    }
-  });
+  for (const identifier of identifiers) {
+    consoleItemOperationQueues.set(identifier, lane);
+    void lane.then(() => {
+      if (consoleItemOperationQueues.get(identifier) === lane) {
+        consoleItemOperationQueues.delete(identifier);
+      }
+    });
+  }
   return queued;
 };
 
@@ -1826,7 +1822,7 @@ const dispatchOperation = (
     case '/api/upload':
       return handleAttachmentUpload(context, body);
     case '/api/createissue':
-      return handleCreateIssue(context, body);
+      return queueConsoleItemOperation(body, () => handleCreateIssue(context, body));
     case '/api/createtaskstatus':
       return handleCreateTaskStatus(context, body);
     case '/api/actionstatus':
@@ -2099,40 +2095,34 @@ const handleOperationApi = async (
           body: current.body.result,
         };
       }
-      const backgroundOperation = dispatchOperation(
-        context,
-        options.resolveGithubToken ?? null,
-        requestPath,
-        body,
-      );
-      if (backgroundOperation === null) return null;
-      void backgroundOperation
-        .then((result) => {
-          receipt?.writeCompleted(
-            result?.statusCode === 502 &&
-              isRecord(result.body) &&
-              result.body.ok === false
-              ? 500
-              : (result?.statusCode ?? 500),
-            result?.statusCode === undefined ||
-              result.statusCode >= 400 ||
-              (isRecord(result.body) && result.body.ok === false),
-          );
-          if (result?.backgroundTask !== undefined) {
-            void result.backgroundTask.catch((error: unknown) =>
-              console.error(
-                '[console-operation] background task failed:',
-                error,
-              ),
-            );
-          }
-        })
-        .catch((error: unknown) =>
-          console.error(
-            '[console-operation] accepted operation failed:',
-            error,
-          ),
+      const executeOperation = (): Promise<{
+        statusCode: number;
+        body: unknown;
+      } | null> =>
+        runConsoleOperationOnce(
+          context,
+          body.actionId,
+          (attemptContext) =>
+            dispatchOperation(
+              attemptContext,
+              options.resolveGithubToken ?? null,
+              requestPath,
+              body,
+            ),
         );
+      if (actionStateOf(current.body) === 'completed') {
+        const result = await executeOperation();
+        if (result === null) return null;
+        return result;
+      }
+      void executeOperation().then((result) => {
+        if (result === null) return;
+        receipt?.writeCompleted(
+          result.statusCode,
+          result.statusCode >= 400 ||
+            (isRecord(result.body) && result.body.ok === false),
+        );
+      });
       return {
         statusCode: 200,
         body: { ok: true, state: 'in_progress', actionId: body.actionId },

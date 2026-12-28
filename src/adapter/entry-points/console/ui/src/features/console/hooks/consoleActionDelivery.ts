@@ -33,6 +33,7 @@ import {
 import { isBlockedByHeldUploadWait } from '../logic/heldUploadWait';
 import {
   createPersistentSubmitQueue,
+  deliveryKeyOf,
   type PersistentSubmitFailureKind,
   type PersistentSubmitFlushOutcome,
 } from '../logic/persistentSubmitQueue';
@@ -149,6 +150,18 @@ export const notifyConsolePersistedSubmitFailure = (
 };
 
 const acceptedSubmitIds = new Set<string>();
+const consoleActionQueueChangedListeners = new Set<() => void>();
+
+export const subscribeConsoleActionQueueChanged = (
+  listener: () => void,
+): (() => void) => {
+  consoleActionQueueChangedListeners.add(listener);
+  return () => consoleActionQueueChangedListeners.delete(listener);
+};
+
+const notifyConsoleActionQueueChanged = (): void => {
+  for (const listener of consoleActionQueueChangedListeners) listener();
+};
 
 export type PersistedSubmitFailureHandler = (
   action: ConsoleOfflineQueuedAction,
@@ -386,13 +399,13 @@ export const sendableSubmitsInPressOrder = (): ConsoleOfflineQueuedAction[] => {
   const heldKeys = new Set(
     persisted
       .filter((action) => heldSubmitIds.has(action.id))
-      .map((action) => action.projectItemId ?? action.id),
+      .map((action) => deliveryKeyOf(action)),
   );
   return persisted.filter(
     (action) =>
       !heldSubmitIds.has(action.id) &&
       !acceptedSubmitIds.has(action.id) &&
-      !heldKeys.has(action.projectItemId ?? action.id),
+      !heldKeys.has(deliveryKeyOf(action)),
   );
 };
 
@@ -920,9 +933,13 @@ export const deliverPersistedConsoleAction = async (
     submitKeepalive = keepalive;
     const result = await deliverUntilAnsweredOrOffline(action);
     acceptedSubmitIds.delete(action.id);
+      notifyConsoleActionQueueChanged();
     removePersistedConsoleAction(action.id, 'delivered');
     return result;
   } catch (error) {
+      if (acceptedSubmitIds.delete(action.id)) {
+        notifyConsoleActionQueueChanged();
+      }
     inFlightActionIds.delete(action.id);
     throw error;
   }
@@ -952,6 +969,7 @@ const deliverUntilAnsweredOrOffline = async (
         const result = await deliverConsoleAction(action, submitKeepalive);
         if (isAcceptedActionResponse(result)) {
           acceptedSubmitIds.add(action.id);
+          notifyConsoleActionQueueChanged();
           sendNeeded = false;
           continue;
         }
@@ -1051,7 +1069,14 @@ const persistedSubmitQueue =
     },
     deliver: async (action) => {
       await awaitPersistedConsoleAction(action.id);
-      await deliverUntilAnsweredOrOffline(action);
+      try {
+        await deliverUntilAnsweredOrOffline(action);
+      } catch (error) {
+        if (acceptedSubmitIds.delete(action.id)) {
+          notifyConsoleActionQueueChanged();
+        }
+        throw error;
+      }
       acceptedSubmitIds.delete(action.id);
       removePersistedConsoleAction(action.id, 'delivered');
       try {

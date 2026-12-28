@@ -960,9 +960,19 @@ const readOperationErrorReason = async (response: Response): Promise<string> =>
     response.status,
   );
 
-const readCreateIssueActionStatus = async (
+const ACTION_STATUS_POLL_INTERVAL_MS = 500;
+const ACTION_IN_PROGRESS_MAX_WAIT_MS = 300_000;
+
+type ConsoleActionStatusWaitResult =
+  | { state: 'completed'; result: unknown }
+  | { state: 'failed'; error: string; result?: unknown }
+  | { state: 'legacy'; payload: unknown };
+
+const waitForConsoleActionStatus = async (
   actionId: string,
-): Promise<unknown> => {
+  resend: () => Promise<unknown>,
+): Promise<ConsoleActionStatusWaitResult> => {
+  const startedAt = Date.now();
   for (;;) {
     const response = await fetch('/api/actionstatus', {
       method: 'POST',
@@ -970,9 +980,57 @@ const readCreateIssueActionStatus = async (
       body: JSON.stringify({ actionId }),
     });
     const payload = JSON.parse(await readOperationRawBody(response)) as unknown;
-    if (!isRecord(payload) || payload.state !== 'in_progress') return payload;
-    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    if (!isRecord(payload)) return { state: 'legacy', payload };
+    if (payload.state === 'completed' && 'result' in payload) {
+      return { state: 'completed', result: payload.result };
+    }
+    if (payload.state === 'failed') {
+      return {
+        state: 'failed',
+        error: typeof payload.error === 'string' ? payload.error : 'Action failed',
+        ...(payload.result === undefined ? {} : { result: payload.result }),
+      };
+    }
+    if (payload.state === 'unknown') {
+      const resent = await resend();
+      if (!isRecord(resent) || resent.state !== 'in_progress') {
+        return { state: 'legacy', payload: resent };
+      }
+    }
+    if (Date.now() - startedAt >= ACTION_IN_PROGRESS_MAX_WAIT_MS) {
+      throw new Error(
+        `Action is still in progress after ${ACTION_IN_PROGRESS_MAX_WAIT_MS} ms`,
+      );
+    }
+    await new Promise<void>((resolve) =>
+      setTimeout(resolve, ACTION_STATUS_POLL_INTERVAL_MS),
+    );
   }
+};
+
+const postConsoleOperationPayload = async (
+  apiPath: string,
+  requestBody: Record<string, unknown>,
+): Promise<unknown> => {
+  const response = await fetch(apiPath, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(requestBody),
+  });
+  const raw = await readOperationRawBody(response);
+  const payload = parseJsonRecord(raw);
+  if (!response.ok || payload === null || payload.ok === false) {
+    if (payload === null && raw.length === 0) JSON.parse(raw);
+    throw new ConsoleOperationRejectedError(
+      operationErrorReasonFrom(raw, response.status),
+      payload !== null && typeof payload.commentPosted === 'boolean'
+        ? payload.commentPosted
+        : null,
+      response.status,
+      payload,
+    );
+  }
+  return payload;
 };
 
 export const postConsoleOperation = async <T extends Record<string, unknown>>(
@@ -985,47 +1043,35 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
     body.actionId.length > 0
       ? { ...body, acceptsInProgress: true }
       : body;
-  const response = await fetch(apiPath, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(requestBody),
-  });
-  if (!response.ok) {
-    const raw = await readOperationRawBody(response);
+  const payload = await postConsoleOperationPayload(apiPath, requestBody);
+  const accepted =
+    isRecord(payload) &&
+    payload.state === 'in_progress' &&
+    typeof payload.actionId === 'string';
+  const acceptedActionId =
+    isRecord(payload) && typeof payload.actionId === 'string'
+      ? payload.actionId
+      : null;
+  const finalPayload = accepted
+    ? await waitForConsoleActionStatus(acceptedActionId as string, () =>
+        postConsoleOperationPayload(apiPath, requestBody),
+      )
+    : { state: 'legacy' as const, payload };
+  if (finalPayload.state === 'failed') {
     throw new ConsoleOperationRejectedError(
-      operationErrorReasonFrom(raw, response.status),
-      typeof parseJsonRecord(raw)?.commentPosted === 'boolean'
-        ? (parseJsonRecord(raw)?.commentPosted as boolean)
-        : null,
-      response.status,
-      parseJsonRecord(raw),
+      finalPayload.error,
+      null,
+      500,
+      isRecord(finalPayload.result) ? finalPayload.result : null,
     );
   }
-  const raw = await readOperationRawBody(response);
-  const payload = parseJsonRecord(raw);
-  if (payload === null || payload.ok === false) {
-    if (payload === null && raw.length === 0) {
-      JSON.parse(raw);
-    }
-    const error =
-      payload !== null && typeof payload.error === 'string'
-        ? payload.error
-        : `HTTP ${response.status}`;
-    const reset =
-      payload !== null && typeof payload.rateLimitResetAt === 'string'
-        ? `; Rate limit resets at ${payload.rateLimitResetAt}.`
-        : '';
-    throw new ConsoleOperationRejectedError(
-      `${error}${reset}`,
-      payload !== null && typeof payload.commentPosted === 'boolean'
-        ? payload.commentPosted
-        : null,
-      response.status,
-      payload,
-    );
+  const resolvedPayload =
+    finalPayload.state === 'completed' ? finalPayload.result : finalPayload.payload;
+  if (!isRecord(resolvedPayload) || resolvedPayload.ok === false) {
+    throw new ConsoleOperationRejectedError('Action failed', null, 500, null);
   }
-  notifyElapsedCommentFailure(payload, null);
-  return payload;
+  notifyElapsedCommentFailure(resolvedPayload, null);
+  return resolvedPayload;
 };
 
 const isTimerSettings = (value: unknown): value is TimerSettings => {
@@ -1419,27 +1465,27 @@ export const postConsoleCreateIssue = async (
       body.state === 'in_progress' &&
       typeof body.actionId === 'string'
     ) {
-      const statusBody = await readCreateIssueActionStatus(body.actionId);
-      if (
-        isRecord(statusBody) &&
-        statusBody.state === 'completed' &&
-        'result' in statusBody
-      ) {
+      const statusBody = await waitForConsoleActionStatus(body.actionId, async () => {
+        const retryResponse = await fetch(CREATE_ISSUE_OPERATION_PATH, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody),
+        });
+        return JSON.parse(await readOperationRawBody(retryResponse)) as unknown;
+      });
+      if (statusBody.state === 'completed') {
         return {
           httpStatus: 200,
           body: statusBody.result,
           ...serverVersionFields,
         };
       }
-      if (isRecord(statusBody) && statusBody.state === 'failed') {
+      if (statusBody.state === 'failed') {
         return {
           httpStatus: 500,
           body: statusBody.result ?? {
             ok: false,
-            error:
-              typeof statusBody.error === 'string'
-                ? statusBody.error
-                : 'Action failed',
+            error: statusBody.error,
           },
           ...serverVersionFields,
         };
