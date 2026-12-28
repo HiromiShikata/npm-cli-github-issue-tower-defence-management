@@ -1,6 +1,8 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import { isForwardingDeliveryFailureInboundMessage } from './inboundDeliveryFailure';
 
-export type InboundSkipReason = 'sentByMailbox' | 'draft' | 'skipLabel';
+export type InboundSkipReason =
+  'sentByMailbox' | 'draft' | 'skipLabel' | 'forwardingDeliveryFailure';
 
 export const inboundMessageSkipReason = (
   message: InboundMessage,
@@ -10,6 +12,8 @@ export const inboundMessageSkipReason = (
   if (message.labelIds.includes('DRAFT')) return 'draft';
   if (message.labelIds.some((labelId) => skipLabelIds.includes(labelId)))
     return 'skipLabel';
+  if (isForwardingDeliveryFailureInboundMessage(message))
+    return 'forwardingDeliveryFailure';
   return null;
 };
 
