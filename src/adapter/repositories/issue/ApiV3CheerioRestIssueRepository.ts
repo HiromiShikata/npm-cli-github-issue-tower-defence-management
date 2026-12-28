@@ -2793,9 +2793,12 @@ export class ApiV3CheerioRestIssueRepository
     await this.projectIssuesCacheRepository.withLock(projectId, async () => {
       const cached = await this.projectIssuesCacheRepository.read(projectId);
       const cachedIssue = cached?.issues.find((i) => i.itemId === itemId);
-      const resolvedPatch =
-        typeof patch === 'function' ? patch(cachedIssue) : patch;
       const memoized = this.getAllIssuesRefreshMemo.get(projectId);
+      const memoizedIssue = memoized?.issues.find((i) => i.itemId === itemId);
+      const resolvedPatch =
+        typeof patch === 'function'
+          ? patch(cachedIssue ?? memoizedIssue)
+          : patch;
       if (memoized) {
         this.getAllIssuesRefreshMemo.set(projectId, {
           ...memoized,

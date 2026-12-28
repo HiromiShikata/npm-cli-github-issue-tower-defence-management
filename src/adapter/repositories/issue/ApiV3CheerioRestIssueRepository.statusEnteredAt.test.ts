@@ -368,4 +368,64 @@ describe('ApiV3CheerioRestIssueRepository.updateStatus statusEnteredAt', () => {
       triggeringComment: commentAfterStatusWrite,
     });
   });
+
+  it.each([
+    {
+      name: 'same Status, cache empty',
+      cacheValue: null,
+      currentStatus: AWAITING_OWNER.name,
+      expectedEnteredAt: PREVIOUS_STATUS_ENTERED_AT,
+    },
+    {
+      name: 'same Status, cache does not hold the issue',
+      cacheValue: {
+        lastFetchedAt: '2026-12-28T06:00:00.000Z',
+        lastFullFetchAt: '2026-12-28T00:00:00.000Z',
+        project: projectWith([AWAITING_OWNER, AWAITING_WORKSPACE, PREPARATION]),
+        issues: [],
+      },
+      currentStatus: AWAITING_OWNER.name,
+      expectedEnteredAt: PREVIOUS_STATUS_ENTERED_AT,
+    },
+    {
+      name: 'different Status, cache empty',
+      cacheValue: null,
+      currentStatus: PREPARATION.name,
+      expectedEnteredAt: WRITE_TIME,
+    },
+  ])(
+    'in-memory fallback when $name',
+    async ({ cacheValue, currentStatus, expectedEnteredAt }) => {
+      const {
+        repository,
+        graphqlProjectItemRepository,
+        localStorageCacheRepository,
+      } = createRepository();
+      const project = projectWith([
+        AWAITING_OWNER,
+        AWAITING_WORKSPACE,
+        PREPARATION,
+      ]);
+      const issue = issueWith(currentStatus);
+      graphqlProjectItemRepository.updateProjectField.mockResolvedValue(
+        'applied',
+      );
+      localStorageCacheRepository.getSingle.mockResolvedValue(cacheValue);
+      localStorageCacheRepository.setSingle.mockResolvedValue();
+      const memo: unknown = Reflect.get(repository, 'getAllIssuesRefreshMemo');
+      if (!(memo instanceof Map)) {
+        throw new Error('getAllIssuesRefreshMemo is not a Map');
+      }
+      memo.set(project.id, { issues: [issue], project, cacheUsed: false });
+      await repository.updateStatus(project, issue, AWAITING_OWNER.id);
+      const memoized: unknown = memo.get(project.id);
+      const memoizedIssue: unknown = Reflect.get(
+        Reflect.get(memoized ?? {}, 'issues') ?? [],
+        0,
+      );
+      expect(Reflect.get(memoizedIssue ?? {}, 'statusEnteredAt')).toEqual(
+        expectedEnteredAt,
+      );
+    },
+  );
 });
