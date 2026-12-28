@@ -6,6 +6,7 @@ import {
   counterpartyKeysOfInboundMessage,
   counterpartyRecordCandidatesOf,
   counterpartyRecordOwnerIssueUrls,
+  recipientAddressesInSendRecordText,
   isReceivedMailDescriptionLine,
   isInboundTaskTextMentioningCounterparty,
 } from './inboundCounterpartyKey';
@@ -190,13 +191,12 @@ describe('counterparty keys of inbound messages', () => {
   it('uses exact role sender addresses and excludes bulk sender addresses', () => {
     const cases: {
       senderAddress: string;
-      originalHeaderText?: string;
+      hasSenderUnsubscribeHeader?: true;
       expected: CounterpartyKey[];
     }[] = [
       {
         senderAddress: 'newsletter@manufacturer.example',
-        originalHeaderText:
-          'List-Unsubscribe: <https://manufacturer.example/unsubscribe>',
+        hasSenderUnsubscribeHeader: true,
         expected: [],
       },
       {
@@ -205,7 +205,7 @@ describe('counterparty keys of inbound messages', () => {
       },
       {
         senderAddress: 'token@bank.example.net',
-        expected: [{ kind: 'emailAddress', value: 'token@bank.example.net' }],
+        expected: [],
       },
       {
         senderAddress: 'notification@smarusu.com',
@@ -217,7 +217,7 @@ describe('counterparty keys of inbound messages', () => {
         counterpartyKeysOfInboundMessage(
           message({
             senderAddress: testCase.senderAddress,
-            originalHeaderText: testCase.originalHeaderText,
+            hasSenderUnsubscribeHeader: testCase.hasSenderUnsubscribeHeader,
           }),
           ownDomains,
         ).filter(
@@ -229,8 +229,7 @@ describe('counterparty keys of inbound messages', () => {
       counterpartyKeysOfInboundMessage(
         message({
           senderAddress: 'person@example.jp',
-          originalHeaderText:
-            'List-Unsubscribe: <https://example.com/unsubscribe>',
+          hasSenderUnsubscribeHeader: true,
         }),
         ownDomains,
       ).filter(
@@ -246,21 +245,29 @@ describe('counterparty keys of inbound messages', () => {
   });
 
   it('recognizes every listed role-sender form while retaining a personal sender domain', () => {
-    const cases = [
-      'noreply.x@service.example',
-      'no_reply@service.example',
-      'info.jp@service.example',
-      'newsletter+abc@service.example',
-      'marketing@service.example',
-      'no-reply@service.example',
+    const cases: { senderAddress: string; expected: CounterpartyKey[] }[] = [
+      { senderAddress: 'noreply.x@service.example', expected: [] },
+      { senderAddress: 'no_reply@service.example', expected: [] },
+      {
+        senderAddress: 'info.jp@service.example',
+        expected: [{ kind: 'emailAddress', value: 'info.jp@service.example' }],
+      },
+      { senderAddress: 'newsletter+abc@service.example', expected: [] },
+      {
+        senderAddress: 'marketing@service.example',
+        expected: [
+          { kind: 'emailAddress', value: 'marketing@service.example' },
+        ],
+      },
+      { senderAddress: 'no-reply@service.example', expected: [] },
     ];
-    for (const senderAddress of cases)
+    for (const { senderAddress, expected } of cases)
       expect(
         counterpartyKeysOfInboundMessage(
           message({ senderAddress }),
           ownDomains,
         ),
-      ).toEqual([{ kind: 'emailAddress', value: senderAddress }]);
+      ).toEqual(expected);
 
     expect(
       counterpartyKeysOfInboundMessage(
@@ -330,6 +337,136 @@ describe('counterparty keys of inbound messages', () => {
         ownDomains,
       ),
     ).toEqual([{ kind: 'companyName', value: 'widget' }]);
+  });
+
+  it.each([
+    {
+      name: 'bulk sender',
+      input: {
+        senderAddress: 'updates@bulk.example',
+        hasSenderUnsubscribeHeader: true,
+      },
+    },
+    {
+      name: 'automatic sender',
+      input: { senderAddress: 'Notification+case@service.example' },
+    },
+    {
+      name: 'mailing group relay',
+      input: {
+        senderAddress: 'group@lists.example',
+        senderDisplayName: 'Card Webmaster via Shop Contact',
+      },
+    },
+    {
+      name: 'marketplace automatic sender domain',
+      input: { senderAddress: 'lead@ml.itmedia.co.jp' },
+    },
+  ])('$name yields no address or domain key', ({ input }) => {
+    expect(
+      counterpartyKeysOfInboundMessage(message(input), ownDomains).filter(
+        (key) => key.kind === 'emailAddress' || key.kind === 'emailDomain',
+      ),
+    ).toEqual([]);
+  });
+
+  it('does not make bulk, automatic, relayed, or marketplace senders owners or candidates', () => {
+    const cases = [
+      {
+        name: 'bulk sender',
+        input: message({
+          senderAddress: 'updates@bulk.example',
+          hasSenderUnsubscribeHeader: true,
+        }),
+        keys: [
+          { kind: 'emailAddress' as const, value: 'updates@bulk.example' },
+          { kind: 'emailDomain' as const, value: 'bulk.example' },
+        ],
+      },
+      {
+        name: 'automatic sender',
+        input: message({ senderAddress: 'notification@service.example' }),
+        keys: [
+          {
+            kind: 'emailAddress' as const,
+            value: 'notification@service.example',
+          },
+          { kind: 'emailDomain' as const, value: 'service.example' },
+        ],
+      },
+      {
+        name: 'mailing group relay',
+        input: message({
+          senderAddress: 'group@lists.example',
+          senderDisplayName: 'noreply via Shop Accounting',
+        }),
+        keys: [
+          { kind: 'emailAddress' as const, value: 'group@lists.example' },
+          { kind: 'emailDomain' as const, value: 'lists.example' },
+        ],
+      },
+      {
+        name: 'marketplace automatic sender domain',
+        input: message({ senderAddress: 'lead@ml.itmedia.co.jp' }),
+        keys: [
+          { kind: 'emailAddress' as const, value: 'lead@ml.itmedia.co.jp' },
+          { kind: 'emailDomain' as const, value: 'ml.itmedia.co.jp' },
+        ],
+      },
+    ];
+
+    for (const testCase of cases) {
+      const tasks = testCase.keys.map((key, index) => ({
+        ...task(String(200 + index), '2026-12-24T07:00:00Z', key),
+        recordedCounterpartyKeys: [
+          {
+            key,
+            recordedAtIso: '2026-12-24T07:00:00Z',
+            recipientAddress: testCase.input.senderAddress,
+          },
+        ],
+      }));
+      expect({
+        name: testCase.name,
+        owners: counterpartyRecordOwnerIssueUrls(
+          testCase.input,
+          tasks,
+          ownDomains,
+        ),
+        candidates: counterpartyRecordCandidatesOf(
+          testCase.input,
+          tasks,
+          ownDomains,
+        ),
+      }).toEqual({ name: testCase.name, owners: [], candidates: [] });
+    }
+  });
+
+  it('does not treat a preceding person name as a corporate prefix', () => {
+    const cases = [
+      {
+        text: '予約が完了しました: 見本製作株式会社 山田とのお打ち合わせ',
+        expected: [],
+      },
+      { text: '株式会社見本商事の件', expected: ['見本商事'] },
+      { text: '見本製作株式会社の件', expected: ['見本製作'] },
+    ];
+
+    for (const testCase of cases) {
+      expect(
+        counterpartyKeysOfInboundMessage(
+          message({ subject: testCase.text }),
+          ownDomains,
+        )
+          .filter((key) => key.kind === 'companyName')
+          .map((key) => key.value),
+      ).toEqual(testCase.expected);
+      expect(
+        counterpartyKeysInRecordText(testCase.text, ownDomains)
+          .filter((key) => key.kind === 'companyName')
+          .map((key) => key.value),
+      ).toEqual(testCase.expected);
+    }
   });
 });
 
@@ -651,6 +788,93 @@ describe('counterparty keys in record text', () => {
       { kind: 'callerPhoneNumber', value: '09012345678' },
     ]);
   });
+
+  it.each([
+    '送信者: sender@client.example',
+    '送信者： sender@client.example',
+    '- 送信者: sender@client.example',
+    '`送信者:` sender@client.example',
+  ])('treats %s as a received-mail description', (text) => {
+    expect(counterpartyKeysInRecordText(text, ownDomains)).toEqual([]);
+    expect(
+      recipientAddressesInSendRecordText(text, {
+        kind: 'emailAddress',
+        value: 'sender@client.example',
+      }),
+    ).toEqual([]);
+  });
+
+  it('does not treat a received sender clause as a send destination', () => {
+    const receivedText =
+      '- 09:43:28Z、sender@housing.example の見本様からの、貸主に確認中という返事を記録しました。';
+    expect(counterpartyKeysInRecordText(receivedText, ownDomains)).toEqual([]);
+    expect(
+      recipientAddressesInSendRecordText(receivedText, {
+        kind: 'emailAddress',
+        value: 'sender@housing.example',
+      }),
+    ).toEqual([]);
+
+    const sentText = 'info@shop.example へ 2026-05-01T01:02:03Z に送信しました';
+    expect(counterpartyKeysInRecordText(sentText, ownDomains)).toEqual([
+      { kind: 'emailAddress', value: 'info@shop.example' },
+    ]);
+    expect(
+      recipientAddressesInSendRecordText(sentText, {
+        kind: 'emailAddress',
+        value: 'info@shop.example',
+      }),
+    ).toEqual(['info@shop.example']);
+  });
+
+  it.each([
+    {
+      text: 'Cc: copy@client.example',
+      expectedDomain: ['copy@client.example'],
+    },
+    {
+      text: '写しの宛先: copy@client.example',
+      expectedDomain: ['copy@client.example'],
+    },
+    {
+      text: '写し: copy@client.example',
+      expectedDomain: ['copy@client.example'],
+    },
+    {
+      text: '写しは copy@client.example と second@client.example',
+      expectedDomain: ['copy@client.example', 'second@client.example'],
+    },
+    {
+      text: 'Cc は copy@client.example',
+      expectedDomain: ['copy@client.example'],
+    },
+  ])(
+    '$text excludes carbon-copy addresses from email-address recipients',
+    ({ text, expectedDomain }) => {
+      expect(
+        recipientAddressesInSendRecordText(text, {
+          kind: 'emailAddress',
+          value: 'copy@client.example',
+        }),
+      ).toEqual([]);
+      expect(
+        recipientAddressesInSendRecordText(text, {
+          kind: 'emailDomain',
+          value: 'client.example',
+        }),
+      ).toEqual(expectedDomain);
+    },
+  );
+
+  it('keeps an address under a To label even when the same address is copied elsewhere', () => {
+    const text = 'Cc は copy@client.example。To: copy@client.example';
+    expect(
+      recipientAddressesInSendRecordText(text, {
+        kind: 'emailAddress',
+        value: 'copy@client.example',
+      }),
+    ).toEqual(['copy@client.example']);
+  });
 });
 
 describe('inbound task text counterparty gate', () => {
@@ -756,7 +980,7 @@ describe('inbound task text counterparty gate', () => {
         name: 'bulk sender without another key has no gate key',
         message: {
           senderAddress: 'noreply@service.example',
-          originalHeaderText: 'List-Unsubscribe: <https://service.example/u>',
+          hasSenderUnsubscribeHeader: true,
         },
         taskText: { body: 'Any task text' },
         expected: false,

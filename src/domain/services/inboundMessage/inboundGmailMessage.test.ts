@@ -333,6 +333,56 @@ describe('gmailMessageToInboundMessage', () => {
     expect(gmailMessageToInboundMessage(message)).toEqual(expected);
   });
 
+  it.each([
+    {
+      name: 'sets the bulk sender marker for a non-Google-Group unsubscribe header',
+      headers: [{ name: 'List-Unsubscribe', value: '<https://example.com/u>' }],
+      parts: undefined,
+      expected: true,
+    },
+    {
+      name: 'matches the unsubscribe header name case-insensitively',
+      headers: [
+        { name: 'list-unsubscribe', value: '<mailto:leave@example.com>' },
+      ],
+      parts: undefined,
+      expected: true,
+    },
+    {
+      name: 'does not mark a relayed Google Group unsubscribe header',
+      headers: [
+        {
+          name: 'List-Unsubscribe',
+          value: '<mailto:googlegroups-manage+leave@googlegroups.com>',
+        },
+      ],
+      parts: undefined,
+      expected: false,
+    },
+    {
+      name: 'does not inspect part headers for the marker',
+      headers: [],
+      parts: [
+        {
+          mimeType: 'text/plain',
+          headers: [
+            { name: 'List-Unsubscribe', value: '<https://example.com/u>' },
+          ],
+        },
+      ],
+      expected: false,
+    },
+  ])('$name', ({ headers, parts, expected }) => {
+    const result = gmailMessageToInboundMessage({
+      id: 'unsubscribe-marker',
+      threadId: 'thread-unsubscribe-marker',
+      internalDate: '1734048000000',
+      payload: { headers, parts },
+    });
+
+    expect(result.hasSenderUnsubscribeHeader).toBe(expected);
+  });
+
   const bodyLimitCases = [
     {
       name: 'caps decoded plain text at 500000 characters',
