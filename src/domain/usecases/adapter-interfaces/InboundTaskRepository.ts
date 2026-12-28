@@ -1,6 +1,7 @@
 import type {
   CandidateTask,
   InboundMessage,
+  RecentInboundTaskSearchResult,
 } from '../../entities/inboundMessage/InboundMessage';
 import type { SentMessage } from '../../services/inboundMessage/inboundSentMessageOwner';
 
@@ -20,6 +21,10 @@ export interface InboundTaskRepository {
     searchText: string,
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]>;
+  searchOpenTasksCreatedFromInboundSince?(
+    taskRepository: string,
+    createdSinceIso: string,
+  ): Promise<RecentInboundTaskSearchResult>;
   searchOpenTasksMentioningAny?(
     taskRepository: string,
     searchTexts: string[],
