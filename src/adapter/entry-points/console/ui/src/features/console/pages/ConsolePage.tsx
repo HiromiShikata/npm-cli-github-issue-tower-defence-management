@@ -2722,22 +2722,16 @@ export const ConsolePage = () => {
                 ...pendingStoryWritesRef.current,
               ].find((pendingWrite) => pendingWrite.actionId === action.id);
               if (deliveredPendingWrite === undefined) return;
-              const remainingPendingWrites =
-                pendingStoryWritesRef.current.filter(
-                  (pendingWrite) =>
-                    pendingWrite.id !== deliveredPendingWrite.id,
-                );
-              pendingStoryWritesRef.current = remainingPendingWrites;
-              setPendingStoryWrites(remainingPendingWrites);
               try {
                 await applyStoryListFromServer();
+                const remainingPendingWrites =
+                  pendingStoryWritesRef.current.filter(
+                    (pendingWrite) =>
+                      pendingWrite.id !== deliveredPendingWrite.id,
+                  );
+                pendingStoryWritesRef.current = remainingPendingWrites;
+                setPendingStoryWrites(remainingPendingWrites);
               } catch (error: unknown) {
-                const restoredPendingWrites = [
-                  ...pendingStoryWritesRef.current,
-                  deliveredPendingWrite,
-                ];
-                pendingStoryWritesRef.current = restoredPendingWrites;
-                setPendingStoryWrites(restoredPendingWrites);
                 throw error;
               }
             })
