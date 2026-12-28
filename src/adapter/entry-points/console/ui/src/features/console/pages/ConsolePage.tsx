@@ -2830,7 +2830,6 @@ export const ConsolePage = () => {
             .then(async () => {
               try {
                 const result = await commitWrite();
-                let storyRefreshSucceeded = true;
                 try {
                   if (result === null) {
                     await applyStoryListFromServer();
@@ -2853,15 +2852,12 @@ export const ConsolePage = () => {
                     }
                   }
                 } catch (refreshError: unknown) {
-                  storyRefreshSucceeded = false;
                   console.error(
                     'Failed to refresh stories after write:',
                     refreshError,
                   );
                 }
-                if (storyRefreshSucceeded) {
-                  removePendingWrite();
-                }
+                removePendingWrite();
               } catch (error: unknown) {
                 if (!isHeldOfflineCommitFailure(error, 0, 1)) {
                   try {
