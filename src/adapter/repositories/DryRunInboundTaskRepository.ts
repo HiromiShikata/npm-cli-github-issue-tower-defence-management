@@ -29,9 +29,11 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
       options,
     );
   }
-  listOpenBoardTasks(
+  listOpenBoardTasks?(
     searchScope: InboundTaskSearchScope,
   ): Promise<CandidateTask[]> {
+    if (this.reader.listOpenBoardTasks === undefined)
+      return Promise.resolve([]);
     return this.reader.listOpenBoardTasks(searchScope);
   }
   searchOpenTasksMentioningAny(

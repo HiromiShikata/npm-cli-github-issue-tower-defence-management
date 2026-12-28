@@ -1316,7 +1316,7 @@ export class ProcessInboundMessagesUseCase {
         usage: null,
       };
     if (taskRepository.listOpenBoardTasks === undefined)
-      throw new Error('Inbound task repository cannot list open board tasks');
+      return { item, usage: null };
     const boardCorporateTasks =
       await taskRepository.listOpenBoardTasks(project);
     const coresByIssueUrl = new Map(
