@@ -274,6 +274,8 @@ export class HandleScheduledEventUseCase {
     queryToAddProjectEnabled?: boolean;
     loadStatusTransitionGraphqlRateLimitFloor?: () => number;
     queryToAddProject?: string | null;
+    queryToAddProjectExcludedRepositories?: string[] | null;
+    queryToAddProjectExcludedAuthors?: string[] | null;
     queryToAddManagerAssignedIssues?: string | null;
     addManagerAssignedIssuesFromAnyAuthor?: boolean;
     projectScope?: ProjectRepositoryScope | null;
@@ -1296,6 +1298,10 @@ ${JSON.stringify(error)}
           projectToAddSearchedIssues: project,
           queryToAddProjectEnabled: input.queryToAddProjectEnabled ?? false,
           queryToAddProject: input.queryToAddProject ?? null,
+          queryToAddProjectExcludedRepositories:
+            input.queryToAddProjectExcludedRepositories ?? null,
+          queryToAddProjectExcludedAuthors:
+            input.queryToAddProjectExcludedAuthors ?? null,
           queryToAddManagerAssignedIssues:
             input.queryToAddManagerAssignedIssues ?? null,
           addManagerAssignedIssuesFromAnyAuthor:

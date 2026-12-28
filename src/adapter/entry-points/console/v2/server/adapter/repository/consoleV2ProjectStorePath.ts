@@ -5,6 +5,7 @@ export const CHANGE_LOG_FILE_NAME = 'change-log.json';
 export const OPERATION_LEDGER_FILE_NAME = 'operation-ledger.json';
 export const PROJECT_ITEM_RECORD_FILE_NAME = 'project-items.json';
 export const STORY_RECORD_FILE_NAME = 'stories.json';
+export const PROJECT_RECORD_FILE_NAME = 'project.json';
 
 export class ConsoleV2InvalidProjectCodeError extends Error {
   readonly projectCode: string;
