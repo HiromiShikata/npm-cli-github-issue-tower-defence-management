@@ -87,6 +87,7 @@ export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
   approvePullRequest: 'headSha',
   mergePullRequest: 'headSha',
   updateStatus: 'status',
+  updateIssue: 'title',
   updateIssueTitle: 'title',
   updateIssueBody: 'body',
   updateLabels: 'labels',

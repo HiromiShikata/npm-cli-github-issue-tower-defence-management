@@ -5217,7 +5217,9 @@ const handleRenamedStoryIssueInBackground = async (
     if (storyIssue === null) {
       return;
     }
-    await issueRepository.updateIssue({ ...storyIssue, title: newName });
+    await runWithOwnerSeen({ title: storyIssue.title }, () =>
+      issueRepository.updateIssue({ ...storyIssue, title: newName }),
+    );
   } catch (e) {
     console.error('Background story issue rename failed:', e);
   }

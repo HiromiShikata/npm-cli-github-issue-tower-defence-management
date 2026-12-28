@@ -21,6 +21,8 @@ export const CONSOLE_RATE_LIMIT_WRITE_METHODS: readonly string[] = [
   'closePullRequest',
   'updateBranch',
   'deleteAllCommentsByUrl',
+  'updateStoryOptionColor',
+  'updateIssue',
 ] as const;
 
 export const CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS: readonly string[] = [
@@ -31,6 +33,7 @@ export const CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS: readonly string[] = [
   'setDependedIssueUrl',
   'replaceDependedIssueUrlField',
   'clearProjectField',
+  'updateStoryList',
 ] as const;
 
 export const CONSOLE_NEVER_QUEUED_WRITE_METHODS: readonly string[] =
