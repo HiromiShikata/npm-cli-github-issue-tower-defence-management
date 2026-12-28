@@ -355,6 +355,61 @@ describe('console action queue latency contract', () => {
     }
   });
 
+  it('restores a failed accepted action after reopening without showing it as queued', async () => {
+    const queued = action('reopened-failed-background-action');
+    let releaseStatus: () => void = () => undefined;
+    const pendingStatus = new Promise<void>((resolve) => {
+      releaseStatus = resolve;
+    });
+    global.fetch = jest.fn((url: string) => {
+      if (url === '/api/triage')
+        return Promise.resolve(
+          response({ ok: true, state: 'in_progress', actionId: queued.id }),
+        );
+      if (url === '/api/actionstatus')
+        return pendingStatus.then(() =>
+          response({
+            ok: true,
+            state: 'failed',
+            error: 'GitHub write rejected after reopening',
+          }),
+        );
+      return Promise.reject(new Error(`unexpected request: ${url}`));
+    }) as unknown as typeof fetch;
+
+    await persistConsoleActionAndWait(queued);
+    const first = renderHook(() => useConsoleActionQueue());
+    await waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        '/api/actionstatus',
+        expect.any(Object),
+      );
+    });
+    first.unmount();
+
+    const reopened = renderHook(() => useConsoleActionQueue());
+    try {
+      await waitFor(() => {
+        expect(reopened.result.current.consoleQueuedSubmits).toEqual([]);
+        expect(reopened.result.current.consoleFailedSubmits).toEqual([]);
+      });
+      releaseStatus();
+      await waitFor(() => {
+        expect(reopened.result.current.consoleFailedSubmits).toEqual([
+          expect.objectContaining({
+            id: queued.id,
+            failedReason: 'GitHub write rejected after reopening',
+          }),
+        ]);
+        expect(reopened.result.current.consoleQueuedSubmits).toEqual([]);
+      });
+    } finally {
+      releaseStatus();
+      reopened.unmount();
+      removePersistedConsoleAction(queued.id, 'discarded');
+    }
+  });
+
   it('sends a second same-item action after first acceptance without waiting for the first write', async () => {
     let releaseStatus: () => void = () => undefined;
     const pendingStatus = new Promise<void>((resolve) => {

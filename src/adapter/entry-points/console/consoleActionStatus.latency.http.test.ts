@@ -7,6 +7,7 @@ import type { Issue } from '../../../domain/entities/Issue';
 import type { Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
+import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import { startWebServer, stopWebServer } from './webServer';
 
 const token = 'console-action-status-latency-test-token';
@@ -401,6 +402,99 @@ describe('console action status latency HTTP contract', () => {
       expect(result?.body.result).toEqual(
         expect.objectContaining({ commentPosted: true }),
       );
+    } finally {
+      issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
+    }
+  }, 15000);
+
+  it('reports the same rate-limit failure through actionstatus after early acceptance', async () => {
+    const rateLimitResetAt = '2026-12-28T12:00:00.000Z';
+    const rateLimitError = new GitHubRateLimitError(
+      'HTTP 403 GitHub API rate limit exceeded',
+      rateLimitResetAt,
+    );
+    issueRepository.closeIssueByUrl.mockRejectedValue(rateLimitError);
+    const server = await startWebServer(
+      options(dataDir, issueRepository, projectRepository),
+    );
+    servers.add(server);
+    try {
+      const body = {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        projectItemId: 'item-1',
+      };
+      await request(server, '/api/triage', {
+        ...body,
+        actionId: 'accepted-rate-limit',
+        acceptsInProgress: true,
+      });
+      let status: Awaited<ReturnType<typeof request>> | undefined;
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        status = await request(server, '/api/actionstatus', {
+          actionId: 'accepted-rate-limit',
+        });
+        if (status.body.state === 'failed') break;
+        await new Promise<void>((resolve) => setTimeout(resolve, 10));
+      }
+      const direct = await request(server, '/api/triage', {
+        ...body,
+        actionId: 'direct-rate-limit',
+      });
+      expect(direct.body).toMatchObject({
+        statusCode: 429,
+        rateLimitResetAt,
+      });
+      expect(status).toEqual({
+        statusCode: 200,
+        body: {
+          ok: true,
+          state: 'failed',
+          statusCode: direct.body.statusCode,
+          error: direct.body.error,
+          rateLimitResetAt: direct.body.rateLimitResetAt,
+          result: expect.any(Object),
+        },
+      });
+    } finally {
+      issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
+    }
+  }, 15000);
+
+  it('runs the write again when an early-accepted action is resent', async () => {
+    let writeCount = 0;
+    issueRepository.closeIssueByUrl.mockImplementation(async () => {
+      writeCount += 1;
+      if (writeCount === 1) throw new Error('GitHub write rejected');
+    });
+    const server = await startWebServer(
+      options(dataDir, issueRepository, projectRepository),
+    );
+    servers.add(server);
+    try {
+      const body = {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        projectItemId: 'item-1',
+        actionId: 'resend-after-acceptance',
+        acceptsInProgress: true,
+      };
+      await request(server, '/api/triage', body);
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const status = await request(server, '/api/actionstatus', {
+          actionId: body.actionId,
+        });
+        if (status.body.state === 'failed') break;
+        await new Promise<void>((resolve) => setTimeout(resolve, 10));
+      }
+      await request(server, '/api/triage', body);
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        if (writeCount === 2) break;
+        await new Promise<void>((resolve) => setTimeout(resolve, 10));
+      }
+      expect(writeCount).toBe(2);
     } finally {
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     }

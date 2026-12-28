@@ -164,8 +164,8 @@ describe('useConsoleActionQueue when the head submit times out on every send', (
       failedIds: result.current.consoleFailedSubmits.map((submit) => submit.id),
     }).toEqual({
       consoleOnline: false,
-      submitActionIds: [ACTION_ID],
-      storedIds: [ACTION_ID, LATER_ACTION_ID],
+      submitActionIds: [ACTION_ID, LATER_ACTION_ID],
+      storedIds: [ACTION_ID],
       failedIds: [],
     });
   });
