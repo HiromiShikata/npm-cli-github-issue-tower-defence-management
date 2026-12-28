@@ -149,7 +149,7 @@ describe('server row layout', () => {
       '🟠um 29 99 12  43  1 53 94 89  9  9  9',
     );
     expect(formatProjectTotalLine([project])).toBe(
-      '    29 99 12  43  1 53 94 89  9  9  9',
+      '     29 99 12  43  1 53 94 89  9  9  9',
     );
   });
 
@@ -395,7 +395,7 @@ describe('server row labels', () => {
   });
 
   it.each([
-    ['devbox01.internal', '🟢devb 10 10 10   1   1   1  0  1  1'],
+    ['devbox01.internal', '🟢-    10 10 10   1   1   1  0  1  1'],
     [null, '🟢-    10 10 10   1   1   1  0  1  1'],
   ])('formats the first machine row for hostname %s', (hostname, expected) => {
     expect(
