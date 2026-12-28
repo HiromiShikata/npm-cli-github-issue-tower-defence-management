@@ -33,6 +33,10 @@ const project: InboundIngestProjectConfig = {
   newTaskLabelRules: [],
   maxNewTasksPer10Minutes: 5,
 };
+const projectSearchScope: InboundTaskSearchScope = {
+  taskRepository: project.taskRepository,
+  projectUrl: project.projectUrl,
+};
 const ownerDomains = ['own-mailbox.example'];
 const inboundMessage: InboundMessage = {
   messageId: 'message0000000002',
@@ -220,6 +224,42 @@ describe('counterparty-record use case routing', () => {
       expect.objectContaining({
         outcome: 'threadMatchedWoken',
         issueUrl: taskA.issueUrl,
+      }),
+    ]);
+  });
+
+  it('records a no-work message on a matching task from another board repository', async () => {
+    const otherRepositoryTask: CounterpartyRecordTask = {
+      issueUrl: 'https://github.com/example/other-tasks/issues/777',
+      title: 'Other repository task',
+      recordedCounterpartyKeys: [
+        {
+          key: { kind: 'emailDomain', value: 'company.example' },
+          recordedAtIso: '2026-12-24T07:00:00Z',
+        },
+      ],
+      replies: [],
+    };
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [otherRepositoryTask],
+      triageIssueUrl: null,
+    });
+
+    expect(actual.searchCounterparty).toHaveBeenCalledWith(
+      projectSearchScope,
+      expect.any(Array),
+      ownerDomains,
+    );
+    expect(actual.createTask).not.toHaveBeenCalled();
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      otherRepositoryTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: otherRepositoryTask.issueUrl,
       }),
     ]);
   });
@@ -880,7 +920,7 @@ describe('counterparty-record use case routing', () => {
         triageIssueUrl: null,
       });
       expect(actual.searchCounterparty).toHaveBeenCalledWith(
-        project.taskRepository,
+        projectSearchScope,
         expect.any(Array),
         ownerDomains,
       );
