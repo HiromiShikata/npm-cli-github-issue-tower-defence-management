@@ -12,6 +12,7 @@ import {
   replacePersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
+import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import * as colors from '../logic/colors';
 import { ConsolePage } from './ConsolePage';
@@ -356,5 +357,39 @@ describe('ConsolePage story reorder rendering', () => {
     expect(
       within(movedRow).getByRole('button', { name: 'Middle story task' }),
     ).toBeEnabled();
+  });
+
+  it('does not protect board images again after a story move with unchanged board data', async () => {
+    const protectItemsSpy = jest
+      .spyOn(sharedConsoleImagePrefetcher, 'protectItems')
+      .mockImplementation(() => undefined);
+    const { renderPage } = setup();
+    const view = await renderPage();
+    protectItemsSpy.mockClear();
+
+    moveStory(view.container, middleStoryName, 'down');
+
+    await waitFor(() =>
+      expect(visibleStoryNames(view.container)[11]).toBe(middleStoryName),
+    );
+    expect(protectItemsSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not protect board images again after Hide archived changes with unchanged board data', async () => {
+    const protectItemsSpy = jest
+      .spyOn(sharedConsoleImagePrefetcher, 'protectItems')
+      .mockImplementation(() => undefined);
+    const { renderPage } = setup();
+    const view = await renderPage();
+    protectItemsSpy.mockClear();
+
+    fireEvent.click(view.getByRole('switch', { name: 'Hide archived' }));
+
+    await waitFor(() =>
+      expect(
+        view.getByRole('switch', { name: 'Hide archived' }),
+      ).toHaveAttribute('aria-checked', 'true'),
+    );
+    expect(protectItemsSpy).not.toHaveBeenCalled();
   });
 });
