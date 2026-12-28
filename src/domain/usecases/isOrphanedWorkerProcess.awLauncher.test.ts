@@ -48,6 +48,30 @@ describe('isOrphanedWorkerProcess while the aw launcher for the issue is alive',
     ).toBe(expectedOrphaned);
   });
 
+  it('is an orphan when the process table cannot be read, because no aw launcher can be seen', async () => {
+    const runner: LocalCommandRunner = {
+      runCommand: jest.fn((program: string) =>
+        Promise.resolve(
+          program === 'ps'
+            ? { stdout: '', stderr: 'ps: failed', exitCode: 1 }
+            : { stdout: '', stderr: '', exitCode: 1 },
+        ),
+      ),
+      spawnInteractive: jest.fn(),
+    };
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+
+    expect(
+      await isOrphanedWorkerProcess(ISSUE, runner, {
+        preparationProcessCheckCommand: CONFIGURED_CHECK,
+      }),
+    ).toBe(true);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ps failed'));
+    warn.mockRestore();
+  });
+
   it('is not an orphan when the configured worker check already matches, whatever the aw launcher table says', async () => {
     const runner = runnerWithProcessTable('', 0);
 

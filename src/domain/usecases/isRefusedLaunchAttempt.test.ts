@@ -69,6 +69,54 @@ describe('isRefusedLaunchAttempt', () => {
       [logPath('20261227_101814')]: `${REFUSED_LINE}\n`,
     });
 
-    expect(await isRefusedLaunchAttempt(ISSUE, runner, undefined)).toBe(false);
+    expect(await isRefusedLaunchAttempt(ISSUE, runner, null)).toBe(false);
+  });
+
+  it('is not a refused launch when the aw log directory cannot be listed', async () => {
+    const runner: LocalCommandRunner = {
+      runCommand: jest.fn(() =>
+        Promise.resolve({
+          stdout: '',
+          stderr: 'permission denied',
+          exitCode: 1,
+        }),
+      ),
+      spawnInteractive: jest.fn(),
+    };
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+
+    expect(await isRefusedLaunchAttempt(ISSUE, runner, LOG_DIRECTORY)).toBe(
+      false,
+    );
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not list aw logs'),
+    );
+    warn.mockRestore();
+  });
+
+  it('is not a refused launch when the newest log cannot be read', async () => {
+    const runner: LocalCommandRunner = {
+      runCommand: jest.fn((program: string) =>
+        Promise.resolve(
+          program === 'sh'
+            ? { stdout: logPath('20261227_101814'), stderr: '', exitCode: 0 }
+            : { stdout: '', stderr: 'no such file', exitCode: 1 },
+        ),
+      ),
+      spawnInteractive: jest.fn(),
+    };
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+
+    expect(await isRefusedLaunchAttempt(ISSUE, runner, LOG_DIRECTORY)).toBe(
+      false,
+    );
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not read the last line'),
+    );
+    warn.mockRestore();
   });
 });

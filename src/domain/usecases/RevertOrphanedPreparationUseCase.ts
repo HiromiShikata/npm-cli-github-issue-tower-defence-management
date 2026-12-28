@@ -176,7 +176,7 @@ export class RevertOrphanedPreparationUseCase {
           await isRefusedLaunchAttempt(
             issue,
             this.localCommandRunner,
-            params.awLogDirectoryPath,
+            params.awLogDirectoryPath ?? null,
           )
         ) {
           await this.issueRepository.updateStatus(

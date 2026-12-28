@@ -6,7 +6,7 @@ const REFUSED_LAUNCH_LAST_LINE_PATTERN = /; exiting without starting a worker$/;
 export const isRefusedLaunchAttempt = async (
   issue: Pick<Issue, 'org' | 'repo' | 'number'>,
   localCommandRunner: LocalCommandRunner,
-  awLogDirectoryPath: string | undefined,
+  awLogDirectoryPath: string | null,
 ): Promise<boolean> => {
   if (!awLogDirectoryPath) return false;
   const logPattern = `${issue.org}_${issue.repo}_${issue.number}_*`;
