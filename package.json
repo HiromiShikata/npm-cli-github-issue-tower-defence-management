@@ -95,6 +95,7 @@
     "@radix-ui/react-slot": "^1.5.4",
     "@semantic-release/changelog": "^8.0.0",
     "@semantic-release/commit-analyzer": "^14.0.0",
+    "@semantic-release/exec": "8.0.1",
     "@storybook/react-vite": "^11.0.7",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "10.4.2",
@@ -135,8 +136,7 @@
     "ts-jest": "^29.4.15",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "^8.76.0",
-    "vite": "^8.4.4",
-    "@semantic-release/exec": "8.0.1"
+    "vite": "^8.4.3"
   },
   "dependencies": {
     "better-sqlite3": "13.2.0",
