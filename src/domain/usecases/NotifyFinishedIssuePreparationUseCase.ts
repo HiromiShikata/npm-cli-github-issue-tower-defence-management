@@ -594,7 +594,8 @@ export class NotifyFinishedIssuePreparationUseCase {
     }
     if (
       params.sessionEndedWithoutCompletingTurn === true &&
-      workflowError === null
+      workflowError === null &&
+      lastAgentReport === null
     ) {
       issue.status = AWAITING_WORKSPACE_STATUS_NAME;
       await this.issueRepository.update(issue, project);
@@ -749,6 +750,18 @@ export class NotifyFinishedIssuePreparationUseCase {
     }
 
     if (repetition.type === 'sessionInterruptedBeforeCompletion') {
+      if (workflowError === null && !needOwnerConfirmationOrApproval) {
+        // The session never completed its turn and its report asks for nothing from the owner: leaving the
+        // issue in Preparation makes it an orphan that is then counted toward Failed Preparation, so return it.
+        issue.status = AWAITING_WORKSPACE_STATUS_NAME;
+        await this.issueRepository.update(issue, project);
+        await this.issueRepository.updateStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption.id,
+        );
+        await this.patchConsoleTab(issue);
+      }
       await this.createCommentWithDedup(issue, repetition.comment);
       return;
     }
