@@ -762,6 +762,7 @@ ${JSON.stringify(error)}
       Promise.resolve(null);
 
     const launch = async (
+      launchKind: 'first' | 'repeat' | 'final',
       onlyIssueUrls: ReadonlySet<string> | undefined,
     ): Promise<PreparationLaunchResult | null> => {
       const spawnRecord: {
@@ -809,10 +810,32 @@ ${JSON.stringify(error)}
           error instanceof Error
             ? error
             : new Error(String(error), { cause: error });
-        console.error(
-          `[HandleScheduledEvent] Preparation dispatch launch failed for project ${project.url}; the next launch of this cycle still runs, and the failure is rethrown at the end of the cycle: ${failure.message}`,
-          failure,
-        );
+        if (launchKind === 'first') {
+          console.error(
+            `Early preparation dispatch failed for project ${project.url}; housekeeping and late dispatch still run, and the failure is rethrown after them: ${failure.message}`,
+            failure,
+          );
+        } else if (launchKind === 'final') {
+          const credentialRejectedBefore = failures.some(
+            (earlier) => earlier instanceof WorkerHostCredentialRejectedError,
+          );
+          if (credentialRejectedBefore) {
+            console.error(
+              `The late dispatch also failed after the early credential rejection for project ${project.url}; the credential rejection is rethrown so its alert is written: ${String(error)}`,
+              error,
+            );
+          } else {
+            console.error(
+              `The late dispatch failed for project ${project.url}; the failure is rethrown after housekeeping: ${failure.message}`,
+              failure,
+            );
+          }
+        } else {
+          console.error(
+            `[HandleScheduledEvent] Preparation dispatch launch failed for project ${project.url}; the next launch of this cycle still runs, and the failure is rethrown at the end of the cycle: ${failure.message}`,
+            failure,
+          );
+        }
         failures.push(failure);
         return null;
       } finally {
@@ -842,10 +865,10 @@ ${JSON.stringify(error)}
           stopSignal.then(() => true),
         ]);
         if (stopped) {
-          return launch(undefined);
+          return launch('final', undefined);
         }
         lastLaunchStartedAtMs = (await this.dateRepository.now()).getTime();
-        await launch(undefined);
+        await launch('repeat', undefined);
       }
     };
 
@@ -857,7 +880,7 @@ ${JSON.stringify(error)}
       const firstLaunchStartedAtMs = (
         await this.dateRepository.now()
       ).getTime();
-      await launch(onlyIssueUrls);
+      await launch('first', onlyIssueUrls);
       repeatLoop = runRepeats(firstLaunchStartedAtMs).catch(
         (error: unknown) => {
           const failure =
