@@ -1409,8 +1409,20 @@ export class ApiV3CheerioRestIssueRepository
     }
     const statusOption = project.status.statuses.find((s) => s.id === statusId);
     if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
+    const nextStatus = statusOption?.name ?? null;
+    // statusEnteredAt is the moment this Status was entered, and the agent
+    // comment wake rule compares later comments against it. It is taken here,
+    // after the GitHub write has returned and been verified, so any agent
+    // comment posted before the Status change stays before it. A skipped write
+    // changed nothing on GitHub, and re-writing the Status already held does
+    // not enter it again, so neither moves the time.
+    const statusEnteredAtPatch =
+      outcome !== 'skipped' && issue.status !== nextStatus
+        ? { statusEnteredAt: await this.dateRepository.now() }
+        : {};
     await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
-      status: statusOption?.name ?? null,
+      status: nextStatus,
+      ...statusEnteredAtPatch,
     });
     if (outcome === 'skipped') return 'skipped';
   };
@@ -2765,6 +2777,7 @@ export class ApiV3CheerioRestIssueRepository
       Pick<
         Issue,
         | 'status'
+        | 'statusEnteredAt'
         | 'dependedIssueUrls'
         | 'nextActionDate'
         | 'nextActionHour'
