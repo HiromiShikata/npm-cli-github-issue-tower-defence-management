@@ -1,37 +1,23 @@
 import { Issue } from '../entities/Issue';
 import { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
+import { findNewestAwLog } from './findNewestAwLog';
 
-const REFUSED_LAUNCH_LAST_LINE_PATTERN =
-  /; exiting (?:without starting a worker|immediately)$/;
+const REFUSED_LAUNCH_LAST_LINE_PATTERNS = [
+  /^.+; retry after \d+ s; exiting without starting a worker$/,
+  /^(?:This host takes no new worker: |CPU load average \(|Available memory \(|GraphQL rate limit low \().+; exiting immediately$/,
+];
 
 export const isRefusedLaunchAttempt = async (
   issue: Pick<Issue, 'org' | 'repo' | 'number'>,
   localCommandRunner: LocalCommandRunner,
   awLogDirectoryPath: string | null,
 ): Promise<boolean> => {
-  if (!awLogDirectoryPath) return false;
-  const logPattern = `${issue.org}_${issue.repo}_${issue.number}_*`;
-  const { stdout, stderr, exitCode } = await localCommandRunner.runCommand(
-    'sh',
-    [
-      '-c',
-      'find "$1" -maxdepth 1 -name "$2"',
-      '--',
-      awLogDirectoryPath,
-      logPattern,
-    ],
+  const newestLogPath = await findNewestAwLog(
+    issue,
+    localCommandRunner,
+    awLogDirectoryPath,
   );
-  if (exitCode !== 0) {
-    throw new Error(
-      `isRefusedLaunchAttempt: could not list aw logs in ${awLogDirectoryPath}: ${stderr.trim()}`,
-    );
-  }
-  const logPaths = stdout
-    .split('\n')
-    .filter((path) => path !== '')
-    .sort();
-  const newestLogPath = logPaths[logPaths.length - 1];
-  if (newestLogPath === undefined) return false;
+  if (newestLogPath === null) return false;
   const tail = await localCommandRunner.runCommand('tail', [
     '-n',
     '1',
@@ -42,5 +28,7 @@ export const isRefusedLaunchAttempt = async (
       `isRefusedLaunchAttempt: could not read the last line of ${newestLogPath}: ${tail.stderr.trim()}`,
     );
   }
-  return REFUSED_LAUNCH_LAST_LINE_PATTERN.test(tail.stdout.trim());
+  return REFUSED_LAUNCH_LAST_LINE_PATTERNS.some((pattern) =>
+    pattern.test(tail.stdout.trim()),
+  );
 };
