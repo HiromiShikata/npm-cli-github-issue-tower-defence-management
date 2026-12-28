@@ -584,6 +584,69 @@ describe('InTmuxByHumanSessionReconcileUseCase', () => {
     }
   });
 
+  it.each([
+    'Awaiting Workspace',
+    'Preparation',
+    'In Progress',
+    'Done',
+    null,
+  ])(
+    'does not launch when the live Status is %s',
+    async (liveStatus: string | null) => {
+      const issue = makeIssue();
+      const repository = createFakeTmuxSessionRepository({
+        liveSessionNames: [],
+        processCommandLines: [],
+      });
+      const issueRepository = createFakeIssueStateRepository();
+      issueRepository.get = jest.fn().mockResolvedValue(
+        liveStatus === null ? null : { ...issue, status: liveStatus },
+      );
+      const useCase = new InTmuxByHumanSessionReconcileUseCase(
+        repository,
+        issueRepository,
+      );
+
+      const result = await runReconcile(useCase, {
+        issues: [issue],
+        assigneeLogin: ASSIGNEE,
+        launcherCommand: LAUNCHER,
+        now: NOW,
+      });
+
+      expect(repository.launches).toEqual([]);
+      expect(result.launchedIssueUrls).toEqual([]);
+    },
+  );
+
+  it('launches when the live Status is In Tmux by human', async () => {
+    const issue = makeIssue();
+    const repository = createFakeTmuxSessionRepository({
+      liveSessionNames: [],
+      processCommandLines: [],
+    });
+    const issueRepository = createFakeIssueStateRepository();
+    issueRepository.get = jest
+      .fn()
+      .mockResolvedValue({ ...issue, status: IN_TMUX_STATUS_NAME });
+    const useCase = new InTmuxByHumanSessionReconcileUseCase(
+      repository,
+      issueRepository,
+    );
+
+    const result = await runReconcile(useCase, {
+      issues: [issue],
+      assigneeLogin: ASSIGNEE,
+      launcherCommand: LAUNCHER,
+      now: NOW,
+    });
+
+    expect(result.launchedIssueUrls).toEqual([issue.url]);
+    expect(repository.launches.map((launch) => launch.issueUrl)).toEqual([
+      issue.url,
+    ]);
+  });
+
   it('transforms an issue url into the same session name tmux derives from the raw url, replacing only "." and ":" and keeping "/"', () => {
     expect(toTmuxSessionName('https://github.com/demo/repo/issues/42')).toBe(
       'https_//github_com/demo/repo/issues/42',
