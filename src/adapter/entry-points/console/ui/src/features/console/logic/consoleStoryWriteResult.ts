@@ -30,6 +30,14 @@ export const consoleStoryEntriesFromWriteResult = (
     const confirmedStory = confirmedStories.find(
       (entry) => entry.storyOptionId === rawStory.id,
     );
+    if (
+      confirmedStory !== undefined &&
+      confirmedStory.storyName === rawStory.name &&
+      confirmedStory.color === rawStory.color
+    ) {
+      entries.push(confirmedStory);
+      continue;
+    }
     entries.push({
       storyOptionId: rawStory.id,
       storyName: rawStory.name,
