@@ -129,7 +129,8 @@ export const AppShell = () => {
         clock: { now: () => new Date() },
       })({ pjcode, screenUrl });
       return result;
-    } catch {
+    } catch (error) {
+      console.error(error);
       return null;
     }
   };
@@ -241,6 +242,10 @@ export const AppShell = () => {
   }, [timerStart]);
 
   const saveTimerSettings = async (settings: TimerSettings) => {
+    window.localStorage.setItem(
+      'tdpm-timer-settings',
+      JSON.stringify(settings),
+    );
     setTimerSettings(settings);
     if (localStore && pjcode !== '') {
       const operationId = crypto.randomUUID();
@@ -257,12 +262,7 @@ export const AppShell = () => {
           value: settings,
         },
       });
-      const sendResult = await sendPendingOperations();
-      if (sendResult?.appliedOperationIds.includes(operationId))
-        window.localStorage.setItem(
-          'tdpm-timer-settings',
-          JSON.stringify(settings),
-        );
+      await sendPendingOperations();
     }
   };
 
@@ -293,6 +293,7 @@ export const AppShell = () => {
     if (!localStore || pjcode === '') return { ok: true as const };
     const previousPreparingLimit = preparingLimit;
     const operationId = crypto.randomUUID();
+    setPreparingLimit(result.value);
     await projectPreparationLimitUpdate({
       pendingOperationRepository:
         localStore.repositories.pendingOperationRepository,
@@ -304,7 +305,6 @@ export const AppShell = () => {
         maximumPreparingIssuesCount: result.value,
       },
     ]);
-    setPreparingLimit(result.value);
     const sendResult = await sendPendingOperations();
     if (sendResult?.rejectedOperationIds.includes(operationId))
       setPreparingLimit(previousPreparingLimit);
