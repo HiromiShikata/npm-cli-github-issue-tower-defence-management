@@ -11,13 +11,13 @@ import path from 'path';
 import { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import {
   WorkerHost,
-  WorkerHostState,
-} from '../../domain/usecases/adapter-interfaces/WorkerHostStateRepository';
+  WorkerHostLivenessReading,
+} from '../../domain/usecases/adapter-interfaces/WorkerLaunchLivenessRepository';
 import {
-  parseWorkerHostStateOutput,
-  SshWorkerHostStateRepository,
+  parseLaunchLivenessOutput,
+  SshWorkerLaunchLivenessRepository,
   WORKER_HOST_STATE_SCRIPT,
-} from './SshWorkerHostStateRepository';
+} from './SshWorkerLaunchLivenessRepository';
 
 const HOST: WorkerHost = {
   name: 'worker-a',
@@ -50,12 +50,12 @@ const readStartTimeOfProcess = (pid: number): string => {
   return fieldsAfterCommand[19];
 };
 
-describe('SshWorkerHostStateRepository', () => {
+describe('SshWorkerLaunchLivenessRepository', () => {
   it('opens one ssh connection per host read and passes the host address, user, and port', async () => {
     const runner = createRunner({ stdout: '', stderr: '', exitCode: 255 });
-    const repository = new SshWorkerHostStateRepository(runner);
+    const repository = new SshWorkerLaunchLivenessRepository(runner);
 
-    await repository.readWorkerHostState(HOST);
+    await repository.readLaunchLiveness(HOST);
 
     expect(runner.calls).toHaveLength(1);
     expect(runner.calls[0].program).toBe('ssh');
@@ -80,9 +80,9 @@ describe('SshWorkerHostStateRepository', () => {
       },
     ];
     for (const testCase of cases) {
-      const state = await new SshWorkerHostStateRepository(
+      const state = await new SshWorkerLaunchLivenessRepository(
         testCase.runner,
-      ).readWorkerHostState(HOST);
+      ).readLaunchLiveness(HOST);
       expect({ name: testCase.name, kind: state.kind }).toEqual({
         name: testCase.name,
         kind: 'unknown',
@@ -101,7 +101,7 @@ describe('SshWorkerHostStateRepository', () => {
       endReason: null,
       exitCode: null,
     });
-    const state = parseWorkerHostStateOutput(
+    const state = parseLaunchLivenessOutput(
       [
         'BOOT\tboot-1',
         'NOW\t1800000000',
@@ -109,7 +109,7 @@ describe('SshWorkerHostStateRepository', () => {
         'OWNER\thttps://github.com/user/repo/issues/10',
       ].join('\n'),
     );
-    expect(state).toEqual<WorkerHostState>({
+    expect(state).toEqual<WorkerHostLivenessReading>({
       kind: 'reachable',
       bootId: 'boot-1',
       nowEpochSeconds: 1800000000,
@@ -132,7 +132,7 @@ describe('SshWorkerHostStateRepository', () => {
   });
 
   it('treats output without a boot ID as unknown', () => {
-    expect(parseWorkerHostStateOutput('NOW\t1800000000').kind).toBe('unknown');
+    expect(parseLaunchLivenessOutput('NOW\t1800000000').kind).toBe('unknown');
   });
 
   it('runs the host script against real launch records and reports a live process as live', () => {
@@ -169,7 +169,7 @@ describe('SshWorkerHostStateRepository', () => {
         encoding: 'utf8',
       });
 
-      const state = parseWorkerHostStateOutput(stdout);
+      const state = parseLaunchLivenessOutput(stdout);
 
       expect(state.kind).toBe('reachable');
       if (state.kind !== 'reachable') return;

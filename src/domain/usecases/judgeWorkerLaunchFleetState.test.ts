@@ -6,8 +6,8 @@ import {
 import { WorkerLaunchRecord } from '../entities/WorkerLaunchRecord';
 import {
   WorkerHostAwLaunch,
-  WorkerHostState,
-} from './adapter-interfaces/WorkerHostStateRepository';
+  WorkerHostLivenessReading,
+} from './adapter-interfaces/WorkerLaunchLivenessRepository';
 
 const ISSUE_URL = 'https://github.com/user/repo/issues/10';
 const NOW = Date.parse('2027-01-15T08:00:00Z') / 1000;
@@ -48,8 +48,10 @@ const awLaunch = (
 });
 
 const reachable = (
-  overrides: Partial<Extract<WorkerHostState, { kind: 'reachable' }>> = {},
-): WorkerHostState => ({
+  overrides: Partial<
+    Extract<WorkerHostLivenessReading, { kind: 'reachable' }>
+  > = {},
+): WorkerHostLivenessReading => ({
   kind: 'reachable',
   bootId: BOOT,
   nowEpochSeconds: NOW,
@@ -58,14 +60,14 @@ const reachable = (
   ...overrides,
 });
 
-const unknown: WorkerHostState = {
+const unknown: WorkerHostLivenessReading = {
   kind: 'unknown',
   reason: 'ssh exited with 255',
 };
 
 const judge = (params: {
   latestRecord?: WorkerLaunchRecord | null;
-  hostStates?: Record<string, WorkerHostState>;
+  hostStates?: Record<string, WorkerHostLivenessReading>;
   configuredHostNames?: string[];
   staleLogThresholdSeconds?: number | null;
   nowEpochSeconds?: number;

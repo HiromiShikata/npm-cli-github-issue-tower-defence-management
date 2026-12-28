@@ -20,7 +20,7 @@ export type WorkerHostAwLaunch = {
   logLastModifiedEpochSeconds: number | null;
 };
 
-export type WorkerHostState =
+export type WorkerHostLivenessReading =
   | {
       kind: 'reachable';
       bootId: string;
@@ -31,6 +31,6 @@ export type WorkerHostState =
   | { kind: 'unknown'; reason: string };
 
 /** Reads a host's state with one connection. A connection failure or timeout is `unknown`. */
-export interface WorkerHostStateRepository {
-  readWorkerHostState(host: WorkerHost): Promise<WorkerHostState>;
+export interface WorkerLaunchLivenessRepository {
+  readLaunchLiveness(host: WorkerHost): Promise<WorkerHostLivenessReading>;
 }

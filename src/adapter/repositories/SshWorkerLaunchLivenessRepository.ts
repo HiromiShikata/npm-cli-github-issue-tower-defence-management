@@ -8,9 +8,9 @@ import {
 import {
   WorkerHost,
   WorkerHostAwLaunch,
-  WorkerHostState,
-  WorkerHostStateRepository,
-} from '../../domain/usecases/adapter-interfaces/WorkerHostStateRepository';
+  WorkerHostLivenessReading,
+  WorkerLaunchLivenessRepository,
+} from '../../domain/usecases/adapter-interfaces/WorkerLaunchLivenessRepository';
 
 const SSH_TIMEOUT_MILLISECONDS = 60_000;
 
@@ -39,10 +39,12 @@ export const WORKER_HOST_STATE_SCRIPT = [
   `ps -eo args= 2>/dev/null | sed -n 's/.*Take ownership of \\(https:[^ ]*\\).*/OWNER\\t\\1/p'`,
 ].join('\n');
 
-export class SshWorkerHostStateRepository implements WorkerHostStateRepository {
+export class SshWorkerLaunchLivenessRepository implements WorkerLaunchLivenessRepository {
   constructor(private readonly localCommandRunner: LocalCommandRunner) {}
 
-  readWorkerHostState = async (host: WorkerHost): Promise<WorkerHostState> => {
+  readLaunchLiveness = async (
+    host: WorkerHost,
+  ): Promise<WorkerHostLivenessReading> => {
     const encodedScript = Buffer.from(WORKER_HOST_STATE_SCRIPT).toString(
       'base64',
     );
@@ -71,11 +73,13 @@ export class SshWorkerHostStateRepository implements WorkerHostStateRepository {
         reason: `ssh exited with ${result.exitCode}`,
       };
     }
-    return parseWorkerHostStateOutput(result.stdout);
+    return parseLaunchLivenessOutput(result.stdout);
   };
 }
 
-export const parseWorkerHostStateOutput = (stdout: string): WorkerHostState => {
+export const parseLaunchLivenessOutput = (
+  stdout: string,
+): WorkerHostLivenessReading => {
   let bootId: string | null = null;
   let nowEpochSeconds: number | null = null;
   const launches: WorkerHostAwLaunch[] = [];

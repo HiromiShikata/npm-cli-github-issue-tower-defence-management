@@ -1,8 +1,8 @@
 import { WorkerLaunchRecord } from '../entities/WorkerLaunchRecord';
 import {
   WorkerHostAwLaunch,
-  WorkerHostState,
-} from './adapter-interfaces/WorkerHostStateRepository';
+  WorkerHostLivenessReading,
+} from './adapter-interfaces/WorkerLaunchLivenessRepository';
 
 /**
  * How long a launch may stay without any `aw` record on its host before it
@@ -26,7 +26,7 @@ export const judgeWorkerLaunchFleetState = (params: {
   issueUrl: string;
   latestRecord: WorkerLaunchRecord | null;
   configuredHostNames: string[];
-  hostStates: ReadonlyMap<string, WorkerHostState>;
+  hostStates: ReadonlyMap<string, WorkerHostLivenessReading>;
   staleLogThresholdSeconds: number | null;
   nowEpochSeconds: number;
 }): FleetLaunchJudgement => {
@@ -116,7 +116,7 @@ const isLogStale = (
 const judgeWithoutRecord = (params: {
   issueUrl: string;
   configuredHostNames: string[];
-  hostStates: ReadonlyMap<string, WorkerHostState>;
+  hostStates: ReadonlyMap<string, WorkerHostLivenessReading>;
 }): FleetLaunchJudgement => {
   let everyHostAnswered = true;
   for (const hostName of params.configuredHostNames) {
