@@ -31,6 +31,16 @@ export type CandidateTask = {
   mentionExcerpts?: string[];
 };
 
+export type InboundTaskCommentLookupFailure = {
+  task: CandidateTask;
+  reason: string;
+};
+
+export type RecentInboundTaskSearchResult = {
+  tasks: CandidateTask[];
+  commentLookupFailures: InboundTaskCommentLookupFailure[];
+};
+
 export type InboundSameEventDestination = {
   kind: 'sameEventMessage';
   messageId: string;

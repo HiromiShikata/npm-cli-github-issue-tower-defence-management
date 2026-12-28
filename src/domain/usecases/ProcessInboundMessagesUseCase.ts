@@ -1,6 +1,7 @@
 import type {
   CandidateTask,
   InboundMessage,
+  InboundTaskCommentLookupFailure,
   InboundTriageJudgement,
 } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
@@ -424,6 +425,8 @@ export class ProcessInboundMessagesUseCase {
     input: ProcessInboundMessagesInput,
   ): Promise<ProcessInboundMessagesResult> {
     const recentInboundTasks: CandidateTask[] = [];
+    const recentInboundTaskCommentLookupFailures: InboundTaskCommentLookupFailure[] =
+      [];
     const sameEventTaskUrlByMessageId = new Map<string, string>();
     const taskUrlByRecordKey = new Map<string, string>();
     const onGithubWritten = input.onGithubWritten;
@@ -468,20 +471,31 @@ export class ProcessInboundMessagesUseCase {
       this.dependencies.taskRepository
         .searchOpenTasksCreatedFromInboundSince !== undefined
     ) {
-      const earliestSentAtMs = Math.min(
-        ...messagesToTriage.map((message) => Date.parse(message.sentAtIso)),
-      );
-      try {
-        recentInboundTasks.push(
-          ...(await this.dependencies.taskRepository.searchOpenTasksCreatedFromInboundSince(
-            input.project.taskRepository,
-            new Date(earliestSentAtMs - 24 * 60 * 60 * 1000).toISOString(),
-          )),
-        );
-      } catch (error) {
-        if (error instanceof InboundSearchRateLimitError)
-          searchRateLimitError = error;
-        else recentInboundTaskSearchError = error;
+      const parsedSentAtMilliseconds = messagesToTriage
+        .map((message) => Date.parse(message.sentAtIso))
+        .filter((sentAtMilliseconds) => !Number.isNaN(sentAtMilliseconds));
+      if (parsedSentAtMilliseconds.length > 0) {
+        const earliestSentAtMs = Math.min(...parsedSentAtMilliseconds);
+        try {
+          const recentInboundTaskSearchResult =
+            await this.dependencies.taskRepository.searchOpenTasksCreatedFromInboundSince(
+              input.project.taskRepository,
+              new Date(earliestSentAtMs - 24 * 60 * 60 * 1000).toISOString(),
+            );
+          recentInboundTasks.push(
+            ...recentInboundTaskSearchResult.tasks,
+            ...recentInboundTaskSearchResult.commentLookupFailures.map(
+              ({ task }) => task,
+            ),
+          );
+          recentInboundTaskCommentLookupFailures.push(
+            ...recentInboundTaskSearchResult.commentLookupFailures,
+          );
+        } catch (error) {
+          if (error instanceof InboundSearchRateLimitError)
+            searchRateLimitError = error;
+          else recentInboundTaskSearchError = error;
+        }
       }
     }
     const messageOrder = new Map(
@@ -873,6 +887,18 @@ export class ProcessInboundMessagesUseCase {
             messageKey,
             outcome: 'failed',
             reason: errorReasonOf(recentInboundTaskSearchError),
+          });
+          continue;
+        }
+        const linkedCommentLookupFailure =
+          recentInboundTaskCommentLookupFailures.find(
+            ({ task }) => inboundLinkedTaskOf(message, [task]) !== undefined,
+          );
+        if (linkedCommentLookupFailure !== undefined) {
+          outcomes.push({
+            messageKey,
+            outcome: 'failed',
+            reason: `comment lookup of the linked task ${linkedCommentLookupFailure.task.issueUrl} failed: ${linkedCommentLookupFailure.reason}`,
           });
           continue;
         }

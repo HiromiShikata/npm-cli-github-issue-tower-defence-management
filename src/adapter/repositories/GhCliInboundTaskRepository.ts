@@ -5,6 +5,7 @@ import path from 'node:path';
 import type {
   CandidateTask,
   InboundMessage,
+  RecentInboundTaskSearchResult,
 } from '../../domain/entities/inboundMessage/InboundMessage';
 import { INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE } from '../../domain/services/inboundMessage/inboundTriage';
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
@@ -517,7 +518,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   async searchOpenTasksCreatedFromInboundSince(
     taskRepository: string,
     createdSinceIso: string,
-  ): Promise<CandidateTask[]> {
+  ): Promise<RecentInboundTaskSearchResult> {
     const marker =
       'Created from an inbound message by the inbound message ingest.';
     const inboundQuery = `repo:${taskRepository} is:issue is:open "${marker}" in:body created:>=${createdSinceIso}`;
@@ -539,7 +540,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         item.body.includes(marker),
     );
     const candidates: CandidateTask[] = [];
-    const failures: { issueUrl: string; error: unknown }[] = [];
+    const failures: { item: SearchItem; error: unknown }[] = [];
     for (
       let index = 0;
       index < matchingItems.length;
@@ -567,7 +568,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         if (result.status === 'fulfilled') candidates.push(result.value);
         else
           failures.push({
-            issueUrl: batch[resultIndex].htmlUrl,
+            item: batch[resultIndex],
             error: result.reason,
           });
       });
@@ -576,16 +577,17 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       ({ error }) => error instanceof InboundSearchRateLimitError,
     );
     if (rateLimitFailure !== undefined) throw rateLimitFailure.error;
-    if (failures.length > 0)
-      throw new Error(
-        failures
-          .map(
-            ({ issueUrl, error }) =>
-              `${issueUrl}: ${error instanceof Error ? error.message : String(error)}`,
-          )
-          .join('; '),
-      );
-    return candidates;
+    return {
+      tasks: candidates,
+      commentLookupFailures: failures.map(({ item, error }) => ({
+        task: {
+          issueUrl: item.htmlUrl,
+          title: item.title,
+          body: item.body ?? '',
+        },
+        reason: `${item.htmlUrl}: ${error instanceof Error ? error.message : String(error)}`,
+      })),
+    };
   }
 
   async searchOpenTasksRecordingSender(

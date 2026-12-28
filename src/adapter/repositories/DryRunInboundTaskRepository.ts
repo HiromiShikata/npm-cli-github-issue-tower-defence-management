@@ -1,6 +1,7 @@
 import type {
   CandidateTask,
   InboundMessage,
+  RecentInboundTaskSearchResult,
 } from '../../domain/entities/inboundMessage/InboundMessage';
 import type {
   InboundTaskRepository,
@@ -53,9 +54,9 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
   searchOpenTasksCreatedFromInboundSince(
     taskRepository: string,
     createdSinceIso: string,
-  ): Promise<CandidateTask[]> {
+  ): Promise<RecentInboundTaskSearchResult> {
     if (this.reader.searchOpenTasksCreatedFromInboundSince === undefined)
-      return Promise.resolve([]);
+      return Promise.resolve({ tasks: [], commentLookupFailures: [] });
     return this.reader.searchOpenTasksCreatedFromInboundSince(
       taskRepository,
       createdSinceIso,
