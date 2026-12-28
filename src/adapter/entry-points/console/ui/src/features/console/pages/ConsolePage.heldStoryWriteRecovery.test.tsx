@@ -214,10 +214,9 @@ const installFetch = (state: FetchState): jest.Mock => {
       if (url === '/api/projects') return response({ pjcodes: ['demo'] });
       if (url.endsWith('/list.json')) {
         if (
-          (state.failNextStoryListFetch ||
-            state.failStoryListFetchAfterAddAccepted ||
-            state.failStoryListFetchAfterRenameAcceptedOnline) &&
-          url.includes('/stories/')
+          state.failStoryListFetchAfterAddAccepted ||
+          state.failStoryListFetchAfterRenameAcceptedOnline ||
+          (state.failNextStoryListFetch && url.includes('/stories/'))
         ) {
           state.failNextStoryListFetch = false;
           state.storyListFetchRequests =
