@@ -1,7 +1,8 @@
 import { Issue } from '../entities/Issue';
 import { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
 
-const REFUSED_LAUNCH_LAST_LINE_PATTERN = /; exiting without starting a worker$/;
+const REFUSED_LAUNCH_LAST_LINE_PATTERN =
+  /; exiting (?:without starting a worker|immediately)$/;
 
 export const isRefusedLaunchAttempt = async (
   issue: Pick<Issue, 'org' | 'repo' | 'number'>,

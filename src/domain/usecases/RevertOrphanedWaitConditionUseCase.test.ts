@@ -348,6 +348,37 @@ describe('RevertOrphanedWaitConditionUseCase', () => {
     expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
   });
 
+  it('fails the run with an AggregateError and posts no comment when the process table cannot be read, instead of silently skipping the issue', async () => {
+    const waitingIssue = createMockIssue({
+      url: 'https://github.com/myorg/myrepo/issues/43',
+      org: 'myorg',
+      repo: 'myrepo',
+      number: 43,
+      status: 'Awaiting Workspace',
+      nextActionHour: 9,
+    });
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [waitingIssue],
+      cacheUsed: false,
+    });
+    mockLocalCommandRunner.runCommand.mockImplementation(async (program) =>
+      program === 'ps'
+        ? { stdout: '', stderr: 'ps: failed', exitCode: 1 }
+        : { stdout: '', stderr: '', exitCode: 1 },
+    );
+
+    await expect(
+      useCase.run({
+        projectUrl: 'https://github.com/user/repo',
+        preparationProcessCheckCommand: 'pgrep -fa "Take ownership of {URL}"',
+        awLogDirectoryPath: '/home/user/logs-aw',
+        awLogStaleThresholdMinutes: 30,
+      }),
+    ).rejects.toBeInstanceOf(AggregateError);
+    expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+  });
+
   it('does not post a comment when the process is confirmed orphaned but the most recent comment is already a recognizable agent report', async () => {
     const waitingIssue = createMockIssue({
       url: 'https://github.com/user/repo/issues/10',

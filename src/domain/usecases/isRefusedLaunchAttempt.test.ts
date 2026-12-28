@@ -56,6 +56,14 @@ describe('isRefusedLaunchAttempt', () => {
       false,
     ],
     ['no launch log at all is not a refused launch', {}, false],
+    [
+      'the newest launch log ends with a local refusal that exits immediately, so the launch was refused',
+      {
+        [logPath('20261227_101814')]:
+          `Dispatch started\nCPU load average (58.74) above ceiling; exiting immediately\n`,
+      },
+      true,
+    ],
   ])('%s', async (_label, logs, expectedRefused) => {
     const runner = runnerWithLogs(logs);
 
