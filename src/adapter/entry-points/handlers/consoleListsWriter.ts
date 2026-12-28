@@ -20,6 +20,7 @@ import { CONSOLE_LIST_TAB_NAMES, isRecord } from '../console/consoleTabNames';
 import { readConsoleTabListJson } from './FileSystemConsoleTabsRepository';
 
 export const CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS = 30 * 1000;
+const CONSOLE_WRITE_LOCK_WAIT_TIMEOUT_MS = 2 * 1000;
 const CONSOLE_WRITE_LOCK_WAIT_INTERVAL_MS = 10;
 
 export type ConsoleListsWriterParams = {
@@ -60,7 +61,7 @@ const tryCreateLock = (lockPath: string): boolean => {
 };
 
 const acquireLock = (lockPath: string): boolean => {
-  const deadline = Date.now() + CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS;
+  const deadline = Date.now() + CONSOLE_WRITE_LOCK_WAIT_TIMEOUT_MS;
   while (Date.now() <= deadline) {
     if (tryCreateLock(lockPath)) return true;
     try {
@@ -220,6 +221,27 @@ const recordNewlyClosedItems = (
   appendCloseEventCount(consoleDataOutputDir, pjcode, newlyClosedCount, nowMs);
 };
 
+const writeLists = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  lists: ConsoleLists,
+): void => {
+  const listsWithPreservedUpdates = preserveNewerIssueUpdates(
+    consoleDataOutputDir,
+    pjcode,
+    lists,
+  );
+
+  for (const tab of CONSOLE_LIST_TAB_NAMES) {
+    writeJsonAtomic(
+      path.join(consoleDataOutputDir, pjcode, tab, 'list.json'),
+      listsWithPreservedUpdates[tab],
+    );
+  }
+
+  resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
+};
+
 export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
   const { consoleDataOutputDir, pjcode, assigneeLogin } = params;
   if (!consoleDataOutputDir || !pjcode || !assigneeLogin) {
@@ -247,23 +269,15 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
     defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
     summarizeLastComments: summarizeLastCommentBodies,
   });
-  if (!acquireLock(lockPath)) return;
+  const lockAcquired = acquireLock(lockPath);
+  if (!lockAcquired) {
+    writeLists(consoleDataOutputDir, pjcode, lists);
+    return;
+  }
+
   try {
     recordNewlyClosedItems(consoleDataOutputDir, pjcode, params.issues, nowMs);
-    const listsWithPreservedUpdates = preserveNewerIssueUpdates(
-      consoleDataOutputDir,
-      pjcode,
-      lists,
-    );
-
-    for (const tab of CONSOLE_LIST_TAB_NAMES) {
-      writeJsonAtomic(
-        path.join(consoleDataOutputDir, pjcode, tab, 'list.json'),
-        listsWithPreservedUpdates[tab],
-      );
-    }
-
-    resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
+    writeLists(consoleDataOutputDir, pjcode, lists);
   } finally {
     fs.unlinkSync(lockPath);
   }
