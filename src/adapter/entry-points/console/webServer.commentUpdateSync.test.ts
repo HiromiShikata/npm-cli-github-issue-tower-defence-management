@@ -2,7 +2,38 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { inspect } from 'node:util';
+import { mock } from 'jest-mock-extended';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { startWebServer, stopWebServer } from './webServer';
+
+type ConsoleListItem = {
+  commentCount: number;
+  updatedAt: string;
+};
+
+type ConsoleList = {
+  items: ConsoleListItem[];
+};
+
+const isConsoleListItem = (value: unknown): value is ConsoleListItem => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  if (!('commentCount' in value) || !('updatedAt' in value)) {
+    return false;
+  }
+  return (
+    typeof value.commentCount === 'number' &&
+    typeof value.updatedAt === 'string'
+  );
+};
+
+const isConsoleList = (value: unknown): value is ConsoleList => {
+  if (typeof value !== 'object' || value === null || !('items' in value)) {
+    return false;
+  }
+  return Array.isArray(value.items) && value.items.every(isConsoleListItem);
+};
 
 describe('web server comment-only update sync', () => {
   const servers: Awaited<ReturnType<typeof startWebServer>>[] = [];
@@ -43,7 +74,8 @@ describe('web server comment-only update sync', () => {
         ],
       }),
     );
-    const listRecentlyUpdatedIssues = jest.fn().mockResolvedValue([
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.listRecentlyUpdatedIssues.mockResolvedValue([
       {
         url: 'https://github.com/acme/widgets/issues/1',
         updatedAt: new Date('2026-12-28T00:00:00Z'),
@@ -59,20 +91,23 @@ describe('web server comment-only update sync', () => {
       dashboardDataDir: null,
       dashboardProjectNames: ['board'],
       port: 0,
-      resolveIssueRepository: jest.fn(
-        () => ({ listRecentlyUpdatedIssues }) as never,
-      ),
+      resolveIssueRepository: jest.fn(() => issueRepository),
     });
     servers.push(server);
     directories.push(directory);
     await jest.advanceTimersByTimeAsync(0);
-    expect(listRecentlyUpdatedIssues).toHaveBeenCalledWith(
+    expect(issueRepository.listRecentlyUpdatedIssues).toHaveBeenCalledWith(
       'acme/widgets',
       null,
     );
-    expect(
-      JSON.parse(fs.readFileSync(listPath, 'utf8')).items[0],
-    ).toMatchObject({ commentCount: 1, updatedAt: '2026-12-28T00:00:00.000Z' });
+    const list: unknown = JSON.parse(fs.readFileSync(listPath, 'utf8'));
+    expect(isConsoleList(list)).toBe(true);
+    if (isConsoleList(list)) {
+      expect(list.items[0]).toMatchObject({
+        commentCount: 1,
+        updatedAt: '2026-12-28T00:00:00.000Z',
+      });
+    }
   });
 
   it('uses the repository watermark on a second run after ten seconds', async () => {
@@ -97,8 +132,8 @@ describe('web server comment-only update sync', () => {
         ],
       }),
     );
-    const listRecentlyUpdatedIssues = jest
-      .fn()
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.listRecentlyUpdatedIssues
       .mockResolvedValueOnce([
         {
           url: 'https://github.com/acme/widgets/issues/1',
@@ -116,15 +151,13 @@ describe('web server comment-only update sync', () => {
       consoleDataOutputDir: directory,
       dashboardProjectNames: ['board'],
       port: 0,
-      resolveIssueRepository: jest.fn(
-        () => ({ listRecentlyUpdatedIssues }) as never,
-      ),
+      resolveIssueRepository: jest.fn(() => issueRepository),
     });
     servers.push(server);
     directories.push(directory);
     await jest.advanceTimersByTimeAsync(0);
     await jest.advanceTimersByTimeAsync(10_000);
-    expect(listRecentlyUpdatedIssues.mock.calls).toEqual([
+    expect(issueRepository.listRecentlyUpdatedIssues.mock.calls).toEqual([
       ['acme/widgets', null],
       ['acme/widgets', new Date('2026-12-28T00:00:00.000Z')],
     ]);
@@ -157,14 +190,16 @@ describe('web server comment-only update sync', () => {
         }),
       );
     }
-    const resolve = jest.fn(
-      (repository: string) =>
-        ({
-          listRecentlyUpdatedIssues:
-            repository === 'acme/one'
-              ? new Promise<never>(() => undefined)
-              : jest.fn().mockResolvedValue([]),
-        }) as never,
+    const hungRepository = mock<IssueRepository>();
+    hungRepository.listRecentlyUpdatedIssues.mockReturnValue(
+      new Promise<never>(() => undefined),
+    );
+    const settledRepository = mock<IssueRepository>();
+    settledRepository.listRecentlyUpdatedIssues.mockResolvedValue([]);
+    const resolve = jest.fn((issueOrPullRequestUrl: string): IssueRepository =>
+      issueOrPullRequestUrl.includes('/one/')
+        ? hungRepository
+        : settledRepository,
     );
     const server = await startWebServer({
       accessToken: 'token',
@@ -212,9 +247,10 @@ describe('web server comment-only update sync', () => {
     const error = jest
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
-    const listRecentlyUpdatedIssues = jest
-      .fn()
-      .mockRejectedValue(new Error('shared unavailable ghp_abc123'));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.listRecentlyUpdatedIssues.mockRejectedValue(
+      new Error('shared unavailable ghp_abc123'),
+    );
     const server = await startWebServer({
       accessToken: 'token',
       uiDistDir,
@@ -224,14 +260,12 @@ describe('web server comment-only update sync', () => {
       consoleDataOutputDir: directory,
       dashboardProjectNames: ['one', 'two'],
       port: 0,
-      resolveIssueRepository: jest.fn(
-        () => ({ listRecentlyUpdatedIssues }) as never,
-      ),
+      resolveIssueRepository: jest.fn(() => issueRepository),
     });
     servers.push(server);
     directories.push(directory);
     await jest.advanceTimersByTimeAsync(0);
-    expect(listRecentlyUpdatedIssues).toHaveBeenCalledTimes(1);
+    expect(issueRepository.listRecentlyUpdatedIssues).toHaveBeenCalledTimes(1);
     expect(
       error.mock.calls.some((argumentsList) =>
         argumentsList.some((argument) =>
