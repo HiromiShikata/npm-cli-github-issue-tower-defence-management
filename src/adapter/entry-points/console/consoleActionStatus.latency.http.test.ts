@@ -393,14 +393,13 @@ describe('console action status latency HTTP contract', () => {
           state: 'failed',
           statusCode: 502,
           error: 'GitHub write rejected',
-          result: expect.objectContaining({
-            commentPosted: true,
-            error: 'GitHub write rejected',
-          }),
         },
       });
       expect(result?.body.result).toEqual(
-        expect.objectContaining({ commentPosted: true }),
+        expect.objectContaining({
+          commentPosted: true,
+          error: 'GitHub write rejected',
+        }),
       );
     } finally {
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
@@ -454,9 +453,9 @@ describe('console action status latency HTTP contract', () => {
           statusCode: direct.body.statusCode,
           error: direct.body.error,
           rateLimitResetAt: direct.body.rateLimitResetAt,
-          result: expect.any(Object),
         },
       });
+      expect(status?.body.result).toEqual(expect.any(Object));
     } finally {
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     }
@@ -572,6 +571,15 @@ describe('console action status latency HTTP contract', () => {
       expect(writes).toEqual(['https://github.com/acme/repo/issues/1']);
       releaseFirst();
       await Promise.all([first, second]);
+      let secondStatus: Awaited<ReturnType<typeof request>> | undefined;
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        secondStatus = await request(server, '/api/actionstatus', {
+          actionId: 'same-item-second',
+        });
+        if (secondStatus.body.state === 'completed') break;
+        await new Promise<void>((resolve) => setTimeout(resolve, 10));
+      }
+      expect(secondStatus?.body.state).toBe('completed');
       expect(writes).toHaveLength(2);
     } finally {
       releaseFirst();
@@ -823,11 +831,14 @@ describe('console action status latency HTTP contract', () => {
           state: 'failed',
           statusCode: 500,
           error: 'GitHub write rejected',
-          result: expect.objectContaining({
-            error: 'GitHub write rejected',
-          }),
         },
       });
+      const actionStatus = await request(server, '/api/actionstatus', {
+        actionId: 'throwing-triage',
+      });
+      expect(actionStatus.body.result).toEqual(
+        expect.objectContaining({ error: 'GitHub write rejected' }),
+      );
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
         'https://github.com/acme/repo/issues/1',
         'After failed triage',

@@ -2068,10 +2068,12 @@ describe('ConsoleItemDetailContainer', () => {
     );
     expect(operations.issueRename).not.toHaveBeenCalled();
     const queued = onQueueAction.mock.calls[0][0];
-    void queued.commit(0);
+    const persistedActionId = String(queued.offline[0]?.requestBody.actionId);
+    void queued.commit(0, persistedActionId);
     expect(operations.issueRename).toHaveBeenCalledWith(
       issueItem,
       'Renamed issue title',
+      persistedActionId,
     );
   });
 
@@ -5361,10 +5363,14 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
     expect(queued.offline[0].requestBody).toEqual(
       expect.objectContaining({ dependedIssueUrl: '' }),
     );
-    await queued.commit(0);
+    const persistedActionId = String(queued.offline[0]?.requestBody.actionId);
+    await queued.commit(0, persistedActionId);
     expect(operations.replaceDependedIssueUrl).toHaveBeenCalledWith(
       currentItem,
       '',
+      undefined,
+      undefined,
+      persistedActionId,
     );
     expect(operations.setNextActionDateValue).toHaveBeenCalledWith(
       currentItem,
@@ -5523,10 +5529,15 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
         view.queryByRole('dialog', { name: 'Reactivation Trigger' }),
       ).toBeNull(),
     );
-    await onQueueAction.mock.calls[0]?.[0].commit(0);
+    const queued = onQueueAction.mock.calls[0]?.[0];
+    const persistedActionId = String(queued?.offline[0]?.requestBody.actionId);
+    await queued?.commit(0, persistedActionId);
     expect(operations.replaceDependedIssueUrl).toHaveBeenCalledWith(
       item,
       dependedIssueUrl,
+      undefined,
+      undefined,
+      persistedActionId,
     );
     expect(openModal(view).querySelector('textarea')).toHaveValue(
       dependedIssueUrl,
