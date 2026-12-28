@@ -117,90 +117,131 @@ type FetchState = {
 };
 
 const installFetch = (state: FetchState): jest.Mock => {
-  const fetchMock = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input.toString();
-    if (url === '/api/connectivity' && !mockConnectivityControls.online) {
-      throw new TypeError('offline');
-    }
-    if (init?.method === 'POST') {
-      if (!mockConnectivityControls.online) throw new TypeError('offline');
-      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-      state.attemptedRequests.push({ url, body });
-      if (state.rejectWrites) return response({ error: 'rejected' }, false, 404);
-      if (url === '/api/addstory') {
-        const story = {
-          storyName: String(body.storyName),
-          storyOptionId: 'server-added-story',
-          color: String(body.color) as Story['color'],
-          description: '',
-        };
-        state.serverStories = [...state.serverStories, story];
-        state.requests.push({ url, body });
-        return state.addResponse === 'stories'
-          ? response({
-              stories: state.serverStories.map(({ storyOptionId, storyName, color }) => ({
-                id: storyOptionId,
-                name: storyName,
-                color,
-              })),
-            })
-          : response({});
+  const fetchMock = jest.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/connectivity' && !mockConnectivityControls.online) {
+        throw new TypeError('offline');
       }
-      if (url === '/api/renamestory') {
-        if (state.renameNetworkFailure) throw new TypeError('offline rename');
-        state.serverStories = state.serverStories.map((story) =>
-          story.storyOptionId === body.storyOptionId
-            ? { ...story, storyName: String(body.newName) }
-            : story,
-        );
+      if (init?.method === 'POST') {
+        if (!mockConnectivityControls.online) throw new TypeError('offline');
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        state.attemptedRequests.push({ url, body });
+        if (state.rejectWrites)
+          return response({ error: 'rejected' }, false, 404);
+        if (url === '/api/addstory') {
+          const story = {
+            storyName: String(body.storyName),
+            storyOptionId: 'server-added-story',
+            color: String(body.color) as Story['color'],
+            description: '',
+          };
+          state.serverStories = [...state.serverStories, story];
+          state.requests.push({ url, body });
+          return state.addResponse === 'stories'
+            ? response({
+                stories: state.serverStories.map(
+                  ({ storyOptionId, storyName, color }) => ({
+                    id: storyOptionId,
+                    name: storyName,
+                    color,
+                  }),
+                ),
+              })
+            : response({});
+        }
+        if (url === '/api/renamestory') {
+          if (state.renameNetworkFailure) throw new TypeError('offline rename');
+          state.serverStories = state.serverStories.map((story) =>
+            story.storyOptionId === body.storyOptionId
+              ? { ...story, storyName: String(body.newName) }
+              : story,
+          );
+          state.requests.push({ url, body });
+          return response({});
+        }
         state.requests.push({ url, body });
+        if (url === '/api/storydescription') return response({});
         return response({});
       }
-      state.requests.push({ url, body });
-      if (url === '/api/storydescription') return response({});
+      if (url === '/api/projects') return response({ pjcodes: ['demo'] });
+      if (url.endsWith('/list.json'))
+        return response(storyPayload(state.serverStories));
+      if (url.includes('/lists'))
+        return response({
+          revision: 1,
+          mode: 'full',
+          removedTabs: [],
+          tabs: {},
+        });
       return response({});
-    }
-    if (url === '/api/projects') return response({ pjcodes: ['demo'] });
-    if (url.endsWith('/list.json')) return response(storyPayload(state.serverStories));
-    if (url.includes('/lists')) return response({ revision: 1, mode: 'full', removedTabs: [], tabs: {} });
-    return response({});
-  });
+    },
+  );
   global.fetch = fetchMock as unknown as typeof fetch;
   return fetchMock;
 };
 
-const renderStories = async (state: FetchState): Promise<ReturnType<typeof render>> => {
+const renderStories = async (
+  state: FetchState,
+): Promise<ReturnType<typeof render>> => {
   installFetch(state);
   window.history.replaceState({}, '', '/projects/demo/stories');
   const view = render(<ConsolePage />);
-  await waitFor(() => expect(view.getByRole('button', { name: 'Sort by color' })).toBeInTheDocument());
+  await waitFor(() =>
+    expect(
+      view.getByRole('button', { name: 'Sort by color' }),
+    ).toBeInTheDocument(),
+  );
   return view;
 };
 
 const storyRow = (view: ReturnType<typeof render>, name: string): HTMLElement =>
-  Array.from(view.container.querySelectorAll<HTMLElement>('li.console-story-list-row')).find(
+  Array.from(
+    view.container.querySelectorAll<HTMLElement>('li.console-story-list-row'),
+  ).find(
     (row) => row.querySelector('.console-storytag')?.textContent === name,
   ) as HTMLElement;
 
-const submitAdd = async (view: ReturnType<typeof render>, name: string): Promise<void> => {
+const submitAdd = async (
+  view: ReturnType<typeof render>,
+  name: string,
+): Promise<void> => {
   fireEvent.click(view.getByRole('button', { name: 'Add story' }));
-  fireEvent.change(view.getByPlaceholderText('Story name'), { target: { value: name } });
+  fireEvent.change(view.getByPlaceholderText('Story name'), {
+    target: { value: name },
+  });
   fireEvent.click(view.getByRole('button', { name: 'Create' }));
   await waitFor(() => expect(view.queryByRole('dialog')).toBeNull());
 };
 
-const submitRename = async (view: ReturnType<typeof render>, from: string, to: string): Promise<void> => {
-  fireEvent.click(within(storyRow(view, from)).getByRole('button', { name: 'More options' }));
+const submitRename = async (
+  view: ReturnType<typeof render>,
+  from: string,
+  to: string,
+): Promise<void> => {
+  fireEvent.click(
+    within(storyRow(view, from)).getByRole('button', { name: 'More options' }),
+  );
   fireEvent.click(view.getByRole('menuitem', { name: 'Rename' }));
-  fireEvent.change(view.getByPlaceholderText('Story name'), { target: { value: to } });
+  fireEvent.change(view.getByPlaceholderText('Story name'), {
+    target: { value: to },
+  });
   fireEvent.click(view.getByRole('button', { name: 'Rename' }));
   await waitFor(() => expect(view.queryByRole('dialog')).toBeNull());
 };
 
-const submitDescription = async (view: ReturnType<typeof render>, from: string, description: string): Promise<void> => {
-  fireEvent.click(within(storyRow(view, from)).getByRole('button', { name: 'More options' }));
+const submitDescription = async (
+  view: ReturnType<typeof render>,
+  from: string,
+  description: string,
+): Promise<void> => {
+  fireEvent.click(
+    within(storyRow(view, from)).getByRole('button', { name: 'More options' }),
+  );
   fireEvent.click(view.getByRole('menuitem', { name: 'Edit description' }));
-  fireEvent.change(view.getByPlaceholderText('Story description'), { target: { value: description } });
+  fireEvent.change(view.getByPlaceholderText('Story description'), {
+    target: { value: description },
+  });
   fireEvent.click(view.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(view.queryByRole('dialog')).toBeNull());
 };
@@ -217,8 +258,13 @@ const deliverQueuedWrites = async (): Promise<void> => {
   jest.useRealTimers();
 };
 
-const expectHeldWrite = async (state: FetchState, count: number): Promise<void> => {
-  await waitFor(() => expect(loadPersistedConsoleActions()).toHaveLength(count));
+const expectHeldWrite = async (
+  state: FetchState,
+  count: number,
+): Promise<void> => {
+  await waitFor(() =>
+    expect(loadPersistedConsoleActions()).toHaveLength(count),
+  );
   expect(state.requests).toHaveLength(0);
 };
 
@@ -227,7 +273,9 @@ afterEach(async () => {
   jest.clearAllTimers();
   jest.useRealTimers();
   await whenPersistedWritesSettled();
-  releasePersistedConsoleActions(loadPersistedConsoleActions().map((action) => action.id));
+  releasePersistedConsoleActions(
+    loadPersistedConsoleActions().map((action) => action.id),
+  );
   await replacePersistedConsoleActionsForStory([]);
   await whenPersistedWritesSettled();
   localStorage.clear();
@@ -262,11 +310,15 @@ describe('ConsolePage story write recovery', () => {
     const row = storyRow(view, 'Offline added story');
     fireEvent.click(within(row).getByRole('button', { name: 'More options' }));
     expect(view.getByRole('menuitem', { name: 'Rename' })).toBeDisabled();
-    expect(view.getByRole('menuitem', { name: 'Edit description' })).toBeDisabled();
+    expect(
+      view.getByRole('menuitem', { name: 'Edit description' }),
+    ).toBeDisabled();
     expect(view.getByRole('menuitem', { name: 'Change color' })).toBeDisabled();
     expect(view.getByRole('menuitem', { name: 'Delete story' })).toBeDisabled();
     expect(within(row).getByRole('button', { name: 'Move up' })).toBeDisabled();
-    expect(within(row).getByRole('button', { name: 'Move down' })).toBeDisabled();
+    expect(
+      within(row).getByRole('button', { name: 'Move down' }),
+    ).toBeDisabled();
   });
 
   it('keeps an added story and a later rename visible after only the add is delivered', async () => {
@@ -287,10 +339,24 @@ describe('ConsolePage story write recovery', () => {
     jest.useFakeTimers();
     await act(async () => mockConnectivityControls.setOnline?.(true));
     await deliverQueuedWrites();
-    await waitFor(() => expect(state.requests.some(({ url }) => url === '/api/addstory')).toBe(true));
-    await waitFor(() => expect(state.attemptedRequests.some(({ url }) => url === '/api/renamestory')).toBe(true));
-    expect(state.requests.some(({ url }) => url === '/api/renamestory')).toBe(false);
-    expect(state.serverStories.find(({ storyOptionId }) => storyOptionId === 'existing-story')?.storyName).toBe('Existing story');
+    await waitFor(() =>
+      expect(state.requests.some(({ url }) => url === '/api/addstory')).toBe(
+        true,
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        state.attemptedRequests.some(({ url }) => url === '/api/renamestory'),
+      ).toBe(true),
+    );
+    expect(state.requests.some(({ url }) => url === '/api/renamestory')).toBe(
+      false,
+    );
+    expect(
+      state.serverStories.find(
+        ({ storyOptionId }) => storyOptionId === 'existing-story',
+      )?.storyName,
+    ).toBe('Existing story');
     expect(view.getByText('Offline added story')).toBeInTheDocument();
     expect(view.getByText('Offline renamed story')).toBeInTheDocument();
   });
@@ -307,7 +373,11 @@ describe('ConsolePage story write recovery', () => {
     const firstView = await renderStories(state);
     jest.useFakeTimers();
     await submitRename(firstView, 'Existing story', 'Offline renamed story');
-    await submitDescription(firstView, 'Offline renamed story', 'Offline story description');
+    await submitDescription(
+      firstView,
+      'Offline renamed story',
+      'Offline story description',
+    );
     await submitAdd(firstView, 'Offline added story');
     await deliverQueuedWrites();
     await expectHeldWrite(state, 3);
@@ -315,7 +385,9 @@ describe('ConsolePage story write recovery', () => {
     mockConnectivityControls.online = false;
     const secondView = await renderStories(state);
     expect(secondView.getByText('Offline renamed story')).toBeInTheDocument();
-    expect(secondView.getByText('Offline story description')).toBeInTheDocument();
+    expect(
+      secondView.getByText('Offline story description'),
+    ).toBeInTheDocument();
     expect(secondView.getByText('Offline added story')).toBeInTheDocument();
     expect(secondView.queryByText('Existing story')).toBeNull();
   });
@@ -338,8 +410,14 @@ describe('ConsolePage story write recovery', () => {
     jest.useFakeTimers();
     await act(async () => mockConnectivityControls.setOnline?.(true));
     await deliverQueuedWrites();
-    await waitFor(() => expect(state.attemptedRequests.some(({ url }) => url === '/api/renamestory')).toBe(true));
-    await waitFor(() => expect(view.queryByText('Rejected offline rename')).toBeNull());
+    await waitFor(() =>
+      expect(
+        state.attemptedRequests.some(({ url }) => url === '/api/renamestory'),
+      ).toBe(true),
+    );
+    await waitFor(() =>
+      expect(view.queryByText('Rejected offline rename')).toBeNull(),
+    );
     expect(view.getByText('Existing story')).toBeInTheDocument();
   });
 
@@ -357,7 +435,9 @@ describe('ConsolePage story write recovery', () => {
     jest.useFakeTimers();
     await submitRename(view, 'Existing story', 'Rejected online rename');
     await deliverQueuedWrites();
-    await waitFor(() => expect(view.queryByText('Rejected online rename')).toBeNull());
+    await waitFor(() =>
+      expect(view.queryByText('Rejected online rename')).toBeNull(),
+    );
     expect(view.getByText('Existing story')).toBeInTheDocument();
   });
 
@@ -375,9 +455,14 @@ describe('ConsolePage story write recovery', () => {
     jest.useFakeTimers();
     await submitRename(view, 'Existing story', 'Delivered rename');
     await deliverQueuedWrites();
-    await waitFor(() => expect(state.requests).toContainEqual({
-      url: '/api/renamestory',
-      body: expect.objectContaining({ storyOptionId: 'existing-story', newName: 'Delivered rename' }),
-    }));
+    await waitFor(() =>
+      expect(state.requests).toContainEqual({
+        url: '/api/renamestory',
+        body: expect.objectContaining({
+          storyOptionId: 'existing-story',
+          newName: 'Delivered rename',
+        }),
+      }),
+    );
   });
 });
