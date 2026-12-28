@@ -44,8 +44,11 @@ describe('ProcessInboundMessagesUseCase same matter within one cycle', () => {
         judgements: [...prompt.matchAll(/messageId: (\S+)/g)].map(
           ([, messageId]) => ({
             messageId,
-            category: 'action',
-            candidateIssueUrl: 'new',
+            category: messageId === 'm4' ? 'record' : 'action',
+            candidateIssueUrl:
+              messageId === 'm4'
+                ? 'https://github.com/example-owner/example-tasks/issues/1'
+                : 'new',
           }),
         ),
       }),

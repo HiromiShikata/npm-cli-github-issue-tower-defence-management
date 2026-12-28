@@ -40,6 +40,24 @@ const boardEmptyResult = {
   exitCode: 0,
 };
 
+const ghResultOf = (args: string[]) =>
+  isBoardRecentItemsCall(args)
+    ? boardEmptyResult
+    : {
+        exitCode: 0,
+        stdout: args.includes('search/issues')
+          ? JSON.stringify({ total_count: 0, items: [] })
+          : '[]',
+        stderr: '',
+      };
+
+const isWorkNeedGateCall = (args: string[]) =>
+  args.includes('--system-prompt') &&
+  (args[args.indexOf('-p') + 1] ?? '').includes('次の連絡を読み');
+
+const claudeCallsOf = (runCommand: { mock: { calls: unknown[][] } }) =>
+  runCommand.mock.calls.filter((call) => call[0] === 'claude');
+
 describe('ingestInboundMessages', () => {
   let directory: string;
 
@@ -233,21 +251,25 @@ describe('ingestInboundMessages', () => {
     const warning = jest
       .spyOn(process.stderr, 'write')
       .mockImplementation(() => true);
-    const runCommand = jest.fn().mockResolvedValue({
-      exitCode: 0,
-      stdout: JSON.stringify({
-        result: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
-        usage: {},
-      }),
-      stderr: '',
-    });
+    const runCommand = jest.fn(async (command: string, args: string[]) =>
+      command === 'gh'
+        ? ghResultOf(args)
+        : {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              result: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
+              usage: {},
+            }),
+            stderr: '',
+          },
+    );
     try {
       await ingestInboundMessages(
         { configFilePath, projectCode: 'example', messagesFilePath },
         { runCommand, spawnInteractive: () => undefined },
       );
       expect(warning).not.toHaveBeenCalled();
-      expect(runCommand).toHaveBeenCalledTimes(1);
+      expect(claudeCallsOf(runCommand)).toHaveLength(1);
     } finally {
       warning.mockRestore();
     }
@@ -287,14 +309,18 @@ describe('ingestInboundMessages', () => {
       configFilePath,
       `claudeCodeOauthTokenListJsonPath: ${configTokenListJsonPath}\n${fs.readFileSync(configFilePath, 'utf8')}`,
     );
-    const runCommand = jest.fn().mockResolvedValue({
-      exitCode: 0,
-      stdout: JSON.stringify({
-        result: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
-        usage: {},
-      }),
-      stderr: '',
-    });
+    const runCommand = jest.fn(async (command: string, args: string[]) =>
+      command === 'gh'
+        ? ghResultOf(args)
+        : {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              result: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
+              usage: {},
+            }),
+            stderr: '',
+          },
+    );
     await ingestInboundMessages(
       {
         configFilePath,
@@ -304,7 +330,7 @@ describe('ingestInboundMessages', () => {
       },
       { runCommand, spawnInteractive: () => undefined },
     );
-    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(claudeCallsOf(runCommand)).toHaveLength(1);
   });
 
   it('uses the supplied processed-state repository without writing the configured state file', async () => {
@@ -381,10 +407,10 @@ describe('ingestInboundMessages', () => {
           stderr: '',
         };
       }
-      if (command === 'gh') return { exitCode: 0, stdout: '[]', stderr: '' };
+      if (command === 'gh') return ghResultOf(args);
       if (command !== 'claude')
         throw new Error(`unexpected command: ${command}`);
-      if (args.includes('--system-prompt')) {
+      if (isWorkNeedGateCall(args)) {
         return {
           exitCode: 0,
           stdout: JSON.stringify({
@@ -427,7 +453,7 @@ describe('ingestInboundMessages', () => {
     );
 
     const gateCalls = runCommand.mock.calls.filter(([, args]) =>
-      args.includes('--system-prompt'),
+      isWorkNeedGateCall(args),
     );
     expect(gateCalls).toHaveLength(2);
     expect(gateCalls[0]?.[1]).toEqual(

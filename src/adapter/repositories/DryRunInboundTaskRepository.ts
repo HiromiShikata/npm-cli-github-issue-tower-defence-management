@@ -1,6 +1,7 @@
 import type {
   CandidateTask,
   InboundMessage,
+  RecentInboundTaskSearchResult,
 } from '../../domain/entities/inboundMessage/InboundMessage';
 import type {
   InboundTaskRepository,
@@ -56,6 +57,17 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     return this.reader.searchOpenTasksRecordingConversation(
       searchScope,
       conversationId,
+    );
+  }
+  searchOpenTasksCreatedFromInboundSince(
+    taskRepository: string,
+    createdSinceIso: string,
+  ): Promise<RecentInboundTaskSearchResult> {
+    if (this.reader.searchOpenTasksCreatedFromInboundSince === undefined)
+      return Promise.resolve({ tasks: [], commentLookupFailures: [] });
+    return this.reader.searchOpenTasksCreatedFromInboundSince(
+      taskRepository,
+      createdSinceIso,
     );
   }
   searchOpenTasksRecordingSender(

@@ -7,6 +7,20 @@ import { program } from './index';
 type CommandResult = { stdout: string; stderr: string; exitCode: number };
 const mockRunCommand = jest.fn<Promise<CommandResult>, [string, string[]]>();
 
+jest.mock('../../repositories/GitHubSearchPacer', () => {
+  const actual = jest.requireActual<
+    typeof import('../../repositories/GitHubSearchPacer')
+  >('../../repositories/GitHubSearchPacer');
+  return {
+    ...actual,
+    GitHubSearchPacer: class extends actual.GitHubSearchPacer {
+      constructor() {
+        super({ sleep: async () => undefined });
+      }
+    },
+  };
+});
+
 jest.mock('../../repositories/NodeLocalCommandRunner', () => ({
   NodeLocalCommandRunner: jest.fn().mockImplementation(() => ({
     runCommand: mockRunCommand,
@@ -60,6 +74,7 @@ const createdRoots: string[] = [];
 let slackCalls: SlackCall[] = [];
 let slackAnswers: SlackAnswers = {};
 let fetchSpy: { mockRestore: () => void } | undefined;
+let homedirSpy: { mockRestore: () => void } | undefined;
 
 const ingestCommand = () => {
   const command = program.commands.find(
@@ -279,10 +294,21 @@ const userTokenAnswers = (): SlackAnswers => ({
 const userCursors = { C_TEST_1: tsAt(600), D_TEST_1: tsAt(600) };
 
 beforeEach(() => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'slack-ingest-home-'));
+  createdRoots.push(home);
+  homedirSpy = jest.spyOn(os, 'homedir').mockReturnValue(home);
   slackCalls = [];
   slackAnswers = {};
   mockRunCommand.mockReset();
-  mockRunCommand.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
+  mockRunCommand.mockImplementation(async (program: string, args: string[]) =>
+    program === 'gh' && args.includes('search/issues')
+      ? {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        }
+      : { stdout: '', stderr: '', exitCode: 0 },
+  );
   jest.useFakeTimers({
     now: new Date(NOW_ISO),
     doNotFake: [
@@ -325,6 +351,8 @@ beforeEach(() => {
 afterEach(() => {
   fetchSpy?.mockRestore();
   fetchSpy = undefined;
+  homedirSpy?.mockRestore();
+  homedirSpy = undefined;
   jest.useRealTimers();
   process.exitCode = undefined;
   for (const root of createdRoots.splice(0))
@@ -918,20 +946,49 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
             exitCode: 0,
           };
         if (isBoardRecentItemsCall(args)) return boardEmptyResult;
+        if (
+          program === 'gh' &&
+          args[0] === 'api' &&
+          args[1]?.startsWith('repos/') &&
+          args[1].includes('/issues?state=open')
+        )
+          return { stdout: '[]', stderr: '', exitCode: 0 };
         throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
       });
+      const runCallStart = mockRunCommand.mock.calls.length;
       const { output } = await runIngestCli(fixture);
+      const runCalls = mockRunCommand.mock.calls.slice(runCallStart);
       if (workNeedGate) {
-        const gateCall = mockRunCommand.mock.calls.find(
-          ([program, args]) => program === 'claude' && args.includes('--tools'),
+        const gateCallIndex = runCalls.findIndex(
+          ([program, args]) =>
+            program === 'claude' &&
+            args.includes('--tools') &&
+            args.some((argument) =>
+              argument.includes('gate-skill: Gate duties.'),
+            ),
         );
-        expect(gateCall?.[1]).toEqual(
+        expect(runCalls[gateCallIndex]?.[1]).toEqual(
           expect.arrayContaining([
             expect.stringContaining('gate-skill: Gate duties.'),
             expect.stringContaining('本文: WORK_NEED_GATE_FALLBACK_TEXT'),
           ]),
         );
+        const triageCallIndex = runCalls.findIndex(
+          ([program, args]) =>
+            program === 'claude' &&
+            args[1]?.startsWith('You classify inbound messages.') === true,
+        );
+        expect(gateCallIndex).toBeGreaterThanOrEqual(0);
+        expect(triageCallIndex).toBeGreaterThanOrEqual(0);
+        expect(gateCallIndex).toBeLessThan(triageCallIndex);
       }
+      const messageOutcome = output?.outcomes.find((outcome) =>
+        JSON.stringify(outcome).includes(`C_TEST_1/${tsAt(60)}`),
+      );
+      expect(messageOutcome).toBeDefined();
+      expect(JSON.stringify(messageOutcome)).not.toContain(
+        '"outcome":"failed"',
+      );
       return output;
     };
 
