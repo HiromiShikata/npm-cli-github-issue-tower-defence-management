@@ -324,4 +324,48 @@ describe('ApiV3CheerioRestIssueRepository.updateStatus statusEnteredAt', () => {
       triggeringComment: commentAfterStatusWrite,
     });
   });
+
+  it('keeps an agent comment posted before the caller-side Awaiting Owner write from waking the issue', async () => {
+    const { cachedIssue } = await writeStatusAndReadCachedIssue({
+      outcome: 'applied',
+      currentStatus: 'Preparation',
+      targetStatus: AWAITING_OWNER,
+      callerStatusBeforeWrite: AWAITING_OWNER.name,
+    });
+    const commentBeforeStatusWrite = agentCommentAt(
+      new Date('2026-12-28T06:33:31.000Z'),
+    );
+    const decision = agentCommentWakeDecisionOf({
+      issue: { ...cachedIssue, status: AWAITING_OWNER.name },
+      targetStatusNames: ['Todo', AWAITING_OWNER.name],
+      comments: [commentBeforeStatusWrite],
+      isTrustedAuthor,
+    });
+    expect(decision).toEqual({
+      kind: 'skip',
+      reason: 'noAgentCommentAfterOwnerAction',
+    });
+  });
+
+  it('wakes the issue for an agent comment posted after the caller-side Awaiting Owner write', async () => {
+    const { cachedIssue } = await writeStatusAndReadCachedIssue({
+      outcome: 'applied',
+      currentStatus: 'Preparation',
+      targetStatus: AWAITING_OWNER,
+      callerStatusBeforeWrite: AWAITING_OWNER.name,
+    });
+    const commentAfterStatusWrite = agentCommentAt(
+      new Date('2026-12-28T06:37:00.000Z'),
+    );
+    const decision = agentCommentWakeDecisionOf({
+      issue: { ...cachedIssue, status: AWAITING_OWNER.name },
+      targetStatusNames: ['Todo', AWAITING_OWNER.name],
+      comments: [commentAfterStatusWrite],
+      isTrustedAuthor,
+    });
+    expect(decision).toEqual({
+      kind: 'wake',
+      triggeringComment: commentAfterStatusWrite,
+    });
+  });
 });
