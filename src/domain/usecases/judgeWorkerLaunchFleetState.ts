@@ -18,8 +18,8 @@ export type FleetLaunchJudgement =
   | {
       kind: 'fleetInterrupted';
       launchId: string;
-      launchHostName: string;
-      launchHostBootId: string;
+      launchHostName?: string;
+      launchHostBootId?: string;
     }
   // the launch never started a worker: back to Awaiting Workspace, not counted
   | {
@@ -55,6 +55,12 @@ export const judgeWorkerLaunchFleetState = (params: {
   const record = params.latestRecord;
   if (record.settlement !== null) {
     return { kind: 'noAction' };
+  }
+  if (
+    record.hostName !== null &&
+    !params.configuredHostNames.includes(record.hostName)
+  ) {
+    return { kind: 'fleetInterrupted', launchId: record.launchId };
   }
   let launchHostName: string | null = null;
   let state:
