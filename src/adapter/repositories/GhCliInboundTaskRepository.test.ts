@@ -4383,7 +4383,7 @@ describe('GhCliInboundTaskRepository', () => {
     ],
     [
       'thread id prose in a bullet list',
-      'From: :robot: general (test-model)\n- 1a298549e7cc3ccb（BATONZ 交渉通知、別の thread）\n  - 受信 11:20:09Z、thread 1234567\n  - 失敗 26 行、最初 12:01:10.969Z',
+      'From: :robot: general (test-model)\n- 1a298549e7cc3ccb（SERVICE-A 交渉通知、別の thread）\n  - 受信 11:20:09Z、thread 1234567\n  - 失敗 26 行、最初 12:01:10.969Z',
     ],
   ])(
     'does not count a thread id sentence in an agent report when it is %s',

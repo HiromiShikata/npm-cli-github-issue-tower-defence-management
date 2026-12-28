@@ -14,6 +14,7 @@ import type {
 import type { SentMessage } from '../services/inboundMessage/inboundSentMessageOwner';
 import type { CounterpartyRecordTask } from '../services/inboundMessage/inboundCounterpartyKey';
 import { counterpartyKeysInRecordText } from '../services/inboundMessage/inboundCounterpartyKey';
+import { inboundCounterpartyKeyRulesTestFixture } from '../services/inboundMessage/inboundCounterpartyKeyRules.testFixture';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
 type CounterpartyRecordTaskFixture = CounterpartyRecordTask & {
@@ -296,9 +297,9 @@ describe('counterparty-record use case routing', () => {
           ...taskA,
           recordedCounterpartyKeys: [
             {
-              key: { kind: 'emailDomain', value: 'example-lights.jp' },
+              key: { kind: 'emailDomain', value: 'sample-lights-a.example' },
               recordedAtIso: '2026-12-24T07:00:00Z',
-              recipientAddress: 'info@example-lights.co.jp',
+              recipientAddress: 'info@sample-lights-b.example',
             },
           ],
           replies: [],
@@ -306,7 +307,7 @@ describe('counterparty-record use case routing', () => {
       ],
       message: {
         ...inboundMessage,
-        senderAddress: 'person@example-lights.jp',
+        senderAddress: 'person@sample-lights-a.example',
       },
       triageCategory: 'action',
       triageIssueUrl: null,
@@ -523,7 +524,7 @@ describe('counterparty-record use case routing', () => {
       counterpartyRecordTasks: tasks,
       message: {
         ...inboundMessage,
-        subject: '【TRANBI】1件の交渉ルームに新着メッセージがあります',
+        subject: '【SERVICE-B】1件の交渉ルームに新着メッセージがあります',
         body: '交渉ルーム Z900001',
       },
     });
@@ -1110,9 +1111,9 @@ describe('portal relay company-name routing', () => {
           ...relayAddressTask,
           recordedCounterpartyKeys: [
             {
-              key: { kind: 'emailDomain', value: 'e-uchina.net' },
+              key: { kind: 'emailDomain', value: 'portal-relay.example' },
               recordedAtIso: '2026-12-24T07:00:00Z',
-              recipientAddress: 'reply@e-uchina.net',
+              recipientAddress: 'reply@portal-relay.example',
             },
           ],
           replies: [],
@@ -1120,9 +1121,9 @@ describe('portal relay company-name routing', () => {
       ],
       message: {
         ...inboundMessage,
-        senderAddress: 'reply@e-uchina.net',
+        senderAddress: 'reply@portal-relay.example',
         subject:
-          '【ポータル】株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信',
+          '【ポータル】株式会社サンプルＡ（サンプル）からのお問い合わせの返信',
       },
       triageIssueUrl: null,
     });
@@ -1142,16 +1143,18 @@ describe('portal relay company-name routing', () => {
     const sendTask = owner('97');
     const reportTask = owner('98');
     const sendRecordText =
-      '2026-12-25T03:58:51Z 株式会社ｗｉｄｇｅｔ 宛（ポータルのフォーム）';
+      '2026-12-25T03:58:51Z 株式会社サンプルＡ 宛（ポータルのフォーム）';
     const reportRecordText =
-      '2026-12-26T00:49:04Z のポータルの「株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信」';
+      '2026-12-26T00:49:04Z のポータルの「株式会社サンプルＡ（サンプル）からのお問い合わせの返信」';
     const sendRecordKeys = counterpartyKeysInRecordText(
       sendRecordText,
       ownerDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
     const reportRecordKeys = counterpartyKeysInRecordText(
       reportRecordText,
       ownerDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
     const companyKey = sendRecordKeys[0];
     expect(companyKey).toEqual({ kind: 'companyName', value: 'widget' });
@@ -1186,10 +1189,10 @@ describe('portal relay company-name routing', () => {
       ],
       message: {
         ...inboundMessage,
-        senderAddress: 'reply@e-uchina.net',
+        senderAddress: 'reply@portal-relay.example',
         sentAtIso: '2026-12-26T01:00:00Z',
         subject:
-          '【ポータル】株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信',
+          '【ポータル】株式会社サンプルＡ（サンプル）からのお問い合わせの返信',
       },
       triageIssueUrl: null,
     });

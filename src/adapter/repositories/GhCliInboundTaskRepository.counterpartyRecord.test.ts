@@ -83,7 +83,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
           body: 'Inquiry sent.',
           comments: [
             {
-              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z to person@example-lights.jp',
+              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z to person@sample-lights-a.example',
               createdAt: '2026-12-24T07:01:00Z',
             },
           ],
@@ -92,19 +92,19 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
       'example-owner/example-tasks',
-      [{ kind: 'emailDomain', value: 'example-lights.co.jp' }],
+      [{ kind: 'emailDomain', value: 'sample-lights-b.example' }],
       ownDomains,
     );
 
-    expect(queries.join(' ')).toContain('example-lights');
+    expect(queries.join(' ')).toContain('sample-lights');
     expect(tasks[0]?.recordedCounterpartyKeys).toEqual([
       {
-        key: { kind: 'emailDomain', value: 'example-lights.co.jp' },
+        key: { kind: 'emailDomain', value: 'sample-lights-b.example' },
         recordedAtIso: '2026-12-24T07:00:00Z',
       },
     ]);
     expect(tasks[0]?.recordedCounterpartyKeys?.[0]?.recipientAddress).not.toBe(
-      'person@example-lights.co.jp',
+      'person@sample-lights-b.example',
     );
   });
 
@@ -151,7 +151,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     expect(tasks.map((task) => task.issueUrl)).toEqual(expected);
   });
 
-  it.each(['own-mailbox.example', 'gmail.com', 'github.com', 'mail.co.jp'])(
+  it.each(['own-mailbox.example', 'gmail.com', 'github.com', 'sample-mail.example'])(
     'does not search a label for %s',
     async (domain) => {
       const queries: string[] = [];
