@@ -5,6 +5,7 @@ import { findNewestAwLog } from './findNewestAwLog';
 const REFUSED_LAUNCH_LAST_LINE_PATTERNS = [
   /^.+; retry after \d+ s; exiting without starting a worker$/,
   /^(?:This host takes no new worker: |CPU load average \(|Available memory \(|GraphQL rate limit low \().+; exiting immediately$/,
+  /^Host is swapping or I\/O bound \(.+\); exiting immediately$/,
 ];
 
 export const isRefusedLaunchAttempt = async (

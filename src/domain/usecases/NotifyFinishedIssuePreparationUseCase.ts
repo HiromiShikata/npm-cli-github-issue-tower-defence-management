@@ -123,6 +123,7 @@ type NotifyFinishedIssuePreparationParams = {
   promptTooLongOnResume?: boolean | null;
   moveToFailedPreparation?: boolean | null;
   sessionEndedWithoutCompletingTurn?: boolean | null;
+  sessionTerminatedBySignal?: boolean | null;
   tdpmReportingRepository?: string | null;
   projectName?: string | null;
   dispatchStartedAt?: Date | null;
@@ -593,7 +594,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       return;
     }
     if (
-      params.sessionEndedWithoutCompletingTurn === true &&
+      params.sessionTerminatedBySignal === true &&
       workflowError === null &&
       lastAgentReport === null
     ) {

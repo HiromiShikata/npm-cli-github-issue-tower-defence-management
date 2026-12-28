@@ -2,6 +2,7 @@ import { WorkerSessionFailureStreak } from '../entities/WorkerSessionFailureStre
 import { WorkerSessionFailureStreakRepository } from './adapter-interfaces/WorkerSessionFailureStreakRepository';
 import { WorkerSessionLogRepository } from './adapter-interfaces/WorkerSessionLogRepository';
 import { isRecord } from './isRecord';
+import { isSignalTerminatedSessionLine } from './isSignalTerminatedSession';
 
 export const WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD = 3;
 
@@ -17,6 +18,7 @@ export type WorkerSessionEndClassification = {
   rateLimitRejected: boolean;
   promptTooLongOnResume: boolean;
   turnNotCompleted: boolean;
+  terminatedBySignal: boolean;
   sessionErrorLine: string | null;
   diagnosticLines: string[];
 };
@@ -280,9 +282,11 @@ export class WorkerSessionEndClassifyUseCase {
         logEnding.terminalReason === BLOCKING_LIMIT_TERMINAL_REASON &&
         !logEnding.assistantToolCallFound,
       turnNotCompleted:
-        logReadResult.outcome === 'read' &&
         logEnding.finalTerminalLine === null &&
         !rateLimitRejection.rateLimitRejected,
+      terminatedBySignal:
+        logReadResult.outcome === 'read' &&
+        logReadResult.lines.slice(-20).some(isSignalTerminatedSessionLine),
       sessionErrorLine: failureStreakOutcome.sessionErrorLine,
       diagnosticLines: [
         ...logReadDiagnosticLines,
