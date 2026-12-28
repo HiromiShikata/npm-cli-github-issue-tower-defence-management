@@ -1,6 +1,6 @@
 import DOMPurify from 'dompurify';
 
-const SAFE_LINK_PATTERN = /^(https:|mailto:)/i;
+const SAFE_LINK_PATTERN = /^(https?:|mailto:)/i;
 const SAFE_IMAGE_PATTERN = /^https:/i;
 
 const normalizeUrl = (value: string): string =>

@@ -63,6 +63,12 @@ describe('sanitizeProjectItemHtml', () => {
       expectedCount: 0,
     },
     {
+      name: 'http link keeps its href as in V1',
+      html: '<a href="http://example.com/a">x</a>',
+      selector: 'a[href="http://example.com/a"]',
+      expectedCount: 1,
+    },
+    {
       name: 'https link keeps its href',
       html: '<a href="https://example.com/a">x</a>',
       selector: 'a[href="https://example.com/a"]',
