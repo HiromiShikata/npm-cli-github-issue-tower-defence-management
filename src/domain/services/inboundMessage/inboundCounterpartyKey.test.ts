@@ -291,14 +291,41 @@ describe('counterparty record owner resolution', () => {
           sentAtIso: '2026-12-24T13:10:00Z',
         }),
         [
-          task('16', '2026-12-24T13:00:00Z', {
+          {
+            ...task('16', '2026-12-24T13:00:00Z', {
+              kind: 'emailDomain',
+              value: 'client.example',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'emailDomain', value: 'client.example' },
+                recordedAtIso: '2026-12-24T13:00:00Z',
+                recipientAddress: 'person1@client.example',
+              },
+            ],
+          },
+        ],
+        ownDomains,
+      ),
+    ).toEqual(['https://github.com/example/tasks/issues/16']);
+  });
+
+  it('does not route a reply by its company domain alone when the record has no recipient address', () => {
+    expect(
+      counterpartyRecordOwnerIssueUrls(
+        message({
+          senderAddress: 'person2@client.example',
+          sentAtIso: '2026-12-24T13:10:00Z',
+        }),
+        [
+          task('17', '2026-12-24T13:00:00Z', {
             kind: 'emailDomain',
             value: 'client.example',
           }),
         ],
         ownDomains,
       ),
-    ).toEqual(['https://github.com/example/tasks/issues/16']);
+    ).toEqual([]);
   });
 
   it('matches a platform deal number despite an unrelated recorded recipient address', () => {
@@ -330,10 +357,19 @@ describe('counterparty record owner resolution', () => {
         name: 'domain before receipt',
         input: message(),
         tasks: [
-          task('1', '2026-12-24T07:59:59Z', {
-            kind: 'emailDomain',
-            value: 'company.example',
-          }),
+          {
+            ...task('1', '2026-12-24T07:59:59Z', {
+              kind: 'emailDomain' as const,
+              value: 'company.example',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'emailDomain' as const, value: 'company.example' },
+                recordedAtIso: '2026-12-24T07:59:59Z',
+                recipientAddress: 'sender@company.example',
+              },
+            ],
+          },
         ],
         expected: ['https://github.com/example/tasks/issues/1'],
       },
@@ -352,10 +388,19 @@ describe('counterparty record owner resolution', () => {
         name: 'domain exactly at receipt',
         input: message(),
         tasks: [
-          task('3', receiptTime, {
-            kind: 'emailDomain',
-            value: 'company.example',
-          }),
+          {
+            ...task('3', receiptTime, {
+              kind: 'emailDomain' as const,
+              value: 'company.example',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'emailDomain' as const, value: 'company.example' },
+                recordedAtIso: receiptTime,
+                recipientAddress: 'sender@company.example',
+              },
+            ],
+          },
         ],
         expected: ['https://github.com/example/tasks/issues/3'],
       },
@@ -396,10 +441,19 @@ describe('counterparty record owner resolution', () => {
         name: 'labelled domain',
         input: message(),
         tasks: [
-          task('7', '2026-12-24T07:59:59Z', {
-            kind: 'emailDomain',
-            value: 'company.example',
-          }),
+          {
+            ...task('7', '2026-12-24T07:59:59Z', {
+              kind: 'emailDomain' as const,
+              value: 'company.example',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'emailDomain' as const, value: 'company.example' },
+                recordedAtIso: '2026-12-24T07:59:59Z',
+                recipientAddress: 'sender@company.example',
+              },
+            ],
+          },
         ],
         expected: ['https://github.com/example/tasks/issues/7'],
       },
@@ -473,14 +527,32 @@ describe('counterparty record owner resolution', () => {
         name: 'distinct sorted owners',
         input: message(),
         tasks: [
-          task('15', '2026-12-24T07:59:59Z', {
-            kind: 'emailDomain',
-            value: 'company.example',
-          }),
-          task('14', '2026-12-24T07:59:59Z', {
-            kind: 'emailDomain',
-            value: 'company.example',
-          }),
+          {
+            ...task('15', '2026-12-24T07:59:59Z', {
+              kind: 'emailDomain' as const,
+              value: 'company.example',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'emailDomain' as const, value: 'company.example' },
+                recordedAtIso: '2026-12-24T07:59:59Z',
+                recipientAddress: 'sender@company.example',
+              },
+            ],
+          },
+          {
+            ...task('14', '2026-12-24T07:59:59Z', {
+              kind: 'emailDomain' as const,
+              value: 'company.example',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'emailDomain' as const, value: 'company.example' },
+                recordedAtIso: '2026-12-24T07:59:59Z',
+                recipientAddress: 'sender@company.example',
+              },
+            ],
+          },
         ],
         expected: [
           'https://github.com/example/tasks/issues/14',
