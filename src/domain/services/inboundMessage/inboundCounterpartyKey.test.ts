@@ -234,6 +234,26 @@ describe('counterparty keys in record text', () => {
         expected: [],
       },
       {
+        name: 'reply directly',
+        text: '株式会社ｗｉｄｇｅｔの返事',
+        expected: [],
+      },
+      {
+        name: 'reply with an alternate noun',
+        text: '株式会社ｗｉｄｇｅｔの返信',
+        expected: [],
+      },
+      {
+        name: 'reply after a parenthesised reading',
+        text: '株式会社ｗｉｄｇｅｔ（ウィジェット）の返事',
+        expected: [],
+      },
+      {
+        name: 'reply with spaces around the parenthesised reading',
+        text: '株式会社ｗｉｄｇｅｔ （ウィジェット） の返信',
+        expected: [],
+      },
+      {
         name: 'destination with 宛',
         text: '株式会社ｗｉｄｇｅｔ 宛（ポータルのフォーム）',
         expected: [{ kind: 'companyName', value: 'widget' }],
@@ -703,6 +723,57 @@ describe('waiting task when another task records the key after the receipt', () 
         ownDomains,
       ),
     ).toEqual(['https://github.com/example/tasks/issues/71']);
+  });
+});
+
+describe('strict receipt boundary for waiting replies', () => {
+  it.each([
+    {
+      name: 'a reply at the receipt is still waiting and the latest send wins',
+      repliedAtIso: '2026-12-24T08:00:00Z',
+      expected: ['https://github.com/example/tasks/issues/91'],
+    },
+    {
+      name: 'a reply before the receipt ends the wait',
+      repliedAtIso: '2026-12-24T07:59:59Z',
+      expected: ['https://github.com/example/tasks/issues/92'],
+    },
+  ])('$name', ({ repliedAtIso, expected }) => {
+    const input = message({
+      sentAtIso: receiptTime,
+      subject: '売り案件No. 90001の交渉に新着メッセージがあります',
+    });
+    const tasks = [
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/91',
+        recordedCounterpartyKeys: [
+          {
+            key: { kind: 'platformDealNumber' as const, value: '90001' },
+            recordedAtIso: '2026-12-24T07:30:00Z',
+          },
+        ],
+        replies: [
+          {
+            key: { kind: 'platformDealNumber' as const, value: '90001' },
+            repliedAtIso,
+          },
+        ],
+      },
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/92',
+        recordedCounterpartyKeys: [
+          {
+            key: { kind: 'platformDealNumber' as const, value: '90001' },
+            recordedAtIso: '2026-12-24T07:00:00Z',
+          },
+        ],
+        replies: [],
+      },
+    ];
+
+    expect(counterpartyRecordOwnerIssueUrls(input, tasks, ownDomains)).toEqual(
+      expected,
+    );
   });
 });
 
