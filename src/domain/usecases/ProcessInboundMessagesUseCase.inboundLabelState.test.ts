@@ -76,7 +76,7 @@ describe('ProcessInboundMessagesUseCase no-reply label persistence', () => {
           latencyMs: 0,
         })) as InboundWorkNeedGateRepository['judge'],
       },
-      config: { model: 'model' },
+      config: { model: 'model', skillsDirectoryPath: '/unused-skills' },
       readDutiesText: () => 'duty',
       decisionLog: { append: async () => undefined },
       skippedMessageLog: { append: async () => undefined },

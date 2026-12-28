@@ -21,7 +21,7 @@ describe('inbound outcome labels', () => {
   });
 
   it.each([
-    ['skipped', null],
+    ['skipped', '確認済み/対応不要'],
     ['calendarNotificationExcluded', '確認済み/対応不要'],
     ['recordedWithoutDestination', '確認済み/対応不要'],
     ['recordedToDigest', '確認済み/対応不要'],
