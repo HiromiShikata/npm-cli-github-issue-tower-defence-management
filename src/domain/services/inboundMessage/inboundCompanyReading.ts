@@ -18,7 +18,7 @@ const PREFIX_CORPORATE_NAME_IN_TEXT_PATTERN = new RegExp(
   'g',
 );
 
-const KATAKANA_READING_PATTERN = /^[ァ-ヶー]+$/;
+const KATAKANA_READING_PATTERN = /^[ァ-ヶー・]+$/;
 
 const KANA_VOWEL_ROWS: readonly { vowel: string; kana: string }[] = [
   { vowel: 'ア', kana: 'ァアカガサザタダナハバパマャヤラワヮ' },
@@ -156,14 +156,21 @@ export const parseInboundCompanyReadings = (
     if (
       typeof name !== 'string' ||
       typeof reading !== 'string' ||
-      !requested.has(name) ||
-      !KATAKANA_READING_PATTERN.test(readingOfAnswer(reading))
+      !requested.has(name)
     )
       continue;
-    const normalizedReading = readingOfAnswer(reading);
+    const normalizedReadings = reading
+      .split(/[/／、,，]/)
+      .map(readingOfAnswer)
+      .filter((normalizedReading) =>
+        KATAKANA_READING_PATTERN.test(normalizedReading),
+      );
     const readingsForName = result.get(name) ?? [];
-    if (!readingsForName.includes(normalizedReading))
-      readingsForName.push(normalizedReading);
+    for (const normalizedReading of normalizedReadings) {
+      if (!readingsForName.includes(normalizedReading))
+        readingsForName.push(normalizedReading);
+    }
+    if (normalizedReadings.length === 0) continue;
     result.set(name, readingsForName);
   }
   return result;
