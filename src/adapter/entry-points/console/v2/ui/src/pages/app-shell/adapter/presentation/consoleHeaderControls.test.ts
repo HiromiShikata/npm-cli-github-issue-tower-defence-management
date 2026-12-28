@@ -1,9 +1,39 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createTaskSaveResultFromSend,
   isCreateTaskButtonEnabled,
   validateCreateTaskTitle,
   validatePreparingLimitInput,
 } from './consoleHeaderControls';
+
+describe('createTaskSaveResultFromSend', () => {
+  it.each([
+    {
+      name: 'server refused the create operation',
+      sendResult: { rejectedOperationIds: ['op-1'] },
+      expected: { ok: false },
+    },
+    {
+      name: 'server applied or left the operation queued',
+      sendResult: { rejectedOperationIds: ['op-2'] },
+      expected: { ok: true },
+    },
+    {
+      name: 'send did not run (no local store)',
+      sendResult: null,
+      expected: { ok: true },
+    },
+  ])('$name', ({ sendResult, expected }) => {
+    const result = createTaskSaveResultFromSend('op-1', sendResult);
+    expect(result).toMatchObject(expected);
+    if (!expected.ok) {
+      expect(result).toEqual({
+        ok: false,
+        reason: 'The server refused the task. No task was created.',
+      });
+    }
+  });
+});
 
 describe('validatePreparingLimitInput', () => {
   it.each([

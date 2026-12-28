@@ -16,6 +16,17 @@ export const validateCreateTaskTitle = (
   return { ok: true, title };
 };
 
+export const createTaskSaveResultFromSend = (
+  operationId: string,
+  sendResult: { rejectedOperationIds: string[] } | null | undefined,
+): { ok: true } | { ok: false; reason: string } =>
+  sendResult?.rejectedOperationIds.includes(operationId)
+    ? {
+        ok: false,
+        reason: 'The server refused the task. No task was created.',
+      }
+    : { ok: true };
+
 export const isCreateTaskButtonEnabled = (input: {
   nameWithOwner: string | null;
   storyCount: number;

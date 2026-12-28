@@ -32,6 +32,7 @@ import { screenSnapshotReload } from '../../usecase/screenSnapshotReload';
 import { switchConsoleVersion } from '../../usecase/switchConsoleVersion';
 import { ConsoleHeader } from './adapter/presentation/ConsoleHeader';
 import {
+  createTaskSaveResultFromSend,
   validateCreateTaskTitle,
   validatePreparingLimitInput,
 } from './adapter/presentation/consoleHeaderControls';
@@ -342,8 +343,8 @@ export const AppShell = () => {
         },
       },
     });
-    await sendPendingOperations();
-    return { ok: true as const };
+    const sendResult = await sendPendingOperations();
+    return createTaskSaveResultFromSend(operationId, sendResult);
   };
 
   if (!isKnownTab) return <div role="status">Not found</div>;
