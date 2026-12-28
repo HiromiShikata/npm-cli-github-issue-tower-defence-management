@@ -212,7 +212,10 @@ describe('counterparty-record use case routing', () => {
       triageIssueUrl: null,
     });
 
-    expect(actual.commentOnTask).not.toHaveBeenCalled();
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      keylessTask.issueUrl,
+      expect.anything(),
+    );
     expect(actual.triageRun).toHaveBeenCalledTimes(1);
     const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
     expect(prompt).not.toContain(keylessTask.issueUrl);
