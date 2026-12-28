@@ -31,6 +31,7 @@ import {
   setAttachmentTaskDeliverer,
   subscribeConsoleActionDelivered,
   updatePersistedRequestBody,
+  whenConsoleActionQueueHydrated,
 } from '../hooks/consoleActionDelivery';
 import {
   heldRetryFailureJson,
@@ -1563,21 +1564,24 @@ export const ConsolePage = () => {
       optimisticStory?: ConsoleStoryEntry;
     }[]
   >([]);
+  const queuedSubmitsRef = useRef(actionQueue.consoleQueuedSubmits);
+  queuedSubmitsRef.current = actionQueue.consoleQueuedSubmits;
   useEffect(() => {
-    const nextRestoredStoryWrites = actionQueue.consoleQueuedSubmits.flatMap(
-      (submit) =>
-        submit.storyWrite === undefined && submit.optimisticStory === undefined
-          ? []
-          : [
-              {
-                id: submit.id,
-                actionId: submit.id,
-                write: submit.storyWrite ?? null,
-                optimisticStory: submit.optimisticStory,
-              },
-            ],
-    );
-    const restoreTimer = window.setTimeout(() => {
+    void whenConsoleActionQueueHydrated().then(() => {
+      const nextRestoredStoryWrites = queuedSubmitsRef.current.flatMap(
+        (submit) =>
+          submit.storyWrite === undefined &&
+          submit.optimisticStory === undefined
+            ? []
+            : [
+                {
+                  id: submit.id,
+                  actionId: submit.id,
+                  write: submit.storyWrite ?? null,
+                  optimisticStory: submit.optimisticStory,
+                },
+              ],
+      );
       setRestoredStoryWrites((previous) =>
         previous.length === nextRestoredStoryWrites.length &&
         previous.every(
@@ -1592,8 +1596,7 @@ export const ConsolePage = () => {
           : nextRestoredStoryWrites,
       );
     });
-    return () => window.clearTimeout(restoreTimer);
-  }, [actionQueue.consoleQueuedSubmits]);
+  }, []);
   const effectivePendingStoryWrites = useMemo(() => {
     const pendingActionIds = new Set(
       pendingStoryWrites.map((pendingWrite) => pendingWrite.actionId),
@@ -2741,7 +2744,6 @@ export const ConsolePage = () => {
                 ...restoredStoryWrites,
               ].find((pendingWrite) => pendingWrite.actionId === action.id);
               if (deliveredPendingWrite === undefined) return;
-              await applyStoryListFromServer();
               const remainingPendingWrites =
                 pendingStoryWritesRef.current.filter(
                   (pendingWrite) =>
@@ -2749,6 +2751,12 @@ export const ConsolePage = () => {
                 );
               pendingStoryWritesRef.current = remainingPendingWrites;
               setPendingStoryWrites(remainingPendingWrites);
+              if (
+                deliveredPendingWrite.optimisticStory !== undefined ||
+                remainingPendingWrites.length === 0
+              ) {
+                await applyStoryListFromServer();
+              }
             })
             .catch((error: unknown) => {
               console.error(
@@ -2882,20 +2890,19 @@ export const ConsolePage = () => {
             optimisticStory,
           },
         ],
-        revertOptimistic: () => {},
+        revertOptimistic: () => {
+          removePendingWrite();
+          void applyStoryListFromServer().catch((error: unknown) => {
+            console.error(
+              'Failed to refresh stories after reverted write:',
+              error,
+            );
+          });
+        },
         onUncommitted: (outcome) => {
           if (outcome.status === 'undone' || outcome.status === 'failed') {
-            void applyStoryListFromServer()
-              .then(() => {
-                removePendingWrite();
-                onUncommitted?.(outcome.status);
-              })
-              .catch((error: unknown) => {
-                console.error(
-                  'Failed to refresh stories after failed write:',
-                  error,
-                );
-              });
+            removePendingWrite();
+            onUncommitted?.(outcome.status);
           }
         },
       });
