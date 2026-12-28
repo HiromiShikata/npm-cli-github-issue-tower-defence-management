@@ -886,6 +886,19 @@ describe('previous console access token web server behavior', () => {
     }
   });
 
+  it('serves the console root without a token redirect to a request carrying the current token cookie', async () => {
+    const response = responseFor();
+    await handleWebRequest(
+      optionsFor(),
+      requestFor('/', { cookie: `pv_token=${currentToken}` }),
+      response,
+      true,
+    );
+
+    expect(response.writeHead).toHaveBeenCalledWith(200, expect.anything());
+    expect(response.writeHead).not.toHaveBeenCalledWith(302, expect.anything());
+  });
+
   it.each(['/', '/index.html'])(
     'hands the current token and logs once when %s redirects a previous token',
     async (pathname) => {

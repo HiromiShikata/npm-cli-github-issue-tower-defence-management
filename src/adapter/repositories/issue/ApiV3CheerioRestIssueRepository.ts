@@ -91,6 +91,19 @@ export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 export const REQUIRED_CHECKS_CACHE_TTL_MS = 10 * 60 * 1000;
 export const RELATED_OPEN_PRS_CACHE_TTL_MS = 10 * 60 * 1000;
 
+type IssueFieldsPatch = Partial<
+  Pick<
+    Issue,
+    | 'status'
+    | 'statusEnteredAt'
+    | 'dependedIssueUrls'
+    | 'nextActionDate'
+    | 'nextActionHour'
+    | 'agent'
+    | 'agentOptionId'
+  >
+>;
+
 const buildStoryIssueUrlByOptionName = (
   issues: Issue[],
   storyOptions: readonly FieldOption[],
@@ -1246,7 +1259,12 @@ export class ApiV3CheerioRestIssueRepository
 
   private readonly getAllIssuesRefreshMemo = new Map<
     Project['id'],
-    { issues: Issue[]; project: Project; cacheUsed: boolean }
+    {
+      issues: Issue[];
+      project: Project;
+      cacheUsed: boolean;
+      statusByItemId: Map<Issue['itemId'], Issue['status']>;
+    }
   >();
 
   private readonly getAllIssuesInFlight = new Map<
@@ -1410,14 +1428,21 @@ export class ApiV3CheerioRestIssueRepository
     const statusOption = project.status.statuses.find((s) => s.id === statusId);
     if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     const nextStatus = statusOption?.name ?? null;
-    const statusEnteredAtPatch =
-      outcome !== 'skipped' && issue.status !== nextStatus
-        ? { statusEnteredAt: await this.dateRepository.now() }
-        : {};
-    await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
-      status: nextStatus,
-      ...statusEnteredAtPatch,
-    });
+    const writtenAt =
+      outcome === 'skipped' ? null : await this.dateRepository.now();
+    await this.applyIssueFieldsToLaterReads(
+      project.id,
+      issue.itemId,
+      (previous) => {
+        const enteredNewStatus =
+          writtenAt !== null &&
+          (previous === undefined || previous.status !== nextStatus);
+        return {
+          status: nextStatus,
+          ...(enteredNewStatus ? { statusEnteredAt: writtenAt } : {}),
+        };
+      },
+    );
     if (outcome === 'skipped') return 'skipped';
   };
 
@@ -1634,7 +1659,12 @@ export class ApiV3CheerioRestIssueRepository
         const current = this.getAllIssuesRefreshMemo.get(projectId);
         if (current !== undefined) return current;
       }
-      this.getAllIssuesRefreshMemo.set(projectId, result);
+      this.getAllIssuesRefreshMemo.set(projectId, {
+        ...result,
+        statusByItemId: new Map(
+          result.issues.map((issue) => [issue.itemId, issue.status]),
+        ),
+      });
       return result;
     } finally {
       if (this.getAllIssuesInFlight.get(projectId) === refresh) {
@@ -2767,37 +2797,37 @@ export class ApiV3CheerioRestIssueRepository
   private applyIssueFieldsToLaterReads = async (
     projectId: string,
     itemId: string,
-    patch: Partial<
-      Pick<
-        Issue,
-        | 'status'
-        | 'statusEnteredAt'
-        | 'dependedIssueUrls'
-        | 'nextActionDate'
-        | 'nextActionHour'
-        | 'agent'
-        | 'agentOptionId'
-      >
-    >,
+    patch:
+      | IssueFieldsPatch
+      | ((previous: Pick<Issue, 'status'> | undefined) => IssueFieldsPatch),
   ): Promise<void> => {
-    const memoized = this.getAllIssuesRefreshMemo.get(projectId);
-    if (memoized) {
-      this.getAllIssuesRefreshMemo.set(projectId, {
-        ...memoized,
-        issues: memoized.issues.map((memoizedIssue) =>
-          memoizedIssue.itemId === itemId
-            ? { ...memoizedIssue, ...patch }
-            : memoizedIssue,
-        ),
-      });
-    }
     await this.projectIssuesCacheRepository.withLock(projectId, async () => {
       const cached = await this.projectIssuesCacheRepository.read(projectId);
       const cachedIssue = cached?.issues.find((i) => i.itemId === itemId);
+      const memoized = this.getAllIssuesRefreshMemo.get(projectId);
+      const storedStatus = memoized?.statusByItemId.get(itemId);
+      const previous: Pick<Issue, 'status'> | undefined =
+        cachedIssue ??
+        (storedStatus === undefined ? undefined : { status: storedStatus });
+      const resolvedPatch =
+        typeof patch === 'function' ? patch(previous) : patch;
+      if (memoized && resolvedPatch.status !== undefined) {
+        memoized.statusByItemId.set(itemId, resolvedPatch.status);
+      }
+      if (memoized) {
+        this.getAllIssuesRefreshMemo.set(projectId, {
+          ...memoized,
+          issues: memoized.issues.map((memoizedIssue) =>
+            memoizedIssue.itemId === itemId
+              ? { ...memoizedIssue, ...resolvedPatch }
+              : memoizedIssue,
+          ),
+        });
+      }
       if (cached === null || cachedIssue === undefined) {
         return;
       }
-      Object.assign(cachedIssue, patch);
+      Object.assign(cachedIssue, resolvedPatch);
       await this.projectIssuesCacheRepository.write(projectId, cached);
     });
   };

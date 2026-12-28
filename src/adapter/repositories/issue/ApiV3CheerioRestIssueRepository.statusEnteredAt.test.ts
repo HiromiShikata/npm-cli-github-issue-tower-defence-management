@@ -134,6 +134,7 @@ const writeStatusAndReadCachedIssue = async (params: {
   currentStatus: string | null;
   targetStatus: FieldOption;
   cacheRefusedWrite?: boolean;
+  callerStatusBeforeWrite?: string | null;
 }): Promise<{ result: unknown; cachedIssue: Issue }> => {
   const {
     repository,
@@ -159,6 +160,9 @@ const writeStatusAndReadCachedIssue = async (params: {
   );
   localStorageCacheRepository.getSingle.mockResolvedValue(seeded);
   localStorageCacheRepository.setSingle.mockResolvedValue();
+  if (params.callerStatusBeforeWrite !== undefined) {
+    issue.status = params.callerStatusBeforeWrite;
+  }
   const result = await repository.updateStatus(
     project,
     issue,
@@ -241,6 +245,44 @@ describe('ApiV3CheerioRestIssueRepository.updateStatus statusEnteredAt', () => {
     },
   );
 
+  it.each([
+    {
+      name: 'a caller that already set the new Status on the issue still enters it at the write time',
+      outcome: 'applied' as const,
+      callerStatusBeforeWrite: AWAITING_OWNER.name,
+      expectedEnteredAt: WRITE_TIME,
+    },
+    {
+      name: 'a caller that already set the new Status and a skipped write does not move the time',
+      outcome: 'skipped' as const,
+      callerStatusBeforeWrite: AWAITING_OWNER.name,
+      expectedEnteredAt: PREVIOUS_STATUS_ENTERED_AT,
+    },
+    {
+      name: 'a caller that already set the Status already held does not enter it again',
+      outcome: 'applied' as const,
+      callerStatusBeforeWrite: AWAITING_OWNER.name,
+      currentStatus: AWAITING_OWNER.name,
+      expectedEnteredAt: PREVIOUS_STATUS_ENTERED_AT,
+    },
+  ])(
+    'caller-side status mutation: $name',
+    async ({
+      outcome,
+      callerStatusBeforeWrite,
+      currentStatus,
+      expectedEnteredAt,
+    }) => {
+      const { cachedIssue } = await writeStatusAndReadCachedIssue({
+        outcome,
+        currentStatus: currentStatus ?? 'Preparation',
+        targetStatus: AWAITING_OWNER,
+        callerStatusBeforeWrite,
+      });
+      expect(cachedIssue.statusEnteredAt).toEqual(expectedEnteredAt);
+    },
+  );
+
   it('keeps an agent comment posted before the Awaiting Owner write from waking the issue', async () => {
     const { cachedIssue } = await writeStatusAndReadCachedIssue({
       outcome: 'applied',
@@ -282,4 +324,123 @@ describe('ApiV3CheerioRestIssueRepository.updateStatus statusEnteredAt', () => {
       triggeringComment: commentAfterStatusWrite,
     });
   });
+
+  it('keeps an agent comment posted before the caller-side Awaiting Owner write from waking the issue', async () => {
+    const { cachedIssue } = await writeStatusAndReadCachedIssue({
+      outcome: 'applied',
+      currentStatus: 'Preparation',
+      targetStatus: AWAITING_OWNER,
+      callerStatusBeforeWrite: AWAITING_OWNER.name,
+    });
+    const commentBeforeStatusWrite = agentCommentAt(
+      new Date('2026-12-28T06:33:31.000Z'),
+    );
+    const decision = agentCommentWakeDecisionOf({
+      issue: { ...cachedIssue, status: AWAITING_OWNER.name },
+      targetStatusNames: ['Todo', AWAITING_OWNER.name],
+      comments: [commentBeforeStatusWrite],
+      isTrustedAuthor,
+    });
+    expect(decision).toEqual({
+      kind: 'skip',
+      reason: 'noAgentCommentAfterOwnerAction',
+    });
+  });
+
+  it('wakes the issue for an agent comment posted after the caller-side Awaiting Owner write', async () => {
+    const { cachedIssue } = await writeStatusAndReadCachedIssue({
+      outcome: 'applied',
+      currentStatus: 'Preparation',
+      targetStatus: AWAITING_OWNER,
+      callerStatusBeforeWrite: AWAITING_OWNER.name,
+    });
+    const commentAfterStatusWrite = agentCommentAt(
+      new Date('2026-12-28T06:37:00.000Z'),
+    );
+    const decision = agentCommentWakeDecisionOf({
+      issue: { ...cachedIssue, status: AWAITING_OWNER.name },
+      targetStatusNames: ['Todo', AWAITING_OWNER.name],
+      comments: [commentAfterStatusWrite],
+      isTrustedAuthor,
+    });
+    expect(decision).toEqual({
+      kind: 'wake',
+      triggeringComment: commentAfterStatusWrite,
+    });
+  });
+
+  it.each([
+    {
+      name: 'same Status as stored, cache empty',
+      cacheValue: null,
+      storedStatus: AWAITING_OWNER.name,
+      callerStatus: AWAITING_OWNER.name,
+      expectedEnteredAt: PREVIOUS_STATUS_ENTERED_AT,
+    },
+    {
+      name: 'same Status as stored, cache does not hold the issue',
+      cacheValue: {
+        lastFetchedAt: '2026-12-28T06:00:00.000Z',
+        lastFullFetchAt: '2026-12-28T00:00:00.000Z',
+        project: projectWith([AWAITING_OWNER, AWAITING_WORKSPACE, PREPARATION]),
+        issues: [],
+      },
+      storedStatus: AWAITING_OWNER.name,
+      callerStatus: AWAITING_OWNER.name,
+      expectedEnteredAt: PREVIOUS_STATUS_ENTERED_AT,
+    },
+    {
+      name: 'caller already set the new Status on the memoized object, cache empty',
+      cacheValue: null,
+      storedStatus: PREPARATION.name,
+      callerStatus: AWAITING_OWNER.name,
+      expectedEnteredAt: WRITE_TIME,
+    },
+    {
+      name: 'different Status, cache empty',
+      cacheValue: null,
+      storedStatus: PREPARATION.name,
+      callerStatus: PREPARATION.name,
+      expectedEnteredAt: WRITE_TIME,
+    },
+  ])(
+    'in-memory fallback when $name',
+    async ({ cacheValue, storedStatus, callerStatus, expectedEnteredAt }) => {
+      const {
+        repository,
+        graphqlProjectItemRepository,
+        localStorageCacheRepository,
+      } = createRepository();
+      const project = projectWith([
+        AWAITING_OWNER,
+        AWAITING_WORKSPACE,
+        PREPARATION,
+      ]);
+      const issue = issueWith(callerStatus);
+      graphqlProjectItemRepository.updateProjectField.mockResolvedValue(
+        'applied',
+      );
+      localStorageCacheRepository.getSingle.mockResolvedValue(cacheValue);
+      localStorageCacheRepository.setSingle.mockResolvedValue();
+      const memo: unknown = Reflect.get(repository, 'getAllIssuesRefreshMemo');
+      if (!(memo instanceof Map)) {
+        throw new Error('getAllIssuesRefreshMemo is not a Map');
+      }
+      memo.set(project.id, {
+        issues: [issue],
+        project,
+        cacheUsed: false,
+        statusByItemId: new Map([[issue.itemId, storedStatus]]),
+      });
+      await repository.updateStatus(project, issue, AWAITING_OWNER.id);
+      const memoized: unknown = memo.get(project.id);
+      const memoizedIssue: unknown = Reflect.get(
+        Reflect.get(memoized ?? {}, 'issues') ?? [],
+        0,
+      );
+      expect(Reflect.get(memoizedIssue ?? {}, 'statusEnteredAt')).toEqual(
+        expectedEnteredAt,
+      );
+    },
+  );
 });
