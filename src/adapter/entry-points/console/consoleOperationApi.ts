@@ -114,6 +114,7 @@ export type ConsoleOperationContext = {
   isRepositoryConfigured:
     ((owner: string, repository: string) => boolean) | null;
   consoleDataOutputDir: string | null;
+  operationQueueNamespace?: string;
   consoleActionStoreDir?: string | null;
   attachmentOutbox?: ConsoleAttachmentOutbox;
   // Rebuilds the console lists after a story write; null when the console
@@ -2668,17 +2669,22 @@ export const runConsoleOperationOnce = async (
     retryAttempt?: number,
   ): void => {
     const body = isRecord(response.body) ? response.body : {};
+    const recordBody =
+      stored?.body.issueCreationPending === true &&
+      (response.statusCode >= 400 || body.ok === false)
+        ? { ...stored.body, ...body, issueCreationPending: true }
+        : body;
     const done =
       response.statusCode >= 200 &&
       response.statusCode < 300 &&
-      body.ok !== false;
+      recordBody.ok !== false;
     if (
       done ||
-      body.commentPosted === true ||
-      body.merged === true ||
-      body.elapsedCommentFailed === true ||
+      recordBody.commentPosted === true ||
+      recordBody.merged === true ||
+      recordBody.elapsedCommentFailed === true ||
       response.statusCode >= 400 ||
-      body.ok === false
+      recordBody.ok === false
     ) {
       const record = writeActionRecord(
         context,
@@ -2686,13 +2692,13 @@ export const runConsoleOperationOnce = async (
         {
           ...response,
           body: {
-            ...body,
-            ...(body.elapsedCommentFailed === true
+            ...recordBody,
+            ...(recordBody.elapsedCommentFailed === true
               ? elapsedCommentFailureBody(
-                  body,
+                  recordBody,
                   retryAttempt ??
-                    (typeof body.elapsedCommentRetryAttempt === 'number'
-                      ? body.elapsedCommentRetryAttempt
+                    (typeof recordBody.elapsedCommentRetryAttempt === 'number'
+                      ? recordBody.elapsedCommentRetryAttempt
                       : 0),
                 )
               : {}),
@@ -2700,7 +2706,7 @@ export const runConsoleOperationOnce = async (
         },
         Date.now(),
       );
-      if (body.elapsedCommentFailed === true) {
+      if (recordBody.elapsedCommentFailed === true) {
         scheduleElapsedCommentRetry(context, actionId, record, Date.now());
       }
     }

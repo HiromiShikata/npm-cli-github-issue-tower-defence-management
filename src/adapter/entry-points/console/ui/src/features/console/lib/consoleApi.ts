@@ -955,8 +955,27 @@ const operationErrorReasonFrom = (raw: string, status: number): string => {
         : '';
     return `${record.error}${rateLimitSuffix}`;
   }
+  if (record !== null) return `HTTP ${status}`;
   return raw;
 };
+
+export const CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS = new Set([
+  '/api/review',
+  '/api/triage',
+  '/api/intmux',
+  '/api/comment',
+  '/api/createissue',
+  '/api/renameissue',
+  '/api/deleteallcomments',
+  '/api/setdependedissueurl',
+  '/api/addstory',
+  '/api/deletestory',
+  '/api/renamestory',
+  '/api/reorderstory',
+  '/api/sortstoriesbycolor',
+  '/api/storycolor',
+  '/api/storydescription',
+]);
 
 const readOperationErrorReason = async (response: Response): Promise<string> =>
   operationErrorReasonFrom(
@@ -1063,25 +1082,8 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
   apiPath: string,
   body: T,
 ): Promise<unknown> => {
-  const acceptsInProgressPaths = new Set([
-    '/api/review',
-    '/api/triage',
-    '/api/intmux',
-    '/api/comment',
-    '/api/createissue',
-    '/api/renameissue',
-    '/api/deleteallcomments',
-    '/api/setdependedissueurl',
-    '/api/addstory',
-    '/api/deletestory',
-    '/api/renamestory',
-    '/api/reorderstory',
-    '/api/sortstoriesbycolor',
-    '/api/storycolor',
-    '/api/storydescription',
-  ]);
   const requestBody =
-    acceptsInProgressPaths.has(apiPath) &&
+    CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(apiPath) &&
     typeof body.actionId === 'string' &&
     body.actionId.length > 0
       ? { ...body, acceptsInProgress: true }

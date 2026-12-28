@@ -1781,16 +1781,29 @@ const validateAcceptedConsoleAction = (
 };
 
 const consoleItemOperationQueues = new Map<string, Promise<void>>();
+const operationQueueNamespaces = new WeakMap<object, string>();
+let nextOperationQueueNamespace = 0;
+
+const operationQueueNamespaceOf = (options: WebServerOptions): string => {
+  const existing = operationQueueNamespaces.get(options);
+  if (existing !== undefined) return existing;
+  nextOperationQueueNamespace += 1;
+  const namespace = `server-${nextOperationQueueNamespace}`;
+  operationQueueNamespaces.set(options, namespace);
+  return namespace;
+};
 
 const itemOperationIdentifiersOf = (
   requestPath: string,
   body: Record<string, unknown>,
 ): string[] => {
   const identifiers = ['projectItemId', 'itemUrl', 'issueUrl', 'url'].flatMap(
-    (field) =>
-      typeof body[field] === 'string' && body[field].trim().length > 0
-        ? [body[field] as string]
-        : [],
+    (field) => {
+      const value = body[field];
+      return typeof value === 'string' && value.trim().length > 0
+        ? [value]
+        : [];
+    },
   );
   if (requestPath === '/api/review' && typeof body.prUrl === 'string') {
     identifiers.push(body.prUrl);
@@ -1802,6 +1815,7 @@ const itemOperationIdentifiersOf = (
 };
 
 const queueConsoleItemOperation = <T>(
+  context: ConsoleOperationContext,
   requestPath: string,
   body: Record<string, unknown>,
   operation: () => Promise<T>,
@@ -1810,7 +1824,9 @@ const queueConsoleItemOperation = <T>(
   if (identifiers.length === 0) return operation();
   const previous = identifiers.map(
     (identifier) =>
-      consoleItemOperationQueues.get(identifier) ?? Promise.resolve(),
+      consoleItemOperationQueues.get(
+        `${context.operationQueueNamespace ?? 'memory'}:${identifier}`,
+      ) ?? Promise.resolve(),
   );
   const queued = Promise.all(previous).then(operation);
   const lane = queued.then(
@@ -1818,10 +1834,11 @@ const queueConsoleItemOperation = <T>(
     () => undefined,
   );
   for (const identifier of identifiers) {
-    consoleItemOperationQueues.set(identifier, lane);
+    const queueKey = `${context.operationQueueNamespace ?? 'memory'}:${identifier}`;
+    consoleItemOperationQueues.set(queueKey, lane);
     void lane.then(() => {
-      if (consoleItemOperationQueues.get(identifier) === lane) {
-        consoleItemOperationQueues.delete(identifier);
+      if (consoleItemOperationQueues.get(queueKey) === lane) {
+        consoleItemOperationQueues.delete(queueKey);
       }
     });
   }
@@ -1840,19 +1857,19 @@ const dispatchOperation = (
 }> | null => {
   switch (requestPath) {
     case '/api/review':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleReview(context, body),
       );
     case '/api/triage':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleTriage(context, body),
       );
     case '/api/intmux':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleIntmux(context, body),
       );
     case '/api/comment':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleComment(context, body),
       );
     case '/api/reviewcomment':
@@ -1860,7 +1877,7 @@ const dispatchOperation = (
     case '/api/upload':
       return handleAttachmentUpload(context, body);
     case '/api/createissue':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleCreateIssue(context, body),
       );
     case '/api/createtaskstatus':
@@ -1868,23 +1885,23 @@ const dispatchOperation = (
     case '/api/actionstatus':
       return handleActionStatus(context, body);
     case '/api/reorderstory':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleReorderStory(context, body),
       );
     case '/api/sortstoriesbycolor':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleSortStoriesByColor(context, body),
       );
     case '/api/addstory':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleStoryAdd(context, body),
       );
     case '/api/storycolor':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleStoryColor(context, body),
       );
     case '/api/renameissue':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleIssueRename(context, body),
       );
     case '/api/issuebody':
@@ -1892,23 +1909,23 @@ const dispatchOperation = (
     case '/api/issuecommentbody':
       return handleIssueCommentBodyUpdate(context, body);
     case '/api/deleteallcomments':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleDeleteAllComments(context, body),
       );
     case '/api/setdependedissueurl':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleSetDependedIssueUrl(context, body),
       );
     case '/api/deletestory':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleDeleteStory(context, body),
       );
     case '/api/renamestory':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleStoryRename(context, body),
       );
     case '/api/storydescription':
-      return queueConsoleItemOperation(requestPath, body, () =>
+      return queueConsoleItemOperation(context, requestPath, body, () =>
         handleStoryUpdateDescription(context, body),
       );
     case '/api/timer':
@@ -2000,6 +2017,7 @@ const operationContextOf = (
     isPjcodeConfigured,
     isRepositoryConfigured: options.isRepositoryConfigured ?? null,
     consoleDataOutputDir,
+    operationQueueNamespace: operationQueueNamespaceOf(options),
     consoleActionStoreDir: options.consoleActionStoreDir ?? null,
     attachmentOutbox: options.attachmentOutbox,
     createdIssueListingDelaysMs: options.createdIssueListingDelaysMs,

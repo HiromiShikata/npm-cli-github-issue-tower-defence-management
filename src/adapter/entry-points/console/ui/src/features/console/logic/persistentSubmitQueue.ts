@@ -143,16 +143,7 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
         }
         updateEntry(store, next.id, () => null);
         listeners.onDelivered?.(next);
-        if (
-          ('url' in next && typeof next.url === 'string') ||
-          ('itemUrl' in next &&
-            typeof next.itemUrl === 'string' &&
-            !('projectItemId' in next))
-        ) {
-          await Promise.resolve();
-        } else {
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        }
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
     };
     const startAvailableLanes = (): void => {

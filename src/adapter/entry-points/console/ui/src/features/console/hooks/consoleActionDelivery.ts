@@ -12,6 +12,7 @@ import {
   ConsoleAttachmentPermanentFailureError,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
+  CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   CREATE_ISSUE_OPERATION_PATH,
   notifyElapsedCommentFailure,
 } from '../lib/consoleApi';
@@ -775,24 +776,6 @@ const isAcceptedActionResponse = (
   (payload as { state?: unknown }).state === 'in_progress' &&
   typeof (payload as { actionId?: unknown }).actionId === 'string';
 
-const acceptsInProgressPaths = new Set([
-  '/api/review',
-  '/api/triage',
-  '/api/intmux',
-  '/api/comment',
-  '/api/createissue',
-  '/api/renameissue',
-  '/api/deleteallcomments',
-  '/api/setdependedissueurl',
-  '/api/addstory',
-  '/api/deletestory',
-  '/api/renamestory',
-  '/api/reorderstory',
-  '/api/sortstoriesbycolor',
-  '/api/storycolor',
-  '/api/storydescription',
-]);
-
 const deliverConsoleActionRequest = async (
   action: ConsoleOfflineQueuedAction,
   keepalive: boolean,
@@ -808,7 +791,7 @@ const deliverConsoleActionRequest = async (
       body: JSON.stringify({
         ...action.requestBody,
         actionId: action.id,
-        ...(acceptsInProgressPaths.has(action.apiPath)
+        ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath)
           ? { acceptsInProgress: true }
           : {}),
         ...(action.apiPath === CREATE_ISSUE_OPERATION_PATH
@@ -865,17 +848,19 @@ const deliverConsoleActionRequest = async (
     );
   }
   if ('ok' in payload && (payload as { ok: unknown }).ok === false) {
+    const errorPayload: Record<string, unknown> | null = isRecord(payload)
+      ? payload
+      : null;
+    const reason =
+      errorPayload !== null && typeof errorPayload.error === 'string'
+        ? errorPayload.error
+        : `HTTP ${response.status}`;
     const rateLimitSuffix =
-      typeof (payload as { rateLimitResetAt?: unknown }).rateLimitResetAt ===
-      'string'
-        ? `; Rate limit resets at ${(payload as Record<string, unknown>).rateLimitResetAt as string}.`
+      errorPayload !== null && typeof errorPayload.rateLimitResetAt === 'string'
+        ? `; Rate limit resets at ${errorPayload.rateLimitResetAt}.`
         : '';
     throw new ConsoleOperationRejectedError(
-      `${
-        'error' in payload
-          ? String((payload as { error: unknown }).error)
-          : 'Action failed'
-      }${rateLimitSuffix}`,
+      `${reason}${rateLimitSuffix}`,
       typeof (payload as { commentPosted?: unknown }).commentPosted ===
         'boolean'
         ? ((payload as Record<string, unknown>).commentPosted as boolean)
@@ -1216,12 +1201,17 @@ export const hasPendingPersistedConsoleActionsAhead = (
   ids: ReadonlyArray<string>,
 ): boolean => {
   const persisted = loadPersistedConsoleActions();
-  const ownIndex = persisted.findIndex((action) => ids.includes(action.id));
-  const ahead = ownIndex === -1 ? persisted : persisted.slice(0, ownIndex);
+  const ownKeys = new Set(
+    persisted
+      .filter((action) => ids.includes(action.id))
+      .map((action) => deliveryKeyOf(action)),
+  );
+  if (ownKeys.size === 0) return false;
   const nowEpochMs = Date.now();
-  return ahead.some(
+  return persisted.some(
     (action) =>
       action.failedReason === undefined &&
+      ownKeys.has(deliveryKeyOf(action)) &&
       !isBlockedByHeldUploadWait(
         heldAttachmentIdsInRequestBody(action.requestBody),
         loadHeldAttachmentRetryTime,
