@@ -1,6 +1,5 @@
 import 'fake-indexeddb/auto';
 
-import { useCallback, useRef, useState } from 'react';
 import {
   act,
   cleanup,
@@ -9,14 +8,15 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { useCallback, useRef, useState } from 'react';
 import {
   loadPersistedConsoleActions,
   releasePersistedConsoleActions,
   replacePersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
-import { ConsolePage } from './ConsolePage';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
+import { ConsolePage } from './ConsolePage';
 
 const mockConnectivityControls: {
   online: boolean;

@@ -28,6 +28,7 @@ import {
 } from '../logic/actionToast';
 import { clearAllCommentExpandedStates } from '../logic/commentExpandedStorage';
 import { removeDeliveredActionFromErrors } from '../logic/consoleActionErrorsAfterDelivery';
+import type { ConsoleStoryWrite } from '../logic/consoleStoryWrite';
 import {
   type FailedSubmitAutoRetryState,
   type FailedSubmitAutoRetryTrigger,
@@ -40,6 +41,7 @@ import {
 } from '../logic/failedSubmitAutoRetry';
 import { networkRetryDelayMs } from '../logic/networkRetrySchedule';
 import type { PersistentSubmitFailureKind } from '../logic/persistentSubmitQueue';
+import type { ConsoleStoryEntry } from '../logic/types';
 import {
   actionDiagnosticFields,
   diagnoseOfflinePayloadsHeld,
@@ -63,8 +65,6 @@ import {
   whenConsoleActionQueueHydrated,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
-import type { ConsoleStoryWrite } from '../logic/consoleStoryWrite';
-import type { ConsoleStoryEntry } from '../logic/types';
 
 export type ConsoleOfflinePayload = {
   composerDraftBody?: string;

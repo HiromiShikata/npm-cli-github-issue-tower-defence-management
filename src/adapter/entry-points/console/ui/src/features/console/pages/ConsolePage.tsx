@@ -30,8 +30,8 @@ import {
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
   setAttachmentTaskDeliverer,
-  subscribeConsolePersistedSubmitFailure,
   subscribeConsoleActionDelivered,
+  subscribeConsolePersistedSubmitFailure,
   updatePersistedRequestBody,
   whenConsoleActionQueueHydrated,
 } from '../hooks/consoleActionDelivery';
