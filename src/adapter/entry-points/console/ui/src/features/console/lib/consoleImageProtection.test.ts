@@ -140,7 +140,11 @@ describe('protectConsoleImagesAndAwaitConfirmation', () => {
     if (originalMessageChannel === undefined) {
       Reflect.deleteProperty(globalThis, 'MessageChannel');
     } else {
-      Object.defineProperty(globalThis, 'MessageChannel', originalMessageChannel);
+      Object.defineProperty(
+        globalThis,
+        'MessageChannel',
+        originalMessageChannel,
+      );
     }
   });
 
@@ -150,9 +154,11 @@ describe('protectConsoleImagesAndAwaitConfirmation', () => {
 
   it('resolves only after the service worker confirms the protect message on the reply port', async () => {
     let replyPort: MessagePort | undefined;
-    const postMessage = jest.fn((_message: unknown, transfer: MessagePort[]) => {
-      replyPort = transfer[0];
-    });
+    const postMessage = jest.fn(
+      (_message: unknown, transfer: MessagePort[]) => {
+        replyPort = transfer[0];
+      },
+    );
     Object.defineProperty(navigator, 'serviceWorker', {
       configurable: true,
       value: { ready: Promise.resolve({ active: { postMessage } }) },

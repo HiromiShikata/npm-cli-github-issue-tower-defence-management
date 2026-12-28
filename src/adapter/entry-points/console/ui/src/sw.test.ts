@@ -1555,7 +1555,9 @@ describe('sw.js image cache protection', () => {
     await settle();
     channel.port1.close();
 
-    expect(confirmations).toEqual([{ type: 'console-image-protect-confirmed' }]);
+    expect(confirmations).toEqual([
+      { type: 'console-image-protect-confirmed' },
+    ]);
   });
 
   it('evicts the oldest unprotected entries first when nothing is protected', async () => {

@@ -1115,7 +1115,10 @@ export const createImagePrefetcher = (options: {
               releasedImageProxyUrls: [],
             }));
     trackProtectionNotice(
-      options.protectAddedImages?.(Array.from(proxyUrls), boardGroupsForAddition),
+      options.protectAddedImages?.(
+        Array.from(proxyUrls),
+        boardGroupsForAddition,
+      ),
     );
     lastPostedProxyUrls = new Set([
       ...(lastPostedProxyUrls ?? []),
