@@ -395,8 +395,7 @@ export const formatProjectRowLine = (
         ? '--'
         : formatProjectColumnValue(column, project.row[column.key]);
     return (
-      (index === 0 ? '' : ' ') +
-      padStart(cell, projectColumnWidth(column))
+      (index === 0 ? '' : ' ') + padStart(cell, projectColumnWidth(column))
     );
   }).join('');
   const storyColorCells = STORY_COLOR_COLUMNS.map((column) => {
@@ -488,16 +487,16 @@ export const formatTokenSectionHeaderLine = (): string =>
   TOKEN_SEGMENT_SEPARATOR +
   'h' +
   TOKEN_SEGMENT_SEPARATOR +
-  'sa' +
+  padStart('sa', PREPARATION_COLUMN_WIDTH) +
   TOKEN_SEGMENT_SEPARATOR +
-  'sx';
+  padStart('sx', PREPARATION_COLUMN_WIDTH);
 
 const UNAVAILABLE_SUBAGENT_COUNT_TEXT = '-';
 
 const formatSubagentCount = (count: number | null): string =>
   count === null
-    ? padStart(UNAVAILABLE_SUBAGENT_COUNT_TEXT, 2)
-    : padStart(capTwoDigits(count), 2);
+    ? padStart(UNAVAILABLE_SUBAGENT_COUNT_TEXT, PREPARATION_COLUMN_WIDTH)
+    : padStart(capThreeDigits(count), PREPARATION_COLUMN_WIDTH);
 
 const sumSubagentCounts = (counts: (number | null)[]): number | null =>
   counts.some((count) => count === null)
@@ -564,10 +563,7 @@ export const formatTokenRowLine = (token: TokenStatus): string => {
     token.sevenDayResetSeconds,
     token.sevenDayUtilizationPercent,
   );
-  const prep = padStart(
-    capThreeDigits(token.prep),
-    PREPARATION_COLUMN_WIDTH,
-  );
+  const prep = padStart(capThreeDigits(token.prep), PREPARATION_COLUMN_WIDTH);
   const hum = capTwoDigits(token.hum);
   const claudeSubagentCount = formatSubagentCount(token.claudeSubagentCount);
   const codexSubagentCount = formatSubagentCount(token.codexSubagentCount);
