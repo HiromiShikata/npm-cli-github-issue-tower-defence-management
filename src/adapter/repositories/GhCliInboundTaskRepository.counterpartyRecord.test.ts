@@ -148,6 +148,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       [{ kind: 'emailDomain', value: 'sample-housing.example' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(tasks.map((task) => task.issueUrl)).toEqual(expected);
@@ -161,6 +162,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
         'example-owner/example-tasks',
         [{ kind: 'emailDomain', value: domain }],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       );
 
       expect(queries.join(' ')).not.toContain(`"${domain.split('.')[0]}"`);
@@ -227,6 +229,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
         { kind: 'platformDealNumber', value: '12345' },
       ],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(result).toEqual([
@@ -276,6 +279,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(tasks.map((task) => task.issueUrl)).toEqual([taskUrl(81)]);
@@ -329,6 +333,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       [{ kind: 'emailDomain', value: 'client.example' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(tasks[0]?.recordedCounterpartyKeys?.[0]).toMatchObject({
@@ -423,6 +428,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
         'example-owner/example-tasks',
         [{ kind: 'emailAddress', value: 'info@manufacturer.example' }],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       );
 
       expect(tasks.map((task) => task.issueUrl)).toEqual(
@@ -458,6 +464,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       [{ kind: 'emailDomain', value: 'client-a.example' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(tasks).toHaveLength(1);
@@ -494,6 +501,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
         { kind: 'emailDomain', value: 'client-b.example' },
       ],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(
@@ -535,6 +543,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       [{ kind: 'emailDomain', value: 'client.example' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(tasks[0]?.recordedCounterpartyKeys).toEqual([
@@ -587,6 +596,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(tasks.map((task) => task.recordedCounterpartyKeys)).toEqual([
@@ -635,6 +645,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(tasks[0]?.recordedCounterpartyKeys?.[0]).not.toHaveProperty(
@@ -685,6 +696,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
         'example-owner/example-tasks',
         [{ kind: 'emailDomain', value: 'client-a.example' }],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       );
 
       if (testCase.expected === undefined) expect(tasks).toEqual([]);
@@ -717,6 +729,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(tasks).toEqual([]);
@@ -748,6 +761,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(
@@ -772,6 +786,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(tasks).toEqual([]);
@@ -799,6 +814,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       [{ kind: 'companyName', value: 'サンプル商事' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(tasks.map((task) => task.issueUrl)).toEqual([taskUrl(84)]);
@@ -826,6 +842,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(tasks.map((task) => task.issueUrl)).toEqual([taskUrl(83)]);
@@ -905,6 +922,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
         'example-owner/example-tasks',
         [testCase.key],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       );
 
       actualIssueNumbersByCase.push({
@@ -930,6 +948,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       'example-owner/example-tasks',
       keys,
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(queries.length).toBeGreaterThan(1);
@@ -973,6 +992,7 @@ describe('counterparty record mentions of an open task', () => {
       'example/tasks',
       [{ kind: 'platformRoomId', value: 'B000004' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(
