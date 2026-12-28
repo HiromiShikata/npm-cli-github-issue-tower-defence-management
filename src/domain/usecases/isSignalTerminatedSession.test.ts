@@ -22,7 +22,30 @@ const runnerWithLogs = (logs: Record<string, string>): LocalCommandRunner => ({
     }
     if (program === 'tail') {
       const path = args[args.length - 1];
-      return Promise.resolve({ stdout: logs[path], stderr: '', exitCode: 0 });
+      const lineCount = Number(args[args.indexOf('-n') + 1]);
+      const log = logs[path];
+      const hasTrailingNewline = log.endsWith('\n');
+      const lines = log.split(/\r?\n/);
+      if (hasTrailingNewline) lines.pop();
+      const tailedLines = lines.slice(-lineCount);
+      return Promise.resolve({
+        stdout: `${tailedLines.join('\n')}${hasTrailingNewline ? '\n' : ''}`,
+        stderr: '',
+        exitCode: 0,
+      });
+    }
+    if (program === 'grep') {
+      const path = args[args.length - 1];
+      const log = logs[path];
+      const pattern = args[args.length - 2];
+      const matchingLines = log
+        .split(/\r?\n/)
+        .filter((line) => line.length > 0 && new RegExp(pattern).test(line));
+      return Promise.resolve({
+        stdout: matchingLines.join('\n'),
+        stderr: '',
+        exitCode: matchingLines.length > 0 ? 0 : 1,
+      });
     }
     return Promise.resolve({ stdout: '', stderr: '', exitCode: 1 });
   }),
@@ -56,10 +79,52 @@ describe('isSignalTerminatedSession', () => {
     },
   );
 
-  it('checks only the last 20 lines and accepts an exact signal line there', async () => {
-    const lines = Array.from({ length: 20 }, (_, index) => `line ${index}`);
-    lines[3] = 'Claude command finished with exit code: 137';
-
+  it.each([
+    {
+      name: 'ignores a later scope signal after a command exit 0 beyond 20 lines',
+      lines: [
+        'Claude command finished with exit code: 0',
+        ...Array.from({ length: 20 }, (_, index) => `line ${index}`),
+        'Worker scope general ended with exit code 143',
+      ],
+      expected: false,
+    },
+    {
+      name: 'ignores a later scope signal after a command exit 0 within 20 lines',
+      lines: [
+        'Claude command finished with exit code: 0',
+        'line 0',
+        'Worker scope general ended with exit code 143',
+      ],
+      expected: false,
+    },
+    {
+      name: 'uses a command signal even when a later scope exit is beyond 20 lines',
+      lines: [
+        'Codex command finished with exit code: 143',
+        ...Array.from({ length: 20 }, (_, index) => `line ${index}`),
+        'Worker scope general ended with exit code 1',
+      ],
+      expected: true,
+    },
+    {
+      name: 'uses a command signal even when a later scope exit is within 20 lines',
+      lines: [
+        'Codex command finished with exit code: 143',
+        'line 0',
+        'Worker scope general ended with exit code 0',
+      ],
+      expected: true,
+    },
+    {
+      name: 'uses a scope signal when no command finish line exists',
+      lines: [
+        'earlier output',
+        'Worker scope general ended with exit code 143',
+      ],
+      expected: true,
+    },
+  ])('$name', async ({ lines, expected }) => {
     await expect(
       isSignalTerminatedSession(
         ISSUE,
@@ -68,7 +133,7 @@ describe('isSignalTerminatedSession', () => {
         }),
         LOG_DIRECTORY,
       ),
-    ).resolves.toBe(true);
+    ).resolves.toBe(expected);
   });
 
   it.each([

@@ -9225,7 +9225,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       },
     );
 
-    it('counts an unreadable session represented by false as a no-report dispatch', async () => {
+    it('counts a session without a completed turn and without signal termination as a no-report dispatch', async () => {
       const issue = createMockIssue({
         url: 'https://github.com/user/repo/issues/1',
         status: 'Preparation',
@@ -9252,7 +9252,13 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       );
       expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
         expect.anything(),
-        expect.stringContaining('NO_REPORT_FROM_AGENT_BOT'),
+        expect.stringContaining(
+          'No completion comment was posted. Dispatch 1 of 3 before escalation.',
+        ),
+      );
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining(SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE),
       );
     });
 
