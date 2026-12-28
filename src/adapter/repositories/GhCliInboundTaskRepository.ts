@@ -40,6 +40,7 @@ import { GitHubSearchPacer } from './GitHubSearchPacer';
 import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import {
   counterpartyKeysInRecordText,
+  recipientAddressesInSendRecordText,
   type CounterpartyKey,
   type CounterpartyRecordTask,
   type RecordedCounterpartyKey,
@@ -48,24 +49,6 @@ import type { InboundTaskText } from '../../domain/entities/inboundMessage/Inbou
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
-const receivedNoticeWords =
-  /(?:受信|受け取|届い|届く|送り主|差出人|件名|留守電)/;
-
-const isReceivedNoticeLine = (line: string): boolean => {
-  if (receivedNoticeWords.test(line)) return true;
-  const withoutTimestamp = line.replace(
-    /^\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s*/,
-    '',
-  );
-  const withoutQuote = withoutTimestamp.replace(/^\s*[>＞]\s*/, '');
-  return (
-    /^\s*[>＞]/.test(withoutTimestamp) ||
-    /^(?:from|sender|reply-to|return-path)\s*:/i.test(withoutQuote) ||
-    /^received\b/i.test(withoutQuote) ||
-    /^送信元\s*[:：]/.test(withoutQuote)
-  );
-};
-
 const SEARCH_QUERY_MAX_TERMS = 6;
 const SEARCH_QUERY_MAX_LENGTH = 256;
 
@@ -726,11 +709,18 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       for (const piece of pieces) {
         const sendTimeIso = sendTimeIsoOf(piece.text, piece.createdAtIso);
         if (sendTimeIso === null) continue;
+        const extractedSendRecordKeys = sendRecordCounterpartyKeysOf(
+          piece.text,
+          ownDomains,
+        );
         const sendRecordKeys = [
-          ...sendRecordCounterpartyKeysOf(piece.text, ownDomains),
-          ...(sendRecordCounterpartyKeysOf(piece.text, ownDomains).length === 0
-            ? keys.filter((key) =>
-                piece.text.toLowerCase().includes(key.value.toLowerCase()),
+          ...extractedSendRecordKeys,
+          ...(extractedSendRecordKeys.length === 0
+            ? keys.filter(
+                (key) =>
+                  key.kind !== 'emailDomain' &&
+                  key.kind !== 'emailAddress' &&
+                  piece.text.toLowerCase().includes(key.value.toLowerCase()),
               )
             : []),
         ].filter(
@@ -765,28 +755,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
                 enumerable: false,
               },
             );
-            const emailAddressPattern =
-              /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
-            const lines = piece.text.split(/\r?\n/);
-            const recipientAddress =
-              lines
-                .filter(
-                  (line) =>
-                    /^\s*(recipient|to|宛先)\s*:/i.test(line) &&
-                    !/(送信元|差出人)/.test(line) &&
-                    !/^\s*(from|sender|差出人)\s*:/i.test(line),
-                )
-                .map((line) => line.match(emailAddressPattern)?.[0])
-                .find((address) => address !== undefined) ??
-              lines
-                .filter(
-                  (line) =>
-                    !/(送信元|差出人)/.test(line) &&
-                    !/^\s*(from|sender|差出人)\s*:/i.test(line) &&
-                    !isReceivedNoticeLine(line),
-                )
-                .map((line) => line.match(emailAddressPattern)?.[0])
-                .find((address) => address !== undefined);
+            const recipientAddress = recipientAddressesInSendRecordText(
+              piece.text,
+              key,
+            )[0];
             if (recipientAddress !== undefined)
               Object.defineProperty(
                 recordedCounterpartyKey,

@@ -244,13 +244,7 @@ const phonePattern =
   /(?<!\d)(?:\+81[\s()-]*[1-9](?:[\s()-]*\d){9}|0(?:[\s()-]*\d){9,10})(?!\d)/g;
 const receivedMailDescriptionPattern =
   /(?:受信|受け取|届い|届く|送り主|差出人|件名|留守電)/;
-const isReceivedMailDescriptionLine = (
-  text: string,
-  index: number,
-): boolean => {
-  const lineStart = text.lastIndexOf('\n', index) + 1;
-  const lineEnd = text.indexOf('\n', index);
-  const line = text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd);
+const isReceivedMailDescriptionLineRaw = (line: string): boolean => {
   if (receivedMailDescriptionPattern.test(line)) return true;
   const withoutTimestamp = line.replace(
     /^\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s*/,
@@ -264,21 +258,95 @@ const isReceivedMailDescriptionLine = (
     /^送信元\s*[:：]/.test(withoutQuote)
   );
 };
+const isReceivedMailDescriptionOccurrence = (
+  text: string,
+  index: number,
+): boolean => {
+  const lineStart = text.lastIndexOf('\n', index) + 1;
+  const lineEnd = text.indexOf('\n', index);
+  return isReceivedMailDescriptionLineRaw(
+    text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd),
+  );
+};
+const isQuotedLine = (text: string, index: number): boolean => {
+  const lineStart = text.lastIndexOf('\n', index) + 1;
+  const lineEnd = text.indexOf('\n', lineStart);
+  const line = text.slice(lineStart, lineEnd < 0 ? text.length : lineEnd);
+  const withoutTimestamp = line.replace(
+    /^\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s*/,
+    '',
+  );
+  return /^\s*[>＞]/.test(withoutTimestamp);
+};
+const isRecipientLabelBeforeOccurrence = (
+  text: string,
+  startIndex: number,
+): boolean => {
+  const lineStart = text.lastIndexOf('\n', startIndex) + 1;
+  const beforeOccurrence = text.slice(lineStart, startIndex);
+  return /(?:^|[\s、。|｜\-*・])(?:宛先|送信先|送り先|To|Recipient)(?:は|[:：=]|\s)+$/i.test(
+    beforeOccurrence,
+  );
+};
+const isSendDestinationOccurrence = (
+  text: string,
+  startIndex: number,
+  endIndex: number,
+): boolean => {
+  if (isQuotedLine(text, startIndex)) return false;
+  if (isRecipientLabelBeforeOccurrence(text, startIndex)) return true;
+  const afterOccurrence = text.slice(endIndex);
+  return /^\s*[」』】）》）\]）)>'"`]*\s*(?:へ|に|宛てに|宛て|宛)\s*[」』】）》）\]）)>'"`]*\s*(?:送信|送っ|送り(?!主|元)|送付|返信)/.test(
+    afterOccurrence,
+  );
+};
+const lineHasSendDestinationOccurrence = (line: string): boolean => {
+  const patterns = [
+    /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+    /https?:\/\/(?:www\.)?[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/gi,
+    /(?:ドメイン|domain)\s*[:：=]?\s*[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/gi,
+    phonePattern,
+    COMPANY_NAME_PATTERN,
+    BARE_COMPANY_NAME_PATTERN,
+  ];
+  return patterns.some((pattern) =>
+    [...line.matchAll(pattern)].some(
+      (match) =>
+        match.index !== undefined &&
+        isSendDestinationOccurrence(
+          line,
+          match.index,
+          match.index + match[0].length,
+        ),
+    ),
+  );
+};
+export const isReceivedMailDescriptionLine = (line: string): boolean => {
+  if (!isReceivedMailDescriptionLineRaw(line)) return false;
+  const withoutTimestamp = line.replace(
+    /^\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s*/,
+    '',
+  );
+  if (
+    /^(?:[>＞]|from|sender|reply-to|return-path|送信元|差出人)\s*[:：]?/i.test(
+      withoutTimestamp,
+    )
+  )
+    return true;
+  return !lineHasSendDestinationOccurrence(line);
+};
 const occurrenceHasReceivedSuffix = (text: string, matchEnd: number): boolean =>
   /^\s*(?:(?:（[^）]*）|\([^)]*\))\s*)?(?:から|より|の返事|の返信)/.test(
     text.slice(matchEnd),
   );
-const normalizedPhoneKeys = (text: string): CounterpartyKey[] =>
-  [...text.matchAll(phonePattern)].flatMap((match) => {
-    const digits = match[0].replace(/\D/g, '');
-    const value = digits.startsWith('81') ? `0${digits.slice(2)}` : digits;
-    return /^0\d{9,10}$/.test(value) &&
-      match.index !== undefined &&
-      !isReceivedMailDescriptionLine(text, match.index) &&
-      !occurrenceHasReceivedSuffix(text, match.index + match[0].length)
-      ? [{ kind: 'callerPhoneNumber' as const, value }]
-      : [];
-  });
+const isCounterpartyOccurrenceAllowed = (
+  text: string,
+  startIndex: number,
+  endIndex: number,
+): boolean =>
+  (isSendDestinationOccurrence(text, startIndex, endIndex) ||
+    !isReceivedMailDescriptionOccurrence(text, startIndex)) &&
+  !occurrenceHasReceivedSuffix(text, endIndex);
 
 export const counterpartyKeysInRecordText = (
   text: string,
@@ -292,8 +360,11 @@ export const counterpartyKeysInRecordText = (
     if (
       key !== null &&
       match.index !== undefined &&
-      !isReceivedMailDescriptionLine(text, match.index) &&
-      !occurrenceHasReceivedSuffix(text, match.index + match[0].length)
+      isCounterpartyOccurrenceAllowed(
+        text,
+        match.index,
+        match.index + match[0].length,
+      )
     )
       found.push({ index: match.index, key });
   }
@@ -304,8 +375,11 @@ export const counterpartyKeysInRecordText = (
     if (
       key !== null &&
       match.index !== undefined &&
-      !isReceivedMailDescriptionLine(text, match.index) &&
-      !occurrenceHasReceivedSuffix(text, match.index + match[0].length)
+      isCounterpartyOccurrenceAllowed(
+        text,
+        match.index,
+        match.index + match[0].length,
+      )
     )
       found.push({ index: match.index, key });
   }
@@ -316,8 +390,11 @@ export const counterpartyKeysInRecordText = (
     if (
       key !== null &&
       match.index !== undefined &&
-      !isReceivedMailDescriptionLine(text, match.index) &&
-      !occurrenceHasReceivedSuffix(text, match.index + match[0].length)
+      isCounterpartyOccurrenceAllowed(
+        text,
+        match.index,
+        match.index + match[0].length,
+      )
     )
       found.push({ index: match.index, key });
   }
@@ -337,16 +414,33 @@ export const counterpartyKeysInRecordText = (
         index: match.index,
         key: { kind: 'platformRoomId', value: match[1] ?? match[2] },
       });
-  for (const key of normalizedPhoneKeys(text)) {
-    const index = text.indexOf(key.value);
-    found.push({ index: index < 0 ? text.length : index, key });
+  for (const match of text.matchAll(phonePattern)) {
+    const digits = match[0].replace(/\D/g, '');
+    const value = digits.startsWith('81') ? `0${digits.slice(2)}` : digits;
+    if (
+      /^0\d{9,10}$/.test(value) &&
+      match.index !== undefined &&
+      isCounterpartyOccurrenceAllowed(
+        text,
+        match.index,
+        match.index + match[0].length,
+      )
+    )
+      found.push({
+        index: match.index,
+        key: { kind: 'callerPhoneNumber', value },
+      });
   }
   for (const match of text.matchAll(COMPANY_NAME_PATTERN)) {
     const name = normalizedCompanyName(match[1]);
     if (
       name !== null &&
       match.index !== undefined &&
-      !isReceivedMailDescriptionLine(text, match.index) &&
+      isCounterpartyOccurrenceAllowed(
+        text,
+        match.index,
+        match.index + match[0].length,
+      ) &&
       !companyNameDescribesReceivedMessage(text, match.index + match[0].length)
     )
       found.push({
@@ -359,7 +453,11 @@ export const counterpartyKeysInRecordText = (
     if (
       name !== null &&
       match.index !== undefined &&
-      !isReceivedMailDescriptionLine(text, match.index) &&
+      isCounterpartyOccurrenceAllowed(
+        text,
+        match.index,
+        match.index + match[0].length,
+      ) &&
       !companyNameDescribesReceivedMessage(text, match.index + match[0].length)
     )
       found.push({
@@ -371,6 +469,37 @@ export const counterpartyKeysInRecordText = (
   const keys: CounterpartyKey[] = [];
   for (const item of found) addKey(keys, item.key);
   return keys;
+};
+
+export const recipientAddressesInSendRecordText = (
+  text: string,
+  key: CounterpartyKey,
+): string[] => {
+  if (key.kind !== 'emailDomain' && key.kind !== 'emailAddress') return [];
+  const occurrences = [
+    ...text.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g),
+  ].flatMap((match) => {
+    const address = match[0].toLowerCase();
+    const domain = address.slice(address.indexOf('@') + 1);
+    const matchesKey =
+      (key.kind === 'emailAddress' && address === key.value.toLowerCase()) ||
+      (key.kind === 'emailDomain' && domain === key.value.toLowerCase());
+    return matchesKey &&
+      match.index !== undefined &&
+      isCounterpartyOccurrenceAllowed(
+        text,
+        match.index,
+        match.index + match[0].length,
+      )
+      ? [{ address, index: match.index }]
+      : [];
+  });
+  occurrences.sort(
+    (left, right) =>
+      Number(isRecipientLabelBeforeOccurrence(text, right.index)) -
+      Number(isRecipientLabelBeforeOccurrence(text, left.index)),
+  );
+  return [...new Set(occurrences.map(({ address }) => address))];
 };
 
 const counterpartyKeyMatchesText = (
