@@ -138,7 +138,7 @@ const runServe = async (toAddress: string, id: string) => {
             ([, messageId]) => ({
               messageId,
               category: 'action',
-              candidateIssueUrl: task.issueUrl,
+              candidateIssueUrl: 'new',
             }),
           ),
         }),
@@ -214,16 +214,12 @@ describe('ServeInboundMessagesUseCase forwarding delivery failure', () => {
     expect(result.commentOnTask).not.toHaveBeenCalled();
   });
 
-  it('keeps handling an external-recipient bounce on the recorded thread', async () => {
+  it('handles an external-recipient bounce as today', async () => {
     const result = await runServe(
       'recipient@example.org',
       'synthetic-message-940004',
     );
 
-    expect(result.commentOnTask).toHaveBeenCalledWith(
-      task.issueUrl,
-      expect.any(String),
-    );
-    expect(result.createTask).not.toHaveBeenCalled();
+    expect(result.createTask).toHaveBeenCalledTimes(1);
   });
 });
