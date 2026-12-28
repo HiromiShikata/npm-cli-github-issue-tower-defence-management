@@ -121,6 +121,22 @@ const createActionDraft = (
   );
 };
 
+const createReviewCommentDraft = (
+  action: Extract<ProjectItemDetailSubmitAction, { type: 'AddReviewComment' }>,
+  operationId: string,
+  projectItemId: string,
+): PendingOperationDraft => ({
+  operationId,
+  projectItemId,
+  kind: 'ReviewComment',
+  value: {
+    path: action.path,
+    line: action.line,
+    side: action.side,
+    body: action.body,
+  },
+});
+
 const createNextActionHourDraft = (
   projectItemId: string,
   nextActionHour: number,
@@ -277,28 +293,21 @@ export const useProjectItemDetailScreen = (
                   screen.itemDetail?.detail?.pullRequest?.commits.at(-1)?.sha,
                 ),
               ]
-            : action.type === 'CommentAndClose'
+            : action.type === 'AddReviewComment'
               ? [
-                  {
-                    operationId: crypto.randomUUID(),
+                  createReviewCommentDraft(
+                    action,
+                    crypto.randomUUID(),
                     projectItemId,
-                    kind: 'Comment',
-                    value: { commentBody: action.body },
-                  },
-                  {
-                    operationId: crypto.randomUUID(),
-                    projectItemId,
-                    kind: 'Close',
-                    value: { isClosed: true },
-                  },
+                  ),
                 ]
-              : action.type === 'ConfirmedAndClose'
+              : action.type === 'CommentAndClose'
                 ? [
                     {
                       operationId: crypto.randomUUID(),
                       projectItemId,
                       kind: 'Comment',
-                      value: { commentBody: 'confirmed' },
+                      value: { commentBody: action.body },
                     },
                     {
                       operationId: crypto.randomUUID(),
@@ -307,32 +316,51 @@ export const useProjectItemDetailScreen = (
                       value: { isClosed: true },
                     },
                   ]
-                : [
-                    action.type === 'SetAgent'
-                      ? {
-                          operationId: crypto.randomUUID(),
-                          projectItemId,
-                          kind: 'Agent',
-                          value: { agentOptionId: action.agentOptionId },
-                        }
-                      : createActionDraft(
-                          action,
-                          item,
-                          projectItemId,
-                          crypto.randomUUID(),
-                        ),
-                  ];
+                : action.type === 'ConfirmedAndClose'
+                  ? [
+                      {
+                        operationId: crypto.randomUUID(),
+                        projectItemId,
+                        kind: 'Comment',
+                        value: { commentBody: 'confirmed' },
+                      },
+                      {
+                        operationId: crypto.randomUUID(),
+                        projectItemId,
+                        kind: 'Close',
+                        value: { isClosed: true },
+                      },
+                    ]
+                  : [
+                      action.type === 'SetAgent'
+                        ? {
+                            operationId: crypto.randomUUID(),
+                            projectItemId,
+                            kind: 'Agent',
+                            value: { agentOptionId: action.agentOptionId },
+                          }
+                        : createActionDraft(
+                            action,
+                            item,
+                            projectItemId,
+                            crypto.randomUUID(),
+                          ),
+                    ];
       let latest = screen;
       for (const draft of drafts) {
-        const result = await pendingOperationCreate({
+        const operationInput = {
           localStore: repositories,
           clock: { now: () => new Date() },
-        })({
           pjcode,
           screenUrl: screenUrl(),
           itemDetailProjectItemId: projectItemId,
           draft,
-        });
+        };
+        const pendingCreate = pendingOperationCreate(operationInput);
+        const result =
+          typeof pendingCreate === 'function'
+            ? await pendingCreate(operationInput)
+            : await pendingCreate;
         if (result.kind === 'created') latest = result.screen;
       }
       const commentOperationIds = new Set(

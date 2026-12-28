@@ -11,6 +11,7 @@ import {
   buildProjectItemDetailSubmitNotice,
   type ProjectItemDetailSubmitAction,
 } from '../../domain/projectItemDetailSubmitNotice';
+import { ProjectItemChangedFileDiff } from './ProjectItemChangedFileDiff';
 import './ProjectItemDetailView.css';
 
 export type ProjectItemDetailViewProps = {
@@ -21,7 +22,9 @@ export type ProjectItemDetailViewProps = {
   notice: string | null;
 };
 type AnnouncementAction =
-  ProjectItemDetailAction | { type: 'SetAgent'; agentOptionId: string };
+  | ProjectItemDetailAction
+  | { type: 'SetAgent'; agentOptionId: string }
+  | Extract<ProjectItemDetailSubmitAction, { type: 'AddReviewComment' }>;
 const dateText = (date: Date) =>
   date.toISOString().replace('T', ' ').slice(0, 16);
 const relativeTime = (date: Date) => {
@@ -655,9 +658,16 @@ export const ProjectItemDetailView = ({
                         -{file.deletions}
                       </span>
                     </summary>
-                    {file.patch ? (
-                      <pre className="console-file-diff">{file.patch}</pre>
-                    ) : null}
+                    <ProjectItemChangedFileDiff
+                      path={file.path}
+                      patch={file.patch}
+                      pendingReviewComments={(
+                        screen.pendingReviewComments ?? []
+                      ).filter((comment) => comment.path === file.path)}
+                      onAddReviewComment={async (target) => {
+                        await announce({ type: 'AddReviewComment', ...target });
+                      }}
+                    />
                   </details>
                 </li>
               ))}
