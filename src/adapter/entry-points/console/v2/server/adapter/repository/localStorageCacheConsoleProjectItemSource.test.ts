@@ -314,6 +314,61 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
     }
   });
 
+  it.each([
+    {
+      name: 'uses the configured defaultTaskNameWithOwner over the cached issues',
+      settings: { defaultTaskNameWithOwner: 'example/acme' },
+      issueNameWithOwners: ['cached/first', 'cached/second'],
+      expectedNameWithOwner: 'example/acme',
+    },
+    {
+      name: 'falls back to the first cached issue with a non-empty nameWithOwner',
+      settings: {},
+      issueNameWithOwners: ['', 'cached/first', 'cached/second'],
+      expectedNameWithOwner: 'cached/first',
+    },
+    {
+      name: 'leaves nameWithOwner absent when no cached issue has a non-empty nameWithOwner',
+      settings: {},
+      issueNameWithOwners: ['', ''],
+      expectedNameWithOwner: undefined,
+    },
+  ])(
+    '$name',
+    async ({ settings, issueNameWithOwners, expectedNameWithOwner }) => {
+      const issues = issueNameWithOwners.map((nameWithOwner, index) =>
+        createIssue({
+          itemId: `item-${index + 1}`,
+          number: index + 1,
+          nameWithOwner,
+        }),
+      );
+      const itemUpdatedAtByItemId = Object.fromEntries(
+        issues.map((issue) => [issue.itemId, '2026-12-24T12:00:00.000Z']),
+      );
+      const source = createLocalStorageCacheConsoleProjectItemSource({
+        resolveProjectId: async () => 'project-1',
+        projectIssuesCacheReader: {
+          read: async () => cached(issues, itemUpdatedAtByItemId),
+        },
+        settingsReader: {
+          readSettings: jest.fn().mockResolvedValue(settings),
+          readMaximumPreparingIssuesCount: async () => null,
+        },
+      });
+
+      const result = await source.readCurrent('UMINO-1');
+      expect(result).toMatchObject({ kind: 'found' });
+      if (expectedNameWithOwner === undefined) {
+        expect(result).not.toHaveProperty('project.nameWithOwner');
+      } else {
+        expect(result).toMatchObject({
+          project: { nameWithOwner: expectedNameWithOwner },
+        });
+      }
+    },
+  );
+
   it('omits agent options when the cached project has no agent', async () => {
     const source = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => 'project-1',

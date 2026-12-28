@@ -556,6 +556,69 @@ describe('projectItemApplyPatch', () => {
       });
     }
   });
+  it.each([
+    {
+      name: 'replaces the offline story row with the server story once its StoryAdd is no longer pending',
+      isStoryAddStillPending: false,
+      expectedStoryOptionIds: ['story-real'],
+    },
+    {
+      name: 'keeps the offline story row while its StoryAdd is still pending',
+      isStoryAddStillPending: true,
+      expectedStoryOptionIds: ['pending-story-op-add', 'story-real'],
+    },
+  ])('$name', async ({ isStoryAddStillPending, expectedStoryOptionIds }) => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.storyRepository.replaceAll('p', [
+      story('pending-story-op-add', 'New story'),
+    ]);
+    if (isStoryAddStillPending) {
+      await localStore.pendingOperationRepository.save('p', {
+        operationId: 'op-add',
+        kind: 'StoryAdd',
+        projectItemId: null,
+        value: { storyName: 'New story', color: 'GREEN' },
+        state: 'Queued',
+        attemptCount: 0,
+        rejectionReason: null,
+        createdAt: new Date('2026-12-24T00:00:01Z'),
+      });
+    }
+    const gateway = createInMemoryServerGateway({
+      changes: [
+        {
+          kind: 'changes',
+          latestRevision: 3,
+          entries: [
+            {
+              revision: 3,
+              change: {
+                kind: 'upsertStory',
+                story: story('story-real', 'New story'),
+              },
+            },
+          ],
+        },
+      ],
+    });
+
+    await expect(
+      projectItemApplyPatch(deps(localStore, gateway))('p'),
+    ).resolves.toEqual({
+      kind: 'applied',
+      revision: 3,
+      upsertedCount: 0,
+      deletedCount: 0,
+    });
+    const stories = await localStore.storyRepository.listByProject('p');
+    expect(stories.map((row) => row.storyOptionId).sort()).toEqual(
+      [...expectedStoryOptionIds].sort(),
+    );
+    expect(stories).toContainEqual(
+      expect.objectContaining({ storyOptionId: 'story-real', name: 'New story' }),
+    );
+  });
+
   it('propagates a server gateway error', async () => {
     const localStore = createInMemoryLocalStore();
     const gateway = createInMemoryServerGateway({
