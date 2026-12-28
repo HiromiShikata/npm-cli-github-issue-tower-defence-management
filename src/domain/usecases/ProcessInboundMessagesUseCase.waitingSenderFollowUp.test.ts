@@ -383,11 +383,12 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       },
     );
 
-    expect(fakes.triage.mock.calls[0]?.[0].prompt ?? '').not.toContain(
+    expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
+    expect(fakes.comment).toHaveBeenCalledWith(
       task.issueUrl,
+      expect.any(String),
     );
-    expect(fakes.comment).not.toHaveBeenCalled();
-    expect(fakes.clearNextAction).not.toHaveBeenCalled();
+    expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
     expect(termSearch).toHaveBeenCalledWith(
       project.taskRepository,
       contactAddress,
@@ -840,8 +841,10 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
         jest.fn(async () => [task.issueUrl]),
       );
       const termSearch = jest.fn(
-        async (_repository: string, searchedTerm: string): Promise<CandidateTask[]> =>
-          searchedTerm === term ? [task] : [],
+        async (
+          _repository: string,
+          searchedTerm: string,
+        ): Promise<CandidateTask[]> => (searchedTerm === term ? [task] : []),
       );
       fakes.mentionSearch = termSearch;
       fakes.mentionAnySearch = termSearch;

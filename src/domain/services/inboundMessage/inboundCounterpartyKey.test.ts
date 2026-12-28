@@ -1,6 +1,7 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import type { InboundTaskText } from '../../entities/inboundMessage/InboundTaskText';
 import {
+  organizationLabelOfDomain,
   counterpartyKeysInRecordText,
   counterpartyKeysOfInboundMessage,
   counterpartyRecordCandidatesOf,
@@ -116,6 +117,48 @@ describe('counterparty keys of inbound messages', () => {
         counterpartyKeysOfInboundMessage(message(testCase.input), ownDomains),
       ).toEqual(testCase.expected);
     }
+  });
+
+  it.each([
+    {
+      name: 'adds a subject deal code from an ordinary sender',
+      input: { subject: 'Inquiry (AB012345 / printing)' },
+      expected: { kind: 'dealCode', value: 'AB012345' },
+    },
+    {
+      name: 'adds a subject deal code from a role sender',
+      input: {
+        senderAddress: 'info@company.example',
+        subject: 'Inquiry (CD12345678 / housing)',
+      },
+      expected: { kind: 'dealCode', value: 'CD12345678' },
+    },
+    {
+      name: 'adds a subject deal code from a bulk sender',
+      input: {
+        senderAddress: 'newsletter@company.example',
+        subject: 'Inquiry (EF54321 / listing)',
+      },
+      expected: { kind: 'dealCode', value: 'EF54321' },
+    },
+    {
+      name: 'does not add a body-only deal code',
+      input: { subject: 'Reply', body: 'AB012345' },
+      expected: undefined,
+    },
+    {
+      name: 'does not add a deal code from a mailbox-sent message',
+      input: {
+        isSentByMailbox: true,
+        subject: 'Inquiry (GH012345 / printing)',
+      },
+      expected: undefined,
+    },
+  ])('$name', ({ input, expected }) => {
+    const keys = counterpartyKeysOfInboundMessage(message(input), ownDomains);
+    if (expected === undefined)
+      expect(keys.some((key) => key.kind === 'dealCode')).toBe(false);
+    else expect(keys).toContainEqual(expected);
   });
 
   it('extracts all supported deal-number forms and excludes portal relay domains', () => {
@@ -461,6 +504,37 @@ describe('counterparty keys in record text', () => {
       expect(counterpartyKeysInRecordText(testCase.text, [])).toEqual(
         testCase.expected,
       );
+  });
+
+  it('extracts deal codes from sent record text but not received-mail lines', () => {
+    expect(
+      counterpartyKeysInRecordText(
+        '2026-12-22T02:14:29Z 株式会社サンプル AB012345 フォームへ送信',
+        ownDomains,
+      ),
+    ).toContainEqual({ kind: 'dealCode', value: 'AB012345' });
+    expect(
+      counterpartyKeysInRecordText(
+        '2026-12-22T02:14:29Z 受信メール: AB012345 の返信',
+        ownDomains,
+      ),
+    ).not.toContainEqual({ kind: 'dealCode', value: 'AB012345' });
+  });
+
+  it.each([
+    'A012345',
+    'ABCDE012345',
+    'AB0123',
+    'AB012345678',
+    'XAB012345',
+    'AB012345X',
+  ])('does not treat %s as a deal code', (invalidCode) => {
+    expect(
+      counterpartyKeysOfInboundMessage(
+        message({ subject: `Inquiry ${invalidCode}` }),
+        ownDomains,
+      ).some((key) => key.kind === 'dealCode'),
+    ).toBe(false);
   });
   it('extracts distinct record-side keys in first-appearance order', () => {
     const cases = [
@@ -1591,5 +1665,126 @@ describe('company name of a callback voicemail', () => {
         ownDomains,
       ).filter((key) => key.kind === 'companyName'),
     ).toEqual([{ kind: 'companyName', value: 'サンプル工業' }]);
+  });
+
+  it('makes the deal-code send task the owner and ignores a same-domain task', () => {
+    const input = message({
+      senderAddress: 'person@sample.example',
+      subject: 'Inquiry (AB012345 / printing)',
+    });
+    expect(
+      counterpartyRecordOwnerIssueUrls(
+        input,
+        [
+          {
+            ...task('201', '2026-12-24T07:00:00Z', {
+              kind: 'dealCode',
+              value: 'AB012345',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'dealCode', value: 'AB012345' },
+                recordedAtIso: '2026-12-24T07:00:00Z',
+              },
+            ],
+          },
+          {
+            ...task('202', '2026-12-24T07:30:00Z', {
+              kind: 'emailDomain',
+              value: 'sample.example',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'emailDomain', value: 'sample.example' },
+                recordedAtIso: '2026-12-24T07:30:00Z',
+                recipientAddress: 'person@sample.example',
+              },
+            ],
+          },
+        ],
+        ownDomains,
+      ),
+    ).toEqual(['https://github.com/example/tasks/issues/201']);
+  });
+
+  it('ranks every replied deal-code task and marks only the latest send', () => {
+    const input = message({
+      senderAddress: 'person@sample.example',
+      subject: 'Inquiry (AB012345 / printing)',
+    });
+    const key = { kind: 'dealCode' as const, value: 'AB012345' };
+    expect(
+      counterpartyRecordCandidatesOf(
+        input,
+        [
+          {
+            ...task('203', '2026-12-24T06:00:00Z', key),
+            recordedCounterpartyKeys: [
+              { key, recordedAtIso: '2026-12-24T06:00:00Z' },
+            ],
+            replies: [{ key, repliedAtIso: '2026-12-24T06:30:00Z' }],
+          },
+          {
+            ...task('204', '2026-12-24T07:00:00Z', key),
+            recordedCounterpartyKeys: [
+              { key, recordedAtIso: '2026-12-24T07:00:00Z' },
+            ],
+            replies: [{ key, repliedAtIso: '2026-12-24T07:30:00Z' }],
+          },
+        ],
+        ownDomains,
+      ),
+    ).toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/203',
+        sendRecordRank: 'earlierBeforeReceipt',
+      },
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/204',
+        sendRecordRank: 'latestBeforeReceipt',
+      },
+    ]);
+  });
+
+  it('keeps an exact-domain record without an address as a ranked candidate', () => {
+    expect(
+      counterpartyRecordCandidatesOf(
+        message({ senderAddress: 'person@sample.example' }),
+        [
+          {
+            ...task('205', '2026-12-24T07:00:00Z', {
+              kind: 'emailDomain',
+              value: 'sample.example',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'emailDomain', value: 'sample.example' },
+                recordedAtIso: '2026-12-24T07:00:00Z',
+              },
+            ],
+          },
+        ],
+        ownDomains,
+      ),
+    ).toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/205',
+        sendRecordRank: 'latestBeforeReceipt',
+      },
+    ]);
+  });
+});
+
+describe('organization label of a domain', () => {
+  it.each([
+    { domain: 'example-lights.co.jp', expected: 'example-lights' },
+    { domain: 'example-lights.jp', expected: 'example-lights' },
+    { domain: 'mail.example-lights.com', expected: 'example-lights' },
+    { domain: 'EXAMPLE-LIGHTS.NE.JP', expected: 'example-lights' },
+    { domain: 'mail.co.jp', expected: null },
+    { domain: 'abcd.example', expected: null },
+    { domain: 'localhost', expected: null },
+  ])('gives $expected for $domain', ({ domain, expected }) => {
+    expect(organizationLabelOfDomain(domain)).toBe(expected);
   });
 });

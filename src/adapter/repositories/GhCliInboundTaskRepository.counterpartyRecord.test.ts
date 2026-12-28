@@ -72,6 +72,99 @@ const repositoryFor = (fixtures: Fixture[], queries: string[]) =>
   );
 
 describe('GhCliInboundTaskRepository counterparty records', () => {
+  it('searches by the organization label and returns a suffix-variant send under the requested domain', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 301,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z to person@example-lights.jp',
+              createdAt: '2026-12-24T07:01:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'example-lights.co.jp' }],
+      ownDomains,
+    );
+
+    expect(queries.join(' ')).toContain('example-lights');
+    expect(tasks[0]?.recordedCounterpartyKeys).toEqual([
+      {
+        key: { kind: 'emailDomain', value: 'example-lights.co.jp' },
+        recordedAtIso: '2026-12-24T07:00:00Z',
+      },
+    ]);
+    expect(tasks[0]?.recordedCounterpartyKeys?.[0]?.recipientAddress).not.toBe(
+      'person@example-lights.co.jp',
+    );
+  });
+
+  it.each([
+    {
+      name: 'accepts a URL on a UTC timestamped form line',
+      line: '| 株式会社サンプル | https://www.sample-housing.example/ | フォーム | 2026-12-22T02:14:29Z | 返信待ち |',
+      expected: [taskUrl(301)],
+    },
+    {
+      name: 'accepts a URL on a form line with a time of day in UTC when the comment has a full UTC time',
+      line: 'Sent on 2026-12-22T02:30:00Z\n| 株式会社サンプル | 02:14:29Z | https://www.sample-housing.example/ | フォーム |',
+      expected: [taskUrl(301)],
+    },
+    {
+      name: 'rejects a URL without a UTC time',
+      line: 'Sent on 2026-12-22T02:30:00Z\nhttps://www.sample-housing.example/ フォーム',
+      expected: [],
+    },
+    {
+      name: 'rejects a URL without フォーム',
+      line: '2026-12-22T02:14:29Z https://www.sample-housing.example/',
+      expected: [],
+    },
+  ])('$name', async ({ line, expected }) => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 301,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [{ body: line, createdAt: '2026-12-24T07:01:00Z' }],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'sample-housing.example' }],
+      ownDomains,
+    );
+
+    expect(tasks.map((task) => task.issueUrl)).toEqual(expected);
+  });
+
+  it.each(['own-mailbox.example', 'gmail.com', 'github.com', 'mail.co.jp'])(
+    'does not search a label for %s',
+    async (domain) => {
+      const queries: string[] = [];
+      await repositoryFor([], queries).searchOpenTasksRecordingCounterpartyKeys(
+        'example-owner/example-tasks',
+        [{ kind: 'emailDomain', value: domain }],
+        ownDomains,
+      );
+
+      expect(queries.join(' ')).not.toContain(`"${domain.split('.')[0]}"`);
+    },
+  );
+
   it('returns only open tasks and records every mention of each key with its piece timestamp', async () => {
     const queries: string[] = [];
     const result = await repositoryFor(
