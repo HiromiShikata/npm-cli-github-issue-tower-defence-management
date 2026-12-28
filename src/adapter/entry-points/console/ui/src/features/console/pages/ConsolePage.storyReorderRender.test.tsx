@@ -383,12 +383,14 @@ describe('ConsolePage story reorder rendering', () => {
     const view = await renderPage();
     protectItemsSpy.mockClear();
 
-    fireEvent.click(view.getByRole('switch', { name: 'Hide archived' }));
+    const hideArchivedSwitch = view.getByRole('switch', {
+      name: 'Hide archived',
+    });
+    expect(hideArchivedSwitch).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(hideArchivedSwitch);
 
     await waitFor(() =>
-      expect(
-        view.getByRole('switch', { name: 'Hide archived' }),
-      ).toHaveAttribute('aria-checked', 'true'),
+      expect(hideArchivedSwitch).toHaveAttribute('aria-checked', 'false'),
     );
     expect(protectItemsSpy).not.toHaveBeenCalled();
   });
