@@ -84,6 +84,12 @@ describe('counterparty keys of inbound messages', () => {
       expected: ['見本工房'],
     },
     {
+      name: 'drops a subject company addressed by a prefix-form body salutation',
+      subject: 'Re: ご提案（株式会社見本工房様）',
+      body: '株式会社見本工房 山田花子 様\nご提案をお送りします',
+      expected: [],
+    },
+    {
       name: 'ignores a quoted salutation',
       subject: 'Re: 【見本工房株式会社様】ご提案',
       body: '> 見本工房株式会社 山田花子 様\n本文のみです',
@@ -284,6 +290,7 @@ describe('counterparty keys of inbound messages', () => {
     const cases: {
       senderAddress: string;
       hasSenderUnsubscribeHeader?: true;
+      threadHeaders?: InboundMessage['threadHeaders'];
       expected: CounterpartyKey[];
     }[] = [
       {
@@ -293,6 +300,7 @@ describe('counterparty keys of inbound messages', () => {
       },
       {
         senderAddress: 'contact@example.org',
+        threadHeaders: 'replyHeader',
         expected: [{ kind: 'emailAddress', value: 'contact@example.org' }],
       },
       {
@@ -310,6 +318,7 @@ describe('counterparty keys of inbound messages', () => {
           message({
             senderAddress: testCase.senderAddress,
             hasSenderUnsubscribeHeader: testCase.hasSenderUnsubscribeHeader,
+            threadHeaders: testCase.threadHeaders,
           }),
           ownDomains,
         ).filter(
@@ -337,26 +346,32 @@ describe('counterparty keys of inbound messages', () => {
   });
 
   it('recognizes every listed role-sender form while retaining a personal sender domain', () => {
-    const cases: { senderAddress: string; expected: CounterpartyKey[] }[] = [
+    const cases: {
+      senderAddress: string;
+      threadHeaders?: InboundMessage['threadHeaders'];
+      expected: CounterpartyKey[];
+    }[] = [
       { senderAddress: 'noreply.x@service.example', expected: [] },
       { senderAddress: 'no_reply@service.example', expected: [] },
       {
         senderAddress: 'info.jp@service.example',
+        threadHeaders: 'replyHeader',
         expected: [{ kind: 'emailAddress', value: 'info.jp@service.example' }],
       },
       { senderAddress: 'newsletter+abc@service.example', expected: [] },
       {
         senderAddress: 'marketing@service.example',
+        threadHeaders: 'replyHeader',
         expected: [
           { kind: 'emailAddress', value: 'marketing@service.example' },
         ],
       },
       { senderAddress: 'no-reply@service.example', expected: [] },
     ];
-    for (const { senderAddress, expected } of cases)
+    for (const { senderAddress, threadHeaders, expected } of cases)
       expect(
         counterpartyKeysOfInboundMessage(
-          message({ senderAddress }),
+          message({ senderAddress, threadHeaders }),
           ownDomains,
         ),
       ).toEqual(expected);
@@ -367,6 +382,17 @@ describe('counterparty keys of inbound messages', () => {
         ownDomains,
       ),
     ).toEqual([{ kind: 'emailDomain', value: 'client-a.example' }]);
+    expect(
+      counterpartyKeysOfInboundMessage(
+        message({
+          senderAddress: 'contact@example.org',
+          threadHeaders: 'noReplyHeader',
+        }),
+        ownDomains,
+      ).filter(
+        (key) => key.kind === 'emailAddress' || key.kind === 'emailDomain',
+      ),
+    ).toEqual([]);
   });
 
   it('extracts deal numbers with a space after 案件No in records and subjects', () => {
@@ -1040,6 +1066,30 @@ describe('inbound task text counterparty gate', () => {
           ownDomains,
         ),
       ).toBe(true);
+  });
+
+  it('matches an inbound-written sender header but not quoted addresses or domains', () => {
+    const messageInput = message({ senderAddress: 'hanako@client-a.example' });
+    expect(
+      isInboundTaskTextMentioningCounterparty(
+        messageInput,
+        taskText({
+          inboundWrittenComments: ['Sender: hanako@client-a.example'],
+        }),
+        ownDomains,
+      ),
+    ).toBe(true);
+    expect(
+      isInboundTaskTextMentioningCounterparty(
+        messageInput,
+        taskText({
+          inboundWrittenComments: [
+            '本文に hanako@client-a.example と https://client-a.example/form を引用',
+          ],
+        }),
+        ownDomains,
+      ),
+    ).toBe(false);
   });
 
   it('matches the remaining gate key forms and applies comment containment rules', () => {

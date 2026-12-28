@@ -661,6 +661,7 @@ describe('counterparty-record use case routing', () => {
         message: {
           ...inboundMessage,
           senderAddress: 'info@manufacturer.example',
+          threadHeaders: 'replyHeader',
           sentAtIso: '2026-12-24T08:00:00Z',
         },
         triageIssueUrl: null,
@@ -680,6 +681,40 @@ describe('counterparty-record use case routing', () => {
       expect(actual.triageRun).toHaveBeenCalledTimes(expectedTriageCalls);
     },
   );
+
+  it('does not route a role-address notice by its exact recorded address', async () => {
+    const taskA = owner('74');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...taskA,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailAddress', value: 'info@manufacturer.example' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+              recipientAddress: 'info@manufacturer.example',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'info@manufacturer.example',
+        threadHeaders: 'noReplyHeader',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      taskA.issueUrl,
+      expect.anything(),
+    );
+    expect(actual.createTask).toHaveBeenCalledTimes(1);
+    expect(actual.triageRun).toHaveBeenCalledTimes(1);
+  });
 
   it('routes away from a Story issue when another task recorded the same send', async () => {
     const storyTask = owner('38763');
