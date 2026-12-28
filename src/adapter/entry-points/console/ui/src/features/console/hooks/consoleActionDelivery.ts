@@ -1068,7 +1068,6 @@ export const hasPendingPersistedConsoleActions = (): boolean =>
 
 export const hasPendingPersistedConsoleActionsAhead = (
   ids: ReadonlyArray<string>,
-  canRunAheadOf?: (action: ConsoleOfflineQueuedAction) => boolean,
 ): boolean => {
   const persisted = loadPersistedConsoleActions();
   const ownIndex = persisted.findIndex((action) => ids.includes(action.id));
@@ -1077,7 +1076,6 @@ export const hasPendingPersistedConsoleActionsAhead = (
   return ahead.some(
     (action) =>
       action.failedReason === undefined &&
-      !(canRunAheadOf?.(action) ?? false) &&
       !isBlockedByHeldUploadWait(
         heldAttachmentIdsInRequestBody(action.requestBody),
         loadHeldAttachmentRetryTime,

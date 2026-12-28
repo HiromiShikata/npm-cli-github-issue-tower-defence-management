@@ -2759,13 +2759,19 @@ export const ConsolePage = () => {
                 removePendingWrite();
               } catch (error: unknown) {
                 if (!isHeldOfflineCommitFailure(error, 0, 1)) {
-                  try {
-                    await applyStoryListFromServer();
-                  } catch (refreshError: unknown) {
-                    console.error(
-                      'Failed to refresh stories after failed write:',
-                      refreshError,
+                  const hasPendingStoryWrites =
+                    pendingStoryWritesRef.current.some(
+                      (pendingWrite) => pendingWrite.id !== pendingWriteId,
                     );
+                  if (!hasPendingStoryWrites) {
+                    try {
+                      await applyStoryListFromServer();
+                    } catch (refreshError: unknown) {
+                      console.error(
+                        'Failed to refresh stories after failed write:',
+                        refreshError,
+                      );
+                    }
                   }
                 } else {
                   removePendingWrite();

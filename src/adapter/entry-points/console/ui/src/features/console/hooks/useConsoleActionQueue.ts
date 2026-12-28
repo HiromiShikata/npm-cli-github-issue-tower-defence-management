@@ -246,21 +246,6 @@ const rateLimitedSubmitIds = (): Set<string> =>
 
 const COUNTDOWN_TICK_MS = 100;
 
-const storyWriteApiPaths = new Set([
-  '/api/addstory',
-  '/api/deletestory',
-  '/api/reorderstory',
-  '/api/renamestory',
-  '/api/sortstoriesbycolor',
-  '/api/storycolor',
-  '/api/storydescription',
-]);
-
-const isStoryWritePayload = (
-  payload: Pick<ConsoleOfflinePayload, 'apiPath'>,
-): boolean =>
-  storyWriteApiPaths.has(payload.apiPath);
-
 export type ConsoleActionQueue = {
   pending: ConsolePendingActionView[];
   error: ConsoleActionError[];
@@ -616,11 +601,9 @@ export const useConsoleActionQueue = (
       if (
         sentStepCount === 0 &&
         offlinePayloads.length > 0 &&
+        action.allowConcurrentCommit !== true &&
         hasPendingPersistedConsoleActionsAhead(
           offlinePayloads.map((payload) => String(payload.id)),
-          offlinePayloads.every(isStoryWritePayload)
-            ? (ahead) => isStoryWritePayload(ahead)
-            : undefined,
         )
       ) {
         releaseReloadHoldFor(action);
