@@ -491,6 +491,7 @@ export const inboundOutcomeRecorderOfFiles = (options: {
   configFilePath: string;
   projectCode: string;
   messagesFilePath: string;
+  nowIso: string;
 }): InboundOutcomeRecorder => {
   const config = readInboundOperationsConfig(options.configFilePath);
   projectOf(config, options.projectCode);
@@ -499,6 +500,7 @@ export const inboundOutcomeRecorderOfFiles = (options: {
     messages: parseInboundMessages(
       JSON.parse(fs.readFileSync(options.messagesFilePath, 'utf8')),
     ),
+    nowIso: options.nowIso,
   });
 };
 
@@ -532,6 +534,7 @@ export type InboundOutcomeRecorder = {
 export const inboundOutcomeRecorderOf = (input: {
   stateDirectoryPath: string;
   messages: InboundMessage[];
+  nowIso: string;
 }): InboundOutcomeRecorder => {
   const recorded = new Set<InboundMessageOutcome>();
   return {
@@ -541,7 +544,7 @@ export const inboundOutcomeRecorderOf = (input: {
           stateDirectoryPath: input.stateDirectoryPath,
           messages: input.messages,
           outcomes: [...messageOutcomes],
-          nowIso: new Date().toISOString(),
+          nowIso: input.nowIso,
         });
       for (const outcome of messageOutcomes) recorded.add(outcome);
     },
@@ -775,6 +778,7 @@ export const runIngestSlackInboundMessages = async (
   const outcomeRecorder = inboundOutcomeRecorderOf({
     stateDirectoryPath: config.operations.stateDirectoryPath,
     messages: polledMessages,
+    nowIso: options.nowIso,
   });
   const result = await new ProcessInboundMessagesUseCase({
     counterpartyKeyRules: config.ingest.counterpartyKeyRules,

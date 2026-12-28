@@ -2843,10 +2843,12 @@ program
     'optional TDPM project config YAML file containing claudeCodeOauthTokenListJsonPath; otherwise CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH is used',
   )
   .action(async (options: IngestInboundMessagesCliOptions) => {
+    const nowIso = new Date().toISOString();
     const recorder = inboundOutcomeRecorderOfFiles({
       configFilePath: options.configFilePath,
       projectCode: options.projectCode,
       messagesFilePath: options.messagesFilePath,
+      nowIso,
     });
     const result = await ingestInboundMessages(
       {
@@ -2868,7 +2870,7 @@ program
       projectCode: options.projectCode,
       messagesFilePath: options.messagesFilePath,
       outcomes: recorder.unrecordedOutcomesOf(result.outcomes),
-      nowIso: new Date().toISOString(),
+      nowIso,
     });
     process.exitCode = ingestExitCodeOf(result.outcomes);
   });

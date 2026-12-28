@@ -1286,6 +1286,7 @@ describe('inboundOutcomeRecorderOf', () => {
     const recorder = inboundOutcomeRecorderOf({
       stateDirectoryPath: paths.stateDirectoryPath,
       messages: [message],
+      nowIso: '2026-12-13T16:00:00.000Z',
     });
 
     await recorder.recordBeforeMark([recordedOutcome]);
