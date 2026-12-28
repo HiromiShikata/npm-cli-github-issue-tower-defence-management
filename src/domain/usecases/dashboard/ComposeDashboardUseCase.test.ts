@@ -524,7 +524,7 @@ describe('formatProjectHeaderLine', () => {
       },
     ]);
     const header = formatProjectHeaderLine();
-    expect(header.split(/\s+/).filter((t) => t !== '')).toHaveLength(12);
+    expect(header.split(/\s+/).filter((t) => t !== '')).toHaveLength(11);
     expect(row.split(/\s+/).filter((t) => t !== '')).toHaveLength(12);
     expect(total.split(/\s+/).filter((t) => t !== '')).toHaveLength(11);
     expect(header).not.toContain('🔵');
@@ -580,7 +580,7 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ todo: 1500 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toBe('🟢ac 99  0  0   0  0  0  0  0  0  0  0');
+    ).toBe('🟢ac99  0  0   0  0  0  0  0  0  0  0');
   });
 
   it('renders close event counts in the h1, h3, h5 columns', () => {
@@ -925,7 +925,7 @@ describe('formatTokenRowLine', () => {
       expected: '🟢ce 12 0d00h00   2 1   0   0',
     },
     {
-      name: 'caps prep at 99 when above 99',
+      name: 'caps prep at 999 when above 99',
       token: {
         name: 'alice',
         sevenDayUtilizationPercent: 12,
@@ -934,7 +934,7 @@ describe('formatTokenRowLine', () => {
         prep: 100,
         hum: 0,
       },
-      expected: '🟢ce 12 1d00h00  99 0   0   0',
+      expected: '🟢ce 12 1d00h00 100 0   0   0',
     },
     {
       name: 'caps hum at 99 when above 99',
@@ -1023,22 +1023,22 @@ describe('ComposeDashboardUseCase', () => {
   const expectedBody =
     '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dw&nbsp;sw</tt><br>\n' +
     '<tt>🔴main&nbsp;&nbsp;&nbsp;55&nbsp;62&nbsp;89&nbsp;&nbsp;-&nbsp;14&nbsp;16&nbsp;23&nbsp;40&nbsp;&nbsp;?&nbsp;&nbsp;?</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;18&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;pj&nbsp;td&nbsp;ao&nbsp;fl&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
-    '<tt>🟢ac&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>🟠gl&nbsp;&nbsp;0&nbsp;16&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;in&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>🟣um&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;18&nbsp;&nbsp;6&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;pjtd&nbsp;ao&nbsp;fl&nbsp;&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
+    '<tt>🟢ac&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>🟠gl&nbsp;0&nbsp;16&nbsp;&nbsp;6&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;in--&nbsp;--&nbsp;--&nbsp;&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>🟣um&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt></tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;pp&nbsp;h&nbsp;sa&nbsp;sx</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;&nbsp;pp&nbsp;h&nbsp;&nbsp;sa&nbsp;&nbsp;sx</tt><br>\n' +
     '<tt>' +
     '&nbsp;'.repeat(TOKEN_SESSION_COLUMN_START) +
-    '&nbsp;3&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>⚪ob&nbsp;95&nbsp;0d02h00&nbsp;&nbsp;0&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '&nbsp;&nbsp;3&nbsp;1&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>⚪ob&nbsp;95&nbsp;0d02h00&nbsp;&nbsp;&nbsp;0&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>🟡xx&nbsp;&nbsp;?&nbsp;?' +
-    '&nbsp;'.repeat(8) +
-    '1&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n';
+    '&nbsp;'.repeat(9) +
+    '1&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n';
 
   it('puts a worker credential rejection alert on the first output line', () => {
     const alert: WorkerHostCredentialRejection = {
@@ -1411,7 +1411,7 @@ describe('ComposeDashboardUseCase seven day window aggregate line', () => {
     const combined = lines.find((line) => line.startsWith(aggregatePart));
     expect(combined).toBeDefined();
     expect(combined?.slice(TOKEN_SESSION_COLUMN_START).trim()).toBe(
-      '0 0  0  0',
+      '0 0   0   0',
     );
     expect(lines.filter((line) => line === aggregatePart)).toHaveLength(0);
   });
@@ -1515,22 +1515,22 @@ describe('formatTokenSessionTotalLine', () => {
       expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '  0 0   0   0',
     },
     {
-      name: 'caps total prep at 99 when the sum including the Codex count exceeds 99',
+      name: 'caps total prep at 999 when the sum including the Codex count exceeds 99',
       tokens: [
         { name: 'alice', prep: 90, hum: 0 },
         { name: 'bob', prep: 0, hum: 0 },
       ],
       runningCodexWorkerCount: 20,
-      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '999 0   0   0',
+      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '110 0   0   0',
     },
     {
-      name: 'caps total prep at 99 when the Claude sum exceeds 99',
+      name: 'caps total prep at 999 when the Claude sum exceeds 99',
       tokens: [
         { name: 'alice', prep: 50, hum: 0 },
         { name: 'bob', prep: 51, hum: 0 },
       ],
       runningCodexWorkerCount: 0,
-      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '999 0   0   0',
+      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '101 0   0   0',
     },
     {
       name: 'caps total hum at 99 when the sum exceeds 99',
@@ -1569,13 +1569,13 @@ describe('per-token subagent dashboard columns', () => {
       expected: '🟢ha  0 0d00h00   0 0   6   3',
     },
     {
-      name: 'caps subagent counts at 99',
+      name: 'caps subagent counts at 999',
       token: {
         name: 'alpha',
         claudeSubagentCount: 150,
         codexSubagentCount: 100,
       },
-      expected: '🟢ha  0 0d00h00   0 0  99  99',
+      expected: '🟢ha  0 0d00h00   0 0 150 100',
     },
     {
       name: 'renders a dash in a Claude subagent column whose count is unavailable',
@@ -1620,7 +1620,7 @@ describe('per-token subagent dashboard columns', () => {
         ],
         5,
       ),
-    ).toBe(' '.repeat(TOKEN_SESSION_COLUMN_START) + '  5 0  99   7');
+    ).toBe(' '.repeat(TOKEN_SESSION_COLUMN_START) + '  5 0 152   7');
   });
 
   it('places the header immediately above a non-empty aggregate block', () => {
@@ -1642,7 +1642,7 @@ describe('per-token subagent dashboard columns', () => {
         .replace(/&nbsp;/g, ' '),
     );
     const totalIndex = lines.findIndex(
-      (line) => line.includes('43') && line.includes(' 1 0  0  0'),
+      (line) => line.includes('43') && line.includes(' 1 0   0   0'),
     );
     expect(lines[totalIndex - 1]).toBe('     7d   reset  pp h  sa  sx');
   });

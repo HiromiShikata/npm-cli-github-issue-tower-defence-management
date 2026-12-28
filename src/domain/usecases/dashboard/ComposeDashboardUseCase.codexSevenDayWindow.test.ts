@@ -146,7 +146,7 @@ describe('ComposeDashboardUseCase with Codex seven day windows', () => {
       codexSevenDayWindows: [observedWindow()],
     });
     expect(body).toContain(
-      '<tt>🟢cx&nbsp;11&nbsp;6d12h34&nbsp;&nbsp;2&nbsp;-&nbsp;3m</tt><br>',
+      '<tt>🟢cx&nbsp;11&nbsp;6d12h34&nbsp;&nbsp;&nbsp;2&nbsp;-&nbsp;3m</tt><br>',
     );
   });
 

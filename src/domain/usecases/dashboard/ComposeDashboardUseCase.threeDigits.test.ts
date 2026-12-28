@@ -140,13 +140,13 @@ const tokenCases = [
 ] as const;
 
 const totalCases = [
-  [0, ' '.repeat(16) + '  0 0   0   0'],
-  [7, ' '.repeat(16) + '  0 0   7   0'],
-  [52, ' '.repeat(16) + '  0 0  52   0'],
-  [99, ' '.repeat(16) + '  0 0  99   0'],
-  [100, ' '.repeat(16) + '  0 0 100   0'],
-  [999, ' '.repeat(16) + '  0 0 999   0'],
-  [1000, ' '.repeat(16) + '  0 0 999   0'],
+  [0, ' '.repeat(18) + '0 0   0   0'],
+  [7, ' '.repeat(18) + '7 0   0   0'],
+  [52, ' '.repeat(17) + '52 0   0   0'],
+  [99, ' '.repeat(17) + '99 0   0   0'],
+  [100, ' '.repeat(16) + '100 0   0   0'],
+  [999, ' '.repeat(16) + '999 0   0   0'],
+  [1000, ' '.repeat(16) + '999 0   0   0'],
 ] as const;
 
 const subagentTotalCases = [
