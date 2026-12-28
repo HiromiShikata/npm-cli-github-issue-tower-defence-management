@@ -1,0 +1,78 @@
+import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+
+export type ProjectItemTitleEditorProps = {
+  title: string;
+  onRename: (newTitle: string) => void;
+};
+
+export const ProjectItemTitleEditor = ({
+  title,
+  onRename,
+}: ProjectItemTitleEditorProps) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editValue, setEditValue] = useState(title);
+  const [displayTitle, setDisplayTitle] = useState(title);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const startEditing = () => {
+    flushSync(() => {
+      setEditValue(displayTitle);
+      setIsEditing(true);
+    });
+  };
+  const cancel = () => setIsEditing(false);
+  const save = () => {
+    const trimmed = (inputRef.current?.value ?? editValue).trim();
+    if (trimmed === '' || trimmed === displayTitle) {
+      setIsEditing(false);
+      return;
+    }
+    onRename(trimmed);
+    setDisplayTitle(trimmed);
+    setIsEditing(false);
+  };
+  if (isEditing)
+    return (
+      <span className="console-detail-title-text console-detail-title-text--editing">
+        <input
+          aria-label="Edit title"
+          className="console-detail-title-input"
+          ref={inputRef}
+          onChange={(event) => setEditValue(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') save();
+            if (event.key === 'Escape') cancel();
+          }}
+          type="text"
+          value={editValue}
+        />
+        <button
+          className="console-detail-title-save"
+          onClick={save}
+          type="button"
+        >
+          Save
+        </button>
+        <button
+          className="console-detail-title-cancel"
+          onClick={cancel}
+          type="button"
+        >
+          Cancel
+        </button>
+      </span>
+    );
+  return (
+    <span className="console-detail-title-text">
+      {displayTitle}
+      <button
+        aria-label="Edit title"
+        className="console-detail-title-edit"
+        onClick={startEditing}
+        type="button"
+      >
+        Edit
+      </button>
+    </span>
+  );
+};

@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Comment } from '../../../../domain/Comment';
 import { foldComments } from '../../../../domain/CommentFold';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
@@ -7,10 +8,13 @@ import {
   buildProjectItemDetailActionViews,
   type ProjectItemDetailAction,
 } from '../../domain/projectItemDetailActionView';
+import type { ProjectItemDetailEditAction } from '../../domain/projectItemDetailEditAction';
 import {
   buildProjectItemDetailSubmitNotice,
   type ProjectItemDetailSubmitAction,
 } from '../../domain/projectItemDetailSubmitNotice';
+import { ProjectItemMarkdownEditor } from './ProjectItemMarkdownEditor';
+import { ProjectItemTitleEditor } from './ProjectItemTitleEditor';
 import './ProjectItemDetailView.css';
 
 export type ProjectItemDetailViewProps = {
@@ -21,7 +25,9 @@ export type ProjectItemDetailViewProps = {
   notice: string | null;
 };
 type AnnouncementAction =
-  ProjectItemDetailAction | { type: 'SetAgent'; agentOptionId: string };
+  | ProjectItemDetailAction
+  | ProjectItemDetailEditAction
+  | { type: 'SetAgent'; agentOptionId: string };
 const dateText = (date: Date) =>
   date.toISOString().replace('T', ' ').slice(0, 16);
 const relativeTime = (date: Date) => {
@@ -320,10 +326,18 @@ const CommentPanel = ({
   comments,
   pendingComments,
   foldSettings,
+  openCommentId,
+  onEditComment,
+  onSaveComment,
+  onCancelComment,
 }: {
   comments: Comment[];
   pendingComments: Comment[];
   foldSettings: { oldestCount: number; latestCount: number };
+  openCommentId: string | null;
+  onEditComment: (commentId: string) => void;
+  onSaveComment: (commentId: string, body: string) => void;
+  onCancelComment: () => void;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const displayedComments = [
@@ -355,7 +369,25 @@ const CommentPanel = ({
           <time className="console-comment-time">
             {relativeTime(comment.createdAt)}
           </time>
-          <p>{markdown(comment.body)}</p>
+          {openCommentId === comment.commentId ? (
+            <ProjectItemMarkdownEditor
+              body={comment.body}
+              onCancel={onCancelComment}
+              onSave={(body) => onSaveComment(comment.commentId, body)}
+            />
+          ) : (
+            <>
+              <p>{markdown(comment.body)}</p>
+              <button
+                aria-label="Edit comment"
+                className="console-detail-edit-button"
+                onClick={() => onEditComment(comment.commentId)}
+                type="button"
+              >
+                Edit comment
+              </button>
+            </>
+          )}
         </article>
       ))}
       {!expanded && folded.isFolded
@@ -400,6 +432,9 @@ export const ProjectItemDetailView = ({
   const [comment, setComment] = useState('');
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const [pendingComments, setPendingComments] = useState<Comment[]>([]);
+  const [openEditor, setOpenEditor] = useState<
+    { type: 'body' } | { type: 'comment'; commentId: string } | null
+  >(null);
   const comments = screen.itemDetail?.comments ?? [];
   const [descriptionExpanded, setDescriptionExpanded] = useState(
     comments.length === 0,
@@ -491,7 +526,13 @@ export const ProjectItemDetailView = ({
             {item.kind === 'PullRequest' ? '⑂' : '●'}{' '}
           </span>
           <span className="console-detail-title-text">
-            {detail.title ?? item.title}
+            <ProjectItemTitleEditor
+              key={detail.title ?? item.title}
+              title={detail.title ?? item.title}
+              onRename={(newTitle) => {
+                void announce({ type: 'RenameIssue', newTitle });
+              }}
+            />
           </span>{' '}
           <span className="console-detail-number">
             {item.kind === 'PullRequest'
@@ -621,7 +662,31 @@ export const ProjectItemDetailView = ({
             ▸ Description
           </button>
           {descriptionExpanded ? (
-            <div className="console-markdown">{markdown(detail.body)}</div>
+            openEditor?.type === 'body' ? (
+              <ProjectItemMarkdownEditor
+                body={detail.body}
+                onCancel={() => setOpenEditor(null)}
+                onSave={(body) => {
+                  setOpenEditor(null);
+                  void announce({ type: 'UpdateIssueBody', body });
+                }}
+              />
+            ) : (
+              <div className="console-markdown">{markdown(detail.body)}</div>
+            )
+          ) : null}
+          {openEditor?.type !== 'body' ? (
+            <button
+              aria-label="Edit body"
+              className="console-detail-edit-button"
+              onClick={() => {
+                flushSync(() => setOpenEditor({ type: 'body' }));
+                setDescriptionExpanded(true);
+              }}
+              type="button"
+            >
+              Edit body
+            </button>
           ) : null}
         </section>
         {item.kind === 'PullRequest' && detail.pullRequest ? (
@@ -668,6 +733,17 @@ export const ProjectItemDetailView = ({
           comments={comments}
           pendingComments={pendingComments}
           foldSettings={foldSettings}
+          openCommentId={
+            openEditor?.type === 'comment' ? openEditor.commentId : null
+          }
+          onEditComment={(commentId) =>
+            flushSync(() => setOpenEditor({ type: 'comment', commentId }))
+          }
+          onCancelComment={() => setOpenEditor(null)}
+          onSaveComment={(commentId, body) => {
+            setOpenEditor(null);
+            void announce({ type: 'UpdateIssueCommentBody', commentId, body });
+          }}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <details className="console-panel" open>

@@ -13,6 +13,10 @@ import { projectItemDetailSync } from '../../../../usecase/projectItemDetailSync
 import type { ScreenData } from '../../../../usecase/screenData';
 import { screenSnapshotReload } from '../../../../usecase/screenSnapshotReload';
 import type { ProjectItemDetailAction } from '../../domain/projectItemDetailActionView';
+import {
+  buildProjectItemDetailEditDraft,
+  type ProjectItemDetailEditAction,
+} from '../../domain/projectItemDetailEditAction';
 import type { ProjectItemDetailSubmitAction } from '../../domain/projectItemDetailSubmitNotice';
 
 const TOKEN_KEY = 'tdpm-console-v2-token';
@@ -151,6 +155,13 @@ export const createReviewDraft = (
   };
 };
 
+const isProjectItemDetailEditAction = (
+  action: ProjectItemDetailSubmitAction,
+): action is ProjectItemDetailEditAction =>
+  action.type === 'RenameIssue' ||
+  action.type === 'UpdateIssueBody' ||
+  action.type === 'UpdateIssueCommentBody';
+
 export type ProjectItemDetailScreenState = {
   screen: ScreenData | null;
   error: string | null;
@@ -239,8 +250,17 @@ export const useProjectItemDetailScreen = (
         (candidate) => candidate.projectItemId === projectItemId,
       );
       if (!item) return false;
-      const drafts: PendingOperationDraft[] =
-        action.type === 'SaveReactivationTrigger'
+      const drafts: PendingOperationDraft[] = isProjectItemDetailEditAction(
+        action,
+      )
+        ? [
+            buildProjectItemDetailEditDraft(
+              action,
+              projectItemId,
+              crypto.randomUUID(),
+            ),
+          ]
+        : action.type === 'SaveReactivationTrigger'
           ? [
               {
                 operationId: crypto.randomUUID(),
