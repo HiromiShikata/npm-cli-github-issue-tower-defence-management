@@ -2717,30 +2717,29 @@ export const ConsolePage = () => {
     () =>
       subscribeConsoleActionDelivered((action) => {
         storyDeliveryRefreshChainRef.current =
-          storyDeliveryRefreshChainRef.current
-            .then(async () => {
-              const deliveredPendingWrite = [
-                ...pendingStoryWritesRef.current,
-              ].find((pendingWrite) => pendingWrite.actionId === action.id);
-              if (deliveredPendingWrite === undefined) return;
+          storyDeliveryRefreshChainRef.current.then(async () => {
+            const deliveredPendingWrite = [
+              ...pendingStoryWritesRef.current,
+            ].find((pendingWrite) => pendingWrite.actionId === action.id);
+            if (deliveredPendingWrite === undefined) return;
+            const remainingPendingWrites = pendingStoryWritesRef.current.filter(
+              (pendingWrite) => pendingWrite.id !== deliveredPendingWrite.id,
+            );
+            try {
               await applyStoryListFromServer();
-              const remainingPendingWrites =
-                pendingStoryWritesRef.current.filter(
-                  (pendingWrite) =>
-                    pendingWrite.id !== deliveredPendingWrite.id,
-                );
+            } catch (error: unknown) {
+              console.error(
+                'Failed to refresh stories after delivered write:',
+                error,
+              );
+            } finally {
               flushSync(() => {
                 setLocalStoryEntriesOverride(null);
                 pendingStoryWritesRef.current = remainingPendingWrites;
                 setPendingStoryWrites(remainingPendingWrites);
               });
-            })
-            .catch((error: unknown) => {
-              console.error(
-                'Failed to refresh stories after delivered write:',
-                error,
-              );
-            });
+            }
+          });
       }),
     [applyStoryListFromServer],
   );
