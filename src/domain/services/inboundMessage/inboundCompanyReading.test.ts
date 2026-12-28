@@ -98,6 +98,34 @@ describe('buildInboundCompanyReadingPrompt and parseInboundCompanyReadings', () 
     ]);
   });
 
+  it.each([
+    {
+      name: '架空',
+      reading: 'カクウ / カソラ',
+      expectedReadings: ['カクウ', 'カソラ'],
+    },
+    {
+      name: '架空商事',
+      reading: 'かくう、カクソラ, カクウ',
+      expectedReadings: ['カクウ', 'カクソラ'],
+    },
+    {
+      name: '架空製作所',
+      reading: 'カク・ウ／カクサク／invalid',
+      expectedReadings: ['カク・ウ', 'カクサク'],
+    },
+  ])(
+    'splits plausible readings in one answer for $name',
+    ({ name, reading, expectedReadings }) => {
+      const readings = parseInboundCompanyReadings(
+        JSON.stringify({ readings: [{ name, reading }] }),
+        [name],
+      );
+
+      expect([...readings.entries()]).toEqual([[name, expectedReadings]]);
+    },
+  );
+
   it('throws when the reading answer is not JSON', () => {
     expect(() => parseInboundCompanyReadings('not json', ['見本鉄工'])).toThrow(
       'Company reading returned invalid JSON',
