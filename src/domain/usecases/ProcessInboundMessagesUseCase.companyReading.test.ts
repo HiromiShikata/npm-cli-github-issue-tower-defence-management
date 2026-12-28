@@ -147,6 +147,11 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
     });
 
     expect(fakes.listOpenBoardTasks).toHaveBeenCalledWith(project);
+    expect(fakes.runTriage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: expect.stringContaining('shares name: 見本鉄工'),
+      }),
+    );
     expect(fakes.commentOnTask).toHaveBeenCalledWith(
       sameCompanyTask.issueUrl,
       expect.any(String),
@@ -167,8 +172,12 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
     expect(fakes.createTask).toHaveBeenCalled();
   });
 
-  it('shortlists a large board name set before requesting individual readings', async () => {
-    const boardTasks = [sameCompanyTask];
+  it('offers shortlisted board tasks without requesting individual readings', async () => {
+    const duplicateSameCompanyTask: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/201',
+      title: '株式会社見本鉄工 別件',
+    };
+    const boardTasks = [sameCompanyTask, duplicateSameCompanyTask];
     for (let index = 0; index < 50; index += 1)
       boardTasks.push({
         issueUrl: `https://github.com/example-owner/example-tasks/issues/${200 + index}`,
@@ -184,6 +193,21 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
         call.prompt.includes('shortlist'),
       ),
     ).toBe(true);
+    expect(fakes.runTriage).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: expect.stringContaining('Give the katakana reading'),
+      }),
+    );
+    expect(fakes.runTriage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: expect.stringContaining('shares name: 見本鉄工'),
+      }),
+    );
+    expect(fakes.runTriage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: expect.stringContaining(duplicateSameCompanyTask.issueUrl),
+      }),
+    );
     expect(fakes.commentOnTask).toHaveBeenCalledWith(
       sameCompanyTask.issueUrl,
       expect.any(String),
