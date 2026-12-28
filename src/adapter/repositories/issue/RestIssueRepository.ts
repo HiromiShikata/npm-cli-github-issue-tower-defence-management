@@ -392,6 +392,12 @@ export class RestIssueRepository
     );
     if (!response.ok) {
       const bodyText = await response.text();
+      if (hasRateLimitSignals(response.status, response.headers, bodyText)) {
+        throw new GitHubRateLimitError(
+          `HTTP ${response.status} GitHub API rate limit exceeded`,
+          computeRateLimitResetIso(response.headers),
+        );
+      }
       throw new RestIssueCreationError(response.status, bodyText);
     }
     const data: unknown = await response.json();

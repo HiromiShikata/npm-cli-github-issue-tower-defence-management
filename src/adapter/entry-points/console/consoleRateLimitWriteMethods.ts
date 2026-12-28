@@ -12,6 +12,7 @@ export const CONSOLE_RATE_LIMIT_WRITE_METHODS: readonly string[] = [
   'createCommentByUrl',
   'updateAssigneeList',
   'updateComment',
+  'updateIssueCommentBody',
   'addIssueToProject',
   'removeIssueFromProject',
   'approvePullRequest',

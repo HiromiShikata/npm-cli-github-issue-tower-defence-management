@@ -7,7 +7,12 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname } from 'node:path';
-import { GitHubRateLimitError } from './githubRateLimitRetry';
+import { HTTPError } from 'ky';
+import {
+  computeRateLimitResetIso,
+  GitHubRateLimitError,
+  hasRateLimitSignals,
+} from './githubRateLimitRetry';
 import {
   currentExpectedStatusName,
   currentOwnerSeen as currentOwnerSeenContext,
@@ -376,6 +381,50 @@ export const isRateLimitWriteError = (error: unknown): boolean =>
   error instanceof GitHubRateLimitError ||
   graphqlRateLimitErrorTypeOf(error) !== null;
 
+export const normalizeRateLimitWriteError = async (
+  error: unknown,
+  now: () => Date,
+): Promise<unknown> => {
+  if (!(error instanceof HTTPError)) return error;
+  const status = error.response.status;
+  if (status !== 403 && status !== 429) return error;
+  let bodyText: string;
+  try {
+    bodyText = await error.response.clone().text();
+  } catch {
+    bodyText =
+      error.data === null || error.data === undefined
+        ? ''
+        : typeof error.data === 'string'
+          ? error.data
+          : (JSON.stringify(error.data) ?? '');
+  }
+  if (!hasRateLimitSignals(status, error.response.headers, bodyText)) {
+    return error;
+  }
+  const primaryResetAt = computeRateLimitResetIso(error.response.headers);
+  if (primaryResetAt !== null) {
+    return new GitHubRateLimitError(
+      `HTTP ${status} GitHub API rate limit exceeded`,
+      primaryResetAt,
+    );
+  }
+  const retryAfter = error.response.headers.get('retry-after')?.trim();
+  if (retryAfter !== undefined && /^\d+$/.test(retryAfter)) {
+    const retryAfterSeconds = Number.parseInt(retryAfter, 10);
+    if (Number.isSafeInteger(retryAfterSeconds)) {
+      return new GitHubRateLimitError(
+        `HTTP ${status} GitHub API rate limit exceeded`,
+        new Date(now().getTime() + retryAfterSeconds * 1000).toISOString(),
+      );
+    }
+  }
+  return new GitHubRateLimitError(
+    `HTTP ${status} GitHub API rate limit exceeded`,
+    null,
+  );
+};
+
 const rateLimitResetAtOf = (error: unknown): string | null =>
   error instanceof GitHubRateLimitError ? error.rateLimitResetAt : null;
 
@@ -406,8 +455,12 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
         return value;
       return (...args: unknown[]) => {
         const result: unknown = Reflect.apply(value, target, args);
-        return Promise.resolve(result).catch((error: unknown) => {
-          if (!isRateLimitWriteError(error)) throw error;
+        return Promise.resolve(result).catch(async (error: unknown) => {
+          const normalized = await normalizeRateLimitWriteError(
+            error,
+            params.now,
+          );
+          if (!isRateLimitWriteError(normalized)) throw error;
           try {
             JSON.stringify(args);
           } catch {
@@ -450,7 +503,7 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
             args: argsWithOwnerSeenReplayData(property, args, contextOwnerSeen),
             enqueuedAt: params.now().toISOString(),
             rateLimitResetAt:
-              rateLimitResetAtOf(error) ??
+              rateLimitResetAtOf(normalized) ??
               new Date(
                 params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
               ).toISOString(),
@@ -555,9 +608,13 @@ export const resendQueuedRateLimitWrites = async (params: {
         params.log(
           `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
         );
-        if (isRateLimitWriteError(error)) {
+        const normalized = await normalizeRateLimitWriteError(
+          error,
+          params.now,
+        );
+        if (isRateLimitWriteError(normalized)) {
           waitingUntil =
-            rateLimitResetAtOf(error) ??
+            rateLimitResetAtOf(normalized) ??
             new Date(
               params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
             ).toISOString();
@@ -660,9 +717,10 @@ export const resendQueuedRateLimitWrites = async (params: {
       if (completedRateLimitWriteIds.has(item.id)) {
         break;
       }
-      if (isRateLimitWriteError(error)) {
+      const normalized = await normalizeRateLimitWriteError(error, params.now);
+      if (isRateLimitWriteError(normalized)) {
         waitingUntil =
-          rateLimitResetAtOf(error) ??
+          rateLimitResetAtOf(normalized) ??
           new Date(
             params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
           ).toISOString();
