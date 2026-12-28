@@ -9,6 +9,19 @@ type PendingProjectRepository = ProjectIssuesCacheRepository & {
   ): Promise<void>;
 };
 
+type ProjectIssuesCacheSession = {
+  readRaw(): Promise<object | null>;
+  read(): Promise<unknown | null>;
+  write(cached: object): Promise<void>;
+};
+
+type LockedPendingProjectRepository = PendingProjectRepository & {
+  withLock<T>(
+    projectId: string,
+    fn: (session: ProjectIssuesCacheSession) => Promise<T>,
+  ): Promise<T>;
+};
+
 const buildRepository = (options?: {
   raw?: unknown;
   pending?: Array<{ fileName: string; payload: unknown }>;
@@ -187,5 +200,172 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
       { kind: 'removeIssue', itemId: 'item-1' },
     );
     expect(cache.setSingle).not.toHaveBeenCalled();
+  });
+
+  test('a locked full refresh removes the pending patch it read and keeps its own value', async () => {
+    const { repository, state } = buildRepository({
+      raw: {
+        lastFetchedAt: '2026-12-28T00:00:00.000Z',
+        lastFullFetchAt: '2026-12-28T00:00:00.000Z',
+        project: {
+          id: 'PVT_project',
+          url: 'https://github.com/o/r/projects/1',
+          databaseId: 1,
+          name: 'Project',
+          status: { fieldId: 'status', statuses: [] },
+        },
+        issues: [
+          {
+            itemId: 'item-1',
+            nameWithOwner: 'o/r',
+            number: 1,
+            title: 'Issue',
+            url: 'https://github.com/o/r/issues/1',
+            status: 'Preparation',
+            createdAt: '2026-12-28T00:00:00.000Z',
+          },
+        ],
+      },
+      acquired: false,
+    });
+    const lockedRepository = repository as LockedPendingProjectRepository;
+
+    await repository.patchIssueFields('PVT_project', 'item-1', {
+      status: 'Awaiting Workspace',
+    });
+
+    await lockedRepository.withLock(
+      'PVT_project',
+      async (session: ProjectIssuesCacheSession) => {
+        const raw = await session.readRaw();
+        const refreshed = {
+          ...(raw as Record<string, unknown>),
+          issues: [
+            {
+              ...(
+                (raw as Record<string, unknown>).issues as Array<{
+                  itemId: string;
+                  [key: string]: unknown;
+                }>
+              )[0],
+              status: 'Preparation',
+            },
+          ],
+        };
+        await session.write(refreshed);
+      },
+    );
+
+    expect(state.raw).toEqual(
+      expect.objectContaining({
+        issues: [
+          expect.objectContaining({ itemId: 'item-1', status: 'Preparation' }),
+        ],
+      }),
+    );
+    expect(state.pending).toEqual([]);
+    await expect(repository.read('PVT_project')).resolves.toEqual(
+      expect.objectContaining({
+        issues: [
+          expect.objectContaining({ itemId: 'item-1', status: 'Preparation' }),
+        ],
+      }),
+    );
+  });
+
+  test('a later pending patch survives a locked writer that read an earlier patch', async () => {
+    const { repository, state } = buildRepository({
+      raw: {
+        lastFetchedAt: '2026-12-28T00:00:00.000Z',
+        lastFullFetchAt: '2026-12-28T00:00:00.000Z',
+        project: {
+          id: 'PVT_project',
+          url: 'https://github.com/o/r/projects/1',
+          databaseId: 1,
+          name: 'Project',
+          status: { fieldId: 'status', statuses: [] },
+        },
+        issues: [
+          {
+            itemId: 'item-1',
+            nameWithOwner: 'o/r',
+            number: 1,
+            title: 'Issue',
+            url: 'https://github.com/o/r/issues/1',
+            status: 'Preparation',
+            createdAt: '2026-12-28T00:00:00.000Z',
+          },
+        ],
+      },
+      pending: [
+        {
+          fileName: '0001.json',
+          payload: {
+            kind: 'issueFields',
+            itemId: 'item-1',
+            patch: { status: 'Awaiting Workspace' },
+          },
+        },
+      ],
+    });
+    const lockedRepository = repository as LockedPendingProjectRepository;
+    let signalWriterRead: () => void = () => undefined;
+    const writerRead = new Promise<void>((resolve) => {
+      signalWriterRead = resolve;
+    });
+    let releaseWriter: () => void = () => undefined;
+    const writerRelease = new Promise<void>((resolve) => {
+      releaseWriter = resolve;
+    });
+
+    const writer = lockedRepository.withLock(
+      'PVT_project',
+      async (session: ProjectIssuesCacheSession) => {
+        const raw = await session.readRaw();
+        signalWriterRead();
+        await writerRelease;
+        await session.write({
+          ...(raw as Record<string, unknown>),
+          issues: [
+            {
+              ...(
+                (raw as Record<string, unknown>).issues as Array<{
+                  itemId: string;
+                  [key: string]: unknown;
+                }>
+              )[0],
+              status: 'Preparation',
+            },
+          ],
+        });
+      },
+    );
+
+    await writerRead;
+    state.pending.push({
+      fileName: '0002.json',
+      payload: {
+        kind: 'issueFields',
+        itemId: 'item-1',
+        patch: { status: 'Done' },
+      },
+    });
+    await expect(repository.read('PVT_project')).resolves.toEqual(
+      expect.objectContaining({
+        issues: [expect.objectContaining({ itemId: 'item-1', status: 'Done' })],
+      }),
+    );
+
+    releaseWriter();
+    await writer;
+
+    expect(state.pending).toEqual([
+      expect.objectContaining({ fileName: '0002.json' }),
+    ]);
+    await expect(repository.read('PVT_project')).resolves.toEqual(
+      expect.objectContaining({
+        issues: [expect.objectContaining({ itemId: 'item-1', status: 'Done' })],
+      }),
+    );
   });
 });
