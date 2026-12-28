@@ -638,6 +638,56 @@ describe('ConsolePage story write recovery', () => {
     );
   });
 
+  it('drops a delivered offline add overlay when the following story list fetch fails', async () => {
+    const state: FetchState = {
+      serverStories: [...initialStories],
+      requests: [],
+      attemptedRequests: [],
+      addResponse: 'empty',
+      rejectWrites: false,
+      renameNetworkFailure: false,
+      failStoryListFetchAfterAddAcceptedOnAccept: true,
+    };
+    const firstView = await renderStories(state);
+    jest.useFakeTimers();
+    await submitAdd(firstView, 'Delivered offline story');
+    await deliverQueuedWrites();
+    await expectHeldWrite(state, 1);
+    jest.useFakeTimers();
+    await act(async () => mockConnectivityControls.setOnline?.(true));
+    await deliverQueuedWrites();
+    await waitFor(
+      () =>
+        expect(
+          state.requests.filter(({ url }) => url === '/api/addstory'),
+        ).toHaveLength(1),
+      { timeout: 10000 },
+    );
+    await waitFor(
+      () => expect(state.failedStoryListFetchRequests ?? 0).toBeGreaterThan(0),
+      { timeout: 10000 },
+    );
+    expect(firstView.queryByText('Delivered offline story')).toBeNull();
+
+    state.failStoryListFetchAfterAddAccepted = false;
+    firstView.unmount();
+    const refreshedView = await renderStories(state);
+    await waitFor(
+      () =>
+        expect(
+          refreshedView.getAllByText('Delivered offline story'),
+        ).toHaveLength(1),
+      { timeout: 10000 },
+    );
+    const addedRow = storyRow(refreshedView, 'Delivered offline story');
+    fireEvent.click(
+      within(addedRow).getByRole('button', { name: 'More options' }),
+    );
+    expect(
+      refreshedView.getByRole('menuitem', { name: 'Rename' }),
+    ).toBeEnabled();
+  });
+
   it('delivers a renamed story and an added story after an offline reload and refreshes later server changes', async () => {
     const state: FetchState = {
       serverStories: [...initialStories],
@@ -768,7 +818,7 @@ describe('ConsolePage story write recovery', () => {
     expect(view.getByText('Second new name')).toBeInTheDocument();
   });
 
-  it('keeps the accepted rename visible when the following story list fetch fails', async () => {
+  it('drops the accepted rename when the following story list fetch fails', async () => {
     const state: FetchState = {
       serverStories: [...initialStories],
       requests: [],
@@ -799,6 +849,7 @@ describe('ConsolePage story write recovery', () => {
     await waitFor(() =>
       expect(state.failedStoryListFetchRequests ?? 0).toBeGreaterThan(0),
     );
-    expect(view.getByText('Accepted rename')).toBeInTheDocument();
+    expect(view.queryByText('Accepted rename')).toBeNull();
+    expect(view.getByText('Existing story')).toBeInTheDocument();
   });
 });
