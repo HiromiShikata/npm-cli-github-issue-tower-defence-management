@@ -96,7 +96,6 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
   } = options;
   let activeFlush: Promise<PersistentSubmitFlushOutcome> | null = null;
   let startActiveFlush: (() => void) | null = null;
-  let hasStartedLane = false;
 
   const runFlush = async (
     listeners: PersistentSubmitFlushOptions<T>,
@@ -138,16 +137,41 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
         }
         updateEntry(store, next.id, () => null);
         listeners.onDelivered?.(next);
-        if ('projectItemId' in next) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        }
       }
     };
     const activeKeys = new Set<string>();
     let offline = false;
+    let laneFailure: unknown = null;
     let resolveFlush: ((outcome: PersistentSubmitFlushOutcome) => void) | null =
       null;
+    let rejectFlush: ((cause: unknown) => void) | null = null;
+    const completeLane = (
+      key: string,
+      outcome: 'drained' | 'offline',
+      cause: unknown = null,
+    ): void => {
+      activeKeys.delete(key);
+      if (cause !== null && laneFailure === null) laneFailure = cause;
+      if (outcome === 'offline') offline = true;
+      if (laneFailure === null && !offline) startAvailableLanes();
+      if (activeKeys.size !== 0) return;
+      if (laneFailure !== null) {
+        rejectFlush?.(laneFailure);
+        rejectFlush = null;
+        resolveFlush = null;
+        return;
+      }
+      const pending = store
+        .load()
+        .some((entry) => isPending(entry) && !deferredIds.has(entry.id));
+      if (offline || !pending) {
+        resolveFlush?.(offline ? 'offline' : 'drained');
+        resolveFlush = null;
+        rejectFlush = null;
+      }
+    };
     const startAvailableLanes = (): void => {
+      if (laneFailure !== null || offline) return;
       const keys = [
         ...new Set(
           store
@@ -159,30 +183,21 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
       for (const key of keys) {
         if (activeKeys.has(key)) continue;
         activeKeys.add(key);
-        hasStartedLane = true;
-        void runLane(key).then((outcome) => {
-          activeKeys.delete(key);
-          if (outcome === 'offline') offline = true;
-          if (!offline) startAvailableLanes();
-          if (activeKeys.size === 0) {
-            const pending = store
-              .load()
-              .some((entry) => isPending(entry) && !deferredIds.has(entry.id));
-            if (offline || !pending) {
-              resolveFlush?.(offline ? 'offline' : 'drained');
-              resolveFlush = null;
-            }
-          }
-        });
+        void runLane(key).then(
+          (outcome) => completeLane(key, outcome),
+          (cause: unknown) => completeLane(key, 'offline', cause),
+        );
       }
     };
     startActiveFlush = startAvailableLanes;
-    return new Promise<PersistentSubmitFlushOutcome>((resolve) => {
+    return new Promise<PersistentSubmitFlushOutcome>((resolve, reject) => {
       resolveFlush = resolve;
+      rejectFlush = reject;
       startAvailableLanes();
       if (activeKeys.size === 0) {
         resolveFlush('drained');
         resolveFlush = null;
+        rejectFlush = null;
       }
     }).finally(() => {
       if (startActiveFlush === startAvailableLanes) startActiveFlush = null;
@@ -192,7 +207,7 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
   return {
     enqueue: (entry: T): void => {
       store.save([...store.load(), entry]);
-      if (hasStartedLane) startActiveFlush?.();
+      startActiveFlush?.();
     },
     flush: (
       flushOptions: PersistentSubmitFlushOptions<T> = {},
