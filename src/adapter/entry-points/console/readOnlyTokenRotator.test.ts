@@ -1713,12 +1713,38 @@ describe('createReadOnlyTokenRotatingIssueRepository', () => {
       );
 
       await expect(
-        rotating.listRecentlyUpdatedIssues('acme/widgets'),
+        rotating.listRecentlyUpdatedIssues('acme/widgets', null),
       ).resolves.toBe(updates);
       expect(readRepo.listRecentlyUpdatedIssues).toHaveBeenCalledWith(
         'acme/widgets',
+        null,
       );
       expect(writeRepo.listRecentlyUpdatedIssues).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the write repository when the read listing is refused', async () => {
+      const readRepo = mock<IssueRepository>();
+      const writeRepo = mock<IssueRepository>();
+      const updates: IssueUpdate[] = [];
+      readRepo.listRecentlyUpdatedIssues.mockRejectedValue(
+        new Error('HTTP 403'),
+      );
+      writeRepo.listRecentlyUpdatedIssues.mockResolvedValue(updates);
+      const rotating = createReadOnlyTokenRotatingIssueRepository(
+        [readRepo],
+        writeRepo,
+      );
+
+      await expect(
+        rotating.listRecentlyUpdatedIssues(
+          'acme/widgets',
+          new Date('2026-12-27T00:00:00Z'),
+        ),
+      ).resolves.toBe(updates);
+      expect(writeRepo.listRecentlyUpdatedIssues).toHaveBeenCalledWith(
+        'acme/widgets',
+        new Date('2026-12-27T00:00:00Z'),
+      );
     });
 
     it('reads with the write repository holding the owner token when every read repository is rate-limited', async () => {
