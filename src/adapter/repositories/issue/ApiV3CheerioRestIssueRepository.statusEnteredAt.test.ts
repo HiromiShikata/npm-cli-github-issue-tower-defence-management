@@ -100,7 +100,36 @@ const createRepository = () => {
     'dummy',
     jest.fn().mockResolvedValue(undefined),
   );
-  return { repository, graphqlProjectItemRepository, localStorageCacheRepository };
+  return {
+    repository,
+    graphqlProjectItemRepository,
+    localStorageCacheRepository,
+  };
+};
+
+// Reads the status and statusEnteredAt of the issue record written back to the
+// project issue cache. A Date written in this run stays a Date; one carried
+// over from the seed is an ISO string, so both are normalised to Date.
+const writtenIssueOf = (
+  value: unknown,
+): { status: string | null; statusEnteredAt: Date | null } => {
+  const issues: unknown =
+    typeof value === 'object' && value !== null && 'issues' in value
+      ? value.issues
+      : undefined;
+  const first: unknown = Array.isArray(issues) ? issues[0] : undefined;
+  if (typeof first !== 'object' || first === null) {
+    throw new Error('updateStatus did not write the issue back to the cache');
+  }
+  const status =
+    'status' in first && typeof first.status === 'string' ? first.status : null;
+  const statusEnteredAt =
+    'statusEnteredAt' in first &&
+    (typeof first.statusEnteredAt === 'string' ||
+      first.statusEnteredAt instanceof Date)
+      ? new Date(first.statusEnteredAt)
+      : null;
+  return { status, statusEnteredAt };
 };
 
 // Seeds the on-disk project issue cache with one issue, runs updateStatus, and
@@ -111,9 +140,16 @@ const writeStatusAndReadCachedIssue = async (params: {
   targetStatus: FieldOption;
   cacheRefusedWrite?: boolean;
 }): Promise<{ result: unknown; cachedIssue: Issue }> => {
-  const { repository, graphqlProjectItemRepository, localStorageCacheRepository } =
-    createRepository();
-  const project = projectWith([AWAITING_OWNER, AWAITING_WORKSPACE, PREPARATION]);
+  const {
+    repository,
+    graphqlProjectItemRepository,
+    localStorageCacheRepository,
+  } = createRepository();
+  const project = projectWith([
+    AWAITING_OWNER,
+    AWAITING_WORKSPACE,
+    PREPARATION,
+  ]);
   const issue = issueWith(params.currentStatus);
   graphqlProjectItemRepository.updateProjectField.mockResolvedValue(
     params.outcome,
@@ -136,17 +172,12 @@ const writeStatusAndReadCachedIssue = async (params: {
     params.targetStatus.id,
     params.cacheRefusedWrite,
   );
-  const written = localStorageCacheRepository.setSingle.mock.calls.at(-1);
-  const writtenValue = written?.[1] as { issues: Issue[] } | undefined;
-  const writtenIssue = writtenValue?.issues[0];
-  if (writtenIssue === undefined) {
-    throw new Error('updateStatus did not write the issue back to the cache');
-  }
-  // A Date written in this run stays a Date; one carried over from the seed is
-  // an ISO string, so both are normalised to Date for comparison.
+  const written = writtenIssueOf(
+    localStorageCacheRepository.setSingle.mock.calls.at(-1)?.[1],
+  );
   const cachedIssue: Issue = {
-    ...writtenIssue,
-    statusEnteredAt: new Date(writtenIssue.statusEnteredAt as Date | string),
+    ...issueWith(written.status),
+    statusEnteredAt: written.statusEnteredAt,
   };
   return { result, cachedIssue };
 };
