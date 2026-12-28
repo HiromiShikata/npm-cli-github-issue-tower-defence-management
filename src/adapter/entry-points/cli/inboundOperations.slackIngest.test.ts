@@ -993,6 +993,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
                     workNeeded: false,
                     duty: 'none',
                     reason: 'no work',
+                    category: 'ignore',
                   })
                 : JSON.stringify({
                     judgements: [

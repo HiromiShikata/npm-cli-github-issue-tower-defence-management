@@ -1409,8 +1409,14 @@ export class ApiV3CheerioRestIssueRepository
     }
     const statusOption = project.status.statuses.find((s) => s.id === statusId);
     if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
+    const nextStatus = statusOption?.name ?? null;
+    const statusEnteredAtPatch =
+      outcome !== 'skipped' && issue.status !== nextStatus
+        ? { statusEnteredAt: await this.dateRepository.now() }
+        : {};
     await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
-      status: statusOption?.name ?? null,
+      status: nextStatus,
+      ...statusEnteredAtPatch,
     });
     if (outcome === 'skipped') return 'skipped';
   };
@@ -2765,6 +2771,7 @@ export class ApiV3CheerioRestIssueRepository
       Pick<
         Issue,
         | 'status'
+        | 'statusEnteredAt'
         | 'dependedIssueUrls'
         | 'nextActionDate'
         | 'nextActionHour'
