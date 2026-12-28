@@ -4808,6 +4808,66 @@ describe('ServeInboundMessagesUseCase', () => {
     );
   }, 30000);
 
+  it('holds a delivery batch whose messages an earlier batch is processing until that batch finishes', async () => {
+    const releaseCycles: Array<() => void> = [];
+    const listHistoryMessageIds = jest
+      .fn()
+      .mockResolvedValueOnce({
+        kind: 'ok',
+        historyId: 'h-1',
+        messageIds: ['m-1'],
+        otherMessageIds: [],
+      })
+      .mockResolvedValueOnce({
+        kind: 'ok',
+        historyId: 'h-2',
+        messageIds: ['m-1'],
+        otherMessageIds: [],
+      });
+    const fakes = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds,
+        getMessage: jest.fn(async (messageId: string) =>
+          gmailResource({ id: messageId }),
+        ),
+      },
+    });
+    fakes.processMessages.execute.mockImplementation(
+      async ({ messages }: { messages: InboundMessage[] }) => {
+        await new Promise<void>((resolve) => {
+          releaseCycles.push(resolve);
+        });
+        return {
+          outcomes: messages.map((currentMessage) => ({
+            messageKey: `gmail:${currentMessage.messageId}`,
+            outcome: 'ignored',
+          })),
+          triageUsages: [],
+        };
+      },
+    );
+    const useCase = new ServeInboundMessagesUseCase(fakes.deps);
+    const firstBatch = useCase.handleGmailDeliveries([
+      { ...delivery({ emailAddress: 'u', historyId: '1' }), ackId: 'ack-1' },
+    ]);
+    await new Promise((resolve) => setImmediate(resolve));
+    const secondBatch = useCase.handleGmailDeliveries([
+      { ...delivery({ emailAddress: 'u', historyId: '2' }), ackId: 'ack-2' },
+    ]);
+    const secondBatchSettled = jest.fn();
+    const secondBatchObserved = secondBatch.then(secondBatchSettled);
+    for (let turn = 0; turn < 10; turn += 1)
+      await new Promise((resolve) => setImmediate(resolve));
+    expect(listHistoryMessageIds).toHaveBeenCalledTimes(2);
+    expect(secondBatchSettled).not.toHaveBeenCalled();
+    expect(fakes.processMessages.execute).toHaveBeenCalledTimes(1);
+    releaseCycles.forEach((release) => release());
+    await Promise.all([firstBatch, secondBatchObserved]);
+    expect(secondBatchSettled).toHaveBeenCalledTimes(1);
+    expect(fakes.processMessages.execute).toHaveBeenCalledTimes(1);
+  });
+
   it('waits to start a third delivery batch until one of two batches finishes', async () => {
     const releaseCycles: Array<() => void> = [];
     const fakes = dependencies({
