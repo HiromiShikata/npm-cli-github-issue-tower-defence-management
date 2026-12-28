@@ -756,9 +756,23 @@ export class ServeInboundMessagesUseCase {
       let searchRateLimited = false;
       let cycleProcessedSuccessfully = false;
       let cycleFailed = pendingFetchFailures.length > 0;
+      const restoreCycleSuccessTime = (): void => {
+        if (this.d.dryRun || cycleSuccessTime.value === null) return;
+        this.namedState.update((current) => {
+          const currentSuccessTime =
+            source === 'gmail'
+              ? current.gmailLastSuccessAtIso
+              : current.chatLastSuccessAtIso;
+          if (currentSuccessTime !== cycleSuccessTime.value) return {};
+          return source === 'gmail'
+            ? { gmailLastSuccessAtIso: s.gmailLastSuccessAtIso }
+            : { chatLastSuccessAtIso: s.chatLastSuccessAtIso };
+        });
+      };
       const markCycleFailed = (): void => {
         if (cycleFailed) return;
         cycleFailed = true;
+        restoreCycleSuccessTime();
       };
       const triageFailure: {
         first: { messageKey: string; reason: string } | null;
