@@ -11,6 +11,17 @@ import { startWebServer, stopWebServer } from './webServer';
 
 const token = 'console-action-status-latency-test-token';
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const parseRecord = (text: string): Record<string, unknown> => {
+  const parsed: unknown = JSON.parse(text);
+  if (!isRecord(parsed)) {
+    throw new Error('expected a JSON object');
+  }
+  return parsed;
+};
+
 const project = (): Project => ({
   ...mock<Project>(),
   id: 'PVT_1',
@@ -74,9 +85,7 @@ const request = (
             clearTimeout(timeout);
             resolve({
               statusCode: response.statusCode ?? 0,
-              body: JSON.parse(
-                Buffer.concat(chunks).toString('utf8'),
-              ) as Record<string, unknown>,
+              body: parseRecord(Buffer.concat(chunks).toString('utf8')),
             });
           })(),
         );
@@ -153,14 +162,23 @@ describe('console action status latency HTTP contract', () => {
     issueRepository.getProjectItemById.mockResolvedValue({
       projectId: 'PVT_1',
       itemId: 'item-1',
-      issueUrl: 'https://github.com/acme/repo/issues/1',
       url: 'https://github.com/acme/repo/issues/1',
       isPr: false,
-    } as never);
+    });
     issueRepository.getAuthenticatedUserLogin.mockResolvedValue('octocat');
     issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
     issueRepository.createNewIssue.mockResolvedValue(1);
     issueRepository.addIssueToProject.mockResolvedValue('item-1');
+    issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
+      ...mock<Issue>(),
+      url: 'https://github.com/acme/repo/issues/1',
+      itemId: 'item-1',
+      status: 'Todo',
+      org: 'acme',
+      repo: 'repo',
+      number: 1,
+      labels: [],
+    });
     issueRepository.get.mockResolvedValue({
       ...mock<Issue>(),
       url: 'https://github.com/acme/repo/issues/1',
@@ -207,7 +225,7 @@ describe('console action status latency HTTP contract', () => {
         issueUrl: 'https://github.com/acme/repo/issues/1',
         projectItemId: 'item-1',
       },
-      method: 'updateStatusByName' as const,
+      method: 'updateStatus' as const,
     },
     {
       route: '/api/comment',
@@ -309,26 +327,22 @@ describe('console action status latency HTTP contract', () => {
   ])(
     'responds in_progress within two seconds for $route while the GitHub write is pending',
     async ({ route, actionId, body, method }) => {
-      let releaseWrite: () => void = () => undefined;
-      const pendingWrite = new Promise<void>((resolve) => {
-        releaseWrite = resolve;
-      });
+      const pendingWrite = new Promise<never>(() => undefined);
       if (method === 'updateStoryList') {
         projectRepository.updateStoryList.mockImplementation(
-          async () => pendingWrite as never,
+          async () => pendingWrite,
         );
       } else {
         issueRepository[method].mockImplementation(
-          async () => pendingWrite as never,
+          async () => pendingWrite,
         );
       }
       const server = await startWebServer(
         options(dataDir, issueRepository, projectRepository),
       );
       servers.add(server);
-      try {
-        const startedAt = Date.now();
-        const result = await Promise.race([
+      const startedAt = Date.now();
+      const result = await Promise.race([
           request(server, route, {
             ...body,
             actionId,
@@ -336,16 +350,13 @@ describe('console action status latency HTTP contract', () => {
           }),
           new Promise<null>((resolve) => setTimeout(() => resolve(null), 2100)),
         ]);
-        expect(result).not.toBeNull();
-        if (result !== null) {
-          expect(Date.now() - startedAt).toBeLessThanOrEqual(2000);
-          expect(result).toEqual({
-            statusCode: 200,
-            body: { ok: true, state: 'in_progress', actionId },
-          });
-        }
-      } finally {
-        releaseWrite();
+      expect(result).not.toBeNull();
+      if (result !== null) {
+        expect(Date.now() - startedAt).toBeLessThanOrEqual(2000);
+        expect(result).toEqual({
+          statusCode: 200,
+          body: { ok: true, state: 'in_progress', actionId },
+        });
       }
     },
     15000,
@@ -383,9 +394,11 @@ describe('console action status latency HTTP contract', () => {
           state: 'failed',
           statusCode: 500,
           error: 'GitHub write rejected',
-          result: expect.objectContaining({ commentPosted: true }),
         },
       });
+      expect(result?.body.result).toEqual(
+        expect.objectContaining({ commentPosted: true }),
+      );
     } finally {
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     }
@@ -420,9 +433,9 @@ describe('console action status latency HTTP contract', () => {
           ok: true,
           state: 'completed',
           statusCode: 200,
-          result: expect.any(Object),
         }),
       );
+      expect(result?.body.result).toEqual(expect.any(Object));
     } finally {
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     }
@@ -475,7 +488,7 @@ describe('console action status latency HTTP contract', () => {
       releaseWrite = resolve;
     });
     issueRepository.closeIssueByUrl.mockImplementation(
-      async () => pendingWrite as never,
+      async () => pendingWrite,
     );
     const server = await startWebServer(
       options(dataDir, issueRepository, projectRepository),
@@ -538,12 +551,8 @@ describe('console action status latency HTTP contract', () => {
         if (receiptLines.length >= 6) break;
         await new Promise<void>((resolve) => setTimeout(resolve, 10));
       }
-      const payloads = receiptLines.map(
-        (line) =>
-          JSON.parse(line.slice('[console-action-receipt] '.length)) as Record<
-            string,
-            unknown
-          >,
+      const payloads = receiptLines.map((line) =>
+        parseRecord(line.slice('[console-action-receipt] '.length)),
       );
       for (const actionId of ['receipt-completed', 'receipt-failed']) {
         const actionReceipts = payloads.filter(
@@ -561,7 +570,10 @@ describe('console action status latency HTTP contract', () => {
           statusCode: actionId === 'receipt-completed' ? 200 : 500,
         });
         expect(completion.durationMs).toEqual(expect.any(Number));
-        expect(completion.durationMs as number).toBeGreaterThanOrEqual(0);
+        if (typeof completion.durationMs !== 'number') {
+          throw new Error('expected durationMs to be a number');
+        }
+        expect(completion.durationMs).toBeGreaterThanOrEqual(0);
         expect(completion.receivedAt).toBe(actionReceipts[0].receivedAt);
       }
     } finally {
@@ -575,7 +587,7 @@ describe('console action status latency HTTP contract', () => {
       releaseWrite = resolve;
     });
     issueRepository.closeIssueByUrl.mockImplementation(
-      async () => pendingWrite as never,
+      async () => pendingWrite,
     );
     const server = await startWebServer(
       options(dataDir, issueRepository, projectRepository),
@@ -683,7 +695,7 @@ describe('console action status latency HTTP contract', () => {
       rejectWrite = reject;
     });
     issueRepository.closeIssueByUrl.mockImplementation(
-      async () => failedWrite as never,
+      async () => failedWrite,
     );
     const server = await startWebServer(
       options(dataDir, issueRepository, projectRepository),

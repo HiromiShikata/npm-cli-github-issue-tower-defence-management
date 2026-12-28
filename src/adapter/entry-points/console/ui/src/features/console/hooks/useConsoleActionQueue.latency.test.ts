@@ -43,6 +43,36 @@ const response = (body: unknown): Response =>
     text: async () => JSON.stringify(body),
   }) as Response;
 
+const liveAction = (
+  actionId: string,
+  itemUrl: string,
+  projectItemId: string,
+  allowConcurrentCommit = false,
+): Parameters<ReturnType<typeof useConsoleActionQueue>['enqueue']>[0] => ({
+  message: actionId,
+  color: 'green',
+  advance: jest.fn(),
+  commit: jest.fn(async () => {
+    await fetch('/api/triage', {
+      method: 'POST',
+      body: JSON.stringify({ actionId }),
+    });
+  }),
+  allowConcurrentCommit,
+  offline: [
+    {
+      ...action(actionId),
+      itemUrl,
+      projectItemId,
+      requestBody: {
+        actionId,
+        issueUrl: itemUrl,
+        projectItemId,
+      },
+    },
+  ],
+});
+
 describe('console action queue latency contract', () => {
   let originalFetch: typeof fetch;
 
@@ -181,6 +211,87 @@ describe('console action queue latency contract', () => {
       }),
     ]);
     removePersistedConsoleAction(queued.id, 'discarded');
+  });
+
+  it('sends another item immediately while the first item remains in its undo window', async () => {
+    const fetchMock = jest.fn((_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return Promise.resolve(response({ ok: true, actionId: body.actionId }));
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const { result, unmount } = renderHook(() => useConsoleActionQueue());
+    try {
+      await act(async () => {
+        result.current.enqueue(
+          liveAction(
+            'item-a-held',
+            'https://github.com/acme/repo/issues/1',
+            'item-a',
+          ),
+        );
+        result.current.enqueue(
+          liveAction(
+            'item-b-immediate',
+            'https://github.com/acme/repo/issues/2',
+            'item-b',
+            true,
+          ),
+        );
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(result.current.pending).toHaveLength(2));
+      await act(async () => {
+        result.current.dismiss(result.current.pending[1].id);
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(
+        (JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as Record<
+          string,
+          unknown
+        >).actionId,
+      ).toBe('item-b-immediate');
+      expect(result.current.writeState.status).not.toBe('offline');
+    } finally {
+      for (const entry of result.current.pending) result.current.undo(entry.id);
+      unmount();
+    }
+  });
+
+  it('does not send a same-item action before the earlier held action', async () => {
+    const fetchMock = jest.fn(() => Promise.resolve(response({ ok: true })));
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const { result, unmount } = renderHook(() => useConsoleActionQueue());
+    try {
+      await act(async () => {
+        result.current.enqueue(
+          liveAction(
+            'same-item-held',
+            'https://github.com/acme/repo/issues/3',
+            'item-c',
+          ),
+        );
+        result.current.enqueue(
+          liveAction(
+            'same-item-later',
+            'https://github.com/acme/repo/issues/3',
+            'item-c',
+          ),
+        );
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(result.current.pending).toHaveLength(2));
+      await act(async () => {
+        result.current.dismiss(result.current.pending[1].id);
+        await Promise.resolve();
+      });
+      await new Promise<void>((resolve) => setTimeout(resolve, 50));
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(result.current.writeState.status).not.toBe('offline');
+    } finally {
+      for (const entry of result.current.pending) result.current.undo(entry.id);
+      unmount();
+    }
   });
 
   it('keeps an accepted action visible until status settles and then shows its failure', async () => {
