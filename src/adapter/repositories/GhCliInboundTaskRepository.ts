@@ -41,7 +41,6 @@ import { GitHubSearchPacer } from './GitHubSearchPacer';
 import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import {
   counterpartyKeysInRecordText,
-  PORTAL_RELAY_DOMAINS,
   PUBLIC_WEBMAIL_DOMAINS,
   SERVICE_DOMAINS,
   organizationLabelOfDomain,
@@ -51,6 +50,10 @@ import {
   type RecordedCounterpartyKey,
 } from '../../domain/services/inboundMessage/inboundCounterpartyKey';
 import type { InboundTaskText } from '../../domain/entities/inboundMessage/InboundTaskText';
+import {
+  EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+  type InboundCounterpartyKeyRules,
+} from '../../domain/entities/inboundMessage/InboundCounterpartyKeyRules';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
@@ -61,11 +64,13 @@ const SEARCH_QUERY_MAX_LENGTH = 256;
 const isOrganizationLabelSearchable = (
   domain: string,
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules = EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
 ): boolean =>
   ![
     ...PUBLIC_WEBMAIL_DOMAINS,
     ...SERVICE_DOMAINS,
-    ...PORTAL_RELAY_DOMAINS,
+    ...rules.serviceDomains,
+    ...rules.portalRelayDomains,
     ...ownDomains,
   ].some((excludedDomain) => excludedDomain.toLowerCase() === domain);
 
@@ -157,6 +162,7 @@ const sendTimeIsoOf = (
 const sendRecordCounterpartyKeysOf = (
   text: string,
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): CounterpartyKey[] => {
   const formSiteDomains = [
     ...text.matchAll(/Channel:\s*https?:\/\/(?:www\.)?([^/\s]+)/gi),
@@ -173,6 +179,7 @@ const sendRecordCounterpartyKeysOf = (
   return counterpartyKeysInRecordText(
     [text.replace(URL_PATTERN, ' '), ...formSiteDomains].join('\n'),
     ownDomains,
+    rules,
   );
 };
 
@@ -712,6 +719,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     taskRepository: string,
     keys: readonly CounterpartyKey[],
     ownDomains: readonly string[],
+    rules: InboundCounterpartyKeyRules = EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
   ): Promise<CounterpartyRecordTask[]> {
     const terms = [
       ...new Set(
@@ -719,7 +727,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           key.kind === 'emailDomain'
             ? [
                 key.value,
-                ...(isOrganizationLabelSearchable(key.value, ownDomains)
+                ...(isOrganizationLabelSearchable(key.value, ownDomains, rules)
                   ? [organizationLabelOfDomain(key.value)]
                   : []),
               ].filter((term): term is string => term !== null)
@@ -750,6 +758,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         const extractedSendRecordKeys = sendRecordCounterpartyKeysOf(
           piece.text,
           ownDomains,
+          rules,
         );
         const exactAddressKeys = keys.filter(
           (key) =>
@@ -841,7 +850,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
               .split('\n')
               .filter((line) => !line.startsWith('Conversation id: '))
               .join('\n');
-            let replyKeys = counterpartyKeysInRecordText(replyText, ownDomains);
+            let replyKeys = counterpartyKeysInRecordText(
+              replyText,
+              ownDomains,
+              rules,
+            );
             const senderAddress = comment.body
               .match(/^(?:Sender|From):\s*([^\s]+@[^\s]+)$/m)?.[1]
               ?.toLowerCase();

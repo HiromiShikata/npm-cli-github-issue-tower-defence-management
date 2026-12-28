@@ -395,6 +395,7 @@ export const serveInboundMessageIngest = async (
     ? dryServeStateRepository(adapters.clock)
     : adapters.stateRepository;
   const processUseCase = new ProcessInboundMessagesUseCase({
+    counterpartyKeyRules: ingest.counterpartyKeyRules,
     triageRepository: adapters.triageRepository,
     ownMailboxDomains: [config.gmail.mailboxAddress.split('@').at(-1) ?? ''],
     ...(ingest.workNeedGate === undefined
