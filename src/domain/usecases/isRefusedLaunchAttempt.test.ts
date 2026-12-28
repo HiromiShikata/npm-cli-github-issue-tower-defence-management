@@ -7,9 +7,7 @@ const REFUSED_LINE =
   'CPU load average (58.74) above ceiling (nproc=12 x threshold=3); retry after 30 s; exiting without starting a worker';
 const FINISHED_LINE = 'Claude command finished with exit code: 143';
 
-const runnerWithLogs = (
-  logs: Record<string, string>,
-): LocalCommandRunner => ({
+const runnerWithLogs = (logs: Record<string, string>): LocalCommandRunner => ({
   runCommand: jest.fn((program: string, args: string[]) => {
     if (program === 'sh') {
       const listing = Object.keys(logs).join('\n');
@@ -71,8 +69,6 @@ describe('isRefusedLaunchAttempt', () => {
       [logPath('20261227_101814')]: `${REFUSED_LINE}\n`,
     });
 
-    expect(
-      await isRefusedLaunchAttempt(ISSUE, runner, undefined),
-    ).toBe(false);
+    expect(await isRefusedLaunchAttempt(ISSUE, runner, undefined)).toBe(false);
   });
 });

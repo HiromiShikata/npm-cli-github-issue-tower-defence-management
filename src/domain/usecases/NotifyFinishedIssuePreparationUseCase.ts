@@ -40,7 +40,10 @@ import {
 import { issueHasUnansweredOwnerConfirmationRequest } from './issueHasUnansweredOwnerConfirmationRequest';
 import { issueOwnerDecisionHoldIsReleased } from './issueOwnerDecisionHoldIsReleased';
 import { isSilentDispatchAllowedByIssueBody } from './isSilentDispatchAllowedByIssueBody';
-import { RATE_LIMIT_SESSION_END_MESSAGE } from './autoStatusCheckComments';
+import {
+  RATE_LIMIT_SESSION_END_MESSAGE,
+  SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+} from './autoStatusCheckComments';
 
 import { isAgentReportBodyFromAgent } from './isAgentReportBody';
 import {
@@ -587,6 +590,24 @@ export class NotifyFinishedIssuePreparationUseCase {
         awaitingOwnerStatusOption.id,
       );
       await this.patchConsoleTab(issue);
+      return;
+    }
+    if (
+      params.sessionEndedWithoutCompletingTurn === true &&
+      workflowError === null
+    ) {
+      issue.status = AWAITING_WORKSPACE_STATUS_NAME;
+      await this.issueRepository.update(issue, project);
+      await this.issueRepository.updateStatus(
+        project,
+        issue,
+        awaitingWorkspaceStatusOption.id,
+      );
+      await this.patchConsoleTab(issue);
+      await this.createCommentWithDedup(
+        issue,
+        SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+      );
       return;
     }
     if (hasNoReportRejection) {

@@ -20,7 +20,9 @@ export const isOrphanedWorkerProcess = async (
     '--',
     issue.url,
   ]);
-  if (exitCode !== 0) return true;
+  if (exitCode !== 0) {
+    return !(await isAwLauncherAliveForIssue(issue.url, localCommandRunner));
+  }
   const { awLogDirectoryPath, awLogStaleThresholdMinutes } = params;
   if (!awLogDirectoryPath || !awLogStaleThresholdMinutes) return false;
   return isAwLogStale(
@@ -29,6 +31,30 @@ export const isOrphanedWorkerProcess = async (
     awLogDirectoryPath,
     awLogStaleThresholdMinutes,
   );
+};
+
+const isAwLauncherAliveForIssue = async (
+  issueUrl: string,
+  localCommandRunner: LocalCommandRunner,
+): Promise<boolean> => {
+  const { stdout, stderr, exitCode } = await localCommandRunner.runCommand(
+    'ps',
+    ['-eo', 'args='],
+  );
+  if (exitCode !== 0) {
+    console.warn(
+      `isOrphanedWorkerProcess: ps failed, so an aw launcher for ${issueUrl} cannot be seen: ${stderr.trim()}`,
+    );
+    return false;
+  }
+  return stdout.split('\n').some((line) => {
+    const tokens = line.trim().split(/\s+/);
+    return tokens.some(
+      (token, index) =>
+        (token === 'aw' || token.endsWith('/aw')) &&
+        tokens[index + 1] === issueUrl,
+    );
+  });
 };
 
 const isAwLogStale = async (

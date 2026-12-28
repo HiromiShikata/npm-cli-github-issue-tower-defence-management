@@ -36,6 +36,7 @@ import {
 } from '../services/commentCreateWithDedupRetry';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { isOrphanedWorkerProcess } from './isOrphanedWorkerProcess';
+import { isRefusedLaunchAttempt } from './isRefusedLaunchAttempt';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 
 const ORPHANED_PREPARATION_REJECTION_DETAIL = 'ORPHANED_PREPARATION';
@@ -168,6 +169,20 @@ export class RevertOrphanedPreparationUseCase {
           await this.createCommentWithDedup(
             issue,
             `This issue has a dependency on: ${issue.dependedIssueUrls.join(', ')}. Reverting to Awaiting Workspace instead of escalating.`,
+          );
+          continue;
+        }
+        if (
+          await isRefusedLaunchAttempt(
+            issue,
+            this.localCommandRunner,
+            params.awLogDirectoryPath,
+          )
+        ) {
+          await this.issueRepository.updateStatus(
+            project,
+            issue,
+            awaitingWorkspaceStatusOption.id,
           );
           continue;
         }

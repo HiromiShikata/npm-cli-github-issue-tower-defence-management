@@ -245,8 +245,9 @@ describe('RevertOrphanedPreparationUseCase', () => {
     expect(mockIssueRepository.updateStatus.mock.calls[0][0]).toBe(mockProject);
     expect(mockIssueRepository.updateStatus.mock.calls[0][1]).toBe(stuckIssue);
     expect(mockIssueRepository.updateStatus.mock.calls[0][2]).toBe('1');
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(2);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][0]).toBe('sh');
+    expect(mockLocalCommandRunner.runCommand.mock.calls[1][0]).toBe('ps');
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][1]).toEqual([
       '-c',
       'pgrep -fa "claude-agent.*$1"',
@@ -1571,8 +1572,9 @@ describe('RevertOrphanedPreparationUseCase', () => {
       thresholdForAutoReject: 3,
     });
 
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(2);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][0]).toBe('sh');
+    expect(mockLocalCommandRunner.runCommand.mock.calls[1][0]).toBe('ps');
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][1]).toEqual([
       '-c',
       'check $1',
@@ -1598,6 +1600,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
     });
     mockLocalCommandRunner.runCommand
       .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 })
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 })
       .mockResolvedValueOnce({
         stdout: 'found',
         stderr: '',
@@ -1721,6 +1724,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
         stderr: '',
         exitCode: 0,
       })
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 })
       .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
@@ -1733,7 +1737,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
     });
 
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(3);
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(4);
     expect(mockLocalCommandRunner.runCommand.mock.calls[1]).toEqual([
       'sh',
       [
@@ -1873,11 +1877,10 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValueOnce({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 })
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 })
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
     await useCase.run({
@@ -1889,7 +1892,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
     });
 
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(3);
   });
 
   it('should substitute {URL} placeholder with the issue URL in the check command', async () => {
@@ -4439,7 +4442,10 @@ describe('RevertOrphanedPreparationUseCase', () => {
       comments: Comment[],
       thresholdForAutoReject: number,
     ) => {
-      const stuckIssue = createMockIssue({ url: issueUrl, status: 'Preparation' });
+      const stuckIssue = createMockIssue({
+        url: issueUrl,
+        status: 'Preparation',
+      });
       mockIssueRepository.getAllIssues.mockResolvedValue({
         project: mockProject,
         issues: [stuckIssue],
@@ -4461,7 +4467,9 @@ describe('RevertOrphanedPreparationUseCase', () => {
       dispatchingRunner({
         configuredCheckExitCode: 1,
         processTable: `/bin/bash /home/hiromi/git/secretary/machine/sk/aw ${issueUrl} general claude-opus-5-6\n`,
-        logs: { [logFile('20261227_101814')]: `Dispatch started\n${refusedLine}\n` },
+        logs: {
+          [logFile('20261227_101814')]: `Dispatch started\n${refusedLine}\n`,
+        },
       });
 
       await runWithStuckIssue([], 3);
@@ -4474,7 +4482,9 @@ describe('RevertOrphanedPreparationUseCase', () => {
       dispatchingRunner({
         configuredCheckExitCode: 1,
         processTable: '',
-        logs: { [logFile('20261227_101814')]: `Dispatch started\n${refusedLine}\n` },
+        logs: {
+          [logFile('20261227_101814')]: `Dispatch started\n${refusedLine}\n`,
+        },
       });
 
       await runWithStuckIssue([], 3);
@@ -4488,15 +4498,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       dispatchingRunner({
         configuredCheckExitCode: 1,
         processTable: '',
-        logs: { [logFile('20261227_083111')]: `Dispatch started\n${finishedLine}\n` },
+        logs: {
+          [logFile('20261227_083111')]: `Dispatch started\n${finishedLine}\n`,
+        },
       });
-      const priorRejection = (content: string): Comment =>
-        ({
-          id: 0,
-          author: 'umino-bot',
-          content,
-          createdAt: new Date(),
-        }) as unknown as Comment;
+      const priorRejection = (content: string): Comment => ({
+        author: 'umino-bot',
+        content,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
 
       await runWithStuckIssue(
         [

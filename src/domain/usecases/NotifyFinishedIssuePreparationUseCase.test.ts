@@ -9226,13 +9226,11 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       mockIssueRepository.get.mockResolvedValue(issue);
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         createMockComment({
-          content:
-            'Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT',
+          content: 'Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT',
           createdAt: new Date(Date.now() - 90 * 60 * 1000),
         }),
         createMockComment({
-          content:
-            'Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT',
+          content: 'Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT',
           createdAt: new Date(Date.now() - 30 * 60 * 1000),
         }),
       ]);
