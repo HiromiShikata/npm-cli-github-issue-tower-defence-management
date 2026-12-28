@@ -114,6 +114,12 @@ type FetchState = {
   addResponse: 'empty' | 'stories';
   rejectWrites: boolean;
   renameNetworkFailure: boolean;
+  renameNetworkFailureStoryOptionIds?: string[];
+  failNextStoryListFetch?: boolean;
+  serverListNameAfterAccepted?: {
+    storyOptionId: string;
+    storyName: string;
+  };
 };
 
 const installFetch = (state: FetchState): jest.Mock => {
@@ -151,12 +157,31 @@ const installFetch = (state: FetchState): jest.Mock => {
             : response({});
         }
         if (url === '/api/renamestory') {
-          if (state.renameNetworkFailure) throw new TypeError('offline rename');
+          if (
+            state.renameNetworkFailure ||
+            state.renameNetworkFailureStoryOptionIds?.includes(
+              String(body.storyOptionId),
+            )
+          )
+            throw new TypeError('offline rename');
           state.serverStories = state.serverStories.map((story) =>
             story.storyOptionId === body.storyOptionId
               ? { ...story, storyName: String(body.newName) }
               : story,
           );
+          if (
+            state.serverListNameAfterAccepted?.storyOptionId ===
+            body.storyOptionId
+          ) {
+            state.serverStories = state.serverStories.map((story) =>
+              story.storyOptionId === body.storyOptionId
+                ? {
+                    ...story,
+                    storyName: state.serverListNameAfterAccepted?.storyName ?? story.storyName,
+                  }
+                : story,
+            );
+          }
           state.requests.push({ url, body });
           return response({});
         }
@@ -165,8 +190,13 @@ const installFetch = (state: FetchState): jest.Mock => {
         return response({});
       }
       if (url === '/api/projects') return response({ pjcodes: ['demo'] });
-      if (url.endsWith('/list.json'))
+      if (url.endsWith('/list.json')) {
+        if (state.failNextStoryListFetch && url.includes('/stories/')) {
+          state.failNextStoryListFetch = false;
+          throw new TypeError('story list unavailable');
+        }
         return response(storyPayload(state.serverStories));
+      }
       if (url.includes('/lists'))
         return response({
           revision: 1,
@@ -464,5 +494,145 @@ describe('ConsolePage story write recovery', () => {
         }),
       }),
     );
+  });
+
+  it('delivers a renamed story and an added story after an offline reload and refreshes later server changes', async () => {
+    const state: FetchState = {
+      serverStories: [...initialStories],
+      requests: [],
+      attemptedRequests: [],
+      addResponse: 'empty',
+      rejectWrites: false,
+      renameNetworkFailure: false,
+    };
+    const firstView = await renderStories(state);
+    jest.useFakeTimers();
+    await submitRename(firstView, 'Existing story', 'Offline renamed story');
+    await submitAdd(firstView, 'Offline added story');
+    await deliverQueuedWrites();
+    await expectHeldWrite(state, 2);
+    firstView.unmount();
+    mockConnectivityControls.online = false;
+    const secondView = await renderStories(state);
+    jest.useFakeTimers();
+    await act(async () => mockConnectivityControls.setOnline?.(true));
+    await deliverQueuedWrites();
+    await waitFor(() =>
+      expect(state.requests.filter(({ url }) => url === '/api/addstory')).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(state.requests.filter(({ url }) => url === '/api/renamestory')).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(secondView.getByText('Offline renamed story')).toBeInTheDocument(),
+    );
+    expect(secondView.getAllByText('Offline added story')).toHaveLength(1);
+    secondView.unmount();
+    state.serverStories = state.serverStories.map((story) =>
+      story.storyOptionId === 'existing-story'
+        ? { ...story, storyName: 'Server changed name' }
+        : story,
+    );
+    const refreshedView = await renderStories(state);
+    expect(refreshedView.getByText('Server changed name')).toBeInTheDocument();
+    expect(refreshedView.queryByText('Offline renamed story')).toBeNull();
+    expect(refreshedView.getAllByText('Offline added story')).toHaveLength(1);
+    const addedRow = storyRow(refreshedView, 'Offline added story');
+    fireEvent.click(
+      within(addedRow).getByRole('button', { name: 'More options' }),
+    );
+    expect(refreshedView.getByRole('menuitem', { name: 'Rename' })).toBeEnabled();
+  });
+
+  it('restores the old server name after an offline reload and definitive rejection', async () => {
+    const state: FetchState = {
+      serverStories: [...initialStories],
+      requests: [],
+      attemptedRequests: [],
+      addResponse: 'empty',
+      rejectWrites: false,
+      renameNetworkFailure: false,
+    };
+    const firstView = await renderStories(state);
+    jest.useFakeTimers();
+    await submitRename(firstView, 'Existing story', 'Rejected after reload');
+    await deliverQueuedWrites();
+    await expectHeldWrite(state, 1);
+    firstView.unmount();
+    mockConnectivityControls.online = false;
+    const secondView = await renderStories(state);
+    state.rejectWrites = true;
+    jest.useFakeTimers();
+    await act(async () => mockConnectivityControls.setOnline?.(true));
+    await deliverQueuedWrites();
+    await waitFor(() =>
+      expect(secondView.getByText('Existing story')).toBeInTheDocument(),
+    );
+    expect(secondView.queryByText('Rejected after reload')).toBeNull();
+  });
+
+  it('keeps two renamed stories visible when only the first reconnect delivery succeeds', async () => {
+    const state: FetchState = {
+      serverStories: [
+        ...initialStories,
+        {
+          storyName: 'Second story',
+          storyOptionId: 'second-story',
+          color: 'RED',
+          description: 'Second description',
+        },
+      ],
+      requests: [],
+      attemptedRequests: [],
+      addResponse: 'empty',
+      rejectWrites: false,
+      renameNetworkFailure: false,
+      renameNetworkFailureStoryOptionIds: ['second-story'],
+    };
+    const view = await renderStories(state);
+    jest.useFakeTimers();
+    await submitRename(view, 'Existing story', 'First new name');
+    await submitRename(view, 'Second story', 'Second new name');
+    await deliverQueuedWrites();
+    await expectHeldWrite(state, 2);
+    jest.useFakeTimers();
+    await act(async () => mockConnectivityControls.setOnline?.(true));
+    await deliverQueuedWrites();
+    await waitFor(() =>
+      expect(state.requests.filter(({ url }) => url === '/api/renamestory')).toHaveLength(1),
+    );
+    await waitFor(() =>
+      expect(
+        state.attemptedRequests.filter(({ url, body }) =>
+          url === '/api/renamestory' && body.storyOptionId === 'second-story',
+        ),
+      ).toHaveLength(1),
+    );
+    expect(view.getByText('First new name')).toBeInTheDocument();
+    expect(view.getByText('Second new name')).toBeInTheDocument();
+  });
+
+  it('keeps the accepted rename visible when the following story list fetch fails', async () => {
+    const state: FetchState = {
+      serverStories: [...initialStories],
+      requests: [],
+      attemptedRequests: [],
+      addResponse: 'empty',
+      rejectWrites: false,
+      renameNetworkFailure: false,
+    };
+    const view = await renderStories(state);
+    jest.useFakeTimers();
+    await submitRename(view, 'Existing story', 'Accepted rename');
+    await deliverQueuedWrites();
+    await expectHeldWrite(state, 1);
+    state.failNextStoryListFetch = true;
+    jest.useFakeTimers();
+    await act(async () => mockConnectivityControls.setOnline?.(true));
+    await deliverQueuedWrites();
+    await waitFor(() =>
+      expect(state.requests.filter(({ url }) => url === '/api/renamestory')).toHaveLength(1),
+    );
+    expect(view.getByText('Accepted rename')).toBeInTheDocument();
   });
 });
