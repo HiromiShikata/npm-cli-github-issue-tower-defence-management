@@ -5,6 +5,7 @@ import {
 } from './inboundCandidateSearchTerms';
 
 export type CounterpartyKey =
+  | { kind: 'emailAddress'; value: string }
   | { kind: 'emailDomain'; value: string }
   | { kind: 'platformDealNumber'; value: string }
   | { kind: 'platformRoomId'; value: string }
@@ -13,6 +14,9 @@ export type CounterpartyKey =
 export type RecordedCounterpartyKey = {
   key: CounterpartyKey;
   recordedAtIso: string;
+  sentAtIso?: string;
+  commentCreatedAtIso?: string;
+  recipientAddress?: string;
 };
 export type CounterpartyReply = {
   key: CounterpartyKey;
@@ -24,6 +28,7 @@ export type CounterpartyRecordTask = {
   body?: string;
   recordedCounterpartyKeys?: readonly RecordedCounterpartyKey[];
   replies?: readonly CounterpartyReply[];
+  labels?: string[];
 };
 
 export const PUBLIC_WEBMAIL_DOMAINS: readonly string[] = [
@@ -236,12 +241,21 @@ export const counterpartyRecordOwnerIssueUrls = (
     (task.recordedCounterpartyKeys ?? []).map((record) => ({
       issueUrl: task.issueUrl,
       key: `${record.key.kind}:${record.key.value}`,
-      time: Date.parse(record.recordedAtIso),
+      time: Date.parse(record.sentAtIso ?? record.recordedAtIso),
+      createdAt: Date.parse(record.commentCreatedAtIso ?? record.recordedAtIso),
+      recipientAddress: record.recipientAddress,
     })),
   );
   const latestMentionTimeByUrl = new Map<string, number>();
   for (const mention of mentions) {
-    if (mention.time > receipt || !messageKeys.has(mention.key)) continue;
+    if (
+      mention.time > receipt ||
+      mention.createdAt > receipt ||
+      (mention.recipientAddress !== undefined &&
+        mention.recipientAddress !== message.senderAddress.toLowerCase()) ||
+      !messageKeys.has(mention.key)
+    )
+      continue;
     const previous = latestMentionTimeByUrl.get(mention.issueUrl);
     if (previous === undefined || mention.time > previous)
       latestMentionTimeByUrl.set(mention.issueUrl, mention.time);

@@ -30,6 +30,7 @@ export type CandidateTask = {
   waitsForCounterpartyFollowUp?: boolean;
   recipientRecordedSentMessageIds?: string[];
   mentionExcerpts?: string[];
+  labels?: string[];
 };
 
 export type InboundDestination =
