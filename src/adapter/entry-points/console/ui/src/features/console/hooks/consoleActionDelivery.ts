@@ -793,6 +793,10 @@ const deliverConsoleActionRequest = async (
       body: JSON.stringify({
         ...action.requestBody,
         actionId: action.id,
+        ...(action.apiPath === '/api/triage' ||
+        action.apiPath === CREATE_ISSUE_OPERATION_PATH
+          ? { acceptsInProgress: true }
+          : {}),
         ...(action.apiPath === CREATE_ISSUE_OPERATION_PATH
           ? { enqueuedAgeMs: Date.now() - action.enqueuedAt }
           : {}),
@@ -933,13 +937,13 @@ export const deliverPersistedConsoleAction = async (
     submitKeepalive = keepalive;
     const result = await deliverUntilAnsweredOrOffline(action);
     acceptedSubmitIds.delete(action.id);
-      notifyConsoleActionQueueChanged();
+    notifyConsoleActionQueueChanged();
     removePersistedConsoleAction(action.id, 'delivered');
     return result;
   } catch (error) {
-      if (acceptedSubmitIds.delete(action.id)) {
-        notifyConsoleActionQueueChanged();
-      }
+    if (acceptedSubmitIds.delete(action.id)) {
+      notifyConsoleActionQueueChanged();
+    }
     inFlightActionIds.delete(action.id);
     throw error;
   }

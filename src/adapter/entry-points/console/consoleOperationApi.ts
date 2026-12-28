@@ -156,7 +156,7 @@ const ok = (): ConsoleOperationResponse => ({
 const inMemoryActionRecords = new Map<string, ConsoleActionRecord>();
 const pendingActionResults = new Map<
   string,
-  Promise<{ statusCode: number; body: unknown }>
+  Promise<ConsoleOperationResponse>
 >();
 const isHttpStatusError = (error: unknown): error is { status: number } =>
   error !== null &&
@@ -2646,9 +2646,9 @@ export const runConsoleOperationOnce = async (
   actionId: unknown,
   operation: (
     attemptContext: ConsoleOperationContext,
-  ) => Promise<{ statusCode: number; body: unknown }> | null,
+  ) => Promise<ConsoleOperationResponse> | null,
   options: ConsoleOperationOnceOptions = { markDuplicate: true },
-): Promise<{ statusCode: number; body: unknown } | null> => {
+): Promise<ConsoleOperationResponse | null> => {
   if (!isNonEmptyString(actionId) || context.actionOnceClaimed === true) {
     return operation(context);
   }
@@ -2756,9 +2756,8 @@ export const runConsoleOperationOnce = async (
       if (operationResult === null) {
         throw new Error('operation returned no response');
       }
-      const response = await operationResult;
-      recordActionResult(response);
-      return response;
+      recordActionResult(operationResult);
+      return operationResult;
     });
   pendingActionResults.set(actionId, promise);
   try {
@@ -3096,7 +3095,10 @@ export const handleActionStatus = async (
     };
   }
   if (pendingActionResults.has(actionId)) {
-    return { statusCode: 200, body: { ok: true, state: 'in_progress' } };
+    return {
+      statusCode: 200,
+      body: { ok: true, state: 'in_progress', actionId },
+    };
   }
   const stored = readStoredActionRecordFor(context, actionId);
   if (

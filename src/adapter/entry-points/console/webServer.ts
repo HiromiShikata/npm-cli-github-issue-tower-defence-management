@@ -114,6 +114,7 @@ import {
 import {
   type ConsoleIssueRepositoryResolver,
   type ConsoleOperationContext,
+  type ConsoleOperationResponse,
   type ConsoleProjectBinding,
   type ConsolePjcodeValidator,
   type ConsoleProjectRepositoryResolver,
@@ -1778,7 +1779,8 @@ const queueConsoleItemOperation = <T>(
   const identifiers = itemOperationIdentifiersOf(body);
   if (identifiers.length === 0) return operation();
   const previous = identifiers.map(
-    (identifier) => consoleItemOperationQueues.get(identifier) ?? Promise.resolve(),
+    (identifier) =>
+      consoleItemOperationQueues.get(identifier) ?? Promise.resolve(),
   );
   const queued = Promise.all(previous).then(operation);
   const lane = queued.then(
@@ -1822,7 +1824,9 @@ const dispatchOperation = (
     case '/api/upload':
       return handleAttachmentUpload(context, body);
     case '/api/createissue':
-      return queueConsoleItemOperation(body, () => handleCreateIssue(context, body));
+      return queueConsoleItemOperation(body, () =>
+        handleCreateIssue(context, body),
+      );
     case '/api/createtaskstatus':
       return handleCreateTaskStatus(context, body);
     case '/api/actionstatus':
@@ -2095,20 +2099,14 @@ const handleOperationApi = async (
           body: current.body.result,
         };
       }
-      const executeOperation = (): Promise<{
-        statusCode: number;
-        body: unknown;
-      } | null> =>
-        runConsoleOperationOnce(
-          context,
-          body.actionId,
-          (attemptContext) =>
-            dispatchOperation(
-              attemptContext,
-              options.resolveGithubToken ?? null,
-              requestPath,
-              body,
-            ),
+      const executeOperation = (): Promise<ConsoleOperationResponse | null> =>
+        runConsoleOperationOnce(context, body.actionId, (attemptContext) =>
+          dispatchOperation(
+            attemptContext,
+            options.resolveGithubToken ?? null,
+            requestPath,
+            body,
+          ),
         );
       if (actionStateOf(current.body) === 'completed') {
         const result = await executeOperation();
@@ -2117,6 +2115,11 @@ const handleOperationApi = async (
       }
       void executeOperation().then((result) => {
         if (result === null) return;
+        if (result.backgroundTask !== undefined) {
+          void result.backgroundTask.catch((error: unknown) =>
+            console.error('[console-operation] background task failed:', error),
+          );
+        }
         receipt?.writeCompleted(
           result.statusCode,
           result.statusCode >= 400 ||
@@ -2144,6 +2147,11 @@ const handleOperationApi = async (
         return null;
       }
       const result = dispatched;
+      if (result.backgroundTask !== undefined) {
+        void result.backgroundTask.catch((error: unknown) =>
+          console.error('[console-operation] background task failed:', error),
+        );
+      }
       if (result.statusCode >= 400 && result.statusCode < 500) {
         const errorMsg =
           typeof result.body === 'object' &&

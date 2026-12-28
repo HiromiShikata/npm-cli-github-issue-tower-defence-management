@@ -56,6 +56,7 @@ export const deliveryKeyOf = (entry: PersistentSubmitEntry): string => {
   ) {
     return 'story';
   }
+  if (!('apiPath' in entry)) return 'story';
   return entry.id;
 };
 
@@ -88,11 +89,16 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
     isDeferral,
   } = options;
   let activeFlush: Promise<PersistentSubmitFlushOutcome> | null = null;
+  let startActiveFlush: (() => void) | null = null;
 
   const runFlush = async (
     listeners: PersistentSubmitFlushOptions<T>,
   ): Promise<PersistentSubmitFlushOutcome> => {
     const deferredIds = new Set<string>();
+    const activeKeys = new Set<string>();
+    let offline = false;
+    let resolveFlush: ((outcome: PersistentSubmitFlushOutcome) => void) | null =
+      null;
     const runLane = async (
       key: string,
     ): Promise<PersistentSubmitFlushOutcome> => {
@@ -134,7 +140,7 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
     };
-    for (;;) {
+    const startAvailableLanes = (): void => {
       const nextKeys = [
         ...new Set(
           store
@@ -143,17 +149,42 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
             .map((entry) => deliveryKeyOf(entry)),
         ),
       ];
-      if (nextKeys.length === 0) return 'drained';
-      const nextOutcomes = await Promise.all(
-        nextKeys.map((key) => runLane(key)),
-      );
-      if (nextOutcomes.includes('offline')) return 'offline';
-    }
+      for (const key of nextKeys) {
+        if (activeKeys.has(key)) continue;
+        activeKeys.add(key);
+        void runLane(key).then((outcome) => {
+          activeKeys.delete(key);
+          if (outcome === 'offline') offline = true;
+          if (!offline) startAvailableLanes();
+          if (activeKeys.size === 0) {
+            const hasPending = store
+              .load()
+              .some((entry) => isPending(entry) && !deferredIds.has(entry.id));
+            if (!hasPending) {
+              resolveFlush?.(offline ? 'offline' : 'drained');
+              resolveFlush = null;
+            }
+          }
+        });
+      }
+    };
+    startActiveFlush = startAvailableLanes;
+    return new Promise<PersistentSubmitFlushOutcome>((resolve) => {
+      resolveFlush = resolve;
+      startAvailableLanes();
+      if (activeKeys.size === 0) {
+        resolveFlush('drained');
+        resolveFlush = null;
+      }
+    }).finally(() => {
+      if (startActiveFlush === startAvailableLanes) startActiveFlush = null;
+    });
   };
 
   return {
     enqueue: (entry: T): void => {
       store.save([...store.load(), entry]);
+      startActiveFlush?.();
     },
     flush: (
       flushOptions: PersistentSubmitFlushOptions<T> = {},
