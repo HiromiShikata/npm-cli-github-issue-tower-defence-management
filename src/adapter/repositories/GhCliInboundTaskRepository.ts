@@ -40,6 +40,10 @@ import { GitHubSearchPacer } from './GitHubSearchPacer';
 import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import {
   counterpartyKeysInRecordText,
+  PORTAL_RELAY_DOMAINS,
+  PUBLIC_WEBMAIL_DOMAINS,
+  SERVICE_DOMAINS,
+  organizationLabelOfDomain,
   recipientAddressesInSendRecordText,
   type CounterpartyKey,
   type CounterpartyRecordTask,
@@ -51,6 +55,17 @@ const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
 const SEARCH_QUERY_MAX_TERMS = 6;
 const SEARCH_QUERY_MAX_LENGTH = 256;
+
+const isOrganizationLabelSearchable = (
+  domain: string,
+  ownDomains: readonly string[],
+): boolean =>
+  ![
+    ...PUBLIC_WEBMAIL_DOMAINS,
+    ...SERVICE_DOMAINS,
+    ...PORTAL_RELAY_DOMAINS,
+    ...ownDomains,
+  ].some((excludedDomain) => excludedDomain.toLowerCase() === domain);
 
 const searchTermChunksOf = (
   prefix: string,
@@ -143,6 +158,15 @@ const sendRecordCounterpartyKeysOf = (
 ): CounterpartyKey[] => {
   const formSiteDomains = [
     ...text.matchAll(/Channel:\s*https?:\/\/(?:www\.)?([^/\s]+)/gi),
+    ...text
+      .split('\n')
+      .flatMap((line) =>
+        /(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z|\d{2}:\d{2}:\d{2}Z)/.test(
+          line,
+        ) && line.includes('フォーム')
+          ? [...line.matchAll(/https?:\/\/(?:www\.)?([^/\s]+)/gi)]
+          : [],
+      ),
   ].map((match) => `ドメイン: ${match[1]}`);
   return counterpartyKeysInRecordText(
     [text.replace(URL_PATTERN, ' '), ...formSiteDomains].join('\n'),
@@ -496,7 +520,6 @@ const itemMentionsTerm = (
 };
 
 export class GhCliInboundTaskRepository implements InboundTaskRepository {
-  private readonly timedBodyPiecesByUrl = new Map<string, TimedRecordText[]>();
   private readonly recentOpenIssueItemsCache = new Map<
     string,
     Promise<SearchItem[]>
@@ -688,7 +711,20 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     keys: readonly CounterpartyKey[],
     ownDomains: readonly string[],
   ): Promise<CounterpartyRecordTask[]> {
-    const terms = [...new Set(keys.map((key) => key.value))];
+    const terms = [
+      ...new Set(
+        keys.flatMap((key) =>
+          key.kind === 'emailDomain'
+            ? [
+                key.value,
+                ...(isOrganizationLabelSearchable(key.value, ownDomains)
+                  ? [organizationLabelOfDomain(key.value)]
+                  : []),
+              ].filter((term): term is string => term !== null)
+            : [key.value],
+        ),
+      ),
+    ];
     if (terms.length === 0) return [];
     const items = await this.searchOpenTasksByAnyTerm(
       taskRepository,
@@ -737,14 +773,24 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             ) === index,
         );
         for (const key of sendRecordKeys) {
-          if (
-            keys.some(
+          const matchingRequestedKey =
+            keys.find(
               (requested) =>
                 requested.kind === key.kind && requested.value === key.value,
-            )
-          ) {
+            ) ??
+            (key.kind === 'emailDomain'
+              ? keys.find(
+                  (requested) =>
+                    requested.kind === 'emailDomain' &&
+                    requested.value !== key.value &&
+                    organizationLabelOfDomain(requested.value) !== null &&
+                    organizationLabelOfDomain(requested.value) ===
+                      organizationLabelOfDomain(key.value),
+                )
+              : undefined);
+          if (matchingRequestedKey !== undefined) {
             const recordedCounterpartyKey: RecordedCounterpartyKey = {
-              key,
+              key: matchingRequestedKey,
               recordedAtIso: sendTimeIso,
               sentAtIso: sendTimeIso,
               commentCreatedAtIso: piece.createdAtIso,
@@ -942,7 +988,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           const mentionDecidingBodies = await this.mentionDecidingBodiesOf(
             item.htmlUrl,
             body,
-            item.createdAtIso,
             mentionDecidingBodiesByUrl,
             creationBodyUnknownUrls,
           );
@@ -1145,7 +1190,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   private async mentionDecidingBodiesOf(
     htmlUrl: string,
     currentBody: string,
-    currentCreatedAtIso: string,
     cache: Map<string, string[]>,
     creationBodyUnknownUrls: Set<string>,
   ): Promise<string[]> {
@@ -1210,23 +1254,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           : oldest === null
             ? [currentBody]
             : [oldest.diff];
-    this.timedBodyPiecesByUrl.set(
-      htmlUrl,
-      firstPageTotalCount === 0
-        ? [{ createdAtIso: currentCreatedAtIso, text: currentBody }]
-        : oldest?.diff === null
-          ? [
-              ...edits.flatMap((edit) =>
-                edit.diff === null
-                  ? []
-                  : [{ createdAtIso: edit.createdAtIso, text: edit.diff }],
-              ),
-              { createdAtIso: currentCreatedAtIso, text: currentBody },
-            ]
-          : oldest === null
-            ? [{ createdAtIso: currentCreatedAtIso, text: currentBody }]
-            : [{ createdAtIso: oldest.createdAtIso, text: oldest.diff ?? '' }],
-    );
     if (firstPageTotalCount !== 0 && oldest?.diff === null)
       creationBodyUnknownUrls.add(htmlUrl);
     if (firstPageTotalCount !== 0 && oldest?.diff === null)

@@ -10,6 +10,7 @@ export type CounterpartyKey =
   | { kind: 'emailAddress'; value: string }
   | { kind: 'emailDomain'; value: string }
   | { kind: 'platformDealNumber'; value: string }
+  | { kind: 'dealCode'; value: string }
   | { kind: 'platformRoomId'; value: string }
   | { kind: 'callerPhoneNumber'; value: string }
   | { kind: 'companyName'; value: string };
@@ -129,7 +130,7 @@ const roleSenderPrefixes = [
   'support',
 ];
 
-const isRoleSenderAddress = (address: string): boolean => {
+export const isRoleSenderAddress = (address: string): boolean => {
   const localPart = address.match(/^([^@\s]+)@/)?.[1]?.toLowerCase() ?? '';
   return roleSenderPrefixes.some(
     (prefix) =>
@@ -138,7 +139,7 @@ const isRoleSenderAddress = (address: string): boolean => {
   );
 };
 
-const isBulkSenderMessage = (message: InboundMessage): boolean =>
+export const isBulkSenderMessage = (message: InboundMessage): boolean =>
   /^List-Unsubscribe:/m.test(message.originalHeaderText ?? '');
 
 export const counterpartyKeysOfInboundMessage = (
@@ -191,6 +192,11 @@ export const counterpartyKeysOfInboundMessage = (
     if (dealNumber !== null)
       addKey(keys, { kind: 'platformDealNumber', value: dealNumber[1] });
   }
+  if (!message.isSentByMailbox)
+    for (const match of message.subject.matchAll(
+      /(?<![A-Za-z0-9])(?!X[A-Z])[A-Z]{2,4}\d{5,8}(?![A-Za-z0-9])/g,
+    ))
+      addKey(keys, { kind: 'dealCode', value: match[0] });
   if (
     /^【TRANBI】.*交渉ルームに新着メッセージがあります$/.test(message.subject)
   ) {
@@ -442,6 +448,21 @@ export const counterpartyKeysInRecordText = (
         index: match.index,
         key: { kind: 'platformRoomId', value: match[1] ?? match[2] },
       });
+  for (const match of text.matchAll(
+    /(?<![A-Za-z0-9])(?!X[A-Z])[A-Z]{2,4}\d{5,8}(?![A-Za-z0-9])/g,
+  ))
+    if (
+      match.index !== undefined &&
+      isCounterpartyOccurrenceAllowed(
+        text,
+        match.index,
+        match.index + match[0].length,
+      )
+    )
+      found.push({
+        index: match.index,
+        key: { kind: 'dealCode', value: match[0] },
+      });
   for (const match of text.matchAll(phonePattern)) {
     const digits = match[0].replace(/\D/g, '');
     const value = digits.startsWith('81') ? `0${digits.slice(2)}` : digits;
@@ -607,7 +628,13 @@ export const counterpartyRecordOwnerIssueUrls = (
     ),
   );
   const receipt = Date.parse(message.sentAtIso);
-  const mentions = counterpartyRecordMentionsOf(message, tasks, ownDomains);
+  const allMentions = counterpartyRecordMentionsOf(message, tasks, ownDomains);
+  const hasDealCodeKey = [...messageKeys].some((key) =>
+    key.startsWith('dealCode:'),
+  );
+  const mentions = hasDealCodeKey
+    ? allMentions.filter((mention) => mention.key.startsWith('dealCode:'))
+    : allMentions;
   const latestMentionTimeByUrl = new Map<string, number>();
   for (const mention of mentions) {
     if (
@@ -701,7 +728,11 @@ export const counterpartyRecordCandidatesOf = (
 ): CounterpartyRecordCandidate[] => {
   if (counterpartyRecordOwnerIssueUrls(message, tasks, ownDomains).length === 1)
     return [];
-  const mentions = counterpartyRecordMentionsOf(message, tasks, ownDomains);
+  const allMentions = counterpartyRecordMentionsOf(message, tasks, ownDomains);
+  const messageKeys = counterpartyKeysOfInboundMessage(message, ownDomains);
+  const mentions = messageKeys.some((key) => key.kind === 'dealCode')
+    ? allMentions.filter((mention) => mention.key.startsWith('dealCode:'))
+    : allMentions;
   const senderDomain = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
   const senderDomainKey =
     senderDomain === undefined ? null : domainKey(senderDomain, ownDomains);
@@ -715,9 +746,11 @@ export const counterpartyRecordCandidatesOf = (
             mention.recipientAddress?.toLowerCase() !==
               message.senderAddress.toLowerCase(),
         );
-  const messageKeys = counterpartyKeysOfInboundMessage(message, ownDomains);
   const platformKeys = messageKeys.filter(
-    (key) => key.kind === 'platformDealNumber' || key.kind === 'platformRoomId',
+    (key) =>
+      key.kind === 'platformDealNumber' ||
+      key.kind === 'platformRoomId' ||
+      key.kind === 'dealCode',
   );
   const platformMentions = platformKeys.flatMap((key) => {
     const keyValue = `${key.kind}:${key.value}`;
@@ -772,4 +805,39 @@ export const counterpartyRecordCandidatesOf = (
     sendRecordRank:
       time === latestTime ? 'latestBeforeReceipt' : 'earlierBeforeReceipt',
   }));
+};
+
+const ORGANIZATION_SECOND_LEVEL_SUFFIXES = new Set([
+  'co',
+  'or',
+  'ne',
+  'ac',
+  'go',
+  'gr',
+  'ed',
+  'lg',
+  'com',
+  'net',
+  'org',
+]);
+
+export const organizationLabelOfDomain = (domain: string): string | null => {
+  const labels = domain.toLowerCase().split('.').filter(Boolean);
+  if (labels.length < 2) return null;
+  const countryCode = labels.at(-1);
+  if (countryCode !== undefined && /^[a-z]{2}$/.test(countryCode)) {
+    const suffixLabel = labels.at(-2);
+    const organizationLabel =
+      suffixLabel !== undefined &&
+      ORGANIZATION_SECOND_LEVEL_SUFFIXES.has(suffixLabel)
+        ? labels.at(-3)
+        : suffixLabel;
+    return organizationLabel !== undefined && organizationLabel.length >= 5
+      ? organizationLabel
+      : null;
+  }
+  const organizationLabel = labels.at(-2);
+  return organizationLabel !== undefined && organizationLabel.length >= 5
+    ? organizationLabel
+    : null;
 };

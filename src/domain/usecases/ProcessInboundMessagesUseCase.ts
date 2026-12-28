@@ -109,6 +109,8 @@ import {
   isInboundTaskTextMentioningCounterparty,
   counterpartyRecordCandidatesOf,
   counterpartyRecordOwnerIssueUrls,
+  isBulkSenderMessage,
+  isRoleSenderAddress,
   type CounterpartyRecordTask,
 } from '../services/inboundMessage/inboundCounterpartyKey';
 
@@ -1408,35 +1410,10 @@ export class ProcessInboundMessagesUseCase {
       ),
     );
     const keyTermIssueUrls = new Set<string>();
-    const senderLocalPart =
-      message.senderAddress.match(/^([^@\s]+)@/)?.[1]?.toLowerCase() ?? '';
-    const roleSenderPrefixes = [
-      'info',
-      'noreply',
-      'no-reply',
-      'no_reply',
-      'donotreply',
-      'marketing',
-      'newsletter',
-      'notification',
-      'notice',
-      'contact',
-      'system',
-      'token',
-      'accounting',
-      'support',
-    ];
-    const isRoleSender = roleSenderPrefixes.some(
-      (prefix) =>
-        senderLocalPart === prefix ||
-        new RegExp(`^${prefix.replace('-', '\\-')}[-_.+]`).test(
-          senderLocalPart,
-        ),
-    );
     const isKeySenderAddress =
       message.senderAddress.trim() !== '' &&
-      !isRoleSender &&
-      !/^List-Unsubscribe:/m.test(message.originalHeaderText ?? '') &&
+      !isRoleSenderAddress(message.senderAddress) &&
+      !isBulkSenderMessage(message) &&
       !ownMailboxDomains.some(
         (domain) =>
           domain.toLowerCase() ===
