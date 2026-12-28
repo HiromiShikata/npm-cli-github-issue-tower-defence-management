@@ -200,17 +200,20 @@ export const cycleMinutesFromFetchTimestamps = (
 };
 
 export class ProcHostMetricsRepository {
+  private readonly procDirectory: string;
+  private readonly sleep: (milliseconds: number) => Promise<void>;
+  private readonly readDiskBlocks: (rootPath: string) => DiskBlocks;
+  private readonly rootPath: string;
+  private readonly runqueueStateFilePath: string;
+  private readonly readHostnameFn: () => string;
+
   constructor(
-    private readonly procDirectory: string = DEFAULT_PROC_DIRECTORY,
-    private readonly sleep: (milliseconds: number) => Promise<void> = (
-      milliseconds,
-    ) =>
+    procDirectory: string = DEFAULT_PROC_DIRECTORY,
+    sleep: (milliseconds: number) => Promise<void> = (milliseconds) =>
       new Promise((resolve) => {
         setTimeout(resolve, milliseconds);
       }),
-    private readonly readDiskBlocks: (rootPath: string) => DiskBlocks = (
-      rootPath,
-    ) => {
+    readDiskBlocks: (rootPath: string) => DiskBlocks = (rootPath) => {
       const stats = fs.statfsSync(rootPath);
       return {
         blocks: Number(stats.blocks),
@@ -218,15 +221,22 @@ export class ProcHostMetricsRepository {
         bavail: Number(stats.bavail),
       };
     },
-    private readonly rootPath: string = DEFAULT_ROOT_PATH,
-    private readonly runqueueStateFilePath: string = path.join(
+    rootPath: string = DEFAULT_ROOT_PATH,
+    runqueueStateFilePath: string = path.join(
       process.env.XDG_RUNTIME_DIR && process.env.XDG_RUNTIME_DIR !== ''
         ? process.env.XDG_RUNTIME_DIR
-        : `/run/user/${process.getuid()}`,
+        : `/run/user/${process.getuid ? process.getuid() : 0}`,
       'cpu-runqueue.state',
     ),
-    private readonly readHostnameFn: () => string = os.hostname,
-  ) {}
+    readHostnameFn: () => string = os.hostname,
+  ) {
+    this.procDirectory = procDirectory;
+    this.sleep = sleep;
+    this.readDiskBlocks = readDiskBlocks;
+    this.rootPath = rootPath;
+    this.runqueueStateFilePath = runqueueStateFilePath;
+    this.readHostnameFn = readHostnameFn;
+  }
 
   readMemoryUsedPercent = (): number =>
     parseMemoryUsedPercent(
@@ -290,7 +300,7 @@ export class ProcHostMetricsRepository {
 
   readHostname = (): string | null => {
     try {
-      return (this.readHostnameFn ?? os.hostname)();
+      return this.readHostnameFn();
     } catch {
       return null;
     }

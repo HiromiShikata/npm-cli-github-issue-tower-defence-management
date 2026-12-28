@@ -100,6 +100,8 @@ const PROJECT_COLUMNS: ProjectColumn[] = [
 const PROJECT_COLUMN_WIDTH = 2;
 const projectColumnWidth = (column: ProjectColumn): number =>
   column.header === 'pp' ? 3 : PROJECT_COLUMN_WIDTH;
+const projectColumnCap = (column: ProjectColumn): number =>
+  column.header === 'pp' ? 999 : 99;
 
 const PREPARATION_COLUMN_WIDTH = 3;
 
@@ -247,7 +249,7 @@ export const formatMachineStatusLines = (
       machineStatus?.hostname ?? '',
     ),
     ...remoteRows.map((remote) =>
-      deriveServerRowLabel(remote.hostname, remote.name),
+      deriveServerRowLabel(remote.hostname ?? null, remote.name),
     ),
   ];
   const nameWidth = Math.max(4, ...rowNames.map((name) => [...name].length));
@@ -318,12 +320,10 @@ export const formatMachineStatusLines = (
   const freshRunqueue = (
     status: ComposeDashboardMachineStatus | ComposeDashboardRemoteMachine,
   ): ComposeDashboardRunqueue | null => {
-    const runqueue = status.runqueue ?? null;
-    const capturedAtMs = status.capturedAtMs ?? null;
+    const runqueue: ComposeDashboardRunqueue | null = status.runqueue ?? null;
+    const capturedAtMs: number | null = status.capturedAtMs ?? null;
     if (runqueue === null || capturedAtMs === null) return null;
-    return composedAtMs - runqueue.epochSeconds * 1000 > 5000
-      ? null
-      : runqueue;
+    return capturedAtMs - runqueue.epochSeconds * 1000 > 5000 ? null : runqueue;
   };
   const mainRunqueue =
     machineStatus === null ? null : freshRunqueue(machineStatus);
@@ -374,7 +374,13 @@ export const formatProjectTotalLine = (
     .filter((row): row is DashboardRow => row !== null);
   const cells = PROJECT_COLUMNS.map((column) => {
     const total = validRows.reduce((sum, row) => sum + row[column.key], 0);
-    return ' ' + padStart(capTwoDigits(total), projectColumnWidth(column));
+    return (
+      ' ' +
+      padStart(
+        String(Math.min(total, projectColumnCap(column))),
+        projectColumnWidth(column),
+      )
+    );
   }).join('');
   const storyColorCells = STORY_COLOR_COLUMNS.map((column) => {
     const total = validRows.reduce((sum, row) => sum + row[column.key], 0);
@@ -427,7 +433,9 @@ export const formatProjectRowLine = (
   const mark = project.row === null ? SEVERITY_BLANK : severityDot(project.row);
   const cells = PROJECT_COLUMNS.map((column, index) => {
     const cell =
-      project.row === null ? '--' : capTwoDigits(project.row[column.key]);
+      project.row === null
+        ? '--'
+        : String(Math.min(project.row[column.key], projectColumnCap(column)));
     return ' ' + padStart(cell, projectColumnWidth(column));
   }).join('');
   const storyColorCells = STORY_COLOR_COLUMNS.map((column) => {

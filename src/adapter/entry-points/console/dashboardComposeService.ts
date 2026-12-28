@@ -48,7 +48,12 @@ export const readRemoteMachineStatus = (
   if (!isRecord(raw) || !Array.isArray(raw.machines)) return null;
   const machines: ComposeDashboardRemoteMachine[] = [];
   for (const entry of raw.machines) {
-    if (!isRecord(entry) || typeof entry.name !== 'string') continue;
+    if (
+      !isRecord(entry) ||
+      typeof entry.name !== 'string' ||
+      entry.name.trim() === ''
+    )
+      continue;
     machines.push({
       name: entry.name,
       reachable: entry.reachable === true,

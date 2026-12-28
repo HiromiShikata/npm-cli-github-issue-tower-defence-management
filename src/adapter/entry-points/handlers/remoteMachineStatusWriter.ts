@@ -545,9 +545,6 @@ export const writeRemoteMachineStatus = async (params: {
       outputPath,
       JSON.stringify({
         capturedAt,
-        hostname: null,
-        runqueue: null,
-        ioPressureSome60: null,
         machines,
       } satisfies RemoteMachineStatusFile),
       reportError,
