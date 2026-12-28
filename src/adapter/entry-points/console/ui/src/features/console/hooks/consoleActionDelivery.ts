@@ -126,6 +126,24 @@ const inFlightPersistedWrites = new Set<Promise<void>>();
 let hydration: Promise<void> | null = null;
 let queueVersion = 0;
 const heldSubmitIds = new Set<string>();
+const persistedSubmitFailureListeners = new Set<
+  (action: ConsoleOfflineQueuedAction, cause: unknown) => void
+>();
+
+export const subscribeConsolePersistedSubmitFailure = (
+  listener: (action: ConsoleOfflineQueuedAction, cause: unknown) => void,
+): (() => void) => {
+  persistedSubmitFailureListeners.add(listener);
+  return () => persistedSubmitFailureListeners.delete(listener);
+};
+
+export const notifyConsolePersistedSubmitFailure = (
+  action: ConsoleOfflineQueuedAction,
+  cause: unknown,
+): void => {
+  for (const listener of persistedSubmitFailureListeners)
+    listener(action, cause);
+};
 
 export type PersistedSubmitFailureHandler = (
   action: ConsoleOfflineQueuedAction,

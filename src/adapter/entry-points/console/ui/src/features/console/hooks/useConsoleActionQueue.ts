@@ -28,6 +28,7 @@ import {
 } from '../logic/actionToast';
 import { clearAllCommentExpandedStates } from '../logic/commentExpandedStorage';
 import { removeDeliveredActionFromErrors } from '../logic/consoleActionErrorsAfterDelivery';
+import type { ConsoleStoryWrite } from '../logic/consoleStoryWrite';
 import {
   type FailedSubmitAutoRetryState,
   type FailedSubmitAutoRetryTrigger,
@@ -40,6 +41,7 @@ import {
 } from '../logic/failedSubmitAutoRetry';
 import { networkRetryDelayMs } from '../logic/networkRetrySchedule';
 import type { PersistentSubmitFailureKind } from '../logic/persistentSubmitQueue';
+import type { ConsoleStoryEntry } from '../logic/types';
 import {
   actionDiagnosticFields,
   diagnoseOfflinePayloadsHeld,
@@ -50,6 +52,7 @@ import {
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
   markPersistedSubmitRateLimited,
+  notifyConsolePersistedSubmitFailure,
   persistConsoleAction,
   persistConsoleActionAndWait,
   queueCountFields,
@@ -75,6 +78,8 @@ export type ConsoleOfflinePayload = {
   apiPath: string;
   requestBody: Record<string, unknown>;
   id?: string;
+  storyWrite?: ConsoleStoryWrite | null;
+  optimisticStory?: ConsoleStoryEntry;
 };
 
 export type ConsoleOfflineQueuedAction = {
@@ -453,6 +458,7 @@ export const useConsoleActionQueue = (
         syncPersistedSubmits();
         return;
       }
+      notifyConsolePersistedSubmitFailure(action, cause);
       const failureHandler = persistedActionFailureHandlersRef.current.get(
         action.id,
       );

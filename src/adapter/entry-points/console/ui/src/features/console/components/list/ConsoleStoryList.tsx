@@ -381,6 +381,7 @@ type ConsoleStoryRowsProps = {
   colorChangeInFlight: string | null;
   colorErrors: Record<string, string>;
   storyWriteInFlight: boolean;
+  optimisticStoryOptionIds?: Set<string>;
   overflowMenuOpenId: string | null;
   storyFieldOptions: ConsoleFieldOption[];
   agentOptions: ConsoleFieldOption[];
@@ -413,6 +414,7 @@ const ConsoleStoryRows = ({
   colorChangeInFlight,
   colorErrors,
   storyWriteInFlight,
+  optimisticStoryOptionIds,
   overflowMenuOpenId,
   storyFieldOptions,
   agentOptions,
@@ -457,6 +459,8 @@ const ConsoleStoryRows = ({
             ? expandedTasksOptionId === entry.storyOptionId
             : (searchOverride ?? expandedBySearch);
         const isOverflowOpen = overflowMenuOpenId === entry.storyOptionId;
+        const isOptimisticStory =
+          optimisticStoryOptionIds?.has(entry.storyOptionId) === true;
         const description = entry.description ?? '';
         return (
           <li key={entry.storyOptionId} className="console-story-list-row">
@@ -502,7 +506,12 @@ const ConsoleStoryRows = ({
                 type="button"
                 className="console-op-button"
                 aria-label="Move up"
-                disabled={isFirst || reorderInProgress || storyWriteInFlight}
+                disabled={
+                  isFirst ||
+                  reorderInProgress ||
+                  storyWriteInFlight ||
+                  isOptimisticStory
+                }
                 onClick={() =>
                   onReorder(
                     entry.storyOptionId,
@@ -517,7 +526,12 @@ const ConsoleStoryRows = ({
                 type="button"
                 className="console-op-button"
                 aria-label="Move down"
-                disabled={isLast || reorderInProgress || storyWriteInFlight}
+                disabled={
+                  isLast ||
+                  reorderInProgress ||
+                  storyWriteInFlight ||
+                  isOptimisticStory
+                }
                 onClick={() =>
                   onReorder(
                     entry.storyOptionId,
@@ -547,7 +561,7 @@ const ConsoleStoryRows = ({
                       type="button"
                       role="menuitem"
                       className="console-story-overflow-option"
-                      disabled={isInFlight}
+                      disabled={isInFlight || isOptimisticStory}
                       onClick={() => onOpenColorPicker(entry.storyOptionId)}
                     >
                       Change color
@@ -556,7 +570,7 @@ const ConsoleStoryRows = ({
                       type="button"
                       role="menuitem"
                       className="console-story-overflow-option"
-                      disabled={storyWriteInFlight}
+                      disabled={storyWriteInFlight || isOptimisticStory}
                       onClick={() => onOpenRename(entry.storyOptionId)}
                     >
                       Rename
@@ -565,7 +579,7 @@ const ConsoleStoryRows = ({
                       type="button"
                       role="menuitem"
                       className="console-story-overflow-option"
-                      disabled={storyWriteInFlight}
+                      disabled={storyWriteInFlight || isOptimisticStory}
                       onClick={() => onOpenDescriptionEdit(entry.storyOptionId)}
                     >
                       Edit description
@@ -575,7 +589,7 @@ const ConsoleStoryRows = ({
                       type="button"
                       role="menuitem"
                       className="console-story-overflow-option console-story-overflow-option--danger"
-                      disabled={storyWriteInFlight}
+                      disabled={storyWriteInFlight || isOptimisticStory}
                       onClick={() => onOpenDeleteConfirm(entry.storyOptionId)}
                     >
                       Delete story
@@ -659,6 +673,7 @@ export type ConsoleStoryListProps = {
   onToggleRowField: (field: ConsoleStoryRowField) => void;
   taskActions: ConsoleStoryTaskActions;
   storyWriteInFlight?: boolean;
+  optimisticStoryOptionIds?: Set<string>;
   now?: number;
   searchQuery?: string;
   onSearchQueryChange?: (query: string) => void;
@@ -704,6 +719,7 @@ export const ConsoleStoryList = ({
   onToggleRowField,
   taskActions,
   storyWriteInFlight = false,
+  optimisticStoryOptionIds,
   now,
   searchQuery = '',
   onSearchQueryChange,
@@ -984,6 +1000,7 @@ export const ConsoleStoryList = ({
           colorChangeInFlight={colorChangeInFlight}
           colorErrors={colorErrors}
           storyWriteInFlight={storyWriteInFlight}
+          optimisticStoryOptionIds={optimisticStoryOptionIds}
           overflowMenuOpenId={overflowMenuOpenId}
           storyFieldOptions={storyFieldOptions}
           agentOptions={agentOptions}
