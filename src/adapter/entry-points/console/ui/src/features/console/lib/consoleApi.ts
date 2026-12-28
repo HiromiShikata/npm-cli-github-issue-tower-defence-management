@@ -1028,6 +1028,9 @@ const postConsoleOperationPayload = async (
   const raw = await readOperationRawBody(response);
   const payload = parseJsonRecord(raw);
   if (!response.ok || payload === null || payload.ok === false) {
+    if (payload === null && raw.length === 0) {
+      JSON.parse(raw);
+    }
     throw new ConsoleOperationRejectedError(
       operationErrorReasonFrom(raw, response.status),
       payload !== null && typeof payload.commentPosted === 'boolean'

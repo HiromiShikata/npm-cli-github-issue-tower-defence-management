@@ -3097,7 +3097,7 @@ export const handleActionStatus = async (
   if (pendingActionResults.has(actionId)) {
     return {
       statusCode: 200,
-      body: { ok: true, state: 'in_progress', actionId },
+      body: { ok: true, state: 'in_progress' },
     };
   }
   const stored = readStoredActionRecordFor(context, actionId);

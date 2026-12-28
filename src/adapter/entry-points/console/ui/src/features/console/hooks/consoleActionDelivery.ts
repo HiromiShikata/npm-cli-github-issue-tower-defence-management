@@ -415,11 +415,6 @@ const releasedPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] =>
       !heldSubmitIds.has(action.id) && !acceptedSubmitIds.has(action.id),
   );
 
-const queuePersistedConsoleActions = (): ConsoleOfflineQueuedAction[] =>
-  loadPersistedConsoleActions().filter(
-    (action) => !heldSubmitIds.has(action.id),
-  );
-
 export const setPersistedConsoleActionsForStory = (
   actions: ConsoleOfflineQueuedAction[],
 ): void => {
@@ -570,6 +565,7 @@ export const removePersistedConsoleAction = (
   id: string,
   reason: PersistedSubmitRemovalReason = 'unspecified',
 ): void => {
+  heldSubmitIds.delete(id);
   const existing = loadPersistedConsoleActions();
   const removed = existing.find((action) => action.id === id);
   const next = existing.filter((action) => action.id !== id);
@@ -944,8 +940,9 @@ export const deliverPersistedConsoleAction = async (
     if (acceptedSubmitIds.delete(action.id)) {
       notifyConsoleActionQueueChanged();
     }
-    inFlightActionIds.delete(action.id);
     throw error;
+  } finally {
+    inFlightActionIds.delete(action.id);
   }
 };
 
@@ -991,9 +988,8 @@ const deliverUntilAnsweredOrOffline = async (
     }
     const status = await askServerActionState(action.id);
     if (status.state === 'in_progress') {
-      if (inProgressWaitedMs >= SUBMIT_IN_PROGRESS_MAX_WAIT_MS) {
-        throw new ConsoleSubmitStillInProgressError();
-      }
+      const remainingWaitMs =
+        SUBMIT_IN_PROGRESS_MAX_WAIT_MS - inProgressWaitedMs;
       const waitResult = await new Promise<'poll' | 'limit'>((resolve) => {
         let settled = false;
         let pollTimer: ReturnType<typeof setTimeout>;
@@ -1011,11 +1007,13 @@ const deliverUntilAnsweredOrOffline = async (
         );
         limitTimer = setTimeout(
           () => settle('limit'),
-          SUBMIT_IN_PROGRESS_MAX_WAIT_MS - inProgressWaitedMs,
+          Math.max(0, remainingWaitMs),
         );
       });
       if (waitResult === 'limit') {
-        throw new ConsoleSubmitStillInProgressError();
+        inProgressWaitedMs = 0;
+        sendNeeded = false;
+        continue;
       }
       inProgressWaitedMs += SUBMIT_STATUS_POLL_INTERVAL_MS;
       sendNeeded = false;
@@ -1067,7 +1065,7 @@ const notifyConsoleActionDelivered = (
 const persistedSubmitQueue =
   createPersistentSubmitQueue<ConsoleOfflineQueuedAction>({
     store: {
-      load: queuePersistedConsoleActions,
+      load: sendableSubmitsInPressOrder,
       save: (actions) =>
         savePersistedConsoleActions(mergeSaveWithHeldSubmits(actions)),
     },

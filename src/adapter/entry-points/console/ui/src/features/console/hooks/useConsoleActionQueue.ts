@@ -1153,7 +1153,6 @@ export const useConsoleActionQueue = (
       window.removeEventListener('online', onWindowOnline);
       window.removeEventListener('pagehide', deliverPending);
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      deliverPending();
     };
   }, [
     appendError,

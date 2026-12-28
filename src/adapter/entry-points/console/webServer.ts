@@ -2087,7 +2087,10 @@ const handleOperationApi = async (
         actionId: body.actionId,
       });
       if (actionStateOf(current.body) === 'in_progress') {
-        return current;
+        return {
+          statusCode: 200,
+          body: { ok: true, state: 'in_progress', actionId: body.actionId },
+        };
       }
       if (
         actionStateOf(current.body) === 'completed' &&
