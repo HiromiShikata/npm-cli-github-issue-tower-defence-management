@@ -21,6 +21,7 @@ import { withDistinctiveNameExtraction } from '../../../domain/usecases/inboundT
 import * as githubAppTokenMinter from './githubAppTokenMinter';
 import * as inboundOperations from './inboundOperations';
 import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePubSubInboundPushSubscription';
+import { NodeFileInboundThreadAnswerRepository } from '../../repositories/NodeFileInboundThreadAnswerRepository';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-inbound-'));
 const originalTokenPath = process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
@@ -96,6 +97,7 @@ const writeConfig = (
             newTaskLabelNames: [],
           },
         ],
+        ownerSenderIds: ['users/1'],
         serve: {
           stateFilePath: path.join(directory, 'serve.json'),
           sweepIntervalMinutes: 15,
@@ -186,6 +188,7 @@ const fakes = (
   ) => Promise<CandidateTask[]> = async () => [],
   messageOverrides: Partial<typeof gmailMessage> = {},
   processedKeys: Set<string> = new Set<string>(),
+  chatSpaceLookup?: (spaceName: string) => Promise<boolean>,
 ) => {
   const message = { ...gmailMessage, ...messageOverrides };
   const logs: string[] = [];
@@ -267,6 +270,9 @@ const fakes = (
           expireTimeIso: '2099-01-01T00:00:00Z',
         }),
       },
+      ...(chatSpaceLookup === undefined
+        ? {}
+        : { chatSpaceRepository: { isDirectMessageSpace: chatSpaceLookup } }),
       stateRepository: {
         load: () => {
           beforeLoad();
@@ -304,6 +310,10 @@ const fakes = (
       logWriter: { write: (line) => logs.push(line) },
       recordIngestResult,
       pendingIngestRecordRepository,
+      ownerSenderIds: ['users/1'],
+      threadAnswerRepository: new NodeFileInboundThreadAnswerRepository(
+        path.join(directory, 'thread-answers.json'),
+      ),
       sleep: async (milliseconds) => {
         sleepCalls.push(milliseconds);
         await nextTurn();
@@ -460,12 +470,32 @@ describe('serveInboundMessageIngest', () => {
     expect(gmailPulls).toBeLessThanOrEqual(7);
   });
 
-  it('does not post the same message again when the serve loop restarts after posting', async () => {
+  it('does not post the same thread-answer message again after the serve loop restarts', async () => {
     const persistedProcessedKeys = new Set<string>();
+    const tokenListJsonPath = path.join(directory, 'thread-answer-tokens.json');
+    fs.writeFileSync(tokenListJsonPath, '[]');
+    const chatDelivery: InboundPushDelivery = {
+      ackId: 'ack-chat-answer',
+      publishTimeIso: '2026-12-13T00:00:00Z',
+      attributes: { 'ce-type': 'google.workspace.chat.message.v1.created' },
+      dataBase64: Buffer.from(
+        JSON.stringify({
+          message: {
+            name: 'spaces/A/messages/ANSWER',
+            sender: { name: 'users/1' },
+            thread: { name: 'spaces/A/threads/T1' },
+            space: { name: 'spaces/A', type: 'ROOM' },
+            createTime: '2026-12-13T00:00:00Z',
+            text: 'answer',
+          },
+        }),
+      ).toString('base64'),
+    };
+    let firstChatPulls = 0;
     const first = fakes(
       async (name) => {
-        if (!name.endsWith('/gmail')) return [];
-        if (firstGmailPulls++ === 0) return [notification('h1')];
+        if (name.endsWith('/gmail')) return [];
+        if (firstChatPulls++ === 0) return [chatDelivery];
         throw Object.assign(new Error('invalid_grant: token revoked'), {
           code: 400,
         });
@@ -479,21 +509,18 @@ describe('serveInboundMessageIngest', () => {
       undefined,
       undefined,
       persistedProcessedKeys,
+      async () => {
+        throw Object.assign(new Error('HTTP 403'), {
+          retryable: false,
+          status: 403,
+          spaceName: 'spaces/A',
+        });
+      },
     );
-    let firstGmailPulls = 0;
-    first.triageRun.mockResolvedValue({
-      rawText: JSON.stringify({
-        judgements: [
-          { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
-        ],
-      }),
-      inputTokens: 1,
-      outputTokens: 1,
-    });
     await expect(
       serveInboundMessageIngest(
         {
-          configFilePath: writeConfig(),
+          configFilePath: writeConfig(tokenListJsonPath),
           projectCode: 'example',
           dryRun: false,
         },
@@ -501,12 +528,13 @@ describe('serveInboundMessageIngest', () => {
         first.factory,
       ),
     ).rejects.toThrow(/consecutive authentication failures/);
-    expect(first.createTask).toHaveBeenCalledTimes(1);
+    expect(first.triageRun).toHaveBeenCalledTimes(1);
 
+    let secondChatPulls = 0;
     const second = fakes(
       async (name) => {
-        if (!name.endsWith('/gmail')) return [];
-        if (secondGmailPulls++ === 0) return [notification('h2')];
+        if (name.endsWith('/gmail')) return [];
+        if (secondChatPulls++ === 0) return [chatDelivery];
         throw Object.assign(new Error('invalid_grant: token revoked'), {
           code: 400,
         });
@@ -520,21 +548,18 @@ describe('serveInboundMessageIngest', () => {
       undefined,
       undefined,
       persistedProcessedKeys,
+      async () => {
+        throw Object.assign(new Error('HTTP 403'), {
+          retryable: false,
+          status: 403,
+          spaceName: 'spaces/A',
+        });
+      },
     );
-    let secondGmailPulls = 0;
-    second.triageRun.mockResolvedValue({
-      rawText: JSON.stringify({
-        judgements: [
-          { messageId: 'm1', category: 'action', candidateIssueUrl: 'new' },
-        ],
-      }),
-      inputTokens: 1,
-      outputTokens: 1,
-    });
     await expect(
       serveInboundMessageIngest(
         {
-          configFilePath: writeConfig(),
+          configFilePath: writeConfig(tokenListJsonPath),
           projectCode: 'example',
           dryRun: false,
         },
@@ -542,7 +567,7 @@ describe('serveInboundMessageIngest', () => {
         second.factory,
       ),
     ).rejects.toThrow(/consecutive authentication failures/);
-    expect(second.createTask).not.toHaveBeenCalled();
+    expect(second.triageRun).not.toHaveBeenCalled();
   }, 120000);
 
   it('waits for the rate-limit window when Gmail batch handling is rate limited', async () => {

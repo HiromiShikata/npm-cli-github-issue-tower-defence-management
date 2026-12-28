@@ -5024,7 +5024,7 @@ describe('GhCliInboundTaskRepository', () => {
         '-F',
         expect.stringMatching(/^body=@.+$/),
         '-f',
-        `assignee=${assigneeLogin}`,
+        `assignees[]=${assigneeLogin}`,
         '-f',
         'labels[]=a',
         '-f',

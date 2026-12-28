@@ -397,45 +397,27 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     });
   });
 
-  it('marks a thread-answer message before posting the next message task', async () => {
+  it('does not record a thread answer again after a run is cut off after recording it', async () => {
     const threadAnswerMessage = chatMessage({
       messageId: 'spaces/A/messages/ANSWER',
       senderAddress: 'users/owner',
-      chatSpaceName: 'spaces/A',
-    });
-    const taskMessage = chatMessage({
-      messageId: 'spaces/A/messages/TASK',
-      senderAddress: 'users/sender',
       chatSpaceName: 'spaces/A',
     });
     const processed = new Set<string>();
     const markProcessed = jest.fn(async (keys: string[]) => {
       keys.forEach((key) => processed.add(key));
     });
-    let firstKeyWasMarkedBeforeTaskPost = false;
-    const createTask = jest.fn(async () => {
-      firstKeyWasMarkedBeforeTaskPost = processed.has(
-        'chat:spaces/A/messages/ANSWER',
-      );
-      return { issueUrl: 'https://github.com/o/r/issues/9', title: 'Task' };
-    });
+    const recordAnswer = jest.fn(async () => undefined);
     const runTriage = jest.fn(async () => ({
       rawText: JSON.stringify({
         judgements: [
-          {
-            messageId: threadAnswerMessage.messageId,
-            category: 'ignore',
-          },
-          {
-            messageId: taskMessage.messageId,
-            category: 'action',
-            candidateIssueUrl: 'new',
-          },
+          { messageId: threadAnswerMessage.messageId, category: 'ignore' },
         ],
       }),
       inputTokens: 1,
       outputTokens: 1,
     }));
+    let cutOff = true;
     const useCase = new ProcessInboundMessagesUseCase({
       triageRepository: { runTriage: withDistinctiveNameExtraction(runTriage) },
       taskRepository: {
@@ -444,7 +426,10 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
         searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
         findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
         commentOnTask: jest.fn(async () => undefined),
-        createTask,
+        createTask: jest.fn(async () => ({
+          issueUrl: 'https://github.com/o/r/issues/9',
+          title: 'Task',
+        })),
       },
       processedStateRepository: {
         isProcessed: async (key) => processed.has(key),
@@ -453,20 +438,72 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
       threadIdOfRfcMessageId: jest.fn(async () => null),
       threadAnswerRepository: {
         readAnswers: async () => [],
-        recordAnswer: jest.fn(async () => undefined),
+        recordAnswer,
+      },
+      chatSpaceRepository: {
+        isDirectMessageSpace: jest.fn(async () => {
+          throw Object.assign(new Error('HTTP 403'), {
+            retryable: false,
+            status: 403,
+            spaceName: 'spaces/A',
+          });
+        }),
       },
     });
 
-    await useCase.execute({
+    const input = {
       project,
       triageModel: 'claude-haiku-5-5',
       criteriaText: 'criteria',
-      messages: [threadAnswerMessage, taskMessage],
+      messages: [threadAnswerMessage],
       ownerSenderIds: ['users/owner'],
       reserveNewTask: () => true,
+      onTriageEnded: () => {
+        if (cutOff) {
+          cutOff = false;
+          throw new Error('simulated cutoff');
+        }
+      },
+    };
+
+    await expect(useCase.execute(input)).rejects.toThrow('simulated cutoff');
+    await useCase.execute(input);
+
+    expect(recordAnswer).toHaveBeenCalledTimes(1);
+    expect(markProcessed).toHaveBeenCalledWith([
+      'chat:spaces/A/messages/ANSWER',
+    ]);
+  });
+
+  it('leaves a failed thread-answer record unprocessed', async () => {
+    const h = harness({
+      messages: [
+        chatMessage({
+          senderAddress: 'users/owner',
+          chatSpaceName: 'spaces/A',
+        }),
+      ],
+      ownerSenderIds: ['users/owner'],
+      spaceLookup: async () => {
+        throw Object.assign(new Error('HTTP 403'), {
+          retryable: false,
+          status: 403,
+          spaceName: 'spaces/A',
+        });
+      },
+      recordAnswerError: new Error('thread answer write failed'),
     });
 
-    expect(createTask).toHaveBeenCalledTimes(1);
-    expect(firstKeyWasMarkedBeforeTaskPost).toBe(true);
+    await expect(h.execute()).resolves.toEqual({
+      outcomes: [
+        {
+          messageKey: 'chat:spaces/A/messages/M1',
+          outcome: 'failed',
+          reason: 'thread answer write failed',
+        },
+      ],
+      triageUsages: [],
+    });
+    expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(false);
   });
 });
