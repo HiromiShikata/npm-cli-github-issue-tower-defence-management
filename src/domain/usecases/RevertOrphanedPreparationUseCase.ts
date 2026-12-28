@@ -173,20 +173,6 @@ export class RevertOrphanedPreparationUseCase {
           );
           continue;
         }
-        if (
-          await isRefusedLaunchAttempt(
-            issue,
-            this.localCommandRunner,
-            params.awLogDirectoryPath ?? null,
-          )
-        ) {
-          await this.issueRepository.updateStatus(
-            project,
-            issue,
-            awaitingWorkspaceStatusOption.id,
-          );
-          continue;
-        }
         const { outcome, comments, ciFailingPrUrl, latestReopenedAt } =
           await this.evaluateOutcome(
             issue,
@@ -211,6 +197,21 @@ export class RevertOrphanedPreparationUseCase {
         if (
           outcome === 'reject' &&
           (await isSignalTerminatedSession(
+            issue,
+            this.localCommandRunner,
+            params.awLogDirectoryPath ?? null,
+          ))
+        ) {
+          await this.issueRepository.updateStatus(
+            project,
+            issue,
+            awaitingWorkspaceStatusOption.id,
+          );
+          continue;
+        }
+        if (
+          outcome === 'reject' &&
+          (await isRefusedLaunchAttempt(
             issue,
             this.localCommandRunner,
             params.awLogDirectoryPath ?? null,

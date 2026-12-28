@@ -751,7 +751,11 @@ export class NotifyFinishedIssuePreparationUseCase {
     }
 
     if (repetition.type === 'sessionInterruptedBeforeCompletion') {
-      if (workflowError === null && !needOwnerConfirmationOrApproval) {
+      if (
+        params.sessionTerminatedBySignal === true &&
+        workflowError === null &&
+        !needOwnerConfirmationOrApproval
+      ) {
         issue.status = AWAITING_WORKSPACE_STATUS_NAME;
         await this.issueRepository.update(issue, project);
         await this.issueRepository.updateStatus(
