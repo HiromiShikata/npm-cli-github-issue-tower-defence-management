@@ -539,3 +539,53 @@ describe('company-name match on a call notice', () => {
     ]);
   });
 });
+
+describe('portal relay company-name routing', () => {
+  it('routes a portal relay reply to the task that sent to the company, not the relay address', async () => {
+    const sendTask = owner('95');
+    const relayAddressTask = owner('96');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...sendTask,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'companyName', value: 'widget' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+            },
+          ],
+          replies: [],
+        },
+        {
+          ...relayAddressTask,
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailDomain', value: 'e-uchina.net' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+              recipientAddress: 'reply@e-uchina.net',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'reply@e-uchina.net',
+        subject:
+          '【ポータル】株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.triageRun).not.toHaveBeenCalled();
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      sendTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      relayAddressTask.issueUrl,
+      expect.any(String),
+    );
+  });
+});
