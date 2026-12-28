@@ -779,7 +779,7 @@ const createRecordedProjectDependencies = (input: {
   storage: RecordedProjectStorage;
   source: { current: ConsoleProjectItemSourceResult };
   loadProject?: () => Promise<ConsoleProject | undefined>;
-  saveProject?: (project: ConsoleProject) => Promise<void>;
+  saveProject?: (projectCode: string, project: ConsoleProject) => Promise<void>;
 }) => {
   const { storage, source } = input;
   return {
@@ -914,6 +914,7 @@ describe('consoleChangeLogAppendProjectItemChanges with a recorded project', () 
         2,
       )('project'),
     ).resolves.toMatchObject({ kind: 'unchanged', latestRevision: 2 });
+    expect(storage.project).toEqual(project);
   });
 
   it('emits the project once and records it when the record file is missing after pruning', async () => {
