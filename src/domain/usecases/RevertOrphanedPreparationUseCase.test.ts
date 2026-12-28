@@ -4834,7 +4834,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
 
   describe('a Preparation issue with no claude worker process', () => {
     const issueUrl = 'https://github.com/user/repo/issues/10';
-    const logDirectory = '/home/hiromi/logs-aw';
+    const logDirectory = '/home/user/logs-aw';
     const logFile = (timestamp: string) =>
       `${logDirectory}/user_repo_10_${timestamp}.log`;
     const refusedLine =
@@ -4908,7 +4908,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
     it('leaves the issue in Preparation and writes no rejection while an aw launcher for the issue is alive waiting for admission', async () => {
       dispatchingRunner({
         configuredCheckExitCode: 1,
-        processTable: `/bin/bash /home/hiromi/git/secretary/machine/sk/aw ${issueUrl} general claude-opus-5-6\n`,
+        processTable: `/bin/bash /home/user/git/secretary/machine/sk/aw ${issueUrl} general claude-opus-5-6\n`,
         logs: {
           [logFile('20261227_101814')]: `Dispatch started\n${refusedLine}\n`,
         },

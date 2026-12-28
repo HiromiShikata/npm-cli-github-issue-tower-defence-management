@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { NodeLocalCommandRunner } from '../../adapter/repositories/NodeLocalCommandRunner';
 
 const ISSUE = { org: 'o', repo: 'r', number: 919 };
-const LOG_DIRECTORY = '/home/hiromi/logs-aw';
+const LOG_DIRECTORY = '/home/user/logs-aw';
 
 const logPath = (timestamp: string): string =>
   `${LOG_DIRECTORY}/o_r_919_${timestamp}`;

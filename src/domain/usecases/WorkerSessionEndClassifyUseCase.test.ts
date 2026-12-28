@@ -1902,7 +1902,8 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         expect(classification.rateLimitRejected).toBe(false);
         expect(classification.promptTooLongOnResume).toBe(false);
         expect(classification.sessionErrorLine).toBeNull();
-        expect(classification.turnNotCompleted).toBe(false);
+        expect(classification.turnNotCompleted).toBe(true);
+        expect(classification.terminatedBySignal).toBe(false);
         expect(
           workerSessionFailureStreakRepository.storedStreakOf(issueUrl),
         ).toBeNull();
@@ -1911,6 +1912,59 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         );
       },
     );
+  });
+
+  describe('signal termination evidence', () => {
+    it.each([
+      'Claude command finished with exit code: 129',
+      'Claude command finished with exit code: 130',
+      'Claude command finished with exit code: 137',
+      'Claude command finished with exit code: 143',
+      'Codex command finished with exit code: 143',
+      'Worker scope general ended with exit code 130',
+    ])('classifies %s as signal termination', async (endingLine) => {
+      const { classification } = await classifyWorkerSessionEnd({
+        logLines: ['earlier output', endingLine],
+        storedStreak: null,
+        sessionWasResumed: false,
+        missingAgentNameReported: false,
+      });
+
+      expect(classification.terminatedBySignal).toBe(true);
+    });
+
+    it.each([
+      'Claude command finished with exit code: 0',
+      'Codex command finished with exit code: 1',
+      'Worker scope general ended with exit code 1',
+      'prefix Claude command finished with exit code: 143',
+    ])('does not classify %s as signal termination', async (endingLine) => {
+      const { classification } = await classifyWorkerSessionEnd({
+        logLines: ['earlier output', endingLine],
+        storedStreak: null,
+        sessionWasResumed: false,
+        missingAgentNameReported: false,
+      });
+
+      expect(classification.terminatedBySignal).toBe(false);
+    });
+
+    it('only considers the last 20 lines for signal termination evidence', async () => {
+      const logLines = Array.from(
+        { length: 21 },
+        (_, index) => `line ${index}`,
+      );
+      logLines[0] = 'Claude command finished with exit code: 143';
+
+      const { classification } = await classifyWorkerSessionEnd({
+        logLines,
+        storedStreak: null,
+        sessionWasResumed: false,
+        missingAgentNameReported: false,
+      });
+
+      expect(classification.terminatedBySignal).toBe(false);
+    });
   });
 
   describe('failing streak repository', () => {

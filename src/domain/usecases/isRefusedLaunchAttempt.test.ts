@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NodeLocalCommandRunner } from '../../adapter/repositories/NodeLocalCommandRunner';
 
-const LOG_DIRECTORY = '/home/hiromi/logs-aw';
+const LOG_DIRECTORY = '/home/user/logs-aw';
 const ISSUE = { org: 'o', repo: 'r', number: 919 };
 const REFUSED_LINE =
   'CPU load average (58.74) above ceiling (nproc=12 x threshold=3); retry after 30 s; exiting without starting a worker';
@@ -81,6 +81,7 @@ describe('isRefusedLaunchAttempt', () => {
       'CPU load average (58.74) above ceiling; exiting immediately',
       'Available memory (512 MB) below floor; exiting immediately',
       'GraphQL rate limit low (remaining=4); exiting immediately',
+      'Host is swapping or I/O bound (swap=16 KB/s, procs_blocked=7.00; limits=500 KB/s/1); exiting immediately',
     ].map((line): [string, Record<string, string>, boolean] => [
       `${line} is a spawn-gate refusal`,
       { [logPath('20261227_101814')]: `${line}\n` },

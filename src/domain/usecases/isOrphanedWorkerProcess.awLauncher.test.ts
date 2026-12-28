@@ -24,17 +24,17 @@ describe('isOrphanedWorkerProcess while the aw launcher for the issue is alive',
   it.each<[string, string, boolean]>([
     [
       'an aw launcher carrying the issue URL is alive while it waits for admission, so it is not an orphan',
-      `/bin/bash /home/hiromi/git/secretary/machine/sk/aw ${ISSUE_URL} general claude-opus-5-6 --configFilePath /x.yml\n`,
+      `/bin/bash /home/user/git/secretary/machine/sk/aw ${ISSUE_URL} general claude-opus-5-6 --configFilePath /x.yml\n`,
       false,
     ],
     [
       'an aw launcher for another issue does not keep this issue alive',
-      `/bin/bash /home/hiromi/git/secretary/machine/sk/aw ${OTHER_ISSUE_URL} general claude-opus-5-6\n`,
+      `/bin/bash /home/user/git/secretary/machine/sk/aw ${OTHER_ISSUE_URL} general claude-opus-5-6\n`,
       true,
     ],
     [
       'a process that only mentions the issue URL and is not an aw launcher does not keep the issue alive',
-      `node /home/hiromi/.local/share/tdpm/bin notifyFinishedIssuePreparation --issueUrl ${ISSUE_URL}\n`,
+      `node /home/user/.local/share/tdpm/bin notifyFinishedIssuePreparation --issueUrl ${ISSUE_URL}\n`,
       true,
     ],
     ['no process at all is an orphan', '', true],
