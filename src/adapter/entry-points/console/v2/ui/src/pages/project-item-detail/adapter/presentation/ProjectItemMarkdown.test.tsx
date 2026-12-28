@@ -200,8 +200,8 @@ describe('ProjectItemMarkdown inline code copy', () => {
     const copySpy = vi
       .spyOn(clipboard, 'copyTextToClipboard')
       .mockResolvedValue(undefined);
-    const { ProjectItemMarkdown: Markdown } =
-      await import('./ProjectItemMarkdown');
+    const markdownModule = await import('./ProjectItemMarkdown');
+    const Markdown = markdownModule.ProjectItemMarkdown;
     const container = document.createElement('div');
     document.body.append(container);
     const root = createRoot(container);
