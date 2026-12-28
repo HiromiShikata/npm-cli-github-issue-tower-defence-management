@@ -284,7 +284,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     fakes.mentionSearch.mockResolvedValue([subjectWaitingTask]);
     fakes.mentionAnySearch.mockResolvedValue([subjectWaitingTask]);
 
-    await useCaseWith(
+    const result = await useCaseWith(
       fakes,
       {},
       {
@@ -299,9 +299,10 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     expect(prompt).not.toContain(
       `${subjectWaitingTask.issueUrl} ${subjectWaitingTask.title} [waits for a follow-up from this sender]`,
     );
-    expect(prompt).toContain(
-      `${subjectWaitingTask.issueUrl} ${subjectWaitingTask.title} [waits for a follow-up from the counterparty named in the subject]`,
-    );
+    expect(prompt).not.toContain(subjectWaitingTask.issueUrl);
+    expect(result.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.clearNextAction).not.toHaveBeenCalled();
   });
 
   it('finds a waiting task by an expanded corporate display name from a relay sender', async () => {
@@ -379,12 +380,9 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       },
     );
 
-    expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
-    expect(fakes.comment).toHaveBeenCalledWith(
-      task.issueUrl,
-      expect.any(String),
-    );
-    expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
+    expect(result.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.clearNextAction).not.toHaveBeenCalled();
     expect(termSearch).toHaveBeenCalledWith(
       project.taskRepository,
       contactAddress,
@@ -421,8 +419,9 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       },
     );
 
-    expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
-    expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
+    expect(result.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.clearNextAction).not.toHaveBeenCalled();
     expect(termSearch).toHaveBeenCalledWith(
       project.taskRepository,
       'サンプル ハウジング',
@@ -802,24 +801,27 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
   );
 
   it.each([
-    [
-      'a short named counterparty found only by the comment search',
-      'QZXさんから連絡がありました',
-      'QZX',
-    ],
-    [
-      'a talk-room number found only by the comment search',
-      'トークルームNo:12345678 の連絡です',
-      '12345678',
-    ],
-    [
-      'a corporate counterparty found only by the comment search',
-      '株式会社サンプル商事から連絡がありました',
-      '株式会社サンプル商事',
-    ],
+    {
+      name: 'a short named counterparty found only by the comment search',
+      subjectText: 'QZXさんから連絡がありました',
+      term: 'QZX',
+      expectedOutcome: 'taskCreated',
+    },
+    {
+      name: 'a talk-room number found only by the comment search',
+      subjectText: 'トークルームNo:12345678 の連絡です',
+      term: '12345678',
+      expectedOutcome: 'actionOnExistingTask',
+    },
+    {
+      name: 'a corporate counterparty found only by the comment search',
+      subjectText: '株式会社サンプル商事から連絡がありました',
+      term: '株式会社サンプル商事',
+      expectedOutcome: 'actionOnExistingTask',
+    },
   ])(
-    'records and clears a waiting task for %s',
-    async (_name, subjectText, term) => {
+    'records and clears a waiting task for $name',
+    async ({ subjectText, term, expectedOutcome }) => {
       const task = {
         ...waitingTask,
         title: 'Waiting task without the subject terms',
@@ -842,13 +844,19 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
         },
       );
 
-      expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
-      expect(fakes.createTask).not.toHaveBeenCalled();
-      expect(fakes.comment).toHaveBeenCalledWith(
-        task.issueUrl,
-        expect.any(String),
-      );
-      expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
+      expect(result.outcomes[0]?.outcome).toBe(expectedOutcome);
+      if (expectedOutcome === 'taskCreated') {
+        expect(fakes.createTask).toHaveBeenCalledTimes(1);
+        expect(fakes.comment).not.toHaveBeenCalled();
+        expect(fakes.clearNextAction).not.toHaveBeenCalled();
+      } else {
+        expect(fakes.createTask).not.toHaveBeenCalled();
+        expect(fakes.comment).toHaveBeenCalledWith(
+          task.issueUrl,
+          expect.any(String),
+        );
+        expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
+      }
       expect(fakes.mentionSearch).toHaveBeenCalledWith(
         project.taskRepository,
         term,

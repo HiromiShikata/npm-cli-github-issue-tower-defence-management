@@ -66,6 +66,9 @@ const executeWith = async (options: {
     async () => options.counterpartyRecordTasks ?? options.counterpartyOwners,
   );
   const commentOnTask = jest.fn(async () => undefined);
+  const findTaskTextByIssueUrl = jest.fn(
+    async (issueUrl: string) => options.taskTexts?.[issueUrl] ?? null,
+  );
   const triageRun = jest.fn<
     Promise<InboundTriageRunResult>,
     [{ model: string; prompt: string }]
@@ -102,9 +105,7 @@ const executeWith = async (options: {
     ),
     searchOpenTasksRecordingCounterpartyKeys: searchCounterparty,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
-    findTaskTextByIssueUrl: jest.fn(
-      async (issueUrl: string) => options.taskTexts?.[issueUrl] ?? null,
-    ),
+    findTaskTextByIssueUrl,
     commentOnTask,
     createTask,
   };
@@ -124,7 +125,14 @@ const executeWith = async (options: {
     ownMailboxDomains: ownerDomains,
     reserveNewTask: () => true,
   });
-  return { result, searchCounterparty, commentOnTask, triageRun, createTask };
+  return {
+    result,
+    searchCounterparty,
+    commentOnTask,
+    triageRun,
+    createTask,
+    findTaskTextByIssueUrl,
+  };
 };
 
 describe('counterparty-record use case routing', () => {
@@ -592,46 +600,88 @@ describe('counterparty-record use case routing', () => {
   });
 
   it('gates search-group candidates by task text and resolves candidates through the text reader', async () => {
-    const excluded = {
+    const bodyMatch = {
       ...owner('130'),
       body: 'No counterparty identifier here.',
     };
-    const included = {
+    const bodyMatchWithSender = {
       ...owner('131'),
       body: 'Sender: sender@company.example',
     };
-    const needsComments = { ...owner('132'), body: 'No sender in the body.' };
-    const unreadable = { ...owner('133'), body: 'No sender in the body.' };
+    const sendCommentMatch = {
+      ...owner('132'),
+      body: 'No sender in the body.',
+    };
+    const receivedCommentOnly = {
+      ...owner('133'),
+      body: 'No sender in the body.',
+    };
+    const unreadable = { ...owner('134'), body: 'No sender in the body.' };
+    const keyTermMatch = {
+      ...owner('135'),
+      title: '[ABC-1] unrelated task title',
+      body: 'No sender in the body.',
+    };
     const actual = await executeWith({
       counterpartyOwners: [],
-      searchGroupCandidates: [excluded, included, needsComments, unreadable],
+      searchGroupCandidates: [
+        bodyMatch,
+        bodyMatchWithSender,
+        sendCommentMatch,
+        receivedCommentOnly,
+        unreadable,
+        keyTermMatch,
+      ],
       taskTexts: {
-        [needsComments.issueUrl]: {
-          issueUrl: needsComments.issueUrl,
-          title: needsComments.title,
-          body: needsComments.body ?? '',
+        [sendCommentMatch.issueUrl]: {
+          issueUrl: sendCommentMatch.issueUrl,
+          title: sendCommentMatch.title,
+          body: sendCommentMatch.body ?? '',
           inboundWrittenComments: [],
           otherComments: ['Sent to sender@company.example'],
+        },
+        [receivedCommentOnly.issueUrl]: {
+          issueUrl: receivedCommentOnly.issueUrl,
+          title: receivedCommentOnly.title,
+          body: receivedCommentOnly.body ?? '',
+          inboundWrittenComments: [],
+          otherComments: [
+            '2026-12-01T10:00:00Z From: sender@company.example を受信した評価',
+          ],
         },
         [unreadable.issueUrl]: null,
       },
       message: {
         ...inboundMessage,
         senderAddress: 'sender@company.example',
-        subject: 'Follow-up from sender@company.example',
+        senderDisplayName: '山田太郎',
+        subject: '山田太郎さんからご連絡',
       },
     });
 
     const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
-    expect(prompt).not.toContain(excluded.issueUrl);
-    expect(prompt).toContain(included.issueUrl);
-    expect(prompt).toContain(needsComments.issueUrl);
+    expect(prompt).not.toContain(bodyMatch.issueUrl);
+    expect(prompt).toContain(bodyMatchWithSender.issueUrl);
+    expect(prompt).toContain(sendCommentMatch.issueUrl);
+    expect(prompt).not.toContain(receivedCommentOnly.issueUrl);
     expect(prompt).not.toContain(unreadable.issueUrl);
+    expect(prompt).toContain(keyTermMatch.issueUrl);
+    expect(actual.findTaskTextByIssueUrl).not.toHaveBeenCalledWith(
+      keyTermMatch.issueUrl,
+    );
   });
 
-  it('keeps ranked counterparty candidates and does not gate non-Gmail messages', async () => {
-    const ranked = owner('134');
-    const chatCandidate = owner('135');
+  it('keeps ranked counterparty candidates', async () => {
+    const ranked = {
+      ...owner('136'),
+      recordedCounterpartyKeys: [
+        {
+          key: { kind: 'emailDomain' as const, value: 'company.example' },
+          recordedAtIso: '2026-12-24T07:00:00Z',
+        },
+      ],
+      replies: [],
+    };
     const rankedActual = await executeWith({
       counterpartyOwners: [],
       counterpartyRecordTasks: [ranked],
@@ -640,7 +690,10 @@ describe('counterparty-record use case routing', () => {
     expect(rankedActual.triageRun.mock.calls[0]?.[0].prompt ?? '').toContain(
       ranked.issueUrl,
     );
+  });
 
+  it('does not gate non-Gmail search-group candidates', async () => {
+    const chatCandidate = owner('137');
     const chatActual = await executeWith({
       counterpartyOwners: [],
       searchGroupCandidates: [chatCandidate],
