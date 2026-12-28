@@ -230,11 +230,18 @@ const installSubmitMeasurement = async (page: Page, reflection: string) => {
     const measurements: number[] = [];
     (window as Window & { submitMeasurements?: number[] }).submitMeasurements =
       measurements;
+    const ownText = (element: Element) =>
+      [...element.childNodes]
+        .filter((node) => node.nodeType === Node.TEXT_NODE)
+        .map((node) => node.textContent ?? '')
+        .join('')
+        .trim();
     const hasReflection = () =>
       [...document.querySelectorAll('*')].some(
         (element) =>
-          element.children.length === 0 &&
-          element.textContent?.trim() === expectedReflection,
+          (element.children.length === 0 &&
+            element.textContent?.trim() === expectedReflection) ||
+          ownText(element) === expectedReflection,
       );
     const startMeasurement = (event: Event) => {
       if (!(event.target instanceof HTMLElement)) return;
@@ -816,4 +823,101 @@ test('comment text totally wrong records Comment instead of Review', async ({
   expect(newRows).toHaveLength(1);
   expect(newRows[0]?.kind).toBe('Comment');
   expect(newRows[0]?.kind).not.toBe('Review');
+});
+
+const serverDetailAfterEdit = (overrides: Record<string, unknown>) => ({
+  projectItemId,
+  url: 'https://github.com/example/fictitious/pull/42',
+  title: 'Server title',
+  body: 'Server body',
+  labels: ['server-label'],
+  state: 'open',
+  stateReason: null,
+  crossReferences: [],
+  pullRequest: null,
+  relatedPullRequests: [],
+  updatedAt: '2026-12-25T01:00:00.000Z',
+  comments: [],
+  ...overrides,
+});
+
+test('edits title within 50 ms under CPU throttling', async ({ page }) => {
+  const client = await page.context().newCDPSession(page);
+  await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        serverDetailAfterEdit({ title: 'Edited fictional title' }),
+      ),
+    });
+  });
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await page.getByRole('button', { name: 'Edit title', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Edit title', exact: true })
+    .fill('Edited fictional title');
+  await assertSubmit(page, 'Save', 'IssueRename', 'Edited fictional title');
+});
+
+test('edits body within 50 ms under CPU throttling', async ({ page }) => {
+  const client = await page.context().newCDPSession(page);
+  await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        serverDetailAfterEdit({ body: 'Edited fictional body' }),
+      ),
+    });
+  });
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await page.getByRole('button', { name: 'Edit body', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Edit markdown', exact: true })
+    .fill('Edited fictional body');
+  await assertSubmit(page, 'Save', 'IssueBodyUpdate', 'Edited fictional body');
+});
+
+test('edits comment within 50 ms under CPU throttling', async ({ page }) => {
+  const client = await page.context().newCDPSession(page);
+  await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        serverDetailAfterEdit({
+          comments: [
+            {
+              commentId: 'fictional-comment-3',
+              projectItemId,
+              author: 'fictional-author',
+              body: 'Edited latest comment',
+              createdAt: '2026-12-24T03:00:00.000Z',
+            },
+          ],
+        }),
+      ),
+    });
+  });
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await page
+    .getByRole('button', { name: 'Edit comment', exact: true })
+    .last()
+    .click();
+  await page
+    .getByRole('textbox', { name: 'Edit markdown', exact: true })
+    .fill('Edited latest comment');
+  await assertSubmit(
+    page,
+    'Save',
+    'IssueCommentBodyUpdate',
+    'Edited latest comment',
+  );
 });
