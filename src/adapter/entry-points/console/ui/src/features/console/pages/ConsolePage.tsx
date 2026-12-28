@@ -2731,6 +2731,40 @@ export const ConsolePage = () => {
               setPendingStoryWrites(remainingPendingWrites);
               try {
                 await applyStoryListFromServer();
+                await Promise.resolve();
+                const confirmedStories = latestConfirmedStoryEntriesRef.current;
+                const deliveredStoryWrite = deliveredPendingWrite.write;
+                const storyWriteReflected =
+                  deliveredStoryWrite?.type === 'rename'
+                    ? confirmedStories.some(
+                        (story) =>
+                          story.storyOptionId ===
+                            deliveredStoryWrite.storyOptionId &&
+                          story.storyName === deliveredStoryWrite.newName,
+                      )
+                    : deliveredStoryWrite?.type === 'update_description'
+                      ? confirmedStories.some(
+                          (story) =>
+                            story.storyOptionId ===
+                              deliveredStoryWrite.storyOptionId &&
+                            story.description ===
+                              deliveredStoryWrite.newDescription,
+                        )
+                      : deliveredPendingWrite.optimisticStory === undefined ||
+                        confirmedStories.some(
+                          (story) =>
+                            story.storyName ===
+                            deliveredPendingWrite.optimisticStory?.storyName,
+                        );
+                if (!storyWriteReflected) {
+                  const restoredPendingWrites = [
+                    ...pendingStoryWritesRef.current,
+                    deliveredPendingWrite,
+                  ];
+                  pendingStoryWritesRef.current = restoredPendingWrites;
+                  setPendingStoryWrites(restoredPendingWrites);
+                  return;
+                }
               } catch (error: unknown) {
                 const restoredPendingWrites = [
                   ...pendingStoryWritesRef.current,
@@ -2865,8 +2899,23 @@ export const ConsolePage = () => {
                     refreshError,
                   );
                 }
+                if (
+                  storyRefreshSucceeded &&
+                  (write?.type === 'rename' ||
+                    write?.type === 'update_description')
+                ) {
+                  const confirmedStory =
+                    latestConfirmedStoryEntriesRef.current.find(
+                      (story) => story.storyOptionId === write.storyOptionId,
+                    );
+                  storyRefreshSucceeded =
+                    write.type === 'rename'
+                      ? confirmedStory?.storyName === write.newName
+                      : confirmedStory?.description === write.newDescription;
+                }
                 if (storyRefreshSucceeded) {
                   removePendingWrite();
+                } else {
                 }
               } catch (error: unknown) {
                 if (!isHeldOfflineCommitFailure(error, 0, 1)) {
