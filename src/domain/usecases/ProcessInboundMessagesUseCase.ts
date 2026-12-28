@@ -1661,7 +1661,12 @@ export class ProcessInboundMessagesUseCase {
       if (taskRepository.taskRecordsConversation === undefined) return [];
       const matchingTasks: CandidateTask[] = [];
       for (const task of tasks)
-        if (await taskRepository.taskRecordsConversation(task, conversationKey))
+        if (
+          await taskRepository.taskRecordsConversation(
+            { ...task, matchedKeys: undefined },
+            conversationKey,
+          )
+        )
           matchingTasks.push(task);
       return matchingTasks;
     };
@@ -1783,7 +1788,7 @@ export class ProcessInboundMessagesUseCase {
           this.dependencies.taskRepository.taskRecordsConversation === undefined
             ? false
             : await this.dependencies.taskRepository.taskRecordsConversation(
-                task,
+                { ...task, matchedKeys: undefined },
                 chatSpaceName,
               );
         if (bodyMatches || structuredRecord) matchingMentionedTasks.push(task);
