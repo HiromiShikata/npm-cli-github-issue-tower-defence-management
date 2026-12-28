@@ -263,6 +263,7 @@
   width: 1%;
   color: #8b949e;
   text-align: right;
+  white-space: nowrap;
   user-select: none;
 }
 .console-file-diff-table td:nth-child(4) {
