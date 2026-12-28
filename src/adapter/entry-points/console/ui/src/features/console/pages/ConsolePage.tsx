@@ -2722,6 +2722,7 @@ export const ConsolePage = () => {
         advance: () => {},
         commit: async () => {},
         staysOnCurrentProject: true,
+        allowConcurrentCommit: true,
         commitWithActionId: async () => {
           const previousCommit = storyCommitChainRef.current;
           const currentCommit = previousCommit
@@ -2729,39 +2730,32 @@ export const ConsolePage = () => {
             .then(async () => {
               try {
                 const result = await commitWrite();
-                const hasPendingStoryWrites =
-                  pendingStoryWritesRef.current.some(
-                    (pendingWrite) => pendingWrite.id !== pendingWriteId,
-                  );
-                if (!hasPendingStoryWrites) {
-                  try {
-                    if (result === null) {
-                      await applyStoryListFromServer();
-                    } else {
-                      const returnedStories =
-                        consoleStoryEntriesFromWriteResult(
-                          result,
-                          latestConfirmedStoryEntriesRef.current,
-                        );
-                      if (returnedStories !== null) {
-                        showStoryEntriesAtOnce(returnedStories);
-                      } else if (write?.type === 'update_description') {
-                        showStoryEntriesAtOnce(
-                          applyConsoleStoryWrite(
-                            latestConfirmedStoryEntriesRef.current,
-                            write,
-                          ),
-                        );
-                      } else {
-                        await applyStoryListFromServer();
-                      }
-                    }
-                  } catch (refreshError: unknown) {
-                    console.error(
-                      'Failed to refresh stories after write:',
-                      refreshError,
+                try {
+                  if (result === null) {
+                    await applyStoryListFromServer();
+                  } else {
+                    const returnedStories = consoleStoryEntriesFromWriteResult(
+                      result,
+                      latestConfirmedStoryEntriesRef.current,
                     );
+                    if (returnedStories !== null) {
+                      showStoryEntriesAtOnce(returnedStories);
+                    } else if (write?.type === 'update_description') {
+                      showStoryEntriesAtOnce(
+                        applyConsoleStoryWrite(
+                          latestConfirmedStoryEntriesRef.current,
+                          write,
+                        ),
+                      );
+                    } else {
+                      await applyStoryListFromServer();
+                    }
                   }
+                } catch (refreshError: unknown) {
+                  console.error(
+                    'Failed to refresh stories after write:',
+                    refreshError,
+                  );
                 }
                 removePendingWrite();
               } catch (error: unknown) {
