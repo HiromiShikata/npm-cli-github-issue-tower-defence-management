@@ -3,6 +3,8 @@ import {
   issueBelongsToProjectScope,
   projectConfigForRepositoryResolve,
   projectUrlKeyOf,
+  queryToAddProjectExcludedAuthorsParse,
+  queryToAddProjectExcludedRepositoriesParse,
   ProjectRepositoryScope,
   ProjectScopeConfig,
 } from './projectRepositoryScope';
@@ -247,4 +249,59 @@ describe('projectUrlKeyOf', () => {
   ])('$case', ({ url, expected }) => {
     expect(projectUrlKeyOf(url)).toBe(expected);
   });
+});
+
+describe('queryToAddProjectExcludedRepositoriesParse', () => {
+  test.each([
+    { case: 'undefined', value: undefined, expected: [] },
+    { case: 'null', value: null, expected: [] },
+    { case: 'an empty array', value: [], expected: [] },
+    {
+      case: 'repository names with supported characters',
+      value: ['example-owner/example_repo', 'Owner.Name/repo-name'],
+      expected: ['example-owner/example_repo', 'Owner.Name/repo-name'],
+    },
+  ])('$case returns the expected repository list', ({ value, expected }) => {
+    expect(queryToAddProjectExcludedRepositoriesParse(value)).toEqual(expected);
+  });
+
+  test.each([
+    42,
+    'example-owner',
+    'a/b/c',
+    'example owner/repo',
+    '/repo',
+    'owner/',
+  ])(
+    'rejects invalid value %p and includes it in the error message',
+    (value) => {
+      expect(() => queryToAddProjectExcludedRepositoriesParse(value)).toThrow(
+        String(value),
+      );
+    },
+  );
+});
+
+describe('queryToAddProjectExcludedAuthorsParse', () => {
+  test.each([
+    { case: 'undefined', value: undefined, expected: [] },
+    { case: 'null', value: null, expected: [] },
+    { case: 'an empty array', value: [], expected: [] },
+    {
+      case: 'author logins',
+      value: ['dependabot', 'renovate'],
+      expected: ['dependabot', 'renovate'],
+    },
+  ])('$case returns the expected author list', ({ value, expected }) => {
+    expect(queryToAddProjectExcludedAuthorsParse(value)).toEqual(expected);
+  });
+
+  test.each([42, '', ' ', 'two words', ['']])(
+    'rejects invalid value %p and includes it in the error message',
+    (value) => {
+      expect(() => queryToAddProjectExcludedAuthorsParse(value)).toThrow(
+        String(Array.isArray(value) ? value[0] : value),
+      );
+    },
+  );
 });
