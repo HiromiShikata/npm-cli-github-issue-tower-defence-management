@@ -45,8 +45,14 @@ describe('sanitizeProjectItemHtml', () => {
       expectedCount: 0,
     },
     {
-      name: 'image from a non-https source',
+      name: 'image from an http source as in V1',
       html: '<img src="http://example.com/a.png">',
+      selector: 'img[src]',
+      expectedCount: 1,
+    },
+    {
+      name: 'image with a javascript source',
+      html: '<img src="javascript:alert(1)">',
       selector: 'img[src]',
       expectedCount: 0,
     },
