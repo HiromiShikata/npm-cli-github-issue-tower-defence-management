@@ -62,6 +62,8 @@ import {
   whenConsoleActionQueueHydrated,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
+import type { ConsoleStoryWrite } from '../logic/consoleStoryWrite';
+import type { ConsoleStoryEntry } from '../logic/types';
 
 export type ConsoleOfflinePayload = {
   composerDraftBody?: string;
@@ -75,6 +77,8 @@ export type ConsoleOfflinePayload = {
   apiPath: string;
   requestBody: Record<string, unknown>;
   id?: string;
+  storyWrite?: ConsoleStoryWrite | null;
+  optimisticStory?: ConsoleStoryEntry;
 };
 
 export type ConsoleOfflineQueuedAction = {
