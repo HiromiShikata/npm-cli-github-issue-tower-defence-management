@@ -50,10 +50,7 @@ import {
   type RecordedCounterpartyKey,
 } from '../../domain/services/inboundMessage/inboundCounterpartyKey';
 import type { InboundTaskText } from '../../domain/entities/inboundMessage/InboundTaskText';
-import {
-  EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
-  type InboundCounterpartyKeyRules,
-} from '../../domain/entities/inboundMessage/InboundCounterpartyKeyRules';
+import type { InboundCounterpartyKeyRules } from '../../domain/entities/inboundMessage/InboundCounterpartyKeyRules';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
@@ -64,7 +61,7 @@ const SEARCH_QUERY_MAX_LENGTH = 256;
 const isOrganizationLabelSearchable = (
   domain: string,
   ownDomains: readonly string[],
-  rules: InboundCounterpartyKeyRules = EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+  rules: InboundCounterpartyKeyRules,
 ): boolean =>
   ![
     ...PUBLIC_WEBMAIL_DOMAINS,
@@ -719,7 +716,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     taskRepository: string,
     keys: readonly CounterpartyKey[],
     ownDomains: readonly string[],
-    rules: InboundCounterpartyKeyRules = EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+    rules: InboundCounterpartyKeyRules,
   ): Promise<CounterpartyRecordTask[]> {
     const terms = [
       ...new Set(

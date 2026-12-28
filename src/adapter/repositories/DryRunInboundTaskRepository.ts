@@ -13,10 +13,7 @@ import type {
   CounterpartyRecordTask,
 } from '../../domain/services/inboundMessage/inboundCounterpartyKey';
 import type { InboundTaskText } from '../../domain/entities/inboundMessage/InboundTaskText';
-import {
-  EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
-  type InboundCounterpartyKeyRules,
-} from '../../domain/entities/inboundMessage/InboundCounterpartyKeyRules';
+import type { InboundCounterpartyKeyRules } from '../../domain/entities/inboundMessage/InboundCounterpartyKeyRules';
 export class DryRunInboundTaskRepository implements InboundTaskRepository {
   private readonly reader: InboundTaskRepository;
   private readonly intendedActions: string[];
@@ -91,7 +88,7 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     taskRepository: string,
     keys: readonly CounterpartyKey[],
     ownDomains: readonly string[],
-    rules: InboundCounterpartyKeyRules = EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+    rules: InboundCounterpartyKeyRules,
   ): Promise<CounterpartyRecordTask[]> {
     if (this.reader.searchOpenTasksRecordingCounterpartyKeys === undefined)
       return Promise.resolve([]);

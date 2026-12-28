@@ -1,10 +1,7 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import type { InboundTaskText } from '../../entities/inboundMessage/InboundTaskText';
 import type { CounterpartySendRecordRank } from '../../entities/inboundMessage/InboundMessage';
-import {
-  EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
-  type InboundCounterpartyKeyRules,
-} from '../../entities/inboundMessage/InboundCounterpartyKeyRules';
+import type { InboundCounterpartyKeyRules } from '../../entities/inboundMessage/InboundCounterpartyKeyRules';
 import {
   firstPhoneNumberOf,
   isCallNoticeInboundMessage,
@@ -196,7 +193,7 @@ const isExcludedSenderDomain = (
 export const counterpartyKeysOfInboundMessage = (
   message: InboundMessage,
   ownDomains: readonly string[],
-  rules: InboundCounterpartyKeyRules = EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+  rules: InboundCounterpartyKeyRules,
 ): CounterpartyKey[] => {
   if (message.channel !== 'gmail') return [];
   const keys: CounterpartyKey[] = [];
@@ -519,7 +516,7 @@ const isCounterpartyOccurrenceAllowed = (
 export const counterpartyKeysInRecordText = (
   text: string,
   ownDomains: readonly string[],
-  rules: InboundCounterpartyKeyRules = EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+  rules: InboundCounterpartyKeyRules,
 ): CounterpartyKey[] => {
   const found: { index: number; key: CounterpartyKey }[] = [];
   for (const match of text.matchAll(
@@ -745,7 +742,7 @@ export const isInboundTaskTextMentioningCounterparty = (
   message: InboundMessage,
   taskText: InboundTaskText,
   ownDomains: readonly string[],
-  rules: InboundCounterpartyKeyRules = EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+  rules: InboundCounterpartyKeyRules,
 ): boolean => {
   const keys = counterpartyKeysOfInboundMessage(message, ownDomains, rules);
   if (
@@ -835,7 +832,7 @@ export const counterpartyRecordOwnerIssueUrls = (
   message: InboundMessage,
   tasks: readonly CounterpartyRecordTask[],
   ownDomains: readonly string[],
-  rules: InboundCounterpartyKeyRules = EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+  rules: InboundCounterpartyKeyRules,
 ): string[] => {
   const messageKeys = new Set(
     counterpartyRecordMessageKeysOf(message, ownDomains, rules).map(
@@ -965,7 +962,7 @@ export const counterpartyRecordCandidatesOf = (
   message: InboundMessage,
   tasks: readonly CounterpartyRecordTask[],
   ownDomains: readonly string[],
-  rules: InboundCounterpartyKeyRules = EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+  rules: InboundCounterpartyKeyRules,
 ): CounterpartyRecordCandidate[] => {
   if (
     counterpartyRecordOwnerIssueUrls(message, tasks, ownDomains, rules)
