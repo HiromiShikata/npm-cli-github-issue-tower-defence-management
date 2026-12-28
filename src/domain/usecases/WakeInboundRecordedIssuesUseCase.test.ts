@@ -752,7 +752,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     expect(wakeStateRepository.updatePending).not.toHaveBeenCalled();
   });
 
-  it('wakes the plain reservations of an issue whose held comment lookup fails', async () => {
+  it('keeps every reservation of an issue pending without waking it when its comment lookup fails', async () => {
     const heldEntry: InboundWakePending = {
       issueUrl,
       recordedAtIso: recordTime,
@@ -774,15 +774,12 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       dryRun: false,
     });
 
-    expect(result.woken).toHaveLength(1);
+    expect(result.woken).toEqual([]);
     expect(result.failed).toEqual([
       { issueUrl, reason: 'comment lookup unavailable' },
     ]);
-    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
-    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
-      remove: [plainEntry],
-      replace: [],
-    });
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(wakeStateRepository.updatePending).not.toHaveBeenCalled();
   });
 
   it('keeps a Preparation reservation without consulting issue comments', async () => {

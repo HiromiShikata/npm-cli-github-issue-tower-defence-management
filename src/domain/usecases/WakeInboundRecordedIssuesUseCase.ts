@@ -211,7 +211,7 @@ export class WakeInboundRecordedIssuesUseCase {
               issueUrl: entry.issueUrl,
               reason: reasonOf(error),
             });
-            if (dueEntries.every(hasSentAt)) continue;
+            continue;
           }
         }
         const canDrop = dueEntries.every((dueEntry) => {
@@ -277,7 +277,7 @@ export class WakeInboundRecordedIssuesUseCase {
         (entry) =>
           !failedUrls.has(entry.issueUrl) &&
           !preparationUrls.has(entry.issueUrl) &&
-          !(hasSentAt(entry) && commentLookupFailedUrls.has(entry.issueUrl)),
+          !commentLookupFailedUrls.has(entry.issueUrl),
       );
       const replace: InboundWakePending[] = [];
       for (const entry of split.due) {
