@@ -2730,7 +2730,6 @@ export const ConsolePage = () => {
             .then(async () => {
               try {
                 const result = await commitWrite();
-                removePendingWrite();
                 try {
                   if (result === null) {
                     await applyStoryListFromServer();
@@ -2758,6 +2757,7 @@ export const ConsolePage = () => {
                     refreshError,
                   );
                 }
+                removePendingWrite();
               } catch (error: unknown) {
                 if (!isHeldOfflineCommitFailure(error, 0, 1)) {
                   try {
