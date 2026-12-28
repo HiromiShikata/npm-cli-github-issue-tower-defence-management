@@ -1421,6 +1421,16 @@ export class ProcessInboundMessagesUseCase {
       );
     const isCorporateName = (term: string): boolean =>
       /(?:株式会社|有限会社|合同会社)/.test(term);
+    const corporateSenderTerms =
+      senderFollowUpSearchTermsOf(message).filter(isCorporateName);
+    const corporateSubjectTerms =
+      namedSubjectCounterpartyTermsOf(message).filter(isCorporateName);
+    const spacedSenderTerms =
+      message.senderDisplayName?.includes(' ') === true
+        ? senderFollowUpSearchTermsOf(message).filter(
+            (term) => term !== message.senderAddress,
+          )
+        : [];
     const leadingSubjectOrganisation = message.subject.match(
       /^(?:【([^】]*)】|\[([^\]]*)\])/,
     );
@@ -1431,6 +1441,12 @@ export class ProcessInboundMessagesUseCase {
       if (term.toLowerCase() === message.senderAddress.toLowerCase())
         return isKeySenderAddress;
       if (isCorporateName(term)) return true;
+      if (
+        corporateSenderTerms.includes(term) ||
+        corporateSubjectTerms.includes(term) ||
+        spacedSenderTerms.includes(term)
+      )
+        return true;
       if (
         leadingSubjectOrganisation !== null &&
         term ===

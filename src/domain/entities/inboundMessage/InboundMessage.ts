@@ -12,6 +12,7 @@ export type InboundMessage = {
   subject: string;
   body: string;
   autoSubmitted?: string;
+  hasSenderUnsubscribeHeader?: boolean;
   originalHeaderText?: string;
   labelIds: string[];
   isSentByMailbox: boolean;

@@ -77,6 +77,7 @@ export const SERVICE_DOMAINS: readonly string[] = [
   'batonz.jp',
   'tranbi.com',
   'smarusu.com',
+  'ml.itmedia.co.jp',
 ];
 export const PORTAL_RELAY_DOMAINS: readonly string[] = ['e-uchina.net'];
 
@@ -140,7 +141,48 @@ export const isRoleSenderAddress = (address: string): boolean => {
 };
 
 export const isBulkSenderMessage = (message: InboundMessage): boolean =>
-  /^List-Unsubscribe:/m.test(message.originalHeaderText ?? '');
+  message.hasSenderUnsubscribeHeader === true;
+
+const automaticSenderLocalParts = [
+  'mailer-daemon',
+  'postmaster',
+  'noreply',
+  'no-reply',
+  'no_reply',
+  'donotreply',
+  'notification',
+  'notifications',
+  'notice',
+  'newsletter',
+  'system',
+  'token',
+];
+
+const isAutomaticSenderAddress = (address: string): boolean => {
+  const localPart = address.match(/^([^@\s]+)@/)?.[1]?.toLowerCase() ?? '';
+  return automaticSenderLocalParts.some(
+    (part) =>
+      localPart === part ||
+      new RegExp(`^${part.replace('-', '\\-')}[-_.+]`).test(localPart),
+  );
+};
+
+const isRelayedSenderMessage = (message: InboundMessage): boolean =>
+  /\s+via\s+.+/i.test(message.senderDisplayName ?? '');
+
+const isExcludedSenderDomain = (
+  domain: string,
+  ownDomains: readonly string[],
+): boolean =>
+  ownDomains.some(
+    (ownDomain) => ownDomain.toLowerCase() === domain.toLowerCase(),
+  ) ||
+  SERVICE_DOMAINS.some(
+    (serviceDomain) => serviceDomain === domain.toLowerCase(),
+  ) ||
+  PORTAL_RELAY_DOMAINS.some(
+    (portalDomain) => portalDomain === domain.toLowerCase(),
+  );
 
 export const counterpartyKeysOfInboundMessage = (
   message: InboundMessage,
@@ -152,7 +194,14 @@ export const counterpartyKeysOfInboundMessage = (
     const domain = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
     const isRoleSender = isRoleSenderAddress(message.senderAddress);
     const isBulkSender = isBulkSenderMessage(message);
-    if (domain !== undefined && !isBulkSender) {
+    const isAutomaticSender = isAutomaticSenderAddress(message.senderAddress);
+    const isRelayedSender = isRelayedSenderMessage(message);
+    if (
+      domain !== undefined &&
+      !isBulkSender &&
+      !isAutomaticSender &&
+      !isRelayedSender
+    ) {
       const isOwnDomain = ownDomains.some(
         (ownDomain) => ownDomain.toLowerCase() === domain.toLowerCase(),
       );
@@ -216,7 +265,15 @@ export const counterpartyKeysOfInboundMessage = (
   for (const pattern of [COMPANY_NAME_PATTERN, BARE_COMPANY_NAME_PATTERN])
     for (const match of message.subject.matchAll(pattern)) {
       const companyName = normalizedCompanyName(match[1]);
-      if (companyName !== null)
+      if (
+        companyName !== null &&
+        match.index !== undefined &&
+        !companyNameIsPersonSuffix(
+          message.subject,
+          match.index,
+          match.index + match[0].length,
+        )
+      )
         addKey(keys, { kind: 'companyName', value: companyName });
     }
   return keys;
@@ -231,7 +288,7 @@ const normalizedCompanyName = (raw: string): string | null => {
     .replace(/\s/g, '')
     .replace(/^(?:株式会社|有限会社)/, '')
     .replace(/(?:株式会社|有限会社)$/, '');
-  return value.length > 0 ? value : null;
+  return value.length > 0 && !value.startsWith('の') ? value : null;
 };
 
 const portalRelayCompanyNameOf = (subject: string): CounterpartyKey | null => {
@@ -257,6 +314,19 @@ const companyNameDescribesReceivedMessage = (
     text.slice(matchEnd),
   );
 
+const companyNameIsPersonSuffix = (
+  text: string,
+  startIndex: number,
+  matchEnd: number,
+): boolean =>
+  /^\s*(?:[^\s、。,，()（）「」『』【】[\]/:：]+)?との/.test(
+    text.slice(matchEnd),
+  ) &&
+  startIndex > 0 &&
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(
+    text.slice(0, startIndex),
+  );
+
 const callNoticeCompanyNameOf = (transcript: string): string | null => {
   for (const pattern of [COMPANY_NAME_PATTERN, BARE_COMPANY_NAME_PATTERN])
     for (const match of transcript.matchAll(pattern)) {
@@ -269,7 +339,7 @@ const callNoticeCompanyNameOf = (transcript: string): string | null => {
 const phonePattern =
   /(?<!\d)(?:\+81[\s()-]*[1-9](?:[\s()-]*\d){9}|0(?:[\s()-]*\d){9,10})(?!\d)/g;
 const receivedMailDescriptionPattern =
-  /(?:受信|受け取|届い|届く|送り主|差出人|件名|留守電)/;
+  /(?:受信|受け取|届い|届く|送り主|差出人|送信者|件名|留守電)/;
 const isReceivedMailDescriptionLineRaw = (line: string): boolean => {
   if (receivedMailDescriptionPattern.test(line)) return true;
   const withoutTimestamp = line.replace(
@@ -281,7 +351,7 @@ const isReceivedMailDescriptionLineRaw = (line: string): boolean => {
     /^\s*[>＞]/.test(withoutTimestamp) ||
     /^(?:from|sender|reply-to|return-path)\s*:/i.test(withoutQuote) ||
     /^received\b/i.test(withoutQuote) ||
-    /^送信元\s*[:：]/.test(withoutQuote)
+    /^(?:送信元|送信者)\s*[:：]/.test(withoutQuote)
   );
 };
 const isReceivedMailDescriptionOccurrence = (
@@ -311,6 +381,13 @@ const isRecipientLabelBeforeOccurrence = (
   const lineStart = text.lastIndexOf('\n', startIndex) + 1;
   const beforeOccurrence = text.slice(lineStart, startIndex);
   return /(?:^|[\s、。|｜\-*・])(?:宛先|送信先|送り先|To|Recipient)(?:は|[:：=]|\s)+[\s|｜「『【（(<`"]*$/i.test(
+    beforeOccurrence,
+  );
+};
+const isCarbonCopyOccurrence = (text: string, startIndex: number): boolean => {
+  const lineStart = text.lastIndexOf('\n', startIndex) + 1;
+  const beforeOccurrence = text.slice(lineStart, startIndex);
+  return /(?:^|[\s|｜\-・])(?:Cc|写しの宛先|写し)(?:は|[:：=]|\s)+[\s|｜「『【（(<`"]*$/i.test(
     beforeOccurrence,
   );
 };
@@ -362,7 +439,7 @@ export const isReceivedMailDescriptionLine = (line: string): boolean => {
   return !lineHasSendDestinationOccurrence(line);
 };
 const occurrenceHasReceivedSuffix = (text: string, matchEnd: number): boolean =>
-  /^\s*(?:(?:（[^）]*）|\([^)]*\))\s*)?(?:から|より|の返事|の返信)/.test(
+  /^\s*(?:(?:（[^）]*）|\([^)]*\))\s*)?(?:から|より|の返事|の返信)|^\s*の[^。！？\n]{1,30}?(?:様|さん|氏)?から/.test(
     text.slice(matchEnd),
   );
 const occurrenceIsMailSearchOperator = (
@@ -490,7 +567,15 @@ export const counterpartyKeysInRecordText = (
         match.index,
         match.index + match[0].length,
       ) &&
-      !companyNameDescribesReceivedMessage(text, match.index + match[0].length)
+      !companyNameDescribesReceivedMessage(
+        text,
+        match.index + match[0].length,
+      ) &&
+      !companyNameIsPersonSuffix(
+        text,
+        match.index,
+        match.index + match[0].length,
+      )
     )
       found.push({
         index: match.index,
@@ -507,7 +592,15 @@ export const counterpartyKeysInRecordText = (
         match.index,
         match.index + match[0].length,
       ) &&
-      !companyNameDescribesReceivedMessage(text, match.index + match[0].length)
+      !companyNameDescribesReceivedMessage(
+        text,
+        match.index + match[0].length,
+      ) &&
+      !companyNameIsPersonSuffix(
+        text,
+        match.index,
+        match.index + match[0].length,
+      )
     )
       found.push({
         index: match.index,
@@ -535,6 +628,9 @@ export const recipientAddressesInSendRecordText = (
       (key.kind === 'emailDomain' && domain === key.value.toLowerCase());
     return matchesKey &&
       match.index !== undefined &&
+      !(
+        key.kind === 'emailAddress' && isCarbonCopyOccurrence(text, match.index)
+      ) &&
       isCounterpartyOccurrenceAllowed(
         text,
         match.index,
@@ -577,14 +673,14 @@ export const isInboundTaskTextMentioningCounterparty = (
     message.channel === 'gmail' &&
     !message.isSentByMailbox &&
     !isRoleSenderAddress(message.senderAddress) &&
-    !isBulkSenderMessage(message)
+    !isBulkSenderMessage(message) &&
+    !isAutomaticSenderAddress(message.senderAddress) &&
+    !isRelayedSenderMessage(message)
   ) {
     const senderMatch = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/);
     if (
       senderMatch !== null &&
-      !ownDomains.some(
-        (domain) => domain.toLowerCase() === senderMatch[1].toLowerCase(),
-      )
+      !isExcludedSenderDomain(senderMatch[1], ownDomains)
     )
       addKey(keys, {
         kind: 'emailAddress',
@@ -626,15 +722,15 @@ const counterpartyRecordMessageKeysOf = (
     message.channel !== 'gmail' ||
     message.isSentByMailbox ||
     isRoleSenderAddress(message.senderAddress) ||
-    isBulkSenderMessage(message)
+    isBulkSenderMessage(message) ||
+    isAutomaticSenderAddress(message.senderAddress) ||
+    isRelayedSenderMessage(message)
   )
     return keys;
   const senderMatch = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/);
   if (
     senderMatch !== null &&
-    !ownDomains.some(
-      (domain) => domain.toLowerCase() === senderMatch[1].toLowerCase(),
-    )
+    !isExcludedSenderDomain(senderMatch[1], ownDomains)
   )
     addKey(keys, {
       kind: 'emailAddress',
