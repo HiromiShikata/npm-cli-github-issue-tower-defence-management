@@ -16,8 +16,14 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
   constructor(
     private readonly resolveIssueRepository: (
       repositoryNameWithOwner: string,
-    ) => Pick<IssueRepository, 'listRecentlyUpdatedIssues'>,
+    ) => {
+      listRecentlyUpdatedIssues: (
+        repositoryNameWithOwner: string,
+        since: Date | null,
+      ) => ReturnType<IssueRepository['listRecentlyUpdatedIssues']>;
+    },
     private readonly listConsoleTabsRepositories: () => ConsoleTabsRepositoryIssueUpdateSync[],
+    private readonly now: () => Date = () => new Date(),
   ) {}
 
   listRepositoryNamesWithOwner = (): string[] => [
@@ -37,11 +43,13 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
           : null,
       )
       .filter((watermark): watermark is Date => watermark !== null);
-    const since = watermarks.reduce<Date | null>(
+    const storedSince = watermarks.reduce<Date | null>(
       (oldest, watermark) =>
         oldest === null || watermark < oldest ? watermark : oldest,
       null,
     );
+    const since =
+      storedSince ?? new Date(this.now().getTime() - 2 * 60 * 60 * 1000);
     const updates = await this.resolveIssueRepository(
       repositoryNameWithOwner,
     ).listRecentlyUpdatedIssues(repositoryNameWithOwner, since);
