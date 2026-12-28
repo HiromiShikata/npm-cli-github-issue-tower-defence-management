@@ -14,7 +14,7 @@ describe('parseUnifiedDiff', () => {
       '+new second',
       ' unchanged second',
       '\\ No newline at end of file',
-    ].join('\\n');
+    ].join('\n');
 
     expect(parseUnifiedDiff(patch)).toEqual([
       {
@@ -72,6 +72,32 @@ describe('parseUnifiedDiff', () => {
         newLineNumber: 12,
       },
     ]);
+  });
+
+  it('keeps backslash-n text in an added line without shifting later line numbers', () => {
+    const patch = [
+      '@@ -1,2 +1,3 @@',
+      ' const a = 1;',
+      "+const sep = ['a', 'b'].join('\\n');",
+      ' const z = 3;',
+    ].join('\n');
+
+    const rows = parseUnifiedDiff(patch);
+
+    expect(rows).toHaveLength(4);
+    expect(rows[2]).toMatchObject({
+      kind: 'add',
+      text: "+const sep = ['a', 'b'].join('\\n');",
+      newLineNumber: 2,
+    });
+    expect(reviewCommentTargetOf(rows[2])).toEqual({ line: 2, side: 'RIGHT' });
+    expect(rows[3]).toMatchObject({
+      kind: 'ctx',
+      text: ' const z = 3;',
+      oldLineNumber: 2,
+      newLineNumber: 3,
+    });
+    expect(reviewCommentTargetOf(rows[3])).toEqual({ line: 3, side: 'RIGHT' });
   });
 
   it.each([
