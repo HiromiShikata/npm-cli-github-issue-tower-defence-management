@@ -357,7 +357,7 @@ describe('gmailMessageToInboundMessage', () => {
         },
       ],
       parts: undefined,
-      expected: false,
+      expected: undefined,
     },
     {
       name: 'does not inspect part headers for the marker',
@@ -370,7 +370,7 @@ describe('gmailMessageToInboundMessage', () => {
           ],
         },
       ],
-      expected: false,
+      expected: undefined,
     },
   ])('$name', ({ headers, parts, expected }) => {
     const result = gmailMessageToInboundMessage({

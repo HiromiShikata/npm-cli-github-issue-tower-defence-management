@@ -817,7 +817,7 @@ describe('counterparty keys in record text', () => {
 
     const sentText = 'info@shop.example へ 2026-05-01T01:02:03Z に送信しました';
     expect(counterpartyKeysInRecordText(sentText, ownDomains)).toEqual([
-      { kind: 'emailAddress', value: 'info@shop.example' },
+      { kind: 'emailDomain', value: 'shop.example' },
     ]);
     expect(
       recipientAddressesInSendRecordText(sentText, {
@@ -829,11 +829,19 @@ describe('counterparty keys in record text', () => {
 
   it.each([
     {
+      text: '| 写しの宛先 | copy@client.example |',
+      expectedDomain: ['copy@client.example'],
+    },
+    {
       text: 'Cc: copy@client.example',
       expectedDomain: ['copy@client.example'],
     },
     {
       text: '写しの宛先: copy@client.example',
+      expectedDomain: ['copy@client.example'],
+    },
+    {
+      text: '| Cc | copy@client.example |',
       expectedDomain: ['copy@client.example'],
     },
     {
@@ -870,6 +878,15 @@ describe('counterparty keys in record text', () => {
     const text = 'Cc は copy@client.example。To: copy@client.example';
     expect(
       recipientAddressesInSendRecordText(text, {
+        kind: 'emailAddress',
+        value: 'copy@client.example',
+      }),
+    ).toEqual(['copy@client.example']);
+  });
+
+  it('returns an address under a table-row To label', () => {
+    expect(
+      recipientAddressesInSendRecordText('| 宛先 | copy@client.example |', {
         kind: 'emailAddress',
         value: 'copy@client.example',
       }),
