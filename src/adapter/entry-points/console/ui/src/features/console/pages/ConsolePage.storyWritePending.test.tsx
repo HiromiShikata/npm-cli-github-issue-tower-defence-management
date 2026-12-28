@@ -1,6 +1,7 @@
 import { setImmediate as realSetImmediate } from 'node:timers';
 import {
   act,
+  cleanup,
   fireEvent,
   render,
   waitFor,
@@ -213,6 +214,16 @@ const startQueuedWrites = async (fetchMock: jest.Mock): Promise<void> => {
   await waitFor(() => expect(postCount(fetchMock)).toBe(1));
 };
 
+const advanceNextQueuedWriteWindow = async (): Promise<void> => {
+  await settlePersistence();
+  await act(async () => {
+    jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  await settlePersistence();
+};
+
 const resolveSuccess = async (
   response: DeferredResponse,
   names: string[] | null,
@@ -258,6 +269,7 @@ const resolveFailure = async (response: DeferredResponse): Promise<void> => {
 };
 
 afterEach(async () => {
+  cleanup();
   jest.clearAllTimers();
   jest.useRealTimers();
   await whenPersistedWritesSettled();
@@ -377,11 +389,14 @@ describe('ConsolePage pending story write responses', () => {
     moveUp(view.container, 'Story Gamma');
 
     await startQueuedWrites(fetchMock);
+    await advanceNextQueuedWriteWindow();
+    await advanceNextQueuedWriteWindow();
     await resolveSuccess(postResponses[0], [
       'Story Beta',
       'Story Alpha',
       'Story Gamma',
     ]);
+    await advanceNextQueuedWriteWindow();
     await waitFor(() => expect(postResponses).toHaveLength(2));
     await resolveFailure(postResponses[1]);
     await waitFor(() =>
@@ -409,7 +424,10 @@ describe('ConsolePage pending story write responses', () => {
     moveUp(view.container, 'Story Gamma');
 
     await startQueuedWrites(fetchMock);
+    await advanceNextQueuedWriteWindow();
+    await advanceNextQueuedWriteWindow();
     await resolveFailure(postResponses[0]);
+    await advanceNextQueuedWriteWindow();
     await waitFor(() =>
       expect(view.getByText(/^Operation failed:/)).toBeInTheDocument(),
     );
