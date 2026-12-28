@@ -353,6 +353,7 @@ describe('createWebServer V2 routing', () => {
         pjcode: 'side-project',
         name: 'Cached project',
         githubProjectUrl: 'https://github.com/users/owner/projects/1',
+        nameWithOwner: 'owner/repo',
         maximumPreparingIssuesCount: 12,
         statusOptions: [],
       });
