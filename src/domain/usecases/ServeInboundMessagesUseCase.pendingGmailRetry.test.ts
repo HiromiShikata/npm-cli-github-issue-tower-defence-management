@@ -446,7 +446,7 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
             async (
               input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
             ) => {
-              input.onBeforeProcessedMark?.('gmail:m1', [
+              await input.onBeforeProcessedMark?.('gmail:m1', [
                 { messageKey: 'gmail:m1', outcome: 'ignored' },
               ]);
               return {
@@ -495,7 +495,7 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
             async (
               input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
             ) => {
-              input.onBeforeProcessedMark?.('gmail:m1', [
+              await input.onBeforeProcessedMark?.('gmail:m1', [
                 { messageKey: 'gmail:m1', outcome: 'ignored' },
               ]);
               throw new Error('process stopped');
