@@ -120,6 +120,9 @@ test('displays the first frame of a stored video within 200 ms from opening the 
     const row = page.locator('.console-item-row').first();
     await expect(row).toBeVisible();
     await row.click();
+    await expect(
+      page.getByRole('button', { name: /^▸ Description$/ }),
+    ).toBeVisible({ timeout: 10_000 });
     await page
       .locator('.console-panel-toggle', { hasText: 'Description' })
       .click();
