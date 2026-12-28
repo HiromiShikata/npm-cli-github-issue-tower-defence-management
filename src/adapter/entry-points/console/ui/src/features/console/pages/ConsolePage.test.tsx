@@ -20,6 +20,7 @@ import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue'
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
 import { writeStoredConsoleLists } from '../lib/consoleDeviceStore';
+import * as consoleItemDetailPrefetch from '../lib/consoleItemDetailPrefetch';
 import type { ConsoleStoredTab } from '../lib/consoleListSync';
 import {
   CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
@@ -1989,6 +1990,28 @@ describe('ConsolePage', () => {
     expect(await view.findByRole('alert')).toHaveTextContent(
       'timer settings unavailable',
     );
+  });
+
+  it('does not warm stored videos of board items outside the active tab while no item is open', async () => {
+    const warmSpy = jest.spyOn(
+      consoleItemDetailPrefetch,
+      'warmStoredPendingConsoleItemVideos',
+    );
+    try {
+      const view = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(
+          view.getByText('Add serveConsole subcommand'),
+        ).toBeInTheDocument();
+      });
+      await waitFor(() => {
+        expect(warmSpy).toHaveBeenCalled();
+      });
+      const warmedUrls = warmSpy.mock.calls.flatMap(([urls]) => urls);
+      expect(warmedUrls).not.toContain('https://github.com/o/r/issues/866');
+    } finally {
+      warmSpy.mockRestore();
+    }
   });
 
   it('keeps typed text and the upload link in the originating task draft after navigation', async () => {
