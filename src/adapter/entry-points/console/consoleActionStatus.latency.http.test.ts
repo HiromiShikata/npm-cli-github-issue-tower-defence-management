@@ -393,14 +393,13 @@ describe('console action status latency HTTP contract', () => {
           state: 'failed',
           statusCode: 502,
           error: 'GitHub write rejected',
+          result: {
+            ok: false,
+            commentPosted: true,
+            error: 'GitHub write rejected',
+          },
         },
       });
-      expect(result?.body.result).toEqual(
-        expect.objectContaining({
-          commentPosted: true,
-          error: 'GitHub write rejected',
-        }),
-      );
     } finally {
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     }
@@ -453,9 +452,13 @@ describe('console action status latency HTTP contract', () => {
           statusCode: direct.body.statusCode,
           error: direct.body.error,
           rateLimitResetAt: direct.body.rateLimitResetAt,
+          result: {
+            error: 'HTTP 403 GitHub API rate limit exceeded',
+            rateLimitResetAt,
+            statusCode: 429,
+          },
         },
       });
-      expect(status?.body.result).toEqual(expect.any(Object));
     } finally {
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     }
@@ -831,14 +834,12 @@ describe('console action status latency HTTP contract', () => {
           state: 'failed',
           statusCode: 500,
           error: 'GitHub write rejected',
+          result: {
+            ok: false,
+            error: 'GitHub write rejected',
+          },
         },
       });
-      const actionStatus = await request(server, '/api/actionstatus', {
-        actionId: 'throwing-triage',
-      });
-      expect(actionStatus.body.result).toEqual(
-        expect.objectContaining({ error: 'GitHub write rejected' }),
-      );
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
         'https://github.com/acme/repo/issues/1',
         'After failed triage',
