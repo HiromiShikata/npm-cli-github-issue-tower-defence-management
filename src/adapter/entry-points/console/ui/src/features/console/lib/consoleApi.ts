@@ -960,14 +960,35 @@ const readOperationErrorReason = async (response: Response): Promise<string> =>
     response.status,
   );
 
+const readCreateIssueActionStatus = async (
+  actionId: string,
+): Promise<unknown> => {
+  for (;;) {
+    const response = await fetch('/api/actionstatus', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actionId }),
+    });
+    const payload = JSON.parse(await readOperationRawBody(response)) as unknown;
+    if (!isRecord(payload) || payload.state !== 'in_progress') return payload;
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+  }
+};
+
 export const postConsoleOperation = async <T extends Record<string, unknown>>(
   apiPath: string,
   body: T,
 ): Promise<unknown> => {
+  const requestBody =
+    (apiPath === '/api/triage' || apiPath === '/api/createissue') &&
+    typeof body.actionId === 'string' &&
+    body.actionId.length > 0
+      ? { ...body, acceptsInProgress: true }
+      : body;
   const response = await fetch(apiPath, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify(requestBody),
   });
   if (!response.ok) {
     const raw = await readOperationRawBody(response);
@@ -1377,19 +1398,56 @@ export const postConsoleCreateIssue = async (
 ): Promise<
   { httpStatus: number; body: unknown; serverVersion?: string | null } | string
 > => {
+  const requestBody =
+    typeof request.actionId === 'string' && request.actionId.length > 0
+      ? { ...request, acceptsInProgress: true }
+      : request;
   const response = await fetch(CREATE_ISSUE_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
+    body: JSON.stringify(requestBody),
   });
   const httpStatus = response.status || (response.ok ? 200 : 500);
   const raw = await readOperationRawBody(response);
   const serverVersion = readConsoleServerVersion(response);
   const serverVersionFields = serverVersion === null ? {} : { serverVersion };
   try {
+    const body = JSON.parse(raw) as unknown;
+    if (
+      response.ok &&
+      isRecord(body) &&
+      body.state === 'in_progress' &&
+      typeof body.actionId === 'string'
+    ) {
+      const statusBody = await readCreateIssueActionStatus(body.actionId);
+      if (
+        isRecord(statusBody) &&
+        statusBody.state === 'completed' &&
+        'result' in statusBody
+      ) {
+        return {
+          httpStatus: 200,
+          body: statusBody.result,
+          ...serverVersionFields,
+        };
+      }
+      if (isRecord(statusBody) && statusBody.state === 'failed') {
+        return {
+          httpStatus: 500,
+          body: statusBody.result ?? {
+            ok: false,
+            error:
+              typeof statusBody.error === 'string'
+                ? statusBody.error
+                : 'Action failed',
+          },
+          ...serverVersionFields,
+        };
+      }
+    }
     return {
       httpStatus,
-      body: JSON.parse(raw) as unknown,
+      body,
       ...serverVersionFields,
     };
   } catch {

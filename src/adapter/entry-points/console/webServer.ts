@@ -64,6 +64,7 @@ import {
 import {
   actionIdOfRequestBody,
   startConsoleActionReceipt,
+  type ConsoleActionReceiptTracker,
 } from './consoleActionReceiptLog';
 import {
   CONSOLE_VERSION_HEADER,
@@ -1391,6 +1392,9 @@ const sendRequestBodyTooLarge = (response: http.ServerResponse): void => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+const actionStateOf = (value: unknown): string | null =>
+  isRecord(value) && typeof value.state === 'string' ? value.state : null;
+
 const parseRequestBody = (raw: string): Record<string, unknown> | null => {
   if (raw.length === 0) {
     return {};
@@ -1734,21 +1738,89 @@ const operationErrorMessage = (error: unknown): string => {
   return String(error);
 };
 
+const validateAcceptedConsoleAction = (
+  requestPath: string,
+  body: Record<string, unknown>,
+): { statusCode: number; body: unknown } | null => {
+  const requiredFields =
+    requestPath === '/api/triage'
+      ? ['action', 'issueUrl', 'projectItemId']
+      : ['title', 'nameWithOwner', 'actionId'];
+  for (const field of requiredFields) {
+    if (typeof body[field] !== 'string' || body[field].trim().length === 0) {
+      return { statusCode: 400, body: { error: `${field} is required` } };
+    }
+  }
+  if (
+    requestPath === '/api/createissue' &&
+    body.storyName !== undefined &&
+    typeof body.storyName !== 'string'
+  ) {
+    return { statusCode: 400, body: { error: 'storyName is required' } };
+  }
+  return null;
+};
+
+const consoleItemOperationQueues = new Map<string, Promise<void>>();
+const consoleItemQueueAliases = new Map<string, string>();
+
+const itemOperationIdentifiersOf = (body: Record<string, unknown>): string[] =>
+  ['projectItemId', 'itemUrl', 'issueUrl', 'url']
+    .map((field) => body[field])
+    .filter(
+      (value): value is string =>
+        typeof value === 'string' && value.trim().length > 0,
+    );
+
+const queueConsoleItemOperation = <T>(
+  body: Record<string, unknown>,
+  operation: () => Promise<T>,
+): Promise<T> => {
+  const identifiers = itemOperationIdentifiersOf(body);
+  if (identifiers.length === 0) return operation();
+  const existingKey = identifiers
+    .map((identifier) => consoleItemQueueAliases.get(identifier))
+    .find((key): key is string => key !== undefined);
+  const key = existingKey ?? identifiers[0];
+  for (const identifier of identifiers) {
+    consoleItemQueueAliases.set(identifier, key);
+  }
+  const previous = consoleItemOperationQueues.get(key) ?? Promise.resolve();
+  const queued = previous.catch(() => undefined).then(operation);
+  const lane = queued.then(
+    () => undefined,
+    () => undefined,
+  );
+  consoleItemOperationQueues.set(key, lane);
+  void lane.then(() => {
+    if (consoleItemOperationQueues.get(key) === lane) {
+      consoleItemOperationQueues.delete(key);
+    }
+  });
+  return queued;
+};
+
 const dispatchOperation = (
   context: ConsoleOperationContext,
   resolveGithubToken: ((owner: string) => string) | null,
   requestPath: string,
   body: Record<string, unknown>,
-): Promise<{ statusCode: number; body: unknown }> | null => {
+): Promise<{
+  statusCode: number;
+  body: unknown;
+  backgroundTask?: Promise<void>;
+}> | null => {
   switch (requestPath) {
     case '/api/review':
-      return handleReview(context, body);
+      return queueConsoleItemOperation(body, () => handleReview(context, body));
     case '/api/triage':
-      return handleTriage(context, body);
+      return queueConsoleItemOperation(body, () => handleTriage(context, body));
     case '/api/intmux':
-      return handleIntmux(context, body);
+      return queueConsoleItemOperation(body, () => handleIntmux(context, body));
     case '/api/comment':
-      return handleComment(context, body);
+      return queueConsoleItemOperation(body, () =>
+        handleComment(context, body),
+      );
     case '/api/reviewcomment':
       return handleReviewComment(context, body);
     case '/api/upload':
@@ -1768,15 +1840,21 @@ const dispatchOperation = (
     case '/api/storycolor':
       return handleStoryColor(context, body);
     case '/api/renameissue':
-      return handleIssueRename(context, body);
+      return queueConsoleItemOperation(body, () =>
+        handleIssueRename(context, body),
+      );
     case '/api/issuebody':
       return handleIssueBodyUpdate(context, body);
     case '/api/issuecommentbody':
       return handleIssueCommentBodyUpdate(context, body);
     case '/api/deleteallcomments':
-      return handleDeleteAllComments(context, body);
+      return queueConsoleItemOperation(body, () =>
+        handleDeleteAllComments(context, body),
+      );
     case '/api/setdependedissueurl':
-      return handleSetDependedIssueUrl(context, body);
+      return queueConsoleItemOperation(body, () =>
+        handleSetDependedIssueUrl(context, body),
+      );
     case '/api/deletestory':
       return handleDeleteStory(context, body);
     case '/api/renamestory':
@@ -1928,6 +2006,7 @@ const handleOperationApi = async (
   options: WebServerOptions,
   requestPath: string,
   body: Record<string, unknown>,
+  receipt: ConsoleActionReceiptTracker | null = null,
 ): Promise<{ statusCode: number; body: unknown } | null> => {
   const startedAt = Date.now();
   let statusCode = 404;
@@ -1993,6 +2072,71 @@ const handleOperationApi = async (
       const result = await handleActionStatus(context, body);
       statusCode = result.statusCode;
       return result;
+    }
+    if (
+      (requestPath === '/api/triage' || requestPath === '/api/createissue') &&
+      actionIdOfRequestBody(body) !== null &&
+      body.acceptsInProgress === true
+    ) {
+      const validationFailure = validateAcceptedConsoleAction(
+        requestPath,
+        body,
+      );
+      if (validationFailure !== null) return validationFailure;
+      const current = await handleActionStatus(context, {
+        actionId: body.actionId,
+      });
+      if (actionStateOf(current.body) === 'in_progress') {
+        return current;
+      }
+      if (
+        actionStateOf(current.body) === 'completed' &&
+        isRecord(current.body) &&
+        'result' in current.body
+      ) {
+        return {
+          statusCode: 200,
+          body: current.body.result,
+        };
+      }
+      const backgroundOperation = dispatchOperation(
+        context,
+        options.resolveGithubToken ?? null,
+        requestPath,
+        body,
+      );
+      if (backgroundOperation === null) return null;
+      void backgroundOperation
+        .then((result) => {
+          receipt?.writeCompleted(
+            result?.statusCode === 502 &&
+              isRecord(result.body) &&
+              result.body.ok === false
+              ? 500
+              : (result?.statusCode ?? 500),
+            result?.statusCode === undefined ||
+              result.statusCode >= 400 ||
+              (isRecord(result.body) && result.body.ok === false),
+          );
+          if (result?.backgroundTask !== undefined) {
+            void result.backgroundTask.catch((error: unknown) =>
+              console.error(
+                '[console-operation] background task failed:',
+                error,
+              ),
+            );
+          }
+        })
+        .catch((error: unknown) =>
+          console.error(
+            '[console-operation] accepted operation failed:',
+            error,
+          ),
+        );
+      return {
+        statusCode: 200,
+        body: { ok: true, state: 'in_progress', actionId: body.actionId },
+      };
     }
     try {
       const dispatched = await runConsoleOperationOnce(
@@ -2372,6 +2516,7 @@ const handleTokenedRequest = async (
           options,
           requestPath,
           parsedBody,
+          receipt,
         );
         if (operationResult === null) {
           sendNotFound(response);

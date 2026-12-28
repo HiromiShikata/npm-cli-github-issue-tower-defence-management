@@ -43,6 +43,13 @@ export type PersistentSubmitQueue<T extends PersistentSubmitEntry> = {
 const isPending = (entry: PersistentSubmitEntry): boolean =>
   entry.failedReason === undefined;
 
+const deliveryKeyOf = (entry: PersistentSubmitEntry): string => {
+  if ('projectItemId' in entry && typeof entry.projectItemId === 'string') {
+    return entry.projectItemId;
+  }
+  return 'story';
+};
+
 const updateEntry = <T extends PersistentSubmitEntry>(
   store: PersistentSubmitQueueStore<T>,
   id: string,
@@ -77,36 +84,71 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
     listeners: PersistentSubmitFlushOptions<T>,
   ): Promise<PersistentSubmitFlushOutcome> => {
     const deferredIds = new Set<string>();
-    for (;;) {
-      const next = store
-        .load()
-        .find((entry) => isPending(entry) && !deferredIds.has(entry.id));
-      if (next === undefined) return 'drained';
-      try {
-        await deliver(next);
-      } catch (cause: unknown) {
-        if (isDeferral?.(cause) === true) {
-          deferredIds.add(next.id);
-          listeners.onDeferred?.(next, cause);
+    const runLane = async (
+      key: string,
+    ): Promise<PersistentSubmitFlushOutcome> => {
+      for (;;) {
+        const next = store
+          .load()
+          .find(
+            (entry) =>
+              isPending(entry) &&
+              deliveryKeyOf(entry) === key &&
+              !deferredIds.has(entry.id),
+          );
+        if (next === undefined) return 'drained';
+        try {
+          await deliver(next);
+        } catch (cause: unknown) {
+          if (isDeferral?.(cause) === true) {
+            deferredIds.add(next.id);
+            listeners.onDeferred?.(next, cause);
+            continue;
+          }
+          if (isNetworkFailure(cause)) {
+            listeners.onFailed?.(next, cause, 'network');
+            return 'offline';
+          }
+          const reason = describeFailure(cause);
+          updateEntry(store, next.id, (entry) => ({
+            ...entry,
+            failedReason: reason,
+            ...(isDefinitiveRefusal?.(cause) === true
+              ? { definitiveRefusal: true }
+              : {}),
+          }));
+          listeners.onFailed?.(next, cause, 'rejected');
           continue;
         }
-        if (isNetworkFailure(cause)) {
-          listeners.onFailed?.(next, cause, 'network');
-          return 'offline';
-        }
-        const reason = describeFailure(cause);
-        updateEntry(store, next.id, (entry) => ({
-          ...entry,
-          failedReason: reason,
-          ...(isDefinitiveRefusal?.(cause) === true
-            ? { definitiveRefusal: true }
-            : {}),
-        }));
-        listeners.onFailed?.(next, cause, 'rejected');
-        continue;
+        updateEntry(store, next.id, () => null);
+        listeners.onDelivered?.(next);
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
-      updateEntry(store, next.id, () => null);
-      listeners.onDelivered?.(next);
+    };
+    const keys = [
+      ...new Set(
+        store
+          .load()
+          .filter((entry) => isPending(entry) && !deferredIds.has(entry.id))
+          .map((entry) => deliveryKeyOf(entry)),
+      ),
+    ];
+    const outcomes = await Promise.all(keys.map((key) => runLane(key)));
+    if (outcomes.includes('offline')) return 'offline';
+    for (;;) {
+      const nextKeys = [
+        ...new Set(
+          store
+            .load()
+            .filter((entry) => isPending(entry) && !deferredIds.has(entry.id))
+            .map((entry) => deliveryKeyOf(entry)),
+        ),
+      ];
+      if (nextKeys.length === 0) return 'drained';
+      const nextOutcomes = await Promise.all(
+        nextKeys.map((key) => runLane(key)),
+      );
+      if (nextOutcomes.includes('offline')) return 'offline';
     }
   };
 

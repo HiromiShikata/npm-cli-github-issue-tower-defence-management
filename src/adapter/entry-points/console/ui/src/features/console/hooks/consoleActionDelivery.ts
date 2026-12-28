@@ -67,6 +67,9 @@ const errorFieldsOf = (cause: unknown): ClientDiagnosticFields => {
   };
 };
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
 export const actionDiagnosticFields = (
   action: ConsoleOfflineQueuedAction,
 ): ClientDiagnosticFields => ({
@@ -144,6 +147,8 @@ export const notifyConsolePersistedSubmitFailure = (
   for (const listener of persistedSubmitFailureListeners)
     listener(action, cause);
 };
+
+const acceptedSubmitIds = new Set<string>();
 
 export type PersistedSubmitFailureHandler = (
   action: ConsoleOfflineQueuedAction,
@@ -378,13 +383,26 @@ export const releasePersistedConsoleActions = (
 
 export const sendableSubmitsInPressOrder = (): ConsoleOfflineQueuedAction[] => {
   const persisted = loadPersistedConsoleActions();
-  const firstHeldIndex = persisted.findIndex((action) =>
-    heldSubmitIds.has(action.id),
+  const heldKeys = new Set(
+    persisted
+      .filter((action) => heldSubmitIds.has(action.id))
+      .map((action) => action.projectItemId ?? action.id),
   );
-  return firstHeldIndex === -1 ? persisted : persisted.slice(0, firstHeldIndex);
+  return persisted.filter(
+    (action) =>
+      !heldSubmitIds.has(action.id) &&
+      !acceptedSubmitIds.has(action.id) &&
+      !heldKeys.has(action.projectItemId ?? action.id),
+  );
 };
 
 const releasedPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] =>
+  loadPersistedConsoleActions().filter(
+    (action) =>
+      !heldSubmitIds.has(action.id) && !acceptedSubmitIds.has(action.id),
+  );
+
+const queuePersistedConsoleActions = (): ConsoleOfflineQueuedAction[] =>
   loadPersistedConsoleActions().filter(
     (action) => !heldSubmitIds.has(action.id),
   );
@@ -424,7 +442,9 @@ const mergeSaveWithHeldSubmits = (
   const merged: ConsoleOfflineQueuedAction[] = [];
   for (const current of loadPersistedConsoleActions()) {
     if (!shownIds.has(current.id)) {
-      merged.push(current);
+      const nextEntry = nextById.get(current.id);
+      merged.push(nextEntry ?? current);
+      nextById.delete(current.id);
     } else if (nextById.has(current.id)) {
       merged.push(nextById.get(current.id) as ConsoleOfflineQueuedAction);
       nextById.delete(current.id);
@@ -691,9 +711,15 @@ const readResponsePayload = async (response: Response): Promise<unknown> => {
   return {};
 };
 
+type ConsoleActionStateResponse = {
+  state: 'in_progress' | 'completed' | 'failed' | 'unknown';
+  result?: unknown;
+  error?: string;
+};
+
 const askServerActionState = async (
   actionId: string,
-): Promise<'in_progress' | 'completed' | 'unknown'> => {
+): Promise<ConsoleActionStateResponse> => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SUBMIT_REQUEST_TIMEOUT_MS);
   let response: Response;
@@ -720,7 +746,7 @@ const askServerActionState = async (
     typeof payload !== 'object' ||
     payload === null ||
     (payload as { ok?: unknown }).ok !== true ||
-    !['in_progress', 'completed', 'unknown'].includes(
+    !['in_progress', 'completed', 'failed', 'unknown'].includes(
       (payload as { state?: unknown }).state as string,
     )
   ) {
@@ -728,8 +754,16 @@ const askServerActionState = async (
       `The console could not confirm the submit status (HTTP ${response.status}).`,
     );
   }
-  return (payload as { state: 'in_progress' | 'completed' | 'unknown' }).state;
+  return payload as ConsoleActionStateResponse;
 };
+
+const isAcceptedActionResponse = (
+  payload: unknown,
+): payload is { state: 'in_progress'; actionId: string } =>
+  typeof payload === 'object' &&
+  payload !== null &&
+  (payload as { state?: unknown }).state === 'in_progress' &&
+  typeof (payload as { actionId?: unknown }).actionId === 'string';
 
 const deliverConsoleActionRequest = async (
   action: ConsoleOfflineQueuedAction,
@@ -885,6 +919,7 @@ export const deliverPersistedConsoleAction = async (
     await awaitPersistedConsoleAction(action.id);
     submitKeepalive = keepalive;
     const result = await deliverUntilAnsweredOrOffline(action);
+    acceptedSubmitIds.delete(action.id);
     removePersistedConsoleAction(action.id, 'delivered');
     return result;
   } catch (error) {
@@ -910,11 +945,16 @@ const deliverUntilAnsweredOrOffline = async (
 ): Promise<unknown> => {
   let unansweredSends = 0;
   let inProgressWaitedMs = 0;
-  let sendNeeded = true;
+  let sendNeeded = !acceptedSubmitIds.has(action.id);
   for (;;) {
     if (sendNeeded) {
       try {
         const result = await deliverConsoleAction(action, submitKeepalive);
+        if (isAcceptedActionResponse(result)) {
+          acceptedSubmitIds.add(action.id);
+          sendNeeded = false;
+          continue;
+        }
         return result;
       } catch (error: unknown) {
         if (!(error instanceof ConsoleSubmitTimeoutError)) throw error;
@@ -927,8 +967,8 @@ const deliverUntilAnsweredOrOffline = async (
         );
       }
     }
-    const state = await askServerActionState(action.id);
-    if (state === 'in_progress') {
+    const status = await askServerActionState(action.id);
+    if (status.state === 'in_progress') {
       if (inProgressWaitedMs >= SUBMIT_IN_PROGRESS_MAX_WAIT_MS) {
         throw new ConsoleSubmitStillInProgressError();
       }
@@ -959,8 +999,17 @@ const deliverUntilAnsweredOrOffline = async (
       sendNeeded = false;
       continue;
     }
+    if (status.state === 'failed') {
+      throw new ConsoleOperationRejectedError(
+        status.error ?? 'Action failed',
+        null,
+        500,
+        isRecord(status.result) ? status.result : null,
+      );
+    }
+    if (status.state === 'completed') return status.result;
     sendNeeded = true;
-    if (state === 'unknown') {
+    if (status.state === 'unknown') {
       unansweredSends += 1;
       if (unansweredSends >= SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE) {
         throw new ConsoleSubmitUnansweredError();
@@ -996,13 +1045,14 @@ const notifyConsoleActionDelivered = (
 const persistedSubmitQueue =
   createPersistentSubmitQueue<ConsoleOfflineQueuedAction>({
     store: {
-      load: sendableSubmitsInPressOrder,
+      load: queuePersistedConsoleActions,
       save: (actions) =>
         savePersistedConsoleActions(mergeSaveWithHeldSubmits(actions)),
     },
     deliver: async (action) => {
       await awaitPersistedConsoleAction(action.id);
       await deliverUntilAnsweredOrOffline(action);
+      acceptedSubmitIds.delete(action.id);
       removePersistedConsoleAction(action.id, 'delivered');
       try {
         await awaitPersistedConsoleAction(action.id);

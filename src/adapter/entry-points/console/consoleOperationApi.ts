@@ -158,11 +158,17 @@ const pendingActionResults = new Map<
   string,
   Promise<{ statusCode: number; body: unknown }>
 >();
+const projectItemActionQueues = new Map<string, Promise<void>>();
 const isHttpStatusError = (error: unknown): error is { status: number } =>
   error !== null &&
   typeof error === 'object' &&
   'status' in error &&
   typeof error.status === 'number';
+
+const operationErrorMessage = (error: unknown): string =>
+  error instanceof Error && error.message.length > 0
+    ? error.message
+    : String(error);
 
 const badRequest = (message: string): ConsoleOperationResponse => ({
   statusCode: 400,
@@ -2632,7 +2638,10 @@ const duplicateResponse = (
   return { ...response, body: { ...body, duplicate: true } };
 };
 
-type ConsoleOperationOnceOptions = { markDuplicate: boolean };
+type ConsoleOperationOnceOptions = {
+  markDuplicate: boolean;
+  projectItemId?: string;
+};
 
 export const runConsoleOperationOnce = async (
   context: ConsoleOperationContext,
@@ -2669,7 +2678,9 @@ export const runConsoleOperationOnce = async (
       done ||
       body.commentPosted === true ||
       body.merged === true ||
-      body.elapsedCommentFailed === true
+      body.elapsedCommentFailed === true ||
+      response.statusCode >= 400 ||
+      body.ok === false
     ) {
       const record = writeActionRecord(
         context,
@@ -2735,19 +2746,51 @@ export const runConsoleOperationOnce = async (
     const first = pendingActionResults.keys().next().value;
     if (typeof first === 'string') pendingActionResults.delete(first);
   }
-  const operationResult = operation({
-    ...context,
-    priorAttempt: stored,
-    actionOnceClaimed: true,
-  });
-  if (operationResult === null) return null;
-  const promise = Promise.resolve(operationResult).then((response) => {
-    recordActionResult(response);
-    return response;
-  });
+  const projectItemId = isNonEmptyString(options.projectItemId)
+    ? options.projectItemId
+    : null;
+  const previous =
+    projectItemId === null
+      ? Promise.resolve()
+      : (projectItemActionQueues.get(projectItemId) ?? Promise.resolve());
+  const promise = previous
+    .catch(() => undefined)
+    .then(async () => {
+      const operationResult = operation({
+        ...context,
+        priorAttempt: stored,
+        actionOnceClaimed: true,
+      });
+      if (operationResult === null) {
+        throw new Error('operation returned no response');
+      }
+      const response = await operationResult;
+      recordActionResult(response);
+      return response;
+    });
   pendingActionResults.set(actionId, promise);
+  if (projectItemId !== null) {
+    const lane = promise.then(
+      () => undefined,
+      () => undefined,
+    );
+    projectItemActionQueues.set(projectItemId, lane);
+    void lane.then(() => {
+      if (projectItemActionQueues.get(projectItemId) === lane) {
+        projectItemActionQueues.delete(projectItemId);
+      }
+    });
+  }
   try {
     return await promise;
+  } catch (error) {
+    const response = {
+      statusCode: 502,
+      body: { ok: false, error: operationErrorMessage(error) },
+    };
+    recordActionResult(response);
+    console.error('[console-operation] background operation failed:', error);
+    return response;
   } finally {
     if (pendingActionResults.get(actionId) === promise) {
       pendingActionResults.delete(actionId);
@@ -2767,8 +2810,16 @@ export const handleTriage = async (
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
   requireOperationResponse(
-    await runConsoleOperationOnce(context, body.actionId, (attemptContext) =>
-      handleTriageImpl(attemptContext, body),
+    await runConsoleOperationOnce(
+      context,
+      body.actionId,
+      (attemptContext) => handleTriageImpl(attemptContext, body),
+      {
+        markDuplicate: true,
+        projectItemId: isNonEmptyString(body.projectItemId)
+          ? body.projectItemId
+          : undefined,
+      },
     ),
   );
 
@@ -3078,7 +3129,28 @@ export const handleActionStatus = async (
     stored.statusCode < 300 &&
     stored.body.ok !== false
   ) {
-    return { statusCode: 200, body: { ok: true, state: 'completed' } };
+    return {
+      statusCode: 200,
+      body: { ok: true, state: 'completed', result: stored.body },
+    };
+  }
+  if (stored !== null) {
+    const failureResult =
+      stored.body.issueCreated === true || stored.body.issueUrl !== undefined
+        ? { result: stored.body }
+        : {};
+    return {
+      statusCode: 200,
+      body: {
+        ok: true,
+        state: 'failed',
+        error:
+          typeof stored.body.error === 'string'
+            ? stored.body.error
+            : `HTTP ${stored.statusCode}`,
+        ...failureResult,
+      },
+    };
   }
   return { statusCode: 200, body: { ok: true, state: 'unknown' } };
 };
@@ -3099,7 +3171,12 @@ export const handleCreateIssue = async (
         handleCreateIssueImpl(attemptContext, body, () =>
           handleCreateIssue(context, body),
         ),
-      { markDuplicate: false },
+      {
+        markDuplicate: false,
+        projectItemId: isNonEmptyString(body.projectItemId)
+          ? body.projectItemId
+          : undefined,
+      },
     ),
   );
 

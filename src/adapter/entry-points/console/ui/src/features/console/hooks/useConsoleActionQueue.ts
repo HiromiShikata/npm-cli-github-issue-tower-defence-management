@@ -47,7 +47,6 @@ import {
   diagnoseOfflinePayloadsHeld,
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
-  hasPendingPersistedConsoleActionsAhead,
   holdPersistedConsoleActions,
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
@@ -604,24 +603,6 @@ export const useConsoleActionQueue = (
           setWriteState({ status: 'offline', attempt });
         });
       };
-      if (
-        sentStepCount === 0 &&
-        offlinePayloads.length > 0 &&
-        action.allowConcurrentCommit !== true &&
-        hasPendingPersistedConsoleActionsAhead(
-          offlinePayloads.map((payload) => String(payload.id)),
-        )
-      ) {
-        releaseReloadHoldFor(action);
-        releasePersistedConsoleActions(
-          offlinePayloads.map((payload) => String(payload.id)),
-        );
-        diagnoseOfflinePayloadsHeld(offlinePayloads);
-        action.onUncommitted?.({ status: 'held_offline' });
-        setWriteState({ status: 'offline', attempt });
-        replayRef.current();
-        return;
-      }
       if (
         !queueDrained &&
         offlinePayloads.length === 0 &&
