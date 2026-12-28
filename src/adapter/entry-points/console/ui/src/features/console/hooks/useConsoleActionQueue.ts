@@ -50,6 +50,7 @@ import {
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
   markPersistedSubmitRateLimited,
+  notifyConsolePersistedSubmitFailure,
   persistConsoleAction,
   persistConsoleActionAndWait,
   queueCountFields,
@@ -457,6 +458,7 @@ export const useConsoleActionQueue = (
         syncPersistedSubmits();
         return;
       }
+      notifyConsolePersistedSubmitFailure(action, cause);
       const failureHandler = persistedActionFailureHandlersRef.current.get(
         action.id,
       );
