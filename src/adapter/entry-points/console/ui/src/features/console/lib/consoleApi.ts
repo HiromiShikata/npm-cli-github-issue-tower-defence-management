@@ -480,6 +480,7 @@ export const readJsonWithLocalCopy = async (
     onSource?.(true);
     void networkResult.then((result) => {
       if (result.ok) {
+        onSource?.(false);
         onNetworkSource?.(result.value);
         void storeLocalCopyJson(url, result.value);
         announceServerReachable(requestStartedAt);
@@ -584,7 +585,7 @@ const requestJson = async (
   );
 };
 
-const parseComments = (payload: unknown): ConsoleComment[] => {
+export const parseComments = (payload: unknown): ConsoleComment[] => {
   if (!isRecord(payload) || !Array.isArray(payload.comments)) {
     return [];
   }

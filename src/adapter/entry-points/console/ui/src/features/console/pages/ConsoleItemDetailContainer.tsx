@@ -399,6 +399,13 @@ const reconcileCheckboxToConfirmedState = (
     ? source
     : toggleMarkdownCheckboxAtIndex(source, checkboxIndex);
 
+export const shouldShowNewCommentNotice = (
+  previousCommentCount: number,
+  currentCommentCount: number,
+  draft: string,
+): boolean =>
+  currentCommentCount > previousCommentCount && draft.trim().length > 0;
+
 export const ConsoleItemDetailContainer = ({
   onSubmitNetworkFailure,
   tab,
@@ -1214,7 +1221,29 @@ export const ConsoleItemDetailContainer = ({
         }
       : undefined;
 
-  const commentDraftRef = useRef<string>('');
+  const commentDraftRef = useRef<string>(initialCommentDraft ?? '');
+  const firstLoadedCommentCountRef = useRef<{
+    itemKey: string;
+    count: number | null;
+  }>({ itemKey: item.projectItemId, count: null });
+  const [showNewCommentNotice, setShowNewCommentNotice] = useState(false);
+  const composerKeyRef = useRef<number>(commentDraftRevision ?? 0);
+  const previousCommentDraftRevisionRef = useRef(commentDraftRevision);
+  const previousInitialCommentDraftRef = useRef(initialCommentDraft ?? '');
+  if (commentDraftRevision !== previousCommentDraftRevisionRef.current) {
+    const nextInitialCommentDraft = initialCommentDraft ?? '';
+    if (
+      nextInitialCommentDraft !== previousInitialCommentDraftRef.current &&
+      (commentDraftRef.current.trim().length === 0 ||
+        (commentDraftRef.current.includes('![uploading ') &&
+          !nextInitialCommentDraft.includes('![uploading ')))
+    ) {
+      commentDraftRef.current = nextInitialCommentDraft;
+      composerKeyRef.current = commentDraftRevision ?? 0;
+    }
+    previousCommentDraftRevisionRef.current = commentDraftRevision;
+  }
+  previousInitialCommentDraftRef.current = initialCommentDraft ?? '';
   const [isDraftEmpty, setIsDraftEmpty] = useState<boolean>(
     (initialCommentDraft ?? '').trim().length === 0,
   );
@@ -1226,10 +1255,47 @@ export const ConsoleItemDetailContainer = ({
     (draft: string) => {
       commentDraftRef.current = draft;
       setIsDraftEmpty(draft.trim().length === 0);
+      if (draft.trim().length === 0) {
+        setShowNewCommentNotice(false);
+      }
       onCommentDraftChange?.(draft);
     },
     [onCommentDraftChange],
   );
+
+  useEffect(() => {
+    if (firstLoadedCommentCountRef.current.itemKey !== item.projectItemId) {
+      firstLoadedCommentCountRef.current = {
+        itemKey: item.projectItemId,
+        count: null,
+      };
+      setShowNewCommentNotice(false);
+      return;
+    }
+    if (detail.commentsAreLoading || detail.commentsAreReadingStoredCopy) {
+      return;
+    }
+    const currentCommentCount = detail.comments.length;
+    const firstLoadedCommentCount = firstLoadedCommentCountRef.current.count;
+    if (firstLoadedCommentCount === null) {
+      firstLoadedCommentCountRef.current.count = currentCommentCount;
+      return;
+    }
+    if (
+      shouldShowNewCommentNotice(
+        firstLoadedCommentCount,
+        currentCommentCount,
+        commentDraftRef.current,
+      )
+    ) {
+      setShowNewCommentNotice(true);
+    }
+  }, [
+    detail.comments.length,
+    detail.commentsAreLoading,
+    detail.commentsAreReadingStoredCopy,
+    item.projectItemId,
+  ]);
 
   const commentAndClose = async (body: string): Promise<void> => {
     const timing = consoleItemActionTiming(item, {
@@ -1642,9 +1708,10 @@ export const ConsoleItemDetailContainer = ({
         mermaidFrameDocument={mermaidFrameDocument}
         commentComposer={
           <ConsoleCommentComposer
-            key={commentDraftRevision}
+            key={composerKeyRef.current}
             initiallyOpen
-            initialDraft={initialCommentDraft}
+            statusResetRevision={commentDraftRevision}
+            initialDraft={commentDraftRef.current}
             onSubmit={addComment}
             onDraftChange={handleDraftChange}
             onOkAndAwaitingWorkspace={
@@ -1674,6 +1741,7 @@ export const ConsoleItemDetailContainer = ({
             onRetryHeldUpload={onRetryHeldUpload}
             onOpenChange={setIsCommentComposerOpen}
             clearDraftRevision={clearDraftRevision}
+            newCommentNotice={showNewCommentNotice && !isDraftEmpty}
           />
         }
         operationBar={
