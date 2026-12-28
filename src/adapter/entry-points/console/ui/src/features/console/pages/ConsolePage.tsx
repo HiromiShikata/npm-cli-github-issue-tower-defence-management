@@ -2717,29 +2717,35 @@ export const ConsolePage = () => {
     () =>
       subscribeConsoleActionDelivered((action) => {
         storyDeliveryRefreshChainRef.current =
-          storyDeliveryRefreshChainRef.current.then(async () => {
-            const deliveredPendingWrite = [
-              ...pendingStoryWritesRef.current,
-            ].find((pendingWrite) => pendingWrite.actionId === action.id);
-            if (deliveredPendingWrite === undefined) return;
-            const remainingPendingWrites = pendingStoryWritesRef.current.filter(
-              (pendingWrite) => pendingWrite.id !== deliveredPendingWrite.id,
-            );
-            try {
-              await applyStoryListFromServer();
-            } catch (error: unknown) {
-              console.error(
-                'Failed to refresh stories after delivered write:',
-                error,
-              );
-            } finally {
-              flushSync(() => {
-                setLocalStoryEntriesOverride(null);
-                pendingStoryWritesRef.current = remainingPendingWrites;
-                setPendingStoryWrites(remainingPendingWrites);
-              });
-            }
-          });
+          storyDeliveryRefreshChainRef.current
+            .then(async () => {
+              const deliveredPendingWrite = [
+                ...pendingStoryWritesRef.current,
+              ].find((pendingWrite) => pendingWrite.actionId === action.id);
+              if (deliveredPendingWrite === undefined) return;
+              try {
+                await applyStoryListFromServer();
+              } catch (error: unknown) {
+                console.error(
+                  'Failed to refresh stories after delivered write:',
+                  error,
+                );
+              } finally {
+                const remainingPendingWrites =
+                  pendingStoryWritesRef.current.filter(
+                    (pendingWrite) =>
+                      pendingWrite.id !== deliveredPendingWrite.id,
+                  );
+                flushSync(() => {
+                  setLocalStoryEntriesOverride(null);
+                  pendingStoryWritesRef.current = remainingPendingWrites;
+                  setPendingStoryWrites(remainingPendingWrites);
+                });
+              }
+            })
+            .catch((error: unknown) => {
+              console.error('Failed to process delivered story write:', error);
+            });
       }),
     [applyStoryListFromServer],
   );
