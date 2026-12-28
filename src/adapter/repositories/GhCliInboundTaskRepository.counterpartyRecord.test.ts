@@ -568,6 +568,94 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     expect(tasks.map((task) => task.issueUrl)).toEqual([taskUrl(83)]);
   });
 
+  it('does not record received-notice comments as counterparty records', async () => {
+    const cases = [
+      {
+        name: 'From email notice',
+        key: { kind: 'emailDomain' as const, value: 'client-a.example' },
+        comment:
+          '2026-12-01T10:00:00Z From: Taro <taro@client-a.example> のメールを確認した',
+        expectedIssueNumbers: [],
+      },
+      {
+        name: 'received email notice',
+        key: { kind: 'emailDomain' as const, value: 'client-a.example' },
+        comment:
+          '2026-12-01T10:00:00Z 受信: taro@client-a.example からの見積もり依頼',
+        expectedIssueNumbers: [],
+      },
+      {
+        name: 'quoted email notice',
+        key: { kind: 'emailDomain' as const, value: 'client-a.example' },
+        comment: '2026-12-01T10:00:00Z > taro@client-a.example',
+        expectedIssueNumbers: [],
+      },
+      {
+        name: 'evaluated email notice',
+        key: { kind: 'emailDomain' as const, value: 'client-a.example' },
+        comment:
+          '2026-12-01T10:00:00Z taro@client-a.example からのメールを評価した',
+        expectedIssueNumbers: [],
+      },
+      {
+        name: 'English received email notice',
+        key: { kind: 'emailDomain' as const, value: 'client-a.example' },
+        comment: '2026-12-01T10:00:00Z Received from taro@client-a.example',
+        expectedIssueNumbers: [],
+      },
+      {
+        name: 'voicemail notice',
+        key: { kind: 'callerPhoneNumber' as const, value: '0312345678' },
+        comment: '2026-12-01T10:00:00Z 留守電 03-1234-5678 を確認',
+        expectedIssueNumbers: [],
+      },
+      {
+        name: 'email send record',
+        key: { kind: 'emailDomain' as const, value: 'client-a.example' },
+        comment:
+          '2026-12-01T10:00:00Z 宛先: taro@client-a.example に見積もりを送信',
+        expectedIssueNumbers: [99],
+      },
+    ];
+
+    const actualIssueNumbersByCase: { name: string; issueNumbers: number[] }[] = [];
+    for (const testCase of cases) {
+      const queries: string[] = [];
+      const tasks = await repositoryFor(
+        [
+          {
+            issueNumber: 99,
+            state: 'open',
+            createdAt: '2026-12-01T09:00:00Z',
+            body: 'Inquiry sent.',
+            comments: [
+              {
+                body: testCase.comment,
+                createdAt: '2026-12-01T10:01:00Z',
+              },
+            ],
+          },
+        ],
+        queries,
+      ).searchOpenTasksRecordingCounterpartyKeys(
+        'example-owner/example-tasks',
+        [testCase.key],
+        ownDomains,
+      );
+
+      actualIssueNumbersByCase.push({
+        name: testCase.name,
+        issueNumbers: tasks.map(() => 99),
+      });
+    }
+    expect(actualIssueNumbersByCase).toEqual(
+      cases.map(({ name, expectedIssueNumbers }) => ({
+        name,
+        issueNumbers: expectedIssueNumbers,
+      })),
+    );
+  });
+
   it('splits counterparty terms across queries within the GitHub search limits', async () => {
     const queries: string[] = [];
     const keys = Array.from({ length: 8 }, (_, index) => ({
