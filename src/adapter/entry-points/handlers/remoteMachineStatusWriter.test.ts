@@ -95,6 +95,16 @@ const metricsOutput = [
   'procs_blocked 7',
 ].join('\n');
 
+const metricsOutputWithServerFields = [
+  metricsOutput,
+  '#TDPM-SEP',
+  '1798455643 12 0 30.41 1156 3 0 0 24.13 21 1798455622 1 33681776640 1000000 0.40 78',
+  '#TDPM-SEP',
+  'some avg10=41.73 avg60=32.95 avg300=33.76 total=17568765422',
+  '#TDPM-SEP',
+  '202603.example.com',
+].join('\n');
+
 const encodedMetadata = (content: string): string =>
   Buffer.from(content).toString('base64');
 
@@ -317,6 +327,63 @@ describe('writeRemoteMachineStatus', () => {
         },
       ],
     });
+  });
+
+  it('writes hostname, runqueue, and io pressure from sections 5, 6, and 7', async () => {
+    dashboardDataDir = makeTempDirectory();
+    workerHostsPath = makeTempFile(
+      'hosts:\n  - name: worker-a\n    address: 192.0.2.10\n    port: 2222\n    user: worker-user\n',
+    );
+    const runner = jest.fn((invocation: { args: string[] }) =>
+      Promise.resolve(
+        invocation.args[invocation.args.length - 1] ===
+          REMOTE_SUBAGENT_FACTS_COMMAND
+          ? factsOutput
+          : metricsOutputWithServerFields,
+      ),
+    );
+
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      runRemoteCommand: runner,
+      now: new Date('2026-11-25T00:00:00.000Z'),
+    });
+
+    const written = parseStatusFile(
+      fs.readFileSync(
+        path.join(dashboardDataDir, 'remote-machine-status.json'),
+        'utf8',
+      ),
+    );
+    expect(written.machines[0]).toMatchObject({
+      hostname: '202603.example.com',
+      runqueue: { epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 },
+      ioPressureSome60: 32.95,
+      capturedAt: '2026-11-25T00:00:00.000Z',
+    });
+  });
+
+  it('rejects the old five-section metrics output for a host', async () => {
+    dashboardDataDir = makeTempDirectory();
+    workerHostsPath = makeTempFile(
+      'hosts:\n  - name: worker-a\n    address: 192.0.2.10\n    port: 2222\n    user: worker-user\n',
+    );
+    const reportError = jest.fn<void, [string]>();
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      runRemoteCommand: jest.fn().mockResolvedValue(metricsOutput),
+      reportError,
+    });
+    const written = parseStatusFile(
+      fs.readFileSync(
+        path.join(dashboardDataDir, 'remote-machine-status.json'),
+        'utf8',
+      ),
+    );
+    expect(written.machines[0].reachable).toBe(false);
+    expect(reportError).toHaveBeenCalled();
   });
 
   it('keeps the host metrics and marks its subagent counts unavailable when the facts scan fails', async () => {
@@ -719,5 +786,20 @@ describe('writeRemoteMachineStatus', () => {
             ),
         ),
     ).toEqual([]);
+  });
+});
+
+describe('REMOTE_METRICS_COMMAND', () => {
+  it('prints exactly eight sections and a non-empty hostname section', async () => {
+    const { execFile } = await import('child_process');
+    const stdout = await new Promise<string>((resolve, reject) => {
+      execFile('sh', ['-c', REMOTE_METRICS_COMMAND], (error, output) => {
+        if (error) reject(error);
+        else resolve(output);
+      });
+    });
+    const sections = stdout.split(/^(?:#TDPM-SEP)\s*$/m);
+    expect(sections).toHaveLength(8);
+    expect(sections[7].trim()).not.toBe('');
   });
 });
