@@ -39,6 +39,34 @@ const task = (
 });
 
 describe('counterparty keys of inbound messages', () => {
+  it.each([
+    '見本製作株式会社 山田様からご連絡',
+    '見本製作株式会社 山田 予約確認',
+    '見本製作株式会社 山田とのお打ち合わせ',
+  ])(
+    'does not treat a person after a suffix company form as a company: %s',
+    (subject) => {
+      expect(
+        counterpartyKeysOfInboundMessage(message({ subject }), ownDomains),
+      ).not.toContainEqual({ kind: 'companyName', value: '山田' });
+      expect(
+        counterpartyKeysOfInboundMessage(message({ subject }), ownDomains),
+      ).not.toContainEqual({ kind: 'companyName', value: '山田様' });
+    },
+  );
+
+  it.each([
+    '本日は株式会社 見本商事へのお問い合わせ',
+    'から株式会社 見本商事へのお問い合わせ',
+  ])(
+    'keeps a company after a particle before the corporate form: %s',
+    (subject) => {
+      expect(
+        counterpartyKeysOfInboundMessage(message({ subject }), ownDomains),
+      ).toContainEqual({ kind: 'companyName', value: '見本商事' });
+    },
+  );
+
   it('extracts only the keys specified for eligible Gmail notices', () => {
     const cases: {
       name: string;
@@ -471,6 +499,34 @@ describe('counterparty keys of inbound messages', () => {
 });
 
 describe('counterparty keys in record text', () => {
+  it.each([
+    '見本製作株式会社 山田様からご連絡',
+    '見本製作株式会社 山田 予約確認',
+    '見本製作株式会社 山田とのお打ち合わせ',
+  ])(
+    'does not treat a person after a suffix company form as a company in records: %s',
+    (text) => {
+      expect(counterpartyKeysInRecordText(text, ownDomains)).not.toContainEqual(
+        { kind: 'companyName', value: '山田' },
+      );
+      expect(counterpartyKeysInRecordText(text, ownDomains)).not.toContainEqual(
+        { kind: 'companyName', value: '山田様' },
+      );
+    },
+  );
+
+  it.each([
+    '本日は株式会社 見本商事へのお問い合わせ',
+    'から株式会社 見本商事へのお問い合わせ',
+  ])(
+    'keeps a company after a particle before the corporate form in records: %s',
+    (text) => {
+      expect(counterpartyKeysInRecordText(text, ownDomains)).toContainEqual({
+        kind: 'companyName',
+        value: '見本商事',
+      });
+    },
+  );
   it('keeps destinations when send records also describe received mail', () => {
     const cases: { line: string; expected: CounterpartyKey[] }[] = [
       {

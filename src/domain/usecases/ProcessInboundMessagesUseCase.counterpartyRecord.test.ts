@@ -6,6 +6,7 @@ import type { InboundTaskText } from '../entities/inboundMessage/InboundTaskText
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { InboundNextActionRepository } from './adapter-interfaces/InboundNextActionRepository';
 import type {
   InboundTriageRepository,
   InboundTriageRunResult,
@@ -62,6 +63,7 @@ const executeWith = async (options: {
   searchGroupCandidates?: CandidateTask[];
   searchGroupCandidatesByTerm?: Record<string, CandidateTask[]>;
   taskTexts?: Record<string, InboundTaskText | null>;
+  waitingIssueUrls?: string[];
 }) => {
   const searchCounterparty = jest.fn(
     async () => options.counterpartyRecordTasks ?? options.counterpartyOwners,
@@ -144,6 +146,15 @@ const executeWith = async (options: {
     commentOnTask,
     createTask,
   };
+  const nextActionRepository: InboundNextActionRepository | undefined =
+    options.waitingIssueUrls === undefined
+      ? undefined
+      : {
+          findIssueUrlsWithNextActionSet: jest.fn(
+            async () => options.waitingIssueUrls ?? [],
+          ),
+          clearNextActionIfSet: jest.fn(async () => false),
+        };
   const result = await new ProcessInboundMessagesUseCase({
     taskRepository,
     triageRepository: {
@@ -152,6 +163,7 @@ const executeWith = async (options: {
     processedStateRepository: makeProcessedStateRepository(),
     threadIdOfRfcMessageId: jest.fn(async () => null),
     sentMessagesOfThread: jest.fn(async () => options.sentMessages ?? []),
+    nextActionRepository,
   }).execute({
     project,
     triageModel: 'claude-haiku-5-5',
@@ -207,6 +219,73 @@ describe('counterparty-record use case routing', () => {
       }),
     ]);
   });
+
+  it.each([
+    { name: 'non-waiting person task', waiting: false },
+    { name: 'waiting person task', waiting: true },
+  ])('$name found only by a spaced display name', async ({ waiting }) => {
+    const task = owner(waiting ? '901' : '902');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person@company.example',
+        senderDisplayName: '山田太郎',
+      },
+      searchGroupCandidates: [task],
+      waitingIssueUrls: waiting ? [task.issueUrl] : [],
+      triageIssueUrl: null,
+    });
+
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt.includes(task.issueUrl)).toBe(waiting);
+  });
+
+  it('does not accept a bulk sender display name even for a waiting task', async () => {
+    const task = owner('903');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person@company.example',
+        senderDisplayName: '山田太郎',
+        hasSenderUnsubscribeHeader: true,
+      },
+      searchGroupCandidates: [task],
+      waitingIssueUrls: [task.issueUrl],
+      triageIssueUrl: null,
+    });
+
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).not.toContain(task.issueUrl);
+  });
+
+  it.each([
+    {
+      name: 'automatic address',
+      senderAddress: 'noreply@company.example',
+      senderDisplayName: null,
+    },
+    {
+      name: 'relayed sender',
+      senderAddress: 'person@company.example',
+      senderDisplayName: '山田太郎 via example-group',
+    },
+  ])(
+    'does not accept a task found only by the $name address',
+    async ({ senderAddress, senderDisplayName }) => {
+      const task = owner(senderAddress.startsWith('noreply') ? '904' : '905');
+      const actual = await executeWith({
+        counterpartyOwners: [],
+        message: { ...inboundMessage, senderAddress, senderDisplayName },
+        searchGroupCandidatesByTerm: { [senderAddress]: [task] },
+        triageIssueUrl: null,
+      });
+
+      const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+      expect(prompt).not.toContain(task.issueUrl);
+    },
+  );
 
   it('redirects a new-task judgement to a same-company candidate whose recorded address has another suffix', async () => {
     const taskA = owner('302');
