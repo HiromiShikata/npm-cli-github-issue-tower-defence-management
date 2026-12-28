@@ -261,6 +261,76 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
     ]);
   });
 
+  it('lists a conversation-linked open task older than the recent-task window first and records the follow-up on it', async () => {
+    const incoming = message({
+      messageId: 'week-old-conversation-follow-up',
+      conversationId: 'week-old-conversation',
+      sentAtIso: '2026-12-25T00:00:00Z',
+      body: 'A same-matter follow-up a week later.',
+    });
+    const weekOldTask = task(
+      inboundNewTaskBodyOf({
+        ...incoming,
+        sentAtIso: '2026-12-18T00:00:00Z',
+        body: 'Original notice a week earlier.',
+      }),
+      taskUrl,
+    );
+    const createdSinceValues: string[] = [];
+    const createTask = jest.fn();
+    const commentOnTask = jest.fn(async () => undefined);
+    const triagePrompts: string[] = [];
+    const runTriage = jest.fn(async (input: { prompt: string }) => {
+      triagePrompts.push(input.prompt);
+      return {
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: incoming.messageId,
+              category: 'record',
+              candidateIssueUrl: taskUrl,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    });
+    const result = await executeWith({
+      messages: [incoming],
+      runTriage,
+      taskRepository: repositoryOf({
+        createTask,
+        commentOnTask,
+        searchOpenTasksCreatedFromInboundSince: jest.fn(
+          async (_taskRepository: string, createdSinceIso: string) => {
+            createdSinceValues.push(createdSinceIso);
+            return { tasks: [], commentLookupFailures: [] };
+          },
+        ),
+        searchOpenTasksRecordingConversation: jest.fn(async () => [
+          weekOldTask,
+        ]),
+      }),
+    });
+
+    expect(createdSinceValues).toEqual(['2026-12-24T00:00:00.000Z']);
+    const prompt = triagePrompts[0] ?? '';
+    const candidateSection = prompt.slice(prompt.indexOf('candidate tasks:'));
+    expect(candidateSection.indexOf(taskUrl)).toBeGreaterThanOrEqual(0);
+    expect(candidateSection.indexOf(taskUrl)).toBe(
+      candidateSection.indexOf('https://github.com/'),
+    );
+    expect(commentOnTask).toHaveBeenCalledWith(
+      taskUrl,
+      expect.stringContaining(incoming.body),
+    );
+    expect(createTask).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      expect.objectContaining({ outcome: 'recorded', issueUrl: taskUrl }),
+    ]);
+  });
+
   it('records a sign-in notice and two token notices from one conversation on one task', async () => {
     const messages = [
       message({ messageId: 'sign-in', body: 'Please sign in.' }),
