@@ -313,4 +313,101 @@ describe('consoleStoryEntriesWithClosedOverlay', () => {
     expect(titleReads).toBe(0);
     expect(reorderedResult[1]).toBe(firstResult[0]);
   });
+
+  it('reuses processed entries without reading item fields in a new array order', () => {
+    const firstStory = makeStories();
+    const secondStory = makeStories({ number: 67890 });
+    const stories = [firstStory[0], secondStory[0]];
+    const overlay = {} as ConsoleOverlay;
+    const generatedAt = '2026-10-05T00:00:00.000Z';
+    const firstResult = consoleStoryEntriesWithClosedOverlay(
+      stories,
+      overlay,
+      generatedAt,
+    );
+    const readCounts = {
+      projectItemId: 0,
+      itemId: 0,
+      isClosed: 0,
+      title: 0,
+    };
+    for (const story of stories) {
+      for (const propertyName of Object.keys(readCounts) as Array<
+        keyof typeof readCounts
+      >) {
+        Object.defineProperty(story.items[0], propertyName, {
+          configurable: true,
+          enumerable: true,
+          get: () => {
+            readCounts[propertyName] += 1;
+            return propertyName === 'isClosed' ? undefined : 'item-value';
+          },
+        });
+      }
+    }
+
+    const reorderedResult = consoleStoryEntriesWithClosedOverlay(
+      [stories[1], stories[0]],
+      overlay,
+      generatedAt,
+    );
+
+    expect(readCounts).toEqual({
+      projectItemId: 0,
+      itemId: 0,
+      isClosed: 0,
+      title: 0,
+    });
+    expect(reorderedResult[0]).toBe(firstResult[1]);
+    expect(reorderedResult[1]).toBe(firstResult[0]);
+  });
+
+  it('recomputes entries when the overlay object changes', () => {
+    const stories = makeStories();
+    const generatedAt = '2026-10-05T00:00:00.000Z';
+    const closedOverlay = {
+      'item-1': {
+        ts: Date.parse('2026-10-05T00:00:01.000Z'),
+        mode: 'todo-by-human',
+        closedAtMs: Date.parse('2026-10-05T00:00:01.000Z'),
+      },
+    } as unknown as ConsoleOverlay;
+
+    consoleStoryEntriesWithClosedOverlay(stories, closedOverlay, generatedAt);
+    const reopenedResult = consoleStoryEntriesWithClosedOverlay(
+      stories,
+      {} as ConsoleOverlay,
+      generatedAt,
+    );
+
+    expect(reopenedResult[0].items[0]).toHaveProperty('isClosed', undefined);
+    expect(reopenedResult[0].openItemCount).toBe(1);
+  });
+
+  it('recomputes entries when the snapshot generation changes', () => {
+    const stories = makeStories();
+    const overlay = {
+      'item-1': {
+        ts: Date.parse('2026-10-05T00:00:01.000Z'),
+        mode: 'todo-by-human',
+        closedAtMs: Date.parse('2026-10-05T00:00:01.000Z'),
+      },
+    } as unknown as ConsoleOverlay;
+
+    const closedResult = consoleStoryEntriesWithClosedOverlay(
+      stories,
+      overlay,
+      '2026-10-05T00:00:00.000Z',
+    );
+    const openResult = consoleStoryEntriesWithClosedOverlay(
+      stories,
+      overlay,
+      '2026-10-05T00:00:02.000Z',
+    );
+
+    expect(closedResult[0].items[0]).toHaveProperty('isClosed', true);
+    expect(closedResult[0].openItemCount).toBe(0);
+    expect(openResult[0].items[0]).toHaveProperty('isClosed', undefined);
+    expect(openResult[0].openItemCount).toBe(1);
+  });
 });
