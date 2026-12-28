@@ -165,7 +165,7 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
       promptsOf(fakes.runTriage).some(
         (prompt) =>
           prompt.includes('shares name: 見本鉄工') &&
-          prompt.includes('read the same as サクラダ'),
+          prompt.includes('read the same as ミホンテッコー'),
       ),
     ).toBe(true);
     expect(fakes.commentOnTask).toHaveBeenCalledWith(
