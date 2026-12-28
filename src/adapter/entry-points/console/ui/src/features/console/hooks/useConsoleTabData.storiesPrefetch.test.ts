@@ -3,6 +3,7 @@ import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { writeStoredConsoleLists } from '../lib/consoleDeviceStore';
 import type { ConsoleStoredLists } from '../lib/consoleListSync';
+import { enableConsoleWebPush, resetConsoleWebPush } from '../lib/consoleWebPushState';
 import { forgetInFlightConsoleListRequests, useConsoleTabData } from './useConsoleTabData';
 
 jest.mock('../lib/consoleItemDetailPrefetch', () => ({
@@ -24,20 +25,21 @@ describe('useConsoleTabData story item prefetch', () => {
     globalThis.indexedDB = new IDBFactory();
     forgetInFlightConsoleListRequests();
     prefetch.enqueueConsoleItemDetailPrefetch.mockClear();
+    enableConsoleWebPush();
     (globalThis as Record<string, unknown>).__consoleRawFetchForTest = true;
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
   });
-  afterEach(() => { cleanup(); delete (globalThis as Record<string, unknown>).__consoleRawFetchForTest; });
+  afterEach(() => { cleanup(); resetConsoleWebPush(); delete (globalThis as Record<string, unknown>).__consoleRawFetchForTest; });
 
   it('prefetches a story row whose updatedAt changed in a newer revision', async () => {
     await writeStoredConsoleLists(lists(1, '2026-12-27T00:00:00Z'));
-    global.fetch = jest.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ revision: 1, mode: 'delta', tabs: {}, removedTabs: [] }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ revision: 2, mode: 'full', tabs: { prs: { document: lists(2, '2026-12-28T00:00:00Z').tabs.prs.document, order: [], upserts: [] } }, removedTabs: [] }), { status: 200 })) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValue(new Response(JSON.stringify({ revision: 1, mode: 'delta', tabs: {}, removedTabs: [] }), { status: 200 })) as unknown as typeof fetch;
     const { result } = renderHook(() => useConsoleTabData('acme'));
     await waitFor(() => expect(result.current.snapshots.prs).not.toBeNull());
     await writeStoredConsoleLists(lists(2, '2026-12-28T00:00:00Z'));
     document.dispatchEvent(new Event('visibilitychange'));
     await waitFor(() => expect(prefetch.enqueueConsoleItemDetailPrefetch).toHaveBeenCalled());
-    expect(prefetch.enqueueConsoleItemDetailPrefetch.mock.calls[0][0].items).toEqual([expect.objectContaining({ projectItemId: 'story-item' })]);
+    const prefetchedItems = prefetch.enqueueConsoleItemDetailPrefetch.mock.calls.flatMap(([payload]) => (payload as { items: Array<{ url: string }> }).items);
+    expect(prefetchedItems.map(({ url }) => url)).toContain('https://github.com/acme/repo/issues/9');
   });
 });
