@@ -18,6 +18,7 @@ import {
   ComposeDashboardMachineStatus,
   ComposeDashboardRemoteMachine,
   ComposeDashboardProject,
+  ComposeDashboardRunqueue,
 } from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
 import { assignDashboardDisplayLabels } from '../../../domain/usecases/dashboard/DashboardProjectCode';
 import {
@@ -57,6 +58,10 @@ export const readRemoteMachineStatus = (
       diskWaitProcessCount: asFiniteNumber(entry.diskWaitProcessCount),
       swapUsedPercent: asFiniteNumber(entry.swapUsedPercent),
       load: parseLoad(entry.load),
+      hostname: typeof entry.hostname === 'string' ? entry.hostname : null,
+      capturedAtMs: asDateMs(entry.capturedAt),
+      runqueue: parseRunqueue(entry.runqueue),
+      ioPressureSome60: asFiniteNumber(entry.ioPressureSome60),
     });
   }
   return machines;
@@ -94,6 +99,22 @@ const readJsonFile = (filePath: string): unknown => {
 
 const asFiniteNumber = (value: unknown): number | null =>
   typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+const asDateMs = (value: unknown): number | null => {
+  if (typeof value !== 'string') return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+const parseRunqueue = (value: unknown): ComposeDashboardRunqueue | null => {
+  if (!isRecord(value)) return null;
+  const epochSeconds = asFiniteNumber(value.epochSeconds);
+  const minPerCpu = asFiniteNumber(value.minPerCpu);
+  const avgPerCpu = asFiniteNumber(value.avgPerCpu);
+  return epochSeconds === null || minPerCpu === null || avgPerCpu === null
+    ? null
+    : { epochSeconds, minPerCpu, avgPerCpu };
+};
 
 const parseDashboardRow = (value: unknown): DashboardRow | null => {
   if (!isRecord(value)) {
@@ -266,15 +287,10 @@ const parseDisks = (value: unknown): ComposeDashboardDisk[] | null => {
   return disks;
 };
 
-const readMachineStatus = (
-  dashboardDataDir: string,
+export const parseMachineStatusFile = (
+  value: unknown,
 ): ComposeDashboardMachineStatus | null => {
-  const value = readJsonFile(
-    path.join(dashboardDataDir, 'machine-status.json'),
-  );
-  if (!isRecord(value)) {
-    return null;
-  }
+  if (!isRecord(value)) return null;
   const cycleMinutesRaw = value.cycleMinutes;
   const cycleMinutes =
     cycleMinutesRaw === null ? null : asFiniteNumber(cycleMinutesRaw);
@@ -287,7 +303,20 @@ const readMachineStatus = (
     disks: parseDisks(value.disks),
     load: parseLoad(value.load),
     cycleMinutes,
+    hostname: typeof value.hostname === 'string' ? value.hostname : null,
+    capturedAtMs: asDateMs(value.capturedAt),
+    runqueue: parseRunqueue(value.runqueue),
+    ioPressureSome60: asFiniteNumber(value.ioPressureSome60),
   };
+};
+
+const readMachineStatus = (
+  dashboardDataDir: string,
+): ComposeDashboardMachineStatus | null => {
+  const value = readJsonFile(
+    path.join(dashboardDataDir, 'machine-status.json'),
+  );
+  return parseMachineStatusFile(value);
 };
 
 const isTokenColor = (value: unknown): value is TokenStatusColor =>

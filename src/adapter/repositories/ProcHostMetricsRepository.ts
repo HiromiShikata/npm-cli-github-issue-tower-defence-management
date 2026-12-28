@@ -1,5 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
+import type { ComposeDashboardRunqueue } from '../../domain/usecases/dashboard/ComposeDashboardUseCase';
 
 export type CpuSample = {
   total: number;
@@ -15,6 +17,32 @@ export type LoadAverages = {
 const DEFAULT_PROC_DIRECTORY = '/proc';
 const DEFAULT_ROOT_PATH = '/';
 const CPU_SAMPLE_INTERVAL_MS = 400;
+
+export const parseCpuRunqueueStateLine = (
+  text: string,
+): ComposeDashboardRunqueue | null => {
+  const trimmed = text.trim();
+  if (trimmed === '') return null;
+  const fields = trimmed.split(/\s+/);
+  if (fields.length < 4) return null;
+  const epochSeconds = Number(fields[0]);
+  const minPerCpu = Number(fields[2]);
+  const avgPerCpu = Number(fields[3]);
+  if (
+    !Number.isInteger(epochSeconds) ||
+    !Number.isInteger(minPerCpu) ||
+    !Number.isFinite(avgPerCpu)
+  )
+    return null;
+  return { epochSeconds, minPerCpu, avgPerCpu };
+};
+
+export const parseIoPressureSome60 = (text: string): number | null => {
+  const match = text.match(/^some\s+.*\bavg60=([^\s]+)(?:\s|$)/m);
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? value : null;
+};
 
 export type DiskBlocks = {
   blocks: number;
@@ -191,6 +219,13 @@ export class ProcHostMetricsRepository {
       };
     },
     private readonly rootPath: string = DEFAULT_ROOT_PATH,
+    private readonly runqueueStateFilePath: string = path.join(
+      process.env.XDG_RUNTIME_DIR && process.env.XDG_RUNTIME_DIR !== ''
+        ? process.env.XDG_RUNTIME_DIR
+        : `/run/user/${process.getuid()}`,
+      'cpu-runqueue.state',
+    ),
+    private readonly readHostnameFn: () => string = os.hostname,
   ) {}
 
   readMemoryUsedPercent = (): number =>
@@ -232,5 +267,32 @@ export class ProcHostMetricsRepository {
   readDiskUsedPercentForMountpoint = (mountpoint: string): number => {
     const { blocks, bfree, bavail } = this.readDiskBlocks(mountpoint);
     return parseDiskUsedPercent(blocks, bfree, bavail);
+  };
+
+  readCpuRunqueueStateText = (): string | null => {
+    try {
+      return fs.readFileSync(this.runqueueStateFilePath, 'utf8');
+    } catch {
+      return null;
+    }
+  };
+
+  readIoPressureText = (): string | null => {
+    try {
+      return fs.readFileSync(
+        path.join(this.procDirectory, 'pressure', 'io'),
+        'utf8',
+      );
+    } catch {
+      return null;
+    }
+  };
+
+  readHostname = (): string | null => {
+    try {
+      return (this.readHostnameFn ?? os.hostname)();
+    } catch {
+      return null;
+    }
   };
 }

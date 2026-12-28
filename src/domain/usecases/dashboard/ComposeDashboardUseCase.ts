@@ -40,6 +40,16 @@ export type ComposeDashboardMachineStatus = {
   cycleMinutes: number | null;
   diskWaitProcessCount: number | null;
   swapUsedPercent: number | null;
+  hostname: string | null;
+  capturedAtMs: number | null;
+  runqueue: ComposeDashboardRunqueue | null;
+  ioPressureSome60: number | null;
+};
+
+export type ComposeDashboardRunqueue = {
+  epochSeconds: number;
+  minPerCpu: number;
+  avgPerCpu: number;
 };
 
 export type ComposeDashboardRemoteMachine = {
@@ -51,6 +61,10 @@ export type ComposeDashboardRemoteMachine = {
   load: [number, number, number] | null;
   diskWaitProcessCount: number | null;
   swapUsedPercent: number | null;
+  hostname: string | null;
+  capturedAtMs: number | null;
+  runqueue: ComposeDashboardRunqueue | null;
+  ioPressureSome60: number | null;
 };
 
 export type ComposeDashboardInput = {
@@ -84,6 +98,8 @@ const PROJECT_COLUMNS: ProjectColumn[] = [
 ];
 
 const PROJECT_COLUMN_WIDTH = 2;
+const projectColumnWidth = (column: ProjectColumn): number =>
+  column.header === 'pp' ? 3 : PROJECT_COLUMN_WIDTH;
 
 const PREPARATION_COLUMN_WIDTH = 3;
 
@@ -110,11 +126,6 @@ const CLOSE_COUNT_COLUMN_WIDTH = 2;
 export const STATUS_DOT_DISPLAY_WIDTH = 2;
 
 const SEVERITY_BLANK = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH);
-
-const COMPOSED_AT_STAMP_WIDTH = 8;
-
-const MACHINE_NAME_MIN_WIDTH =
-  COMPOSED_AT_STAMP_WIDTH - STATUS_DOT_DISPLAY_WIDTH;
 
 const TOKEN_NAME_WIDTH = 2;
 
@@ -210,10 +221,18 @@ const padEndByCodePoint = (value: string, width: number): string =>
 
 export const formatComposedAtStamp = (composedAtMs: number): string => {
   const composedAt = new Date(composedAtMs);
-  const day = padStartZero(String(composedAt.getUTCDate()), 2);
   const hours = padStartZero(String(composedAt.getUTCHours()), 2);
   const minutes = padStartZero(String(composedAt.getUTCMinutes()), 2);
-  return `${day} ${hours}:${minutes}`;
+  return `${hours}:${minutes}`;
+};
+
+export const deriveServerRowLabel = (
+  hostname: string | null,
+  fallbackName: string,
+): string => {
+  const firstLabel = hostname?.split('.')[0] ?? '';
+  if (/^\d{6}$/.test(firstLabel)) return firstLabel.slice(2);
+  return fallbackName === '' ? '-' : [...fallbackName].slice(0, 4).join('');
 };
 
 export const formatMachineStatusLines = (
@@ -222,24 +241,43 @@ export const formatMachineStatusLines = (
   composedAtMs: number,
 ): string[] => {
   const remoteRows = remoteMachines ?? [];
-  const rowNames = ['main', ...remoteRows.map((remote) => remote.name)];
-  const nameWidth = Math.max(
-    MACHINE_NAME_MIN_WIDTH,
-    ...rowNames.map((name) => [...name].length),
-    machineStatus?.disks?.length ? 8 : 0,
-  );
+  const rowNames = [
+    deriveServerRowLabel(
+      machineStatus?.hostname ?? null,
+      machineStatus?.hostname ?? '',
+    ),
+    ...remoteRows.map((remote) =>
+      deriveServerRowLabel(remote.hostname, remote.name),
+    ),
+  ];
+  const nameWidth = Math.max(4, ...rowNames.map((name) => [...name].length));
   const header =
     padEndByCodePoint(
       formatComposedAtStamp(composedAtMs),
       STATUS_DOT_DISPLAY_WIDTH + nameWidth,
     ) +
-    ['M', 'C', 'D', 'S', 'cy', 'LA', '', '', 'dw', 'sw']
-      .map((label) => ` ${padStart(label, 2)}`)
+    ['M', 'D', 'S', 'LA', '', '', 'rn', 'ra', 'io']
+      .map(
+        (label, index) =>
+          ` ${padStart(label, index >= 3 && index <= 5 ? 3 : 2)}`,
+      )
       .join('');
-  const formatValue = (value: number | null, isLoad: boolean): string =>
+  const formatValue = (
+    value: number | null,
+    width: number,
+    rounded: boolean,
+  ): string =>
     value === null
       ? '?'
-      : capTwoDigits(isLoad ? roundHalfToEven(value) : value);
+      : padStart(
+          String(
+            Math.min(
+              value > 0 ? (width === 3 ? 999 : 99) : 0,
+              rounded ? roundHalfToEven(value) : value,
+            ),
+          ),
+          width,
+        );
   const formatRow = (
     name: string,
     values: Array<number | string | null>,
@@ -253,67 +291,71 @@ export const formatMachineStatusLines = (
       );
     const red =
       forcedRed ||
-      numericValues.some(
-        ({ value, index }) =>
-          (index < 4 && value >= 90) ||
-          (index === 5 && value >= 10) ||
-          (index === 8 && value >= 10) ||
-          (index === 9 && value >= 90),
-      );
+      numericValues.some(({ value, index }) => index < 3 && value >= 90) ||
+      (numericValues.find(({ index }) => index === 7)?.value ?? 0) * 2.8 >=
+        10000;
     const yellow =
-      !red &&
-      numericValues.some(
-        ({ value, index }) =>
-          (index < 4 && value >= 80) ||
-          (index === 5 && value >= 5) ||
-          (index === 8 && value >= 5) ||
-          (index === 9 && value >= 50),
-      );
+      (!red &&
+        numericValues.some(({ value, index }) => index < 3 && value >= 80)) ||
+      (numericValues.find(({ index }) => index === 7)?.value ?? 0) * 2.8 >=
+        5000;
     const statusDot = red ? '🔴' : yellow ? '🟡' : '🟢';
     const paddedName = padEndByCodePoint(name, nameWidth);
     const formattedValues = values
       .map((value, index) => {
+        const width = index >= 3 && index <= 5 ? 3 : 2;
         const text =
-          typeof value === 'string' ? value : formatValue(value, index >= 5);
-        return ` ${padStart(text, 2)}`;
+          typeof value === 'string'
+            ? padStart(value, width)
+            : formatValue(value, width, index >= 3);
+        return ` ${text}`;
       })
       .join('');
     return `${statusDot}${paddedName}${formattedValues}`;
   };
   const mainDisk =
     machineStatus?.disks?.find((disk) => disk.title === 'S')?.pct ?? null;
+  const freshRunqueue = (
+    status: ComposeDashboardMachineStatus | ComposeDashboardRemoteMachine,
+  ): ComposeDashboardRunqueue | null => {
+    if (status.runqueue === null || status.capturedAtMs === null) return null;
+    return composedAtMs - status.runqueue.epochSeconds * 1000 > 5000
+      ? null
+      : status.runqueue;
+  };
+  const mainRunqueue =
+    machineStatus === null ? null : freshRunqueue(machineStatus);
   const mainValues =
     machineStatus === null
-      ? Array<number | null>(10).fill(null)
+      ? Array<number | null>(9).fill(null)
       : [
           machineStatus.memPct,
-          machineStatus.cpuPct,
           machineStatus.diskPct,
           mainDisk === null ? '-' : mainDisk,
-          machineStatus.cycleMinutes === null
-            ? '-'
-            : machineStatus.cycleMinutes,
           ...(machineStatus.load ?? [null, null, null]),
-          machineStatus.diskWaitProcessCount,
-          machineStatus.swapUsedPercent,
+          mainRunqueue?.minPerCpu ?? '-',
+          mainRunqueue?.avgPerCpu ?? '-',
+          machineStatus.ioPressureSome60,
         ];
-  const lines = [header, formatRow('main', mainValues, machineStatus === null)];
+  const lines = [
+    header,
+    formatRow(rowNames[0], mainValues, machineStatus === null),
+  ];
   for (const remote of remoteRows) {
     lines.push(
       formatRow(
-        remote.name,
+        rowNames[remoteRows.indexOf(remote) + 1],
         remote.reachable
           ? [
               remote.memPct,
-              remote.cpuPct,
               remote.diskPct,
               '-',
-              '-',
               ...(remote.load ?? [null, null, null]),
-              remote.diskWaitProcessCount,
-              remote.swapUsedPercent,
+              freshRunqueue(remote)?.minPerCpu ?? '-',
+              freshRunqueue(remote)?.avgPerCpu ?? '-',
+              remote.ioPressureSome60,
             ]
-          : Array<number | null>(10).fill(null),
+          : Array<number | null>(9).fill(null),
         !remote.reachable,
       ),
     );
@@ -330,13 +372,7 @@ export const formatProjectTotalLine = (
     .filter((row): row is DashboardRow => row !== null);
   const cells = PROJECT_COLUMNS.map((column) => {
     const total = validRows.reduce((sum, row) => sum + row[column.key], 0);
-    return (
-      ' ' +
-      padStart(
-        formatProjectColumnValue(column, total),
-        projectColumnWidth(column),
-      )
-    );
+    return ' ' + padStart(capTwoDigits(total), projectColumnWidth(column));
   }).join('');
   const storyColorCells = STORY_COLOR_COLUMNS.map((column) => {
     const total = validRows.reduce((sum, row) => sum + row[column.key], 0);
@@ -355,9 +391,7 @@ export const formatProjectTotalLine = (
 export const formatProjectHeaderLine = (): string => {
   const head = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH) + 'pj';
   const columns = PROJECT_COLUMNS.map(
-    (column, index) =>
-      (index === 0 ? '' : ' ') +
-      padStart(column.header, projectColumnWidth(column)),
+    (column) => ' ' + padStart(column.header, projectColumnWidth(column)),
   ).join('');
   const storyColumns = STORY_COLOR_COLUMNS.map(
     (column) => ' ' + column.header,
@@ -391,12 +425,8 @@ export const formatProjectRowLine = (
   const mark = project.row === null ? SEVERITY_BLANK : severityDot(project.row);
   const cells = PROJECT_COLUMNS.map((column, index) => {
     const cell =
-      project.row === null
-        ? '--'
-        : formatProjectColumnValue(column, project.row[column.key]);
-    return (
-      (index === 0 ? '' : ' ') + padStart(cell, projectColumnWidth(column))
-    );
+      project.row === null ? '--' : capTwoDigits(project.row[column.key]);
+    return ' ' + padStart(cell, projectColumnWidth(column));
   }).join('');
   const storyColorCells = STORY_COLOR_COLUMNS.map((column) => {
     const cell =

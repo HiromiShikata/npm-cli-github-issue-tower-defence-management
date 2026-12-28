@@ -4,6 +4,8 @@ import { DiskConfig } from '../cli/projectConfig';
 import {
   ProcHostMetricsRepository,
   cycleMinutesFromFetchTimestamps,
+  parseCpuRunqueueStateLine,
+  parseIoPressureSome60,
 } from '../../repositories/ProcHostMetricsRepository';
 
 export type MachineStatusWriterParams = {
@@ -30,6 +32,9 @@ export type MachineStatusFile = {
   swapUsedPercent: number | null;
   lastFetchedAt: string | null;
   capturedAt: string;
+  hostname: string | null;
+  runqueue: ReturnType<typeof parseCpuRunqueueStateLine>;
+  ioPressureSome60: number | null;
 };
 
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
@@ -79,6 +84,13 @@ export const writeMachineStatus = async (
   const load = hostMetricsRepository.readLoadAverages();
   const diskWaitProcessCount = hostMetricsRepository.readDiskWaitProcessCount();
   const swapUsedPercent = hostMetricsRepository.readSwapUsedPercent();
+  const hostname = hostMetricsRepository.readHostname();
+  const runqueue = parseCpuRunqueueStateLine(
+    hostMetricsRepository.readCpuRunqueueStateText() ?? '',
+  );
+  const ioPressureSome60 = parseIoPressureSome60(
+    hostMetricsRepository.readIoPressureText() ?? '',
+  );
 
   const configuredDisks = params.disks ?? [];
   const disks: MachineStatusDisk[] = configuredDisks.map((disk) => ({
@@ -110,6 +122,9 @@ export const writeMachineStatus = async (
     swapUsedPercent,
     lastFetchedAt: currentLastFetchedAt,
     capturedAt: (params.now ?? new Date()).toISOString(),
+    hostname,
+    runqueue,
+    ioPressureSome60,
   };
 
   writeJsonAtomic(machineStatusPath, file);
