@@ -12,6 +12,7 @@ import { createNodeFsConsoleChangeLogRepository } from '../repository/nodeFsCons
 import { createNodeFsConsoleProjectItemRecordRepository } from '../repository/nodeFsConsoleProjectItemRecordRepository';
 import { createNodeFsConsoleOperationLedgerRepository } from '../repository/nodeFsConsoleOperationLedgerRepository';
 import { createNodeFsConsoleStoryRecordRepository } from '../repository/nodeFsConsoleStoryRecordRepository';
+import { createNodeFsConsoleProjectRecordRepository } from '../repository/nodeFsConsoleProjectRecordRepository';
 import { consoleChangeLogAppendProjectItemChanges } from '../../usecase/consoleChangeLogAppendProjectItemChanges';
 import { consoleChangeLogReadFullSnapshot } from '../../usecase/consoleChangeLogReadFullSnapshot';
 import { consoleChangeLogReadChangesAfter } from '../../usecase/consoleChangeLogReadChangesAfter';
@@ -353,6 +354,10 @@ describe('real file-backed console V2 HTTP integration', () => {
       baseDirectory: temporaryDirectory,
       fileSystem,
     });
+    const projectRecordRepository = createNodeFsConsoleProjectRecordRepository({
+      baseDirectory: temporaryDirectory,
+      fileSystem,
+    });
     const projectItemRecordRepository =
       createNodeFsConsoleProjectItemRecordRepository({
         baseDirectory: temporaryDirectory,
@@ -371,6 +376,7 @@ describe('real file-backed console V2 HTTP integration', () => {
         changeLogRepository,
         projectItemRecordRepository,
         storyRecordRepository,
+        projectRecordRepository,
         projectItemSource,
       },
       2,
@@ -380,6 +386,7 @@ describe('real file-backed console V2 HTTP integration', () => {
         changeLogRepository,
         projectItemRecordRepository,
         storyRecordRepository,
+        projectRecordRepository,
         projectItemSource,
       },
       2,
@@ -389,6 +396,7 @@ describe('real file-backed console V2 HTTP integration', () => {
         changeLogRepository,
         projectItemRecordRepository,
         storyRecordRepository,
+        projectRecordRepository,
         projectItemSource,
       },
       2,
@@ -493,7 +501,7 @@ describe('real file-backed console V2 HTTP integration', () => {
       'event: resync',
     );
     expect(resync.body).toContain(
-      'event: resync\ndata: {"latestRevision":8,"reason":"cursorOlderThanRetainedRange"}\n\n',
+      'event: resync\ndata: {"latestRevision":6,"reason":"cursorOlderThanRetainedRange"}\n\n',
     );
 
     await expect(
