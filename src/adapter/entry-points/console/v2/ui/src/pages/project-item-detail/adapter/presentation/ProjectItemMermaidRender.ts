@@ -19,6 +19,7 @@ export const renderProjectItemMermaid = async (
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: 'strict',
+    htmlLabels: false,
     flowchart: { htmlLabels: false },
   });
   renderCount += 1;
