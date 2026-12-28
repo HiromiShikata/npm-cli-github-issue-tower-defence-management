@@ -62,7 +62,7 @@ describe('formatMachineStatusLines composed-at header', () => {
       formatMachineStatusLines(mainStatus, [remoteWorker], composedAt),
     ).toEqual([
       '13:17   M  D  S  LA         rn ra io',
-      '🟡2603 43 78 53  5 16 29  0  1  1',
+      '🟢2603 43 78 53  5 16 29  0  1  1',
       '🟢2610 23 69  - 33 78 75  0  1  1',
     ]);
   });
