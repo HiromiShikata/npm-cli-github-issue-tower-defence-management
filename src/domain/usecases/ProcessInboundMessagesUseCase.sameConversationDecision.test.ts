@@ -306,7 +306,9 @@ describe('ProcessInboundMessagesUseCase same-conversation decision', () => {
       });
 
       const prompt = result.runTriage.mock.calls[0]?.[0].prompt ?? '';
-      expect(prompt.split(/\s+/).includes(issueUrl)).toBe(expectedListed);
+      expect(prompt.split(/\s+/).some((token) => token === issueUrl)).toBe(
+        expectedListed,
+      );
     },
   );
 
