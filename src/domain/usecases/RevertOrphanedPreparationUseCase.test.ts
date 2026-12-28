@@ -1,5 +1,6 @@
 import { RevertOrphanedPreparationUseCase } from './RevertOrphanedPreparationUseCase';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
+import { Comment } from '../entities/Comment';
 import { IssueCommentRepository } from './adapter-interfaces/IssueCommentRepository';
 import { ProjectRepository } from './adapter-interfaces/ProjectRepository';
 import { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
@@ -4384,5 +4385,132 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issue,
       '4',
     );
+  });
+
+  describe('a Preparation issue with no claude worker process', () => {
+    const issueUrl = 'https://github.com/user/repo/issues/10';
+    const logDirectory = '/home/hiromi/logs-aw';
+    const logFile = (timestamp: string) =>
+      `${logDirectory}/user_repo_10_${timestamp}.log`;
+    const refusedLine =
+      'CPU load average (58.74) above ceiling (nproc=12 x threshold=3); retry after 30 s; exiting without starting a worker';
+    const finishedLine = 'Claude command finished with exit code: 143';
+
+    const dispatchingRunner = (params: {
+      configuredCheckExitCode: number;
+      processTable: string;
+      logs: Record<string, string>;
+    }) => {
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        (program: string, args: string[]) => {
+          if (program === 'ps') {
+            return Promise.resolve({
+              stdout: params.processTable,
+              stderr: '',
+              exitCode: 0,
+            });
+          }
+          if (program === 'tail') {
+            const path = args[args.length - 1];
+            const lines = params.logs[path].split('\n').filter(Boolean);
+            return Promise.resolve({
+              stdout: `${lines[lines.length - 1]}\n`,
+              stderr: '',
+              exitCode: 0,
+            });
+          }
+          if (args[1].includes('find')) {
+            return Promise.resolve({
+              stdout: Object.keys(params.logs).join('\n'),
+              stderr: '',
+              exitCode: 0,
+            });
+          }
+          return Promise.resolve({
+            stdout: '',
+            stderr: '',
+            exitCode: params.configuredCheckExitCode,
+          });
+        },
+      );
+    };
+
+    const runWithStuckIssue = async (
+      comments: Comment[],
+      thresholdForAutoReject: number,
+    ) => {
+      const stuckIssue = createMockIssue({ url: issueUrl, status: 'Preparation' });
+      mockIssueRepository.getAllIssues.mockResolvedValue({
+        project: mockProject,
+        issues: [stuckIssue],
+        cacheUsed: false,
+      });
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+        comments,
+      );
+      await useCase.run({
+        projectUrl: 'https://github.com/user/repo',
+        preparationProcessCheckCommand: 'pgrep -fa "Take ownership of {URL}"',
+        thresholdForAutoReject,
+        awLogDirectoryPath: logDirectory,
+        awLogStaleThresholdMinutes: 30,
+      });
+    };
+
+    it('leaves the issue in Preparation and writes no rejection while an aw launcher for the issue is alive waiting for admission', async () => {
+      dispatchingRunner({
+        configuredCheckExitCode: 1,
+        processTable: `/bin/bash /home/hiromi/git/secretary/machine/sk/aw ${issueUrl} general claude-opus-5-6\n`,
+        logs: { [logFile('20261227_101814')]: `Dispatch started\n${refusedLine}\n` },
+      });
+
+      await runWithStuckIssue([], 3);
+
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+    });
+
+    it('reverts to Awaiting Workspace without writing any rejection when the newest launch of the issue was refused', async () => {
+      dispatchingRunner({
+        configuredCheckExitCode: 1,
+        processTable: '',
+        logs: { [logFile('20261227_101814')]: `Dispatch started\n${refusedLine}\n` },
+      });
+
+      await runWithStuckIssue([], 3);
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.updateStatus.mock.calls[0][2]).toBe('1');
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+    });
+
+    it('still moves a real orphan to Failed Preparation at the threshold when its newest launch ended with a finished worker', async () => {
+      dispatchingRunner({
+        configuredCheckExitCode: 1,
+        processTable: '',
+        logs: { [logFile('20261227_083111')]: `Dispatch started\n${finishedLine}\n` },
+      });
+      const priorRejection = (content: string): Comment =>
+        ({
+          id: 0,
+          author: 'umino-bot',
+          content,
+          createdAt: new Date(),
+        }) as unknown as Comment;
+
+      await runWithStuckIssue(
+        [
+          priorRejection('Auto Status Check: REJECTED\n- ORPHANED_PREPARATION'),
+          priorRejection('Auto Status Check: REJECTED\n- ORPHANED_PREPARATION'),
+        ],
+        3,
+      );
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ url: issueUrl }),
+        '5',
+      );
+    });
   });
 });
