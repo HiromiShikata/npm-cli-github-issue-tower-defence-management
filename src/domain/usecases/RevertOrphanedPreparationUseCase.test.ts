@@ -2269,6 +2269,66 @@ describe('RevertOrphanedPreparationUseCase', () => {
     );
   });
 
+  it('should return a signal-terminated dispatch to Awaiting Workspace without counting an orphan rejection', async () => {
+    const interruptedIssue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/10',
+      status: 'Preparation',
+      org: 'user',
+      repo: 'repo',
+      number: 10,
+    });
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [interruptedIssue],
+      cacheUsed: false,
+    });
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      {
+        author: 'bot',
+        content: 'Auto Status Check: REJECTED\n- ORPHANED_PREPARATION',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        author: 'bot',
+        content: 'Auto Status Check: REJECTED\n- ORPHANED_PREPARATION',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string, args: string[]) => {
+        if (program === 'sh' && args[1]?.includes('pgrep'))
+          return { stdout: '', stderr: '', exitCode: 1 };
+        if (program === 'tail')
+          return {
+            stdout: 'Worker scope unit ended with exit code 143\n',
+            stderr: '',
+            exitCode: 0,
+          };
+        return {
+          stdout: '/home/user/logs-aw/user_repo_10_20261227_101814\n',
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+    );
+
+    await useCase.run({
+      projectUrl: 'https://github.com/user/repo',
+      preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
+      thresholdForAutoReject: 3,
+      awLogDirectoryPath: '/home/user/logs-aw',
+    });
+
+    expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+      mockProject,
+      interruptedIssue,
+      '1',
+    );
+    expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+  });
+
   it('should not escalate to Failed Preparation when the pre-existing REJECTED-comment count meets the rejection threshold but dependedIssueUrls is set, and should post an informational comment naming the dependency URL instead', async () => {
     const stuckIssue = createMockIssue({
       url: 'https://github.com/user/repo/issues/10',

@@ -1,5 +1,9 @@
 import { isRefusedLaunchAttempt } from './isRefusedLaunchAttempt';
 import { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { NodeLocalCommandRunner } from '../../adapter/repositories/NodeLocalCommandRunner';
 
 const LOG_DIRECTORY = '/home/hiromi/logs-aw';
 const ISSUE = { org: 'o', repo: 'r', number: 919 };
@@ -64,6 +68,40 @@ describe('isRefusedLaunchAttempt', () => {
       },
       true,
     ],
+    [
+      'any retry-after refusal message is a refused launch',
+      {
+        [logPath('20261227_101814')]:
+          'Launcher is busy; retry after 9 s; exiting without starting a worker\n',
+      },
+      true,
+    ],
+    ...[
+      'This host takes no new worker: maintenance; exiting immediately',
+      'CPU load average (58.74) above ceiling; exiting immediately',
+      'Available memory (512 MB) below floor; exiting immediately',
+      'GraphQL rate limit low (remaining=4); exiting immediately',
+    ].map((line): [string, Record<string, string>, boolean] => [
+      `${line} is a spawn-gate refusal`,
+      { [logPath('20261227_101814')]: `${line}\n` },
+      true,
+    ]),
+    [
+      'an API credential failure is not a refused launch',
+      {
+        [logPath('20261227_101814')]:
+          'gh api rate_limit failed ({"message":"Bad credentials"}); exiting immediately\n',
+      },
+      false,
+    ],
+    [
+      'a multiline API credential failure is not a refused launch',
+      {
+        [logPath('20261227_101814')]:
+          'gh api rate_limit failed ({\n  "message": "Bad credentials"\n}gh: Bad credentials (HTTP 401)); exiting immediately\n',
+      },
+      false,
+    ],
   ])('%s', async (_label, logs, expectedRefused) => {
     const runner = runnerWithLogs(logs);
 
@@ -112,5 +150,27 @@ describe('isRefusedLaunchAttempt', () => {
     await expect(
       isRefusedLaunchAttempt(ISSUE, runner, LOG_DIRECTORY),
     ).rejects.toThrow('could not read the last line');
+  });
+
+  it('finds a launch log through a symbolic-link log directory with the real command runner', async () => {
+    const rootDirectory = await mkdtemp(join(tmpdir(), 'tdpm-refused-'));
+    const logDirectory = join(rootDirectory, 'logs');
+    const linkedDirectory = join(rootDirectory, 'logs-link');
+    const logFile = join(logDirectory, 'o_r_919_20261227_101814');
+    try {
+      await mkdir(logDirectory);
+      await writeFile(logFile, `${REFUSED_LINE}\n`);
+      await symlink(logDirectory, linkedDirectory, 'dir');
+
+      expect(
+        await isRefusedLaunchAttempt(
+          ISSUE,
+          new NodeLocalCommandRunner(),
+          linkedDirectory,
+        ),
+      ).toBe(true);
+    } finally {
+      await rm(rootDirectory, { recursive: true, force: true });
+    }
   });
 });
