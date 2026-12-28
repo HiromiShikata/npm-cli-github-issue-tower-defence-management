@@ -44,7 +44,7 @@ const harness = (args: {
   withChatSpaceRepository?: boolean;
   recordAnswerError?: Error;
   trustedCounterpartyOwnerUrl?: string;
-  commentOnTaskError?: Error;
+  commentOnTaskError?: Error | (() => Error | undefined);
   onCommentOnTask?: () => void;
   onBeforeProcessedMark?: (
     messageKey: string,
@@ -84,7 +84,11 @@ const harness = (args: {
   const searchOpenTasksRecordingConversation = jest.fn(async () => []);
   const commentOnTask = jest.fn(async () => {
     args.onCommentOnTask?.();
-    if (args.commentOnTaskError) throw args.commentOnTaskError;
+    const commentError =
+      typeof args.commentOnTaskError === 'function'
+        ? args.commentOnTaskError()
+        : args.commentOnTaskError;
+    if (commentError) throw commentError;
   });
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning,
@@ -503,17 +507,20 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     expect(h.processed.has('chat:spaces/A/messages/ANSWER')).toBe(true);
   });
 
-  it('does not save a trusted-counterparty message when its comment fails', async () => {
+  it('does not save a trusted-counterparty message when its comment fails, then saves it on retry', async () => {
+    let commentAttempts = 0;
     const h = harness({
       messages: [chatMessage({ senderAddress: 'person@company.example' })],
       trustedCounterpartyOwnerUrl: 'https://github.com/example/tasks/issues/9',
-      commentOnTaskError: new Error('comment failed'),
+      commentOnTaskError: () =>
+        commentAttempts++ === 0 ? new Error('comment failed') : undefined,
     });
 
     await h.execute();
+    await h.execute();
 
-    expect(h.commentOnTask).toHaveBeenCalledTimes(1);
-    expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(false);
+    expect(h.commentOnTask).toHaveBeenCalledTimes(2);
+    expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(true);
   });
 
   it('leaves a failed thread-answer record unprocessed', async () => {
