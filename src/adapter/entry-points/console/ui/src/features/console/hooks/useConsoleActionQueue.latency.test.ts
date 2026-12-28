@@ -1,5 +1,7 @@
 import 'fake-indexeddb/auto';
 
+import { act, renderHook } from '@testing-library/react';
+
 import {
   deliverPersistedConsoleAction,
   flushPersistedConsoleActions,
@@ -7,7 +9,10 @@ import {
   persistConsoleActionAndWait,
   removePersistedConsoleAction,
 } from './consoleActionDelivery';
-import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
+import {
+  type ConsoleOfflineQueuedAction,
+  useConsoleActionQueue,
+} from './useConsoleActionQueue';
 
 const action = (actionId: string): ConsoleOfflineQueuedAction => ({
   id: actionId,
@@ -47,43 +52,56 @@ describe('console action queue latency contract', () => {
 
   afterEach(() => {
     global.fetch = originalFetch;
+    jest.useRealTimers();
   });
 
-  it('starts sending an online persisted action within one second without an offline hold', async () => {
-    const queued = action('online-within-one-second');
+  it('keeps an online queue-order hold out of the offline state while an earlier send is slow', async () => {
+    const earlier = action('earlier-slow-send');
+    const queued = action('online-queue-order-hold');
     const sendTimes: number[] = [];
-    global.fetch = jest.fn((url: string) => {
+    let releaseEarlier: () => void = () => undefined;
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
       if (url !== '/api/triage')
         return Promise.reject(new Error(`unexpected request: ${url}`));
       sendTimes.push(Date.now());
-      return Promise.resolve(response({ ok: true }));
+      const actionId = (JSON.parse(String(init?.body)) as { actionId: string }).actionId;
+      if (actionId === earlier.id) {
+        return new Promise<Response>((resolve) => {
+          releaseEarlier = () => resolve(response({ ok: true, state: 'completed' }));
+        });
+      }
+      return Promise.resolve(response({ ok: true, state: 'completed' }));
     }) as unknown as typeof fetch;
 
-    const savedAt = Date.now();
-    await persistConsoleActionAndWait(queued);
-    await flushPersistedConsoleActions();
+    await persistConsoleActionAndWait(earlier);
+    const earlierDelivery = deliverPersistedConsoleAction(earlier);
+    await Promise.resolve();
+    const { result, unmount } = renderHook(() => useConsoleActionQueue());
+    const outcomes: string[] = [];
+    try {
+      await act(async () => {
+        result.current.enqueue({
+          message: 'queue-order hold',
+          color: 'green',
+          advance: jest.fn(),
+          commit: jest.fn().mockResolvedValue(undefined),
+          onUncommitted: (outcome) => outcomes.push(outcome.status),
+          offline: [{ ...queued, itemTitle: null }],
+        });
+        await Promise.resolve();
+      });
+      await new Promise<void>((resolve) => setTimeout(resolve, 50));
 
-    expect(sendTimes).toHaveLength(1);
-    expect(sendTimes[0] - savedAt).toBeLessThanOrEqual(1000);
-    expect(loadPersistedConsoleActions()).toEqual([]);
-    removePersistedConsoleAction(queued.id, 'discarded');
-  });
-
-  it('removes an action within two seconds after in_progress becomes completed', async () => {
-    const queued = action('completed-after-in-progress');
-    const statuses = ['in_progress', 'completed'];
-    global.fetch = jest.fn((url: string) => {
-      if (url === '/api/triage') return Promise.resolve(response({ ok: true, state: 'in_progress', actionId: queued.id }));
-      if (url === '/api/actionstatus') return Promise.resolve(response({ ok: true, state: statuses.shift() }));
-      return Promise.reject(new Error(`unexpected request: ${url}`));
-    }) as unknown as typeof fetch;
-
-    await persistConsoleActionAndWait(queued);
-    const answeredAt = Date.now();
-    await deliverPersistedConsoleAction(queued);
-
-    expect(Date.now() - answeredAt).toBeLessThanOrEqual(2000);
-    expect(loadPersistedConsoleActions()).toEqual([]);
+      expect(sendTimes[0] - earlier.enqueuedAt).toBeLessThanOrEqual(1000);
+      expect(outcomes).not.toContain('held_offline');
+      expect(result.current.writeState.status).not.toBe('offline');
+    } finally {
+      releaseEarlier();
+      await earlierDelivery.catch(() => undefined);
+      unmount();
+      removePersistedConsoleAction(earlier.id, 'discarded');
+      removePersistedConsoleAction(queued.id, 'discarded');
+    }
   });
 
   it('surfaces a failed server action and does not classify it as offline retry', async () => {

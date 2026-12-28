@@ -49,6 +49,26 @@ describe('createIssueWithRetry', () => {
     expect(send).toHaveBeenCalledTimes(1);
   });
 
+  it('does not treat an accepted in-progress action as a created issue', async () => {
+    const send = jest.fn()
+      .mockResolvedValueOnce(response(200, {
+        ok: true,
+        state: 'in_progress',
+        actionId: request.actionId,
+      }))
+      .mockResolvedValueOnce(response(200, {
+        ok: true,
+        issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+      }));
+    const wait = jest.fn().mockResolvedValue(undefined);
+
+    await expect(createIssueWithRetry(send, request, { wait })).resolves.toEqual({
+      kind: 'created',
+      issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+    });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     {
       name: 'not created response',

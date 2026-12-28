@@ -5,6 +5,10 @@ import {
 
 type TestEntry = PersistentSubmitEntry & { projectItemId: string };
 
+const flushMicrotasks = async (): Promise<void> => {
+  for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
+};
+
 const createStore = () => {
   let entries: TestEntry[] = [];
   return {
@@ -40,10 +44,10 @@ describe('persistent submit queue concurrency', () => {
     queue.enqueue(entry('item-a-second', 'item-a'));
     const flushing = queue.flush();
 
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await flushMicrotasks();
     const whileFirstIsPending = [...started];
     release.get('item-a-first')?.();
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await flushMicrotasks();
     const afterSecondItemRelease = [...started];
     release.get('item-b')?.();
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -52,5 +56,35 @@ describe('persistent submit queue concurrency', () => {
     expect(whileFirstIsPending).toEqual(['item-a-first', 'item-b']);
     expect(afterSecondItemRelease).toEqual(['item-a-first', 'item-b']);
     expect(started).toEqual(['item-a-first', 'item-b', 'item-a-second']);
+  });
+
+  it('does not let a held entry for one item block another item', async () => {
+    const store = createStore();
+    const started: string[] = [];
+    const release = new Map<string, () => void>();
+    const heldIds = new Set(['item-a-held']);
+    const queue = createPersistentSubmitQueue<TestEntry>({
+      store: {
+        load: () => store.load().filter((next) => !heldIds.has(next.id)),
+        save: (next) => store.save(next),
+      },
+      deliver: async (next) => {
+        started.push(next.id);
+        await new Promise<void>((resolve) => release.set(next.id, resolve));
+      },
+      isNetworkFailure: () => false,
+      describeFailure: (cause) => String(cause),
+    });
+
+    queue.enqueue(entry('item-a-held', 'item-a'));
+    queue.enqueue(entry('item-a-after-held', 'item-a'));
+    queue.enqueue(entry('item-b', 'item-b'));
+    const flushing = queue.flush();
+    await flushMicrotasks();
+
+    expect(started).toEqual(['item-a-after-held', 'item-b']);
+    release.get('item-a-after-held')?.();
+    release.get('item-b')?.();
+    await expect(flushing).resolves.toBe('drained');
   });
 });

@@ -1683,6 +1683,33 @@ describe('postConsoleCreateIssue error body', () => {
     });
   });
 
+  it('waits for the final action result instead of treating in_progress as success', async () => {
+    const createRequest = {
+      pjcode: 'acme',
+      title: 'Accepted task',
+      storyName: 'TDPM Console port',
+      nameWithOwner: 'acme-labs/portal',
+      actionId: 'direct-create-in-progress',
+    };
+    global.fetch = jest.fn()
+      .mockResolvedValueOnce(singleReadResponse(
+        200,
+        'application/json',
+        JSON.stringify({ ok: true, state: 'in_progress', actionId: createRequest.actionId }),
+      ))
+      .mockResolvedValueOnce(singleReadResponse(
+        200,
+        'application/json',
+        JSON.stringify({ ok: true, state: 'completed', result: { issueUrl: 'https://github.com/acme-labs/portal/issues/42' } }),
+      )) as unknown as typeof fetch;
+
+    await expect(postConsoleCreateIssue(createRequest)).resolves.toEqual(expect.objectContaining({
+      httpStatus: 200,
+      body: { issueUrl: 'https://github.com/acme-labs/portal/issues/42' },
+    }));
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('classifies a non-JSON text/plain 500 create response as unconfirmed', async () => {
     global.fetch = jest.fn(async () =>
       singleReadResponse(500, 'text/plain', 'upstream gateway down'),
