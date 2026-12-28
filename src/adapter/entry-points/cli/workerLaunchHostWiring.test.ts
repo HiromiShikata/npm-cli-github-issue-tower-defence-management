@@ -67,18 +67,19 @@ describe('loadWorkerLaunchFleetConfig', () => {
 
 describe('createWorkerLaunchHostSelection', () => {
   it('returns the selector, the host lock, and the pause store used by a launch', () => {
-    const localCommandRunner = {
+    const localCommandRunner: LocalCommandRunner = {
       runCommand: jest.fn(),
-    } as unknown as LocalCommandRunner;
+      spawnInteractive: jest.fn(),
+    };
     const ports = createWorkerLaunchHostSelection({
       fleetConfigFilePath: null,
       localCommandRunner,
       priorityDispatch: false,
     });
 
-    expect(ports.selector.select).toEqual(expect.any(Function));
-    expect(ports.lock.acquire).toEqual(expect.any(Function));
-    expect(ports.pauseStore.pausedHostNames).toEqual(expect.any(Function));
-    expect(ports.pauseStore.pause).toEqual(expect.any(Function));
+    expect(typeof ports.selector.select).toBe('function');
+    expect(typeof ports.lock.acquire).toBe('function');
+    expect(typeof ports.pauseStore.pausedHostNames).toBe('function');
+    expect(typeof ports.pauseStore.pause).toBe('function');
   });
 });
