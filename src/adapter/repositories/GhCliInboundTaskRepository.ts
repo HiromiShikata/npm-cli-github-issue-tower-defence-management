@@ -61,6 +61,7 @@ export const GH_SEARCH_CANDIDATES_MAX_PER_SEARCH =
   INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
 export const RECENT_OPEN_ISSUE_WINDOW_MS = 10 * 60 * 1000;
 export const BOARD_RECENT_ITEMS_MAX_PAGES = 30;
+export const BOARD_OPEN_ITEMS_MAX_PAGES = 100;
 
 const boardRecentItemsQueryOf = (
   ownerField: ProjectBoardOwnerField,
@@ -70,6 +71,19 @@ const boardRecentItemsQueryOf = (
       items(first: 100, after: $after, query: $searchQuery) {
         pageInfo { hasNextPage endCursor }
         nodes { content { __typename ... on Issue { url title body state createdAt updatedAt } } }
+      }
+    }
+  }
+}`;
+
+const boardOpenItemsQueryOf = (
+  ownerField: ProjectBoardOwnerField,
+): string => `query InboundBoardOpenItems($owner: String!, $number: Int!, $after: String) {
+  ${ownerField}(login: $owner) {
+    projectV2(number: $number) {
+      items(first: 100, after: $after, query: "is:issue is:open") {
+        pageInfo { hasNextPage endCursor }
+        nodes { content { __typename ... on Issue { url title body state updatedAt comments(last: 100) { totalCount nodes { body } } } } }
       }
     }
   }
@@ -88,6 +102,16 @@ type BoardItemsPage = {
   hasNextPage: boolean;
   endCursor: string | null;
   issues: BoardIssue[];
+};
+
+type BoardOpenItemsPage = {
+  hasNextPage: boolean;
+  endCursor: string | null;
+  issues: Array<
+    BoardIssue & {
+      comments: { totalCount: number; bodies: string[] };
+    }
+  >;
 };
 
 const unexpectedBoardResponseError = (label: string): Error =>
@@ -131,6 +155,56 @@ const boardItemsPageOf = (
         state: stringOf(issue.state, 'content.state'),
         createdAt: stringOf(issue.createdAt, 'content.createdAt'),
         updatedAt: stringOf(issue.updatedAt, 'content.updatedAt'),
+      },
+    ];
+  });
+  return {
+    hasNextPage: pageInfo.hasNextPage,
+    endCursor:
+      typeof pageInfo.endCursor === 'string' ? pageInfo.endCursor : null,
+    issues,
+  };
+};
+
+const boardOpenItemsPageOf = (
+  stdout: string,
+  ownerField: ProjectBoardOwnerField,
+): BoardOpenItemsPage => {
+  const data = recordOf(recordOf(JSON.parse(stdout), 'root').data, 'data');
+  const owner = recordOf(data[ownerField], ownerField);
+  const project = recordOf(owner.projectV2, 'projectV2');
+  const items = recordOf(project.items, 'items');
+  const pageInfo = recordOf(items.pageInfo, 'items.pageInfo');
+  if (typeof pageInfo.hasNextPage !== 'boolean')
+    throw unexpectedBoardResponseError('items.pageInfo.hasNextPage');
+  if (!Array.isArray(items.nodes))
+    throw unexpectedBoardResponseError('items.nodes');
+  const issues = items.nodes.flatMap((node: unknown) => {
+    const content = recordOf(node, 'items.nodes[]').content;
+    if (typeof content !== 'object' || content === null) return [];
+    const issue = recordOf(content, 'content');
+    if (issue.__typename !== 'Issue') return [];
+    const comments = recordOf(issue.comments, 'content.comments');
+    if (
+      typeof comments.totalCount !== 'number' ||
+      !Array.isArray(comments.nodes)
+    )
+      throw unexpectedBoardResponseError('content.comments');
+    const bodies = comments.nodes.map((comment: unknown) =>
+      stringOf(
+        recordOf(comment, 'content.comments.nodes[]').body,
+        'comment.body',
+      ),
+    );
+    return [
+      {
+        url: stringOf(issue.url, 'content.url'),
+        title: stringOf(issue.title, 'content.title'),
+        body: issue.body === null ? null : stringOf(issue.body, 'content.body'),
+        state: stringOf(issue.state, 'content.state'),
+        createdAt: '',
+        updatedAt: stringOf(issue.updatedAt, 'content.updatedAt'),
+        comments: { totalCount: comments.totalCount, bodies },
       },
     ];
   });
@@ -533,6 +607,60 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             .filter((body) => !isInboundTaskCommentBody(body)),
         };
       }),
+    );
+  }
+
+  async listOpenBoardTasks(
+    searchScope: InboundTaskSearchScope,
+  ): Promise<CandidateTask[]> {
+    const board = projectBoardOf(searchScope.projectUrl);
+    const tasks: CandidateTask[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < BOARD_OPEN_ITEMS_MAX_PAGES; page += 1) {
+      const result = await this.commandRunner.runCommand('gh', [
+        'api',
+        'graphql',
+        '-f',
+        `query=${boardOpenItemsQueryOf(board.ownerField)}`,
+        '-f',
+        `owner=${board.owner}`,
+        '-F',
+        `number=${board.number}`,
+        ...(after === null ? [] : ['-f', `after=${after}`]),
+      ]);
+      if (result.exitCode !== 0) {
+        const message = failureMessageOf('gh api graphql', result);
+        if (isSearchRateLimitStderr(result.stderr))
+          throw new InboundSearchRateLimitError(
+            message,
+            rateLimitResetEpochSecondsOf(result.stderr) ??
+              (await this.rateLimitResetEpochSeconds('core')),
+          );
+        throw new Error(message);
+      }
+      const pageResult = boardOpenItemsPageOf(result.stdout, board.ownerField);
+      for (const issue of pageResult.issues) {
+        const commentBodies =
+          issue.comments.totalCount > issue.comments.bodies.length
+            ? (await this.issueCommentsOf(issue.url)).map(
+                (comment) => comment.body,
+              )
+            : issue.comments.bodies;
+        const task: CandidateTask = {
+          issueUrl: issue.url,
+          title: issue.title,
+          ...(issue.body === null ? {} : { body: issue.body }),
+          commentBodies: commentBodies.filter(
+            (body) => !isInboundTaskCommentBody(body),
+          ),
+        };
+        tasks.push(task);
+      }
+      if (!pageResult.hasNextPage) return tasks;
+      after = pageResult.endCursor;
+    }
+    throw new Error(
+      `project board open-item listing has more than ${BOARD_OPEN_ITEMS_MAX_PAGES} pages of items`,
     );
   }
 

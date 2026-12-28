@@ -3,6 +3,7 @@ import type { InboundTaskRepository } from '../../usecases/adapter-interfaces/In
 import { isInboundRuleFixTaskTitle } from './inboundOpusCheck';
 
 const CANDIDATE_SEARCH_METHOD_NAMES: ReadonlySet<string | symbol> = new Set([
+  'listOpenBoardTasks',
   'searchOpenTasksMentioning',
   'searchOpenTasksMentioningAny',
   'searchOpenTasksRecordingConversation',

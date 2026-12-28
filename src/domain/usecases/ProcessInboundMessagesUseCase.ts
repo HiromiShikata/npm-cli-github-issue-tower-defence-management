@@ -59,10 +59,12 @@ import {
 } from '../services/inboundMessage/inboundDistinctiveNames';
 import {
   buildInboundCompanyReadingPrompt,
+  buildInboundCompanyNameShortlistPrompt,
   companyReadingKeyOf,
   corporateNameCoreOf,
   corporateNameCoresInTextOf,
   corporateNamesInTextOf,
+  parseInboundCompanyNameShortlist,
   parseInboundCompanyReadings,
 } from '../services/inboundMessage/inboundCompanyReading';
 import { meetingNameOfInboundMessage } from '../services/inboundMessage/inboundMeetingNotes';
@@ -1313,17 +1315,10 @@ export class ProcessInboundMessagesUseCase {
         },
         usage: null,
       };
-    const boardCorporateTasks = mergeCandidateTasks(
-      ...(await Promise.all(
-        ['株式会社', '有限会社', '合同会社'].map((form) =>
-          taskRepository.searchOpenTasksMentioning(project, form, {
-            includeTitle: true,
-            includeComments: true,
-            includeCommentBodies: true,
-          }),
-        ),
-      )),
-    );
+    if (taskRepository.listOpenBoardTasks === undefined)
+      throw new Error('Inbound task repository cannot list open board tasks');
+    const boardCorporateTasks =
+      await taskRepository.listOpenBoardTasks(project);
     const coresByIssueUrl = new Map(
       boardCorporateTasks.map((task) => [
         task.issueUrl,
@@ -1334,13 +1329,30 @@ export class ProcessInboundMessagesUseCase {
         ),
       ]),
     );
+    const boardCompanyNames = [
+      ...new Set([...coresByIssueUrl.values()].flat()),
+    ];
+    let namesForReading = boardCompanyNames;
+    if (boardCompanyNames.length > INBOUND_COMPANY_READING_BATCH_SIZE) {
+      const shortlistedNames: string[] = [];
+      for (let start = 0; start < boardCompanyNames.length; start += 2000) {
+        const batch = boardCompanyNames.slice(start, start + 2000);
+        const extraction = await this.dependencies.triageRepository.runTriage({
+          model,
+          prompt: buildInboundCompanyNameShortlistPrompt(
+            unmatchedTranscriptNames,
+            batch,
+          ),
+        });
+        usages.push(usageOfRun(extraction));
+        shortlistedNames.push(
+          ...parseInboundCompanyNameShortlist(extraction.rawText, batch),
+        );
+      }
+      namesForReading = [...new Set(shortlistedNames)];
+    }
     const readings = await this.companyReadingsOf(
-      [
-        ...new Set([
-          ...unmatchedTranscriptNames,
-          ...[...coresByIssueUrl.values()].flat(),
-        ]),
-      ],
+      [...new Set([...unmatchedTranscriptNames, ...namesForReading])],
       model,
       usages,
     );

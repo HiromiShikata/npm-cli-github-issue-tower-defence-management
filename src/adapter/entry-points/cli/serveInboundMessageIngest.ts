@@ -156,6 +156,7 @@ const dryTaskRepository = (
   logWriter: InboundLogWriter,
 ): InboundTaskRepository => ({
   searchOpenTasksMentioning: async () => [],
+  listOpenBoardTasks: async () => [],
   searchOpenTasksMentioningAny: async () => [],
   searchOpenTasksRecordingConversation: async () => [],
   searchOpenTasksMentioningSentMessages: async () => [],

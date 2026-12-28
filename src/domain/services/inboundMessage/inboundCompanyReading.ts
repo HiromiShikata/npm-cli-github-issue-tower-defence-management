@@ -115,6 +115,20 @@ export const buildInboundCompanyReadingPrompt = (
     ...names,
   ].join('\n');
 
+export const buildInboundCompanyNameShortlistPrompt = (
+  transcriptNames: readonly string[],
+  names: readonly string[],
+): string =>
+  [
+    'Create a shortlist of candidate company names that could be read the same as one of the transcript company names in Japanese.',
+    'Return only JSON shaped exactly as {"names": ["..."]}.',
+    'Return names exactly as given in the candidate names list.',
+    'transcript company names:',
+    ...transcriptNames,
+    'candidate names:',
+    ...names,
+  ].join('\n');
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -149,4 +163,27 @@ export const parseInboundCompanyReadings = (
     result.set(name, readingOfAnswer(reading));
   }
   return result;
+};
+
+export const parseInboundCompanyNameShortlist = (
+  rawText: string,
+  names: readonly string[],
+): string[] => {
+  const jsonStart = rawText.indexOf('{');
+  const jsonEnd = rawText.lastIndexOf('}');
+  if (jsonStart === -1 || jsonEnd < jsonStart)
+    throw new Error('Company name shortlist returned invalid JSON');
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText.slice(jsonStart, jsonEnd + 1));
+  } catch {
+    throw new Error('Company name shortlist returned invalid JSON');
+  }
+  const shortlistNames = isRecord(parsed) ? parsed.names : undefined;
+  if (!Array.isArray(shortlistNames))
+    throw new Error('Company name shortlist returned no names array');
+  const requested = new Set(names);
+  return shortlistNames.filter(
+    (name): name is string => typeof name === 'string' && requested.has(name),
+  );
 };

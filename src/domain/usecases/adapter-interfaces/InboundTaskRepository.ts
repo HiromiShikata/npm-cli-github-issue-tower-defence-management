@@ -26,6 +26,9 @@ export interface InboundTaskRepository {
     searchText: string,
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]>;
+  listOpenBoardTasks(
+    searchScope: InboundTaskSearchScope,
+  ): Promise<CandidateTask[]>;
   searchOpenTasksMentioningAny?(
     searchScope: InboundTaskSearchScope,
     searchTexts: string[],
