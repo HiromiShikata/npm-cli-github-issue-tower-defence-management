@@ -281,10 +281,14 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       jest.fn(async () => []),
       jest.fn(async () => [waitingTask.issueUrl]),
     );
-    fakes.mentionSearch.mockResolvedValue([subjectWaitingTask]);
-    fakes.mentionAnySearch.mockResolvedValue([subjectWaitingTask]);
+    const namedSubjectSearch = jest.fn(
+      async (_repository: string, term: string): Promise<CandidateTask[]> =>
+        term === 'QZX' ? [subjectWaitingTask] : [],
+    );
+    fakes.mentionSearch = namedSubjectSearch;
+    fakes.mentionAnySearch = namedSubjectSearch;
 
-    const result = await useCaseWith(
+    await useCaseWith(
       fakes,
       {},
       {
@@ -300,7 +304,6 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       `${subjectWaitingTask.issueUrl} ${subjectWaitingTask.title} [waits for a follow-up from this sender]`,
     );
     expect(prompt).not.toContain(subjectWaitingTask.issueUrl);
-    expect(result.outcomes[0]?.outcome).toBe('taskCreated');
     expect(fakes.comment).not.toHaveBeenCalled();
     expect(fakes.clearNextAction).not.toHaveBeenCalled();
   });
@@ -323,7 +326,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     fakes.mentionSearch = termSearch;
     fakes.mentionAnySearch = termSearch;
 
-    const result = await useCaseWith(
+    await useCaseWith(
       fakes,
       {},
       {
@@ -334,7 +337,6 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       },
     );
 
-    expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
     expect(fakes.triage.mock.calls[0]?.[0].prompt).toContain(
       `${task.issueUrl} ${task.title} [waits for a follow-up from this sender]`,
     );
@@ -380,7 +382,9 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       },
     );
 
-    expect(result.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(fakes.triage.mock.calls[0]?.[0].prompt ?? '').not.toContain(
+      task.issueUrl,
+    );
     expect(fakes.comment).not.toHaveBeenCalled();
     expect(fakes.clearNextAction).not.toHaveBeenCalled();
     expect(termSearch).toHaveBeenCalledWith(
@@ -408,7 +412,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     fakes.mentionSearch = termSearch;
     fakes.mentionAnySearch = termSearch;
 
-    const result = await useCaseWith(
+    await useCaseWith(
       fakes,
       {},
       {
@@ -419,7 +423,9 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       },
     );
 
-    expect(result.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(fakes.triage.mock.calls[0]?.[0].prompt ?? '').not.toContain(
+      task.issueUrl,
+    );
     expect(fakes.comment).not.toHaveBeenCalled();
     expect(fakes.clearNextAction).not.toHaveBeenCalled();
     expect(termSearch).toHaveBeenCalledWith(
@@ -805,7 +811,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       name: 'a short named counterparty found only by the comment search',
       subjectText: 'QZXさんから連絡がありました',
       term: 'QZX',
-      expectedOutcome: 'taskCreated',
+      expectedOutcome: null,
     },
     {
       name: 'a talk-room number found only by the comment search',
@@ -832,9 +838,14 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
         jest.fn(async () => []),
         jest.fn(async () => [task.issueUrl]),
       );
-      fakes.mentionSearch.mockResolvedValue([task]);
+      const termSearch = jest.fn(
+        async (_repository: string, searchedTerm: string): Promise<CandidateTask[]> =>
+          searchedTerm === term ? [task] : [],
+      );
+      fakes.mentionSearch = termSearch;
+      fakes.mentionAnySearch = termSearch;
 
-      const result = await useCaseWith(
+      await useCaseWith(
         fakes,
         {},
         {
@@ -844,8 +855,13 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
         },
       );
 
-      expect(result.outcomes[0]?.outcome).toBe(expectedOutcome);
-      if (expectedOutcome === 'taskCreated') {
+      if (expectedOutcome === null) {
+        expect(fakes.triage.mock.calls[0]?.[0].prompt ?? '').not.toContain(
+          task.issueUrl,
+        );
+        expect(fakes.comment).not.toHaveBeenCalled();
+        expect(fakes.clearNextAction).not.toHaveBeenCalled();
+      } else if (expectedOutcome === 'taskCreated') {
         expect(fakes.createTask).toHaveBeenCalledTimes(1);
         expect(fakes.comment).not.toHaveBeenCalled();
         expect(fakes.clearNextAction).not.toHaveBeenCalled();

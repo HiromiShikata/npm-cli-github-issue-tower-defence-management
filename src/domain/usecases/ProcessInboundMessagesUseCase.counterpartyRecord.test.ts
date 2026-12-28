@@ -60,6 +60,7 @@ const executeWith = async (options: {
   triageCategory?: 'action' | 'record';
   threadMatchedTasks?: CandidateTask[];
   searchGroupCandidates?: CandidateTask[];
+  searchGroupCandidatesByTerm?: Record<string, CandidateTask[]>;
   taskTexts?: Record<string, InboundTaskText | null>;
 }) => {
   const searchCounterparty = jest.fn(
@@ -69,6 +70,20 @@ const executeWith = async (options: {
   const findTaskTextByIssueUrl = jest.fn(
     async (issueUrl: string) => options.taskTexts?.[issueUrl] ?? null,
   );
+  const candidatesForTerm = (term: string): CandidateTask[] => {
+    const matchingKeyTerm = Object.keys(
+      options.searchGroupCandidatesByTerm ?? {},
+    ).find((keyTerm) => keyTerm !== '*' && term.includes(keyTerm));
+    return (
+      options.searchGroupCandidatesByTerm?.[term] ??
+      (matchingKeyTerm === undefined
+        ? undefined
+        : options.searchGroupCandidatesByTerm?.[matchingKeyTerm]) ??
+      (options.message?.channel !== 'gmail' && options.searchGroupCandidatesByTerm?.['*']
+        ? options.searchGroupCandidatesByTerm['*']
+        : options.searchGroupCandidates ?? [])
+    );
+  };
   const triageRun = jest.fn<
     Promise<InboundTriageRunResult>,
     [{ model: string; prompt: string }]
@@ -91,9 +106,25 @@ const executeWith = async (options: {
   const createTask = jest.fn(async () => owner('99'));
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async (...args: unknown[]) => {
-      const term = args.find((argument) => typeof argument === 'string');
-      return term === undefined ? [] : (options.searchGroupCandidates ?? []);
+      const terms = args[1];
+      return Array.isArray(terms)
+        ? terms.flatMap((term) =>
+            typeof term === 'string' ? candidatesForTerm(term) : [],
+          )
+        : typeof terms === 'string'
+          ? candidatesForTerm(terms)
+          : [];
     }),
+    searchOpenTasksMentioningAny: jest.fn(
+      async (_repository: string, terms: string[]) =>
+        Array.from(
+          new Map(
+            terms.flatMap((term) =>
+              candidatesForTerm(term).map((candidate) => [candidate.issueUrl, candidate]),
+            ),
+        ).values(),
+        ),
+    ),
     searchOpenTasksRecordingConversation: jest.fn(
       async () => options.threadMatchedTasks ?? [],
     ),
@@ -624,14 +655,17 @@ describe('counterparty-record use case routing', () => {
     };
     const actual = await executeWith({
       counterpartyOwners: [],
-      searchGroupCandidates: [
-        bodyMatch,
-        bodyMatchWithSender,
-        sendCommentMatch,
-        receivedCommentOnly,
-        unreadable,
-        keyTermMatch,
-      ],
+      searchGroupCandidatesByTerm: {
+        山田太郎: [
+          bodyMatch,
+          sendCommentMatch,
+          receivedCommentOnly,
+          unreadable,
+        ],
+        'sender@company.example': [bodyMatchWithSender],
+        'ABC-1': [keyTermMatch],
+        '*': [],
+      },
       taskTexts: {
         [sendCommentMatch.issueUrl]: {
           issueUrl: sendCommentMatch.issueUrl,
@@ -655,7 +689,7 @@ describe('counterparty-record use case routing', () => {
         ...inboundMessage,
         senderAddress: 'sender@company.example',
         senderDisplayName: '山田太郎',
-        subject: '山田太郎さんからご連絡',
+        subject: '[ABC-1] 山田太郎さんからご連絡',
       },
     });
 
@@ -696,11 +730,16 @@ describe('counterparty-record use case routing', () => {
     const chatCandidate = owner('137');
     const chatActual = await executeWith({
       counterpartyOwners: [],
-      searchGroupCandidates: [chatCandidate],
+      searchGroupCandidatesByTerm: {
+        'Chat Partner': [chatCandidate],
+        '*': [chatCandidate],
+      },
       message: {
         ...inboundMessage,
         channel: 'slack',
         senderAddress: 'sender@company.example',
+        senderDisplayName: 'Chat Partner',
+        subject: '[Chat Partner] Reply',
       },
     });
     expect(chatActual.triageRun.mock.calls[0]?.[0].prompt ?? '').toContain(
