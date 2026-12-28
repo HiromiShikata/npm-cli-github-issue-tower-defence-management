@@ -77,9 +77,7 @@ describe('counterparty keys of inbound messages', () => {
       name: 'empty rules do not extract a deal number',
       subject: '売り案件No. 80011の交渉に新着メッセージがあります',
       rules: EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
-      expected: [
-        { kind: 'emailDomain' as const, value: 'company.example' },
-      ],
+      expected: [{ kind: 'emailDomain' as const, value: 'company.example' }],
     },
     {
       name: 'fixture rules extract one deal number',
