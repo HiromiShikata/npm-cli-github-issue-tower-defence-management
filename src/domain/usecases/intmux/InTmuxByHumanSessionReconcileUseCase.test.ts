@@ -584,13 +584,7 @@ describe('InTmuxByHumanSessionReconcileUseCase', () => {
     }
   });
 
-  it.each([
-    'Awaiting Workspace',
-    'Preparation',
-    'In Progress',
-    'Done',
-    null,
-  ])(
+  it.each(['Awaiting Workspace', 'Preparation', 'In Progress', 'Done', null])(
     'does not launch when the live Status is %s',
     async (liveStatus: string | null) => {
       const issue = makeIssue();
@@ -599,9 +593,9 @@ describe('InTmuxByHumanSessionReconcileUseCase', () => {
         processCommandLines: [],
       });
       const issueRepository = createFakeIssueStateRepository();
-      issueRepository.get = jest.fn().mockResolvedValue(
-        { ...issue, status: liveStatus },
-      );
+      issueRepository.get = jest
+        .fn()
+        .mockResolvedValue({ ...issue, status: liveStatus });
       const useCase = new InTmuxByHumanSessionReconcileUseCase(
         repository,
         issueRepository,
