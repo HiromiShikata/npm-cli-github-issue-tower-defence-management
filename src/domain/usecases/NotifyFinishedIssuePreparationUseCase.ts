@@ -336,8 +336,14 @@ export class NotifyFinishedIssuePreparationUseCase {
       );
       return;
     } else if (issue.status === AWAITING_OWNER_STATUS_NAME) {
-      const ownerCheckComments =
-        await this.issueCommentRepository.getCommentsFromIssue(issue);
+      const enteredAwaitingOwnerAtMs = issue.statusEnteredAt?.getTime();
+      const ownerCheckComments = (
+        await this.issueCommentRepository.getCommentsFromIssue(issue)
+      ).filter(
+        (comment) =>
+          enteredAwaitingOwnerAtMs === undefined ||
+          comment.createdAt.getTime() > enteredAwaitingOwnerAtMs,
+      );
       const isTrustedAuthorForOwnerCheck = (author: string): boolean =>
         isAuthorAuthorizedForAutoStatusCheck(
           author,

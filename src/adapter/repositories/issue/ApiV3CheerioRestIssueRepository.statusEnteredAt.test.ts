@@ -134,6 +134,7 @@ const writeStatusAndReadCachedIssue = async (params: {
   currentStatus: string | null;
   targetStatus: FieldOption;
   cacheRefusedWrite?: boolean;
+  callerStatusBeforeWrite?: string | null;
 }): Promise<{ result: unknown; cachedIssue: Issue }> => {
   const {
     repository,
@@ -159,6 +160,9 @@ const writeStatusAndReadCachedIssue = async (params: {
   );
   localStorageCacheRepository.getSingle.mockResolvedValue(seeded);
   localStorageCacheRepository.setSingle.mockResolvedValue();
+  if (params.callerStatusBeforeWrite !== undefined) {
+    issue.status = params.callerStatusBeforeWrite;
+  }
   const result = await repository.updateStatus(
     project,
     issue,
@@ -237,6 +241,44 @@ describe('ApiV3CheerioRestIssueRepository.updateStatus statusEnteredAt', () => {
         cacheRefusedWrite,
       });
       expect(result).toBe(expectedResult);
+      expect(cachedIssue.statusEnteredAt).toEqual(expectedEnteredAt);
+    },
+  );
+
+  it.each([
+    {
+      name: 'a caller that already set the new Status on the issue still enters it at the write time',
+      outcome: 'applied' as const,
+      callerStatusBeforeWrite: AWAITING_OWNER.name,
+      expectedEnteredAt: WRITE_TIME,
+    },
+    {
+      name: 'a caller that already set the new Status and a skipped write does not move the time',
+      outcome: 'skipped' as const,
+      callerStatusBeforeWrite: AWAITING_OWNER.name,
+      expectedEnteredAt: PREVIOUS_STATUS_ENTERED_AT,
+    },
+    {
+      name: 'a caller that already set the Status already held does not enter it again',
+      outcome: 'applied' as const,
+      callerStatusBeforeWrite: AWAITING_OWNER.name,
+      currentStatus: AWAITING_OWNER.name,
+      expectedEnteredAt: PREVIOUS_STATUS_ENTERED_AT,
+    },
+  ])(
+    'caller-side status mutation: $name',
+    async ({
+      outcome,
+      callerStatusBeforeWrite,
+      currentStatus,
+      expectedEnteredAt,
+    }) => {
+      const { cachedIssue } = await writeStatusAndReadCachedIssue({
+        outcome,
+        currentStatus: currentStatus ?? 'Preparation',
+        targetStatus: AWAITING_OWNER,
+        callerStatusBeforeWrite,
+      });
       expect(cachedIssue.statusEnteredAt).toEqual(expectedEnteredAt);
     },
   );
