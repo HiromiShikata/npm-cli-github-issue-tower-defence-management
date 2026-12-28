@@ -3,6 +3,7 @@ import {
   CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
   CONSOLE_RATE_LIMIT_WRITE_METHODS,
 } from './consoleRateLimitWriteMethods';
+import { HTTPError } from 'ky';
 import {
   resendQueuedRateLimitWrites,
   wrapWithRateLimitWriteQueue,
@@ -10,7 +11,10 @@ import {
   type RateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
-import { runWithOwnerSeen } from './consoleRateLimitWriteRouting';
+import {
+  runWithExpectedStatusName,
+  runWithOwnerSeen,
+} from './consoleRateLimitWriteRouting';
 
 const inMemoryQueue = (): RateLimitWriteQueue => {
   const items: RateLimitQueuedWrite[] = [];
@@ -21,6 +25,64 @@ const inMemoryQueue = (): RateLimitWriteQueue => {
     remove: () => undefined,
     deadLetter: () => undefined,
   };
+};
+
+const buildKyHttpError = (
+  status: number,
+  headers: Record<string, string> = {},
+  body = '',
+): HTTPError => {
+  const response = new Response(body, { status, headers });
+  const request = new Request('https://api.github.com/repos/o/r/issues/1');
+  const normalizedOptions: ConstructorParameters<typeof HTTPError>[2] = {
+    method: 'get',
+    headers: new Headers(),
+    retry: {
+      limit: 0,
+      methods: [],
+      statusCodes: [],
+      afterStatusCodes: [],
+      maxRetryAfter: Number.POSITIVE_INFINITY,
+      backoffLimit: Number.POSITIVE_INFINITY,
+      delay: () => 0,
+      jitter: false,
+      retryOnTimeout: false,
+    },
+    prefix: '',
+    onDownloadProgress: undefined,
+    onUploadProgress: undefined,
+    context: {},
+  };
+  return new HTTPError(response, request, normalizedOptions);
+};
+
+const allRateLimitMethods = [
+  ...CONSOLE_RATE_LIMIT_WRITE_METHODS,
+  ...CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+  'updateIssueCommentBody',
+];
+
+const ownerSeen = {
+  title: 'T1',
+  body: 'B1',
+  labels: ['bug'],
+  state: 'OPEN',
+  story: 'story-a',
+  nextActionDate: '2026-10-25',
+  nextActionHour: 9,
+  agentOptionId: 'agent-a',
+  dependedIssueUrls: ['https://github.com/a/r/issues/1'],
+  commentIds: ['comment-1'],
+};
+
+const invokeWithWriteContext = async <T>(
+  methodName: string,
+  operation: () => Promise<T>,
+): Promise<T> => {
+  if (methodName === 'updateStatus') {
+    return runWithExpectedStatusName('Preparation', operation);
+  }
+  return runWithOwnerSeen(ownerSeen, operation);
 };
 
 describe('console rate-limit write method lists', () => {
@@ -65,6 +127,127 @@ describe('console rate-limit write method lists', () => {
         'reopenIssueByUrl',
       ]),
     );
+  });
+
+  it('declares updateIssueCommentBody as a rate-limit write', () => {
+    expect(CONSOLE_RATE_LIMIT_WRITE_METHODS).toContain(
+      'updateIssueCommentBody',
+    );
+  });
+});
+
+describe('raw REST rate-limit responses', () => {
+  it('queues every console rate-limit write on a primary rate limit', async () => {
+    for (const methodName of allRateLimitMethods) {
+      const queue = inMemoryQueue();
+      const error = buildKyHttpError(
+        403,
+        { 'x-ratelimit-remaining': '0' },
+        'API rate limit exceeded',
+      );
+      const target = {
+        [methodName]: jest.fn().mockRejectedValue(error),
+      };
+      const wrapped = wrapWithRateLimitWriteQueue({
+        target,
+        methodNames: allRateLimitMethods,
+        tokenKey: 'https://github.com/acme/portal/issues/1',
+        queue,
+        now: () => new Date('2026-10-25T00:00:00.000Z'),
+        log: () => undefined,
+      });
+
+      const result: unknown = await invokeWithWriteContext(methodName, () =>
+        wrapped[methodName]('issue-1', 'value'),
+      );
+
+      expect(result).toEqual({
+        ok: true,
+        queued: true,
+        queueEntryId: queue.list()[0]?.id,
+      });
+      expect(queue.list()).toEqual([
+        expect.objectContaining({ method: methodName }),
+      ]);
+    }
+  });
+
+  it('queues every console rate-limit write on a secondary rate limit', async () => {
+    const cases = [
+      {
+        status: 403,
+        headers: { 'retry-after': '60' },
+        body: 'secondary rate limit',
+      },
+      {
+        status: 429,
+        headers: { 'retry-after': '60' },
+        body: 'secondary rate limit',
+      },
+    ];
+    for (const testCase of cases) {
+      for (const methodName of allRateLimitMethods) {
+        const queue = inMemoryQueue();
+        const error = buildKyHttpError(
+          testCase.status,
+          testCase.headers,
+          testCase.body,
+        );
+        const target = {
+          [methodName]: jest.fn().mockRejectedValue(error),
+        };
+        const wrapped = wrapWithRateLimitWriteQueue({
+          target,
+          methodNames: allRateLimitMethods,
+          tokenKey: 'https://github.com/acme/portal/issues/1',
+          queue,
+          now: () => new Date('2026-10-25T00:00:00.000Z'),
+          log: () => undefined,
+        });
+
+        const result: unknown = await invokeWithWriteContext(methodName, () =>
+          wrapped[methodName]('issue-1', 'value'),
+        );
+
+        expect(result).toEqual(
+          expect.objectContaining({ ok: true, queued: true }),
+        );
+        expect(queue.list()[0]?.rateLimitResetAt).toBe(
+          '2026-10-25T00:01:00.000Z',
+        );
+      }
+    }
+  });
+
+  it('does not queue non-rate-limit REST errors and rethrows the same error', async () => {
+    const cases = [
+      buildKyHttpError(403, {}, 'forbidden'),
+      buildKyHttpError(404, {}, 'not found'),
+      buildKyHttpError(422, {}, 'validation failed'),
+    ];
+    for (const error of cases) {
+      for (const methodName of allRateLimitMethods) {
+        const queue = inMemoryQueue();
+        const target = {
+          [methodName]: jest.fn().mockRejectedValue(error),
+        };
+        const wrapped = wrapWithRateLimitWriteQueue({
+          target,
+          methodNames: allRateLimitMethods,
+          tokenKey: 'https://github.com/acme/portal/issues/1',
+          queue,
+          now: () => new Date('2026-10-25T00:00:00.000Z'),
+          log: () => undefined,
+        });
+
+        await expect(
+          invokeWithWriteContext(methodName, () =>
+            wrapped[methodName]('issue-1', 'value'),
+          ),
+        ).rejects.toBe(error);
+        expect(queue.list()).toEqual([]);
+      }
+    }
   });
 });
 

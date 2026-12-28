@@ -18,6 +18,7 @@ import {
   type RateLimitWriteQueue,
   wrapWithRateLimitWriteQueue,
 } from './rateLimitWriteQueue';
+import { HTTPError } from 'ky';
 import { GraphqlRateLimitError } from './throwIfGraphqlRateLimitError';
 import { GitHubRateLimitError } from './githubRateLimitRetry';
 import {
@@ -63,6 +64,35 @@ const inMemoryQueue = (
       if (index >= 0) stored.splice(index, 1);
     },
   };
+};
+
+const buildKyHttpError = (
+  status: number,
+  headers: Record<string, string> = {},
+  body = '',
+): HTTPError => {
+  const response = new Response(body, { status, headers });
+  const request = new Request('https://api.github.com/repos/o/r/issues/1');
+  const normalizedOptions: ConstructorParameters<typeof HTTPError>[2] = {
+    method: 'get',
+    headers: new Headers(),
+    retry: {
+      limit: 0,
+      methods: [],
+      statusCodes: [],
+      afterStatusCodes: [],
+      maxRetryAfter: Number.POSITIVE_INFINITY,
+      backoffLimit: Number.POSITIVE_INFINITY,
+      delay: () => 0,
+      jitter: false,
+      retryOnTimeout: false,
+    },
+    prefix: '',
+    onDownloadProgress: undefined,
+    onUploadProgress: undefined,
+    context: {},
+  };
+  return new HTTPError(response, request, normalizedOptions);
 };
 
 describe('wrapWithRateLimitWriteQueue', () => {
@@ -243,6 +273,158 @@ describe('wrapWithRateLimitWriteQueue', () => {
     });
 
     expect(queue.list()[0]?.ownerSeen).toEqual({ title: 'T1' });
+  });
+
+  it('uses x-ratelimit-reset for a raw REST primary rate limit', async () => {
+    const queue = inMemoryQueue();
+    const error = buildKyHttpError(
+      403,
+      {
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(Date.parse(RESET_AT) / 1000),
+      },
+      'API rate limit exceeded',
+    );
+    const target = {
+      postComment: jest.fn().mockRejectedValue(error),
+    };
+
+    await expect(
+      wrapWithRateLimitWriteQueue({
+        target,
+        methodNames: ['postComment'],
+        tokenKey: 'https://github.com/acme/portal/issues/1',
+        queue,
+        now: () => NOW,
+        log: () => undefined,
+      }).postComment('issue-1', 'body'),
+    ).resolves.toEqual(expect.objectContaining({ ok: true, queued: true }));
+    expect(queue.list()[0]?.rateLimitResetAt).toBe(RESET_AT);
+  });
+
+  it('queues a raw REST rate limit when the response body cannot be read', async () => {
+    const queue = inMemoryQueue();
+    const error = buildKyHttpError(403, { 'x-ratelimit-remaining': '0' });
+    Object.defineProperty(error.response, 'clone', {
+      configurable: true,
+      value: () => {
+        throw new Error('body already consumed');
+      },
+    });
+    const target = {
+      postComment: jest.fn().mockRejectedValue(error),
+    };
+
+    await expect(
+      wrapWithRateLimitWriteQueue({
+        target,
+        methodNames: ['postComment'],
+        tokenKey: 'https://github.com/acme/portal/issues/1',
+        queue,
+        now: () => NOW,
+        log: () => undefined,
+      }).postComment('issue-1', 'body'),
+    ).resolves.toEqual(expect.objectContaining({ ok: true, queued: true }));
+    expect(queue.list()).toHaveLength(1);
+  });
+
+  it('replays a raw REST rate-limited write once after its reset', async () => {
+    const queue = inMemoryQueue();
+    const error = buildKyHttpError(
+      403,
+      {
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(Date.parse(RESET_AT) / 1000),
+      },
+      'API rate limit exceeded',
+    );
+    const writeTarget = {
+      updateIssueBody: jest.fn().mockRejectedValue(error),
+    };
+    await runWithOwnerSeen({ body: 'B1' }, async () => {
+      await wrapWithRateLimitWriteQueue({
+        target: writeTarget,
+        methodNames: ['updateIssueBody'],
+        tokenKey: 'https://github.com/acme/portal/issues/1',
+        queue,
+        now: () => NOW,
+        log: () => undefined,
+      }).updateIssueBody('issue-1', 'body-1');
+    });
+
+    const replayTarget = {
+      updateIssueBody: jest.fn().mockResolvedValue(undefined),
+    };
+    await expect(
+      resendQueuedRateLimitWrites({
+        queue,
+        resolveTarget: () => replayTarget,
+        now: () => new Date(RESET_AT),
+        log: () => undefined,
+      }),
+    ).resolves.toEqual({ sent: 1, failed: 0, waitingUntil: null });
+    expect(replayTarget.updateIssueBody).toHaveBeenCalledTimes(1);
+    expect(replayTarget.updateIssueBody).toHaveBeenCalledWith(
+      'issue-1',
+      'body-1',
+    );
+    expect(queue.list()).toEqual([]);
+
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => replayTarget,
+      now: () => new Date(RESET_AT),
+      log: () => undefined,
+    });
+    expect(replayTarget.updateIssueBody).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a raw REST rate-limited write queued during a rate-limited replay', async () => {
+    const queue = inMemoryQueue();
+    const initialError = buildKyHttpError(
+      403,
+      {
+        'x-ratelimit-remaining': '0',
+        'x-ratelimit-reset': String(Date.parse(RESET_AT) / 1000),
+      },
+      'API rate limit exceeded',
+    );
+    const writeTarget = {
+      postComment: jest.fn().mockRejectedValue(initialError),
+    };
+    await wrapWithRateLimitWriteQueue({
+      target: writeTarget,
+      methodNames: ['postComment'],
+      tokenKey: 'https://github.com/acme/portal/issues/1',
+      queue,
+      now: () => NOW,
+      log: () => undefined,
+    }).postComment('issue-1', 'body');
+
+    const replayError = buildKyHttpError(
+      403,
+      { 'x-ratelimit-remaining': '0' },
+      'API rate limit exceeded',
+    );
+    const replayTarget = {
+      postComment: jest.fn().mockRejectedValue(replayError),
+    };
+    await expect(
+      resendQueuedRateLimitWrites({
+        queue,
+        resolveTarget: () => replayTarget,
+        now: () => new Date(RESET_AT),
+        log: () => undefined,
+      }),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        sent: 0,
+        failed: 1,
+        waitingUntil: expect.any(String),
+      }),
+    );
+    expect(queue.list()).toHaveLength(1);
+    expect(queue.list()[0]?.resendAttempts).toBe(0);
   });
 });
 
