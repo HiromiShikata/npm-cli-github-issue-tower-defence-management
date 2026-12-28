@@ -288,7 +288,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     fakes.mentionSearch = namedSubjectSearch;
     fakes.mentionAnySearch = namedSubjectSearch;
 
-    const result = await useCaseWith(
+    await useCaseWith(
       fakes,
       {},
       {
@@ -650,7 +650,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
         outputTokens: 1,
       }));
 
-      const result = await useCaseWith(
+      await useCaseWith(
         fakes,
         {},
         {
