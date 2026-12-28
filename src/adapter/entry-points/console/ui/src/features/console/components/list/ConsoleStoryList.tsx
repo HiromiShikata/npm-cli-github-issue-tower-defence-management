@@ -85,6 +85,7 @@ type StoryTaskRowProps = Omit<StoryTaskListProps, 'items'> & {
 };
 
 const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => hour);
+const EMPTY_STORY_FIELD_OPTIONS: ConsoleFieldOption[] = [];
 
 const isRowFieldShown = (
   hiddenRowFields: ConsoleStoryRowField[],
@@ -833,7 +834,9 @@ const ConsoleStoryRows = ({
             isOptimisticStory={
               optimisticStoryOptionIds?.has(entry.storyOptionId) === true
             }
-            storyFieldOptions={storyFieldOptions}
+            storyFieldOptions={
+              isTasksExpanded ? storyFieldOptions : EMPTY_STORY_FIELD_OPTIONS
+            }
             agentOptions={agentOptions}
             statusFieldOptions={statusFieldOptions}
             hiddenRowFields={hiddenRowFields}
