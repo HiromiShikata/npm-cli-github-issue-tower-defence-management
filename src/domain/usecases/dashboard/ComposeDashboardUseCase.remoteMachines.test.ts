@@ -25,7 +25,7 @@ const mainStatus: ComposeDashboardMachineStatus = {
     avgPerCpu: 1,
   },
   ioPressureSome60: 1,
-} as ComposeDashboardMachineStatus;
+};
 
 const reachableWorker: ComposeDashboardRemoteMachine = {
   name: 'worker-a',
@@ -44,7 +44,7 @@ const reachableWorker: ComposeDashboardRemoteMachine = {
     avgPerCpu: 1,
   },
   ioPressureSome60: 1,
-} as ComposeDashboardRemoteMachine;
+};
 
 describe('formatMachineStatusLines remote machine table', () => {
   it('renders the local and remote rows with hostname labels and the approved columns', () => {
@@ -79,14 +79,14 @@ describe('formatMachineStatusLines remote machine table', () => {
             load: null,
             runqueue: null,
             ioPressureSome60: null,
-          } as ComposeDashboardRemoteMachine,
+          },
         ],
         composedAtMs,
       ),
     ).toEqual([
       '13:17   M  D  S  LA         rn ra io',
       '🟢2603 43 78 53   5  16  29  0  1  1',
-      '🔴work ? ? - ? ? ? - - -',
+      '🔴work ? ? ? ? ? ?  -  -  -',
     ]);
   });
 
@@ -102,7 +102,7 @@ describe('formatMachineStatusLines remote machine table', () => {
             avgPerCpu: 4.5,
           },
           ioPressureSome60: 2.5,
-        } as ComposeDashboardMachineStatus,
+        },
         null,
         composedAtMs,
       ),

@@ -113,25 +113,26 @@ describe('formatElapsedMinutes', () => {
 });
 
 describe('formatMachineStatusLines', () => {
-  const status = (overrides: Record<string, unknown> = {}) =>
-    ({
-      memPct: 0,
-      cpuPct: 0,
-      diskPct: 0,
-      load: [0, 0, 0],
-      cycleMinutes: null,
-      diskWaitProcessCount: null,
-      swapUsedPercent: null,
-      hostname: '202611.example.com',
-      capturedAtMs: composedAtMs,
-      runqueue: {
-        epochSeconds: composedAtMs / 1000 - 1,
-        minPerCpu: 0,
-        avgPerCpu: 1,
-      },
-      ioPressureSome60: 1,
-      ...overrides,
-    }) as ComposeDashboardMachineStatus;
+  const status = (
+    overrides: Partial<ComposeDashboardMachineStatus> = {},
+  ): ComposeDashboardMachineStatus => ({
+    memPct: 0,
+    cpuPct: 0,
+    diskPct: 0,
+    load: [0, 0, 0],
+    cycleMinutes: null,
+    diskWaitProcessCount: null,
+    swapUsedPercent: null,
+    hostname: '202611.example.com',
+    capturedAtMs: composedAtMs,
+    runqueue: {
+      epochSeconds: composedAtMs / 1000 - 1,
+      minPerCpu: 0,
+      avgPerCpu: 1,
+    },
+    ioPressureSome60: 1,
+    ...overrides,
+  });
 
   const formatMachineStatusLines = (
     machineStatus: ComposeDashboardMachineStatus | null,
@@ -312,7 +313,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🔴2611 90  0  -  0  0  0  0  1  1');
+    ).toBe('🔴2611 90  0  -   0   0   0  0  1  1');
   });
 
   it('prefixes disk with yellow dot at 80% and red dot at 90%', () => {
@@ -345,7 +346,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟡2611  0 80  -  0  0  0  0  1  1');
+    ).toBe('🟡2611  0 80  -   0   0   0  0  1  1');
     expect(
       formatMachineStatusLines(
         {
@@ -865,7 +866,7 @@ describe('ComposeDashboardUseCase', () => {
         avgPerCpu: 1,
       },
       ioPressureSome60: 1,
-    } as ComposeDashboardMachineStatus,
+    },
     projects: [
       {
         code: 'ac',

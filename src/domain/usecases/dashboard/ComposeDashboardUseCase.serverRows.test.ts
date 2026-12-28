@@ -14,49 +14,47 @@ const composedAtMs = Date.parse('2026-12-28T08:38:00.000Z');
 
 const machineStatus = (
   overrides: Partial<ComposeDashboardMachineStatus> = {},
-): ComposeDashboardMachineStatus =>
-  ({
-    memPct: 10,
-    cpuPct: null,
-    diskPct: 10,
-    disks: [{ title: 'S', pct: 10 }],
-    load: [1, 1, 1],
-    cycleMinutes: null,
-    diskWaitProcessCount: null,
-    swapUsedPercent: null,
-    hostname: '202603.example.com',
-    capturedAtMs: composedAtMs,
-    runqueue: {
-      epochSeconds: Math.floor(composedAtMs / 1000) - 1,
-      minPerCpu: 0,
-      avgPerCpu: 1,
-    },
-    ioPressureSome60: 1,
-    ...overrides,
-  }) as ComposeDashboardMachineStatus;
+): ComposeDashboardMachineStatus => ({
+  memPct: 10,
+  cpuPct: null,
+  diskPct: 10,
+  disks: [{ title: 'S', pct: 10 }],
+  load: [1, 1, 1],
+  cycleMinutes: null,
+  diskWaitProcessCount: null,
+  swapUsedPercent: null,
+  hostname: '202603.example.com',
+  capturedAtMs: composedAtMs,
+  runqueue: {
+    epochSeconds: Math.floor(composedAtMs / 1000) - 1,
+    minPerCpu: 0,
+    avgPerCpu: 1,
+  },
+  ioPressureSome60: 1,
+  ...overrides,
+});
 
 const remoteMachine = (
   overrides: Partial<ComposeDashboardRemoteMachine> = {},
-): ComposeDashboardRemoteMachine =>
-  ({
-    name: 'worker',
-    reachable: true,
-    memPct: 10,
-    cpuPct: null,
-    diskPct: 10,
-    load: [1, 1, 1],
-    diskWaitProcessCount: null,
-    swapUsedPercent: null,
-    hostname: '202610.example.com',
-    capturedAtMs: composedAtMs,
-    runqueue: {
-      epochSeconds: Math.floor(composedAtMs / 1000) - 1,
-      minPerCpu: 0,
-      avgPerCpu: 1,
-    },
-    ioPressureSome60: 1,
-    ...overrides,
-  }) as ComposeDashboardRemoteMachine;
+): ComposeDashboardRemoteMachine => ({
+  name: 'worker',
+  reachable: true,
+  memPct: 10,
+  cpuPct: null,
+  diskPct: 10,
+  load: [1, 1, 1],
+  diskWaitProcessCount: null,
+  swapUsedPercent: null,
+  hostname: '202610.example.com',
+  capturedAtMs: composedAtMs,
+  runqueue: {
+    epochSeconds: Math.floor(composedAtMs / 1000) - 1,
+    minPerCpu: 0,
+    avgPerCpu: 1,
+  },
+  ioPressureSome60: 1,
+  ...overrides,
+});
 
 const projectRow = (overrides: Partial<DashboardRow>): DashboardRow => ({
   todo: 0,
@@ -117,19 +115,48 @@ describe('server row layout', () => {
       row: projectRow({ pr: 123 }),
       closeEventCounts: { h1: 0, h3: 0, h5: 0 },
     };
-    expect(formatProjectHeaderLine()).toContain(' fl  pp ws');
-    expect(formatProjectRowLine(project)).toContain(' 123');
-    expect(formatProjectTotalLine([project])).toContain(' 123');
+    expect(formatProjectHeaderLine()).toBe('  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h');
+    expect(formatProjectRowLine(project)).toBe(
+      '🟢example  0  0  0 123  0  0  0  0  0  0  0',
+    );
+    expect(formatProjectTotalLine([project])).toBe(
+      '    0  0  0 123  0  0  0  0  0  0  0',
+    );
+  });
+
+  it('renders the approved project sample with a three-digit pp cell', () => {
+    const project: ComposeDashboardProject = {
+      code: 'um',
+      row: projectRow({
+        todo: 29,
+        qc: 99,
+        fail: 12,
+        pr: 43,
+        ws: 1,
+        dep: 53,
+        humanPendingRed: 89,
+        humanPendingYellow: 9,
+      }),
+      closeEventCounts: { h1: 9, h3: 9, h5: 9 },
+    };
+
+    expect(formatProjectHeaderLine()).toBe('  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h');
+    expect(formatProjectRowLine(project)).toBe(
+      '🟠um 29 99 12  43  1 53 94 89  9  9  9',
+    );
+    expect(formatProjectTotalLine([project])).toBe(
+      '    29 99 12  43  1 53 94 89  9  9  9',
+    );
   });
 });
 
 describe('server row colours and freshness', () => {
   it.each([
-    [1785.71, '🟢'],
-    [1785.72, '🟡'],
-    [3571.42, '🟡'],
-    [3571.43, '🔴'],
-  ])('colours avgPerCpu %p as %s', (avgPerCpu, dot) => {
+    [4999.9 / 2.8, '🟢'],
+    [5000 / 2.8, '🟡'],
+    [9999.9 / 2.8, '🟡'],
+    [10000 / 2.8, '🔴'],
+  ])('colours queue clearance time at %p ms as %s', (avgPerCpu, dot) => {
     const [row] = formatMachineStatusLines(
       machineStatus({
         runqueue: {
@@ -164,6 +191,29 @@ describe('server row colours and freshness', () => {
         : machineStatus({ [field]: value });
     const [row] = formatMachineStatusLines(status, null, composedAtMs).slice(1);
     expect(row.startsWith(dot)).toBe(true);
+  });
+
+  it.each([
+    ['memPct', 79, '🟢2603 79 10 10   1   1   1  0  1  1'],
+    ['memPct', 80, '🟡2603 80 10 10   1   1   1  0  1  1'],
+    ['memPct', 89, '🟡2603 89 10 10   1   1   1  0  1  1'],
+    ['memPct', 90, '🔴2603 90 10 10   1   1   1  0  1  1'],
+    ['diskPct', 79, '🟢2603 10 79 10   1   1   1  0  1  1'],
+    ['diskPct', 80, '🟡2603 10 80 10   1   1   1  0  1  1'],
+    ['diskPct', 89, '🟡2603 10 89 10   1   1   1  0  1  1'],
+    ['diskPct', 90, '🔴2603 10 90 10   1   1   1  0  1  1'],
+    ['disk', 79, '🟢2603 10 10 79   1   1   1  0  1  1'],
+    ['disk', 80, '🟡2603 10 10 80   1   1   1  0  1  1'],
+    ['disk', 89, '🟡2603 10 10 89   1   1   1  0  1  1'],
+    ['disk', 90, '🔴2603 10 10 90   1   1   1  0  1  1'],
+  ])('renders exact %s=%p boundary row', (field, value, expected) => {
+    const status =
+      field === 'disk'
+        ? machineStatus({ disks: [{ title: 'S', pct: value }] })
+        : machineStatus({ [field]: value });
+    expect(formatMachineStatusLines(status, null, composedAtMs)[1]).toBe(
+      expected,
+    );
   });
 
   it('caps display values without capping colour inputs and never colours rn or io', () => {
@@ -216,7 +266,7 @@ describe('server row colours and freshness', () => {
   ])('renders %s runqueue state correctly', (_name, runqueue, expected) => {
     const [row] = formatMachineStatusLines(
       machineStatus({
-        runqueue: runqueue as ComposeDashboardMachineStatus['runqueue'],
+        runqueue,
       }),
       null,
       composedAtMs,
@@ -238,7 +288,24 @@ describe('server row colours and freshness', () => {
       ],
       composedAtMs,
     ).slice(2);
-    expect(row).toBe('🔴work ? ? - ? ? ? - - -');
+    expect(row).toBe('🔴work ? ? ? ? ? ?  -  -  -');
+  });
+
+  it('renders missing io pressure as a dash for reachable and absent status', () => {
+    expect(
+      formatMachineStatusLines(
+        machineStatus({ ioPressureSome60: null }),
+        null,
+        composedAtMs,
+      ),
+    ).toEqual([
+      '08:38   M  D  S  LA         rn ra io',
+      '🟢2603 10 10 10   1   1   1  0  1  -',
+    ]);
+    expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
+      '08:38   M  D  S  LA         rn ra io',
+      '🔴-    ? ? ? ? ? ? ? ? ?',
+    ]);
   });
 });
 

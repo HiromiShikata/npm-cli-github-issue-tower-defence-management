@@ -22,7 +22,7 @@ const mainStatus: ComposeDashboardMachineStatus = {
   capturedAtMs: composedAt,
   runqueue: { epochSeconds: composedAt / 1000 - 1, minPerCpu: 0, avgPerCpu: 1 },
   ioPressureSome60: 1,
-} as ComposeDashboardMachineStatus;
+};
 
 const remoteWorker: ComposeDashboardRemoteMachine = {
   name: 'worker-a',
@@ -37,7 +37,7 @@ const remoteWorker: ComposeDashboardRemoteMachine = {
   capturedAtMs: composedAt,
   runqueue: { epochSeconds: composedAt / 1000 - 1, minPerCpu: 0, avgPerCpu: 1 },
   ioPressureSome60: 1,
-} as ComposeDashboardRemoteMachine;
+};
 
 describe('formatComposedAtStamp', () => {
   it('renders only the UTC hour and minute', () => {

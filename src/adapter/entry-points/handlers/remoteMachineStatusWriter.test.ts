@@ -316,7 +316,11 @@ describe('writeRemoteMachineStatus', () => {
           swapUsedPercent: 25,
           load: [3.5, 2.5, 1.5],
           hostname: '202603.example.com',
-          runqueue: { epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 },
+          runqueue: {
+            epochSeconds: 1798455643,
+            minPerCpu: 0,
+            avgPerCpu: 30.41,
+          },
           ioPressureSome60: 32.95,
           subagentCounts: {
             claudeByIssueUrl: {
@@ -377,7 +381,14 @@ describe('writeRemoteMachineStatus', () => {
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath,
-      runRemoteCommand: jest.fn().mockResolvedValue(metricsOutput.split('\n#TDPM-SEP\n').slice(0, 5).join('\n#TDPM-SEP\n')),
+      runRemoteCommand: jest
+        .fn()
+        .mockResolvedValue(
+          metricsOutput
+            .split('\n#TDPM-SEP\n')
+            .slice(0, 5)
+            .join('\n#TDPM-SEP\n'),
+        ),
       reportError,
     });
     const written = parseStatusFile(

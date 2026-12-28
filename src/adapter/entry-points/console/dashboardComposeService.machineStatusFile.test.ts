@@ -1,6 +1,5 @@
 import {
   formatMachineStatusLines,
-  ComposeDashboardMachineStatus,
 } from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
 import { parseMachineStatusFile } from './dashboardComposeService';
 
@@ -26,10 +25,76 @@ describe('parseMachineStatusFile', () => {
     });
     expect(() =>
       formatMachineStatusLines(
-        parsed as ComposeDashboardMachineStatus,
+        parsed ?? null,
         null,
         Date.parse('2026-12-28T08:38:00.000Z'),
       ),
     ).not.toThrow();
+    expect(
+      formatMachineStatusLines(
+        parsed ?? null,
+        null,
+        Date.parse('2026-12-28T08:38:00.000Z'),
+      ),
+    ).toEqual([
+      '08:38   M  D  S  LA         rn ra io',
+      '🟡-    66 86 90 181 151 144  -  -  -',
+    ]);
+  });
+
+  it.each([
+    {
+      name: 'missing runqueue',
+      runqueue: undefined,
+      expected: null,
+    },
+    {
+      name: 'malformed runqueue',
+      runqueue: { epochSeconds: 'not-a-number', minPerCpu: 0, avgPerCpu: 1 },
+      expected: null,
+    },
+  ])(
+    'rejects $name state without breaking the old file shape',
+    ({ runqueue, expected }) => {
+      const parsed = parseMachineStatusFile({
+        memPct: 1,
+        cpuPct: 2,
+        diskPct: 3,
+        load: [1, 2, 3],
+        cycleMinutes: null,
+        diskWaitProcessCount: null,
+        swapUsedPercent: null,
+        capturedAt: '2026-12-28T08:38:00.000Z',
+        runqueue,
+      });
+
+      expect(parsed?.runqueue ?? null).toEqual(expected);
+    },
+  );
+
+  it('renders a runqueue older than five seconds as unavailable', () => {
+    const parsed = parseMachineStatusFile({
+      memPct: 1,
+      cpuPct: 2,
+      diskPct: 3,
+      load: [1, 2, 3],
+      cycleMinutes: null,
+      diskWaitProcessCount: null,
+      swapUsedPercent: null,
+      capturedAt: '2026-12-28T08:38:00.000Z',
+      runqueue: {
+        epochSeconds: Date.parse('2026-12-28T08:37:54.999Z') / 1000,
+        minPerCpu: 0,
+        avgPerCpu: 1,
+      },
+    });
+
+    expect(
+      formatMachineStatusLines(
+        parsed,
+        null,
+        Date.parse('2026-12-28T08:38:00.000Z'),
+      )[1],
+    ).toContain(' -  - ');
   });
 });
