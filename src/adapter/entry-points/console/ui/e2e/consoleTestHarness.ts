@@ -1163,6 +1163,7 @@ const createStubIssueRepository = (
   renameIssueCalls: ConsoleE2eRenameIssueCall[],
   updateIssueBodyCalls: ConsoleE2eUpdateIssueBodyCall[],
   updateIssueCommentBodyCalls: ConsoleE2eUpdateIssueCommentBodyCall[],
+  openedItemBodyDelayMs: { value: number },
   itemBody?: string,
   commentBody?: string,
   openedItemPriorityLoad?: {
@@ -1425,7 +1426,7 @@ const createStubIssueRepository = (
   getIssueOrPullRequestBody: async (url: string): Promise<string> => {
     if (openedItemPriorityLoad !== undefined) {
       await new Promise<void>((resolve) =>
-        setTimeout(resolve, openedItemPriorityLoad?.bodyDelayMs ?? 0),
+        setTimeout(resolve, openedItemBodyDelayMs.value),
       );
     }
     const images = Array.from(
@@ -1737,6 +1738,7 @@ export type ConsoleE2eHarness = {
   cutNetwork: () => void;
   restoreNetwork: () => void;
   setMediaResponseDelayMs: (mediaResponseDelayMs: number) => void;
+  setOpenedItemBodyDelayMs: (bodyDelayMs: number) => void;
   restart: (options: { downMs: number }) => Promise<number>;
   setProjectTimer: (durationSeconds: number) => void;
   expireProjectTimer: () => void;
@@ -1814,6 +1816,9 @@ export const startConsoleE2eHarness = async (options?: {
           imageBytes: productionScale.imageBytes,
           compactBody: true,
         });
+  const openedItemBodyDelayMs = {
+    value: openedItemPriorityLoad?.bodyDelayMs ?? 0,
+  };
   if (openedItemPriorityLoad !== undefined) {
     const priorityItems = Array.from(
       { length: openedItemPriorityLoad.itemCount },
@@ -2148,6 +2153,7 @@ export const startConsoleE2eHarness = async (options?: {
         renameIssueCalls,
         updateIssueBodyCalls,
         updateIssueCommentBodyCalls,
+        openedItemBodyDelayMs,
         options?.itemBody,
         options?.commentBody,
         openedItemPriorityLoad,
@@ -2314,6 +2320,9 @@ export const startConsoleE2eHarness = async (options?: {
     },
     setMediaResponseDelayMs: (delayMs: number): void => {
       mediaResponseDelayMs = delayMs;
+    },
+    setOpenedItemBodyDelayMs: (delayMs: number): void => {
+      openedItemBodyDelayMs.value = delayMs;
     },
     restart: async ({ downMs }): Promise<number> => {
       const currentAddress = server.address();

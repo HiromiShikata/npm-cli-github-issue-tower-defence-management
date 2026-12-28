@@ -279,7 +279,7 @@ test('shows a cached production-size detail video within 200 ms on direct naviga
       backgroundTabItemCount: 0,
       imagesPerItem: 0,
       imageDelayMs: 0,
-      bodyDelayMs: 3_000,
+      bodyDelayMs: 0,
       commentDelayMs: 3_000,
     },
     getIssueOrPullRequestComments: async () => [
@@ -328,6 +328,7 @@ test('shows a cached production-size detail video within 200 ms on direct naviga
     expect(storedOpenedItemUrl).toMatch(/^https:\/\/github\.com\//);
     console.log(`production-opened-item-url: ${storedOpenedItemUrl}`);
 
+    harness.setOpenedItemBodyDelayMs(3_000);
     harness.setMediaResponseDelayMs(2_000);
     const directDetailUrl = page.url();
     expect(new URL(directDetailUrl).hash).toMatch(/^#item\/.+/);
@@ -401,21 +402,19 @@ test('shows every cached production-size list video within 200 ms', async ({
     await expect
       .poll(() => page.locator('.console-detail-body video').count())
       .toBe(8);
-    await Promise.all(
-      mediaSources.map((source) =>
-        expect
-          .poll(() =>
-            page.evaluate(async (expectedSource) => {
-              const cache = await caches.open('console-image-v1');
-              return (await cache.keys()).some(
-                (entry) =>
-                  new URL(entry.url).searchParams.get('url') === expectedSource,
-              );
-            }, source),
-          )
-          .toBe(true),
-      ),
-    );
+    for (const source of mediaSources) {
+      await expect
+        .poll(() =>
+          page.evaluate(async (expectedSource) => {
+            const cache = await caches.open('console-image-v1');
+            return (await cache.keys()).some(
+              (entry) =>
+                new URL(entry.url).searchParams.get('url') === expectedSource,
+            );
+          }, source),
+        )
+        .toBe(true);
+    }
     await expect
       .poll(() =>
         page.evaluate(async (sources) => {
@@ -548,7 +547,7 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
       backgroundTabItemCount: 0,
       imagesPerItem: 0,
       imageDelayMs: 0,
-      bodyDelayMs: 3_000,
+      bodyDelayMs: 0,
       commentDelayMs: 3_000,
     },
     getIssueOrPullRequestComments: async () => [
@@ -625,6 +624,7 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
         }, imageSource),
       )
       .toBe(true);
+    harness.setOpenedItemBodyDelayMs(3_000);
     harness.setMediaResponseDelayMs(2_000);
     const directDetailUrl = page.url();
     await page.goto('about:blank');
