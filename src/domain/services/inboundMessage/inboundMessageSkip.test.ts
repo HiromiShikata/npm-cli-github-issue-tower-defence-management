@@ -4,7 +4,11 @@ import {
   isSkippedInboundMessage,
 } from './inboundMessageSkip';
 
-type InboundSkipReason = 'sentByMailbox' | 'draft' | 'skipLabel';
+type InboundSkipReason =
+  | 'sentByMailbox'
+  | 'draft'
+  | 'skipLabel'
+  | 'forwardingDeliveryFailure';
 
 const baseMessage: InboundMessage = {
   messageId: 'm1',
@@ -39,6 +43,54 @@ describe('inboundMessageSkipReason', () => {
       name: 'returns skip label for a message with only a configured skip label',
       message: { ...baseMessage, labelIds: ['Label_3'] },
       expected: 'skipLabel',
+    },
+    {
+      name: 'returns forwarding delivery failure for a forwarding bounce',
+      message: {
+        ...baseMessage,
+        senderAddress: 'mailer-daemon@example.com',
+        toAddresses: ['forward+caf_=synthetic@example.com'],
+      },
+      expected: 'forwardingDeliveryFailure',
+    },
+    {
+      name: 'returns null for a delivery failure to an external recipient',
+      message: {
+        ...baseMessage,
+        senderAddress: 'mailer-daemon@example.com',
+        toAddresses: ['recipient@example.org'],
+      },
+      expected: null,
+    },
+    {
+      name: 'prioritizes draft over forwarding delivery failure',
+      message: {
+        ...baseMessage,
+        senderAddress: 'mailer-daemon@example.com',
+        labelIds: ['DRAFT'],
+        toAddresses: ['forward+caf_=synthetic@example.com'],
+      },
+      expected: 'draft',
+    },
+    {
+      name: 'prioritizes skip label over forwarding delivery failure',
+      message: {
+        ...baseMessage,
+        senderAddress: 'mailer-daemon@example.com',
+        labelIds: ['Label_3'],
+        toAddresses: ['forward+caf_=synthetic@example.com'],
+      },
+      expected: 'skipLabel',
+    },
+    {
+      name: 'prioritizes sent by mailbox over forwarding delivery failure',
+      message: {
+        ...baseMessage,
+        senderAddress: 'mailer-daemon@example.com',
+        isSentByMailbox: true,
+        toAddresses: ['forward+caf_=synthetic@example.com'],
+      },
+      expected: 'sentByMailbox',
     },
     {
       name: 'returns null for a message with no skip reason',
