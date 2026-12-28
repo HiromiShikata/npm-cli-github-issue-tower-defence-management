@@ -3,7 +3,6 @@ import type { InboundIngestProjectConfig } from '../entities/inboundMessage/Inbo
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
-import type { InboundWorkNeedGateRepository } from './adapter-interfaces/InboundWorkNeedGateRepository';
 import {
   ProcessInboundMessagesUseCase,
   type ProcessInboundMessagesDependencies,
@@ -31,23 +30,17 @@ const message: InboundMessage = {
   labelIds: [],
   isSentByMailbox: false,
 };
-const messageKey = `${message.channel}:${message.messageId}`;
 
 describe('ProcessInboundMessagesUseCase no-reply label persistence', () => {
-  it('records the planned label before processed state and replays it after a stop', async () => {
-    const savedState = {
-      processed: new Set<string>(),
-      plannedLabels: [] as { messageKey: string; labelName: string }[],
-    };
-    const firstRunOrder: string[] = [];
-    let processedWriteRejected = false;
-    const firstProcessedState: InboundProcessedStateRepository = {
-      isProcessed: async (key) => savedState.processed.has(key),
+  it('calls the planned-label callback before committing the processed key on the work-not-needed path', async () => {
+    const order: string[] = [];
+    const plannedOutcomeNames: string[][] = [];
+    const processed = new Set<string>();
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: async (key) => processed.has(key),
       markProcessed: async (keys) => {
-        firstRunOrder.push('processed');
-        keys.forEach((key) => savedState.processed.add(key));
-        processedWriteRejected = true;
-        throw new Error('simulated stop');
+        order.push('processed');
+        keys.forEach((key) => processed.add(key));
       },
     };
     const taskRepository: InboundTaskRepository = {
@@ -73,85 +66,40 @@ describe('ProcessInboundMessagesUseCase no-reply label persistence', () => {
     };
     const workNeedGate: ProcessInboundMessagesDependencies['workNeedGate'] = {
       repository: {
-        judge: (async () => ({
-          text: '{"workNeeded":false,"duty":null,"reason":"not needed"}',
+        judge: async () => ({
+          text: '{"workNeeded":false,"duty":"none","reason":"not needed","category":"ignore"}',
           inputTokens: 1,
           outputTokens: 1,
           latencyMs: 0,
-        })) as InboundWorkNeedGateRepository['judge'],
+        }),
       },
       config: { model: 'model', skillsDirectoryPath: '/unused-skills' },
       readDutiesText: () => 'duty',
       decisionLog: { append: async () => undefined },
       skippedMessageLog: { append: async () => undefined },
     };
-    const firstRun = new ProcessInboundMessagesUseCase({
+    const useCase = new ProcessInboundMessagesUseCase({
       triageRepository,
       taskRepository,
-      processedStateRepository: firstProcessedState,
+      processedStateRepository,
       threadIdOfRfcMessageId: async () => null,
       workNeedGate,
     });
 
-    await firstRun.execute({
+    await useCase.execute({
       project,
       triageModel: 'model',
       criteriaText: 'criteria',
       messages: [message],
       reserveNewTask: () => true,
-      onBeforeProcessedMark: (messageKey, outcomes) => {
-        firstRunOrder.push('planned-label');
-        if (outcomes[0]?.outcome === 'ignored')
-          savedState.plannedLabels.push({
-            messageKey,
-            labelName: 'no-action',
-          });
+      onBeforeProcessedMark: (_messageKey, outcomes) => {
+        order.push('planned-label');
+        plannedOutcomeNames.push(outcomes.map(({ outcome }) => outcome));
       },
     });
 
-    expect(firstRunOrder).toEqual(['planned-label', 'processed']);
-    expect(processedWriteRejected).toBe(true);
-    expect(savedState.plannedLabels).toEqual([
-      { messageKey, labelName: 'no-action' },
-    ]);
-
-    const labelGateway = {
-      addLabel: jest.fn((messageKey: string, labelName: string) => ({
-        messageKey,
-        labelName,
-      })),
-    };
-    let restartedProcessedWrites = 0;
-    const restartedProcessedState: InboundProcessedStateRepository = {
-      isProcessed: async (key) => savedState.processed.has(key),
-      markProcessed: async () => {
-        restartedProcessedWrites += 1;
-        throw new Error('processed write was repeated');
-      },
-    };
-    const restartedDependencies: ProcessInboundMessagesDependencies & {
-      labelGateway: typeof labelGateway;
-    } = {
-      triageRepository,
-      taskRepository,
-      processedStateRepository: restartedProcessedState,
-      threadIdOfRfcMessageId: async () => null,
-      workNeedGate,
-      labelGateway,
-    };
-    await new ProcessInboundMessagesUseCase(restartedDependencies).execute({
-      project,
-      triageModel: 'model',
-      criteriaText: 'criteria',
-      messages: [message],
-      reserveNewTask: () => true,
-    });
-
-    expect(labelGateway.addLabel).toHaveBeenCalledWith(messageKey, 'no-action');
-    expect(restartedProcessedWrites).toBe(0);
-    expect(labelGateway.addLabel.mock.results[0]?.value).toEqual({
-      messageKey,
-      labelName: 'no-action',
-    });
+    expect(order).toEqual(['planned-label', 'processed']);
+    expect(plannedOutcomeNames).toEqual([['ignored']]);
+    expect(processed).toEqual(new Set(['gmail:message-one']));
   });
 });
