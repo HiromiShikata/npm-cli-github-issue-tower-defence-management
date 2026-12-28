@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   projectCode: 'project-a',
   taskResult: 'failed' as 'failed' | 'loaded',
   capturedProps: null as StoryTabListProps | null,
+  agentOptions: null as Project['agentOptions'] | null,
   readPreference: vi.fn(),
   writePreference: vi.fn(),
 }));
@@ -53,7 +54,7 @@ const project = (pjcode: string): Project => ({
   pjcode,
   name: pjcode,
   githubProjectUrl: `https://github.com/example/${pjcode}`,
-  agentOptions: [
+  agentOptions: state.agentOptions ?? [
     { agentOptionId: 'agent-a', name: 'Agent A', color: 'BLUE' },
     { agentOptionId: 'agent-b', name: 'Agent B', color: 'GREEN' },
   ],
@@ -105,6 +106,7 @@ afterEach(() => {
   state.projectCode = 'project-a';
   state.taskResult = 'failed';
   state.capturedProps = null;
+  state.agentOptions = null;
   state.readPreference.mockReset();
   state.writePreference.mockReset();
   vi.resetModules();
@@ -120,6 +122,33 @@ describe('Stories tab acceptance behaviour', () => {
     ]);
     root.unmount();
   });
+
+  it.each([
+    {
+      name: 'two agent options',
+      agentOptions: [
+        { agentOptionId: 'agent-c', name: 'Agent C', color: 'RED' },
+        { agentOptionId: 'agent-d', name: 'Agent D', color: 'YELLOW' },
+      ],
+    },
+    {
+      name: 'three agent options',
+      agentOptions: [
+        { agentOptionId: 'agent-c', name: 'Agent C', color: 'RED' },
+        { agentOptionId: 'agent-d', name: 'Agent D', color: 'YELLOW' },
+        { agentOptionId: 'agent-e', name: 'Agent E', color: 'GRAY' },
+      ],
+    },
+  ])(
+    'lists every project agent option with an id in the Agent select for $name',
+    async ({ agentOptions }) => {
+      state.agentOptions = agentOptions;
+      const { root } = await renderPage('project-a');
+
+      expect(state.capturedProps?.agentOptions).toEqual(agentOptions);
+      root.unmount();
+    },
+  );
 
   it('restores the displayed task value and exposes the failed local write', async () => {
     const { root } = await renderPage('project-a');

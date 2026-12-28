@@ -282,6 +282,38 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
     );
   });
 
+  it.each([
+    {
+      name: 'sets nameWithOwner to the configured defaultTaskNameWithOwner',
+      settings: { defaultTaskNameWithOwner: 'example/acme' },
+      expectedNameWithOwner: 'example/acme',
+    },
+    {
+      name: 'leaves nameWithOwner absent when no defaultTaskNameWithOwner is configured',
+      settings: {},
+      expectedNameWithOwner: undefined,
+    },
+  ])('$name', async ({ settings, expectedNameWithOwner }) => {
+    const source = createLocalStorageCacheConsoleProjectItemSource({
+      resolveProjectId: async () => 'project-1',
+      projectIssuesCacheReader: { read: async () => cached([], {}) },
+      settingsReader: {
+        readSettings: jest.fn().mockResolvedValue(settings),
+        readMaximumPreparingIssuesCount: async () => null,
+      },
+    });
+
+    const result = await source.readCurrent('UMINO-1');
+    expect(result).toMatchObject({ kind: 'found' });
+    if (expectedNameWithOwner === undefined) {
+      expect(result).not.toHaveProperty('project.nameWithOwner');
+    } else {
+      expect(result).toMatchObject({
+        project: { nameWithOwner: expectedNameWithOwner },
+      });
+    }
+  });
+
   it('omits agent options when the cached project has no agent', async () => {
     const source = createLocalStorageCacheConsoleProjectItemSource({
       resolveProjectId: async () => 'project-1',

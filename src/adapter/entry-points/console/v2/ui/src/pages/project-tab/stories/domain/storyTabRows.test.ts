@@ -91,7 +91,7 @@ describe('buildStoryTabRows', () => {
         name: 'default status selection',
         filter: DEFAULT_STORY_TAB_FILTER,
         rows: ['story-active', 'story-done', 'story-empty'],
-        summary: { visibleStoryCount: 3, visibleTaskCount: 2 },
+        summary: { visibleStoryCount: 3, visibleTaskCount: 3 },
       },
       {
         name: 'empty status selection shows Done and empty stories',
@@ -102,8 +102,8 @@ describe('buildStoryTabRows', () => {
       {
         name: 'selected Done status keeps empty stories',
         filter: { ...DEFAULT_STORY_TAB_FILTER, selectedStatuses: ['Done'] },
-        rows: ['story-done', 'story-empty'],
-        summary: { visibleStoryCount: 3, visibleTaskCount: 1 },
+        rows: ['story-active', 'story-done', 'story-empty'],
+        summary: { visibleStoryCount: 3, visibleTaskCount: 2 },
       },
       {
         name: 'empty status selection respects hide empty',
@@ -124,8 +124,8 @@ describe('buildStoryTabRows', () => {
       {
         name: 'hide empty',
         filter: { ...DEFAULT_STORY_TAB_FILTER, hideEmpty: true },
-        rows: ['story-active'],
-        summary: { visibleStoryCount: 3, visibleTaskCount: 2 },
+        rows: ['story-active', 'story-done'],
+        summary: { visibleStoryCount: 3, visibleTaskCount: 3 },
       },
     ];
 
@@ -145,7 +145,7 @@ describe('buildStoryTabRows', () => {
       ).toMatchObject({
         ...testCase.summary,
         totalStoryCount: 4,
-        totalTaskCount: 4,
+        totalTaskCount: 3,
       });
     }
   });
@@ -210,7 +210,7 @@ describe('buildStoryTabRows', () => {
         ],
       },
       {
-        name: 'empty status selection keeps all stories but counts only open non-Done tasks',
+        name: 'empty status selection keeps all stories and counts every open task, Done included',
         stories: [story('tasks', 1), story('empty', 2)],
         items: [
           item('todo-task', { storyOptionId: 'tasks', status: 'Todo' }),
@@ -220,7 +220,7 @@ describe('buildStoryTabRows', () => {
         expectedRows: [
           {
             storyOptionId: 'tasks',
-            badgeCount: 1,
+            badgeCount: 2,
             items: ['todo-task', 'done-task'],
           },
           { storyOptionId: 'empty', badgeCount: 0, items: [] },
@@ -287,9 +287,101 @@ describe('buildStoryTabSummary', () => {
     expect(summary).toEqual({
       visibleStoryCount: 1,
       totalStoryCount: 2,
-      visibleTaskCount: 1,
-      totalTaskCount: 4,
+      visibleTaskCount: 2,
+      totalTaskCount: 3,
     });
+  });
+});
+
+describe('story task counts follow the V1 openItemCount and status selection rule', () => {
+  const cases: {
+    name: string;
+    items: ProjectItem[];
+    selectedStatuses: string[] | null;
+    expected: {
+      badgeCount: number;
+      visibleTaskCount: number;
+      totalTaskCount: number;
+    };
+  }[] = [
+    {
+      name: 'no status filter counts open tasks in every status, Done included',
+      items: [
+        item('todo', { status: 'Todo' }),
+        item('done', { status: 'Done' }),
+      ],
+      selectedStatuses: null,
+      expected: { badgeCount: 2, visibleTaskCount: 2, totalTaskCount: 2 },
+    },
+    {
+      name: 'no status filter excludes closed tasks from the badge and the total',
+      items: [
+        item('todo', { status: 'Todo' }),
+        item('closed-todo', { status: 'Todo', isClosed: true }),
+        item('closed-done', { status: 'Done', isClosed: true }),
+      ],
+      selectedStatuses: null,
+      expected: { badgeCount: 1, visibleTaskCount: 1, totalTaskCount: 1 },
+    },
+    {
+      name: 'one selected status counts only tasks in that status, while the total stays every open task',
+      items: [
+        item('todo', { status: 'Todo' }),
+        item('in-progress', { status: 'In Progress' }),
+        item('done', { status: 'Done' }),
+      ],
+      selectedStatuses: ['In Progress'],
+      expected: { badgeCount: 1, visibleTaskCount: 1, totalTaskCount: 3 },
+    },
+    {
+      name: 'selected Done counts open Done tasks and closed tasks',
+      items: [
+        item('todo', { status: 'Todo' }),
+        item('done', { status: 'Done' }),
+        item('closed-todo', { status: 'Todo', isClosed: true }),
+      ],
+      selectedStatuses: ['Done'],
+      expected: { badgeCount: 2, visibleTaskCount: 2, totalTaskCount: 2 },
+    },
+    {
+      name: 'a closed task is not counted when a status other than Done is selected',
+      items: [
+        item('closed-done', { status: 'Done', isClosed: true }),
+        item('todo', { status: 'Todo' }),
+      ],
+      selectedStatuses: ['Todo'],
+      expected: { badgeCount: 1, visibleTaskCount: 1, totalTaskCount: 1 },
+    },
+    {
+      name: 'a task without a story option is counted in no story',
+      items: [
+        item('no-story-todo', { storyOptionId: null, status: 'Todo' }),
+        item('no-story-done', { storyOptionId: null, status: 'Done' }),
+      ],
+      selectedStatuses: null,
+      expected: { badgeCount: 0, visibleTaskCount: 0, totalTaskCount: 0 },
+    },
+  ];
+
+  it.each(cases)('$name', (testCase) => {
+    const input = {
+      stories: [story('story-a', 1)],
+      items: testCase.items,
+      filter: {
+        ...DEFAULT_STORY_TAB_FILTER,
+        selectedStatuses: testCase.selectedStatuses,
+      },
+    };
+    const row = buildStoryTabRows(input).find(
+      (value) => value.storyOptionId === 'story-a',
+    );
+    const summary = buildStoryTabSummary(input);
+
+    expect({
+      badgeCount: row?.badgeCount,
+      visibleTaskCount: summary.visibleTaskCount,
+      totalTaskCount: summary.totalTaskCount,
+    }).toEqual(testCase.expected);
   });
 });
 

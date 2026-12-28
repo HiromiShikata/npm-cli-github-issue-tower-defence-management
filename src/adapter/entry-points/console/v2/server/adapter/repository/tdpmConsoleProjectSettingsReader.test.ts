@@ -45,6 +45,19 @@ describe('createTdpmConsoleProjectSettingsReader', () => {
       contents: 'urlOfStoryView: https://example.test/stories',
       expected: { workflowBlockerStoryName: null },
     },
+    {
+      name: 'returns the defaultTaskNameWithOwner that the settings declare',
+      contents: 'defaultTaskNameWithOwner: example/acme',
+      expected: {
+        defaultTaskNameWithOwner: 'example/acme',
+        workflowBlockerStoryName: null,
+      },
+    },
+    {
+      name: 'omits defaultTaskNameWithOwner when the settings do not declare it',
+      contents: 'manager: alice',
+      expected: { assigneeLogin: 'alice', workflowBlockerStoryName: null },
+    },
   ])('$name', ({ contents, expected }) => {
     writeConfig(contents);
     const reader = createTdpmConsoleProjectSettingsReader({

@@ -243,7 +243,7 @@ test('walks the V1 stories flow and records every task change within 50 ms', asy
   page,
 }) => {
   await seedStoryTab(page);
-  await expect(page.getByText('Tasks 2 / 4')).toBeVisible();
+  await expect(page.getByText('Tasks 3 / 4')).toBeVisible();
   await expect(page.getByText('Stories 3 / 4')).toBeVisible();
 
   const statusGroup = page.getByRole('group', { name: 'Status' });

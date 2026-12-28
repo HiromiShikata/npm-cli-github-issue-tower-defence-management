@@ -345,17 +345,31 @@ describe('dexieLocalStoreMapping', () => {
     );
   });
 
-  it('reads project agent options without an option id', () => {
-    const row = {
-      ...toProjectRow(project),
-      agentOptions: [{ name: 'fictional-agent', color: 'GRAY' }],
-    } as Parameters<typeof fromProjectRow>[0];
+  it.each([
+    {
+      name: 'a stored agent option with no agentOptionId key',
+      agentOption: { name: 'fictional-agent', color: 'GRAY' },
+    },
+    {
+      name: 'a stored agent option whose agentOptionId is null',
+      agentOption: {
+        agentOptionId: null,
+        name: 'fictional-agent',
+        color: 'GRAY',
+      },
+    },
+  ])(
+    'throws an Error naming the project pjcode for $name instead of dropping the option',
+    ({ agentOption }) => {
+      const row = {
+        ...toProjectRow(project),
+        agentOptions: [agentOption],
+      } as Parameters<typeof fromProjectRow>[0];
 
-    expect(fromProjectRow(row)).toEqual({
-      ...project,
-      agentOptions: [{ name: 'fictional-agent', color: 'GRAY' }],
-    });
-  });
+      expect(() => fromProjectRow(row)).toThrow(Error);
+      expect(() => fromProjectRow(row)).toThrow(/project-a/);
+    },
+  );
 
   it('round-trips every domain mapping function', () => {
     const cases = [
