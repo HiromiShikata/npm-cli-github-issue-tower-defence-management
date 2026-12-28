@@ -4586,6 +4586,358 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(processed.size).toBe(1);
   });
 
+  it('does not deadlock a waiting sweep with a later delivery cycle', async () => {
+    let releaseFirstCycle: () => void = () => undefined;
+    const firstCycleBlocked = new Promise<void>((resolve) => {
+      releaseFirstCycle = resolve;
+    });
+    let firstCycleStarted: () => void = () => undefined;
+    const firstCycleStartedPromise = new Promise<void>((resolve) => {
+      firstCycleStarted = resolve;
+    });
+    let laterCycleStarted: () => void = () => undefined;
+    const laterCycleStartedPromise = new Promise<void>((resolve) => {
+      laterCycleStarted = resolve;
+    });
+    const fakes = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: ['m1'],
+            otherMessageIds: [],
+          })
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h2',
+            messageIds: ['m2'],
+            otherMessageIds: [],
+          })
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h-sweep',
+            messageIds: [],
+            otherMessageIds: [],
+          })
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h3',
+            messageIds: ['m3'],
+            otherMessageIds: [],
+          }),
+        getMessage: jest.fn(async (messageId: string) =>
+          gmailResource({ id: messageId }),
+        ),
+      },
+    });
+    fakes.processMessages.execute.mockImplementation(
+      async ({ messages }: { messages: InboundMessage[] }) => {
+        const messageId = messages[0]?.messageId;
+        if (messageId === 'm1') {
+          firstCycleStarted();
+          await firstCycleBlocked;
+        }
+        if (messageId === 'm3') laterCycleStarted();
+        return {
+          outcomes: messages.map((currentMessage) => ({
+            messageKey: `gmail:${currentMessage.messageId}`,
+            outcome: 'ignored',
+          })),
+          triageUsages: [],
+        };
+      },
+    );
+    const useCase = new ServeInboundMessagesUseCase(fakes.deps);
+    const firstCycle = useCase.handleGmailDeliveries([
+      { ...delivery({ emailAddress: 'u', historyId: '1' }), ackId: 'ack-1' },
+    ]);
+    await Promise.race([
+      firstCycleStartedPromise,
+      new Promise<void>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(new Error('first delivery did not start within 10000 ms')),
+          10000,
+        ),
+      ),
+    ]);
+    const sweep = useCase.sweepGmail();
+    const secondCycle = useCase.handleGmailDeliveries([
+      { ...delivery({ emailAddress: 'u', historyId: '2' }), ackId: 'ack-2' },
+    ]);
+    releaseFirstCycle();
+
+    const cyclesResult = await Promise.race([
+      Promise.all([firstCycle, sweep, secondCycle]).then(() => 'completed'),
+      new Promise<string>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new Error(
+                'sweep and second delivery did not complete within 10000 ms',
+              ),
+            ),
+          10000,
+        ),
+      ),
+    ]);
+    expect(cyclesResult).toBe('completed');
+
+    const laterCycle = useCase.handleGmailDeliveries([
+      { ...delivery({ emailAddress: 'u', historyId: '3' }), ackId: 'ack-3' },
+    ]);
+    await Promise.race([
+      laterCycleStartedPromise,
+      new Promise<void>((_, reject) =>
+        setTimeout(
+          () => reject(new Error('later cycle did not start within 10000 ms')),
+          10000,
+        ),
+      ),
+    ]);
+    await Promise.race([
+      laterCycle,
+      new Promise<void>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new Error('later delivery did not complete within 10000 ms'),
+            ),
+          10000,
+        ),
+      ),
+    ]);
+  }, 30000);
+
+  it('preserves the later delivery success timestamp after an earlier failure', async () => {
+    let releaseEarlierCycle: () => void = () => undefined;
+    const earlierCycleBlocked = new Promise<void>((resolve) => {
+      releaseEarlierCycle = resolve;
+    });
+    let earlierCycleStarted: () => void = () => undefined;
+    const earlierCycleStartedPromise = new Promise<void>((resolve) => {
+      earlierCycleStarted = resolve;
+    });
+    const fakes = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h-a',
+            messageIds: ['m-a'],
+            otherMessageIds: [],
+          })
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h-b',
+            messageIds: ['m-b'],
+            otherMessageIds: [],
+          }),
+        getMessage: jest.fn(async (messageId: string) =>
+          gmailResource({ id: messageId }),
+        ),
+      },
+      clock: { nowIso: jest.fn().mockReturnValue('2026-12-13T01:00:00Z') },
+    });
+    fakes.processMessages.execute
+      .mockImplementationOnce(async () => {
+        earlierCycleStarted();
+        await earlierCycleBlocked;
+        throw new Error('earlier delivery failed');
+      })
+      .mockResolvedValueOnce({
+        outcomes: [{ messageKey: 'gmail:m-b', outcome: 'ignored' }],
+        triageUsages: [],
+      });
+    const useCase = new ServeInboundMessagesUseCase(fakes.deps);
+    const earlierCycle = useCase
+      .handleGmailDeliveries([
+        { ...delivery({ emailAddress: 'u', historyId: 'a' }), ackId: 'ack-a' },
+      ])
+      .catch(() => undefined);
+    await Promise.race([
+      earlierCycleStartedPromise,
+      new Promise<void>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(new Error('earlier delivery did not start within 10000 ms')),
+          10000,
+        ),
+      ),
+    ]);
+    fakes.deps.clock.nowIso.mockReturnValue('2026-12-13T02:00:00Z');
+    const laterCycle = useCase.handleGmailDeliveries([
+      { ...delivery({ emailAddress: 'u', historyId: 'b' }), ackId: 'ack-b' },
+    ]);
+    const laterCycleResult = await Promise.race([
+      laterCycle.then(() => 'completed'),
+      new Promise<string>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new Error('later delivery did not complete within 10000 ms'),
+            ),
+          10000,
+        ),
+      ),
+    ]);
+    expect(laterCycleResult).toBe('completed');
+    releaseEarlierCycle();
+    await Promise.race([
+      Promise.all([earlierCycle, laterCycle]),
+      new Promise<void>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new Error(
+                'earlier and later deliveries did not complete within 10000 ms',
+              ),
+            ),
+          10000,
+        ),
+      ),
+    ]);
+
+    expect(fakes.state.state.gmailLastSuccessAtIso).toBe(
+      '2026-12-13T02:00:00Z',
+    );
+  }, 30000);
+
+  it('waits to start a third delivery batch until one of two batches finishes', async () => {
+    const releaseCycles: Array<() => void> = [];
+    const fakes = dependencies({
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h-1',
+            messageIds: ['m-1'],
+            otherMessageIds: [],
+          })
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h-2',
+            messageIds: ['m-2'],
+            otherMessageIds: [],
+          })
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h-3',
+            messageIds: ['m-3'],
+            otherMessageIds: [],
+          }),
+        getMessage: jest.fn(async (messageId: string) =>
+          gmailResource({ id: messageId }),
+        ),
+      },
+    });
+    fakes.processMessages.execute.mockImplementation(
+      async ({ messages }: { messages: InboundMessage[] }) => {
+        const releaseCycle = new Promise<void>((resolve) => {
+          releaseCycles.push(resolve);
+        });
+        await releaseCycle;
+        return {
+          outcomes: messages.map((currentMessage) => ({
+            messageKey: `gmail:${currentMessage.messageId}`,
+            outcome: 'ignored',
+          })),
+          triageUsages: [],
+        };
+      },
+    );
+    const useCase = new ServeInboundMessagesUseCase(fakes.deps);
+    const firstCycle = useCase.handleGmailDeliveries([
+      { ...delivery({ emailAddress: 'u', historyId: '1' }), ackId: 'ack-1' },
+    ]);
+    await Promise.race([
+      new Promise((resolve) => setImmediate(resolve)),
+      new Promise<void>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new Error('first delivery batch did not yield within 10000 ms'),
+            ),
+          10000,
+        ),
+      ),
+    ]);
+    const secondCycle = useCase.handleGmailDeliveries([
+      { ...delivery({ emailAddress: 'u', historyId: '2' }), ackId: 'ack-2' },
+    ]);
+    await Promise.race([
+      new Promise((resolve) => setImmediate(resolve)),
+      new Promise<void>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new Error('second delivery batch did not yield within 10000 ms'),
+            ),
+          10000,
+        ),
+      ),
+    ]);
+    expect(fakes.processMessages.execute).toHaveBeenCalledTimes(2);
+    const thirdCycle = useCase.handleGmailDeliveries([
+      { ...delivery({ emailAddress: 'u', historyId: '3' }), ackId: 'ack-3' },
+    ]);
+    await Promise.race([
+      new Promise((resolve) => setImmediate(resolve)),
+      new Promise<void>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new Error('third delivery batch did not yield within 10000 ms'),
+            ),
+          10000,
+        ),
+      ),
+    ]);
+    expect(fakes.processMessages.execute).toHaveBeenCalledTimes(2);
+
+    releaseCycles[0]?.();
+    await Promise.race([
+      new Promise<void>((resolve) => {
+        const check = () =>
+          fakes.processMessages.execute.mock.calls.length >= 3
+            ? resolve()
+            : setImmediate(check);
+        check();
+      }),
+      new Promise<void>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(new Error('third delivery did not start within 10000 ms')),
+          10000,
+        ),
+      ),
+    ]);
+    releaseCycles[1]?.();
+    releaseCycles[2]?.();
+    await Promise.race([
+      Promise.all([firstCycle, secondCycle, thirdCycle]),
+      new Promise<void>((_, reject) =>
+        setTimeout(
+          () =>
+            reject(
+              new Error(
+                'three delivery batches did not complete within 10000 ms',
+              ),
+            ),
+          10000,
+        ),
+      ),
+    ]);
+    expect(fakes.processMessages.execute).toHaveBeenCalledTimes(3);
+  }, 30000);
+
   it('processes a later Gmail cycle while an earlier cycle is in candidate search', async () => {
     let releaseCandidateSearch: () => void = () => undefined;
     const candidateSearchBlocked = new Promise<void>((resolve) => {
