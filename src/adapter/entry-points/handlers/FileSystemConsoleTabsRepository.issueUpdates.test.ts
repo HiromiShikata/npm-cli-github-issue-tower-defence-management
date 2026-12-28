@@ -4,6 +4,17 @@ import path from 'node:path';
 import type { ConsoleStoriesTab } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
 import { FileSystemConsoleTabsRepository } from './FileSystemConsoleTabsRepository';
 
+const isJsonRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isJsonArray = (value: unknown): value is unknown[] =>
+  Array.isArray(value);
+
+const readJsonRecord = (filePath: string): Record<string, unknown> => {
+  const parsed: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  if (!isJsonRecord(parsed)) throw new Error('Expected a JSON object');
+  return parsed;
+};
+
 describe('FileSystemConsoleTabsRepository issue updates', () => {
   let directory: string;
   beforeEach(() => {
@@ -15,7 +26,9 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
 
   it('covers every tab, top-level rows, and story rows', () => {
     const first = path.join(directory, 'board', 'prs', 'list.json');
+    const second = path.join(directory, 'board', 'stories', 'list.json');
     fs.mkdirSync(path.dirname(first), { recursive: true });
+    fs.mkdirSync(path.dirname(second), { recursive: true });
     fs.writeFileSync(
       first,
       JSON.stringify({
@@ -47,12 +60,31 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
           storyViewUrl: null,
           items: [
             {
+              number: 3,
+              title: 'Issue',
               url: 'https://github.com/b/s/issues/3',
               repo: 'b/s',
               nameWithOwner: 'b/s',
+              projectItemId: 'item-3',
+              itemId: 'item-3',
+              isPr: false,
+              story: 'Story A',
+              storyOptionId: 'story-a',
+              status: 'Awaiting Owner',
+              agent: null,
+              agentOptionId: null,
+              nextActionDate: null,
+              nextActionHour: null,
+              dependedIssueUrls: [],
+              labels: [],
+              createdAt: '2026-12-01T00:00:00.000Z',
               updatedAt: '2026-12-27T00:00:00.000Z',
+              bodyDigest: '',
               commentCount: 0,
-            } as never,
+              lastCommentId: null,
+              lastCommentUpdatedAt: null,
+              relatedOpenPullRequestUrls: [],
+            },
           ],
         },
       ],
@@ -83,14 +115,15 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
       'queued',
     ]) {
       const file = path.join(directory, 'board', tab, 'list.json');
+      const repositoryName = tab === 'queued' ? 'c/t' : `${tab}/r`;
       fs.mkdirSync(path.dirname(file), { recursive: true });
       fs.writeFileSync(
         file,
         JSON.stringify({
           items: [
             {
-              url: `https://github.com/${tab}/r/issues/2`,
-              repo: `${tab}/r`,
+              url: `https://github.com/${repositoryName}/issues/2`,
+              repo: repositoryName,
               updatedAt: '2026-12-27T00:00:00.000Z',
               commentCount: 0,
             },
@@ -98,6 +131,7 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
         }),
       );
     }
+    fs.writeFileSync(untouched, untouchedContent);
     expect(repository.listRepositoryNamesWithOwner()).toEqual(
       expect.arrayContaining([
         'a/r',
@@ -105,7 +139,7 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
         'todo-by-human/r',
         'workflow-blocker/r',
         'failed-preparation/r',
-        'queued/r',
+        'c/t',
       ]),
     );
     repository.patchIssueUpdates([
@@ -119,24 +153,27 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
         updatedAt: new Date('2026-12-28T00:00:00Z'),
         commentCount: 5,
       },
-      ...[
-        'todo-by-human',
-        'workflow-blocker',
-        'failed-preparation',
-        'queued',
-      ].map((tab) => ({
-        url: `https://github.com/${tab}/r/issues/2`,
-        updatedAt: new Date('2026-12-28T00:00:00Z'),
-        commentCount: 2,
-      })),
+      ...['todo-by-human', 'workflow-blocker', 'failed-preparation'].map(
+        (tab) => ({
+          url: `https://github.com/${tab}/r/issues/2`,
+          updatedAt: new Date('2026-12-28T00:00:00Z'),
+          commentCount: 2,
+        }),
+      ),
     ]);
-    expect(JSON.parse(fs.readFileSync(first, 'utf8')).items[0]).toMatchObject({
+    const firstItems = readJsonRecord(first).items;
+    if (!isJsonArray(firstItems)) throw new Error('Expected list items');
+    expect(firstItems[0]).toMatchObject({
       updatedAt: '2026-12-28T00:00:00.000Z',
       commentCount: 3,
     });
-    expect(
-      JSON.parse(fs.readFileSync(second, 'utf8')).stories[0].items[0],
-    ).toMatchObject({
+    const secondStories = readJsonRecord(second).stories;
+    if (!isJsonArray(secondStories) || !isJsonRecord(secondStories[0])) {
+      throw new Error('Expected stories');
+    }
+    const secondItems = secondStories[0].items;
+    if (!isJsonArray(secondItems)) throw new Error('Expected story items');
+    expect(secondItems[0]).toMatchObject({
       url: 'https://github.com/b/s/issues/3',
       updatedAt: '2026-12-28T00:00:00.000Z',
       commentCount: 5,

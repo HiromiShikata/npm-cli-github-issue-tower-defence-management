@@ -1,10 +1,20 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { mock } from 'jest-mock-extended';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { Project } from '../../../domain/entities/Project';
 import { writeConsoleLists } from './consoleListsWriter';
+
+const isJsonRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isJsonArray = (value: unknown): value is unknown[] =>
+  Array.isArray(value);
+
+const readJsonRecord = (filePath: string): Record<string, unknown> => {
+  const parsed: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  if (!isJsonRecord(parsed)) throw new Error('Expected a JSON object');
+  return parsed;
+};
 
 describe('writeConsoleLists comment update watermark', () => {
   it('does not move an existing row backward when the daemon has an older issue timestamp', () => {
@@ -25,32 +35,55 @@ describe('writeConsoleLists comment update watermark', () => {
         ],
       }),
     );
-    const issue = mock<Issue>();
-    Object.assign(issue, {
+    const issue: Issue = {
       number: 1,
       title: 'Issue',
       nameWithOwner: 'acme/r',
+      state: 'OPEN',
       url: 'https://github.com/acme/r/issues/1',
       status: 'Awaiting Owner',
       story: null,
       itemId: 'item-1',
       isPr: false,
+      isInProgress: false,
       isClosed: false,
       createdAt: new Date('2026-12-01T00:00:00Z'),
       updatedAt: new Date('2026-12-27T00:00:00Z'),
       labels: [],
-      assignees: [],
+      assignees: ['owner'],
       dependedIssueUrls: [],
       nextActionDate: null,
       nextActionHour: null,
+      estimationMinutes: null,
+      completionDate50PercentConfidence: null,
       body: '',
+      org: 'acme',
+      repo: 'r',
+      author: 'owner',
+      closingIssueReferenceUrls: [],
+      plainCrossRepoIssueReferenceUrls: [],
       agent: null,
-    });
-    const project = {
-      ...mock<Project>(),
+      stateReason: null,
+      commentCount: 0,
+      lastCommentId: null,
+      lastCommentUpdatedAt: null,
+      lastCommentBodies: [],
+      statusEnteredAt: null,
+    };
+    const project: Project = {
+      id: 'project-1',
+      url: 'https://github.com/acme/projects/1',
+      databaseId: 1,
+      name: 'Project',
       status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+      nextActionDate: null,
+      nextActionHour: null,
       story: null,
-    } as Project;
+      remainingEstimationMinutes: null,
+      dependedIssueUrlSeparatedByComma: null,
+      completionDate50PercentConfidence: null,
+      agent: null,
+    };
     writeConsoleLists({
       consoleDataOutputDir: directory,
       pjcode: 'board',
@@ -58,8 +91,10 @@ describe('writeConsoleLists comment update watermark', () => {
       project,
       issues: [issue],
     });
-    const row = JSON.parse(fs.readFileSync(listPath, 'utf8')).items.find(
-      (item: { url: string }) => item.url === issue.url,
+    const items = readJsonRecord(listPath).items;
+    if (!isJsonArray(items)) throw new Error('Expected list items');
+    const row = items.find(
+      (item: unknown) => isJsonRecord(item) && item.url === issue.url,
     );
     expect(row).toMatchObject({
       updatedAt: '2026-12-28T00:00:00.000Z',
@@ -103,9 +138,14 @@ describe('writeConsoleLists comment update watermark', () => {
         ],
       }),
     );
-    const project = {
-      ...mock<Project>(),
+    const project: Project = {
+      id: 'project-1',
+      url: 'https://github.com/acme/projects/1',
+      databaseId: 1,
+      name: 'Project',
       status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+      nextActionDate: null,
+      nextActionHour: null,
       story: {
         name: 'story',
         fieldId: 'story-field',
@@ -115,18 +155,23 @@ describe('writeConsoleLists comment update watermark', () => {
         ],
         workflowManagementStory: { id: 'wm', name: 'workflow management' },
       },
-    } as Project;
-    const issue = mock<Issue>();
-    Object.assign(issue, {
+      remainingEstimationMinutes: null,
+      dependedIssueUrlSeparatedByComma: null,
+      completionDate50PercentConfidence: null,
+      agent: null,
+    };
+    const issue: Issue = {
       number: 2,
       title: 'Issue',
       nameWithOwner: 'acme/r',
+      state: 'OPEN',
       url: 'https://github.com/acme/r/issues/2',
       status: 'Awaiting Owner',
       story: 'Story Alpha',
       storyOptionId: 's1',
       itemId: 'item-2',
       isPr: false,
+      isInProgress: false,
       isClosed: false,
       createdAt: new Date('2026-12-01T00:00:00Z'),
       updatedAt: new Date('2026-12-27T00:00:00Z'),
@@ -135,10 +180,22 @@ describe('writeConsoleLists comment update watermark', () => {
       dependedIssueUrls: [],
       nextActionDate: null,
       nextActionHour: null,
+      estimationMinutes: null,
+      completionDate50PercentConfidence: null,
       body: '',
+      org: 'acme',
+      repo: 'r',
+      author: 'owner',
+      closingIssueReferenceUrls: [],
+      plainCrossRepoIssueReferenceUrls: [],
       agent: null,
+      stateReason: null,
       commentCount: 1,
-    });
+      lastCommentId: null,
+      lastCommentUpdatedAt: null,
+      lastCommentBodies: [],
+      statusEnteredAt: null,
+    };
     writeConsoleLists({
       consoleDataOutputDir: directory,
       pjcode: 'board',
@@ -146,8 +203,13 @@ describe('writeConsoleLists comment update watermark', () => {
       project,
       issues: [issue],
     });
-    const stories = JSON.parse(fs.readFileSync(storiesPath, 'utf8'));
-    expect(stories.stories[0].items[0]).toMatchObject({
+    const stories = readJsonRecord(storiesPath).stories;
+    if (!isJsonArray(stories) || !isJsonRecord(stories[0])) {
+      throw new Error('Expected stories');
+    }
+    const storyItems = stories[0].items;
+    if (!isJsonArray(storyItems)) throw new Error('Expected story items');
+    expect(storyItems[0]).toMatchObject({
       url: issue.url,
       updatedAt: '2026-12-28T00:00:00.000Z',
       commentCount: 8,
@@ -165,11 +227,20 @@ describe('writeConsoleLists comment update watermark', () => {
     const error = jest
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
-    const project = {
-      ...mock<Project>(),
+    const project: Project = {
+      id: 'project-1',
+      url: 'https://github.com/acme/projects/1',
+      databaseId: 1,
+      name: 'Project',
       status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+      nextActionDate: null,
+      nextActionHour: null,
       story: null,
-    } as Project;
+      remainingEstimationMinutes: null,
+      dependedIssueUrlSeparatedByComma: null,
+      completionDate50PercentConfidence: null,
+      agent: null,
+    };
     writeConsoleLists({
       consoleDataOutputDir: directory,
       pjcode: 'board',
