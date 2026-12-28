@@ -380,7 +380,7 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
             {
               messageId: 'unrelated',
               category: 'record',
-              candidateIssueUrl: 'new',
+              candidateIssueUrl: 'none',
             },
           ],
         }),
