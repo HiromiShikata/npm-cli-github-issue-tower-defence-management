@@ -55,7 +55,7 @@ export class LocalStorageRepository {
       throw err;
     }
   };
-  tryHardLinkExclusive?: (sourcePath: string, targetPath: string) => boolean = (
+  tryHardLinkExclusive: (sourcePath: string, targetPath: string) => boolean = (
     sourcePath: string,
     targetPath: string,
   ): boolean => {
@@ -67,7 +67,7 @@ export class LocalStorageRepository {
       throw err;
     }
   };
-  isProcessAlive?: (pid: number) => boolean = (pid: number): boolean => {
+  isProcessAlive: (pid: number) => boolean = (pid: number): boolean => {
     try {
       process.kill(pid, 0);
       return true;
@@ -77,7 +77,7 @@ export class LocalStorageRepository {
       throw err;
     }
   };
-  readProcessStartTime?: (pid: number) => string | null = (
+  readProcessStartTime: (pid: number) => string | null = (
     pid: number,
   ): string | null => {
     try {

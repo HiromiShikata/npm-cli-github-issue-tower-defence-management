@@ -1,12 +1,7 @@
-import { LocalStorageCacheRepository, Sleep } from './LocalStorageCacheRepository';
-import { LocalStorageRepository } from './LocalStorageRepository';
-
-type LockRepositoryContract = LocalStorageCacheRepository & {
-  tryWithLock<T>(
-    key: string,
-    fn: () => Promise<T>,
-  ): Promise<{ acquired: false } | { acquired: true; value: T }>;
-};
+import {
+  LocalStorageCacheRepository,
+  Sleep,
+} from './LocalStorageCacheRepository';
 
 const buildRepository = () => {
   const files = new Map<string, string>();
@@ -36,15 +31,11 @@ const buildRepository = () => {
     statMtimeMs: jest.fn((path: string) => mtimes.get(path) ?? null),
     isProcessAlive: jest.fn((pid: number) => pid === process.pid),
     readProcessStartTime: jest.fn(() => 'start-time'),
-  } as unknown as jest.Mocked<LocalStorageRepository> & {
-    tryHardLinkExclusive: jest.Mock;
-    isProcessAlive: jest.Mock;
-    readProcessStartTime: jest.Mock;
   };
   const repository = new LocalStorageCacheRepository(
     localStorageRepository,
     './tmp/cache',
-  ) as LockRepositoryContract;
+  );
   return { repository, localStorageRepository, files, mtimes };
 };
 
@@ -60,19 +51,14 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
     const lockWrites = localStorageRepository.write.mock.calls.filter(
       ([path]) => path !== lockPath,
     );
-    const record = JSON.parse(lockWrites[0][1] as string) as Record<
-      string,
-      unknown
-    >;
-    expect(record).toEqual(
-      expect.objectContaining({
-        token: expect.any(String),
-        pid: process.pid,
-        processStartTime: 'start-time',
-        commandName: expect.any(String),
-        acquiredAt: expect.any(String),
-      }),
-    );
+    const record: unknown = JSON.parse(lockWrites[0][1]);
+    expect(record).toMatchObject({
+      pid: process.pid,
+      processStartTime: 'start-time',
+    });
+    expect(record).toHaveProperty('token', expect.any(String));
+    expect(record).toHaveProperty('commandName', expect.any(String));
+    expect(record).toHaveProperty('acquiredAt', expect.any(String));
     expect(files.has(lockPath)).toBe(false);
   });
 
@@ -100,8 +86,7 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
   });
 
   test('does not take over a live holder before the stale timeout', async () => {
-    const { repository, localStorageRepository, files, mtimes } =
-      buildRepository();
+    const { repository, files, mtimes } = buildRepository();
     const lockPath = './tmp/cache/live-key/.write.lock';
     files.set(
       lockPath,
@@ -114,7 +99,10 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
       }),
     );
     mtimes.set(lockPath, Date.now());
-    const result = await repository.tryWithLock('live-key', async () => 'never');
+    const result = await repository.tryWithLock(
+      'live-key',
+      async () => 'never',
+    );
 
     expect(result).toEqual({ acquired: false });
   });
@@ -133,7 +121,10 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
       }),
     );
 
-    const result = await repository.tryWithLock('reused-key', async () => 'ran');
+    const result = await repository.tryWithLock(
+      'reused-key',
+      async () => 'ran',
+    );
 
     expect(result).toEqual({ acquired: true, value: 'ran' });
     expect(localStorageRepository.readProcessStartTime).toHaveBeenCalledWith(
@@ -150,7 +141,10 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
     const lockPath = './tmp/cache/legacy-key/.write.lock';
     files.set(lockPath, content);
     mtimes.set(lockPath, 1_000_000);
-    const result = await repository.tryWithLock('legacy-key', async () => 'ran');
+    const result = await repository.tryWithLock(
+      'legacy-key',
+      async () => 'ran',
+    );
 
     expect(result).toEqual({ acquired: true, value: 'ran' });
   });
@@ -169,6 +163,7 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
       }),
     );
     localStorageRepository.isProcessAlive.mockReturnValue(true);
+    localStorageRepository.readProcessStartTime.mockReturnValue('holder-start');
     const sleep: Sleep = jest.fn(async () => undefined);
     let nowValue = 1_000_000;
     const now = jest.fn(() => {
@@ -195,5 +190,77 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
 
     expect(result).toEqual({ acquired: false });
     expect(files.get(lockPath)).toBe('legacy-token');
+  });
+
+  test('takes over a dead holder at once when the takeover marker was left by a process that died while holding it', async () => {
+    const { repository, localStorageRepository, files } = buildRepository();
+    const lockPath = './tmp/cache/marker-dead-key/.write.lock';
+    const markerPath = `${lockPath}.takeover`;
+    files.set(
+      lockPath,
+      JSON.stringify({
+        token: 'dead-token',
+        pid: 987654,
+        processStartTime: 'old-start',
+        commandName: 'dead-command',
+        acquiredAt: '2024-01-01T00:00:00.000Z',
+      }),
+    );
+    files.set(
+      markerPath,
+      JSON.stringify({
+        token: 'dead-marker',
+        pid: 987655,
+        processStartTime: 'old-start',
+        acquiredAt: '2024-01-01T00:00:00.000Z',
+      }),
+    );
+    localStorageRepository.isProcessAlive.mockImplementation(
+      (pid: number) => pid === process.pid,
+    );
+
+    const result = await repository.tryWithLock(
+      'marker-dead-key',
+      async () => 'ran',
+    );
+
+    expect(result).toEqual({ acquired: true, value: 'ran' });
+    expect(files.has(markerPath)).toBe(false);
+  });
+
+  test('does not take over a dead holder while a live process still owns the takeover marker', async () => {
+    const { repository, localStorageRepository, files } = buildRepository();
+    const lockPath = './tmp/cache/live-marker-key/.write.lock';
+    const markerPath = `${lockPath}.takeover`;
+    files.set(
+      lockPath,
+      JSON.stringify({
+        token: 'dead-token',
+        pid: 987654,
+        processStartTime: 'old-start',
+        commandName: 'dead-command',
+        acquiredAt: '2024-01-01T00:00:00.000Z',
+      }),
+    );
+    files.set(
+      markerPath,
+      JSON.stringify({
+        token: 'live-marker',
+        pid: process.pid,
+        processStartTime: 'start-time',
+        acquiredAt: '2024-01-01T00:00:00.000Z',
+      }),
+    );
+    localStorageRepository.isProcessAlive.mockImplementation(
+      (pid: number) => pid === process.pid,
+    );
+
+    const result = await repository.tryWithLock(
+      'live-marker-key',
+      async () => 'never',
+    );
+
+    expect(result).toEqual({ acquired: false });
+    expect(files.has(markerPath)).toBe(true);
   });
 });

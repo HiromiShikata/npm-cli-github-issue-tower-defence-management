@@ -14,8 +14,10 @@ jest.mock('./issue/githubSecondaryRateLimitBreaker', () => ({
 }));
 
 import { GitHubIssueCommentRepository } from './GitHubIssueCommentRepository';
-import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
-import { LocalStorageRepository } from './LocalStorageRepository';
+import {
+  LocalStorageCachePort,
+  LocalStorageCacheRepository,
+} from './LocalStorageCacheRepository';
 import { Issue } from '../../domain/entities/Issue';
 
 type AcceptedCommentCacheRepository = NonNullable<
@@ -65,7 +67,7 @@ const buildIssue = (url: string): Issue => ({
   stateReason: null,
 });
 
-const buildInMemoryLocalStorageRepository = (): LocalStorageRepository => {
+const buildInMemoryLocalStorageRepository = (): LocalStorageCachePort => {
   const files = new Map<string, string>();
   const directoryOf = (path: string): string =>
     path.split('/').slice(0, -1).join('/');

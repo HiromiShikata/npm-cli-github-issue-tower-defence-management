@@ -268,11 +268,10 @@ describe('LocalStorageRepository', () => {
         .spyOn(fs, 'linkSync')
         .mockImplementation(() => undefined);
 
-      const result = (
-        repository as unknown as {
-          tryHardLinkExclusive: (sourcePath: string, targetPath: string) => boolean;
-        }
-      ).tryHardLinkExclusive('/tmp/source', '/tmp/target');
+      const result = repository.tryHardLinkExclusive(
+        '/tmp/source',
+        '/tmp/target',
+      );
 
       expect(result).toBe(true);
       expect(mockLinkSync).toHaveBeenCalledWith('/tmp/source', '/tmp/target');
@@ -286,11 +285,10 @@ describe('LocalStorageRepository', () => {
         throw eexistError;
       });
 
-      const result = (
-        repository as unknown as {
-          tryHardLinkExclusive: (sourcePath: string, targetPath: string) => boolean;
-        }
-      ).tryHardLinkExclusive('/tmp/source', '/tmp/target');
+      const result = repository.tryHardLinkExclusive(
+        '/tmp/source',
+        '/tmp/target',
+      );
 
       expect(result).toBe(false);
     });
@@ -304,14 +302,7 @@ describe('LocalStorageRepository', () => {
       });
 
       expect(() =>
-        (
-          repository as unknown as {
-            tryHardLinkExclusive: (
-              sourcePath: string,
-              targetPath: string,
-            ) => boolean;
-          }
-        ).tryHardLinkExclusive('/tmp/source', '/tmp/target'),
+        repository.tryHardLinkExclusive('/tmp/source', '/tmp/target'),
       ).toThrow(permissionError);
     });
 
@@ -319,17 +310,11 @@ describe('LocalStorageRepository', () => {
       { name: 'returns true for EPERM', code: 'EPERM', expected: true },
       { name: 'returns false for ESRCH', code: 'ESRCH', expected: false },
     ])('$name when process.kill reports the error', ({ code, expected }) => {
-      const processKill = jest
-        .spyOn(process, 'kill')
-        .mockImplementation(() => {
-          throw Object.assign(new Error(code), { code });
-        });
+      const processKill = jest.spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error(code), { code });
+      });
 
-      const result = (
-        repository as unknown as {
-          isProcessAlive: (pid: number) => boolean;
-        }
-      ).isProcessAlive(4242);
+      const result = repository.isProcessAlive(4242);
 
       expect(result).toBe(expected);
       expect(processKill).toHaveBeenCalledWith(4242, 0);
@@ -341,11 +326,7 @@ describe('LocalStorageRepository', () => {
         throw error;
       });
 
-      expect(() =>
-        (
-          repository as unknown as { isProcessAlive: (pid: number) => boolean }
-        ).isProcessAlive(4242),
-      ).toThrow(error);
+      expect(() => repository.isProcessAlive(4242)).toThrow(error);
     });
 
     test('reads Linux process starttime field 22 from proc stat', () => {
@@ -353,11 +334,7 @@ describe('LocalStorageRepository', () => {
         '4242 (node process) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 424242 23',
       );
 
-      const result = (
-        repository as unknown as {
-          readProcessStartTime: (pid: number) => string | null;
-        }
-      ).readProcessStartTime(4242);
+      const result = repository.readProcessStartTime(4242);
 
       expect(result).toBe('424242');
       expect(mockReadFileSync).toHaveBeenCalledWith('/proc/4242/stat', 'utf8');
@@ -368,11 +345,7 @@ describe('LocalStorageRepository', () => {
         throw Object.assign(new Error('missing process'), { code: 'ENOENT' });
       });
 
-      const result = (
-        repository as unknown as {
-          readProcessStartTime: (pid: number) => string | null;
-        }
-      ).readProcessStartTime(4242);
+      const result = repository.readProcessStartTime(4242);
 
       expect(result).toBeNull();
     });

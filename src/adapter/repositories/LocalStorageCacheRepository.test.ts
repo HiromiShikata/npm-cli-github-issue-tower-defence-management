@@ -1,4 +1,5 @@
 import {
+  LocalStorageCachePort,
   LocalStorageCacheRepository,
   PROJECT_CACHE_LOCK_ACQUIRE_TIMEOUT_MS,
   PROJECT_CACHE_LOCK_RETRY_DELAY_MS,
@@ -6,10 +7,9 @@ import {
   Sleep,
 } from './LocalStorageCacheRepository';
 import { localStorageCacheBaseDirectory } from './localStorageCacheDirectory';
-import { LocalStorageRepository } from './LocalStorageRepository';
 
 describe('LocalStorageCacheRepository', () => {
-  let localStorageRepository: jest.Mocked<LocalStorageRepository>;
+  let localStorageRepository: jest.Mocked<LocalStorageCachePort>;
   let repository: LocalStorageCacheRepository;
   let now: Date;
 
@@ -281,29 +281,39 @@ describe('LocalStorageCacheRepository', () => {
   describe('pending patches', () => {
     const buildPendingRepository = () => {
       const files = new Map<string, string>();
-      const localStorageRepository = {
+      const localStorageRepository: jest.Mocked<LocalStorageCachePort> = {
         listFiles: jest.fn((path: string) =>
           [...files.keys()]
             .filter((filePath) => filePath.startsWith(`${path}/`))
             .map((filePath) => filePath.slice(path.length + 1)),
         ),
         read: jest.fn((path: string) => files.get(path) ?? null),
-        write: jest.fn((path: string, value: string) => files.set(path, value)),
+        readOrNull: jest.fn(
+          (path: string): string | null => files.get(path) ?? null,
+        ),
+        write: jest.fn((path: string, value: string): void => {
+          files.set(path, value);
+        }),
         rename: jest.fn((from: string, to: string) => {
           const value = files.get(from);
           files.delete(from);
           if (value !== undefined) files.set(to, value);
         }),
         mkdir: jest.fn(),
-        remove: jest.fn((path: string) => files.delete(path)),
-      } as unknown as jest.Mocked<LocalStorageRepository>;
-      const pendingRepository = repository as unknown as LocalStorageCacheRepository & {
-        appendPendingPatch(key: string, payload: unknown): Promise<void>;
-        listPendingPatches(
-          key: string,
-        ): Promise<Array<{ fileName: string; payload: unknown }>>;
-        removePendingPatches(key: string, fileNames: string[]): Promise<void>;
+        remove: jest.fn((path: string): void => {
+          files.delete(path);
+        }),
+        tryCreateExclusive: jest.fn((path: string): boolean => {
+          if (files.has(path)) return false;
+          files.set(path, '');
+          return true;
+        }),
+        statMtimeMs: jest.fn((_path: string): number | null => null),
       };
+      const pendingRepository = new LocalStorageCacheRepository(
+        localStorageRepository,
+        './tmp/cache',
+      );
       return { pendingRepository, localStorageRepository, files };
     };
 
@@ -319,8 +329,8 @@ describe('LocalStorageCacheRepository', () => {
       expect(localStorageRepository.mkdir).toHaveBeenCalledWith(
         './tmp/cache/allIssues-project.pending',
       );
-      const [temporaryPath, finalPath] = localStorageRepository.rename.mock
-        .calls[0] as [string, string];
+      const [temporaryPath, finalPath] =
+        localStorageRepository.rename.mock.calls[0];
       expect(temporaryPath).toMatch(
         /^\.\/tmp\/cache\/allIssues-project\.pending\/.*\.tmp$/,
       );
@@ -339,7 +349,9 @@ describe('LocalStorageCacheRepository', () => {
       files.set(`${directory}/000000000001.json`, '{"order":1}');
       files.set(`${directory}/000000000003.json.tmp`, '{"order":3}');
 
-      await expect(pendingRepository.listPendingPatches('key')).resolves.toEqual([
+      await expect(
+        pendingRepository.listPendingPatches('key'),
+      ).resolves.toEqual([
         { fileName: '000000000001.json', payload: { order: 1 } },
         { fileName: '000000000002.json', payload: { order: 2 } },
       ]);
@@ -350,9 +362,9 @@ describe('LocalStorageCacheRepository', () => {
       const error = jest.spyOn(console, 'error').mockImplementation();
       files.set('./tmp/cache/key.pending/corrupt.json', '{not-json');
 
-      await expect(pendingRepository.listPendingPatches('key')).resolves.toEqual(
-        [],
-      );
+      await expect(
+        pendingRepository.listPendingPatches('key'),
+      ).resolves.toEqual([]);
 
       expect(error).toHaveBeenCalled();
       expect(files.has('./tmp/cache/key.pending/corrupt.json')).toBe(true);
