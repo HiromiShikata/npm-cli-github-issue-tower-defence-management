@@ -15,24 +15,46 @@ export const consoleStoryEntriesFromWriteResult = (
   if (rawStories === null) return null;
   const entries: ConsoleStoryEntry[] = [];
   for (const rawStory of rawStories) {
+    const storyOptionId =
+      typeof rawStory === 'object' && rawStory !== null && 'id' in rawStory
+        ? rawStory.id
+        : typeof rawStory === 'object' &&
+            rawStory !== null &&
+            'storyOptionId' in rawStory
+          ? rawStory.storyOptionId
+          : null;
+    const storyName =
+      typeof rawStory === 'object' && rawStory !== null && 'name' in rawStory
+        ? rawStory.name
+        : typeof rawStory === 'object' &&
+            rawStory !== null &&
+            'storyName' in rawStory
+          ? rawStory.storyName
+          : null;
     if (
       typeof rawStory !== 'object' ||
       rawStory === null ||
-      !('id' in rawStory) ||
-      typeof rawStory.id !== 'string' ||
-      !('name' in rawStory) ||
-      typeof rawStory.name !== 'string' ||
+      typeof storyOptionId !== 'string' ||
+      typeof storyName !== 'string' ||
       !('color' in rawStory) ||
       typeof rawStory.color !== 'string'
     ) {
       return null;
     }
     const confirmedStory = confirmedStories.find(
-      (entry) => entry.storyOptionId === rawStory.id,
+      (entry) => entry.storyOptionId === storyOptionId,
     );
+    if (
+      confirmedStory !== undefined &&
+      confirmedStory.storyName === storyName &&
+      confirmedStory.color === rawStory.color
+    ) {
+      entries.push(confirmedStory);
+      continue;
+    }
     entries.push({
-      storyOptionId: rawStory.id,
-      storyName: rawStory.name,
+      storyOptionId,
+      storyName,
       color: rawStory.color as ConsoleColor,
       description: confirmedStory?.description ?? '',
       openItemCount: confirmedStory?.openItemCount ?? 0,

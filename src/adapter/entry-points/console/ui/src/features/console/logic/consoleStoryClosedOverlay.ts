@@ -10,7 +10,9 @@ export const consoleStoryEntriesWithClosedOverlay = (
     storiesGeneratedAt === null ? null : Date.parse(storiesGeneratedAt);
   return stories.map((story) => {
     let openItemCount = story.openItemCount;
-    const items = (story.items ?? []).map((item) => {
+    let items = story.items;
+    let hasChanged = false;
+    const mappedItems = (story.items ?? []).map((item) => {
       const entry = overlay[overlayKeyForItem(item)];
       const closedAtMs = entry?.closedAtMs;
       const hasCloseTime =
@@ -20,12 +22,12 @@ export const consoleStoryEntriesWithClosedOverlay = (
         (storiesGeneratedAtMs === null ||
           (!Number.isNaN(storiesGeneratedAtMs) &&
             storiesGeneratedAtMs < closedAtMs));
-      if (!shouldApply || item.isClosed === true) {
-        return { ...item, isClosed: item.isClosed };
-      }
+      if (!shouldApply || item.isClosed === true) return item;
+      hasChanged = true;
       openItemCount = Math.max(0, openItemCount - 1);
       return { ...item, isClosed: true };
     });
-    return { ...story, items, openItemCount };
+    if (hasChanged) items = mappedItems;
+    return hasChanged ? { ...story, items, openItemCount } : story;
   });
 };
