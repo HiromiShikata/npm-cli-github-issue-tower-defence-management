@@ -2669,11 +2669,27 @@ export const runConsoleOperationOnce = async (
     retryAttempt?: number,
   ): void => {
     const body = isRecord(response.body) ? response.body : {};
+    const persisted = readStoredActionRecordFor(context, actionId);
+    const persistedCreationState =
+      persisted !== null &&
+      (persisted.body.issueCreationPending === true ||
+        (persisted.body.issueCreated === true &&
+          typeof persisted.body.issueUrl === 'string'))
+        ? persisted.body
+        : null;
     const recordBody =
-      stored?.body.issueCreationPending === true &&
+      (stored?.body.issueCreationPending === true ||
+        persistedCreationState?.issueCreationPending === true) &&
       (response.statusCode >= 400 || body.ok === false)
-        ? { ...stored.body, ...body, issueCreationPending: true }
-        : body;
+        ? {
+            ...(persistedCreationState ?? stored?.body ?? {}),
+            ...body,
+            issueCreationPending: true,
+          }
+        : persistedCreationState !== null &&
+            (response.statusCode >= 400 || body.ok === false)
+          ? { ...persistedCreationState, ...body }
+          : body;
     const done =
       response.statusCode >= 200 &&
       response.statusCode < 300 &&
@@ -2686,28 +2702,32 @@ export const runConsoleOperationOnce = async (
       response.statusCode >= 400 ||
       recordBody.ok === false
     ) {
-      const record = writeActionRecord(
-        context,
-        actionId,
-        {
-          ...response,
-          body: {
-            ...recordBody,
-            ...(recordBody.elapsedCommentFailed === true
-              ? elapsedCommentFailureBody(
-                  recordBody,
-                  retryAttempt ??
-                    (typeof recordBody.elapsedCommentRetryAttempt === 'number'
-                      ? recordBody.elapsedCommentRetryAttempt
-                      : 0),
-                )
-              : {}),
+      try {
+        const record = writeActionRecord(
+          context,
+          actionId,
+          {
+            ...response,
+            body: {
+              ...recordBody,
+              ...(recordBody.elapsedCommentFailed === true
+                ? elapsedCommentFailureBody(
+                    recordBody,
+                    retryAttempt ??
+                      (typeof recordBody.elapsedCommentRetryAttempt === 'number'
+                        ? recordBody.elapsedCommentRetryAttempt
+                        : 0),
+                  )
+                : {}),
+            },
           },
-        },
-        Date.now(),
-      );
-      if (recordBody.elapsedCommentFailed === true) {
-        scheduleElapsedCommentRetry(context, actionId, record, Date.now());
+          Date.now(),
+        );
+        if (recordBody.elapsedCommentFailed === true) {
+          scheduleElapsedCommentRetry(context, actionId, record, Date.now());
+        }
+      } catch (error) {
+        console.error('[console-operation] action result write failed:', error);
       }
     }
   };
@@ -3712,6 +3732,20 @@ const handleCreateIssueImpl = async (
   };
   persistProgress();
 
+  const failedCreateIssueResponse = (
+    failedStep: string,
+    error: string,
+  ): ConsoleOperationResponse => ({
+    statusCode: 500,
+    body: {
+      ok: false,
+      issueCreated: true,
+      issueUrl,
+      failedStep,
+      error,
+    },
+  });
+
   const runStep = async (
     step: string,
     operation: () => Promise<void>,
@@ -3728,16 +3762,7 @@ const handleCreateIssueImpl = async (
       console.error(`[handleCreateIssue] ${step} failed:`, error);
       if (actionId === null) throw error;
       persistProgress();
-      return {
-        statusCode: 500,
-        body: {
-          ok: false,
-          issueCreated: true,
-          issueUrl,
-          failedStep: step,
-          error: errorMessage,
-        },
-      };
+      return failedCreateIssueResponse(step, errorMessage);
     }
   };
 
@@ -3899,16 +3924,7 @@ const handleCreateIssueImpl = async (
         error instanceof Error ? error.message : String(error);
       console.error('[handleCreateIssue] addIssueToProject failed:', error);
       persistProgress();
-      return {
-        statusCode: 500,
-        body: {
-          ok: false,
-          issueCreated: true,
-          issueUrl,
-          failedStep: 'addIssueToProject',
-          error: errorMessage,
-        },
-      };
+      return failedCreateIssueResponse('addIssueToProject', errorMessage);
     }
   }
   const completeStepIfLiveStateMatches = async (

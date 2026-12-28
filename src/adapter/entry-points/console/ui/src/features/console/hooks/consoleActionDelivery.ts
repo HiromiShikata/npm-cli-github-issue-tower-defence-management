@@ -980,6 +980,7 @@ let submitKeepalive = false;
 
 const deliverUntilAnsweredOrOffline = async (
   action: ConsoleOfflineQueuedAction,
+  returnWhenAccepted = false,
 ): Promise<unknown> => {
   let unansweredSends = 0;
   let inProgressWaitedMs = 0;
@@ -991,6 +992,7 @@ const deliverUntilAnsweredOrOffline = async (
         if (isAcceptedActionResponse(result)) {
           acceptedSubmitIds.add(action.id);
           notifyConsoleActionQueueChanged();
+          if (returnWhenAccepted) return result;
           sendNeeded = false;
           continue;
         }
@@ -1107,15 +1109,15 @@ const persistedSubmitQueue =
     },
     deliver: async (action) => {
       await awaitPersistedConsoleAction(action.id);
+      let result: unknown;
       try {
-        await deliverUntilAnsweredOrOffline(action);
+        result = await deliverUntilAnsweredOrOffline(action, true);
       } catch (error) {
         if (acceptedSubmitIds.delete(action.id)) {
           notifyConsoleActionQueueChanged();
         }
         throw error;
       }
-      acceptedSubmitIds.delete(action.id);
       removePersistedConsoleAction(action.id, 'delivered');
       try {
         await awaitPersistedConsoleAction(action.id);
@@ -1123,6 +1125,22 @@ const persistedSubmitQueue =
         console.error('Failed to await delivered console action:', error);
       }
       notifyConsoleActionDelivered(action);
+      if (!isAcceptedActionResponse(result)) {
+        acceptedSubmitIds.delete(action.id);
+        return;
+      }
+      void deliverUntilAnsweredOrOffline(action)
+        .then(() => {
+          if (acceptedSubmitIds.delete(action.id)) {
+            notifyConsoleActionQueueChanged();
+          }
+        })
+        .catch((error: unknown) => {
+          if (acceptedSubmitIds.delete(action.id)) {
+            notifyConsoleActionQueueChanged();
+          }
+          notifyConsolePersistedSubmitFailure(action, error);
+        });
     },
     isDeferral: (cause: unknown): boolean =>
       cause instanceof HeldUploadWaitingError,
