@@ -165,7 +165,11 @@ import {
   writeConsoleTimerSettings,
 } from './consoleProjectTimerStore';
 import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSelectionSync';
-import { startConsoleStatusLabelSyncForProjects } from './consoleStatusLabelSync';
+import {
+  startConsoleStatusLabelSync,
+  startConsoleStatusLabelSyncForProjects,
+} from './consoleStatusLabelSync';
+import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
 import {
   buildComposeDashboardInput,
   readProjectRowWithFreshness,
@@ -182,6 +186,7 @@ import {
   selectCertificateAcquisitionMode,
   shouldScheduleCertificateRenewal,
 } from './dockerLegoCertificate';
+import { readConsoleIndexScriptHashSources } from './consoleIndexScriptHash';
 import { readMermaidFrameScriptHashSource } from './mermaidFrameScriptHash';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
@@ -2797,12 +2802,14 @@ const CONSOLE_SCRIPT_SOURCES = "script-src 'self' https://cdn.jsdelivr.net";
 
 const buildConsoleContentSecurityPolicy = (uiDistDir: string): string => {
   const mermaidFrameScriptSource = readMermaidFrameScriptHashSource(uiDistDir);
-  return mermaidFrameScriptSource === null
-    ? CONSOLE_CONTENT_SECURITY_POLICY
-    : CONSOLE_CONTENT_SECURITY_POLICY.replace(
-        CONSOLE_SCRIPT_SOURCES,
-        `${CONSOLE_SCRIPT_SOURCES} ${mermaidFrameScriptSource}`,
-      );
+  const scriptHashSources = [
+    ...(mermaidFrameScriptSource === null ? [] : [mermaidFrameScriptSource]),
+    ...readConsoleIndexScriptHashSources(uiDistDir),
+  ];
+  return CONSOLE_CONTENT_SECURITY_POLICY.replace(
+    CONSOLE_SCRIPT_SOURCES,
+    [CONSOLE_SCRIPT_SOURCES, ...scriptHashSources].join(' '),
+  );
 };
 
 const applyConsoleSecurityHeaders = (
@@ -3142,6 +3149,7 @@ export const createWebServer = (
     renewalTimer: null,
     stopConsoleTimeTrackingSelectionSync: null,
     stopConsoleStatusLabelSync: null,
+    stopConsoleListItemUpdateSync: null,
     consoleSyncService: options.consoleSyncService,
     consoleWebPushTimer: null,
   });
@@ -3158,6 +3166,7 @@ type WebServerResources = {
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
   stopConsoleStatusLabelSync: (() => void) | null;
+  stopConsoleListItemUpdateSync: (() => void) | null;
   consoleSyncService: ConsoleSyncService;
   consoleWebPushTimer: NodeJS.Timeout | null;
 };
@@ -3312,6 +3321,7 @@ export const logConsoleWarmUpFailure = (error: unknown): void => {
 };
 
 const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 60_000;
+const CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS = 10_000;
 
 const safeStatusLabelSyncMessage = (value: unknown): string => {
   const raw = value instanceof Error ? value.message : String(value);
@@ -3346,6 +3356,42 @@ const startConsoleStatusLabelSyncForWebServer = (
       const targetLabel = target === '' ? '' : ` for project ${target}`;
       console.error(
         `Console status label sync failed${targetLabel}: ${safeStatusLabelSyncMessage(error)}`,
+      );
+    },
+  });
+};
+
+const startConsoleListItemUpdateSyncForWebServer = (
+  options: WebServerOptions,
+): (() => void) => {
+  if (options.consoleDataOutputDir === null) return () => undefined;
+  const context = operationContextOf(options);
+  const resolveIssueRepository =
+    context?.resolveIssueRepository ?? options.resolveIssueRepository;
+  if (resolveIssueRepository === null || resolveIssueRepository === undefined) {
+    return () => undefined;
+  }
+  const consoleDataOutputDir = options.consoleDataOutputDir;
+  const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+    (repositoryNameWithOwner) =>
+      resolveIssueRepository(
+        `https://github.com/${repositoryNameWithOwner}/issues/0`,
+      ),
+    () =>
+      options.dashboardProjectNames
+        .filter((pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true)
+        .map(
+          (pjcode) =>
+            new FileSystemConsoleTabsRepository(consoleDataOutputDir, pjcode),
+        ),
+  );
+  return startConsoleStatusLabelSync({
+    intervalMs: CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS,
+    listTargets: async () => useCase.listRepositoryNamesWithOwner(),
+    runForTarget: useCase.syncRepository,
+    onError: (target, error) => {
+      console.error(
+        `Console issue update sync failed${target === '' ? '' : ` for repository ${target}`}: ${safeStatusLabelSyncMessage(error)}`,
       );
     },
   });
@@ -3446,6 +3492,8 @@ export const startWebServer = async (
     });
   const stopConsoleStatusLabelSync =
     startConsoleStatusLabelSyncForWebServer(options);
+  const stopConsoleListItemUpdateSync =
+    startConsoleListItemUpdateSyncForWebServer(options);
   let httpsServer: https.Server | null = null;
   if (shouldScheduleCertificateRenewal(options)) {
     httpsServer = await certificateAcquisition(
@@ -3490,6 +3538,7 @@ export const startWebServer = async (
     renewalTimer,
     stopConsoleTimeTrackingSelectionSync,
     stopConsoleStatusLabelSync,
+    stopConsoleListItemUpdateSync,
     consoleSyncService: server.consoleSyncService,
     consoleWebPushTimer,
   });
@@ -3507,6 +3556,7 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
     clearInterval(resources.consoleWebPushTimer);
   resources?.stopConsoleTimeTrackingSelectionSync?.();
   resources?.stopConsoleStatusLabelSync?.();
+  resources?.stopConsoleListItemUpdateSync?.();
   const closeServer = (target: http.Server | https.Server): Promise<void> =>
     new Promise((resolve, reject) => {
       target.close((error) => (error ? reject(error) : resolve()));

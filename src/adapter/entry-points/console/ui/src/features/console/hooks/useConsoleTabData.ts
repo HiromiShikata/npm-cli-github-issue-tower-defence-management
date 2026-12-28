@@ -413,7 +413,7 @@ const prefetchChangedTabs = (
   );
 };
 
-const prefetchUpdatedItems = (
+export const prefetchUpdatedItems = (
   stored: ConsoleStoredLists,
   previousSnapshots:
     Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
@@ -421,18 +421,23 @@ const prefetchUpdatedItems = (
   for (const tab of CONSOLE_TABS) {
     const storedTab = stored.tabs[tab.name];
     if (storedTab === undefined) continue;
+    const previousSnapshot = previousSnapshots?.[tab.name];
+    if (previousSnapshot === undefined || previousSnapshot === null) continue;
     const payload = buildConsoleTabPayload(storedTab);
     const previousItems = new Map<string, ConsoleListItem>();
-    const previousSnapshot = previousSnapshots?.[tab.name];
-    for (const item of previousSnapshot?.items ?? []) {
+    for (const item of previousSnapshot.items) {
       previousItems.set(item.projectItemId, item);
     }
-    for (const story of previousSnapshot?.stories ?? []) {
+    for (const story of previousSnapshot.stories) {
       for (const item of story.items) {
         previousItems.set(item.projectItemId, item);
       }
     }
-    const changedItems = parseSnapshotData(payload).items.filter((item) => {
+    const parsedSnapshot = parseSnapshotData(payload);
+    const changedItems = [
+      ...parsedSnapshot.items,
+      ...parsedSnapshot.stories.flatMap((story) => story.items),
+    ].filter((item) => {
       const previous = previousItems.get(item.projectItemId);
       return (
         previous === undefined ||
@@ -610,13 +615,15 @@ export const useConsoleTabData = (
       }
     };
 
-    const syncFromServer = async (): Promise<void> => {
+    const syncFromServer = async (forceRefresh = false): Promise<void> => {
       try {
         const previousSnapshots =
           snapshotRegistry.current.get(activeProjectCode);
         const previousRevision =
           publishedRevisions.current.get(activeProjectCode);
-        const applied = await refreshProjectListsOnce(activeProjectCode);
+        const applied = await refreshProjectListsOnce(activeProjectCode, {
+          afterWrite: forceRefresh,
+        });
         if (cancelled) return;
         const outcome = publish(
           snapshotsFromStored(applied.stored, false),
@@ -655,7 +662,7 @@ export const useConsoleTabData = (
     void syncFromServer();
 
     const timer = setInterval(() => {
-      if (!cancelled) void syncFromServer();
+      if (!cancelled) void syncFromServer(true);
     }, CONSOLE_TAB_REFRESH_INTERVAL_MS);
     const onOnline = (): void => {
       if (!cancelled) void syncFromServer();

@@ -11,7 +11,9 @@ export type InboundMessage = {
   sentAtIso: string;
   subject: string;
   body: string;
+  toAddresses?: string[];
   autoSubmitted?: string;
+  hasSenderUnsubscribeHeader?: boolean;
   originalHeaderText?: string;
   labelIds: string[];
   isSentByMailbox: boolean;
@@ -19,6 +21,9 @@ export type InboundMessage = {
   directMessageSpaceName?: string;
   chatSpaceName?: string;
 };
+
+export type CounterpartySendRecordRank =
+  'latestBeforeReceipt' | 'earlierBeforeReceipt';
 
 export type CandidateTask = {
   issueUrl: string;
@@ -28,7 +33,10 @@ export type CandidateTask = {
   sharedNames?: string[];
   waitsForSenderFollowUp?: boolean;
   waitsForCounterpartyFollowUp?: boolean;
+  recipientRecordedSentMessageIds?: string[];
   mentionExcerpts?: string[];
+  labels?: string[];
+  counterpartySendRecordRank?: CounterpartySendRecordRank;
 };
 
 export type InboundTaskCommentLookupFailure = {

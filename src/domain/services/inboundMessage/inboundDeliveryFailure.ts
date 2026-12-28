@@ -1,5 +1,7 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 
+const FORWARDING_RECIPIENT_MARKER = '+caf_=';
+
 export const originalMessageIdOfDeliveryFailure = (
   body: string,
 ): string | null => {
@@ -20,3 +22,15 @@ export const isDeliveryFailureInboundMessage = (
     localPart.toLowerCase() === 'postmaster'
   );
 };
+
+export const isForwardingDeliveryFailureInboundMessage = (
+  message: InboundMessage,
+): boolean =>
+  isDeliveryFailureInboundMessage(message) &&
+  (message.toAddresses ?? []).some((address) => {
+    const lastAtIndex = address.lastIndexOf('@');
+    return (
+      lastAtIndex > 0 &&
+      address.slice(0, lastAtIndex).includes(FORWARDING_RECIPIENT_MARKER)
+    );
+  });

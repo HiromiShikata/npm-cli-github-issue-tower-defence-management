@@ -126,9 +126,28 @@ export class GmailInboundApi implements InboundGmailApi {
       userId: 'me',
       id: threadId,
       format: 'metadata',
+      metadataHeaders: ['To'],
     });
     return (response.data.messages ?? []).flatMap((message) => {
       const internalDate = Number(message.internalDate);
+      const recipientAddresses =
+        message.payload === undefined || message.payload === null
+          ? undefined
+          : [
+              ...new Set(
+                (message.payload.headers ?? [])
+                  .filter((header) => header.name?.toLowerCase() === 'to')
+                  .flatMap((header) =>
+                    typeof header.value === 'string'
+                      ? (
+                          header.value.match(
+                            /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
+                          ) ?? []
+                        ).map((address) => address.toLowerCase())
+                      : [],
+                  ),
+              ),
+            ];
       return message.labelIds?.includes('SENT') &&
         typeof message.id === 'string' &&
         Number.isFinite(internalDate)
@@ -136,6 +155,9 @@ export class GmailInboundApi implements InboundGmailApi {
             {
               sentMessageId: message.id,
               sentAtIso: new Date(internalDate).toISOString(),
+              ...(recipientAddresses === undefined
+                ? {}
+                : { recipientAddresses }),
             },
           ]
         : [];
@@ -234,13 +256,22 @@ const isResponseError = (
 type GmailClient = {
   users: {
     threads: {
-      get(input: { userId: string; id: string; format: string }): Promise<{
+      get(input: {
+        userId: string;
+        id: string;
+        format: string;
+        metadataHeaders?: string[];
+      }): Promise<{
         data: {
           messages?:
             | {
                 id?: string | null;
                 internalDate?: string | null;
                 labelIds?: string[] | null;
+                payload?: {
+                  headers?:
+                    { name?: string | null; value?: string | null }[] | null;
+                } | null;
               }[]
             | null;
         };

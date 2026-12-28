@@ -98,6 +98,11 @@ export type ConsoleE2eUpdateIssueCommentBodyCall = {
   newBody: string;
 };
 
+export type ConsoleE2eCommentSyncOptions = {
+  itemUrl: string;
+  initialComments?: IssueComment[];
+};
+
 export type ConsoleFixtureListItem = {
   number: number;
   executiveSummary?: string | null;
@@ -152,6 +157,7 @@ export const CONSOLE_E2E_RELATED_BODY_IMAGE_URL =
 export const CONSOLE_E2E_RELATED_BODY_ALT_CODE_IMAGE_URL =
   'https://github.com/user-attachments/assets/related-pr-body-alt-code-image-1';
 export const CONSOLE_E2E_REFERENCE_LINK_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/issues/845`;
+export const CONSOLE_E2E_COMMENT_SYNC_ITEM_URL = `https://github.com/${REPO_NAME_WITH_OWNER}/issues/869`;
 
 const CONSOLE_E2E_WIDE_NUMERIC_TABLE_LINES: string[] = [
   '| Project | フォーム反応率 | M2 | M3 | M4 | M5 | M6 | M7 | M8 | M9 | M10 | M11 | M12 |',
@@ -1163,6 +1169,7 @@ const createStubIssueRepository = (
   renameIssueCalls: ConsoleE2eRenameIssueCall[],
   updateIssueBodyCalls: ConsoleE2eUpdateIssueBodyCall[],
   updateIssueCommentBodyCalls: ConsoleE2eUpdateIssueCommentBodyCall[],
+  openedItemBodyDelayMs: { value: number },
   itemBody?: string,
   commentBody?: string,
   openedItemPriorityLoad?: {
@@ -1181,7 +1188,31 @@ const createStubIssueRepository = (
   },
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
   relatedPullRequestBodyImage = false,
+  commentSync?: {
+    itemUrl: string;
+    comments: IssueComment[];
+    latestUpdatedAt: Date | null;
+  },
 ): IssueRepository => ({
+  listRecentlyUpdatedIssues: async (_repositoryNameWithOwner, since) => {
+    if (commentSync === undefined || commentSync.latestUpdatedAt === null) {
+      return [];
+    }
+    if (
+      since !== null &&
+      since !== undefined &&
+      commentSync.latestUpdatedAt <= since
+    ) {
+      return [];
+    }
+    return [
+      {
+        url: commentSync.itemUrl,
+        updatedAt: commentSync.latestUpdatedAt,
+        commentCount: commentSync.comments.length,
+      },
+    ];
+  },
   getAllIssues: async (
     _projectId: Project['id'],
     _options?: { refresh: boolean },
@@ -1425,7 +1456,7 @@ const createStubIssueRepository = (
   getIssueOrPullRequestBody: async (url: string): Promise<string> => {
     if (openedItemPriorityLoad !== undefined) {
       await new Promise<void>((resolve) =>
-        setTimeout(resolve, openedItemPriorityLoad?.bodyDelayMs ?? 0),
+        setTimeout(resolve, openedItemBodyDelayMs.value),
       );
     }
     const images = Array.from(
@@ -1461,6 +1492,9 @@ const createStubIssueRepository = (
   getIssueOrPullRequestComments: async (
     url?: string,
   ): Promise<IssueComment[]> => {
+    if (commentSync !== undefined && url === commentSync.itemUrl) {
+      return [...commentSync.comments];
+    }
     const issueNumber = parseIssueOrPullNumberFromUrl(url ?? '');
     const isSlowCommentsIssue =
       openedItemPriorityLoad?.slowCommentsIssueNumber === issueNumber;
@@ -1717,6 +1751,7 @@ export type ConsoleE2eHarness = {
   requestChangesCalls: ConsoleE2eRequestChangesCall[];
   createIssueCalls: ConsoleE2eCreateIssueCall[];
   commentCalls: ConsoleE2eCommentCall[];
+  addServerComment: (body: string) => void;
   reorderStoryCalls: ConsoleE2eReorderStoryCall[];
   addStoryCalls: ConsoleE2eAddStoryCall[];
   deleteStoryCalls: ConsoleE2eDeleteStoryCall[];
@@ -1736,6 +1771,8 @@ export type ConsoleE2eHarness = {
   droppedRequests: { method: string; url: string }[];
   cutNetwork: () => void;
   restoreNetwork: () => void;
+  setMediaResponseDelayMs: (mediaResponseDelayMs: number) => void;
+  setOpenedItemBodyDelayMs: (bodyDelayMs: number) => void;
   restart: (options: { downMs: number }) => Promise<number>;
   setProjectTimer: (durationSeconds: number) => void;
   expireProjectTimer: () => void;
@@ -1789,6 +1826,7 @@ export const startConsoleE2eHarness = async (options?: {
   offlineFirstListLayout?: boolean;
   offlineFirstListExecutiveSummaryLength?: number;
   consoleWebPush?: ConsoleWebPushOptions;
+  commentSync?: ConsoleE2eCommentSyncOptions;
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
@@ -1813,6 +1851,9 @@ export const startConsoleE2eHarness = async (options?: {
           imageBytes: productionScale.imageBytes,
           compactBody: true,
         });
+  const openedItemBodyDelayMs = {
+    value: openedItemPriorityLoad?.bodyDelayMs ?? 0,
+  };
   if (openedItemPriorityLoad !== undefined) {
     const priorityItems = Array.from(
       { length: openedItemPriorityLoad.itemCount },
@@ -1960,6 +2001,14 @@ export const startConsoleE2eHarness = async (options?: {
   const requestChangesCalls: ConsoleE2eRequestChangesCall[] = [];
   const createIssueCalls: ConsoleE2eCreateIssueCall[] = [];
   const commentCalls: ConsoleE2eCommentCall[] = [];
+  const commentSync =
+    options?.commentSync === undefined
+      ? undefined
+      : {
+          itemUrl: options.commentSync.itemUrl,
+          comments: [...(options.commentSync.initialComments ?? [])],
+          latestUpdatedAt: null as Date | null,
+        };
   const reorderStoryCalls: ConsoleE2eReorderStoryCall[] = [];
   const addStoryCalls: ConsoleE2eAddStoryCall[] = [];
   const deleteStoryCalls: ConsoleE2eDeleteStoryCall[] = [];
@@ -2049,6 +2098,7 @@ export const startConsoleE2eHarness = async (options?: {
     directory: path.join(consoleDataOutputDir, 'attachment-outbox'),
     now: () => Date.now() + outboxOffsetMs,
   });
+  let mediaResponseDelayMs = options?.mediaResponseDelayMs ?? 0;
 
   const load = createConsoleE2eLoadCounter();
   const server = await startWebServer({
@@ -2094,7 +2144,7 @@ export const startConsoleE2eHarness = async (options?: {
           try {
             if (options?.mediaResponse !== undefined) {
               await new Promise<void>((resolve) =>
-                setTimeout(resolve, options.mediaResponseDelayMs ?? 0),
+                setTimeout(resolve, mediaResponseDelayMs),
               );
               return {
                 status: 200,
@@ -2146,11 +2196,13 @@ export const startConsoleE2eHarness = async (options?: {
         renameIssueCalls,
         updateIssueBodyCalls,
         updateIssueCommentBodyCalls,
+        openedItemBodyDelayMs,
         options?.itemBody,
         options?.commentBody,
         openedItemPriorityLoad,
         options?.offlineNeverOpenedTaskDetail,
         options?.relatedPullRequestBodyImage === true,
+        commentSync,
       ),
       ...(options?.mergePullRequest !== undefined
         ? { mergePullRequest: options.mergePullRequest }
@@ -2276,6 +2328,25 @@ export const startConsoleE2eHarness = async (options?: {
     requestChangesCalls,
     createIssueCalls,
     commentCalls,
+    addServerComment: (body: string): void => {
+      if (commentSync === undefined) {
+        throw new Error('Comment sync is not configured');
+      }
+      commentSync.comments.push({
+        id: commentSync.comments.length + 1,
+        author: 'developer',
+        body,
+        createdAt: new Date(),
+      });
+      const nextUpdatedAt = new Date();
+      if (
+        commentSync.latestUpdatedAt !== null &&
+        nextUpdatedAt <= commentSync.latestUpdatedAt
+      ) {
+        nextUpdatedAt.setTime(commentSync.latestUpdatedAt.getTime() + 1);
+      }
+      commentSync.latestUpdatedAt = nextUpdatedAt;
+    },
     reorderStoryCalls,
     addStoryCalls,
     deleteStoryCalls,
@@ -2309,6 +2380,12 @@ export const startConsoleE2eHarness = async (options?: {
     },
     restoreNetwork: (): void => {
       networkCut = false;
+    },
+    setMediaResponseDelayMs: (delayMs: number): void => {
+      mediaResponseDelayMs = delayMs;
+    },
+    setOpenedItemBodyDelayMs: (delayMs: number): void => {
+      openedItemBodyDelayMs.value = delayMs;
     },
     restart: async ({ downMs }): Promise<number> => {
       const currentAddress = server.address();

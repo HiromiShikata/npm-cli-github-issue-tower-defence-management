@@ -20,7 +20,12 @@ import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue'
 import { CONSOLE_TAB_REFRESH_INTERVAL_MS } from '../hooks/useConsoleTabData';
 import * as consoleApi from '../lib/consoleApi';
 import { writeStoredConsoleLists } from '../lib/consoleDeviceStore';
+import * as consoleItemDetailPrefetch from '../lib/consoleItemDetailPrefetch';
 import type { ConsoleStoredTab } from '../lib/consoleListSync';
+import {
+  CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
+  consoleOpenedItemMediaPreviewBeforeBundle,
+} from '../lib/consoleOpenedItemMediaPreview';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import { CREATE_ISSUE_MAX_ATTEMPTS } from '../lib/createIssueWithRetry';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
@@ -941,6 +946,76 @@ const commitQueuedActionNow = (container: HTMLElement): void => {
 };
 
 describe('ConsolePage story-list create recovery', () => {
+  it('removes the cached media preview after a loaded route list confirms the opened item is gone', async () => {
+    let listResolve: (response: {
+      ok: boolean;
+      json: () => Promise<Record<string, unknown>>;
+    }) => void = () => {
+      throw new Error('list load resolver was not initialized');
+    };
+    const listLoad = new Promise<{
+      ok: boolean;
+      json: () => Promise<Record<string, unknown>>;
+    }>((resolve) => {
+      listResolve = resolve;
+    });
+    const fetchMock = jest.fn(async (url: string) => {
+      const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+      if (listMatch !== null && listMatch[1] === 'prs') return listLoad;
+      if (listMatch !== null) {
+        return {
+          ok: true,
+          json: async () => listPayload(listMatch[1]),
+        };
+      }
+      if (url === '/api/projects') {
+        return { ok: true, json: async () => ({ pjcodes: ['acme'] }) };
+      }
+      return { ok: true, json: async () => ({ body: '# body' }) };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    window.history.replaceState({}, '', '/projects/acme/prs#item/missing');
+    window.localStorage.setItem(
+      'preview-records',
+      JSON.stringify([
+        {
+          pageLocation: `${window.location.pathname}${window.location.hash}`,
+          viewportWidth: window.innerWidth,
+          media: [
+            {
+              kind: 'image',
+              source: '/api/img?url=missing',
+              left: 0,
+              top: 0,
+              width: 10,
+              height: 10,
+            },
+          ],
+        },
+      ]),
+    );
+    consoleOpenedItemMediaPreviewBeforeBundle(
+      'preview-records',
+      CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
+    );
+
+    render(<ConsolePage />);
+    expect(
+      document.getElementById(CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID),
+    ).not.toBeNull();
+
+    listResolve({
+      ok: true,
+      json: async () => ({ ...listPayload('prs'), items: [] }),
+    });
+
+    await waitFor(() => {
+      expect(
+        document.getElementById(CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID),
+      ).toBeNull();
+    });
+  });
+
   it('recovers unsent comment sends before loading comment drafts at startup', () => {
     render(<ConsolePage />);
     expect(
@@ -1915,6 +1990,28 @@ describe('ConsolePage', () => {
     expect(await view.findByRole('alert')).toHaveTextContent(
       'timer settings unavailable',
     );
+  });
+
+  it('does not warm stored videos of board items outside the active tab while no item is open', async () => {
+    const warmSpy = jest.spyOn(
+      consoleItemDetailPrefetch,
+      'warmStoredPendingConsoleItemVideos',
+    );
+    try {
+      const view = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(
+          view.getByText('Add serveConsole subcommand'),
+        ).toBeInTheDocument();
+      });
+      await waitFor(() => {
+        expect(warmSpy).toHaveBeenCalled();
+      });
+      const warmedUrls = warmSpy.mock.calls.flatMap(([urls]) => urls);
+      expect(warmedUrls).not.toContain('https://github.com/o/r/issues/866');
+    } finally {
+      warmSpy.mockRestore();
+    }
   });
 
   it('keeps typed text and the upload link in the originating task draft after navigation', async () => {

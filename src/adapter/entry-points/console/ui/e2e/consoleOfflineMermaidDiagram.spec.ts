@@ -14,7 +14,7 @@ test('renders a Mermaid diagram after reopening an item detail offline', async (
     await page.goto(harness.appRootUrl);
     await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
     await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
-    await page.getByRole('button', { name: 'Description' }).click();
+    await expandDescriptionOnceSettled(page);
 
     const diagram = page.frameLocator('iframe[title="Mermaid diagram"]');
     await expect(diagram.locator('svg')).toBeVisible();
@@ -145,7 +145,7 @@ const openDetailWithDiagrams = async (
 ): Promise<void> => {
   await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
   await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
-  await page.getByRole('button', { name: 'Description' }).click();
+  await expandDescriptionOnceSettled(page);
 };
 
 test('renders every diagram of an item detail after an offline reload', async ({
@@ -186,10 +186,7 @@ test('renders every diagram after leaving the item detail and coming back offlin
     await page.locator('.console-tab', { hasText: 'Todo by human' }).click();
     await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
     await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
-    const description = page.getByRole('button', { name: 'Description' });
-    if ((await description.getAttribute('aria-expanded')) !== 'true') {
-      await description.click();
-    }
+    await expandDescriptionOnceSettled(page);
 
     await expectBothDiagramsRendered(page);
     await expect(
@@ -241,10 +238,7 @@ test('renders every diagram after leaving the item detail and coming back offlin
     await page.locator('.console-tab', { hasText: 'Todo by human' }).click();
     await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
     await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
-    const description = page.getByRole('button', { name: 'Description' });
-    if ((await description.getAttribute('aria-expanded')) !== 'true') {
-      await description.click();
-    }
+    await expandDescriptionOnceSettled(page);
 
     await expectBothDiagramsRendered(page);
     await expect(

@@ -155,3 +155,42 @@ export const handleConsolePush = async (input: {
     );
   }
 };
+
+export type ConsoleNotificationClickWindowClient = {
+  url: string;
+  focus: () => Promise<unknown>;
+};
+
+export const handleConsoleNotificationClick = async (input: {
+  notification: { close: () => void };
+  scope: string;
+  clients: {
+    matchAll: (options: {
+      type: 'window';
+      includeUncontrolled: boolean;
+    }) => Promise<ConsoleNotificationClickWindowClient[]>;
+  };
+  openWindow: (url: string) => Promise<unknown>;
+}): Promise<void> => {
+  input.notification.close();
+  const consoleOrigin = new URL(input.scope).origin;
+  const windows = await input.clients.matchAll({
+    type: 'window',
+    includeUncontrolled: true,
+  });
+  const openWindowOfSameOrigin = windows.find(
+    (windowClient) => new URL(windowClient.url).origin === consoleOrigin,
+  );
+  if (openWindowOfSameOrigin !== undefined) {
+    try {
+      await openWindowOfSameOrigin.focus();
+      return;
+    } catch (error) {
+      console.warn(
+        'Console push notification could not focus the open console window:',
+        error,
+      );
+    }
+  }
+  await input.openWindow(input.scope);
+};
