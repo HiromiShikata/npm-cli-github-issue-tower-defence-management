@@ -22,8 +22,14 @@ const inMemoryQueue = (): RateLimitWriteQueue => {
     append: (item) => items.push(item),
     list: () => [...items],
     update: () => undefined,
-    remove: () => undefined,
-    deadLetter: () => undefined,
+    remove: (id) => {
+      const index = items.findIndex((item) => item.id === id);
+      if (index >= 0) items.splice(index, 1);
+    },
+    deadLetter: (id) => {
+      const index = items.findIndex((item) => item.id === id);
+      if (index >= 0) items.splice(index, 1);
+    },
   };
 };
 
@@ -137,6 +143,100 @@ describe('console rate-limit write method lists', () => {
 });
 
 describe('raw REST rate-limit responses', () => {
+  it.each([
+    {
+      methodName: 'updateStoryOptionColor',
+      methodNames: CONSOLE_RATE_LIMIT_WRITE_METHODS,
+      error: buildKyHttpError(
+        403,
+        {
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': '1792886460',
+        },
+        'API rate limit exceeded',
+      ),
+      expectedResetAt: '2026-10-25T00:01:00.000Z',
+    },
+    {
+      methodName: 'updateIssue',
+      methodNames: CONSOLE_RATE_LIMIT_WRITE_METHODS,
+      error: buildKyHttpError(
+        403,
+        {
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': '1792886460',
+        },
+        'API rate limit exceeded',
+      ),
+      expectedResetAt: '2026-10-25T00:01:00.000Z',
+    },
+    {
+      methodName: 'updateStoryList',
+      methodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+      error: buildKyHttpError(
+        403,
+        {
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': '1792886460',
+        },
+        'API rate limit exceeded',
+      ),
+      expectedResetAt: '2026-10-25T00:01:00.000Z',
+    },
+    {
+      methodName: 'updateStoryOptionColor',
+      methodNames: CONSOLE_RATE_LIMIT_WRITE_METHODS,
+      error: buildKyHttpError(403, { 'retry-after': '60' }),
+      expectedResetAt: '2026-10-25T00:01:00.000Z',
+    },
+    {
+      methodName: 'updateIssue',
+      methodNames: CONSOLE_RATE_LIMIT_WRITE_METHODS,
+      error: buildKyHttpError(403, { 'retry-after': '60' }),
+      expectedResetAt: '2026-10-25T00:01:00.000Z',
+    },
+    {
+      methodName: 'updateStoryList',
+      methodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+      error: buildKyHttpError(403, { 'retry-after': '60' }),
+      expectedResetAt: '2026-10-25T00:01:00.000Z',
+    },
+  ])(
+    'queues $methodName for a rate-limited REST response',
+    async ({ methodName, methodNames, error, expectedResetAt }) => {
+      const queue = inMemoryQueue();
+      const target = {
+        [methodName]: jest.fn().mockRejectedValue(error),
+      };
+      const wrapped = wrapWithRateLimitWriteQueue({
+        target,
+        methodNames,
+        tokenKey: 'https://github.com/acme/portal/issues/1',
+        queue,
+        now: () => new Date('2026-10-25T00:00:00.000Z'),
+        log: () => undefined,
+      });
+      const operation = () => wrapped[methodName]('issue-1', 'value');
+
+      const result: unknown =
+        methodName === 'updateIssue'
+          ? await invokeWithWriteContext(methodName, operation)
+          : await operation();
+
+      expect(result).toEqual({
+        ok: true,
+        queued: true,
+        queueEntryId: expect.any(String),
+      });
+      expect(queue.list()).toEqual([
+        expect.objectContaining({
+          method: methodName,
+          rateLimitResetAt: expectedResetAt,
+        }),
+      ]);
+    },
+  );
+
   it('queues every console rate-limit write on a primary rate limit', async () => {
     for (const methodName of allRateLimitMethods) {
       const queue = inMemoryQueue();
@@ -338,6 +438,7 @@ describe('project-field rate-limit writes', () => {
     'setDependedIssueUrl',
     'replaceDependedIssueUrlField',
     'clearProjectField',
+    'updateStoryList',
   ];
 
   it('queues every project-field write used by the console', () => {
@@ -381,6 +482,54 @@ describe('project-field rate-limit writes', () => {
       ]);
     },
   );
+});
+
+describe('story list rate-limit replay', () => {
+  it('replays updateStoryList once after the reset time and removes the queue entry', async () => {
+    const queue = inMemoryQueue();
+    const error = new GitHubRateLimitError(
+      'exhausted',
+      '2026-10-25T01:00:00.000Z',
+    );
+    const target = {
+      updateStoryList: jest.fn().mockRejectedValue(error),
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+      tokenKey: 'https://github.com/orgs/acme/projects/18',
+      queue,
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: () => undefined,
+    });
+    const originalArguments = ['project-item', ['story-a', 'story-b']];
+
+    await expect(wrapped.updateStoryList(...originalArguments)).resolves.toEqual(
+      expect.objectContaining({ ok: true, queued: true }),
+    );
+
+    const resendTarget = {
+      updateStoryList: jest.fn().mockResolvedValue(undefined),
+    };
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => resendTarget,
+      now: () => new Date('2026-10-25T01:00:00.000Z'),
+      log: () => undefined,
+    });
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => resendTarget,
+      now: () => new Date('2026-10-25T01:00:00.000Z'),
+      log: () => undefined,
+    });
+
+    expect(resendTarget.updateStoryList).toHaveBeenCalledTimes(1);
+    expect(resendTarget.updateStoryList).toHaveBeenCalledWith(
+      ...originalArguments,
+    );
+    expect(queue.list()).toEqual([]);
+  });
 });
 
 describe('all other console writes', () => {
