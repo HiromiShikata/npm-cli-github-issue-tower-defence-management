@@ -1742,8 +1742,10 @@ const operationErrorMessage = (error: unknown): string => {
 
 const postProcessConsoleOperationResponse = (
   response: ConsoleOperationResponse,
+  body: Record<string, unknown>,
 ): ConsoleOperationResponse => {
   if (
+    actionIdOfRequestBody(body) === null ||
     response.statusCode < 400 ||
     !isRecord(response.body) ||
     typeof response.body.rateLimitResetAt !== 'string'
@@ -2190,7 +2192,10 @@ const handleOperationApi = async (
               ),
             )
             .then((response) => {
-              const result = postProcessConsoleOperationResponse(response);
+              const result = postProcessConsoleOperationResponse(
+                response,
+                body,
+              );
               if (result.statusCode >= 400 && result.statusCode < 500) {
                 const errorMsg =
                   typeof result.body === 'object' &&
@@ -2275,6 +2280,7 @@ const handleOperationApi = async (
     } catch (error) {
       const result = postProcessConsoleOperationResponse(
         consoleOperationFailureResponse(options, requestPath, body, error),
+        body,
       );
       statusCode = result.statusCode;
       return result;
