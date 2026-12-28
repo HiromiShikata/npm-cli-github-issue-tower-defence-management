@@ -207,7 +207,9 @@ describe('RevertOrphanedPreparationUseCase', () => {
       createComment: jest.fn().mockResolvedValue(undefined),
     };
     mockLocalCommandRunner = {
-      runCommand: jest.fn(),
+      runCommand: jest
+        .fn()
+        .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
       spawnInteractive: jest.fn(),
     };
     useCase = new RevertOrphanedPreparationUseCase(
@@ -4817,7 +4819,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
       `${logDirectory}/user_repo_10_${timestamp}.log`;
     const refusedLine =
       'CPU load average (58.74) above ceiling (nproc=12 x threshold=3); retry after 30 s; exiting without starting a worker';
-    const finishedLine = 'Claude command finished with exit code: 143';
+    const finishedLine = 'Claude command finished with exit code: 1';
 
     const dispatchingRunner = (params: {
       configuredCheckExitCode: number;
