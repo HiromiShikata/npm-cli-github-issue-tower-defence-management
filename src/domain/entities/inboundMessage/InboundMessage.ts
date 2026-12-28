@@ -11,6 +11,7 @@ export type InboundMessage = {
   sentAtIso: string;
   subject: string;
   body: string;
+  toAddresses?: string[];
   autoSubmitted?: string;
   hasSenderUnsubscribeHeader?: boolean;
   originalHeaderText?: string;
