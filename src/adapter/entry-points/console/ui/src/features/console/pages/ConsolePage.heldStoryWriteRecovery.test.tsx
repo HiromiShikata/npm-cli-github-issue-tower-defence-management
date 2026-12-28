@@ -123,6 +123,10 @@ type FetchState = {
   failedStoryListFetchRequests?: number;
   storyListFetchRequests?: number;
   serverRevision?: number;
+  failStoryListFetchAfterAddAccepted?: boolean;
+  failStoryListFetchAfterAddAcceptedOnAccept?: boolean;
+  failStoryListFetchAfterRenameAcceptedOnline?: boolean;
+  failStoryListFetchAfterRenameAcceptedOnlineOnAccept?: boolean;
   failStoryListFetchAfterRenameAccepted?: boolean;
   failStoryListFetchAfterRenameAcceptedOnAccept?: boolean;
 };
@@ -149,6 +153,9 @@ const installFetch = (state: FetchState): jest.Mock => {
           };
           state.serverStories = [...state.serverStories, story];
           state.serverRevision = (state.serverRevision ?? 1) + 1;
+          if (state.failStoryListFetchAfterAddAcceptedOnAccept) {
+            state.failStoryListFetchAfterAddAccepted = true;
+          }
           state.requests.push({ url, body });
           return state.addResponse === 'stories'
             ? response({
@@ -176,6 +183,9 @@ const installFetch = (state: FetchState): jest.Mock => {
               : story,
           );
           state.serverRevision = (state.serverRevision ?? 1) + 1;
+          if (state.failStoryListFetchAfterRenameAcceptedOnlineOnAccept) {
+            state.failStoryListFetchAfterRenameAcceptedOnline = true;
+          }
           if (state.failStoryListFetchAfterRenameAcceptedOnAccept) {
             state.failStoryListFetchAfterRenameAccepted = true;
           }
@@ -203,7 +213,12 @@ const installFetch = (state: FetchState): jest.Mock => {
       }
       if (url === '/api/projects') return response({ pjcodes: ['demo'] });
       if (url.endsWith('/list.json')) {
-        if (state.failNextStoryListFetch && url.includes('/stories/')) {
+        if (
+          (state.failNextStoryListFetch ||
+            state.failStoryListFetchAfterAddAccepted ||
+            state.failStoryListFetchAfterRenameAcceptedOnline) &&
+          url.includes('/stories/')
+        ) {
           state.failNextStoryListFetch = false;
           state.storyListFetchRequests =
             (state.storyListFetchRequests ?? 0) + 1;
@@ -216,6 +231,8 @@ const installFetch = (state: FetchState): jest.Mock => {
       if (url.includes('/lists')) {
         state.storyListFetchRequests = (state.storyListFetchRequests ?? 0) + 1;
         if (
+          state.failStoryListFetchAfterAddAccepted ||
+          state.failStoryListFetchAfterRenameAcceptedOnline ||
           state.failStoryListFetchAfterRenameAccepted ||
           state.failNextStoryListFetch
         ) {
@@ -531,6 +548,92 @@ describe('ConsolePage story write recovery', () => {
           newName: 'Delivered rename',
         }),
       }),
+    );
+  });
+
+  it('drops an online add overlay when the following story list fetch fails', async () => {
+    mockConnectivityControls.online = true;
+    const state: FetchState = {
+      serverStories: [...initialStories],
+      requests: [],
+      attemptedRequests: [],
+      addResponse: 'empty',
+      rejectWrites: false,
+      renameNetworkFailure: false,
+      failStoryListFetchAfterAddAcceptedOnAccept: true,
+    };
+    const view = await renderStories(state);
+    jest.useFakeTimers();
+    await submitAdd(view, 'Accepted online story');
+    await deliverQueuedWrites();
+    await waitFor(
+      () =>
+        expect(
+          state.requests.filter(({ url }) => url === '/api/addstory'),
+        ).toHaveLength(1),
+      { timeout: 10000 },
+    );
+    await waitFor(
+      () => expect(state.failedStoryListFetchRequests ?? 0).toBeGreaterThan(0),
+      { timeout: 10000 },
+    );
+    expect(view.queryByText('Accepted online story')).toBeNull();
+
+    state.failStoryListFetchAfterAddAccepted = false;
+    view.unmount();
+    const refreshedView = await renderStories(state);
+    await waitFor(
+      () =>
+        expect(refreshedView.getAllByText('Accepted online story')).toHaveLength(
+          1,
+        ),
+      { timeout: 10000 },
+    );
+    const addedRow = storyRow(refreshedView, 'Accepted online story');
+    fireEvent.click(
+      within(addedRow).getByRole('button', { name: 'More options' }),
+    );
+    expect(refreshedView.getByRole('menuitem', { name: 'Rename' })).toBeEnabled();
+  });
+
+  it('drops an online rename overlay when the following story list fetch fails', async () => {
+    mockConnectivityControls.online = true;
+    const state: FetchState = {
+      serverStories: [...initialStories],
+      requests: [],
+      attemptedRequests: [],
+      addResponse: 'empty',
+      rejectWrites: false,
+      renameNetworkFailure: false,
+      failStoryListFetchAfterRenameAcceptedOnlineOnAccept: true,
+    };
+    const view = await renderStories(state);
+    jest.useFakeTimers();
+    await submitRename(view, 'Existing story', 'Accepted online rename');
+    await deliverQueuedWrites();
+    await waitFor(
+      () =>
+        expect(
+          state.requests.filter(({ url }) => url === '/api/renamestory'),
+        ).toHaveLength(1),
+      { timeout: 10000 },
+    );
+    await waitFor(
+      () => expect(state.failedStoryListFetchRequests ?? 0).toBeGreaterThan(0),
+      { timeout: 10000 },
+    );
+    expect(view.queryByText('Accepted online rename')).toBeNull();
+    expect(view.getByText('Existing story')).toBeInTheDocument();
+
+    state.failStoryListFetchAfterRenameAcceptedOnline = false;
+    view.unmount();
+    const refreshedView = await renderStories(state);
+    await waitFor(
+      () =>
+        expect(refreshedView.getAllByText('Accepted online rename')).toHaveLength(
+          1,
+        ),
+      { timeout: 10000 },
     );
   });
 
