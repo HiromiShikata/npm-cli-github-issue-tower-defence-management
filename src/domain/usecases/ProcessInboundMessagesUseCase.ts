@@ -104,6 +104,7 @@ import {
 } from '../services/inboundMessage/inboundOwnerReplyTask';
 import {
   counterpartyKeysOfInboundMessage,
+  counterpartyRecordCandidatesOf,
   counterpartyRecordOwnerIssueUrls,
   type CounterpartyRecordTask,
 } from '../services/inboundMessage/inboundCounterpartyKey';
@@ -390,6 +391,7 @@ type InboundCandidateResult = {
   trustedSentThreadMatch: boolean;
   phoneMatchUrls: string[];
   sentRecordTasks: CandidateTask[];
+  rankedCounterpartyTasks: CandidateTask[];
   trustedCounterpartyOwnerUrl?: string;
 };
 
@@ -443,6 +445,10 @@ export class ProcessInboundMessagesUseCase {
     const trustedSentThreadMatchByMessageKey = new Map<string, boolean>();
     const phoneTaskUrlsByMessageKey = new Map<string, string[]>();
     const sentRecordTasksByMessageKey = new Map<string, CandidateTask[]>();
+    const rankedCounterpartyTasksByMessageKey = new Map<
+      string,
+      CandidateTask[]
+    >();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const deferredProcessedMessageKeys = new Set<string>();
     const pendingRetryMessageKeys =
@@ -923,6 +929,10 @@ export class ProcessInboundMessagesUseCase {
               candidateResult.phoneMatchUrls,
             );
           sentRecordTasksByMessageKey.set(messageKey, partyResult.tasks);
+          rankedCounterpartyTasksByMessageKey.set(
+            messageKey,
+            candidateResult.rankedCounterpartyTasks,
+          );
           aiItems.push(candidateItem);
         } catch (error) {
           if (error instanceof InboundSearchRateLimitError) {
@@ -965,6 +975,7 @@ export class ProcessInboundMessagesUseCase {
             trustedSentThreadMatchByMessageKey,
             phoneTaskUrlsByMessageKey,
             sentRecordTasksByMessageKey,
+            rankedCounterpartyTasksByMessageKey,
             ownerReplyTaskUrlByThread,
             input.reserveNewTask,
             input.releaseNewTaskReservation,
@@ -1280,8 +1291,55 @@ export class ProcessInboundMessagesUseCase {
         ),
       ]),
     ].sort();
+    const rankedCounterpartyRecords = counterpartyRecordCandidatesOf(
+      message,
+      recordedCounterpartyTasks,
+      ownMailboxDomains,
+    );
+    const rankedCounterpartyIssueUrls = new Set(
+      rankedCounterpartyRecords.map((candidate) => candidate.issueUrl),
+    );
+    const rankedCounterpartyCandidates: CandidateTask[] =
+      rankedCounterpartyRecords.flatMap((candidate) => {
+        const task = counterpartyTasks.find(
+          (counterpartyTask) =>
+            counterpartyTask.issueUrl === candidate.issueUrl,
+        );
+        return task === undefined
+          ? []
+          : [
+              {
+                issueUrl: task.issueUrl,
+                title: task.title ?? '',
+                counterpartySendRecordRank: candidate.sendRecordRank,
+                ...(task.labels === undefined ? {} : { labels: task.labels }),
+              },
+            ];
+      });
+    const candidateLimitApplied = (tasks: CandidateTask[]): CandidateTask[] => {
+      const ranked = tasks.filter(
+        (task) => task.counterpartySendRecordRank !== undefined,
+      );
+      const unranked = tasks.filter(
+        (task) => task.counterpartySendRecordRank === undefined,
+      );
+      return [
+        ...ranked,
+        ...unranked.slice(
+          0,
+          Math.max(
+            0,
+            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE - ranked.length,
+          ),
+        ),
+      ];
+    };
     const counterpartyCandidates: CandidateTask[] = counterpartyTasks
-      .filter((task) => counterpartyOwnerUrls.includes(task.issueUrl))
+      .filter(
+        (task) =>
+          counterpartyOwnerUrls.includes(task.issueUrl) &&
+          !rankedCounterpartyIssueUrls.has(task.issueUrl),
+      )
       .map((task) => ({
         issueUrl: task.issueUrl,
         title: task.title ?? '',
@@ -1322,6 +1380,7 @@ export class ProcessInboundMessagesUseCase {
           trustedSentThreadMatch: true,
           phoneMatchUrls: [],
           sentRecordTasks,
+          rankedCounterpartyTasks: rankedCounterpartyCandidates,
           trustedCounterpartyOwnerUrl: issueUrl,
         };
     }
@@ -1624,16 +1683,19 @@ export class ProcessInboundMessagesUseCase {
       return {
         item: {
           message,
-          candidates: filteredRecordingThreadTasks.slice(
-            0,
-            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
-          ),
+          candidates: [
+            ...rankedCounterpartyCandidates,
+            ...filteredRecordingThreadTasks.filter(
+              (task) => !rankedCounterpartyIssueUrls.has(task.issueUrl),
+            ),
+          ],
         },
         singleThreadMatchUrl: null,
         singleThreadMatchIsActual: false,
         trustedSentThreadMatch: false,
         phoneMatchUrls: [],
         sentRecordTasks,
+        rankedCounterpartyTasks: rankedCounterpartyCandidates,
       };
     const threadMatchedWithRootSentRecords = mergeCandidateTasks(
       threadMatched,
@@ -1645,6 +1707,7 @@ export class ProcessInboundMessagesUseCase {
       threadMatchedWithRootSentRecords,
     );
     let initialCandidates = mergeCandidateTasks(
+      rankedCounterpartyCandidates,
       filteredThreadMatched,
       sentRecordTasks,
       counterpartyCandidates,
@@ -1656,16 +1719,14 @@ export class ProcessInboundMessagesUseCase {
       return {
         item: {
           message,
-          candidates: initialCandidates.slice(
-            0,
-            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
-          ),
+          candidates: candidateLimitApplied(initialCandidates),
         },
         singleThreadMatchUrl: null,
         singleThreadMatchIsActual: false,
         trustedSentThreadMatch: false,
         phoneMatchUrls: [],
         sentRecordTasks,
+        rankedCounterpartyTasks: rankedCounterpartyCandidates,
       };
     const identifierMatchedTasks = mergeCandidateTasks(
       await identifierCandidates(),
@@ -1695,6 +1756,7 @@ export class ProcessInboundMessagesUseCase {
     filteredThreadMatched =
       conversationOccurrenceDateCandidatesOf(trustedThreadMatched);
     initialCandidates = mergeCandidateTasks(
+      rankedCounterpartyCandidates,
       filteredThreadMatched,
       sentRecordTasks,
       counterpartyCandidates,
@@ -1716,21 +1778,20 @@ export class ProcessInboundMessagesUseCase {
         trustedSentThreadMatch: true,
         phoneMatchUrls: [],
         sentRecordTasks,
+        rankedCounterpartyTasks: rankedCounterpartyCandidates,
       };
     if (initialCandidates.length >= INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE)
       return {
         item: {
           message,
-          candidates: initialCandidates.slice(
-            0,
-            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
-          ),
+          candidates: candidateLimitApplied(initialCandidates),
         },
         singleThreadMatchUrl: null,
         singleThreadMatchIsActual: false,
         trustedSentThreadMatch: false,
         phoneMatchUrls: [],
         sentRecordTasks,
+        rankedCounterpartyTasks: rankedCounterpartyCandidates,
       };
     const identifierMatch =
       identifierMatchedTasks.length === 1 ? identifierMatchedTasks[0] : null;
@@ -1755,8 +1816,10 @@ export class ProcessInboundMessagesUseCase {
         trustedSentThreadMatch: trustedSentThreadMessage,
         phoneMatchUrls: [],
         sentRecordTasks,
+        rankedCounterpartyTasks: rankedCounterpartyCandidates,
       };
     const candidates = mergeCandidateTasks(
+      rankedCounterpartyCandidates,
       filteredThreadMatched,
       sentRecordTasks,
       counterpartyCandidates,
@@ -1847,6 +1910,7 @@ export class ProcessInboundMessagesUseCase {
         ? extraTermMatchedTasks.map((task) => task.issueUrl)
         : [],
       sentRecordTasks,
+      rankedCounterpartyTasks: rankedCounterpartyCandidates,
     };
   }
 
@@ -1871,6 +1935,7 @@ export class ProcessInboundMessagesUseCase {
     trustedSentThreadMatchByMessageKey: Map<string, boolean>,
     phoneTaskUrlsByMessageKey: Map<string, string[]>,
     sentRecordTasksByMessageKey: Map<string, CandidateTask[]>,
+    rankedCounterpartyTasksByMessageKey: Map<string, CandidateTask[]>,
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
@@ -2204,6 +2269,7 @@ export class ProcessInboundMessagesUseCase {
           threadMatchIsActualByMessageKey.get(messageKey) ?? false,
           trustedSentThreadMatchByMessageKey.get(messageKey) ?? false,
           phoneTaskUrlsByMessageKey.get(messageKey) ?? [],
+          rankedCounterpartyTasksByMessageKey.get(messageKey) ?? [],
           ownerReplyTaskUrlByThread,
           reserveNewTask,
           releaseNewTaskReservation,
@@ -2591,6 +2657,7 @@ export class ProcessInboundMessagesUseCase {
     threadMatchIsActual: boolean,
     trustedSentThreadMatch: boolean,
     phoneTaskUrls: string[],
+    rankedCounterpartyTasks: CandidateTask[],
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
@@ -2630,6 +2697,23 @@ export class ProcessInboundMessagesUseCase {
       };
     }
     if (judgement.category === 'action') {
+      if (
+        judgement.destination.kind === 'newTask' &&
+        rankedCounterpartyTasks.length > 0
+      ) {
+        const destination = rankedCounterpartyTasks[0];
+        await this.dependencies.taskRepository.commentOnTask(
+          destination.issueUrl,
+          inboundTaskCommentBodyOf(message),
+        );
+        onGithubWritten?.(messageKey);
+        await this.clearNextActionAfterRecord(destination.issueUrl);
+        return {
+          outcome: 'threadMatchedWoken',
+          issueUrl: destination.issueUrl,
+          createdTask: false,
+        };
+      }
       const ownerHeldIssueUrl =
         threadTaskUrl ??
         (judgement.destination.kind === 'existingTask'
