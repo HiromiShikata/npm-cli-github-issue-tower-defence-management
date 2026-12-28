@@ -59,7 +59,8 @@ const repositoryOf = (input: {
   commentOnTask: input.commentOnTask,
   createTask: input.createTask,
   searchOpenTasksCreatedFromInboundSince:
-    input.searchOpenTasksCreatedFromInboundSince ?? jest.fn(async () => []),
+    input.searchOpenTasksCreatedFromInboundSince ??
+    jest.fn(async () => ({ tasks: [], commentLookupFailures: [] })),
 });
 
 const processedStateRepository = (): InboundProcessedStateRepository => ({
@@ -167,16 +168,19 @@ describe('ProcessInboundMessagesUseCase same sender in the same conversation', (
       taskRepository: repositoryOf({
         createTask,
         commentOnTask,
-        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => [
-          {
-            issueUrl: ISSUE_URL,
-            title: 'Earlier sign-in task',
-            body: inboundTaskBody({
-              senderAddress: 'service@example.com',
-              conversationId: 'thread-a',
-            }),
-          },
-        ]),
+        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+          tasks: [
+            {
+              issueUrl: ISSUE_URL,
+              title: 'Earlier sign-in task',
+              body: inboundTaskBody({
+                senderAddress: 'service@example.com',
+                conversationId: 'thread-a',
+              }),
+            },
+          ],
+          commentLookupFailures: [],
+        })),
       }),
     });
 
@@ -207,16 +211,19 @@ describe('ProcessInboundMessagesUseCase same sender in the same conversation', (
       taskRepository: repositoryOf({
         createTask,
         commentOnTask,
-        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => [
-          {
-            issueUrl: ISSUE_URL,
-            title: 'Earlier sign-in task',
-            body: inboundTaskBody({
-              senderAddress: 'service@example.com',
-              conversationId: 'thread-a',
-            }),
-          },
-        ]),
+        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+          tasks: [
+            {
+              issueUrl: ISSUE_URL,
+              title: 'Earlier sign-in task',
+              body: inboundTaskBody({
+                senderAddress: 'service@example.com',
+                conversationId: 'thread-a',
+              }),
+            },
+          ],
+          commentLookupFailures: [],
+        })),
       }),
     });
 
@@ -247,16 +254,19 @@ describe('ProcessInboundMessagesUseCase same sender in the same conversation', (
       taskRepository: repositoryOf({
         createTask,
         commentOnTask,
-        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => [
-          {
-            issueUrl: ISSUE_URL,
-            title: 'Earlier sign-in task',
-            body: inboundTaskBody({
-              senderAddress: 'service@example.com',
-              conversationId: 'thread-a',
-            }),
-          },
-        ]),
+        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+          tasks: [
+            {
+              issueUrl: ISSUE_URL,
+              title: 'Earlier sign-in task',
+              body: inboundTaskBody({
+                senderAddress: 'service@example.com',
+                conversationId: 'thread-a',
+              }),
+            },
+          ],
+          commentLookupFailures: [],
+        })),
       }),
     });
 
@@ -305,16 +315,19 @@ describe('ProcessInboundMessagesUseCase same sender in the same conversation', (
       taskRepository: repositoryOf({
         createTask,
         commentOnTask,
-        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => [
-          {
-            issueUrl: ISSUE_URL,
-            title: 'Earlier sign-in task',
-            body: inboundTaskBody({
-              senderAddress: 'service@example.com',
-              conversationId: 'thread-a',
-            }),
-          },
-        ]),
+        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+          tasks: [
+            {
+              issueUrl: ISSUE_URL,
+              title: 'Earlier sign-in task',
+              body: inboundTaskBody({
+                senderAddress: 'service@example.com',
+                conversationId: 'thread-a',
+              }),
+            },
+          ],
+          commentLookupFailures: [],
+        })),
       }),
     });
 

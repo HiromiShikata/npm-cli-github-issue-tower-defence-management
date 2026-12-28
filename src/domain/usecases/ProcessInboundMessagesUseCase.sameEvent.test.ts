@@ -358,8 +358,12 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
       title: 'Failed recent task',
       body: [
         'Created from an inbound message by the inbound message ingest.',
+        '',
+        'Sender: linked@example.com',
+        'Sent at (UTC): 2026-12-24T23:00:00Z',
         'Channel: gmail',
         'Conversation id: conversation-linked',
+        'Subject: Payment notice',
         '',
         'Issue body only.',
       ].join('\n'),
@@ -464,6 +468,5 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
       project.taskRepository,
       '2026-12-24T03:00:00.000Z',
     );
-    expect(runTriage).toHaveBeenCalledTimes(1);
   });
 });

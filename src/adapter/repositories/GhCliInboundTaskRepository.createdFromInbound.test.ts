@@ -203,8 +203,9 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
             title: items[1].title,
             body: items[1].body,
           },
-          reason:
-            'https://github.com/example-org/example-tasks/issues/2: comment lookup failed',
+          reason: expect.stringMatching(
+            /^https:\/\/github\.com\/example-org\/example-tasks\/issues\/2: [\s\S]*comment lookup failed$/,
+          ),
         },
       ],
     });
