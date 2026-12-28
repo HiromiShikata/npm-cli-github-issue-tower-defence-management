@@ -6,6 +6,7 @@ const storyClosedOverlayCache = new WeakMap<
   {
     overlay: ConsoleOverlay;
     storiesGeneratedAt: string | null;
+    closedItemKeys: string;
     result: ConsoleStoryEntry;
   }
 >();
@@ -26,9 +27,10 @@ export const consoleStoryEntriesWithClosedOverlay = (
       return cached.result;
     }
     const items = story.items ?? [];
-    const closedItemIndexes = new Set<number>();
-    items.forEach((item, itemIndex) => {
-      const entry = overlay[overlayKeyForItem(item)];
+    const closedItemKeys = new Set<string>();
+    items.forEach((item) => {
+      const itemKey = overlayKeyForItem(item);
+      const entry = overlay[itemKey];
       const closedAtMs = entry?.closedAtMs;
       const hasCloseTime =
         typeof closedAtMs === 'number' && Number.isFinite(closedAtMs);
@@ -40,11 +42,21 @@ export const consoleStoryEntriesWithClosedOverlay = (
       if (!shouldApply || item.isClosed === true) {
         return;
       }
-      closedItemIndexes.add(itemIndex);
+      closedItemKeys.add(itemKey);
     });
+    const closedItemsSignature = JSON.stringify([...closedItemKeys].sort());
+    if (cached?.closedItemKeys === closedItemsSignature) {
+      storyClosedOverlayCache.set(story, {
+        overlay,
+        storiesGeneratedAt,
+        closedItemKeys: closedItemsSignature,
+        result: cached.result,
+      });
+      return cached.result;
+    }
     let openItemCount = story.openItemCount;
-    const processedItems = items.map((item, itemIndex) => {
-      if (!closedItemIndexes.has(itemIndex)) {
+    const processedItems = items.map((item) => {
+      if (!closedItemKeys.has(overlayKeyForItem(item))) {
         return { ...item, isClosed: item.isClosed };
       }
       openItemCount = Math.max(0, openItemCount - 1);
@@ -54,6 +66,7 @@ export const consoleStoryEntriesWithClosedOverlay = (
     storyClosedOverlayCache.set(story, {
       overlay,
       storiesGeneratedAt,
+      closedItemKeys: closedItemsSignature,
       result,
     });
     return result;
