@@ -1546,7 +1546,7 @@ export const ConsolePage = () => {
     stories: ConsoleStoryEntry[];
   } | null>(null);
   const [pendingStoryWrites, setPendingStoryWrites] = useState<
-    { id: string; write: ConsoleStoryWrite }[]
+    { id: string; actionId: string; write: ConsoleStoryWrite }[]
   >([]);
   const pendingStoryWritesRef = useRef(pendingStoryWrites);
   pendingStoryWritesRef.current = pendingStoryWrites;
@@ -2654,11 +2654,6 @@ export const ConsolePage = () => {
     ],
   );
 
-  const applyStoryListFromServer = useCallback(async (): Promise<void> => {
-    await refreshSingleTab('stories');
-    setLocalStoryEntriesOverride(null);
-  }, [refreshSingleTab]);
-
   const showStoryEntriesAtOnce = useCallback(
     (stories: ConsoleStoryEntry[]): void => {
       setLocalStoryEntriesOverride({
@@ -2668,6 +2663,36 @@ export const ConsolePage = () => {
       });
     },
     [pjcode],
+  );
+
+  const applyStoryListFromServer = useCallback(async (): Promise<void> => {
+    if (pjcode === null) return;
+    const refreshedStoryList = await fetchConsoleProjectCreateOptions(pjcode);
+    showStoryEntriesAtOnce(refreshedStoryList.storyEntries);
+  }, [pjcode, showStoryEntriesAtOnce]);
+
+  useEffect(
+    () =>
+      subscribeConsoleActionDelivered((action) => {
+        const deliveredPendingWrite = pendingStoryWritesRef.current.find(
+          (pendingWrite) => pendingWrite.actionId === action.id,
+        );
+        if (deliveredPendingWrite === undefined) return;
+        const remainingPendingWrites = pendingStoryWritesRef.current.filter(
+          (pendingWrite) => pendingWrite.id !== deliveredPendingWrite.id,
+        );
+        pendingStoryWritesRef.current = remainingPendingWrites;
+        setPendingStoryWrites(remainingPendingWrites);
+        if (remainingPendingWrites.length === 0) {
+          void applyStoryListFromServer().catch((error: unknown) => {
+            console.error(
+              'Failed to refresh stories after delivered write:',
+              error,
+            );
+          });
+        }
+      }),
+    [applyStoryListFromServer],
   );
 
   const storyCommitChainRef = useRef(Promise.resolve());
@@ -2701,11 +2726,11 @@ export const ConsolePage = () => {
       if (write !== null) {
         pendingStoryWritesRef.current = [
           ...pendingStoryWritesRef.current,
-          { id: pendingWriteId, write },
+          { id: pendingWriteId, actionId, write },
         ];
         setPendingStoryWrites((previous) => [
           ...previous,
-          { id: pendingWriteId, write },
+          { id: pendingWriteId, actionId, write },
         ]);
       }
       const removePendingWrite = (): void => {
@@ -2768,8 +2793,6 @@ export const ConsolePage = () => {
                       refreshError,
                     );
                   }
-                } else {
-                  removePendingWrite();
                 }
                 throw error;
               }
@@ -2791,6 +2814,7 @@ export const ConsolePage = () => {
             id: actionId,
           },
         ],
+        revertOptimistic: removePendingWrite,
         onUncommitted: (outcome) => {
           if (outcome.status === 'undone' || outcome.status === 'failed') {
             removePendingWrite();
