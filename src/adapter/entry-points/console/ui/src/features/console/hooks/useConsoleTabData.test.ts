@@ -68,8 +68,42 @@ describe('useConsoleTabData device copy and delta sync', () => {
     cleanup();
   });
 
-  it('refreshes every 60 seconds', () => {
-    expect(CONSOLE_TAB_REFRESH_INTERVAL_MS).toBe(60000);
+  it('refreshes the lists again 45 seconds after the previous refresh', async () => {
+    jest.useFakeTimers();
+    const calls: FetchCall[] = [];
+    global.fetch = serveLists(calls, () =>
+      fullPrsResponse(11, 'Updated'),
+    ) as unknown as typeof fetch;
+
+    const { result, unmount } = renderHook(() => useConsoleTabData('acme'));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const initialListCallCount = calls.filter(({ url }) =>
+      url.includes('/lists'),
+    ).length;
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(44_000);
+    });
+    expect(calls.filter(({ url }) => url.includes('/lists'))).toHaveLength(
+      initialListCallCount,
+    );
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1_000);
+      await jest.advanceTimersByTimeAsync(0);
+    });
+
+    expect(CONSOLE_TAB_REFRESH_INTERVAL_MS).toBe(45_000);
+    expect(
+      calls.filter(({ url }) => url.includes('/lists')).length,
+    ).toBeGreaterThan(initialListCallCount);
+    unmount();
+    jest.useRealTimers();
   });
 
   it('renders the device copy before the network answers', async () => {

@@ -76,6 +76,18 @@ afterEach(() => {
 });
 
 describe('console development board', () => {
+  it('lists no recent issue updates without throwing', async () => {
+    const board = createConsoleDevBoard({
+      pjcode: 'dev',
+      consoleDataOutputDir: createTemporaryDirectory(),
+      devLogin: 'developer',
+    });
+    const repository = createConsoleDevIssueRepository(board);
+    await expect(
+      repository.listRecentlyUpdatedIssues('acme/tasks', null),
+    ).resolves.toEqual([]);
+  });
+
   it('returns the same found issue as getIssueByUrl for a write pre-read', async () => {
     const board = createConsoleDevBoard({
       pjcode: 'dev',

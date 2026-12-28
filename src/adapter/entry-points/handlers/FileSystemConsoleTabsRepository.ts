@@ -5,6 +5,7 @@ import type {
   ConsoleTabName,
 } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
 import type { ConsoleTabsRepository } from '../../../domain/usecases/adapter-interfaces/ConsoleTabsRepository';
+import type { IssueUpdate } from '../../../domain/entities/IssueUpdate';
 import {
   CONSOLE_LIST_TAB_NAMES,
   sortByStoryOrder,
@@ -12,6 +13,45 @@ import {
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
+
+type ConsoleTabListFileMetadata = {
+  inode: string;
+  size: string;
+  modifiedAtNanoseconds: string;
+};
+
+type CachedConsoleTabList = {
+  metadata: ConsoleTabListFileMetadata;
+  value: Record<string, unknown>;
+};
+
+const consoleTabListCache = new Map<string, CachedConsoleTabList>();
+
+const getConsoleTabListFileMetadata = (
+  filePath: string,
+): ConsoleTabListFileMetadata | null => {
+  try {
+    const stats = fs.statSync(filePath, { bigint: true });
+    return {
+      inode: stats.ino.toString(),
+      size: stats.size.toString(),
+      modifiedAtNanoseconds: stats.mtimeNs.toString(),
+    };
+  } catch (error) {
+    if (!isMissingFileError(error)) {
+      console.error(`Failed to read ${filePath}`, error);
+    }
+    return null;
+  }
+};
+
+const hasSameConsoleTabListFileMetadata = (
+  left: ConsoleTabListFileMetadata,
+  right: ConsoleTabListFileMetadata,
+): boolean =>
+  left.inode === right.inode &&
+  left.size === right.size &&
+  left.modifiedAtNanoseconds === right.modifiedAtNanoseconds;
 
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -28,7 +68,103 @@ const readTabListJson = (filePath: string): Record<string, unknown> | null => {
       return null;
     }
     return parsed;
-  } catch {
+  } catch (error) {
+    if (!isMissingFileError(error))
+      console.error(`Failed to read ${filePath}`, error);
+    return null;
+  }
+};
+
+export const readConsoleTabListJson = (
+  filePath: string,
+): Record<string, unknown> | null => {
+  const metadata = getConsoleTabListFileMetadata(filePath);
+  const cached = consoleTabListCache.get(filePath);
+  if (
+    metadata !== null &&
+    cached !== undefined &&
+    hasSameConsoleTabListFileMetadata(cached.metadata, metadata)
+  ) {
+    return structuredClone(cached.value);
+  }
+  if (metadata === null) {
+    consoleTabListCache.delete(filePath);
+    return null;
+  }
+  try {
+    const raw = fs.readFileSync(filePath, 'utf-8');
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      !isRecord(parsed) ||
+      (!Array.isArray(parsed.items) && !Array.isArray(parsed.stories))
+    ) {
+      throw new Error('Expected a console tab list');
+    }
+    consoleTabListCache.set(filePath, {
+      metadata,
+      value: structuredClone(parsed),
+    });
+    return structuredClone(parsed);
+  } catch (error) {
+    if (!isMissingFileError(error))
+      console.error(`Failed to read ${filePath}`, error);
+    consoleTabListCache.delete(filePath);
+    return null;
+  }
+};
+
+const isMissingFileError = (error: unknown): boolean =>
+  isRecord(error) && error.code === 'ENOENT';
+
+const issueUpdateWatermarksFileName = '.issue-update-watermarks.json';
+const consoleWriteLockFileName = '.console-list-write.lock';
+const consoleWriteLockStaleTimeoutMs = 30 * 1000;
+
+const tryCreateConsoleWriteLock = (lockPath: string): boolean => {
+  try {
+    const fileDescriptor = fs.openSync(
+      lockPath,
+      fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY,
+    );
+    fs.closeSync(fileDescriptor);
+    return true;
+  } catch (error) {
+    if (isRecord(error) && error.code === 'EEXIST') return false;
+    throw error;
+  }
+};
+
+const acquireConsoleWriteLockForPatch = (lockPath: string): boolean => {
+  if (tryCreateConsoleWriteLock(lockPath)) return true;
+  try {
+    const stat = fs.statSync(lockPath);
+    if (Date.now() - stat.mtimeMs < consoleWriteLockStaleTimeoutMs) {
+      return false;
+    }
+    fs.unlinkSync(lockPath);
+  } catch (error) {
+    if (!isMissingFileError(error)) throw error;
+  }
+  return tryCreateConsoleWriteLock(lockPath);
+};
+
+const readIssueUpdateWatermarks = (
+  filePath: string,
+): Record<string, string> | null => {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    if (!isRecord(parsed)) throw new Error('Expected an object');
+    const watermarks: Record<string, string> = {};
+    for (const [repositoryNameWithOwner, value] of Object.entries(parsed)) {
+      if (typeof value === 'string') {
+        watermarks[repositoryNameWithOwner] = value;
+      }
+    }
+    return watermarks;
+  } catch (error) {
+    if (!isMissingFileError(error)) {
+      console.error(`Failed to read ${filePath}`, error);
+    }
     return null;
   }
 };
@@ -49,8 +185,10 @@ const clearProjectItemIdFromDoneJson = (
         );
       }
     }
-  } catch {
-    // File does not exist; start with empty list
+  } catch (error) {
+    if (!isMissingFileError(error)) {
+      console.error(`Failed to read ${doneFilePath}`, error);
+    }
   }
   writeJsonAtomic(doneFilePath, {
     projectItemIds: existingIds.filter((id) => id !== projectItemId),
@@ -89,6 +227,126 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
     private readonly consoleDataOutputDir: string,
     private readonly pjcode: string,
   ) {}
+
+  listRepositoryNamesWithOwner = (): string[] => {
+    const repositories = new Set<string>();
+    for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+      const filePath = path.join(
+        this.consoleDataOutputDir,
+        this.pjcode,
+        tabName,
+        'list.json',
+      );
+      const existing = readConsoleTabListJson(filePath);
+      if (existing === null) continue;
+      const collect = (value: unknown): void => {
+        if (!Array.isArray(value)) return;
+        for (const item of value) {
+          if (!isRecord(item)) continue;
+          if (typeof item.repo === 'string') repositories.add(item.repo);
+        }
+      };
+      collect(existing.items);
+      if (Array.isArray(existing.stories)) {
+        for (const story of existing.stories) {
+          if (isRecord(story)) collect(story.items);
+        }
+      }
+    }
+    return [...repositories];
+  };
+
+  patchIssueUpdates = (updates: IssueUpdate[]): boolean => {
+    const lockPath = path.join(
+      this.consoleDataOutputDir,
+      this.pjcode,
+      consoleWriteLockFileName,
+    );
+    fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+    if (!acquireConsoleWriteLockForPatch(lockPath)) return false;
+    const updatesByUrl = new Map(updates.map((update) => [update.url, update]));
+    try {
+      for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+        const filePath = path.join(
+          this.consoleDataOutputDir,
+          this.pjcode,
+          tabName,
+          'list.json',
+        );
+        const existing = readConsoleTabListJson(filePath);
+        if (existing === null) continue;
+        let changed = false;
+        const patch = (value: unknown): unknown => {
+          if (!Array.isArray(value)) return value;
+          return value.map((item: unknown) => {
+            if (!isRecord(item) || typeof item.url !== 'string') return item;
+            const update = updatesByUrl.get(item.url);
+            const current =
+              typeof item.updatedAt === 'string'
+                ? new Date(item.updatedAt)
+                : null;
+            if (
+              update === undefined ||
+              (current !== null &&
+                current.getTime() >= update.updatedAt.getTime())
+            ) {
+              return item;
+            }
+            changed = true;
+            return {
+              ...item,
+              updatedAt: update.updatedAt.toISOString(),
+              commentCount: update.commentCount,
+            };
+          });
+        };
+        const items = patch(existing.items);
+        const stories = Array.isArray(existing.stories)
+          ? existing.stories.map((story: unknown) =>
+              isRecord(story) ? { ...story, items: patch(story.items) } : story,
+            )
+          : existing.stories;
+        if (changed) {
+          const patched = { ...existing, items, stories };
+          writeJsonAtomic(filePath, patched);
+          consoleTabListCache.delete(filePath);
+        }
+      }
+      return true;
+    } finally {
+      fs.unlinkSync(lockPath);
+    }
+  };
+
+  readIssueUpdateWatermark = (repositoryNameWithOwner: string): Date | null => {
+    const filePath = path.join(
+      this.consoleDataOutputDir,
+      this.pjcode,
+      issueUpdateWatermarksFileName,
+    );
+    const watermarks = readIssueUpdateWatermarks(filePath);
+    if (watermarks === null) return null;
+    const value = watermarks[repositoryNameWithOwner];
+    if (value === undefined) return null;
+    const watermark = new Date(value);
+    return Number.isNaN(watermark.getTime()) ? null : watermark;
+  };
+
+  writeIssueUpdateWatermark = (
+    repositoryNameWithOwner: string,
+    watermark: Date,
+  ): void => {
+    const filePath = path.join(
+      this.consoleDataOutputDir,
+      this.pjcode,
+      issueUpdateWatermarksFileName,
+    );
+    const existing = readIssueUpdateWatermarks(filePath) ?? {};
+    writeJsonAtomic(filePath, {
+      ...existing,
+      [repositoryNameWithOwner]: watermark.toISOString(),
+    });
+  };
 
   moveItemToQueuedTab(
     projectItemId: string,
