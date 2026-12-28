@@ -326,9 +326,12 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
       rotate(url, 'getIssueByUrl', (r) => r.getIssueByUrl(url)),
     getIssueBodyByUrl: (url: string) =>
       rotate(url, 'getIssueBodyByUrl', (r) => r.getIssueBodyByUrl(url)),
-    listRecentlyUpdatedIssues: (repositoryNameWithOwner: string) =>
+    listRecentlyUpdatedIssues: (
+      repositoryNameWithOwner: string,
+      since: Date | null = null,
+    ) =>
       rotate(repositoryNameWithOwner, 'listRecentlyUpdatedIssues', (r) =>
-        r.listRecentlyUpdatedIssues(repositoryNameWithOwner),
+        r.listRecentlyUpdatedIssues(repositoryNameWithOwner, since),
       ),
     searchIssue: (query: Parameters<IssueRepository['searchIssue']>[0]) =>
       rotate(JSON.stringify(query), 'searchIssue', (r) => r.searchIssue(query)),

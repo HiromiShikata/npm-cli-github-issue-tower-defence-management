@@ -17,6 +17,7 @@ import {
   resetDoneProjectItemIdsAcrossTabs,
 } from '../console/consoleDoneStore';
 import { CONSOLE_LIST_TAB_NAMES, isRecord } from '../console/consoleTabNames';
+import { readConsoleTabListJson } from './FileSystemConsoleTabsRepository';
 
 export const CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS = 30 * 1000;
 
@@ -66,19 +67,8 @@ const writeJsonAtomic = (filePath: string, data: unknown): void => {
 };
 
 const readItemIdsFromTabList = (listPath: string): string[] => {
-  let raw: string;
-  try {
-    raw = fs.readFileSync(listPath, 'utf-8');
-  } catch {
-    return [];
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
-  }
-  if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
+  const parsed = readConsoleTabListJson(listPath);
+  if (parsed === null || !Array.isArray(parsed.items)) {
     return [];
   }
   const ids: string[] = [];
@@ -91,12 +81,7 @@ const readItemIdsFromTabList = (listPath: string): string[] => {
 };
 
 const readTabListJson = (listPath: string): Record<string, unknown> | null => {
-  try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(listPath, 'utf-8'));
-    return isRecord(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
+  return readConsoleTabListJson(listPath);
 };
 
 const preserveNewerIssueUpdates = (

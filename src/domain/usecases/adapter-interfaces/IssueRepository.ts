@@ -112,6 +112,7 @@ export type PullRequestReviewInlineLocation = {
 export interface IssueRepository {
   listRecentlyUpdatedIssues: (
     repositoryNameWithOwner: string,
+    since?: Date | null,
   ) => Promise<IssueUpdate[]>;
   getProjectItemById: (
     projectItemId: string,

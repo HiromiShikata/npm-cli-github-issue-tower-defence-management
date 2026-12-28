@@ -1242,67 +1242,90 @@ export class ApiV3CheerioRestIssueRepository
 
   listRecentlyUpdatedIssues = async (
     repositoryNameWithOwner: string,
+    since: Date | null = null,
   ): Promise<IssueUpdate[]> => {
-    const url = `https://api.github.com/repos/${repositoryNameWithOwner}/issues?state=all&sort=updated&direction=desc&per_page=100`;
-    let selectedToken = this.ghToken;
-    const response = await this.fetchReadWithRateLimitRetry(
-      (token) => {
-        selectedToken = token;
-        const entries = this.recentlyUpdatedIssuesByUrl.get(url);
-        const previous = entries?.get(token);
-        return fetch(url, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/vnd.github+json',
-            ...(previous?.etag ? { 'If-None-Match': previous.etag } : {}),
-          },
-        });
-      },
-      { method: 'GET', path: `/repos/${repositoryNameWithOwner}/issues` },
-    );
-    const entries = this.recentlyUpdatedIssuesByUrl.get(url);
-    const previous = entries?.get(selectedToken);
-    if (response.status === 304 && previous !== undefined)
-      return previous.updates;
-    if (!response.ok) {
-      throw new Error(
-        `GitHub REST issue update request returned ${response.status} for ${repositoryNameWithOwner}`,
+    const baseUrl =
+      'https://api.github.com/repos/' +
+      `${repositoryNameWithOwner}/issues?state=all&sort=updated&direction=desc&per_page=100`;
+    const updates: IssueUpdate[] = [];
+    let page = 1;
+    while (true) {
+      const pageUrl =
+        since === null
+          ? baseUrl
+          : `${baseUrl}&since=${encodeURIComponent(since.toISOString())}&page=${page}`;
+      let selectedToken = this.ghToken;
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) => {
+          selectedToken = token;
+          const entries = this.recentlyUpdatedIssuesByUrl.get(pageUrl);
+          const previous = entries?.get(token);
+          return fetch(pageUrl, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/vnd.github+json',
+              ...(previous?.etag ? { 'If-None-Match': previous.etag } : {}),
+            },
+          });
+        },
+        { method: 'GET', path: `/repos/${repositoryNameWithOwner}/issues` },
       );
-    }
-    const payload: unknown = await response.json();
-    if (!Array.isArray(payload)) {
-      throw new Error(
-        `GitHub REST issue update response was invalid for ${repositoryNameWithOwner}`,
-      );
-    }
-    const updates = payload.flatMap((item): IssueUpdate[] => {
-      if (!isRecord(item)) return [];
-      const issueUrl = readString(item.html_url);
-      const updatedAt = readString(item.updated_at);
-      const commentCount = item.comments;
-      if (
-        issueUrl === null ||
-        updatedAt === null ||
-        typeof commentCount !== 'number'
-      ) {
-        return [];
+      const entries = this.recentlyUpdatedIssuesByUrl.get(pageUrl);
+      const previous = entries?.get(selectedToken);
+      if (response.status === 304 && previous !== undefined) {
+        updates.push(...previous.updates);
+        if (since === null || previous.updates.length < 100) return updates;
+        page += 1;
+        continue;
       }
-      return [{ url: issueUrl, updatedAt: new Date(updatedAt), commentCount }];
-    });
-    const updatedEntries = entries ?? new Map();
-    updatedEntries.delete(selectedToken);
-    updatedEntries.set(selectedToken, {
-      etag: response.headers.get('etag'),
-      updates,
-    });
-    while (updatedEntries.size > 3) {
-      const oldestToken = updatedEntries.keys().next().value;
-      if (typeof oldestToken !== 'string') break;
-      updatedEntries.delete(oldestToken);
+      if (!response.ok) {
+        await this.throwGitHubError(
+          `GitHub REST issue update request for ${repositoryNameWithOwner}`,
+          response,
+        );
+      }
+      const payload: unknown = await response.json();
+      if (!Array.isArray(payload)) {
+        throw new Error(
+          `GitHub REST issue update response was invalid for ${repositoryNameWithOwner}`,
+        );
+      }
+      const pageUpdates = payload.flatMap((item): IssueUpdate[] => {
+        if (!isRecord(item)) return [];
+        const issueUrl = readString(item.html_url);
+        const updatedAt = readString(item.updated_at);
+        const commentCount = item.comments;
+        if (
+          issueUrl === null ||
+          updatedAt === null ||
+          typeof commentCount !== 'number'
+        ) {
+          return [];
+        }
+        return [
+          { url: issueUrl, updatedAt: new Date(updatedAt), commentCount },
+        ];
+      });
+      updates.push(...pageUpdates);
+      const updatedEntries =
+        entries ??
+        new Map<string, { etag: string | null; updates: IssueUpdate[] }>();
+      updatedEntries.delete(selectedToken);
+      updatedEntries.set(selectedToken, {
+        etag: response.headers.get('etag'),
+        updates: pageUpdates,
+      });
+      this.recentlyUpdatedIssuesByUrl.delete(pageUrl);
+      this.recentlyUpdatedIssuesByUrl.set(pageUrl, updatedEntries);
+      while (this.recentlyUpdatedIssuesByUrl.size > 100) {
+        const oldestUrl = this.recentlyUpdatedIssuesByUrl.keys().next().value;
+        if (typeof oldestUrl !== 'string') break;
+        this.recentlyUpdatedIssuesByUrl.delete(oldestUrl);
+      }
+      if (since === null || pageUpdates.length < 100) return updates;
+      page += 1;
     }
-    this.recentlyUpdatedIssuesByUrl.set(url, updatedEntries);
-    return updates;
   };
 
   getProjectItemById = (projectItemId: string) =>

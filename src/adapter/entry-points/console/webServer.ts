@@ -3371,28 +3371,28 @@ const startConsoleListItemUpdateSyncForWebServer = (
   if (resolveIssueRepository === null || resolveIssueRepository === undefined) {
     return () => undefined;
   }
+  const consoleDataOutputDir = options.consoleDataOutputDir;
+  const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+    (repositoryNameWithOwner) =>
+      resolveIssueRepository(
+        `https://github.com/${repositoryNameWithOwner}/issues/0`,
+      ),
+    () =>
+      options.dashboardProjectNames
+        .filter((pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true)
+        .map(
+          (pjcode) =>
+            new FileSystemConsoleTabsRepository(consoleDataOutputDir, pjcode),
+        ),
+  );
   return startConsoleStatusLabelSync({
     intervalMs: CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS,
-    listTargets: async () =>
-      options.dashboardProjectNames.filter(
-        (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
-      ),
-    runForTarget: async (pjcode) => {
-      const tabsRepository = new FileSystemConsoleTabsRepository(
-        options.consoleDataOutputDir as string,
-        pjcode,
-      );
-      await new ConsoleListItemIssueUpdateSyncUseCase(
-        (repositoryNameWithOwner) =>
-          resolveIssueRepository(
-            `https://github.com/${repositoryNameWithOwner}/issues/0`,
-          ),
-        tabsRepository,
-      ).run();
-    },
+    listTargets: async () => useCase.listRepositoryNamesWithOwner(),
+    runForTarget: useCase.syncRepository,
     onError: (target, error) => {
       console.error(
-        `Console issue update sync failed${target === '' ? '' : ` for project ${target}`}: ${safeStatusLabelSyncMessage(error)}`,
+        `Console issue update sync failed${target === '' ? '' : ` for repository ${target}`}: ${safeStatusLabelSyncMessage(error)}`,
+        error,
       );
     },
   });

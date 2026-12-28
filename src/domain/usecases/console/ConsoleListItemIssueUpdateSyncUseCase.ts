@@ -6,42 +6,38 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
     private readonly resolveIssueRepository: (
       repositoryNameWithOwner: string,
     ) => Pick<IssueRepository, 'listRecentlyUpdatedIssues'>,
-    private readonly consoleTabsRepository: Pick<
+    private readonly listConsoleTabsRepositories: () => Pick<
       ConsoleTabsRepository,
       'listRepositoryNamesWithOwner' | 'patchIssueUpdates'
-    >,
-  ) {}
+    >[],
+  ) {
+    this.watermarks = new Map();
+  }
 
-  run = async (): Promise<void> => {
-    const repositoryNames =
-      this.consoleTabsRepository.listRepositoryNamesWithOwner();
-    const results = await Promise.allSettled(
-      repositoryNames.map(async (repositoryNameWithOwner) => ({
-        repositoryNameWithOwner,
-        updates: await this.resolveIssueRepository(
-          repositoryNameWithOwner,
-        ).listRecentlyUpdatedIssues(repositoryNameWithOwner),
-      })),
-    );
-    const updates = results.flatMap((result) =>
-      result.status === 'fulfilled' ? result.value.updates : [],
-    );
-    this.consoleTabsRepository.patchIssueUpdates(updates);
-    const failures = results.flatMap((result, index) =>
-      result.status === 'rejected'
-        ? [
-            `${repositoryNames[index]}: ${
-              result.reason instanceof Error
-                ? result.reason.message
-                : String(result.reason)
-            }`,
-          ]
-        : [],
-    );
-    if (failures.length > 0) {
-      throw new Error(
-        `Issue update synchronization failed: ${failures.join('; ')}`,
-      );
+  private readonly watermarks: Map<string, Date | null>;
+
+  listRepositoryNamesWithOwner = (): string[] => [
+    ...new Set(
+      this.listConsoleTabsRepositories().flatMap((repository) =>
+        repository.listRepositoryNamesWithOwner(),
+      ),
+    ),
+  ];
+
+  syncRepository = async (repositoryNameWithOwner: string): Promise<void> => {
+    const since = this.watermarks.get(repositoryNameWithOwner) ?? null;
+    const updates = await this.resolveIssueRepository(
+      repositoryNameWithOwner,
+    ).listRecentlyUpdatedIssues(repositoryNameWithOwner, since);
+    for (const repository of this.listConsoleTabsRepositories()) {
+      repository.patchIssueUpdates(updates);
     }
+    if (updates.length === 0) return;
+    const newestUpdatedAt = updates.reduce(
+      (newest, update) =>
+        update.updatedAt > newest ? update.updatedAt : newest,
+      updates[0].updatedAt,
+    );
+    this.watermarks.set(repositoryNameWithOwner, newestUpdatedAt);
   };
 }

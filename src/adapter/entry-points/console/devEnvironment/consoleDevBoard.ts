@@ -176,6 +176,7 @@ export const createConsoleDevIssueRepository = (
       project: board.project,
       cacheUsed: false,
     }),
+    listRecentlyUpdatedIssues: async () => [],
     createNewIssue: async (org, repo, title, body) => {
       const number = board.issues.length + 1;
       board.issues.push(

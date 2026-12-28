@@ -1183,6 +1183,7 @@ const createStubIssueRepository = (
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
   relatedPullRequestBodyImage = false,
 ): IssueRepository => ({
+  listRecentlyUpdatedIssues: async () => [],
   getAllIssues: async (
     _projectId: Project['id'],
     _options?: { refresh: boolean },

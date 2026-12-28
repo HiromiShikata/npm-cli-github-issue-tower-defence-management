@@ -29,12 +29,14 @@ const readTabListJson = (filePath: string): Record<string, unknown> | null => {
       return null;
     }
     return parsed;
-  } catch {
+  } catch (error) {
+    if (!isMissingFileError(error))
+      console.error(`Failed to read ${filePath}`, error);
     return null;
   }
 };
 
-const readConsoleTabListJson = (
+export const readConsoleTabListJson = (
   filePath: string,
 ): Record<string, unknown> | null => {
   try {
@@ -44,10 +46,15 @@ const readConsoleTabListJson = (
     return Array.isArray(parsed.items) || Array.isArray(parsed.stories)
       ? parsed
       : null;
-  } catch {
+  } catch (error) {
+    if (!isMissingFileError(error))
+      console.error(`Failed to read ${filePath}`, error);
     return null;
   }
 };
+
+const isMissingFileError = (error: unknown): boolean =>
+  isRecord(error) && error.code === 'ENOENT';
 
 const clearProjectItemIdFromDoneJson = (
   doneFilePath: string,
@@ -65,8 +72,10 @@ const clearProjectItemIdFromDoneJson = (
         );
       }
     }
-  } catch {
-    // File does not exist; start with empty list
+  } catch (error) {
+    if (!isMissingFileError(error)) {
+      console.error(`Failed to read ${doneFilePath}`, error);
+    }
   }
   writeJsonAtomic(doneFilePath, {
     projectItemIds: existingIds.filter((id) => id !== projectItemId),
@@ -148,7 +157,7 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
       let changed = false;
       const patch = (value: unknown): unknown => {
         if (!Array.isArray(value)) return value;
-        return value.map((item) => {
+        return value.map((item: unknown) => {
           if (!isRecord(item) || typeof item.url !== 'string') return item;
           const update = updatesByUrl.get(item.url);
           const current =
@@ -172,7 +181,7 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
       };
       const items = patch(existing.items);
       const stories = Array.isArray(existing.stories)
-        ? existing.stories.map((story) =>
+        ? existing.stories.map((story: unknown) =>
             isRecord(story) ? { ...story, items: patch(story.items) } : story,
           )
         : existing.stories;
