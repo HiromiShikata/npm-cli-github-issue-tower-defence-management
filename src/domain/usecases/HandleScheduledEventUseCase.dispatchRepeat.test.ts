@@ -67,9 +67,6 @@ type PendingTimer = {
   resolve: () => void;
 };
 
-// Virtual clock: every wait in the code under test goes through `sleep`, which
-// registers a timer. Time only moves when the cycle is idle (see runVirtual), so no
-// real timer is ever waited on.
 class VirtualClock {
   nowMs: number;
   private readonly pendingTimers: PendingTimer[] = [];
@@ -258,8 +255,6 @@ const buildHarness = (
   const startPreparation = mock<StartPreparationUseCase>();
   startPreparation.run.mockImplementation(async (params) => {
     const launchIndex = launches.length;
-    // The observation is taken from the call arguments before the launch runs.
-    // preSpawned is what the launch was told is already spawned in this cycle.
     launches.push({
       atMs: clock.nowMs,
       preSpawnedIssueUrls: [...(params.preSpawned?.issueUrls ?? [])].sort(),
@@ -532,9 +527,6 @@ describe('HandleScheduledEventUseCase dispatch repeat', () => {
     harness.mocks.revertOrphaned.run.mockImplementation(async () => {
       harness.marks.revertStartMs = harness.clock.nowMs;
       await harness.clock.sleep(5 * MINUTE_MS);
-      // Observable: the revert writes the new status into the same issue object
-      // that getAllIssues returned once. The repeats reuse that list, so a later
-      // launch reads AWAITING_WORKSPACE from it.
       harness.trackedIssue.status = AWAITING_WORKSPACE_STATUS_NAME;
       harness.marks.revertedToAwaitingWorkspaceMs = harness.clock.nowMs;
       await harness.clock.sleep(8 * MINUTE_MS);

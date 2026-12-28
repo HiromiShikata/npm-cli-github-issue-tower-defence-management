@@ -50,7 +50,6 @@ const makeHarness = () => {
   const callOrder: string[] = [];
   const dateRepository = mock<DateRepository>();
   dateRepository.now.mockResolvedValue(new Date('2024-01-01T00:00:00Z'));
-  // The repeat loop waits on this sleep until the cycle's stop signal fires.
   const sleepUntilCycleStop: Sleep = () => new Promise<void>(() => undefined);
   const dependencies: Dependencies = [
     makeDependency(0),
