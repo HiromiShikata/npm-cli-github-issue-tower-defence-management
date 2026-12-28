@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import type { Comment } from '../../../../domain/Comment';
 import { foldComments } from '../../../../domain/CommentFold';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
@@ -13,6 +13,7 @@ import {
   type ProjectItemDetailSubmitAction,
 } from '../../domain/projectItemDetailSubmitNotice';
 import { ProjectItemChangedFileDiff } from './ProjectItemChangedFileDiff';
+import { ProjectItemMarkdown, safeExternalHref } from './ProjectItemMarkdown';
 import './ProjectItemDetailView.css';
 
 export type ProjectItemDetailViewProps = {
@@ -38,16 +39,6 @@ const relativeTime = (date: Date) => {
   if (hours < 24) return `${hours}h ago`;
   return `${Math.floor(hours / 24)}d ago`;
 };
-const safeExternalHref = (target: string): string | null => {
-  const normalized = Array.from(target)
-    .filter((character) => {
-      const codePoint = character.codePointAt(0) ?? 0;
-      return codePoint > 0x20 && codePoint !== 0x7f;
-    })
-    .join('')
-    .toLowerCase();
-  return /^(https:|mailto:)/.test(normalized) ? target : null;
-};
 const parseNextActionDate = (value: string): Date | null | undefined => {
   if (value.length === 0) return null;
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -62,328 +53,6 @@ const parseNextActionDate = (value: string): Date | null | undefined => {
     ? date
     : undefined;
 };
-const inlineMarkdown = (text: string): ReactNode[] => {
-  const next = (character: string): number[] => {
-    const positions = Array<number>(text.length + 1).fill(-1);
-    for (let index = text.length - 1; index >= 0; index -= 1) {
-      positions[index] =
-        text[index] === character ? index : positions[index + 1];
-    }
-    return positions;
-  };
-  const nextCloseBracket = next(']');
-  const nextCloseParenthesis = next(')');
-  const nextAsterisk = next('*');
-  const nextUnderscore = next('_');
-  const nextBacktick = next('`');
-  const tokens = /(!?\[|\*\*|__|`|\*|_)/g;
-  const parts: string[] = [];
-  let plainTextEnd = 0;
-  let match = tokens.exec(text);
-  while (match) {
-    const start = match.index;
-    const token = match[0];
-    let end = -1;
-    if (token === '[' || token === '![') {
-      const closeBracket = nextCloseBracket[start + token.length];
-      if (
-        closeBracket > start + token.length &&
-        text[closeBracket + 1] === '('
-      ) {
-        const closeParenthesis = nextCloseParenthesis[closeBracket + 2];
-        if (closeParenthesis >= closeBracket + 2) end = closeParenthesis + 1;
-      }
-    } else {
-      const nextDelimiter =
-        token === '`'
-          ? nextBacktick[start + 1]
-          : token.includes('*')
-            ? nextAsterisk[start + token.length]
-            : nextUnderscore[start + token.length];
-      if (nextDelimiter > start + token.length) {
-        if (
-          (token === '**' || token === '__') &&
-          text[nextDelimiter + 1] === token[0]
-        ) {
-          end = nextDelimiter + 2;
-        } else if (token === '`' || token === '*' || token === '_') {
-          end = nextDelimiter + 1;
-        }
-      }
-    }
-    if (end === -1) {
-      tokens.lastIndex = start + 1;
-      match = tokens.exec(text);
-      continue;
-    }
-    if (start > plainTextEnd) parts.push(text.slice(plainTextEnd, start));
-    parts.push(text.slice(start, end));
-    plainTextEnd = end;
-    tokens.lastIndex = end;
-    match = tokens.exec(text);
-  }
-  if (plainTextEnd < text.length) parts.push(text.slice(plainTextEnd));
-  return parts.map((part) => {
-    const link = part.match(/^(!?)\[([^\]]+)\]\(([^)]*)\)$/);
-    if (link) {
-      const target = link[3].trim();
-      const href = safeExternalHref(target);
-      const imageSrc = href?.toLowerCase().startsWith('https:') ? href : null;
-      return link[1] ? (
-        imageSrc ? (
-          <img
-            alt={link[2]}
-            key={`image-${link[2]}-${target}`}
-            src={imageSrc}
-          />
-        ) : (
-          link[2]
-        )
-      ) : href ? (
-        <a
-          href={href}
-          key={`link-${link[2]}-${target}`}
-          rel="noreferrer"
-          target="_blank"
-        >
-          {link[2]}
-        </a>
-      ) : (
-        link[2]
-      );
-    }
-    if (
-      (part.startsWith('**') && part.endsWith('**')) ||
-      (part.startsWith('__') && part.endsWith('__'))
-    ) {
-      return <strong key={`strong-${part}`}>{part.slice(2, -2)}</strong>;
-    }
-    if (part.startsWith('`') && part.endsWith('`')) {
-      return <code key={`code-${part}`}>{part.slice(1, -1)}</code>;
-    }
-    if (
-      (part.startsWith('*') && part.endsWith('*')) ||
-      (part.startsWith('_') && part.endsWith('_'))
-    ) {
-      return <em key={`em-${part}`}>{part.slice(1, -1)}</em>;
-    }
-    return part;
-  });
-};
-
-const diffCodeChildren = (code: string[]): ReactNode[] => {
-  let offset = 0;
-  return code.flatMap((line, lineIndex) => {
-    const text = lineIndex === code.length - 1 ? line : `${line}\n`;
-    if (text === '') return [];
-    const key = `diff-line-${offset}`;
-    offset += text.length;
-    const className = line.startsWith('+')
-      ? 'console-markdown-diff-line-added'
-      : line.startsWith('-')
-        ? 'console-markdown-diff-line-removed'
-        : null;
-    return [
-      className === null ? (
-        text
-      ) : (
-        <span className={className} key={key}>
-          {text}
-        </span>
-      ),
-    ];
-  });
-};
-
-const diffCodeBlock = (code: string[], key: string): ReactNode => (
-  <pre className="console-markdown-diff-block" key={key}>
-    <code className="language-diff">{diffCodeChildren(code)}</code>
-  </pre>
-);
-
-const readIndentedDiffFence = (
-  lines: string[],
-  start: number,
-): { block: ReactNode; next: number } | null => {
-  const opening = lines[start].match(/^(\s+)```diff\s*$/);
-  if (opening === null) return null;
-  const indent = opening[1].length;
-  const code: string[] = [];
-  let index = start + 1;
-  while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) {
-    code.push(lines[index].replace(new RegExp(`^ {0,${indent}}`), ''));
-    index += 1;
-  }
-  return { block: diffCodeBlock(code, `diff-${start}`), next: index + 1 };
-};
-
-const markdown = (body: string): ReactNode => {
-  const lines = body.replace(/\r/g, '').split('\n');
-  const blocks: ReactNode[] = [];
-  let index = 0;
-  while (index < lines.length) {
-    const line = lines[index];
-    if (!line.trim()) {
-      index += 1;
-      continue;
-    }
-    if (line.startsWith('```')) {
-      const language = line.slice(3).trim();
-      const code: string[] = [];
-      index += 1;
-      while (index < lines.length && !lines[index].startsWith('```')) {
-        code.push(lines[index]);
-        index += 1;
-      }
-      index += 1;
-      blocks.push(
-        <pre
-          className={
-            language === 'diff' ? 'console-markdown-diff-block' : undefined
-          }
-          key={`code-${index}`}
-        >
-          <code className={language ? `language-${language}` : undefined}>
-            {language === 'diff' ? diffCodeChildren(code) : code.join('\n')}
-          </code>
-        </pre>,
-      );
-      continue;
-    }
-    const indentedDiffFence = readIndentedDiffFence(lines, index);
-    if (indentedDiffFence !== null) {
-      blocks.push(indentedDiffFence.block);
-      index = indentedDiffFence.next;
-      continue;
-    }
-    const heading = line.match(/^(#{1,6})\s+(.+)$/);
-    if (heading) {
-      const headingContent = inlineMarkdown(heading[2]);
-      const headingKey = `heading-${index}`;
-      const headingElement =
-        heading[1].length === 1 ? (
-          <h1 key={headingKey}>{headingContent}</h1>
-        ) : heading[1].length === 2 ? (
-          <h2 key={headingKey}>{headingContent}</h2>
-        ) : heading[1].length === 3 ? (
-          <h3 key={headingKey}>{headingContent}</h3>
-        ) : heading[1].length === 4 ? (
-          <h4 key={headingKey}>{headingContent}</h4>
-        ) : heading[1].length === 5 ? (
-          <h5 key={headingKey}>{headingContent}</h5>
-        ) : (
-          <h6 key={headingKey}>{headingContent}</h6>
-        );
-      blocks.push(headingElement);
-      index += 1;
-      continue;
-    }
-    if (line.startsWith('> ')) {
-      const quote: string[] = [];
-      while (index < lines.length && lines[index].startsWith('> ')) {
-        quote.push(lines[index].slice(2));
-        index += 1;
-      }
-      blocks.push(
-        <blockquote key={`quote-${index}`}>
-          {markdown(quote.join('\n'))}
-        </blockquote>,
-      );
-      continue;
-    }
-    if (
-      /^\|.*\|$/.test(line) &&
-      index + 1 < lines.length &&
-      /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?$/.test(lines[index + 1])
-    ) {
-      const rows: string[][] = [];
-      while (index < lines.length && /^\|.*\|$/.test(lines[index])) {
-        rows.push(
-          lines[index]
-            .replace(/^\||\|$/g, '')
-            .split('|')
-            .map((cell) => cell.trim()),
-        );
-        index += 1;
-      }
-      const [header, ...bodyRows] = rows;
-      blocks.push(
-        <table key={`table-${index}`}>
-          <thead>
-            <tr>
-              {header.map((cell) => (
-                <th key={`header-${cell}`}>{inlineMarkdown(cell)}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {bodyRows.slice(1).map((row) => (
-              <tr key={`row-${row.join('|')}`}>
-                {row.map((cell) => (
-                  <td key={`cell-${cell}`}>{inlineMarkdown(cell)}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>,
-      );
-      continue;
-    }
-    if (/^\s*[-*+]\s+/.test(line) || /^\s*\d+\.\s+/.test(line)) {
-      const ordered = /^\s*\d+\.\s+/.test(line);
-      const List = ordered ? 'ol' : 'ul';
-      const items: { key: string; text: string; nested: ReactNode[] }[] = [];
-      while (index < lines.length) {
-        if (
-          ordered
-            ? /^\s*\d+\.\s+/.test(lines[index])
-            : /^\s*[-*+]\s+/.test(lines[index])
-        ) {
-          items.push({
-            key: `${index}-${lines[index]}`,
-            text: lines[index].replace(/^\s*(?:[-*+]\s+|\d+\.\s+)/, ''),
-            nested: [],
-          });
-          index += 1;
-          continue;
-        }
-        const indentedDiffFence =
-          items.length > 0 ? readIndentedDiffFence(lines, index) : null;
-        if (indentedDiffFence === null) break;
-        items[items.length - 1].nested.push(indentedDiffFence.block);
-        index = indentedDiffFence.next;
-      }
-      blocks.push(
-        <List key={`list-${index}`}>
-          {items.map((item) => (
-            <li key={item.key}>
-              {inlineMarkdown(item.text)}
-              {item.nested}
-            </li>
-          ))}
-        </List>,
-      );
-      continue;
-    }
-    const paragraph: string[] = [line];
-    index += 1;
-    while (
-      index < lines.length &&
-      lines[index].trim() &&
-      !/^(#{1,6})\s|^```|^\s+```diff\s*$|^> |^\s*[-*+]\s+|^\s*\d+\.\s+/.test(
-        lines[index],
-      )
-    ) {
-      paragraph.push(lines[index]);
-      index += 1;
-    }
-    blocks.push(
-      <p key={`paragraph-${index}`}>{inlineMarkdown(paragraph.join('\n'))}</p>,
-    );
-  }
-  return blocks;
-};
-
 const commentBodyForAction = (
   action: ProjectItemDetailSubmitAction,
 ): string | null => {
@@ -433,7 +102,7 @@ const CommentPanel = ({
           <time className="console-comment-time">
             {relativeTime(comment.createdAt)}
           </time>
-          <p>{markdown(comment.body)}</p>
+          <ProjectItemMarkdown body={comment.body} variant="comment" />
         </article>
       ))}
       {!expanded && folded.isFolded
@@ -448,7 +117,7 @@ const CommentPanel = ({
               <time className="console-comment-time">
                 {dateText(comment.createdAt)}
               </time>
-              <p>{markdown(comment.body)}</p>
+              <ProjectItemMarkdown body={comment.body} variant="comment" />
             </article>
           ))
         : null}
@@ -700,7 +369,7 @@ export const ProjectItemDetailView = ({
             ▸ Description
           </button>
           {descriptionExpanded ? (
-            <div className="console-markdown">{markdown(detail.body)}</div>
+            <ProjectItemMarkdown body={detail.body} />
           ) : null}
         </section>
         {item.kind === 'PullRequest' && detail.pullRequest ? (

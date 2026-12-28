@@ -1,0 +1,131 @@
+/** @vitest-environment jsdom */
+
+import { describe, expect, it } from 'vitest';
+import {
+  sanitizeProjectItemHtml,
+  sanitizeProjectItemSvg,
+} from './ProjectItemMarkdownSanitizer';
+
+const parse = (html: string): HTMLElement => {
+  const container = document.createElement('div');
+  container.innerHTML = html;
+  return container;
+};
+
+describe('sanitizeProjectItemHtml', () => {
+  it.each([
+    {
+      name: 'script element',
+      html: '<script>window.__x = 1</script><p>t</p>',
+      selector: 'script',
+      expectedCount: 0,
+    },
+    {
+      name: 'onerror handler on an image',
+      html: '<img src="https://example.com/a.png" onerror="alert(1)">',
+      selector: 'img[onerror]',
+      expectedCount: 0,
+    },
+    {
+      name: 'onclick handler on a paragraph',
+      html: '<p onclick="alert(1)">t</p>',
+      selector: 'p[onclick]',
+      expectedCount: 0,
+    },
+    {
+      name: 'javascript link',
+      html: '<a href="javascript:alert(1)">x</a>',
+      selector: 'a[href]',
+      expectedCount: 0,
+    },
+    {
+      name: 'javascript link with control characters',
+      html: '<a href="java\tscript:alert(1)">x</a>',
+      selector: 'a[href]',
+      expectedCount: 0,
+    },
+    {
+      name: 'image from a non-https source',
+      html: '<img src="http://example.com/a.png">',
+      selector: 'img[src]',
+      expectedCount: 0,
+    },
+    {
+      name: 'style attribute',
+      html: '<div style="background:url(javascript:alert(1))">t</div>',
+      selector: '[style]',
+      expectedCount: 0,
+    },
+    {
+      name: 'style element',
+      html: '<style>body{display:none}</style><p>t</p>',
+      selector: 'style',
+      expectedCount: 0,
+    },
+    {
+      name: 'https link keeps its href',
+      html: '<a href="https://example.com/a">x</a>',
+      selector: 'a[href="https://example.com/a"]',
+      expectedCount: 1,
+    },
+    {
+      name: 'details element',
+      html: '<details><summary>s</summary>b</details>',
+      selector: 'details > summary',
+      expectedCount: 1,
+    },
+  ])('removes or keeps $name', ({ html, selector, expectedCount }) => {
+    const sanitized = parse(sanitizeProjectItemHtml(html));
+    expect(sanitized.querySelectorAll(selector)).toHaveLength(expectedCount);
+  });
+
+  it('forces every kept link to open in a new tab without a referrer', () => {
+    const sanitized = parse(
+      sanitizeProjectItemHtml('<a href="https://example.com/a">x</a>'),
+    );
+    const anchor = sanitized.querySelector('a');
+    expect(anchor?.getAttribute('target')).toBe('_blank');
+    expect(anchor?.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+});
+
+describe('sanitizeProjectItemSvg', () => {
+  it.each([
+    {
+      name: 'script element',
+      svg: '<svg><script>alert(1)</script><rect width="1"/></svg>',
+      selector: 'script',
+    },
+    {
+      name: 'foreignObject element',
+      svg: '<svg><foreignObject><div>x</div></foreignObject></svg>',
+      selector: 'foreignObject',
+    },
+    {
+      name: 'click handler attribute',
+      svg: '<svg><rect width="1" onclick="alert(1)"/></svg>',
+      selector: '[onclick]',
+    },
+    {
+      name: 'javascript href on an svg link',
+      svg: '<svg><a href="javascript:alert(1)"><text>x</text></a></svg>',
+      selector: 'a',
+    },
+    {
+      name: 'javascript href through xlink',
+      svg: '<svg><a xlink:href="javascript:alert(1)"><text>x</text></a></svg>',
+      selector: '[*|href^="javascript"]',
+    },
+  ])('removes the $name from a Mermaid SVG', ({ svg, selector }) => {
+    const sanitized = parse(sanitizeProjectItemSvg(svg));
+    expect(sanitized.querySelectorAll(selector)).toHaveLength(0);
+    expect(sanitized.innerHTML).not.toContain('javascript:');
+  });
+
+  it('keeps the drawing elements of a Mermaid SVG', () => {
+    const sanitized = parse(
+      sanitizeProjectItemSvg('<svg><rect width="10" height="5"/></svg>'),
+    );
+    expect(sanitized.querySelectorAll('svg > rect')).toHaveLength(1);
+  });
+});
