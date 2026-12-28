@@ -98,7 +98,7 @@ describe('web server comment-only update sync', () => {
     await jest.advanceTimersByTimeAsync(0);
     expect(issueRepository.listRecentlyUpdatedIssues).toHaveBeenCalledWith(
       'acme/widgets',
-      null,
+      expect.any(Date),
     );
     const list: unknown = JSON.parse(fs.readFileSync(listPath, 'utf8'));
     expect(isConsoleList(list)).toBe(true);
@@ -158,7 +158,7 @@ describe('web server comment-only update sync', () => {
     await jest.advanceTimersByTimeAsync(0);
     await jest.advanceTimersByTimeAsync(10_000);
     expect(issueRepository.listRecentlyUpdatedIssues.mock.calls).toEqual([
-      ['acme/widgets', null],
+      ['acme/widgets', expect.any(Date)],
       ['acme/widgets', new Date('2026-12-28T00:00:00.000Z')],
     ]);
   });

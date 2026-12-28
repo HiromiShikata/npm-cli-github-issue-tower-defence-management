@@ -6,11 +6,13 @@ const update = (
   minute: number,
 ): IssueUpdate => ({
   url: `https://github.com/${repositoryNameWithOwner}/issues/1`,
-  updatedAt: new Date(`2026-12-28T00:${String(minute).padStart(2, '0')}:00Z`),
+  updatedAt: new Date(Date.parse('2026-12-28T00:00:00Z') + minute * 60_000),
   commentCount: minute,
 });
 
 describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
+  const now = new Date('2026-12-28T02:00:00Z');
+
   it('returns the unique union of repositories across all console projects', () => {
     const useCase = new ConsoleListItemIssueUpdateSyncUseCase(jest.fn(), () => [
       {
@@ -49,18 +51,62 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
     const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
       () => ({ listRecentlyUpdatedIssues: list }),
       () => [tabs],
+      () => now,
     );
 
     await expect(useCase.syncRepository('acme/one')).rejects.toThrow(
       'listing failed',
     );
-    expect(list).toHaveBeenLastCalledWith('acme/one', null);
+    expect(list).toHaveBeenLastCalledWith(
+      'acme/one',
+      new Date('2026-12-28T00:00:00Z'),
+    );
     await expect(useCase.syncRepository('acme/one')).rejects.toThrow(
       'patch failed',
     );
-    expect(list).toHaveBeenLastCalledWith('acme/one', null);
+    expect(list).toHaveBeenLastCalledWith(
+      'acme/one',
+      new Date('2026-12-28T00:00:00Z'),
+    );
     await expect(useCase.syncRepository('acme/one')).resolves.toBeUndefined();
-    expect(list).toHaveBeenLastCalledWith('acme/one', null);
+    expect(list).toHaveBeenLastCalledWith(
+      'acme/one',
+      new Date('2026-12-28T00:00:00Z'),
+    );
+  });
+
+  it('patches an update beyond the first page when no watermark exists', async () => {
+    const updates = Array.from({ length: 101 }, (_, index) =>
+      update('acme/one', index + 1),
+    );
+    const list = jest.fn(
+      (repositoryNameWithOwner: string, since: Date | null) =>
+        Promise.resolve(
+          repositoryNameWithOwner === 'acme/one' &&
+            since?.getTime() === new Date('2026-12-28T00:00:00Z').getTime()
+            ? updates
+            : [],
+        ),
+    );
+    const patch = jest.fn();
+    const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+      () => ({ listRecentlyUpdatedIssues: list }),
+      () => [
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one'],
+          patchIssueUpdates: patch,
+        },
+      ],
+      () => now,
+    );
+
+    await useCase.syncRepository('acme/one');
+
+    expect(list).toHaveBeenCalledWith(
+      'acme/one',
+      new Date('2026-12-28T00:00:00Z'),
+    );
+    expect(patch).toHaveBeenCalledWith(updates);
   });
 
   it('patches every console project and advances only after every patch succeeds', async () => {
