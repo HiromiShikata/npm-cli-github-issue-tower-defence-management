@@ -3,7 +3,7 @@ import {
   type PersistentSubmitEntry,
 } from './persistentSubmitQueue';
 
-type TestEntry = PersistentSubmitEntry & { projectItemId: string };
+type TestEntry = PersistentSubmitEntry & { projectItemId?: string };
 
 const flushMicrotasks = async (): Promise<void> => {
   for (let turn = 0; turn < 4; turn += 1) await Promise.resolve();
@@ -23,6 +23,8 @@ const entry = (id: string, projectItemId: string): TestEntry => ({
   id,
   projectItemId,
 });
+
+const storyEntry = (id: string): TestEntry => ({ id });
 
 describe('persistent submit queue concurrency', () => {
   it('delivers different items concurrently while preserving order for one item', async () => {
@@ -86,5 +88,34 @@ describe('persistent submit queue concurrency', () => {
     release.get('item-a-after-held')?.();
     release.get('item-b')?.();
     await expect(flushing).resolves.toBe('drained');
+  });
+
+  it('delivers story operations one after another in press order', async () => {
+    const store = createStore();
+    const started: string[] = [];
+    let releaseFirst: () => void = () => undefined;
+    const queue = createPersistentSubmitQueue<TestEntry>({
+      store,
+      deliver: async (next) => {
+        started.push(next.id);
+        if (next.id === 'story-first') {
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+        }
+      },
+      isNetworkFailure: () => false,
+      describeFailure: (cause) => String(cause),
+    });
+
+    queue.enqueue(storyEntry('story-first'));
+    queue.enqueue(storyEntry('story-second'));
+    const flushing = queue.flush();
+    await flushMicrotasks();
+
+    expect(started).toEqual(['story-first']);
+    releaseFirst();
+    await expect(flushing).resolves.toBe('drained');
+    expect(started).toEqual(['story-first', 'story-second']);
   });
 });

@@ -573,6 +573,22 @@ describe('postConsoleOperation', () => {
     expect(init).toMatchObject({ method: 'POST' });
   });
 
+  it('sends acceptsInProgress for triage actions with an action id', async () => {
+    const fetchMock = mockFetchOnce({ ok: true });
+    await postConsoleOperation('/api/triage', {
+      pjcode: 'acme',
+      action: 'close',
+      issueUrl: 'https://github.com/o/r/issues/1',
+      projectItemId: 'PVTI_1',
+      actionId: 'triage-action',
+    });
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse((init as { body: string }).body)).toMatchObject({
+      actionId: 'triage-action',
+      acceptsInProgress: true,
+    });
+  });
+
   it('resolves to the parsed JSON body of a successful response', async () => {
     mockFetchOnce({ ok: true, closedAtMs: 1767225640000 });
     await expect(
@@ -1623,6 +1639,27 @@ describe('postConsoleCreateIssue error body', () => {
     actionId: 'action-gateway-1',
   };
 
+  it('sends acceptsInProgress for createissue actions with an action id', async () => {
+    const fetchMock: jest.Mock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        issueUrl: 'https://github.com/o/r/issues/42',
+      }),
+      text: async () => '',
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await postConsoleCreateIssue(createRequest);
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse((init as { body: string }).body)).toMatchObject({
+      actionId: createRequest.actionId,
+      acceptsInProgress: true,
+    });
+  });
+
   const singleReadResponse = (
     status: number,
     contentType: string,
@@ -1691,22 +1728,39 @@ describe('postConsoleCreateIssue error body', () => {
       nameWithOwner: 'acme-labs/portal',
       actionId: 'direct-create-in-progress',
     };
-    global.fetch = jest.fn()
-      .mockResolvedValueOnce(singleReadResponse(
-        200,
-        'application/json',
-        JSON.stringify({ ok: true, state: 'in_progress', actionId: createRequest.actionId }),
-      ))
-      .mockResolvedValueOnce(singleReadResponse(
-        200,
-        'application/json',
-        JSON.stringify({ ok: true, state: 'completed', result: { issueUrl: 'https://github.com/acme-labs/portal/issues/42' } }),
-      )) as unknown as typeof fetch;
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(
+        singleReadResponse(
+          200,
+          'application/json',
+          JSON.stringify({
+            ok: true,
+            state: 'in_progress',
+            actionId: createRequest.actionId,
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        singleReadResponse(
+          200,
+          'application/json',
+          JSON.stringify({
+            ok: true,
+            state: 'completed',
+            result: {
+              issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+            },
+          }),
+        ),
+      ) as unknown as typeof fetch;
 
-    await expect(postConsoleCreateIssue(createRequest)).resolves.toEqual(expect.objectContaining({
-      httpStatus: 200,
-      body: { issueUrl: 'https://github.com/acme-labs/portal/issues/42' },
-    }));
+    await expect(postConsoleCreateIssue(createRequest)).resolves.toEqual(
+      expect.objectContaining({
+        httpStatus: 200,
+        body: { issueUrl: 'https://github.com/acme-labs/portal/issues/42' },
+      }),
+    );
     expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
