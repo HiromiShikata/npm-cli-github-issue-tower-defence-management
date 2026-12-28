@@ -1,4 +1,5 @@
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import { inboundCounterpartyKeyRulesTestFixture } from '../../domain/services/inboundMessage/inboundCounterpartyKeyRules.testFixture';
 import { GhCliInboundTaskRepository } from './GhCliInboundTaskRepository';
 
 const ownDomains = ['own-mailbox.example'];
@@ -83,7 +84,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
           body: 'Inquiry sent.',
           comments: [
             {
-              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z to person@sample-lights-a.example',
+              body: 'Scheduled at (UTC): 2026-12-24T07:00:00Z to person@sample-lights.co.jp',
               createdAt: '2026-12-24T07:01:00Z',
             },
           ],
@@ -92,19 +93,20 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
       'example-owner/example-tasks',
-      [{ kind: 'emailDomain', value: 'sample-lights-b.example' }],
+      [{ kind: 'emailDomain', value: 'sample-lights.example' }],
       ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(queries.join(' ')).toContain('sample-lights');
     expect(tasks[0]?.recordedCounterpartyKeys).toEqual([
       {
-        key: { kind: 'emailDomain', value: 'sample-lights-b.example' },
+        key: { kind: 'emailDomain', value: 'sample-lights.example' },
         recordedAtIso: '2026-12-24T07:00:00Z',
       },
     ]);
     expect(tasks[0]?.recordedCounterpartyKeys?.[0]?.recipientAddress).not.toBe(
-      'person@sample-lights-b.example',
+      'person@sample-lights.example',
     );
   });
 
@@ -151,7 +153,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     expect(tasks.map((task) => task.issueUrl)).toEqual(expected);
   });
 
-  it.each(['own-mailbox.example', 'gmail.com', 'github.com', 'sample-mail.example'])(
+  it.each(['own-mailbox.example', 'gmail.com', 'github.com', 'mail.example'])(
     'does not search a label for %s',
     async (domain) => {
       const queries: string[] = [];

@@ -70,19 +70,25 @@ describe('counterparty keys of inbound messages', () => {
       rules: EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
       expected: [
         { kind: 'emailDomain' as const, value: 'portal-relay.example' },
+        { kind: 'companyName' as const, value: 'サンプルA' },
       ],
     },
     {
       name: 'empty rules do not extract a deal number',
       subject: '売り案件No. 80011の交渉に新着メッセージがあります',
       rules: EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
-      expected: [],
+      expected: [
+        { kind: 'emailDomain' as const, value: 'company.example' },
+      ],
     },
     {
       name: 'fixture rules extract one deal number',
       subject: '売り案件No. 80011の交渉に新着メッセージがあります',
       rules: inboundCounterpartyKeyRulesTestFixture,
-      expected: [{ kind: 'platformDealNumber' as const, value: '80011' }],
+      expected: [
+        { kind: 'emailDomain' as const, value: 'company.example' },
+        { kind: 'platformDealNumber' as const, value: '80011' },
+      ],
     },
   ])(
     '$name',
@@ -2540,7 +2546,7 @@ describe('organization label of a domain', () => {
     { domain: 'sample-lights.example', expected: 'sample-lights' },
     { domain: 'mail.sample-lights.com', expected: 'sample-lights' },
     { domain: 'SAMPLE-LIGHTS.EXAMPLE', expected: 'sample-lights' },
-    { domain: 'sample-mail.example', expected: null },
+    { domain: 'mail.example', expected: null },
     { domain: 'abcd.example', expected: null },
     { domain: 'localhost', expected: null },
   ])('gives $expected for $domain', ({ domain, expected }) => {

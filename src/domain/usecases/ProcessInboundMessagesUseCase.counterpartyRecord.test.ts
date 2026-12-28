@@ -65,6 +65,7 @@ const executeWith = async (options: {
   searchGroupCandidatesByTerm?: Record<string, CandidateTask[]>;
   taskTexts?: Record<string, InboundTaskText | null>;
   waitingIssueUrls?: string[];
+  counterpartyKeyRules?: typeof inboundCounterpartyKeyRulesTestFixture;
 }) => {
   const searchCounterparty = jest.fn(
     async () => options.counterpartyRecordTasks ?? options.counterpartyOwners,
@@ -171,6 +172,8 @@ const executeWith = async (options: {
     criteriaText: 'criteria',
     messages: [options.message ?? inboundMessage],
     ownMailboxDomains: ownerDomains,
+    counterpartyKeyRules:
+      options.counterpartyKeyRules ?? inboundCounterpartyKeyRulesTestFixture,
     reserveNewTask: () => true,
   });
   return {
@@ -880,6 +883,7 @@ describe('counterparty-record use case routing', () => {
         project.taskRepository,
         expect.any(Array),
         ownerDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       );
       expect(actual.triageRun).toHaveBeenCalledTimes(
         testCase.expectedTriageCalls,
@@ -1101,7 +1105,7 @@ describe('portal relay company-name routing', () => {
           ...sendTask,
           recordedCounterpartyKeys: [
             {
-              key: { kind: 'companyName', value: 'widget' },
+              key: { kind: 'companyName', value: 'サンプルA' },
               recordedAtIso: '2026-12-24T07:00:00Z',
             },
           ],
@@ -1157,7 +1161,7 @@ describe('portal relay company-name routing', () => {
       inboundCounterpartyKeyRulesTestFixture,
     );
     const companyKey = sendRecordKeys[0];
-    expect(companyKey).toEqual({ kind: 'companyName', value: 'widget' });
+    expect(companyKey).toEqual({ kind: 'companyName', value: 'サンプルA' });
     expect(reportRecordKeys).toEqual([]);
 
     const actual = await executeWith({
