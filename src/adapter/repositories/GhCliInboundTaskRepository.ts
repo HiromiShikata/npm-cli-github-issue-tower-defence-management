@@ -17,10 +17,14 @@ import { redactInboundReason } from '../../domain/services/inboundMessage/inboun
 import {
   isSentMessageRecordedByRecipientAndTime,
   mentionsSentMessageId,
+  recipientRecordOwnerOf,
   sentMessageOwnersOf,
   type SentMessageMention,
 } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
-import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
+import type {
+  RecipientRecordCandidate,
+  SentMessage,
+} from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import {
   inboundNewTaskTitleOf,
   inboundTaskBodyPartsOf,
@@ -34,14 +38,105 @@ import type {
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import { GitHubSearchPacer } from './GitHubSearchPacer';
 import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
+import {
+  counterpartyKeysInRecordText,
+  type CounterpartyKey,
+  type CounterpartyRecordTask,
+} from '../../domain/services/inboundMessage/inboundCounterpartyKey';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
+
+const SEARCH_QUERY_MAX_TERMS = 6;
+const SEARCH_QUERY_MAX_LENGTH = 256;
+
+const searchTermChunksOf = (
+  prefix: string,
+  terms: readonly string[],
+): string[][] => {
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  for (const term of terms) {
+    const candidate = [...current, term];
+    const candidateLength =
+      prefix.length +
+      candidate.map((item) => `"${item}"`).join(' OR ').length +
+      ')'.length;
+    if (
+      current.length > 0 &&
+      (candidate.length > SEARCH_QUERY_MAX_TERMS ||
+        candidateLength > SEARCH_QUERY_MAX_LENGTH)
+    ) {
+      chunks.push(current);
+      current = [term];
+    } else {
+      current = candidate;
+    }
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+};
+
+type TimedRecordText = { createdAtIso: string; text: string };
+
+const recipientRecordCompletedAtOf = (
+  pieces: readonly TimedRecordText[],
+  sentMessage: SentMessage,
+): string | null => {
+  if (
+    !isSentMessageRecordedByRecipientAndTime(
+      pieces.map(({ text }) => text).join('\n'),
+      sentMessage,
+    )
+  )
+    return null;
+  const inCreationOrder = [...pieces].sort(
+    (a, b) => Date.parse(a.createdAtIso) - Date.parse(b.createdAtIso),
+  );
+  let accumulated = '';
+  for (const piece of inCreationOrder) {
+    accumulated =
+      accumulated === '' ? piece.text : `${accumulated}\n${piece.text}`;
+    if (isSentMessageRecordedByRecipientAndTime(accumulated, sentMessage))
+      return piece.createdAtIso;
+  }
+  return null;
+};
 
 const escapeRegExp = (text: string): string =>
   text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 type SearchComment = { body: string; createdAtIso: string };
+
+const URL_PATTERN =
+  /https?:\/\/[^\s<>"'()[\]{}\u3000-\u303f\u3040-\u30ff\u3400-\u9fff\uff00-\uffef]+/gi;
+
+const UTC_ISO_TIMESTAMP_PATTERN = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?Z/;
+
+// A send record carries the UTC send time in the same text as the key, whatever
+// label it has. A receipt header written by the inbound system is not a send record.
+const sendTimeIsoOf = (text: string): string | null => {
+  if (/^Sent at \(UTC\): /m.test(text)) return null;
+  return text.match(UTC_ISO_TIMESTAMP_PATTERN)?.[0] ?? null;
+};
+
+// A send record names its recipient by address, or by the site domain of a form
+// send, which the fleet writes as the Channel URL. Other links are not recipients.
+const sendRecordCounterpartyKeysOf = (
+  text: string,
+  ownDomains: readonly string[],
+): CounterpartyKey[] => {
+  const formSiteDomains = [
+    ...text.matchAll(/Channel:\s*https?:\/\/(?:www\.)?([^/\s]+)/gi),
+  ].map((match) => `ドメイン: ${match[1]}`);
+  return counterpartyKeysInRecordText(
+    [text.replace(URL_PATTERN, ' '), ...formSiteDomains].join('\n'),
+    ownDomains,
+  );
+};
+
+const inboundReplySentAtIsoOf = (comment: SearchComment): string =>
+  comment.body.match(/^Sent at \(UTC\): (\S+)$/m)?.[1] ?? comment.createdAtIso;
 
 const isMentionedAtOrAfterSentMessage = (
   sentMessage: SentMessage,
@@ -373,11 +468,11 @@ const itemMentionsTerm = (
 };
 
 export class GhCliInboundTaskRepository implements InboundTaskRepository {
+  private readonly timedBodyPiecesByUrl = new Map<string, TimedRecordText[]>();
   private readonly recentOpenIssueItemsCache = new Map<
     string,
     Promise<SearchItem[]>
   >();
-
   constructor(
     private readonly commandRunner: LocalCommandRunner,
     private readonly assigneeLogin: string,
@@ -514,6 +609,72 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     return matchingCandidates;
   }
 
+  async searchOpenTasksRecordingCounterpartyKeys(
+    taskRepository: string,
+    keys: readonly CounterpartyKey[],
+    ownDomains: readonly string[],
+  ): Promise<CounterpartyRecordTask[]> {
+    const terms = [...new Set(keys.map((key) => key.value))];
+    if (terms.length === 0) return [];
+    const items = await this.searchOpenTasksByAnyTerm(
+      taskRepository,
+      terms,
+      100,
+    );
+    const result: CounterpartyRecordTask[] = [];
+    for (const item of items) {
+      if (item.state !== 'open') continue;
+      const comments = await this.issueCommentsOf(item.htmlUrl);
+      const pieces = comments
+        .filter((comment) => !isInboundTaskCommentBody(comment.body))
+        .map((comment) => ({
+          createdAtIso: comment.createdAtIso,
+          text: comment.body,
+        }));
+      const recordedCounterpartyKeys: {
+        key: CounterpartyKey;
+        recordedAtIso: string;
+      }[] = [];
+      for (const piece of pieces) {
+        const sendTimeIso = sendTimeIsoOf(piece.text);
+        if (sendTimeIso === null) continue;
+        for (const key of sendRecordCounterpartyKeysOf(piece.text, ownDomains))
+          if (
+            keys.some(
+              (requested) =>
+                requested.kind === key.kind && requested.value === key.value,
+            )
+          )
+            recordedCounterpartyKeys.push({
+              key,
+              recordedAtIso: sendTimeIso,
+            });
+      }
+      if (recordedCounterpartyKeys.length === 0) continue;
+      result.push({
+        issueUrl: item.htmlUrl,
+        title: item.title,
+        ...(item.body === null ? {} : { body: item.body }),
+        recordedCounterpartyKeys,
+        replies: comments
+          .filter((comment) => isInboundTaskCommentBody(comment.body))
+          .flatMap((comment) =>
+            counterpartyKeysInRecordText(
+              comment.body
+                .split('\n')
+                .filter((line) => !line.startsWith('Conversation id: '))
+                .join('\n'),
+              ownDomains,
+            ).map((key) => ({
+              key,
+              repliedAtIso: inboundReplySentAtIsoOf(comment),
+            })),
+          ),
+      });
+    }
+    return result;
+  }
+
   async searchOpenTasksRecordingSender(
     taskRepository: string,
     senderAddress: string,
@@ -597,7 +758,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const mentions: SentMessageMention[] = [];
     const recipientRecordsBySentMessageId = new Map<
       string,
-      { sentMessage: SentMessage; issueUrls: Set<string> }
+      { sentMessage: SentMessage; candidates: RecipientRecordCandidate[] }
     >();
     for (
       let start = 0;
@@ -632,28 +793,37 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           const mentionDecidingBodies = await this.mentionDecidingBodiesOf(
             item.htmlUrl,
             body,
+            item.createdAtIso,
             mentionDecidingBodiesByUrl,
             creationBodyUnknownUrls,
           );
           if (conversationId === undefined) {
-            const recipientRecordText = [
-              ...mentionDecidingBodies,
+            const recipientRecordPieces: TimedRecordText[] = [
+              {
+                createdAtIso: item.createdAtIso,
+                text: mentionDecidingBodies.join('\n'),
+              },
               ...comments
                 .filter((comment) => !isInboundTaskCommentBody(comment.body))
-                .map((comment) => comment.body),
-            ].join('\n');
+                .map((comment) => ({
+                  createdAtIso: comment.createdAtIso,
+                  text: comment.body,
+                })),
+            ];
             for (const sentMessage of batch) {
               const { sentMessageId } = sentMessage;
-              if (
-                isSentMessageRecordedByRecipientAndTime(
-                  recipientRecordText,
-                  sentMessage,
-                )
-              ) {
+              const completedAtIso = recipientRecordCompletedAtOf(
+                recipientRecordPieces,
+                sentMessage,
+              );
+              if (completedAtIso !== null) {
                 const record = recipientRecordsBySentMessageId.get(
                   sentMessageId,
-                ) ?? { sentMessage, issueUrls: new Set<string>() };
-                record.issueUrls.add(item.htmlUrl);
+                ) ?? { sentMessage, candidates: [] };
+                record.candidates.push({
+                  issueUrl: item.htmlUrl,
+                  recordCompletedAtIso: completedAtIso,
+                });
                 recipientRecordsBySentMessageId.set(sentMessageId, record);
               }
               const isMentioned = mentionDecidingBodies.some(
@@ -759,22 +929,27 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         }
       }
     }
+    const recipientOwnedSentMessageIdsByUrl = new Map<string, string[]>();
     for (const {
       sentMessage,
-      issueUrls,
+      candidates,
     } of recipientRecordsBySentMessageId.values()) {
-      if (issueUrls.size === 1) {
-        const [issueUrl] = issueUrls;
-        mentions.push({
-          sentMessageId: sentMessage.sentMessageId,
-          issueUrl,
-          mentionedAtIso: sentMessage.sentAtIso,
-        });
+      const issueUrl = recipientRecordOwnerOf(candidates);
+      if (issueUrl === null) {
+        console.warn(
+          `GhCliInboundTaskRepository: sent message ${sentMessage.sentMessageId} to its recipient at ${sentMessage.sentAtIso} is recorded by ${candidates.length} open tasks (${candidates.map((candidate) => candidate.issueUrl).join(', ')}) and none of them recorded it first; none is attributed by the recipient and send time`,
+        );
         continue;
       }
-      console.warn(
-        `GhCliInboundTaskRepository: sent message ${sentMessage.sentMessageId} to its recipient at ${sentMessage.sentAtIso} is recorded by ${issueUrls.size} open tasks (${[...issueUrls].join(', ')}); none is attributed by the recipient and send time`,
-      );
+      mentions.push({
+        sentMessageId: sentMessage.sentMessageId,
+        issueUrl,
+        mentionedAtIso: sentMessage.sentAtIso,
+      });
+      const sentMessageIds =
+        recipientOwnedSentMessageIdsByUrl.get(issueUrl) ?? [];
+      sentMessageIds.push(sentMessage.sentMessageId);
+      recipientOwnedSentMessageIdsByUrl.set(issueUrl, sentMessageIds);
     }
     const owners = new Set(sentMessageOwnersOf(sentMessages, mentions));
     return [...itemsByUrl.values()]
@@ -808,6 +983,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           title: item.title,
         };
         if (item.body !== null) task.body = item.body;
+        const recipientRecordedSentMessageIds =
+          recipientOwnedSentMessageIdsByUrl.get(item.htmlUrl);
+        if (recipientRecordedSentMessageIds !== undefined)
+          task.recipientRecordedSentMessageIds =
+            recipientRecordedSentMessageIds;
         task.mentionExcerpts = [...new Set(mentionExcerpts)].slice(0, 5);
         return task;
       });
@@ -816,6 +996,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   private async mentionDecidingBodiesOf(
     htmlUrl: string,
     currentBody: string,
+    currentCreatedAtIso: string,
     cache: Map<string, string[]>,
     creationBodyUnknownUrls: Set<string>,
   ): Promise<string[]> {
@@ -880,6 +1061,23 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           : oldest === null
             ? [currentBody]
             : [oldest.diff];
+    this.timedBodyPiecesByUrl.set(
+      htmlUrl,
+      firstPageTotalCount === 0
+        ? [{ createdAtIso: currentCreatedAtIso, text: currentBody }]
+        : oldest?.diff === null
+          ? [
+              ...edits.flatMap((edit) =>
+                edit.diff === null
+                  ? []
+                  : [{ createdAtIso: edit.createdAtIso, text: edit.diff }],
+              ),
+              { createdAtIso: currentCreatedAtIso, text: currentBody },
+            ]
+          : oldest === null
+            ? [{ createdAtIso: currentCreatedAtIso, text: currentBody }]
+            : [{ createdAtIso: oldest.createdAtIso, text: oldest.diff ?? '' }],
+    );
     if (firstPageTotalCount !== 0 && oldest?.diff === null)
       creationBodyUnknownUrls.add(htmlUrl);
     if (firstPageTotalCount !== 0 && oldest?.diff === null)
@@ -1082,16 +1280,26 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   ): Promise<SearchItem[]> {
     const terms = searchTexts.map(searchTermOf).filter((term) => term !== '');
     if (terms.length === 0) return [];
-    const query = `repo:${taskRepository} is:issue is:open (${terms.map((term) => `"${term}"`).join(' OR ')})`;
+    const prefix = `repo:${taskRepository} is:issue is:open (`;
     const items: SearchItem[] = [];
-    for (let page = 1; page <= GITHUB_SEARCH_MAX_PAGES; page += 1) {
-      const pageItems = await this.searchIssueItems(query, perPage, page);
-      items.push(...pageItems);
-      if (pageItems.length < perPage) return items;
+    const seenUrls = new Set<string>();
+    for (const chunk of searchTermChunksOf(prefix, terms)) {
+      const query = `${prefix}${chunk.map((term) => `"${term}"`).join(' OR ')})`;
+      for (let page = 1; ; page += 1) {
+        if (page > GITHUB_SEARCH_MAX_PAGES)
+          throw new Error(
+            `sent-record search has more than ${GITHUB_SEARCH_MAX_PAGES * perPage} results for ${chunk.length} search terms`,
+          );
+        const pageItems = await this.searchIssueItems(query, perPage, page);
+        for (const item of pageItems) {
+          if (seenUrls.has(item.htmlUrl)) continue;
+          seenUrls.add(item.htmlUrl);
+          items.push(item);
+        }
+        if (pageItems.length < perPage) break;
+      }
     }
-    throw new Error(
-      `sent-record search has more than ${GITHUB_SEARCH_MAX_PAGES * perPage} results for ${terms.length} sent ids`,
-    );
+    return items;
   }
 
   private async searchIssueItems(

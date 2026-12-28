@@ -1,0 +1,625 @@
+import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import {
+  counterpartyKeysInRecordText,
+  counterpartyKeysOfInboundMessage,
+  counterpartyRecordOwnerIssueUrls,
+} from './inboundCounterpartyKey';
+import type { CounterpartyKey } from './inboundCounterpartyKey';
+
+const ownDomains = ['own-mailbox.example'];
+const receiptTime = '2026-12-24T08:00:00Z';
+
+const message = (overrides: Partial<InboundMessage> = {}): InboundMessage => ({
+  messageId: 'message0000000001',
+  channel: 'gmail',
+  conversationId: 'thread0000000001',
+  senderAddress: 'sender@company.example',
+  senderDisplayName: null,
+  sentAtIso: receiptTime,
+  subject: 'Reply',
+  body: 'Reply body',
+  labelIds: [],
+  isSentByMailbox: false,
+  ...overrides,
+});
+
+const task = (
+  issueNumber: string,
+  recordedAtIso: string,
+  key: CounterpartyKey,
+) => ({
+  issueUrl: `https://github.com/example/tasks/issues/${issueNumber}`,
+  recordedCounterpartyKeys: [{ key, recordedAtIso }],
+});
+
+describe('counterparty keys of inbound messages', () => {
+  it('extracts only the keys specified for eligible Gmail notices', () => {
+    const cases: {
+      name: string;
+      input: Partial<InboundMessage>;
+      expected: CounterpartyKey[];
+    }[] = [
+      {
+        name: 'ordinary sender domain',
+        input: {},
+        expected: [{ kind: 'emailDomain', value: 'company.example' }],
+      },
+      {
+        name: 'BATONZ deal notice',
+        input: {
+          subject: '売り案件No. 12345の交渉に新着メッセージがあります',
+        },
+        expected: [
+          { kind: 'emailDomain', value: 'company.example' },
+          { kind: 'platformDealNumber', value: '12345' },
+        ],
+      },
+      {
+        name: 'TRANBI room notice',
+        input: {
+          subject: '【TRANBI】2件の交渉ルームに新着メッセージがあります',
+          body: '交渉ルーム B000001',
+        },
+        expected: [
+          { kind: 'emailDomain', value: 'company.example' },
+          { kind: 'platformRoomId', value: 'B000001' },
+        ],
+      },
+      {
+        name: 'voicemail notice',
+        input: { subject: '留守電のお知らせ (09012345678)' },
+        expected: [
+          { kind: 'emailDomain', value: 'company.example' },
+          { kind: 'callerPhoneNumber', value: '09012345678' },
+        ],
+      },
+      {
+        name: 'non-notice subject with deal number',
+        input: { subject: '売り案件No. 12345について' },
+        expected: [{ kind: 'emailDomain', value: 'company.example' }],
+      },
+      {
+        name: 'non-call subject with phone number',
+        input: { subject: '通常のお問い合わせ (09012345678)' },
+        expected: [{ kind: 'emailDomain', value: 'company.example' }],
+      },
+      {
+        name: 'non-Gmail channel',
+        input: { channel: 'slack' },
+        expected: [],
+      },
+      {
+        name: 'excluded sender domains',
+        input: { senderAddress: 'person@gmail.com' },
+        expected: [],
+      },
+      {
+        name: 'own mailbox sender',
+        input: {
+          senderAddress: 'person@own-mailbox.example',
+        },
+        expected: [],
+      },
+      {
+        name: 'mailbox-sent message',
+        input: { isSentByMailbox: true },
+        expected: [],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(
+        counterpartyKeysOfInboundMessage(message(testCase.input), ownDomains),
+      ).toEqual(testCase.expected);
+    }
+  });
+});
+
+describe('counterparty keys in record text', () => {
+  it('extracts distinct record-side keys in first-appearance order', () => {
+    const cases = [
+      {
+        text: 'info@company.example and 交渉 12345; 交渉ルーム B000001; 090-1234-5678',
+        expected: [
+          { kind: 'emailDomain', value: 'company.example' },
+          { kind: 'platformDealNumber', value: '12345' },
+          { kind: 'platformRoomId', value: 'B000001' },
+          { kind: 'callerPhoneNumber', value: '09012345678' },
+        ],
+      },
+      {
+        text: 'ドメイン: company.example; domain=company.example; bare 12345',
+        expected: [{ kind: 'emailDomain', value: 'company.example' }],
+      },
+      {
+        text: 'gmail.com github.com own-mailbox.example someone@gmail.com',
+        expected: [],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(counterpartyKeysInRecordText(testCase.text, ownDomains)).toEqual(
+        testCase.expected,
+      );
+    }
+  });
+});
+
+describe('counterparty record owner resolution', () => {
+  it('accepts only matching records at or before the receipt and excludes ineligible keys', () => {
+    const cases = [
+      {
+        name: 'domain before receipt',
+        input: message(),
+        tasks: [
+          task('1', '2026-12-24T07:59:59Z', {
+            kind: 'emailDomain',
+            value: 'company.example',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/1'],
+      },
+      {
+        name: 'domain after receipt',
+        input: message(),
+        tasks: [
+          task('2', '2026-12-24T08:00:01Z', {
+            kind: 'emailDomain',
+            value: 'company.example',
+          }),
+        ],
+        expected: [],
+      },
+      {
+        name: 'domain exactly at receipt',
+        input: message(),
+        tasks: [
+          task('3', receiptTime, {
+            kind: 'emailDomain',
+            value: 'company.example',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/3'],
+      },
+      {
+        name: 'public webmail',
+        input: message({ senderAddress: 'person@gmail.com' }),
+        tasks: [
+          task('4', '2026-12-24T07:59:59Z', {
+            kind: 'emailDomain',
+            value: 'gmail.com',
+          }),
+        ],
+        expected: [],
+      },
+      {
+        name: 'own mailbox domain',
+        input: message({ senderAddress: 'person@own-mailbox.example' }),
+        tasks: [
+          task('5', '2026-12-24T07:59:59Z', {
+            kind: 'emailDomain',
+            value: 'own-mailbox.example',
+          }),
+        ],
+        expected: [],
+      },
+      {
+        name: 'service domain',
+        input: message({ senderAddress: 'noreply@github.com' }),
+        tasks: [
+          task('6', '2026-12-24T07:59:59Z', {
+            kind: 'emailDomain',
+            value: 'github.com',
+          }),
+        ],
+        expected: [],
+      },
+      {
+        name: 'labelled domain',
+        input: message(),
+        tasks: [
+          task('7', '2026-12-24T07:59:59Z', {
+            kind: 'emailDomain',
+            value: 'company.example',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/7'],
+      },
+      {
+        name: 'BATONZ labelled deal before receipt',
+        input: message({
+          subject: '売り案件No. 12345の交渉に新着メッセージがあります',
+        }),
+        tasks: [
+          task('8', '2026-12-24T07:59:59Z', {
+            kind: 'platformDealNumber',
+            value: '12345',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/8'],
+      },
+      {
+        name: 'BATONZ bare number, a later record by another task does not suppress the earlier waiting task',
+        input: message({
+          subject: '売り案件No. 12345の交渉に新着メッセージがあります',
+        }),
+        tasks: [
+          task('9', '2026-12-24T07:59:59Z', {
+            kind: 'platformDealNumber',
+            value: '12345',
+          }),
+          task('10', '2026-12-24T08:00:01Z', {
+            kind: 'platformDealNumber',
+            value: '12345',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/9'],
+      },
+      {
+        name: 'TRANBI room',
+        input: message({
+          subject: '【TRANBI】2件の交渉ルームに新着メッセージがあります',
+          body: '交渉ルーム B000001',
+        }),
+        tasks: [
+          task('11', '2026-12-24T07:59:59Z', {
+            kind: 'platformRoomId',
+            value: 'B000001',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/11'],
+      },
+      {
+        name: 'voicemail before receipt',
+        input: message({ subject: '留守電のお知らせ (09012345678)' }),
+        tasks: [
+          task('12', '2026-12-24T07:59:59Z', {
+            kind: 'callerPhoneNumber',
+            value: '09012345678',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/12'],
+      },
+      {
+        name: 'voicemail late audit quote',
+        input: message({ subject: '留守電のお知らせ (09012345678)' }),
+        tasks: [
+          task('13', '2026-12-24T08:00:01Z', {
+            kind: 'callerPhoneNumber',
+            value: '09012345678',
+          }),
+        ],
+        expected: [],
+      },
+      {
+        name: 'distinct sorted owners',
+        input: message(),
+        tasks: [
+          task('15', '2026-12-24T07:59:59Z', {
+            kind: 'emailDomain',
+            value: 'company.example',
+          }),
+          task('14', '2026-12-24T07:59:59Z', {
+            kind: 'emailDomain',
+            value: 'company.example',
+          }),
+        ],
+        expected: [
+          'https://github.com/example/tasks/issues/14',
+          'https://github.com/example/tasks/issues/15',
+        ],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect(
+        counterpartyRecordOwnerIssueUrls(
+          testCase.input,
+          testCase.tasks,
+          ownDomains,
+        ),
+      ).toEqual(testCase.expected);
+    }
+  });
+});
+
+describe('counterparty record owner when several tasks record the same identifier', () => {
+  it('routes to the one task whose record of the identifier is the latest before the receipt', () => {
+    const cases = [
+      {
+        name: 'latest record among several tasks before receipt',
+        input: message({
+          subject: '売り案件No. 90001の交渉に新着メッセージがあります',
+        }),
+        tasks: [
+          task('21', '2026-12-24T06:00:00Z', {
+            kind: 'platformDealNumber',
+            value: '90001',
+          }),
+          task('22', '2026-12-24T07:30:00Z', {
+            kind: 'platformDealNumber',
+            value: '90001',
+          }),
+          task('23', '2026-12-24T05:00:00Z', {
+            kind: 'platformDealNumber',
+            value: '90001',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/22'],
+      },
+      {
+        name: 'latest record tied between two tasks stays ambiguous',
+        input: message({
+          subject: '売り案件No. 90001の交渉に新着メッセージがあります',
+        }),
+        tasks: [
+          task('24', '2026-12-24T07:30:00Z', {
+            kind: 'platformDealNumber',
+            value: '90001',
+          }),
+          task('25', '2026-12-24T07:30:00Z', {
+            kind: 'platformDealNumber',
+            value: '90001',
+          }),
+        ],
+        expected: [
+          'https://github.com/example/tasks/issues/24',
+          'https://github.com/example/tasks/issues/25',
+        ],
+      },
+      {
+        name: 'a task mentioned again later beats one whose first mention is later',
+        input: message({
+          sentAtIso: '2026-12-25T06:00:00Z',
+          subject: '【TRANBI】1件の交渉ルームに新着メッセージがあります',
+          body: '交渉ルーム B000003',
+        }),
+        tasks: [
+          {
+            issueUrl: 'https://github.com/example/tasks/issues/41',
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'platformRoomId' as const, value: 'B000003' },
+                recordedAtIso: '2026-12-22T10:00:00Z',
+              },
+              {
+                key: { kind: 'platformRoomId' as const, value: 'B000003' },
+                recordedAtIso: '2026-12-25T04:25:00Z',
+              },
+            ],
+          },
+          {
+            issueUrl: 'https://github.com/example/tasks/issues/42',
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'platformRoomId' as const, value: 'B000003' },
+                recordedAtIso: '2026-12-24T05:05:00Z',
+              },
+              {
+                key: { kind: 'platformRoomId' as const, value: 'B000003' },
+                recordedAtIso: '2026-12-25T00:34:00Z',
+              },
+            ],
+          },
+        ],
+        expected: ['https://github.com/example/tasks/issues/41'],
+      },
+      {
+        name: 'TRANBI room with several records picks the latest',
+        input: message({
+          subject: '【TRANBI】2件の交渉ルームに新着メッセージがあります',
+          body: '交渉ルーム B000002',
+        }),
+        tasks: [
+          task('26', '2026-12-24T01:00:00Z', {
+            kind: 'platformRoomId',
+            value: 'B000002',
+          }),
+          task('27', '2026-12-24T07:00:00Z', {
+            kind: 'platformRoomId',
+            value: 'B000002',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/27'],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect({
+        name: testCase.name,
+        owners: counterpartyRecordOwnerIssueUrls(
+          testCase.input,
+          testCase.tasks,
+          ownDomains,
+        ),
+      }).toEqual({ name: testCase.name, owners: testCase.expected });
+    }
+  });
+});
+
+describe('waiting task among several tasks recording the same identifier', () => {
+  const dealMessage = message({
+    subject: '売り案件No. 90001の交渉に新着メッセージがあります',
+  });
+  const dealKey = { kind: 'platformDealNumber' as const, value: '90001' };
+  const recordOf = (
+    issueNumber: string,
+    recordedAtIso: string,
+    repliedAtIsos: string[],
+    replyKey: CounterpartyKey = dealKey,
+  ) => ({
+    issueUrl: `https://github.com/example/tasks/issues/${issueNumber}`,
+    recordedCounterpartyKeys: [{ key: dealKey, recordedAtIso }],
+    replies: repliedAtIsos.map((repliedAtIso) => ({
+      key: replyKey,
+      repliedAtIso,
+    })),
+  });
+
+  it('routes to the one task still waiting for a reply rather than to the later record', () => {
+    const cases = [
+      {
+        name: 'the later record already got a reply, the earlier one still waits',
+        tasks: [
+          recordOf('51', '2026-12-24T06:00:00Z', ['2026-12-24T06:30:00Z']),
+          recordOf('52', '2026-12-24T05:00:00Z', []),
+        ],
+        expected: ['https://github.com/example/tasks/issues/52'],
+      },
+      {
+        name: 'a reply arriving after the receipt does not end the wait',
+        tasks: [
+          recordOf('53', '2026-12-24T06:00:00Z', ['2026-12-24T08:30:00Z']),
+          recordOf('54', '2026-12-24T05:00:00Z', []),
+        ],
+        expected: ['https://github.com/example/tasks/issues/53'],
+      },
+      {
+        name: 'a reply from another counterparty does not end the wait',
+        tasks: [
+          recordOf('60', '2026-12-24T05:00:00Z', ['2026-12-24T06:30:00Z'], {
+            kind: 'emailDomain',
+            value: 'other.example',
+          }),
+          recordOf('61', '2026-12-24T06:00:00Z', ['2026-12-24T06:30:00Z']),
+        ],
+        expected: ['https://github.com/example/tasks/issues/60'],
+      },
+      {
+        name: 'several tasks still waiting: the latest sent record wins',
+        tasks: [
+          recordOf('55', '2026-12-24T05:00:00Z', []),
+          recordOf('56', '2026-12-24T06:00:00Z', []),
+        ],
+        expected: ['https://github.com/example/tasks/issues/56'],
+      },
+      {
+        name: 'a single record already replied to still routes to that task',
+        tasks: [
+          recordOf('57', '2026-12-24T06:00:00Z', ['2026-12-24T06:30:00Z']),
+        ],
+        expected: ['https://github.com/example/tasks/issues/57'],
+      },
+      {
+        name: 'no record is waiting when every recording task already got a reply',
+        tasks: [
+          recordOf('58', '2026-12-24T06:00:00Z', ['2026-12-24T06:30:00Z']),
+          recordOf('59', '2026-12-24T05:00:00Z', ['2026-12-24T05:30:00Z']),
+        ],
+        expected: [],
+      },
+    ];
+
+    for (const testCase of cases) {
+      expect({
+        name: testCase.name,
+        owners: counterpartyRecordOwnerIssueUrls(
+          dealMessage,
+          testCase.tasks,
+          ownDomains,
+        ),
+      }).toEqual({ name: testCase.name, owners: testCase.expected });
+    }
+  });
+});
+
+describe('waiting task when another task records the key after the receipt', () => {
+  it('keeps the waiting task as owner when a later task records the same key after the receipt', () => {
+    const laterReceipt = message({
+      sentAtIso: '2026-12-24T10:00:00Z',
+      subject: '売り案件No. 90001の交渉に新着メッセージがあります',
+    });
+    expect(
+      counterpartyRecordOwnerIssueUrls(
+        laterReceipt,
+        [
+          task('71', '2026-12-24T09:00:00Z', {
+            kind: 'platformDealNumber',
+            value: '90001',
+          }),
+          task('72', '2026-12-24T10:30:00Z', {
+            kind: 'platformDealNumber',
+            value: '90001',
+          }),
+        ],
+        ownDomains,
+      ),
+    ).toEqual(['https://github.com/example/tasks/issues/71']);
+  });
+});
+
+describe('company name of a callback voicemail', () => {
+  const voicemail = (body: string) =>
+    message({
+      subject: '(0312345678)さんから留守電メッセージ(17:27)',
+      body,
+      senderAddress: 'notification@smarusu.com',
+    });
+
+  it('takes the company name from the transcript and matches a task that recorded the name before the call', () => {
+    const cases = [
+      {
+        name: 'transcript names the company',
+        body: 'お世話になります株式会社サンプル工業の山田と申します。折り返しをお願いします。',
+        tasks: [
+          task('31', '2026-12-24T07:00:00Z', {
+            kind: 'companyName',
+            value: 'サンプル工業',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/31'],
+      },
+      {
+        name: 'transcript names the company without the 株式会社 prefix',
+        body: '私例示システム社の上原と申します。折り返しをお願いします。',
+        tasks: [
+          task('34', '2026-12-24T07:00:00Z', {
+            kind: 'companyName',
+            value: '例示システム社',
+          }),
+        ],
+        expected: ['https://github.com/example/tasks/issues/34'],
+      },
+      {
+        name: 'company name recorded after the call does not match',
+        body: 'お世話になります株式会社サンプル工業の山田と申します。折り返しをお願いします。',
+        tasks: [
+          task('32', '2026-12-24T08:00:01Z', {
+            kind: 'companyName',
+            value: 'サンプル工業',
+          }),
+        ],
+        expected: [],
+      },
+      {
+        name: 'no company name in the transcript',
+        body: '折り返しの電話をお願いします。',
+        tasks: [
+          task('33', '2026-12-24T07:00:00Z', {
+            kind: 'companyName',
+            value: 'サンプル工業',
+          }),
+        ],
+        expected: [],
+      },
+    ];
+    for (const testCase of cases)
+      expect({
+        name: testCase.name,
+        owners: counterpartyRecordOwnerIssueUrls(
+          voicemail(testCase.body),
+          testCase.tasks,
+          ownDomains,
+        ),
+      }).toEqual({ name: testCase.name, owners: testCase.expected });
+  });
+
+  it('extracts the company name from record text with or without a space after 株式会社', () => {
+    expect(
+      counterpartyKeysInRecordText(
+        '相手: 株式会社サンプル工業（窓口）\n連絡: 株式会社 サンプル工業様',
+        ownDomains,
+      ).filter((key) => key.kind === 'companyName'),
+    ).toEqual([{ kind: 'companyName', value: 'サンプル工業' }]);
+  });
+});
