@@ -192,6 +192,38 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     ]);
   });
 
+  it('uses the send-record comment creation time when it is posted at 13:20Z after the 13:10Z receipt', async () => {
+    const queries: string[] = [];
+    const tasks = await repositoryFor(
+      [
+        {
+          issueNumber: 87,
+          state: 'open',
+          createdAt: '2026-12-23T00:00:00Z',
+          body: 'Inquiry sent.',
+          comments: [
+            {
+              body: 'Scheduled at (UTC): 2026-12-24T13:00:00Z to person1@client.example',
+              createdAt: '2026-12-24T13:20:00Z',
+            },
+          ],
+        },
+      ],
+      queries,
+    ).searchOpenTasksRecordingCounterpartyKeys(
+      'example-owner/example-tasks',
+      [{ kind: 'emailDomain', value: 'client.example' }],
+      ownDomains,
+    );
+
+    expect(tasks[0]?.recordedCounterpartyKeys).toEqual([
+      {
+        key: { kind: 'emailDomain', value: 'client.example' },
+        recordedAtIso: '2026-12-24T13:20:00Z',
+      },
+    ]);
+  });
+
   it('does not take a counterparty key from a link inside a send record', async () => {
     const queries: string[] = [];
     const tasks = await repositoryFor(

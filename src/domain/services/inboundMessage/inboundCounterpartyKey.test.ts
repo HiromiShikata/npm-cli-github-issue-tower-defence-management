@@ -146,6 +146,24 @@ describe('counterparty keys in record text', () => {
 });
 
 describe('counterparty record owner resolution', () => {
+  it('routes a reply when the send-record comment was created at 13:00Z before the 13:10Z receipt', () => {
+    expect(
+      counterpartyRecordOwnerIssueUrls(
+        message({
+          senderAddress: 'person1@client.example',
+          sentAtIso: '2026-12-24T13:10:00Z',
+        }),
+        [
+          task('16', '2026-12-24T13:00:00Z', {
+            kind: 'emailDomain',
+            value: 'client.example',
+          }),
+        ],
+        ownDomains,
+      ),
+    ).toEqual(['https://github.com/example/tasks/issues/16']);
+  });
+
   it('accepts only matching records at or before the receipt and excludes ineligible keys', () => {
     const cases = [
       {
