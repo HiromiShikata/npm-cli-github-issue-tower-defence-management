@@ -317,15 +317,15 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     expect(harness.getDispatchHostLoads).toHaveBeenCalledTimes(2);
   });
 
-  it('measures again after an admitted candidate', async () => {
+  it('measures once per pass, not once per candidate, after an admitted candidate', async () => {
     const harness = createCpuLoadHarness();
-    harness.getDispatchHostLoads
-      .mockResolvedValueOnce([{ hostName: 'local', load1: 1, cpuCount: 4 }])
-      .mockResolvedValueOnce([{ hostName: 'local', load1: 13, cpuCount: 4 }]);
+    harness.getDispatchHostLoads.mockResolvedValue([
+      { hostName: 'local', load1: 1, cpuCount: 4 },
+    ]);
 
     await harness.useCase.run({ ...parameters });
 
-    expect(harness.getDispatchHostLoads).toHaveBeenCalledTimes(2);
+    expect(harness.getDispatchHostLoads).toHaveBeenCalledTimes(1);
   });
 
   it('passes localOnly for run-on:main-machine and keeps the aw local-only pin', async () => {
@@ -364,7 +364,7 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     expect(launch?.[2]?.env).toMatchObject({ AW_RUN_LOCAL_ONLY: '1' });
   });
 
-  it('warns once and prepares and launches without admission when probing is rejected', async () => {
+  it('warns once and skips the issue without writing Preparation or launching when probing is rejected', async () => {
     const harness = createCpuLoadHarness();
     harness.getDispatchHostLoads.mockRejectedValue(
       new Error('probe unavailable'),
@@ -379,16 +379,11 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     expect(console.warn).toHaveBeenCalledWith(
       `The dispatch host load probe for ${ISSUE_URL} failed: probe unavailable`,
     );
-    expect(harness.issueRepository.updateStatus).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ url: ISSUE_URL }),
-      '2',
-    );
-    const [launch] = workerLaunchCallsOf(harness.runCommand.mock.calls);
-    expect(launch?.[2]?.env?.AW_CPU_LOAD_ADMITTED_HOSTS).toBeUndefined();
+    expect(harness.issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(workerLaunchCallsOf(harness.runCommand.mock.calls)).toHaveLength(0);
   });
 
-  it('does not re-probe and prepares and launches a second candidate after a target probe failure', async () => {
+  it('does not re-probe and skips every candidate of a target after a probe failure, without writing Preparation or launching', async () => {
     const harness = createCpuLoadHarness();
     harness.getDispatchHostLoads.mockRejectedValue(
       new Error('probe unavailable'),
@@ -397,19 +392,51 @@ describe('StartPreparationUseCase dispatch-host load admission', () => {
     await harness.useCase.run({ ...parameters });
 
     expect(harness.getDispatchHostLoads).toHaveBeenCalledTimes(1);
-    expect(harness.issueRepository.updateStatus.mock.calls).toHaveLength(2);
-    expect(
-      harness.issueRepository.updateStatus.mock.calls.map(
-        ([, issue, statusOptionId]) => [issue.url, statusOptionId],
-      ),
-    ).toEqual([
-      ['https://github.com/user/repo/issues/1', '2'],
-      ['https://github.com/user/repo/issues/2', '2'],
-    ]);
-    const launches = workerLaunchCallsOf(harness.runCommand.mock.calls);
-    expect(launches).toHaveLength(2);
-    for (const launch of launches) {
-      expect(launch[2]?.env?.AW_CPU_LOAD_ADMITTED_HOSTS).toBeUndefined();
+    expect(harness.issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(workerLaunchCallsOf(harness.runCommand.mock.calls)).toHaveLength(0);
+  });
+
+  it('probes the dispatch admission once per pass and starts the admitted launches without waiting for each other', async () => {
+    const candidateCount = 3;
+    const harness = createCpuLoadHarness();
+    const storyMap =
+      await harness.issueRepository.getStoryObjectMap(mock<Project>());
+    const story = storyMap.get('Default Story');
+    if (story === undefined) {
+      throw new Error('The test fixture has no Default Story');
     }
+    story.issues = Array.from({ length: candidateCount }, (_, index) => ({
+      ...story.issues[0],
+      number: index + 1,
+      url: `https://github.com/user/repo/issues/${index + 1}`,
+      itemId: `item-${index + 1}`,
+    }));
+    harness.issueRepository.get.mockImplementation(
+      async (url) => story.issues.find((issue) => issue.url === url) ?? null,
+    );
+    harness.getDispatchHostLoads.mockResolvedValue([
+      { hostName: 'local', load1: 1, cpuCount: 4 },
+    ]);
+    const releases: Array<() => void> = [];
+    harness.runCommand.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          releases.push(() => resolve({ stdout: '', stderr: '', exitCode: 0 }));
+        }),
+    );
+
+    const run = harness.useCase.run({
+      ...parameters,
+      maximumPreparingIssuesCount: candidateCount,
+      normalConcurrentLimit: candidateCount,
+      onlyIssueUrls: new Set(story.issues.map((issue) => issue.url)),
+    });
+    await waitForRunCommandCalls(harness.runCommand, candidateCount);
+
+    expect(harness.runCommand).toHaveBeenCalledTimes(candidateCount);
+    expect(harness.getDispatchHostLoads).toHaveBeenCalledTimes(1);
+
+    releases.forEach((release) => release());
+    await run;
   });
 });

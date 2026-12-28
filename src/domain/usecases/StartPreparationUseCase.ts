@@ -79,7 +79,8 @@ export const DEFAULT_MINIMUM_ISSUE_AGE_MS = 5 * 60 * 1000;
 export type DispatchCpuLoadAdmission =
   | { type: 'admitted'; hostNames: string[] }
   | { type: 'refused'; readings: DispatchHostLoadReading[] }
-  | { type: 'unknown' };
+  | { type: 'unknown' }
+  | { type: 'failed'; reason: string };
 
 export type DispatchCycleFailure = {
   description: string;
@@ -609,7 +610,7 @@ export class StartPreparationUseCase {
       console.warn(
         `The dispatch host load probe for ${issueUrl} failed: ${reason}`,
       );
-      return { type: 'unknown' };
+      return { type: 'failed', reason };
     };
     if (this.dispatchHostLoadRepository === null) return { type: 'unknown' };
     try {
@@ -771,8 +772,10 @@ export class StartPreparationUseCase {
     const spawnedInThisRunByToken: Record<string, number> = {};
     const reservedInThisRunByToken: Record<string, number> = {};
     const pendingLaunches = new Set<Promise<void>>();
-    const refusedDispatchTargets = new Set<'local' | 'delegated'>();
-    const failedDispatchTargets = new Set<'local' | 'delegated'>();
+    const dispatchAdmissionByTarget = new Map<
+      'local' | 'delegated',
+      DispatchCpuLoadAdmission
+    >();
     let tokenInFlightCountsRefreshed = false;
     const dispatchCycleFailures: DispatchCycleFailure[] = [];
     const blockedIssueUrls: ReadonlySet<string> =
@@ -1413,30 +1416,26 @@ export class StartPreparationUseCase {
       const resolvedLiveIssue: Issue = staleness.liveIssue;
       const localOnly = issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL);
       const dispatchTarget = localOnly ? 'local' : 'delegated';
-      let cpuLoadAdmission: DispatchCpuLoadAdmission;
-      if (refusedDispatchTargets.has(dispatchTarget)) {
-        continue;
-      }
-      if (failedDispatchTargets.has(dispatchTarget)) {
-        cpuLoadAdmission = { type: 'unknown' };
-      } else {
+      let cpuLoadAdmission = dispatchAdmissionByTarget.get(dispatchTarget);
+      if (cpuLoadAdmission === undefined) {
         cpuLoadAdmission = await this.probeDispatchCpuLoadAdmission(
           issue.url,
           localOnly,
         );
-        if (cpuLoadAdmission.type === 'refused') {
-          refusedDispatchTargets.add(dispatchTarget);
-          console.log(
-            `Skipping ${issue.url}: dispatch hosts are above the CPU load threshold (${cpuLoadAdmission.readings.map(({ hostName, load1, cpuCount }) => `${hostName} ${load1} ${cpuCount}`).join(', ')}).`,
-          );
-          continue;
-        }
-        if (
-          cpuLoadAdmission.type === 'unknown' &&
-          this.dispatchHostLoadRepository !== null
-        ) {
-          failedDispatchTargets.add(dispatchTarget);
-        }
+        dispatchAdmissionByTarget.set(dispatchTarget, cpuLoadAdmission);
+      }
+      if (cpuLoadAdmission.type === 'refused') {
+        console.log(
+          `Skipping ${issue.url}: dispatch hosts are above the CPU load threshold (${cpuLoadAdmission.readings.map(({ hostName, load1, cpuCount }) => `${hostName} ${load1} ${cpuCount}`).join(', ')}).`,
+        );
+        continue;
+        continue;
+      }
+      if (cpuLoadAdmission.type === 'failed') {
+        console.log(
+          `Skipping ${issue.url}: the dispatch admission probe failed (${cpuLoadAdmission.reason}).`,
+        );
+        continue;
       }
       try {
         await this.issueRepository.updateStatus(
