@@ -288,7 +288,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     fakes.mentionSearch = namedSubjectSearch;
     fakes.mentionAnySearch = namedSubjectSearch;
 
-    await useCaseWith(
+    const result = await useCaseWith(
       fakes,
       {},
       {
@@ -326,7 +326,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     fakes.mentionSearch = termSearch;
     fakes.mentionAnySearch = termSearch;
 
-    await useCaseWith(
+    const result = await useCaseWith(
       fakes,
       {},
       {
@@ -337,6 +337,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       },
     );
 
+    expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
     expect(fakes.triage.mock.calls[0]?.[0].prompt).toContain(
       `${task.issueUrl} ${task.title} [waits for a follow-up from this sender]`,
     );
@@ -648,7 +649,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
         outputTokens: 1,
       }));
 
-      await useCaseWith(
+      const result = await useCaseWith(
         fakes,
         {},
         {
@@ -845,7 +846,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       fakes.mentionSearch = termSearch;
       fakes.mentionAnySearch = termSearch;
 
-      await useCaseWith(
+      const result = await useCaseWith(
         fakes,
         {},
         {
@@ -866,6 +867,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
         expect(fakes.comment).not.toHaveBeenCalled();
         expect(fakes.clearNextAction).not.toHaveBeenCalled();
       } else {
+        expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
         expect(fakes.createTask).not.toHaveBeenCalled();
         expect(fakes.comment).toHaveBeenCalledWith(
           task.issueUrl,
