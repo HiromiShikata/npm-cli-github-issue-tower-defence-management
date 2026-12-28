@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { consoleV2SnapshotBodyOf } from '../../../../server/adapter/http/consoleV2HttpDto';
+import { ServerOperationUnsupportedKindError } from '../../usecase/adapter-interface/serverGateway';
 import {
   createHttpServerGateway,
   ServerGatewayContractError,
@@ -361,6 +362,28 @@ describe('createHttpServerGateway submitOperation', () => {
         value: { kind: 'Close', isClosed: true },
       }),
     ).rejects.toBeInstanceOf(ServerGatewayContractError);
+  });
+
+  it('maps a 501 unsupportedKind operation response to the unsupported-kind error', async () => {
+    const { gateway } = createGateway([
+      response(501, {
+        kind: 'unsupportedKind',
+        operationKind: 'ReviewComment',
+      }),
+    ]);
+    await expect(
+      gateway.submitOperation('P', {
+        operationId: 'op-1',
+        projectItemId: 'item-1',
+        value: {
+          kind: 'ReviewComment',
+          path: 'src/a.ts',
+          line: 1,
+          side: 'RIGHT',
+          body: 'x',
+        },
+      }),
+    ).rejects.toBeInstanceOf(ServerOperationUnsupportedKindError);
   });
 
   it('sends the operation id as the body value and idempotency key', async () => {
