@@ -412,7 +412,7 @@ const withCompanyNameMatches = (
   baseCandidates: CandidateTask[],
   boardTasks: CandidateTask[],
   coresByIssueUrl: ReadonlyMap<string, string[]>,
-  isMatchedName: (core: string) => boolean,
+  matchedReadNamesOf: (core: string) => string[],
 ): CandidateTask[] => {
   const takenIssueUrls = new Set(
     baseCandidates.map((candidate) => candidate.issueUrl),
@@ -422,9 +422,14 @@ const withCompanyNameMatches = (
     ...boardTasks.flatMap((task) => {
       if (takenIssueUrls.has(task.issueUrl)) return [];
       const sharedNames = (coresByIssueUrl.get(task.issueUrl) ?? []).filter(
-        isMatchedName,
+        (core) => matchedReadNamesOf(core).length > 0,
       );
-      return sharedNames.length === 0 ? [] : [{ ...task, sharedNames }];
+      const sharedNamesReadAs = [
+        ...new Set(sharedNames.flatMap(matchedReadNamesOf)),
+      ];
+      return sharedNames.length === 0
+        ? []
+        : [{ ...task, sharedNames, sharedNamesReadAs }];
     }),
   ].slice(0, INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE);
 };
@@ -1495,11 +1500,14 @@ export class ProcessInboundMessagesUseCase {
         model,
         usages,
       );
-      const transcriptKeys = new Set(
-        unmatchedTranscriptNames.flatMap((core) =>
-          (readings.get(core) ?? []).map(companyReadingKeyOf),
-        ),
-      );
+      const transcriptCoresByReadingKey = new Map<string, string[]>();
+      for (const core of unmatchedTranscriptNames)
+        for (const reading of readings.get(core) ?? []) {
+          const cores =
+            transcriptCoresByReadingKey.get(companyReadingKeyOf(reading)) ?? [];
+          if (!cores.includes(core)) cores.push(core);
+          transcriptCoresByReadingKey.set(companyReadingKeyOf(reading), cores);
+        }
       return {
         item: {
           message: item.message,
@@ -1508,10 +1516,18 @@ export class ProcessInboundMessagesUseCase {
             boardCorporateTasks,
             coresByIssueUrl,
             (core) =>
-              shortlistedNameSet.has(core) &&
-              (readings.get(core) ?? []).some((reading) =>
-                transcriptKeys.has(companyReadingKeyOf(reading)),
-              ),
+              shortlistedNameSet.has(core)
+                ? [
+                    ...new Set(
+                      (readings.get(core) ?? []).flatMap(
+                        (reading) =>
+                          transcriptCoresByReadingKey.get(
+                            companyReadingKeyOf(reading),
+                          ) ?? [],
+                      ),
+                    ),
+                  ]
+                : [],
           ),
         },
         usage: sumTriageUsages(usages),
@@ -1522,12 +1538,14 @@ export class ProcessInboundMessagesUseCase {
       model,
       usages,
     );
-    const transcriptKeys = new Set(
-      unmatchedTranscriptNames.flatMap((core) => {
-        const reading = readings.get(core);
-        return (reading ?? []).map(companyReadingKeyOf);
-      }),
-    );
+    const transcriptCoresByReadingKey = new Map<string, string[]>();
+    for (const core of unmatchedTranscriptNames)
+      for (const reading of readings.get(core) ?? []) {
+        const cores =
+          transcriptCoresByReadingKey.get(companyReadingKeyOf(reading)) ?? [];
+        if (!cores.includes(core)) cores.push(core);
+        transcriptCoresByReadingKey.set(companyReadingKeyOf(reading), cores);
+      }
     return {
       item: {
         message: item.message,
@@ -1535,12 +1553,16 @@ export class ProcessInboundMessagesUseCase {
           baseCandidates,
           boardCorporateTasks,
           coresByIssueUrl,
-          (core) => {
-            const reading = readings.get(core);
-            return (reading ?? []).some((value) =>
-              transcriptKeys.has(companyReadingKeyOf(value)),
-            );
-          },
+          (core) => [
+            ...new Set(
+              (readings.get(core) ?? []).flatMap(
+                (reading) =>
+                  transcriptCoresByReadingKey.get(
+                    companyReadingKeyOf(reading),
+                  ) ?? [],
+              ),
+            ),
+          ],
         ),
       },
       usage: sumTriageUsages(usages),

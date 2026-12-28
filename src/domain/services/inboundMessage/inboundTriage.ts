@@ -92,7 +92,7 @@ const sharedNamesTextOf = (task: CandidateTask): string => {
   if (task.sharedNames === undefined || task.sharedNames.length === 0)
     return '';
   const matchedText = matchedNameExcerptTextOf(task);
-  return ` (shares name: ${task.sharedNames.join(', ')}${matchedText === null ? '' : `; ${matchedText}`})`;
+  return ` (shares name: ${task.sharedNames.join(', ')}${task.sharedNamesReadAs === undefined || task.sharedNamesReadAs.length === 0 ? '' : `, read the same as ${task.sharedNamesReadAs.join(', ')} in the voice transcript`}${matchedText === null ? '' : `; ${matchedText}`})`;
 };
 
 const matchedKeyTextOf = (task: CandidateTask): string => {
