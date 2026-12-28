@@ -2,6 +2,7 @@ import type { InboundMessage } from '../../entities/inboundMessage/InboundMessag
 import {
   counterpartyKeysInRecordText,
   counterpartyKeysOfInboundMessage,
+  counterpartyRecordCandidatesOf,
   counterpartyRecordOwnerIssueUrls,
 } from './inboundCounterpartyKey';
 import type { CounterpartyKey } from './inboundCounterpartyKey';
@@ -563,6 +564,235 @@ describe('waiting task when another task records the key after the receipt', () 
         ownDomains,
       ),
     ).toEqual(['https://github.com/example/tasks/issues/71']);
+  });
+});
+
+describe('counterparty record triage candidates', () => {
+  it.each([
+    {
+      name: 'returns a same-domain task when the recorded recipient differs',
+      input: message({ senderAddress: 'second@acme.example' }),
+      tasks: [
+        {
+          ...task('81', '2026-12-24T07:00:00Z', {
+            kind: 'emailDomain',
+            value: 'acme.example',
+          }),
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailDomain' as const, value: 'acme.example' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+              recipientAddress: 'first@acme.example',
+            },
+          ],
+        },
+      ],
+      expected: [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/81',
+          sendRecordRank: 'latestBeforeReceipt',
+        },
+      ],
+    },
+    {
+      name: 'does not return a free-mail sender domain',
+      input: message({ senderAddress: 'second@gmail.com' }),
+      tasks: [
+        task('82', '2026-12-24T07:00:00Z', {
+          kind: 'emailDomain',
+          value: 'gmail.com',
+        }),
+      ],
+      expected: [],
+    },
+    {
+      name: 'does not return a service sender domain',
+      input: message({ senderAddress: 'bot@github.com' }),
+      tasks: [
+        task('83', '2026-12-24T07:00:00Z', {
+          kind: 'emailDomain',
+          value: 'github.com',
+        }),
+      ],
+      expected: [],
+    },
+    {
+      name: 'does not return a record created after the receipt',
+      input: message({ senderAddress: 'second@acme.example' }),
+      tasks: [
+        {
+          ...task('84', '2026-12-24T07:00:00Z', {
+            kind: 'emailDomain',
+            value: 'acme.example',
+          }),
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailDomain' as const, value: 'acme.example' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+              commentCreatedAtIso: '2026-12-24T08:00:01Z',
+            },
+          ],
+        },
+      ],
+      expected: [],
+    },
+  ])('$name', ({ input, tasks, expected }) => {
+    expect(counterpartyRecordCandidatesOf(input, tasks, ownDomains)).toEqual(
+      expected,
+    );
+  });
+
+  it('returns every replied platform task and ranks the latest send, including ties', () => {
+    const input = message({
+      subject: '売り案件No. 90001の交渉に新着メッセージがあります',
+    });
+    const tasks = [
+      {
+        ...task('85', '2026-12-24T06:00:00Z', {
+          kind: 'platformDealNumber',
+          value: '90001',
+        }),
+        replies: [
+          {
+            key: { kind: 'platformDealNumber' as const, value: '90001' },
+            repliedAtIso: '2026-12-24T06:30:00Z',
+          },
+        ],
+      },
+      {
+        ...task('86', '2026-12-24T07:30:00Z', {
+          kind: 'platformDealNumber',
+          value: '90001',
+        }),
+        replies: [
+          {
+            key: { kind: 'platformDealNumber' as const, value: '90001' },
+            repliedAtIso: '2026-12-24T07:45:00Z',
+          },
+        ],
+      },
+      {
+        ...task('87', '2026-12-24T07:30:00Z', {
+          kind: 'platformDealNumber',
+          value: '90001',
+        }),
+        replies: [
+          {
+            key: { kind: 'platformDealNumber' as const, value: '90001' },
+            repliedAtIso: '2026-12-24T07:50:00Z',
+          },
+        ],
+      },
+    ];
+
+    expect(counterpartyRecordCandidatesOf(input, tasks, ownDomains)).toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/85',
+        sendRecordRank: 'earlierBeforeReceipt',
+      },
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/86',
+        sendRecordRank: 'latestBeforeReceipt',
+      },
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/87',
+        sendRecordRank: 'latestBeforeReceipt',
+      },
+    ]);
+  });
+
+  it('returns no candidate for an exact recipient route', () => {
+    const input = message({ senderAddress: 'first@acme.example' });
+    const key = { kind: 'emailDomain' as const, value: 'acme.example' };
+    const tasks = [
+      {
+        ...task('88', '2026-12-24T07:00:00Z', key),
+        labels: ['story'],
+        recordedCounterpartyKeys: [
+          {
+            key,
+            recordedAtIso: '2026-12-24T07:00:00Z',
+            recipientAddress: input.senderAddress,
+          },
+        ],
+      },
+    ];
+
+    expect(counterpartyRecordCandidatesOf(input, tasks, ownDomains)).toEqual(
+      [],
+    );
+  });
+
+  it('excludes a Story candidate when a regular task holds the same domain record', () => {
+    const key = { kind: 'emailDomain' as const, value: 'acme.example' };
+    const input = message({ senderAddress: 'second@acme.example' });
+    const record = (recipientAddress: string) => ({
+      key,
+      recordedAtIso: '2026-12-24T07:00:00Z',
+      recipientAddress,
+    });
+    expect(
+      counterpartyRecordCandidatesOf(
+        input,
+        [
+          {
+            ...task('89', '2026-12-24T07:00:00Z', key),
+            labels: ['story'],
+            recordedCounterpartyKeys: [record('first@acme.example')],
+          },
+          {
+            ...task('90', '2026-12-24T07:00:00Z', key),
+            recordedCounterpartyKeys: [record('first@acme.example')],
+          },
+        ],
+        ownDomains,
+      ),
+    ).toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/90',
+        sendRecordRank: 'latestBeforeReceipt',
+      },
+    ]);
+  });
+
+  it('excludes a Story candidate when regular tasks hold the same platform key', () => {
+    const key = {
+      kind: 'platformRoomId' as const,
+      value: 'Z900002',
+    };
+    const input = message({
+      subject: '【TRANBI】1件の交渉ルームに新着メッセージがあります',
+      body: '交渉ルーム Z900002',
+    });
+    const record = (recordedAtIso: string) => ({
+      key,
+      recordedAtIso,
+    });
+    const repliedAtIso = '2026-12-24T07:30:00Z';
+    expect(
+      counterpartyRecordCandidatesOf(
+        input,
+        [
+          {
+            ...task('91', '2026-12-24T07:00:00Z', key),
+            labels: ['story'],
+            recordedCounterpartyKeys: [record('2026-12-24T07:00:00Z')],
+            replies: [{ key, repliedAtIso }],
+          },
+          {
+            ...task('92', '2026-12-24T07:10:00Z', key),
+            recordedCounterpartyKeys: [record('2026-12-24T07:10:00Z')],
+            replies: [{ key, repliedAtIso }],
+          },
+        ],
+        ownDomains,
+      ),
+    ).toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/92',
+        sendRecordRank: 'latestBeforeReceipt',
+      },
+    ]);
   });
 });
 

@@ -55,6 +55,8 @@ const executeWith = async (options: {
   recipientOwners?: CandidateTask[];
   sentMessages?: SentMessage[];
   triageIssueUrl?: string | null;
+  triageCategory?: 'action' | 'record';
+  threadMatchedTasks?: CandidateTask[];
 }) => {
   const searchCounterparty = jest.fn(
     async () => options.counterpartyRecordTasks ?? options.counterpartyOwners,
@@ -68,17 +70,23 @@ const executeWith = async (options: {
       judgements: [
         {
           messageId: inboundMessage.messageId,
-          category: 'record',
-          candidateIssueUrl: options.triageIssueUrl ?? 'none',
+          category: options.triageCategory ?? 'record',
+          candidateIssueUrl:
+            options.triageCategory === 'action'
+              ? (options.triageIssueUrl ?? 'new')
+              : (options.triageIssueUrl ?? 'none'),
         },
       ],
     }),
     inputTokens: 1,
     outputTokens: 1,
   }));
+  const createTask = jest.fn(async () => owner('99'));
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => []),
-    searchOpenTasksRecordingConversation: jest.fn(async () => []),
+    searchOpenTasksRecordingConversation: jest.fn(
+      async () => options.threadMatchedTasks ?? [],
+    ),
     searchOpenTasksMentioningSentMessages: jest.fn(
       async () => options.recipientOwners ?? [],
     ),
@@ -88,7 +96,7 @@ const executeWith = async (options: {
     searchOpenTasksRecordingCounterpartyKeys: searchCounterparty,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask,
-    createTask: jest.fn(async () => owner('99')),
+    createTask,
   };
   const result = await new ProcessInboundMessagesUseCase({
     taskRepository,
@@ -106,11 +114,11 @@ const executeWith = async (options: {
     ownMailboxDomains: ownerDomains,
     reserveNewTask: () => true,
   });
-  return { result, searchCounterparty, commentOnTask, triageRun };
+  return { result, searchCounterparty, commentOnTask, triageRun, createTask };
 };
 
 describe('counterparty-record use case routing', () => {
-  it('creates a new task for a different sender at the same domain', async () => {
+  it('redirects a new-task judgement to the latest same-domain send task', async () => {
     const taskA = owner('70');
     const actual = await executeWith({
       counterpartyOwners: [],
@@ -133,13 +141,15 @@ describe('counterparty-record use case routing', () => {
         sentAtIso: '2026-12-24T08:00:00Z',
       },
       triageIssueUrl: null,
+      triageCategory: 'action',
     });
 
-    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+    expect(actual.createTask).not.toHaveBeenCalled();
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
       taskA.issueUrl,
       expect.any(String),
     );
-    expect(actual.result.outcomes).not.toEqual([
+    expect(actual.result.outcomes).toEqual([
       expect.objectContaining({
         outcome: 'threadMatchedWoken',
         issueUrl: taskA.issueUrl,
@@ -184,6 +194,114 @@ describe('counterparty-record use case routing', () => {
     ]);
   });
 
+  it('keeps ten-or-more counterparty candidates ahead of the per-message limit', async () => {
+    const counterpartyRecordTasks = Array.from({ length: 2 }, (_, index) => {
+      const issueTask = owner(`${100 + index}`);
+      return {
+        ...issueTask,
+        recordedCounterpartyKeys: [
+          {
+            key: { kind: 'emailDomain' as const, value: 'client.example' },
+            recordedAtIso: `2026-12-24T07:0${index}:00Z`,
+            recipientAddress: `person${index}@client.example`,
+          },
+        ],
+        replies: [
+          {
+            key: { kind: 'emailDomain' as const, value: 'client.example' },
+            repliedAtIso: `2026-12-24T07:1${index}:00Z`,
+          },
+        ],
+      };
+    });
+    const threadMatchedTasks = Array.from({ length: 10 }, (_, index) =>
+      owner(`${200 + index}`),
+    );
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks,
+      threadMatchedTasks,
+      message: {
+        ...inboundMessage,
+        senderAddress: 'reply@client.example',
+      },
+    });
+
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    for (const task of counterpartyRecordTasks)
+      expect(prompt).toContain(task.issueUrl);
+  });
+
+  it('includes all replied platform tasks as ranked triage candidates', async () => {
+    const tasks = ['110', '111'].map((issueNumber, index) => ({
+      ...owner(issueNumber),
+      recordedCounterpartyKeys: [
+        {
+          key: { kind: 'platformRoomId' as const, value: 'Z900001' },
+          recordedAtIso: `2026-12-24T07:0${index}:00Z`,
+        },
+      ],
+      replies: [
+        {
+          key: { kind: 'platformRoomId' as const, value: 'Z900001' },
+          repliedAtIso: `2026-12-24T07:1${index}:00Z`,
+        },
+      ],
+    }));
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: tasks,
+      message: {
+        ...inboundMessage,
+        subject: '【TRANBI】1件の交渉ルームに新着メッセージがあります',
+        body: '交渉ルーム Z900001',
+      },
+    });
+
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    for (const task of tasks) expect(prompt).toContain(task.issueUrl);
+    expect(prompt).toContain('latest send to this counterparty');
+    expect(prompt).toContain('earlier send to this counterparty');
+  });
+
+  it('omits a Story task from ranked candidates when a regular task has the same record', async () => {
+    const key = { kind: 'emailDomain' as const, value: 'client.example' };
+    const record = {
+      key,
+      recordedAtIso: '2026-12-24T07:00:00Z',
+      recipientAddress: 'person1@client.example',
+    };
+    const replied = {
+      key,
+      repliedAtIso: '2026-12-24T07:30:00Z',
+    };
+    const storyTask = { ...owner('120'), labels: ['story'] };
+    const regularTask = owner('121');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...storyTask,
+          recordedCounterpartyKeys: [record],
+          replies: [replied],
+        },
+        {
+          ...regularTask,
+          recordedCounterpartyKeys: [record],
+          replies: [replied],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person2@client.example',
+      },
+    });
+
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).toContain(regularTask.issueUrl);
+    expect(prompt).not.toContain(storyTask.issueUrl);
+  });
+
   it('routes the recorded sender address to the task that recorded its send', async () => {
     const taskA = owner('71');
     const actual = await executeWith({
@@ -213,6 +331,7 @@ describe('counterparty-record use case routing', () => {
       taskA.issueUrl,
       expect.any(String),
     );
+    expect(actual.triageRun).not.toHaveBeenCalled();
     expect(actual.result.outcomes).toEqual([
       expect.objectContaining({
         outcome: 'threadMatchedWoken',

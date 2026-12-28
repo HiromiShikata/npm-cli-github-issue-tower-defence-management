@@ -350,6 +350,64 @@ ${JSON.stringify({
 });
 
 describe('buildInboundTriagePrompt', () => {
+  it.each([
+    {
+      rank: 'latestBeforeReceipt' as const,
+      marker:
+        '[recorded the latest send to this counterparty before this message was received]',
+    },
+    {
+      rank: 'earlierBeforeReceipt' as const,
+      marker: '[recorded an earlier send to this counterparty]',
+    },
+  ])(
+    'renders the counterparty send rank marker for $rank',
+    ({ rank, marker }) => {
+      const prompt = buildInboundTriagePrompt({
+        criteriaText: 'CRITERIA-TEXT',
+        items: [
+          {
+            message: message('ranked'),
+            candidates: [
+              {
+                ...taskA,
+                counterpartySendRecordRank: rank,
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(prompt).toContain(`${taskA.issueUrl} ${taskA.title} ${marker}`);
+    },
+  );
+
+  it('requires choosing a ranked candidate instead of creating a new task', () => {
+    const prompt = buildInboundTriagePrompt({
+      criteriaText: 'CRITERIA-TEXT',
+      items: [
+        {
+          message: message('ranked'),
+          candidates: [
+            {
+              ...taskA,
+              counterpartySendRecordRank: 'latestBeforeReceipt',
+            },
+            taskB,
+          ],
+        },
+      ],
+    });
+
+    expect(prompt).toContain(
+      'A new task must not be created for this message; choose the destination from the listed candidates.',
+    );
+    expect(prompt).toContain(`${taskB.issueUrl} ${taskB.title}`);
+    expect(prompt).not.toContain(
+      `${taskB.issueUrl} ${taskB.title} [recorded the latest send`,
+    );
+  });
+
   it('states the ISO meeting date and that a task may prepare or follow the meeting', () => {
     const prompt = buildInboundTriagePrompt({
       criteriaText: 'CRITERIA-TEXT',
