@@ -167,6 +167,7 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
           { name: 'Todo', color: 'GRAY' },
           { name: 'Done', color: 'GREEN' },
         ],
+        nameWithOwner: 'owner/repo',
         maximumPreparingIssuesCount: null,
       },
       stories: [
