@@ -85,6 +85,25 @@ const installFetch = (server = serverStory): void => {
     const url = typeof input === 'string' ? input : input.toString();
     if (url === '/api/projects') return response({ pjcodes: ['acme'] });
     if (url.endsWith('/list.json')) return response(listSnapshot(server));
+    if (url.startsWith('/projects/acme/lists')) {
+      const snapshot = listSnapshot(server);
+      const { stories: _stories, items: _items, ...document } = snapshot;
+      return response({
+        revision: 1,
+        mode: 'full',
+        removedTabs: [],
+        tabs: {
+          stories: {
+            document,
+            order: snapshot.stories.map((story) => story.storyOptionId),
+            upserts: snapshot.stories.map((story) => ({
+              id: story.storyOptionId,
+              row: story,
+            })),
+          },
+        },
+      });
+    }
     if (url === '/api/renamestory') {
       const body = JSON.parse(String(init?.body)) as { newName: string };
       return response({ stories: [{ ...server, name: body.newName }] });
@@ -203,7 +222,9 @@ describe('ConsolePage held story writes', () => {
       await flush();
     });
     expect(view.queryByText('Optimistic story name')).toBeNull();
-    expect(view.getByText('Server-confirmed story')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(view.getByText('Server-confirmed story')).toBeInTheDocument(),
+    );
   });
 
   it('AC3 definitive failure reverts: persisted failure calls revertOptimistic and removes the optimistic story change', async () => {
