@@ -3432,6 +3432,13 @@ export const ConsolePage = () => {
         item,
         commit: (sentStepCount) =>
           operations.okAndMoveToAwaitingWorkspace(item, option, sentStepCount),
+        commitWithActionId: (sentStepCount, actionId) =>
+          operations.okAndMoveToAwaitingWorkspace(
+            item,
+            option,
+            sentStepCount,
+            actionId,
+          ),
         offline:
           pjcode !== null
             ? okAndAwaitingWorkspaceOfflinePayloadsBuild(pjcode, item, option)

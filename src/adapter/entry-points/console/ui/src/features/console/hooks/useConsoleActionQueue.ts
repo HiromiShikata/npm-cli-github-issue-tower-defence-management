@@ -10,6 +10,7 @@ import {
   recordClientDiagnostic,
 } from '../lib/clientDiagnostics';
 import {
+  CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   ConsoleAttachmentPermanentFailureError,
   ConsoleAttachmentTransientFailureError,
   ConsoleOperationRejectedError,
@@ -860,6 +861,13 @@ export const useConsoleActionQueue = (
           color: action.color,
           enqueuedAt: createdAt,
           ...payload,
+          requestBody: {
+            ...payload.requestBody,
+            actionId: persistedId,
+            ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(payload.apiPath)
+              ? { acceptsInProgress: true }
+              : {}),
+          },
         };
         return descriptor;
       });
