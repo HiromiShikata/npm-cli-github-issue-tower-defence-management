@@ -850,7 +850,7 @@ export class ProcessInboundMessagesUseCase {
                   category: 'record',
                 });
 
-                input.onBeforeProcessedMark?.(
+                await input.onBeforeProcessedMark?.(
                   messageKey,
                   outcomesOfMessage(outcomes, messageKey),
                 );
@@ -876,7 +876,7 @@ export class ProcessInboundMessagesUseCase {
                   });
                   outcomes.push({ messageKey, outcome: 'ignored' });
                 }
-                input.onBeforeProcessedMark?.(
+                await input.onBeforeProcessedMark?.(
                   messageKey,
                   outcomesOfMessage(outcomes, messageKey),
                 );
