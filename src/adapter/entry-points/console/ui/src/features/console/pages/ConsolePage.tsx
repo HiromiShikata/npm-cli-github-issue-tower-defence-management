@@ -2722,6 +2722,7 @@ export const ConsolePage = () => {
         advance: () => {},
         commit: async () => {},
         staysOnCurrentProject: true,
+        allowConcurrentCommit: true,
         commitWithActionId: async () => {
           const previousCommit = storyCommitChainRef.current;
           const currentCommit = previousCommit
@@ -2729,6 +2730,7 @@ export const ConsolePage = () => {
             .then(async () => {
               try {
                 const result = await commitWrite();
+                removePendingWrite();
                 try {
                   if (result === null) {
                     await applyStoryListFromServer();
@@ -2756,22 +2758,15 @@ export const ConsolePage = () => {
                     refreshError,
                   );
                 }
-                removePendingWrite();
               } catch (error: unknown) {
                 if (!isHeldOfflineCommitFailure(error, 0, 1)) {
-                  const hasPendingStoryWrites =
-                    pendingStoryWritesRef.current.some(
-                      (pendingWrite) => pendingWrite.id !== pendingWriteId,
+                  try {
+                    await applyStoryListFromServer();
+                  } catch (refreshError: unknown) {
+                    console.error(
+                      'Failed to refresh stories after failed write:',
+                      refreshError,
                     );
-                  if (!hasPendingStoryWrites) {
-                    try {
-                      await applyStoryListFromServer();
-                    } catch (refreshError: unknown) {
-                      console.error(
-                        'Failed to refresh stories after failed write:',
-                        refreshError,
-                      );
-                    }
                   }
                 } else {
                   removePendingWrite();
