@@ -29,7 +29,7 @@ describe('parseMachineStatusFile', () => {
       ),
     ).toEqual([
       '08:38   M  D  S  LA         rn ra io',
-      '🔴-     66 86 90 181 151 144  -  -  -',
+      '🔴-    66 86 90 181 151 144  -  -  -',
     ]);
   });
 

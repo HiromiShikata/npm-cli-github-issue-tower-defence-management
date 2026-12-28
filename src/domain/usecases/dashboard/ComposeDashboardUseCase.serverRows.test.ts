@@ -122,7 +122,7 @@ describe('server row layout', () => {
       '🟢example  0  0  0 123  0  0  0  0  0  0  0',
     );
     expect(formatProjectTotalLine([project])).toBe(
-      '    0  0  0 123  0  0  0  0  0  0  0',
+      '      0  0  0 123  0  0  0  0  0  0  0',
     );
   });
 
@@ -136,8 +136,8 @@ describe('server row layout', () => {
         pr: 43,
         ws: 1,
         dep: 53,
-        humanPendingRed: 89,
-        humanPendingYellow: 9,
+        humanPendingRed: 94,
+        humanPendingYellow: 89,
       }),
       closeEventCounts: { h1: 9, h3: 9, h5: 9 },
     };
@@ -164,7 +164,7 @@ describe('server row layout', () => {
       '🟢um  0  0  0 999  0  0  0  0  0  0  0',
     );
     expect(formatProjectTotalLine([project])).toBe(
-      '    0  0  0 999  0  0  0  0  0  0  0',
+      '      0  0  0 999  0  0  0  0  0  0  0',
     );
   });
 });
