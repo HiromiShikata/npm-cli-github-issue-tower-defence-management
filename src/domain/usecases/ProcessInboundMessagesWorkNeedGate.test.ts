@@ -60,6 +60,9 @@ type Fakes = {
   searchRecording: jest.MockedFunction<
     InboundTaskRepository['searchOpenTasksRecordingConversation']
   >;
+  findDigest: jest.MockedFunction<
+    InboundTaskRepository['findTaskByExactTitleUpdatedSince']
+  >;
   comment: jest.MockedFunction<InboundTaskRepository['commentOnTask']>;
   createTask: jest.MockedFunction<InboundTaskRepository['createTask']>;
   readDutiesText: jest.MockedFunction<() => string>;
@@ -105,6 +108,10 @@ const fakesWith = (
       ReturnType<InboundTaskRepository['searchOpenTasksRecordingConversation']>,
       Parameters<InboundTaskRepository['searchOpenTasksRecordingConversation']>
     >(async () => []),
+    findDigest: jest.fn<
+      ReturnType<InboundTaskRepository['findTaskByExactTitleUpdatedSince']>,
+      Parameters<InboundTaskRepository['findTaskByExactTitleUpdatedSince']>
+    >(async () => null),
     comment: jest.fn<
       ReturnType<InboundTaskRepository['commentOnTask']>,
       Parameters<InboundTaskRepository['commentOnTask']>
@@ -132,7 +139,7 @@ const useCaseWith = (
     searchOpenTasksMentioning: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: fakes.searchRecording,
     taskRecordsConversation: jest.fn(async () => true),
-    findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+    findTaskByExactTitleUpdatedSince: fakes.findDigest,
     commentOnTask: fakes.comment,
     createTask: fakes.createTask,
   };
@@ -323,6 +330,77 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
       }),
     ]);
     expect(typeof fakes.decisionRecords[0]?.latencyMs).toBe('number');
+  });
+
+  it('records a no-thread-match message to the digest when the gate says record', async () => {
+    const fakes = fakesWith({
+      text: '{"workNeeded":false,"duty":"Duty","reason":"Keep a record","category":"record"}',
+      inputTokens: 7,
+      outputTokens: 4,
+    });
+    fakes.findDigest.mockResolvedValue(task);
+
+    const result = await run(fakes, true, [message('m1')]);
+
+    expect(result.outcomes[0]).toEqual({
+      messageKey: 'gmail:m1',
+      outcome: 'recordedToDigest',
+      issueUrl: task.issueUrl,
+    });
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.stringContaining('Sample subject'),
+    );
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.skippedRecords).toHaveLength(0);
+  });
+
+  it.each([
+    {
+      name: 'record',
+      category: 'record',
+      expectedOutcome: 'recordedToDigest',
+    },
+    { name: 'ignore', category: 'ignore', expectedOutcome: 'ignored' },
+  ])(
+    'routes a no-thread-match work-not-needed message with category $name',
+    async ({ category, expectedOutcome }) => {
+      const fakes = fakesWith({
+        text: `{"workNeeded":false,"duty":"Duty","reason":"Reason","category":"${category}"}`,
+        inputTokens: 1,
+        outputTokens: 1,
+      });
+      fakes.findDigest.mockResolvedValue(task);
+
+      const result = await run(fakes, true, [message('m1')]);
+
+      expect(result.outcomes[0]?.outcome).toBe(expectedOutcome);
+      expect(fakes.triage).not.toHaveBeenCalled();
+      if (category === 'record') {
+        expect(fakes.comment).toHaveBeenCalledTimes(1);
+        expect(fakes.skippedRecords).toHaveLength(0);
+      } else {
+        expect(fakes.comment).not.toHaveBeenCalled();
+        expect(fakes.skippedRecords).toHaveLength(1);
+      }
+    },
+  );
+
+  it('sends a no-thread-match message to triage when work-not-needed category is missing', async () => {
+    const fakes = fakesWith({
+      text: '{"workNeeded":false,"duty":"Duty","reason":"No work"}',
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+
+    const result = await run(fakes, true, [message('m1')]);
+
+    expect(result.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(fakes.triage).toHaveBeenCalledTimes(1);
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.skippedRecords).toHaveLength(0);
   });
 
   it('fails the gate and sends the message to triage when the duty list is empty', async () => {

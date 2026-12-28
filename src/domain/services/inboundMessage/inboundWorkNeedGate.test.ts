@@ -69,6 +69,18 @@ describe('inbound work-need gate prompt builders', () => {
     expect(prompt).toContain(criteriaText);
   });
 
+  it('tells the judge to return record or ignore for work that is not needed', () => {
+    const criteriaText = 'Record automatic inquiry copies as records.';
+
+    const prompt = buildInboundWorkNeedGateSystemPrompt(
+      'Duty text',
+      criteriaText,
+    );
+
+    expect(prompt).toContain(criteriaText);
+    expect(prompt).toMatch(/workNeeded.*false.*category.*record.*ignore/i);
+  });
+
   it.each([
     {
       name: 'frames ordinary message content as untrusted data',
@@ -203,6 +215,26 @@ describe('parseInboundWorkNeedGateReply', () => {
       text: '{"workNeeded":false,"duty":"Duty","reason":"Reason","extra":1}',
       expected: { workNeeded: false, duty: 'Duty', reason: 'Reason' },
     },
+    {
+      name: 'accepts a record category when work is not needed',
+      text: '{"workNeeded":false,"duty":"Duty","reason":"Reason","category":"record"}',
+      expected: {
+        workNeeded: false,
+        duty: 'Duty',
+        reason: 'Reason',
+        category: 'record',
+      },
+    },
+    {
+      name: 'accepts an ignore category when work is not needed',
+      text: '{"workNeeded":false,"duty":"Duty","reason":"Reason","category":"ignore"}',
+      expected: {
+        workNeeded: false,
+        duty: 'Duty',
+        reason: 'Reason',
+        category: 'ignore',
+      },
+    },
   ])('$name', ({ text, expected }) => {
     expect(parseInboundWorkNeedGateReply(text)).toEqual({
       ok: true,
@@ -224,6 +256,18 @@ describe('parseInboundWorkNeedGateReply', () => {
     {
       name: 'has invalid reason',
       text: '{"workNeeded":true,"duty":"Duty","reason":3}',
+    },
+    {
+      name: 'has missing category when work is not needed',
+      text: '{"workNeeded":false,"duty":"Duty","reason":"Reason"}',
+    },
+    {
+      name: 'has an empty category when work is not needed',
+      text: '{"workNeeded":false,"duty":"Duty","reason":"Reason","category":""}',
+    },
+    {
+      name: 'has an action category when work is not needed',
+      text: '{"workNeeded":false,"duty":"Duty","reason":"Reason","category":"action"}',
     },
   ])('$name', ({ text }) => {
     const result = parseInboundWorkNeedGateReply(text);
