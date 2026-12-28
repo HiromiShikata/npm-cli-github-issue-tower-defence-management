@@ -2302,52 +2302,48 @@ export class ProcessInboundMessagesUseCase {
             ? judgement.destination.issueUrl
             : null;
         const effectiveJudgement: InboundTriageJudgement =
-          linkedTaskIssueUrl !== undefined &&
-          judgement.category !== 'action' &&
-          judgement.category === 'record' &&
-          (judgementIssueUrl === null ||
-            judgementIssueUrl === linkedTaskIssueUrl)
-            ? {
-                messageId: judgement.messageId,
-                category: 'record' as const,
-                destination: {
-                  kind: 'existingTask',
-                  issueUrl: linkedTaskIssueUrl,
-                },
-              }
-            : sameTaskIssueUrl !== undefined && judgement.category === 'action'
-              ? judgement
-              : 'destination' in judgement &&
-                  judgement.destination.kind === 'sameEventMessage'
-                ? (() => {
-                    const issueUrl = sameEventTaskUrlByMessageId.get(
-                      judgement.destination.messageId,
-                    );
-                    if (issueUrl !== undefined)
-                      return {
-                        messageId: judgement.messageId,
-                        category: judgement.category,
-                        destination: { kind: 'existingTask', issueUrl },
-                      };
-                    if (judgement.category === 'action')
-                      return {
-                        messageId: judgement.messageId,
-                        category: 'action' as const,
-                        destination: judgement.destination
-                          .fallbackDestination ?? {
-                          kind: 'newTask',
-                        },
-                      };
-                    return {
-                      messageId: judgement.messageId,
-                      category: 'record' as const,
-                      destination: judgement.destination
-                        .fallbackDestination ?? {
-                        kind: 'withoutDestination',
-                      },
-                    };
-                  })()
-                : judgement;
+          'destination' in judgement &&
+          judgement.destination.kind === 'sameEventMessage'
+            ? (() => {
+                const issueUrl = sameEventTaskUrlByMessageId.get(
+                  judgement.destination.messageId,
+                );
+                if (issueUrl !== undefined)
+                  return {
+                    messageId: judgement.messageId,
+                    category: judgement.category,
+                    destination: { kind: 'existingTask', issueUrl },
+                  };
+                if (judgement.category === 'action')
+                  return {
+                    messageId: judgement.messageId,
+                    category: 'action' as const,
+                    destination: judgement.destination.fallbackDestination ?? {
+                      kind: 'newTask',
+                    },
+                  };
+                return {
+                  messageId: judgement.messageId,
+                  category: 'record' as const,
+                  destination: judgement.destination.fallbackDestination ?? {
+                    kind: 'withoutDestination',
+                  },
+                };
+              })()
+            : linkedTaskIssueUrl !== undefined &&
+                judgement.category !== 'action' &&
+                judgement.category === 'record' &&
+                (judgementIssueUrl === null ||
+                  judgementIssueUrl === linkedTaskIssueUrl)
+              ? {
+                  messageId: judgement.messageId,
+                  category: 'record' as const,
+                  destination: {
+                    kind: 'existingTask',
+                    issueUrl: linkedTaskIssueUrl,
+                  },
+                }
+              : judgement;
         const body = await this.act(
           message,
           effectiveJudgement,
