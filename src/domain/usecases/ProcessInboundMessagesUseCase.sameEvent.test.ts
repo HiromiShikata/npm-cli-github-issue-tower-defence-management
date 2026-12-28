@@ -379,8 +379,7 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
           judgements: [
             {
               messageId: 'unrelated',
-              category: 'record',
-              candidateIssueUrl: 'none',
+              category: 'ignore',
             },
           ],
         }),
@@ -416,7 +415,7 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
     const unrelatedOutcome = result.outcomes.find(
       (outcome) => outcome.messageKey === 'gmail:unrelated',
     );
-    expect(unrelatedOutcome?.outcome).toBe('recordedWithoutDestination');
+    expect(unrelatedOutcome?.outcome).toBe('ignored');
     expect(prompts).toHaveLength(1);
     expect(prompts[0]).toContain(failedTask.issueUrl);
     expect(prompts[0]).toContain('Issue body only.');
