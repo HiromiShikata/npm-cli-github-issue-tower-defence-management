@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { pathToFileURL } from 'node:url';
 
 type ReleaseType = 'major' | 'minor' | 'patch' | null;
 
@@ -9,6 +8,12 @@ type CommitAnalyzerCase = {
   message: string;
   expectedReleaseType: ReleaseType;
 };
+
+const isReleaseType = (value: unknown): value is ReleaseType =>
+  value === 'major' || value === 'minor' || value === 'patch' || value === null;
+
+const isReleaseTypeArray = (value: unknown): value is ReleaseType[] =>
+  Array.isArray(value) && value.every(isReleaseType);
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -115,16 +120,24 @@ describe('release commit analyzer', () => {
 
     const options = readCommitAnalyzerOptions();
     const repositoryRoot = join(__dirname, '..');
-    const releaseTypes = JSON.parse(
-      execFileSync(process.execPath, ['--input-type=module', '-e', commitAnalyzerScript], {
-        input: JSON.stringify({
-          options,
-          cases: cases.map(({ message }) => ({ message })),
-        }),
-        encoding: 'utf8',
-        cwd: repositoryRoot,
-      }),
-    ) as ReleaseType[];
+    const parsedReleaseTypes: unknown = JSON.parse(
+      execFileSync(
+        process.execPath,
+        ['--input-type=module', '-e', commitAnalyzerScript],
+        {
+          input: JSON.stringify({
+            options,
+            cases: cases.map(({ message }) => ({ message })),
+          }),
+          encoding: 'utf8',
+          cwd: repositoryRoot,
+        },
+      ),
+    );
+    if (!isReleaseTypeArray(parsedReleaseTypes)) {
+      throw new Error('child process must return an array of release types');
+    }
+    const releaseTypes = parsedReleaseTypes;
     const actualResults = cases.map((testCase, index) => ({
       message: testCase.message,
       releaseType: releaseTypes[index],
