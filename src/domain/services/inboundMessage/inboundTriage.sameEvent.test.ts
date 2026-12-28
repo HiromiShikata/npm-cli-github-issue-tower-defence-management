@@ -345,4 +345,28 @@ describe('same-event inbound triage contract', () => {
 
     expect(result).toEqual({ judgements: [], unjudgedMessageIds: ['first'] });
   });
+
+  it('leaves a record judgement unjudged when it names a URL offered in neither candidate list while both lists have tasks', () => {
+    const offeredCandidate: CandidateTask = {
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/22',
+      title: 'Offered candidate task',
+      body: 'first@example.com',
+    };
+    const result = parseInboundTriageOutput(
+      JSON.stringify({
+        judgements: [
+          {
+            messageId: 'first',
+            category: 'record',
+            candidateIssueUrl:
+              'https://github.com/example-org/example-tasks/issues/999',
+          },
+        ],
+      }),
+      [{ message: message('first'), candidates: [offeredCandidate] }],
+      [task],
+    );
+
+    expect(result).toEqual({ judgements: [], unjudgedMessageIds: ['first'] });
+  });
 });
