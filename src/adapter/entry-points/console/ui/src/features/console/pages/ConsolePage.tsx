@@ -1641,13 +1641,10 @@ export const ConsolePage = () => {
     () =>
       selectedItem === null
         ? [
-            ...new Set([
-              ...pendingItems.map((pendingItem) => pendingItem.url),
-              ...allBoardItemUrls,
-            ]),
+            ...new Set(pendingItems.map((pendingItem) => pendingItem.url)),
           ]
         : [],
-    [selectedItem, pendingItems, allBoardItemUrls],
+    [selectedItem, pendingItems],
   );
   useEffect(() => {
     if (nextOpenedItemUrls.length === 0) return;

@@ -213,8 +213,6 @@ const readNavigationFirstFrameElapsedMs = async (
           };
         }
       ).navigationMediaMeasurement?.firstFrameElapsedMs,
-    undefined,
-    { timeout: 10_000 },
   );
   const elapsedMs = await handle.jsonValue();
   if (typeof elapsedMs !== 'number') {
@@ -307,25 +305,14 @@ test('shows a cached production-size detail video within 200 ms on direct naviga
     await expect(row).toBeVisible();
     await row.click();
     await expect(page.locator('.console-detail-body video')).toHaveCount(1);
-    await expect
-      .poll(
-        () =>
-          page.evaluate(async (source) => {
-            const cache = await caches.open('console-image-v1');
-            return (await cache.keys()).some(
-              (entry) => new URL(entry.url).searchParams.get('url') === source,
-            );
-          }, mediaSource),
-        { timeout: 90_000 },
-      )
-      .toBe(true);
+    const mediaCached = await page.evaluate(async (source) => {
+      const cache = await caches.open('console-image-v1');
+      return (await cache.keys()).some(
+        (entry) => new URL(entry.url).searchParams.get('url') === source,
+      );
+    }, mediaSource);
+    expect(mediaCached).toBe(true);
 
-    const detailStoreStartedAt = Date.now();
-    await expect
-      .poll(() => readStoredOpenedItemUrl(page, commentBody), {
-        timeout: 90_000,
-      })
-      .toMatch(/^https:\/\/github\.com\//);
     const storedOpenedItemUrl = await readStoredOpenedItemUrl(
       page,
       commentBody,
@@ -333,10 +320,8 @@ test('shows a cached production-size detail video within 200 ms on direct naviga
     if (storedOpenedItemUrl === null) {
       throw new Error('The opened item detail was not stored');
     }
+    expect(storedOpenedItemUrl).toMatch(/^https:\/\/github\.com\//);
     console.log(`production-opened-item-url: ${storedOpenedItemUrl}`);
-    console.log(
-      `production-opened-detail-store-ms: ${Date.now() - detailStoreStartedAt}`,
-    );
 
     const directDetailUrl = page.url();
     expect(new URL(directDetailUrl).hash).toMatch(/^#item\/.+/);
@@ -411,18 +396,13 @@ test('shows every cached production-size list video within 200 ms', async ({
     await expect
       .poll(() => page.locator('.console-detail-body video').count())
       .toBe(8);
-    await expect
-      .poll(
-        () =>
-          page.evaluate(async (urls) => {
-            const cache = await caches.open('console-image-v1');
-            return (await cache.keys()).filter((entry) =>
-              urls.includes(new URL(entry.url).searchParams.get('url') ?? ''),
-            ).length;
-          }, mediaSources),
-        { timeout: 90_000 },
-      )
-      .toBe(8);
+    const cachedMediaCount = await page.evaluate(async (urls) => {
+      const cache = await caches.open('console-image-v1');
+      return (await cache.keys()).filter((entry) =>
+        urls.includes(new URL(entry.url).searchParams.get('url') ?? ''),
+      ).length;
+    }, mediaSources);
+    expect(cachedMediaCount).toBe(8);
     await expect
       .poll(() =>
         page.evaluate(async (sources) => {
@@ -622,18 +602,13 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
     await expect(row).toBeVisible();
     await row.click();
     await expect(page.locator('.console-detail-body img')).toHaveCount(1);
-    await expect
-      .poll(
-        () =>
-          page.evaluate(async (source) => {
-            const cache = await caches.open('console-image-v1');
-            return (await cache.keys()).some(
-              (entry) => new URL(entry.url).searchParams.get('url') === source,
-            );
-          }, imageSource),
-        { timeout: 90_000 },
-      )
-      .toBe(true);
+    const imageCached = await page.evaluate(async (source) => {
+      const cache = await caches.open('console-image-v1');
+      return (await cache.keys()).some(
+        (entry) => new URL(entry.url).searchParams.get('url') === source,
+      );
+    }, imageSource);
+    expect(imageCached).toBe(true);
     const directDetailUrl = page.url();
     await page.goto('about:blank');
     await page.goto(directDetailUrl, { waitUntil: 'commit' });
