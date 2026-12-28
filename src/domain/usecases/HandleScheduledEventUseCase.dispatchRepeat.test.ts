@@ -164,6 +164,7 @@ type LaunchScript = {
   spawnedIssueUrls: string[];
   countByToken: Record<string, number>;
   error: Error | null;
+  gate: Promise<void> | null;
 };
 
 const NO_EFFECT_LAUNCH: LaunchScript = {
@@ -171,6 +172,7 @@ const NO_EFFECT_LAUNCH: LaunchScript = {
   spawnedIssueUrls: [],
   countByToken: {},
   error: null,
+  gate: null,
 };
 
 const spawnPlan = (
@@ -187,6 +189,7 @@ type LaunchObservation = {
   preSpawnedIssueUrls: string[];
   preSpawnedCountByToken: Record<string, number>;
   trackedIssueStatus: string | null;
+  dispatchableIssueUrls: string[];
 };
 
 type CycleMarks = {
@@ -195,6 +198,7 @@ type CycleMarks = {
   revertStartMs: number;
   revertedToAwaitingWorkspaceMs: number;
   revertEndMs: number;
+  restoreEndMs: number;
 };
 
 const buildIssue = (overrides: Partial<Issue>): Issue => ({
@@ -233,6 +237,7 @@ const buildHarness = (
   options: {
     runSlowSweep?: boolean;
     launchScript?: (launchIndex: number) => LaunchScript;
+    issues?: Issue[];
   } = {},
 ) => {
   const clock = new VirtualClock(VIRTUAL_START_MS);
@@ -242,6 +247,7 @@ const buildHarness = (
     revertStartMs: Number.NaN,
     revertedToAwaitingWorkspaceMs: Number.NaN,
     revertEndMs: Number.NaN,
+    restoreEndMs: Number.NaN,
   };
   const launches: LaunchObservation[] = [];
   const concurrency = { inFlight: 0, maxInFlight: 0 };
@@ -249,7 +255,7 @@ const buildHarness = (
     url: TRACKED_ISSUE_URL,
     status: PREPARATION_STATUS_NAME,
   });
-  const issues: Issue[] = [trackedIssue];
+  const issues: Issue[] = options.issues ?? [trackedIssue];
   const launchScript = options.launchScript ?? (() => NO_EFFECT_LAUNCH);
 
   const startPreparation = mock<StartPreparationUseCase>();
@@ -260,6 +266,15 @@ const buildHarness = (
       preSpawnedIssueUrls: [...(params.preSpawned?.issueUrls ?? [])].sort(),
       preSpawnedCountByToken: { ...(params.preSpawned?.countByToken ?? {}) },
       trackedIssueStatus: trackedIssue.status,
+      dispatchableIssueUrls: issues
+        .filter(
+          (issue) =>
+            issue.status === AWAITING_WORKSPACE_STATUS_NAME &&
+            (params.onlyIssueUrls === undefined ||
+              params.onlyIssueUrls.has(issue.url)) &&
+            !(params.blockedIssueUrls?.has(issue.url) ?? false),
+        )
+        .map((issue) => issue.url),
     });
     concurrency.inFlight += 1;
     concurrency.maxInFlight = Math.max(
@@ -267,6 +282,9 @@ const buildHarness = (
       concurrency.inFlight,
     );
     const script = launchScript(launchIndex);
+    if (script.gate !== null) {
+      await script.gate;
+    }
     await clock.sleep(script.durationMs);
     concurrency.inFlight -= 1;
     if (script.error !== null) {
@@ -292,6 +310,7 @@ const buildHarness = (
   }
   const updateRateLimitCache = mock<UpdateRateLimitCacheUseCase>();
   const issueNoStatusUpdate = mock<IssueNoStatusUpdateUseCase>();
+  const dependedIssueURLRestore = mock<DependedIssueURLRestoreUseCase>();
 
   const dateRepository = mock<DateRepository>();
   dateRepository.now.mockImplementation(async () => clock.nowDate());
@@ -325,7 +344,7 @@ const buildHarness = (
     mock<StaleTaskPullRequestCloseUseCase>(),
     mock<CreateEstimationIssueUseCase>(),
     mock<ChangeStatusByStoryColorUseCase>(),
-    mock<DependedIssueURLRestoreUseCase>(),
+    dependedIssueURLRestore,
     mock<SetNoStoryIssueToStoryUseCase>(),
     mock<CreateNewStoryByLabelUseCase>(),
     mock<AssignNoAssigneeIssueToManagerUseCase>(),
@@ -368,9 +387,38 @@ const buildHarness = (
       actionAnnouncement,
       updateRateLimitCache,
       issueNoStatusUpdate,
+      dependedIssueURLRestore,
       issueRepository,
     },
   };
+};
+
+const deferred = (): {
+  promise: Promise<void>;
+  release: () => void;
+  isSettled: () => boolean;
+} => {
+  let settled = false;
+  let release: () => void = () => undefined;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  }).then(() => {
+    settled = true;
+  });
+  return { promise, release: () => release(), isSettled: () => settled };
+};
+
+const advanceUntil = async (
+  clock: VirtualClock,
+  predicate: () => boolean,
+): Promise<void> => {
+  await flushPendingWork();
+  while (!predicate()) {
+    if (!clock.fireNextTimer()) {
+      break;
+    }
+    await flushPendingWork();
+  }
 };
 
 type Harness = ReturnType<typeof buildHarness>;
@@ -768,5 +816,124 @@ describe('HandleScheduledEventUseCase dispatch repeat', () => {
         repeatCountMatchesInterval: true,
       })),
     );
+  });
+
+  it('keeps an awaiting issue with a depended issue URL out of every launch that runs before the depended-issue restore finishes', async () => {
+    const dependedIssueUrl = issueUrlFor(41);
+    const ordinaryIssueUrl = issueUrlFor(42);
+    const rows: {
+      name: string;
+      restoreOutcome: 'reports failure' | 'throws';
+    }[] = [
+      {
+        name: 'restore reports the issue as failed',
+        restoreOutcome: 'reports failure',
+      },
+      { name: 'restore throws', restoreOutcome: 'throws' },
+    ];
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const outcomes: {
+      name: string;
+      restoreRan: boolean;
+      launchedBeforeRestoreEnd: boolean;
+      dependedDispatchedBeforeRestoreEnd: boolean;
+      ordinaryDispatchedBeforeSweepEnd: boolean;
+    }[] = [];
+    for (const row of rows) {
+      const harness = buildHarness({
+        runSlowSweep: true,
+        issues: [
+          buildIssue({
+            url: dependedIssueUrl,
+            number: 41,
+            status: AWAITING_WORKSPACE_STATUS_NAME,
+            agent: 'chore',
+            dependedIssueUrls: [issueUrlFor(99)],
+          }),
+          buildIssue({
+            url: ordinaryIssueUrl,
+            number: 42,
+            status: AWAITING_WORKSPACE_STATUS_NAME,
+            agent: 'chore',
+          }),
+        ],
+      });
+      harness.mocks.dependedIssueURLRestore.run.mockImplementation(
+        async (params) => {
+          await harness.clock.sleep(2 * MINUTE_MS);
+          harness.marks.restoreEndMs = harness.clock.nowMs;
+          if (row.restoreOutcome === 'throws') {
+            throw new Error('depended issue restore failed');
+          }
+          params.onIssueRestoreFailed?.(dependedIssueUrl);
+        },
+      );
+
+      await runCycle(harness, buildRunInput()).catch(() => undefined);
+
+      const restoreEndMs = harness.marks.restoreEndMs;
+      const launchesBeforeRestoreEnd = harness.launches.filter(
+        (launch) => launch.atMs < restoreEndMs,
+      );
+      outcomes.push({
+        name: row.name,
+        restoreRan: !Number.isNaN(restoreEndMs),
+        launchedBeforeRestoreEnd: launchesBeforeRestoreEnd.length > 0,
+        dependedDispatchedBeforeRestoreEnd: launchesBeforeRestoreEnd.some(
+          (launch) => launch.dispatchableIssueUrls.includes(dependedIssueUrl),
+        ),
+        ordinaryDispatchedBeforeSweepEnd: harness.launches.some(
+          (launch) =>
+            launch.atMs < harness.marks.slowSweepEndMs &&
+            launch.dispatchableIssueUrls.includes(ordinaryIssueUrl),
+        ),
+      });
+    }
+    expect(outcomes).toEqual(
+      rows.map((row) => ({
+        name: row.name,
+        restoreRan: true,
+        launchedBeforeRestoreEnd: true,
+        dependedDispatchedBeforeRestoreEnd: false,
+        ordinaryDispatchedBeforeSweepEnd: true,
+      })),
+    );
+  });
+
+  it('starts the interrupted-task revert before the first start launch has resolved', async () => {
+    const firstLaunchGate = deferred();
+    const awaitingIssue = buildIssue({
+      url: issueUrlFor(43),
+      number: 43,
+      status: AWAITING_WORKSPACE_STATUS_NAME,
+      agent: 'chore',
+    });
+    const harness = buildHarness({
+      runSlowSweep: false,
+      issues: [awaitingIssue],
+      launchScript: (launchIndex) =>
+        launchIndex === 0
+          ? { ...NO_EFFECT_LAUNCH, gate: firstLaunchGate.promise }
+          : NO_EFFECT_LAUNCH,
+    });
+    const runPromise = harness.useCase.run(buildRunInput());
+
+    await advanceUntil(
+      harness.clock,
+      () => harness.mocks.revertOrphaned.run.mock.calls.length > 0,
+    );
+    const outcome = {
+      firstLaunchStarted: harness.launches.length > 0,
+      revertStartedWhileFirstLaunchPending:
+        harness.mocks.revertOrphaned.run.mock.calls.length > 0 &&
+        !firstLaunchGate.isSettled(),
+    };
+    firstLaunchGate.release();
+    await runVirtual(harness.clock, runPromise);
+
+    expect(outcome).toEqual({
+      firstLaunchStarted: true,
+      revertStartedWhileFirstLaunchPending: true,
+    });
   });
 });
