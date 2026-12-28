@@ -376,6 +376,62 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     );
   });
 
+  it('skips received-notice lines for recipient fallback but keeps a plain send line', async () => {
+    const cases = [
+      {
+        name: 'quoted From line',
+        line: '> From: person@client-a.example',
+        expected: undefined,
+      },
+      {
+        name: 'Received from line',
+        line: 'Received from person@client-a.example',
+        expected: undefined,
+      },
+      {
+        name: 'plain send line',
+        line: 'Scheduled at (UTC): 2026-12-24T10:00:00Z to person@client-a.example',
+        expected: 'person@client-a.example',
+      },
+    ];
+    for (const [index, testCase] of cases.entries()) {
+      const queries: string[] = [];
+      const tasks = await repositoryFor(
+        [
+          {
+            issueNumber: 92 + index,
+            state: 'open',
+            createdAt: '2026-12-23T00:00:00Z',
+            body: 'Inquiry sent.',
+            comments: [
+              {
+                body: [
+                  'Scheduled at (UTC): 2026-12-24T10:00:00Z',
+                  testCase.line,
+                ].join('\n'),
+                createdAt: '2026-12-24T10:01:00Z',
+              },
+            ],
+          },
+        ],
+        queries,
+      ).searchOpenTasksRecordingCounterpartyKeys(
+        'example-owner/example-tasks',
+        [{ kind: 'emailDomain', value: 'client-a.example' }],
+        ownDomains,
+      );
+
+      if (testCase.expected === undefined)
+        expect(tasks[0]?.recordedCounterpartyKeys?.[0]).not.toHaveProperty(
+          'recipientAddress',
+        );
+      else
+        expect(tasks[0]?.recordedCounterpartyKeys?.[0]).toMatchObject({
+          recipientAddress: testCase.expected,
+        });
+    }
+  });
+
   it('does not take a counterparty key from a link inside a send record', async () => {
     const queries: string[] = [];
     const tasks = await repositoryFor(

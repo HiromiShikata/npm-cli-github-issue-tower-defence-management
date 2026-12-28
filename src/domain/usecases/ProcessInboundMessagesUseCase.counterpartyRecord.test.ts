@@ -2,6 +2,7 @@ import type {
   CandidateTask,
   InboundMessage,
 } from '../entities/inboundMessage/InboundMessage';
+import type { InboundTaskText } from '../entities/inboundMessage/InboundTaskText';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
@@ -58,6 +59,8 @@ const executeWith = async (options: {
   triageIssueUrl?: string | null;
   triageCategory?: 'action' | 'record';
   threadMatchedTasks?: CandidateTask[];
+  searchGroupCandidates?: CandidateTask[];
+  taskTexts?: Record<string, InboundTaskText | null>;
 }) => {
   const searchCounterparty = jest.fn(
     async () => options.counterpartyRecordTasks ?? options.counterpartyOwners,
@@ -84,7 +87,10 @@ const executeWith = async (options: {
   }));
   const createTask = jest.fn(async () => owner('99'));
   const taskRepository: InboundTaskRepository = {
-    searchOpenTasksMentioning: jest.fn(async () => []),
+    searchOpenTasksMentioning: jest.fn(async (...args: unknown[]) => {
+      const term = args.find((argument) => typeof argument === 'string');
+      return term === undefined ? [] : (options.searchGroupCandidates ?? []);
+    }),
     searchOpenTasksRecordingConversation: jest.fn(
       async () => options.threadMatchedTasks ?? [],
     ),
@@ -96,6 +102,9 @@ const executeWith = async (options: {
     ),
     searchOpenTasksRecordingCounterpartyKeys: searchCounterparty,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+    findTaskTextByIssueUrl: jest.fn(
+      async (issueUrl: string) => options.taskTexts?.[issueUrl] ?? null,
+    ),
     commentOnTask,
     createTask,
   };
@@ -580,6 +589,70 @@ describe('counterparty-record use case routing', () => {
     expect(actual.result.outcomes).not.toEqual([
       expect.objectContaining({ outcome: 'threadMatchedWoken' }),
     ]);
+  });
+
+  it('gates search-group candidates by task text and resolves candidates through the text reader', async () => {
+    const excluded = {
+      ...owner('130'),
+      body: 'No counterparty identifier here.',
+    };
+    const included = {
+      ...owner('131'),
+      body: 'Sender: sender@company.example',
+    };
+    const needsComments = { ...owner('132'), body: 'No sender in the body.' };
+    const unreadable = { ...owner('133'), body: 'No sender in the body.' };
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      searchGroupCandidates: [excluded, included, needsComments, unreadable],
+      taskTexts: {
+        [needsComments.issueUrl]: {
+          issueUrl: needsComments.issueUrl,
+          title: needsComments.title,
+          body: needsComments.body ?? '',
+          inboundWrittenComments: [],
+          otherComments: ['Sent to sender@company.example'],
+        },
+        [unreadable.issueUrl]: null,
+      },
+      message: {
+        ...inboundMessage,
+        senderAddress: 'sender@company.example',
+        subject: 'Follow-up from sender@company.example',
+      },
+    });
+
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).not.toContain(excluded.issueUrl);
+    expect(prompt).toContain(included.issueUrl);
+    expect(prompt).toContain(needsComments.issueUrl);
+    expect(prompt).not.toContain(unreadable.issueUrl);
+  });
+
+  it('keeps ranked counterparty candidates and does not gate non-Gmail messages', async () => {
+    const ranked = owner('134');
+    const chatCandidate = owner('135');
+    const rankedActual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [ranked],
+      message: { ...inboundMessage, senderAddress: 'sender@company.example' },
+    });
+    expect(rankedActual.triageRun.mock.calls[0]?.[0].prompt ?? '').toContain(
+      ranked.issueUrl,
+    );
+
+    const chatActual = await executeWith({
+      counterpartyOwners: [],
+      searchGroupCandidates: [chatCandidate],
+      message: {
+        ...inboundMessage,
+        channel: 'slack',
+        senderAddress: 'sender@company.example',
+      },
+    });
+    expect(chatActual.triageRun.mock.calls[0]?.[0].prompt ?? '').toContain(
+      chatCandidate.issueUrl,
+    );
   });
 });
 

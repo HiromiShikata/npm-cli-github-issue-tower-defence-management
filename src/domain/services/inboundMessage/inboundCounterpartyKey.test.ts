@@ -1,9 +1,11 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import type { InboundTaskText } from '../../entities/inboundMessage/InboundTaskText';
 import {
   counterpartyKeysInRecordText,
   counterpartyKeysOfInboundMessage,
   counterpartyRecordCandidatesOf,
   counterpartyRecordOwnerIssueUrls,
+  isInboundTaskTextMentioningCounterparty,
 } from './inboundCounterpartyKey';
 import type { CounterpartyKey } from './inboundCounterpartyKey';
 
@@ -178,6 +180,31 @@ describe('counterparty keys of inbound messages', () => {
     ).toEqual([{ kind: 'emailDomain', value: 'example.jp' }]);
   });
 
+  it('recognizes every listed role-sender form while retaining a personal sender domain', () => {
+    const cases = [
+      'noreply.x@service.example',
+      'no_reply@service.example',
+      'info.jp@service.example',
+      'newsletter+abc@service.example',
+      'marketing@service.example',
+      'no-reply@service.example',
+    ];
+    for (const senderAddress of cases)
+      expect(
+        counterpartyKeysOfInboundMessage(
+          message({ senderAddress }),
+          ownDomains,
+        ),
+      ).toEqual([]);
+
+    expect(
+      counterpartyKeysOfInboundMessage(
+        message({ senderAddress: 'hanako@client-a.example' }),
+        ownDomains,
+      ),
+    ).toEqual([{ kind: 'emailDomain', value: 'client-a.example' }]);
+  });
+
   it('extracts deal numbers with a space after 案件No in records and subjects', () => {
     for (const text of [
       '案件No 104220',
@@ -242,6 +269,79 @@ describe('counterparty keys of inbound messages', () => {
 });
 
 describe('counterparty keys in record text', () => {
+  it('filters received-notice descriptions by each rule for every key type', () => {
+    const cases: { text: string; expected: CounterpartyKey[] }[] = [
+      {
+        text: '2026-12-01T10:00:00Z From: Taro <taro@client-a.example>',
+        expected: [],
+      },
+      {
+        text: '2026-12-01T10:00:00Z > TEL: 03-1234-5678',
+        expected: [],
+      },
+      {
+        text: '2026-12-01T10:00:00Z taro@client-a.example からのメール',
+        expected: [],
+      },
+      {
+        text: '2026-12-01T10:00:00Z 株式会社ウィジェットのメールを受信',
+        expected: [],
+      },
+      {
+        text: '2026-12-01T10:00:00Z 宛先: taro@client-a.example に見積もりを送信',
+        expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
+      },
+      {
+        text: '2026-12-01T10:00:00Z 受信: 案件No 104220',
+        expected: [{ kind: 'platformDealNumber', value: '104220' }],
+      },
+      { text: '受信: hanako@client-a.example', expected: [] },
+      { text: '受信: https://client-a.example/form', expected: [] },
+      { text: '受信: 03-1234-5678', expected: [] },
+      { text: '受信: 株式会社ウィジェット', expected: [] },
+      { text: '> hanako@client-a.example', expected: [] },
+      { text: '> https://client-a.example/form', expected: [] },
+      { text: '> 03-1234-5678', expected: [] },
+      { text: '> 株式会社ウィジェット', expected: [] },
+      { text: 'From: hanako@client-a.example', expected: [] },
+      { text: 'Sender: https://client-a.example/form', expected: [] },
+      { text: 'Received 03-1234-5678', expected: [] },
+      { text: '送信元: 株式会社ウィジェット', expected: [] },
+      { text: 'hanako@client-a.example からのメール', expected: [] },
+      { text: 'https://client-a.example/form より届いた', expected: [] },
+      { text: '03-1234-5678 の返信', expected: [] },
+      { text: '株式会社ウィジェット（担当）からの返信', expected: [] },
+    ];
+    for (const testCase of cases)
+      expect(counterpartyKeysInRecordText(testCase.text, [])).toEqual(
+        testCase.expected,
+      );
+  });
+
+  it('keeps send lines and deal numbers while filtering received lines', () => {
+    const cases: { text: string; expected: CounterpartyKey[] }[] = [
+      {
+        text: '宛先: hanako@client-a.example に送信',
+        expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
+      },
+      {
+        text: '送信先: https://client-a.example/form',
+        expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
+      },
+      {
+        text: 'To: hanako@client-a.example',
+        expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
+      },
+      {
+        text: '受信: 案件No 104220',
+        expected: [{ kind: 'platformDealNumber', value: '104220' }],
+      },
+    ];
+    for (const testCase of cases)
+      expect(counterpartyKeysInRecordText(testCase.text, [])).toEqual(
+        testCase.expected,
+      );
+  });
   it('extracts distinct record-side keys in first-appearance order', () => {
     const cases = [
       {
@@ -356,6 +456,126 @@ describe('counterparty keys in record text', () => {
       { kind: 'emailDomain', value: 'client.example' },
       { kind: 'callerPhoneNumber', value: '09012345678' },
     ]);
+  });
+});
+
+describe('inbound task text counterparty gate', () => {
+  const taskText = (
+    overrides: Partial<InboundTaskText> = {},
+  ): InboundTaskText => ({
+    issueUrl: 'https://github.com/example/tasks/issues/200',
+    title: 'Unrelated task',
+    body: 'No matching value',
+    inboundWrittenComments: [],
+    otherComments: [],
+    ...overrides,
+  });
+
+  it('matches a sender address in title, body, or inbound-written comments', () => {
+    const placements: Partial<InboundTaskText>[] = [
+      { title: 'Follow-up from hanako@client-a.example' },
+      { body: 'Sender: hanako@client-a.example' },
+      { inboundWrittenComments: ['Sender: hanako@client-a.example'] },
+    ];
+    for (const placement of placements)
+      expect(
+        isInboundTaskTextMentioningCounterparty(
+          message({ senderAddress: 'hanako@client-a.example' }),
+          taskText(placement),
+          ownDomains,
+        ),
+      ).toBe(true);
+  });
+
+  it('matches the remaining gate key forms and applies comment containment rules', () => {
+    const cases: {
+      name: string;
+      message: Partial<InboundMessage>;
+      taskText: Partial<InboundTaskText>;
+      expected: boolean;
+    }[] = [
+      {
+        name: 'digit-only phone match',
+        message: {
+          subject: '留守電 03-1234-5678',
+          senderAddress: 'noreply@service.example',
+        },
+        taskText: { body: '折り返し先 0312345678' },
+        expected: true,
+      },
+      {
+        name: 'company name in title',
+        message: {
+          subject: '株式会社ウィジェットからの問い合わせ',
+          senderAddress: 'noreply@service.example',
+        },
+        taskText: { title: '株式会社ウィジェットの対応' },
+        expected: true,
+      },
+      {
+        name: 'company and domain keys in one title',
+        message: {
+          subject: '株式会社B client-b.example の見積もり',
+          senderAddress: 'hanako@client-b.example',
+        },
+        taskText: { title: '株式会社B client-b.example の案件' },
+        expected: true,
+      },
+      {
+        name: 'platform deal number in body',
+        message: {
+          subject: '案件No 104220の通知',
+          senderAddress: 'noreply@service.example',
+        },
+        taskText: { body: '案件No 104220を確認' },
+        expected: true,
+      },
+      {
+        name: 'subdomain matches but lookalike domain does not',
+        message: { senderAddress: 'hanako@mail.client-a.example' },
+        taskText: { body: 'mail.client-a.example' },
+        expected: true,
+      },
+      {
+        name: 'lookalike domain is not a match',
+        message: { senderAddress: 'hanako@client-a.example' },
+        taskText: { body: 'myclient-a.example' },
+        expected: false,
+      },
+      {
+        name: 'ordinary comment can match a sender address',
+        message: { senderAddress: 'hanako@client-a.example' },
+        taskText: { otherComments: ['Sent to hanako@client-a.example'] },
+        expected: true,
+      },
+      {
+        name: 'received comment cannot match a sender address',
+        message: { senderAddress: 'hanako@client-a.example' },
+        taskText: {
+          otherComments: [
+            '2026-12-01T10:00:00Z From: hanako@client-a.example を受信した評価',
+          ],
+        },
+        expected: false,
+      },
+      {
+        name: 'bulk sender without another key has no gate key',
+        message: {
+          senderAddress: 'noreply@service.example',
+          originalHeaderText: 'List-Unsubscribe: <https://service.example/u>',
+        },
+        taskText: { body: 'Any task text' },
+        expected: false,
+      },
+    ];
+    for (const testCase of cases)
+      expect(
+        isInboundTaskTextMentioningCounterparty(
+          message(testCase.message),
+          taskText(testCase.taskText),
+          ownDomains,
+        ),
+      ).toBe(testCase.expected);
   });
 });
 
