@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { consoleTimerLandedTabAdvanceDecide } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 import {
   insertUploadPlaceholder,
@@ -2722,18 +2723,17 @@ export const ConsolePage = () => {
                 ...pendingStoryWritesRef.current,
               ].find((pendingWrite) => pendingWrite.actionId === action.id);
               if (deliveredPendingWrite === undefined) return;
-              try {
-                await applyStoryListFromServer();
-                const remainingPendingWrites =
-                  pendingStoryWritesRef.current.filter(
-                    (pendingWrite) =>
-                      pendingWrite.id !== deliveredPendingWrite.id,
-                  );
+              await applyStoryListFromServer();
+              const remainingPendingWrites =
+                pendingStoryWritesRef.current.filter(
+                  (pendingWrite) =>
+                    pendingWrite.id !== deliveredPendingWrite.id,
+                );
+              flushSync(() => {
+                setLocalStoryEntriesOverride(null);
                 pendingStoryWritesRef.current = remainingPendingWrites;
                 setPendingStoryWrites(remainingPendingWrites);
-              } catch (error: unknown) {
-                throw error;
-              }
+              });
             })
             .catch((error: unknown) => {
               console.error(
