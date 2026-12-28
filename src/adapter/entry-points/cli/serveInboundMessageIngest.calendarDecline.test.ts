@@ -148,13 +148,27 @@ const writeConfig = (calendarStateFilePath: string): string => {
 const nextTurn = (): Promise<void> =>
   new Promise((resolve) => setImmediate(resolve));
 
-const fakes = (calendar: {
-  before: CalendarEvent[];
-  after: CalendarEvent[];
-}) => {
+type TriageRun = (input: { prompt: string }) => Promise<{
+  rawText: string;
+  inputTokens: number;
+  outputTokens: number;
+}>;
+
+type FakeOptions = {
+  triageRun?: TriageRun;
+  listSentMessagesInThread?: (threadId: string) => Promise<never[]>;
+};
+
+const fakes = (
+  calendar: {
+    before: CalendarEvent[];
+    after: CalendarEvent[];
+  },
+  options: FakeOptions = {},
+) => {
   const control = { gmailFailing: false, calendarPolls: 0 };
   const logs: string[] = [];
-  const triageRun = jest.fn(async ({ prompt }: { prompt: string }) => ({
+  const ignoreEveryMessageTriage: TriageRun = async ({ prompt }) => ({
     rawText: JSON.stringify({
       judgements: [...prompt.matchAll(/messageId: (\S+)/g)].map((match) => ({
         messageId: match[1],
@@ -163,7 +177,11 @@ const fakes = (calendar: {
     }),
     inputTokens: 3,
     outputTokens: 1,
-  }));
+  });
+  const triageRun = jest.fn(options.triageRun ?? ignoreEveryMessageTriage);
+  const listSentMessagesInThread = jest.fn(
+    options.listSentMessagesInThread ?? (async (): Promise<never[]> => []),
+  );
   const recordIngestResult = jest.fn<Promise<void>, [IngestRecord]>(
     async () => undefined,
   );
@@ -240,7 +258,7 @@ const fakes = (calendar: {
           Object.fromEntries(names.map((n) => [n, `id-${n}`])),
         addLabel: async () => undefined,
         renewWatch: async () => ({ expiresAtIso: '2099-01-01T00:00:00Z' }),
-        listSentMessagesInThread: async () => [],
+        listSentMessagesInThread,
       },
       chatSubscriptionApi: {
         ensureSubscription: async () => ({
@@ -295,7 +313,7 @@ const fakes = (calendar: {
       },
     };
   };
-  return { factory, control, recordIngestResult };
+  return { factory, control, recordIngestResult, listSentMessagesInThread };
 };
 
 type Fakes = ReturnType<typeof fakes>;
@@ -350,6 +368,10 @@ const recordedMessages = (fake: Fakes): InboundMessage[] =>
 
 const newStateFilePath = (): string =>
   path.join(fs.mkdtempSync(path.join(directory, 'state-')), 'calendar.json');
+
+const stateFileMentions = (stateFilePath: string, text: string): boolean =>
+  fs.existsSync(stateFilePath) &&
+  realReadFileSync(stateFilePath, 'utf8').includes(text);
 
 describe('serveInboundMessageIngest calendar decline polling', () => {
   beforeEach(() => {
@@ -514,4 +536,89 @@ describe('serveInboundMessageIngest calendar decline polling', () => {
     await serveUntilGmailFails(writeConfig(stateFilePath), secondRun);
     expect(recordedMessages(secondRun)).toEqual([]);
   }, 120000);
+
+  it('leaves a decline unrecorded when its processing is retryable, then records it once on the next poll', async () => {
+    const retryableFailures: Array<{ name: string; triageRun: TriageRun }> = [
+      {
+        name: 'message outcome failed (triage call throws)',
+        triageRun: async () => {
+          throw new Error('triage backend unavailable');
+        },
+      },
+      {
+        name: 'message outcome rateLimited (triage call returns 429)',
+        triageRun: async () => {
+          throw Object.assign(new Error('429 Too Many Requests'), {
+            status: 429,
+          });
+        },
+      },
+      {
+        name: 'message outcome unjudged (triage returns no judgement)',
+        triageRun: async () => ({
+          rawText: JSON.stringify({ judgements: [] }),
+          inputTokens: 1,
+          outputTokens: 1,
+        }),
+      },
+    ];
+    for (const testCase of retryableFailures) {
+      const stateFilePath = newStateFilePath();
+      const failingRun = fakes(
+        {
+          before: [calendarEvent([attendee(EXTERNAL_ATTENDEE, 'accepted')])],
+          after: [calendarEvent([attendee(EXTERNAL_ATTENDEE, 'declined')])],
+        },
+        { triageRun: testCase.triageRun },
+      );
+      await serveUntilGmailFails(writeConfig(stateFilePath), failingRun);
+      expect({
+        case: testCase.name,
+        stateRecordsDecliner: stateFileMentions(
+          stateFilePath,
+          EXTERNAL_ATTENDEE,
+        ),
+      }).toEqual({ case: testCase.name, stateRecordsDecliner: false });
+
+      const retryRun = fakes({
+        before: [],
+        after: [calendarEvent([attendee(EXTERNAL_ATTENDEE, 'declined')])],
+      });
+      await serveUntilGmailFails(writeConfig(stateFilePath), retryRun);
+      expect({
+        case: testCase.name,
+        decliners: recordedMessages(retryRun).map(
+          (message) => message.senderAddress,
+        ),
+      }).toEqual({ case: testCase.name, decliners: [EXTERNAL_ATTENDEE] });
+    }
+  }, 120000);
+
+  it('does not look up a calendar decline as a Gmail thread, and still records it once', async () => {
+    const throwsForNonGmailThreadId = async (
+      threadId: string,
+    ): Promise<never[]> => {
+      if (!/^[0-9a-f]{16}$/.test(threadId))
+        throw new Error(`not a Gmail thread id: ${threadId}`);
+      return [];
+    };
+    const stateFilePath = newStateFilePath();
+    const fake = fakes(
+      {
+        before: [calendarEvent([attendee(EXTERNAL_ATTENDEE, 'accepted')])],
+        after: [calendarEvent([attendee(EXTERNAL_ATTENDEE, 'declined')])],
+      },
+      { listSentMessagesInThread: throwsForNonGmailThreadId },
+    );
+    await serveUntilGmailFails(writeConfig(stateFilePath), fake);
+    expect({
+      calendarDeclineThreadLookups: fake.listSentMessagesInThread.mock.calls
+        .map(([threadId]) => threadId)
+        .filter((threadId) => threadId.startsWith('calendar-decline:')),
+    }).toEqual({ calendarDeclineThreadLookups: [] });
+    expect(
+      recordedMessages(fake).map((message) => message.senderAddress),
+    ).toEqual([EXTERNAL_ATTENDEE]);
+    expect(stateFileMentions(stateFilePath, EXTERNAL_ATTENDEE)).toBe(true);
+  }, 60000);
 });
