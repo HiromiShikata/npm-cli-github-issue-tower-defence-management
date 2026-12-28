@@ -3110,7 +3110,12 @@ export const handleActionStatus = async (
   ) {
     return {
       statusCode: 200,
-      body: { ok: true, state: 'completed', result: stored.body },
+      body: {
+        ok: true,
+        state: 'completed',
+        statusCode: stored.statusCode,
+        result: stored.body,
+      },
     };
   }
   if (stored !== null) {
@@ -3123,10 +3128,12 @@ export const handleActionStatus = async (
       body: {
         ok: true,
         state: 'failed',
+        statusCode: stored.statusCode,
         error:
           typeof stored.body.error === 'string'
             ? stored.body.error
             : `HTTP ${stored.statusCode}`,
+        result: stored.body,
         ...failureResult,
       },
     };

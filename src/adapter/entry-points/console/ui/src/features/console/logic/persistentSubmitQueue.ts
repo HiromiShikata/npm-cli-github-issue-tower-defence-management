@@ -47,6 +47,12 @@ export const deliveryKeyOf = (entry: PersistentSubmitEntry): string => {
   if ('projectItemId' in entry && typeof entry.projectItemId === 'string') {
     return entry.projectItemId;
   }
+  if ('itemUrl' in entry && typeof entry.itemUrl === 'string') {
+    return `url:${entry.itemUrl}`;
+  }
+  if ('url' in entry && typeof entry.url === 'string') {
+    return `url:${entry.url}`;
+  }
   if (
     'apiPath' in entry &&
     typeof entry.apiPath === 'string' &&
@@ -137,7 +143,16 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
         }
         updateEntry(store, next.id, () => null);
         listeners.onDelivered?.(next);
-        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        if (
+          ('url' in next && typeof next.url === 'string') ||
+          ('itemUrl' in next &&
+            typeof next.itemUrl === 'string' &&
+            !('projectItemId' in next))
+        ) {
+          await Promise.resolve();
+        } else {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
       }
     };
     const startAvailableLanes = (): void => {
@@ -160,7 +175,7 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
             const hasPending = store
               .load()
               .some((entry) => isPending(entry) && !deferredIds.has(entry.id));
-            if (!hasPending) {
+            if (offline || !hasPending) {
               resolveFlush?.(offline ? 'offline' : 'drained');
               resolveFlush = null;
             }

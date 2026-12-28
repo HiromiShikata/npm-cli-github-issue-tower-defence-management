@@ -724,6 +724,7 @@ type ConsoleActionStateResponse = {
   state: 'in_progress' | 'completed' | 'failed' | 'unknown';
   result?: unknown;
   error?: string;
+  statusCode?: number;
 };
 
 const askServerActionState = async (
@@ -774,6 +775,24 @@ const isAcceptedActionResponse = (
   (payload as { state?: unknown }).state === 'in_progress' &&
   typeof (payload as { actionId?: unknown }).actionId === 'string';
 
+const acceptsInProgressPaths = new Set([
+  '/api/review',
+  '/api/triage',
+  '/api/intmux',
+  '/api/comment',
+  '/api/createissue',
+  '/api/renameissue',
+  '/api/deleteallcomments',
+  '/api/setdependedissueurl',
+  '/api/addstory',
+  '/api/deletestory',
+  '/api/renamestory',
+  '/api/reorderstory',
+  '/api/sortstoriesbycolor',
+  '/api/storycolor',
+  '/api/storydescription',
+]);
+
 const deliverConsoleActionRequest = async (
   action: ConsoleOfflineQueuedAction,
   keepalive: boolean,
@@ -789,8 +808,7 @@ const deliverConsoleActionRequest = async (
       body: JSON.stringify({
         ...action.requestBody,
         actionId: action.id,
-        ...(action.apiPath === '/api/triage' ||
-        action.apiPath === CREATE_ISSUE_OPERATION_PATH
+        ...(acceptsInProgressPaths.has(action.apiPath)
           ? { acceptsInProgress: true }
           : {}),
         ...(action.apiPath === CREATE_ISSUE_OPERATION_PATH
@@ -814,15 +832,23 @@ const deliverConsoleActionRequest = async (
         : typeof payload === 'string' && payload.length > 0
           ? payload
           : `HTTP ${response.status}`;
+    const rateLimitSuffix =
+      typeof payload === 'object' &&
+      payload !== null &&
+      typeof (payload as { rateLimitResetAt?: unknown }).rateLimitResetAt ===
+        'string'
+        ? `; Rate limit resets at ${(payload as Record<string, unknown>).rateLimitResetAt as string}.`
+        : '';
     throw new ConsoleOperationRejectedError(
-      reason,
+      `${reason}${rateLimitSuffix}`,
       typeof payload === 'object' &&
         payload !== null &&
         typeof (payload as { commentPosted?: unknown }).commentPosted ===
           'boolean'
-        ? (payload as { commentPosted: boolean }).commentPosted
+        ? ((payload as Record<string, unknown>).commentPosted as boolean)
         : null,
       response.status,
+      isRecord(payload) ? payload : null,
     );
   }
   if (
@@ -839,14 +865,23 @@ const deliverConsoleActionRequest = async (
     );
   }
   if ('ok' in payload && (payload as { ok: unknown }).ok === false) {
+    const rateLimitSuffix =
+      typeof (payload as { rateLimitResetAt?: unknown }).rateLimitResetAt ===
+      'string'
+        ? `; Rate limit resets at ${(payload as Record<string, unknown>).rateLimitResetAt as string}.`
+        : '';
     throw new ConsoleOperationRejectedError(
-      'error' in payload
-        ? String((payload as { error: unknown }).error)
-        : 'Action failed',
-      (payload as { commentPosted?: unknown }).commentPosted === false
-        ? false
+      `${
+        'error' in payload
+          ? String((payload as { error: unknown }).error)
+          : 'Action failed'
+      }${rateLimitSuffix}`,
+      typeof (payload as { commentPosted?: unknown }).commentPosted ===
+        'boolean'
+        ? ((payload as Record<string, unknown>).commentPosted as boolean)
         : null,
       response.status,
+      isRecord(payload) ? payload : null,
     );
   }
   notifyElapsedCommentFailure(payload, action.itemUrl);
@@ -1011,23 +1046,39 @@ const deliverUntilAnsweredOrOffline = async (
         );
       });
       if (waitResult === 'limit') {
-        inProgressWaitedMs = 0;
-        sendNeeded = false;
-        continue;
+        throw new ConsoleSubmitStillInProgressError();
       }
       inProgressWaitedMs += SUBMIT_STATUS_POLL_INTERVAL_MS;
       sendNeeded = false;
       continue;
     }
     if (status.state === 'failed') {
+      const result = isRecord(status.result) ? status.result : null;
+      const statusCode =
+        typeof status.statusCode === 'number' ? status.statusCode : 500;
+      const error =
+        typeof result?.error === 'string' ? result.error : status.error;
+      const rateLimitSuffix =
+        typeof result?.rateLimitResetAt === 'string'
+          ? `; Rate limit resets at ${result.rateLimitResetAt}.`
+          : '';
       throw new ConsoleOperationRejectedError(
-        status.error ?? 'Action failed',
-        null,
-        500,
-        isRecord(status.result) ? status.result : null,
+        `${error ?? 'Action failed'}${rateLimitSuffix}`,
+        typeof result?.commentPosted === 'boolean'
+          ? result.commentPosted
+          : null,
+        statusCode,
+        result,
       );
     }
-    if (status.state === 'completed') return status.result;
+    if (status.state === 'completed') {
+      if (status.result !== undefined) {
+        notifyElapsedCommentFailure(status.result, action.itemUrl);
+        return status.result;
+      }
+      sendNeeded = true;
+      continue;
+    }
     sendNeeded = true;
     if (status.state === 'unknown') {
       unansweredSends += 1;

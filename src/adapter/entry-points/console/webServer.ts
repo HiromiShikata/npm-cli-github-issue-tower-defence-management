@@ -1739,6 +1739,24 @@ const operationErrorMessage = (error: unknown): string => {
   return String(error);
 };
 
+const acceptsInProgressPaths = new Set([
+  '/api/review',
+  '/api/triage',
+  '/api/intmux',
+  '/api/comment',
+  '/api/createissue',
+  '/api/renameissue',
+  '/api/deleteallcomments',
+  '/api/setdependedissueurl',
+  '/api/addstory',
+  '/api/deletestory',
+  '/api/renamestory',
+  '/api/reorderstory',
+  '/api/sortstoriesbycolor',
+  '/api/storycolor',
+  '/api/storydescription',
+]);
+
 const validateAcceptedConsoleAction = (
   requestPath: string,
   body: Record<string, unknown>,
@@ -1764,19 +1782,31 @@ const validateAcceptedConsoleAction = (
 
 const consoleItemOperationQueues = new Map<string, Promise<void>>();
 
-const itemOperationIdentifiersOf = (body: Record<string, unknown>): string[] =>
-  ['projectItemId', 'itemUrl', 'issueUrl', 'url']
-    .map((field) => body[field])
-    .filter(
-      (value): value is string =>
-        typeof value === 'string' && value.trim().length > 0,
-    );
+const itemOperationIdentifiersOf = (
+  requestPath: string,
+  body: Record<string, unknown>,
+): string[] => {
+  const identifiers = ['projectItemId', 'itemUrl', 'issueUrl', 'url'].flatMap(
+    (field) =>
+      typeof body[field] === 'string' && body[field].trim().length > 0
+        ? [body[field] as string]
+        : [],
+  );
+  if (requestPath === '/api/review' && typeof body.prUrl === 'string') {
+    identifiers.push(body.prUrl);
+  }
+  if (requestPath.includes('story') && typeof body.pjcode === 'string') {
+    identifiers.push(`story:${body.pjcode}`);
+  }
+  return identifiers;
+};
 
 const queueConsoleItemOperation = <T>(
+  requestPath: string,
   body: Record<string, unknown>,
   operation: () => Promise<T>,
 ): Promise<T> => {
-  const identifiers = itemOperationIdentifiersOf(body);
+  const identifiers = itemOperationIdentifiersOf(requestPath, body);
   if (identifiers.length === 0) return operation();
   const previous = identifiers.map(
     (identifier) =>
@@ -1810,13 +1840,19 @@ const dispatchOperation = (
 }> | null => {
   switch (requestPath) {
     case '/api/review':
-      return queueConsoleItemOperation(body, () => handleReview(context, body));
+      return queueConsoleItemOperation(requestPath, body, () =>
+        handleReview(context, body),
+      );
     case '/api/triage':
-      return queueConsoleItemOperation(body, () => handleTriage(context, body));
+      return queueConsoleItemOperation(requestPath, body, () =>
+        handleTriage(context, body),
+      );
     case '/api/intmux':
-      return queueConsoleItemOperation(body, () => handleIntmux(context, body));
+      return queueConsoleItemOperation(requestPath, body, () =>
+        handleIntmux(context, body),
+      );
     case '/api/comment':
-      return queueConsoleItemOperation(body, () =>
+      return queueConsoleItemOperation(requestPath, body, () =>
         handleComment(context, body),
       );
     case '/api/reviewcomment':
@@ -1824,7 +1860,7 @@ const dispatchOperation = (
     case '/api/upload':
       return handleAttachmentUpload(context, body);
     case '/api/createissue':
-      return queueConsoleItemOperation(body, () =>
+      return queueConsoleItemOperation(requestPath, body, () =>
         handleCreateIssue(context, body),
       );
     case '/api/createtaskstatus':
@@ -1832,15 +1868,23 @@ const dispatchOperation = (
     case '/api/actionstatus':
       return handleActionStatus(context, body);
     case '/api/reorderstory':
-      return handleReorderStory(context, body);
+      return queueConsoleItemOperation(requestPath, body, () =>
+        handleReorderStory(context, body),
+      );
     case '/api/sortstoriesbycolor':
-      return handleSortStoriesByColor(context, body);
+      return queueConsoleItemOperation(requestPath, body, () =>
+        handleSortStoriesByColor(context, body),
+      );
     case '/api/addstory':
-      return handleStoryAdd(context, body);
+      return queueConsoleItemOperation(requestPath, body, () =>
+        handleStoryAdd(context, body),
+      );
     case '/api/storycolor':
-      return handleStoryColor(context, body);
+      return queueConsoleItemOperation(requestPath, body, () =>
+        handleStoryColor(context, body),
+      );
     case '/api/renameissue':
-      return queueConsoleItemOperation(body, () =>
+      return queueConsoleItemOperation(requestPath, body, () =>
         handleIssueRename(context, body),
       );
     case '/api/issuebody':
@@ -1848,19 +1892,25 @@ const dispatchOperation = (
     case '/api/issuecommentbody':
       return handleIssueCommentBodyUpdate(context, body);
     case '/api/deleteallcomments':
-      return queueConsoleItemOperation(body, () =>
+      return queueConsoleItemOperation(requestPath, body, () =>
         handleDeleteAllComments(context, body),
       );
     case '/api/setdependedissueurl':
-      return queueConsoleItemOperation(body, () =>
+      return queueConsoleItemOperation(requestPath, body, () =>
         handleSetDependedIssueUrl(context, body),
       );
     case '/api/deletestory':
-      return handleDeleteStory(context, body);
+      return queueConsoleItemOperation(requestPath, body, () =>
+        handleDeleteStory(context, body),
+      );
     case '/api/renamestory':
-      return handleStoryRename(context, body);
+      return queueConsoleItemOperation(requestPath, body, () =>
+        handleStoryRename(context, body),
+      );
     case '/api/storydescription':
-      return handleStoryUpdateDescription(context, body);
+      return queueConsoleItemOperation(requestPath, body, () =>
+        handleStoryUpdateDescription(context, body),
+      );
     case '/api/timer':
       return Promise.resolve(handleTimer(context, body));
     case '/api/projectsettings':
@@ -2074,15 +2124,17 @@ const handleOperationApi = async (
       return result;
     }
     if (
-      (requestPath === '/api/triage' || requestPath === '/api/createissue') &&
+      acceptsInProgressPaths.has(requestPath) &&
       actionIdOfRequestBody(body) !== null &&
       body.acceptsInProgress === true
     ) {
-      const validationFailure = validateAcceptedConsoleAction(
-        requestPath,
-        body,
-      );
-      if (validationFailure !== null) return validationFailure;
+      if (requestPath === '/api/triage' || requestPath === '/api/createissue') {
+        const validationFailure = validateAcceptedConsoleAction(
+          requestPath,
+          body,
+        );
+        if (validationFailure !== null) return validationFailure;
+      }
       const current = await handleActionStatus(context, {
         actionId: body.actionId,
       });
@@ -2118,16 +2170,20 @@ const handleOperationApi = async (
       }
       void executeOperation().then((result) => {
         if (result === null) return;
-        if (result.backgroundTask !== undefined) {
-          void result.backgroundTask.catch((error: unknown) =>
-            console.error('[console-operation] background task failed:', error),
-          );
-        }
-        receipt?.writeCompleted(
-          result.statusCode,
-          result.statusCode >= 400 ||
-            (isRecord(result.body) && result.body.ok === false),
-        );
+        const writeCompletion = async (): Promise<void> => {
+          try {
+            await result.backgroundTask;
+            receipt?.writeCompleted(
+              result.statusCode,
+              result.statusCode >= 400 ||
+                (isRecord(result.body) && result.body.ok === false),
+            );
+          } catch (error: unknown) {
+            console.error('[console-operation] background task failed:', error);
+            receipt?.writeCompleted(500, true);
+          }
+        };
+        void writeCompletion();
       });
       return {
         statusCode: 200,

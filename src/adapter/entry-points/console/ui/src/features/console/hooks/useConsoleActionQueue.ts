@@ -47,6 +47,7 @@ import {
   diagnoseOfflinePayloadsHeld,
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
+  hasPendingPersistedConsoleActionsAhead,
   holdPersistedConsoleActions,
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
@@ -59,9 +60,9 @@ import {
   removePersistedConsoleAction,
   retryFailedPersistedConsoleAction,
   sendableSubmitsInPressOrder,
-  subscribeConsoleActionQueueChanged,
   setPersistedSubmitFailureHandler,
   subscribeConsoleActionDelivered,
+  subscribeConsoleActionQueueChanged,
   whenConsoleActionQueueHydrated,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
@@ -610,6 +611,24 @@ export const useConsoleActionQueue = (
         });
       };
       if (
+        sentStepCount === 0 &&
+        offlinePayloads.length > 0 &&
+        action.allowConcurrentCommit !== true &&
+        hasPendingPersistedConsoleActionsAhead(
+          offlinePayloads.map((payload) => String(payload.id)),
+        )
+      ) {
+        releaseReloadHoldFor(action);
+        releasePersistedConsoleActions(
+          offlinePayloads.map((payload) => String(payload.id)),
+        );
+        diagnoseOfflinePayloadsHeld(offlinePayloads);
+        action.onUncommitted?.({ status: 'held_offline' });
+        setWriteState({ status: 'offline', attempt });
+        replayRef.current();
+        return;
+      }
+      if (
         !queueDrained &&
         offlinePayloads.length === 0 &&
         hasPendingPersistedConsoleActions()
@@ -1153,6 +1172,7 @@ export const useConsoleActionQueue = (
       window.removeEventListener('online', onWindowOnline);
       window.removeEventListener('pagehide', deliverPending);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      deliverPending();
     };
   }, [
     appendError,

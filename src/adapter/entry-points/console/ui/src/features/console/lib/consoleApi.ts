@@ -949,7 +949,11 @@ const operationErrorReasonFrom = (raw: string, status: number): string => {
   }
   const record = parseJsonRecord(raw);
   if (record !== null && typeof record.error === 'string') {
-    return record.error;
+    const rateLimitSuffix =
+      typeof record.rateLimitResetAt === 'string'
+        ? `; Rate limit resets at ${record.rateLimitResetAt}.`
+        : '';
+    return `${record.error}${rateLimitSuffix}`;
   }
   return raw;
 };
@@ -964,8 +968,13 @@ const ACTION_STATUS_POLL_INTERVAL_MS = 500;
 const ACTION_IN_PROGRESS_MAX_WAIT_MS = 300_000;
 
 type ConsoleActionStatusWaitResult =
-  | { state: 'completed'; result: unknown }
-  | { state: 'failed'; error: string; result?: unknown }
+  | { state: 'completed'; statusCode: number; result: unknown }
+  | {
+      state: 'failed';
+      statusCode: number;
+      error: string;
+      result?: unknown;
+    }
   | { state: 'legacy'; payload: unknown };
 
 const waitForConsoleActionStatus = async (
@@ -989,11 +998,18 @@ const waitForConsoleActionStatus = async (
     const payload = JSON.parse(await readOperationRawBody(response)) as unknown;
     if (!isRecord(payload)) return { state: 'legacy', payload };
     if (payload.state === 'completed' && 'result' in payload) {
-      return { state: 'completed', result: payload.result };
+      return {
+        state: 'completed',
+        statusCode:
+          typeof payload.statusCode === 'number' ? payload.statusCode : 200,
+        result: payload.result,
+      };
     }
     if (payload.state === 'failed') {
       return {
         state: 'failed',
+        statusCode:
+          typeof payload.statusCode === 'number' ? payload.statusCode : 500,
         error:
           typeof payload.error === 'string' ? payload.error : 'Action failed',
         ...(payload.result === undefined ? {} : { result: payload.result }),
@@ -1028,7 +1044,7 @@ const postConsoleOperationPayload = async (
   const raw = await readOperationRawBody(response);
   const payload = parseJsonRecord(raw);
   if (!response.ok || payload === null || payload.ok === false) {
-    if (payload === null && raw.length === 0) {
+    if (payload === null && raw.length === 0 && response.ok) {
       JSON.parse(raw);
     }
     throw new ConsoleOperationRejectedError(
@@ -1047,8 +1063,25 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
   apiPath: string,
   body: T,
 ): Promise<unknown> => {
+  const acceptsInProgressPaths = new Set([
+    '/api/review',
+    '/api/triage',
+    '/api/intmux',
+    '/api/comment',
+    '/api/createissue',
+    '/api/renameissue',
+    '/api/deleteallcomments',
+    '/api/setdependedissueurl',
+    '/api/addstory',
+    '/api/deletestory',
+    '/api/renamestory',
+    '/api/reorderstory',
+    '/api/sortstoriesbycolor',
+    '/api/storycolor',
+    '/api/storydescription',
+  ]);
   const requestBody =
-    (apiPath === '/api/triage' || apiPath === '/api/createissue') &&
+    acceptsInProgressPaths.has(apiPath) &&
     typeof body.actionId === 'string' &&
     body.actionId.length > 0
       ? { ...body, acceptsInProgress: true }
@@ -1068,11 +1101,20 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
       )
     : { state: 'legacy' as const, payload };
   if (finalPayload.state === 'failed') {
+    const failurePayload = isRecord(finalPayload.result)
+      ? finalPayload.result
+      : null;
     throw new ConsoleOperationRejectedError(
-      finalPayload.error,
-      null,
-      500,
-      isRecord(finalPayload.result) ? finalPayload.result : null,
+      operationErrorReasonFrom(
+        JSON.stringify({ error: finalPayload.error, ...failurePayload }),
+        finalPayload.statusCode,
+      ),
+      failurePayload !== null &&
+        typeof failurePayload.commentPosted === 'boolean'
+        ? failurePayload.commentPosted
+        : null,
+      finalPayload.statusCode,
+      failurePayload,
     );
   }
   const resolvedPayload =
