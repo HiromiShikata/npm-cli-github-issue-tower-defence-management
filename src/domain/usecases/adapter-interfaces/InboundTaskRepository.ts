@@ -9,6 +9,7 @@ import type {
   CounterpartyRecordTask,
 } from '../../services/inboundMessage/inboundCounterpartyKey';
 import type { InboundTaskText } from '../../entities/inboundMessage/InboundTaskText';
+import type { InboundCounterpartyKeyRules } from '../../entities/inboundMessage/InboundCounterpartyKeyRules';
 
 export type InboundTaskSearchOptions = {
   limit?: number;
@@ -48,6 +49,7 @@ export interface InboundTaskRepository {
     taskRepository: string,
     keys: readonly CounterpartyKey[],
     ownDomains: readonly string[],
+    rules: InboundCounterpartyKeyRules,
   ): Promise<CounterpartyRecordTask[]>;
   searchOpenTasksMentioningSentMessages?(
     taskRepository: string,

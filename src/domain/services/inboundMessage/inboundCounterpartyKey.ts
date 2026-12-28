@@ -1,6 +1,7 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import type { InboundTaskText } from '../../entities/inboundMessage/InboundTaskText';
 import type { CounterpartySendRecordRank } from '../../entities/inboundMessage/InboundMessage';
+import type { InboundCounterpartyKeyRules } from '../../entities/inboundMessage/InboundCounterpartyKeyRules';
 import {
   firstPhoneNumberOf,
   isCallNoticeInboundMessage,
@@ -74,22 +75,19 @@ export const SERVICE_DOMAINS: readonly string[] = [
   'line.me',
   'facebookmail.com',
   'linkedin.com',
-  'batonz.jp',
-  'tranbi.com',
-  'smarusu.com',
-  'ml.itmedia.co.jp',
 ];
-export const PORTAL_RELAY_DOMAINS: readonly string[] = ['e-uchina.net'];
 
 const excludedDomain = (
   domain: string,
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): boolean => {
   const excluded = new Set(
     [
       ...PUBLIC_WEBMAIL_DOMAINS,
       ...SERVICE_DOMAINS,
-      ...PORTAL_RELAY_DOMAINS,
+      ...rules.serviceDomains,
+      ...rules.portalRelayDomains,
       ...ownDomains,
     ].map((value) => value.toLowerCase()),
   );
@@ -98,9 +96,10 @@ const excludedDomain = (
 const domainKey = (
   domain: string,
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): CounterpartyKey | null => {
   const value = domain.toLowerCase();
-  return excludedDomain(value, ownDomains)
+  return excludedDomain(value, ownDomains, rules)
     ? null
     : { kind: 'emailDomain', value };
 };
@@ -113,6 +112,12 @@ const addKey = (keys: CounterpartyKey[], key: CounterpartyKey | null): void => {
   )
     keys.push(key);
 };
+
+const withGlobalFlag = (pattern: RegExp): RegExp =>
+  new RegExp(
+    pattern.source,
+    pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`,
+  );
 
 const roleSenderPrefixes = [
   'info',
@@ -173,20 +178,22 @@ export const isRelayedSenderMessage = (message: InboundMessage): boolean =>
 const isExcludedSenderDomain = (
   domain: string,
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): boolean =>
   ownDomains.some(
     (ownDomain) => ownDomain.toLowerCase() === domain.toLowerCase(),
   ) ||
-  SERVICE_DOMAINS.some(
+  [...SERVICE_DOMAINS, ...rules.serviceDomains].some(
     (serviceDomain) => serviceDomain === domain.toLowerCase(),
   ) ||
-  PORTAL_RELAY_DOMAINS.some(
+  rules.portalRelayDomains.some(
     (portalDomain) => portalDomain === domain.toLowerCase(),
   );
 
 export const counterpartyKeysOfInboundMessage = (
   message: InboundMessage,
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): CounterpartyKey[] => {
   if (message.channel !== 'gmail') return [];
   const keys: CounterpartyKey[] = [];
@@ -205,10 +212,11 @@ export const counterpartyKeysOfInboundMessage = (
       const isOwnDomain = ownDomains.some(
         (ownDomain) => ownDomain.toLowerCase() === domain.toLowerCase(),
       );
-      const isServiceDomain = SERVICE_DOMAINS.some(
-        (serviceDomain) => serviceDomain === domain.toLowerCase(),
-      );
-      const isPortalRelayDomain = PORTAL_RELAY_DOMAINS.some(
+      const isServiceDomain = [
+        ...SERVICE_DOMAINS,
+        ...rules.serviceDomains,
+      ].some((serviceDomain) => serviceDomain === domain.toLowerCase());
+      const isPortalRelayDomain = rules.portalRelayDomains.some(
         (portalDomain) => portalDomain === domain.toLowerCase(),
       );
       const isFreeMailDomain = PUBLIC_WEBMAIL_DOMAINS.some(
@@ -223,37 +231,37 @@ export const counterpartyKeysOfInboundMessage = (
             kind: 'emailAddress',
             value: message.senderAddress.toLowerCase(),
           });
-        else if (!isRoleSender) addKey(keys, domainKey(domain, ownDomains));
+        else if (!isRoleSender)
+          addKey(keys, domainKey(domain, ownDomains, rules));
       }
     }
     if (
       domain !== undefined &&
-      PORTAL_RELAY_DOMAINS.includes(domain.toLowerCase())
+      rules.portalRelayDomains.includes(domain.toLowerCase())
     )
       addKey(keys, portalRelayCompanyNameOf(message.subject));
   }
-  const deal = message.subject.match(
-    /^(?:売り案件\s*No\.?|案件\s*No\.?)\s*(\d+)(?:の交渉に新着メッセージがあります|への実名開示依頼を受け付けました)$/,
-  );
-  if (deal !== null)
-    addKey(keys, { kind: 'platformDealNumber', value: deal[1] });
-  if (deal === null) {
-    const dealNumber = message.subject.match(
-      /(?:^|\s)案件\s*No\.?\s*(\d{4,10})/,
-    );
-    if (dealNumber !== null)
-      addKey(keys, { kind: 'platformDealNumber', value: dealNumber[1] });
+  for (const pattern of rules.dealNumberSubjectPatterns) {
+    const deal = pattern.exec(message.subject);
+    pattern.lastIndex = 0;
+    if (deal !== null) {
+      addKey(keys, { kind: 'platformDealNumber', value: deal[1] });
+      break;
+    }
   }
-  if (!message.isSentByMailbox)
+  if (!message.isSentByMailbox && rules.dealCodePattern !== null)
     for (const match of message.subject.matchAll(
-      /(?<![A-Za-z0-9])(?!X[A-Z])[A-Z]{2,4}\d{5,8}(?![A-Za-z0-9])/g,
+      withGlobalFlag(rules.dealCodePattern),
     ))
       addKey(keys, { kind: 'dealCode', value: match[0] });
-  if (
-    /^【TRANBI】.*交渉ルームに新着メッセージがあります$/.test(message.subject)
-  ) {
+  const roomNotice =
+    rules.platformRoomNoticeSubjectPattern !== null &&
+    withGlobalFlag(rules.platformRoomNoticeSubjectPattern).test(
+      message.subject,
+    );
+  if (roomNotice && rules.platformRoomIdBodyPattern !== null) {
     for (const match of message.body.matchAll(
-      /(?:交渉ルーム|トークルーム|ルーム)\s*(?:ID\s*[:：]?\s*)?([A-Z]\d{5,8})(?![A-Za-z0-9])/g,
+      withGlobalFlag(rules.platformRoomIdBodyPattern),
     ))
       addKey(keys, { kind: 'platformRoomId', value: match[1] });
   }
@@ -508,12 +516,13 @@ const isCounterpartyOccurrenceAllowed = (
 export const counterpartyKeysInRecordText = (
   text: string,
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): CounterpartyKey[] => {
   const found: { index: number; key: CounterpartyKey }[] = [];
   for (const match of text.matchAll(
     /[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g,
   )) {
-    const key = domainKey(match[1], ownDomains);
+    const key = domainKey(match[1], ownDomains, rules);
     if (
       key !== null &&
       match.index !== undefined &&
@@ -528,7 +537,7 @@ export const counterpartyKeysInRecordText = (
   for (const match of text.matchAll(
     /https?:\/\/(?:www\.)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/gi,
   )) {
-    const key = domainKey(match[1], ownDomains);
+    const key = domainKey(match[1], ownDomains, rules);
     if (
       key !== null &&
       match.index !== undefined &&
@@ -543,7 +552,7 @@ export const counterpartyKeysInRecordText = (
   for (const match of text.matchAll(
     /(?:ドメイン|domain)\s*[:：=]?\s*([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/gi,
   )) {
-    const key = domainKey(match[1], ownDomains);
+    const key = domainKey(match[1], ownDomains, rules);
     if (
       key !== null &&
       match.index !== undefined &&
@@ -555,37 +564,40 @@ export const counterpartyKeysInRecordText = (
     )
       found.push({ index: match.index, key });
   }
-  for (const match of text.matchAll(
-    /(?:(?:売り)?案件\s*No\.?\s*|交渉\s*(?:No\.?\s*)?)(\d{4,10})(?!\d)/g,
-  ))
-    if (match.index !== undefined)
-      found.push({
-        index: match.index,
-        key: { kind: 'platformDealNumber', value: match[1] },
-      });
-  for (const match of text.matchAll(
-    /(?:交渉ルーム|トークルーム|ルーム)\s*(?:ID\s*[:：]?\s*)?([A-Z]\d{5,8})(?![A-Za-z0-9])|room\s*([A-Z]\d{5,8})(?![A-Za-z0-9])/gi,
-  ))
-    if (match.index !== undefined)
-      found.push({
-        index: match.index,
-        key: { kind: 'platformRoomId', value: match[1] ?? match[2] },
-      });
-  for (const match of text.matchAll(
-    /(?<![A-Za-z0-9])(?!X[A-Z])[A-Z]{2,4}\d{5,8}(?![A-Za-z0-9])/g,
-  ))
-    if (
-      match.index !== undefined &&
-      isCounterpartyOccurrenceAllowed(
-        text,
-        match.index,
-        match.index + match[0].length,
+  if (rules.dealNumberTextPattern !== null)
+    for (const match of text.matchAll(
+      withGlobalFlag(rules.dealNumberTextPattern),
+    ))
+      if (match.index !== undefined)
+        found.push({
+          index: match.index,
+          key: { kind: 'platformDealNumber', value: match[1] },
+        });
+  if (rules.platformRoomIdTextPattern !== null)
+    for (const match of text.matchAll(
+      withGlobalFlag(rules.platformRoomIdTextPattern),
+    )) {
+      const roomId = match.slice(1).find((capture) => capture !== undefined);
+      if (match.index !== undefined && roomId !== undefined)
+        found.push({
+          index: match.index,
+          key: { kind: 'platformRoomId', value: roomId },
+        });
+    }
+  if (rules.dealCodePattern !== null)
+    for (const match of text.matchAll(withGlobalFlag(rules.dealCodePattern)))
+      if (
+        match.index !== undefined &&
+        isCounterpartyOccurrenceAllowed(
+          text,
+          match.index,
+          match.index + match[0].length,
+        )
       )
-    )
-      found.push({
-        index: match.index,
-        key: { kind: 'dealCode', value: match[0] },
-      });
+        found.push({
+          index: match.index,
+          key: { kind: 'dealCode', value: match[0] },
+        });
   for (const match of text.matchAll(phonePattern)) {
     const digits = match[0].replace(/\D/g, '');
     const value = digits.startsWith('81') ? `0${digits.slice(2)}` : digits;
@@ -712,8 +724,9 @@ const counterpartyKeyMatchesText = (
 const inboundWrittenCommentKeysOf = (
   text: string,
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): CounterpartyKey[] => {
-  const keys = counterpartyKeysInRecordText(text, ownDomains).filter(
+  const keys = counterpartyKeysInRecordText(text, ownDomains, rules).filter(
     (key) => key.kind !== 'emailAddress' && key.kind !== 'emailDomain',
   );
   for (const line of text.split(/\r?\n/)) {
@@ -722,7 +735,8 @@ const inboundWrittenCommentKeysOf = (
     const address = senderMatch[1].toLowerCase();
     addKey(keys, { kind: 'emailAddress', value: address });
     const domain = address.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
-    if (domain !== undefined) addKey(keys, domainKey(domain, ownDomains));
+    if (domain !== undefined)
+      addKey(keys, domainKey(domain, ownDomains, rules));
   }
   return keys;
 };
@@ -731,8 +745,9 @@ export const isInboundTaskTextMentioningCounterparty = (
   message: InboundMessage,
   taskText: InboundTaskText,
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): boolean => {
-  const keys = counterpartyKeysOfInboundMessage(message, ownDomains);
+  const keys = counterpartyKeysOfInboundMessage(message, ownDomains, rules);
   if (
     message.channel === 'gmail' &&
     !message.isSentByMailbox &&
@@ -744,7 +759,7 @@ export const isInboundTaskTextMentioningCounterparty = (
     const senderMatch = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/);
     if (
       senderMatch !== null &&
-      !isExcludedSenderDomain(senderMatch[1], ownDomains)
+      !isExcludedSenderDomain(senderMatch[1], ownDomains, rules)
     )
       addKey(keys, {
         kind: 'emailAddress',
@@ -760,7 +775,7 @@ export const isInboundTaskTextMentioningCounterparty = (
   )
     return true;
   const inboundCommentKeys = taskText.inboundWrittenComments.flatMap((text) =>
-    inboundWrittenCommentKeysOf(text, ownDomains),
+    inboundWrittenCommentKeysOf(text, ownDomains, rules),
   );
   if (
     keys.some((key) =>
@@ -772,7 +787,11 @@ export const isInboundTaskTextMentioningCounterparty = (
   )
     return true;
   return taskText.otherComments.some((comment) => {
-    const commentKeys = counterpartyKeysInRecordText(comment, ownDomains);
+    const commentKeys = counterpartyKeysInRecordText(
+      comment,
+      ownDomains,
+      rules,
+    );
     return keys.some((key) =>
       commentKeys.some(
         (commentKey) =>
@@ -788,8 +807,9 @@ export const isInboundTaskTextMentioningCounterparty = (
 const counterpartyRecordMessageKeysOf = (
   message: InboundMessage,
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): CounterpartyKey[] => {
-  const keys = counterpartyKeysOfInboundMessage(message, ownDomains);
+  const keys = counterpartyKeysOfInboundMessage(message, ownDomains, rules);
   if (
     message.channel !== 'gmail' ||
     message.isSentByMailbox ||
@@ -802,7 +822,7 @@ const counterpartyRecordMessageKeysOf = (
   const senderMatch = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/);
   if (
     senderMatch !== null &&
-    !isExcludedSenderDomain(senderMatch[1], ownDomains)
+    !isExcludedSenderDomain(senderMatch[1], ownDomains, rules)
   )
     addKey(keys, {
       kind: 'emailAddress',
@@ -815,9 +835,10 @@ export const counterpartyRecordOwnerIssueUrls = (
   message: InboundMessage,
   tasks: readonly CounterpartyRecordTask[],
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): string[] => {
   const messageKeys = new Set(
-    counterpartyRecordMessageKeysOf(message, ownDomains).map(
+    counterpartyRecordMessageKeysOf(message, ownDomains, rules).map(
       (key) => `${key.kind}:${key.value}`,
     ),
   );
@@ -826,6 +847,7 @@ export const counterpartyRecordOwnerIssueUrls = (
     message,
     tasks,
     ownDomains,
+    rules,
   );
   const latestMentionTimeByUrl = new Map<string, number>();
   for (const mention of mentions) {
@@ -882,9 +904,10 @@ const counterpartyRecordMentionsOf = (
   message: InboundMessage,
   tasks: readonly CounterpartyRecordTask[],
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): CounterpartyRecordMention[] => {
   const messageKeys = new Set(
-    counterpartyRecordMessageKeysOf(message, ownDomains).map(
+    counterpartyRecordMessageKeysOf(message, ownDomains, rules).map(
       (key) => `${key.kind}:${key.value}`,
     ),
   );
@@ -917,11 +940,18 @@ const counterpartyRecordMentionsSelectedByMessage = (
   message: InboundMessage,
   tasks: readonly CounterpartyRecordTask[],
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): CounterpartyRecordMention[] => {
-  const mentions = counterpartyRecordMentionsOf(message, tasks, ownDomains);
+  const mentions = counterpartyRecordMentionsOf(
+    message,
+    tasks,
+    ownDomains,
+    rules,
+  );
   const hasDealCodeKey = counterpartyRecordMessageKeysOf(
     message,
     ownDomains,
+    rules,
   ).some((key) => key.kind === 'dealCode');
   const hasRecordedDealCode = mentions.some((mention) =>
     mention.key.startsWith('dealCode:'),
@@ -935,18 +965,29 @@ export const counterpartyRecordCandidatesOf = (
   message: InboundMessage,
   tasks: readonly CounterpartyRecordTask[],
   ownDomains: readonly string[],
+  rules: InboundCounterpartyKeyRules,
 ): CounterpartyRecordCandidate[] => {
-  if (counterpartyRecordOwnerIssueUrls(message, tasks, ownDomains).length === 1)
+  if (
+    counterpartyRecordOwnerIssueUrls(message, tasks, ownDomains, rules)
+      .length === 1
+  )
     return [];
-  const messageKeys = counterpartyRecordMessageKeysOf(message, ownDomains);
+  const messageKeys = counterpartyRecordMessageKeysOf(
+    message,
+    ownDomains,
+    rules,
+  );
   const mentions = counterpartyRecordMentionsSelectedByMessage(
     message,
     tasks,
     ownDomains,
+    rules,
   );
   const senderDomain = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
   const senderDomainKey =
-    senderDomain === undefined ? null : domainKey(senderDomain, ownDomains);
+    senderDomain === undefined
+      ? null
+      : domainKey(senderDomain, ownDomains, rules);
   const domainMentions =
     senderDomainKey === null
       ? []

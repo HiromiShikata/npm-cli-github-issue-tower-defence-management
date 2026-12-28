@@ -48,7 +48,7 @@ describe('isDmarcAggregateReportSubject', () => {
     { subject: '  report domain: example.com', expected: true },
     {
       subject:
-        '[Preview] Report Domain: uminoseisaku.com Submitter: enterprise.protection.outlook.com Report-ID: 123',
+        '[Preview] Report Domain: example.org Submitter: enterprise.protection.outlook.com Report-ID: 123',
       expected: true,
     },
     { subject: '[preview] report domain: example.com', expected: true },
@@ -71,7 +71,7 @@ describe('isDmarcAggregateReportSubject', () => {
 
   it('recognises an all-pass [Preview] report subject', () => {
     const subject =
-      '[Preview] Report Domain: uminoseisaku.com Submitter: enterprise.protection.outlook.com Report-ID: 123';
+      '[Preview] Report Domain: example.org Submitter: enterprise.protection.outlook.com Report-ID: 123';
     const xml = xmlDocument(record('pass', 'pass'));
 
     expect(isDmarcAggregateReportSubject(subject)).toBe(true);

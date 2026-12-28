@@ -39,6 +39,7 @@ describe('ingestInboundMessages', () => {
   const writeFixtures = (
     messages: unknown,
     maxNewTasksPer10Minutes?: number,
+    counterpartyRules = false,
   ) => {
     const criteriaFilePath = path.join(directory, 'criteria.md');
     fs.writeFileSync(criteriaFilePath, 'CRITERIA');
@@ -51,6 +52,15 @@ describe('ingestInboundMessages', () => {
         `  stateFilePath: ${path.join(directory, 'state.json')}`,
         '  triage:',
         '    model: claude-haiku-5-5',
+        ...(counterpartyRules
+          ? [
+              '  counterpartyKeyRules:',
+              '    serviceDomains: [service-a.example]',
+              '    portalRelayDomains: [portal-relay.example]',
+              '    dealNumberSubjectPatterns:',
+              "      - '^Deal No\\. (\\d+)$'",
+            ]
+          : []),
         '  projects:',
         '    - projectCode: example',
         '      taskRepository: example-owner/example-tasks',
@@ -187,6 +197,41 @@ describe('ingestInboundMessages', () => {
       'inbound triage OAuth token source is not configured: provide --tokenConfigFilePath, claudeCodeOauthTokenListJsonPath in --configFilePath, or CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH; triage will fail until it is configured.\n',
     );
     stderrWrite.mockRestore();
+  });
+
+  it('uses parsed counterparty rules when searching for an inbound deal number', async () => {
+    const { configFilePath, messagesFilePath } = writeFixtures(
+      [
+        {
+          messageId: 'm-deal',
+          channel: 'gmail',
+          conversationId: 'thread-deal',
+          senderAddress: 'sender@service-a.example',
+          sentAtIso: '2026-12-13T00:00:00Z',
+          subject: 'Deal No. 42',
+          body: 'fixture body',
+          labelIds: [],
+          isSentByMailbox: false,
+        },
+      ],
+      undefined,
+      true,
+    );
+    const commandRunner = commandRunnerForNewTasks(['m-deal']);
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunner,
+    );
+
+    const searchCalls = commandRunner.runCommand.mock.calls.filter(
+      ([command, args]) => command === 'gh' && args.includes('search/issues'),
+    );
+    expect(
+      searchCalls.some(([, args]) =>
+        args.some((argument) => argument.includes('42')),
+      ),
+    ).toBe(true);
   });
 
   it('uses the token path from --configFilePath when no token config file is given', async () => {
