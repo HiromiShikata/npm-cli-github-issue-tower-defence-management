@@ -2722,7 +2722,6 @@ export const ConsolePage = () => {
         advance: () => {},
         commit: async () => {},
         staysOnCurrentProject: true,
-        allowConcurrentCommit: true,
         commitWithActionId: async () => {
           const previousCommit = storyCommitChainRef.current;
           const currentCommit = previousCommit
@@ -2761,9 +2760,7 @@ export const ConsolePage = () => {
               } catch (error: unknown) {
                 if (!isHeldOfflineCommitFailure(error, 0, 1)) {
                   try {
-                    showStoryEntriesAtOnce(
-                      latestConfirmedStoryEntriesRef.current,
-                    );
+                    await applyStoryListFromServer();
                   } catch (refreshError: unknown) {
                     console.error(
                       'Failed to refresh stories after failed write:',
