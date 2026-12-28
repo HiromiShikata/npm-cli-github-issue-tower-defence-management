@@ -15,6 +15,7 @@ import {
 } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import { redactInboundReason } from '../../domain/services/inboundMessage/inboundServeLogLine';
 import {
+  isSentMessageRecordedByRecipientAndTime,
   mentionsSentMessageId,
   sentMessageOwnersOf,
   type SentMessageMention,
@@ -607,6 +608,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         taskRepository,
         [
           ...batch.map(({ sentMessageId }) => sentMessageId),
+          ...new Set(
+            batch.flatMap(({ recipientAddresses }) => recipientAddresses ?? []),
+          ),
           ...(conversationId === undefined ? [] : [conversationId]),
         ],
         100,
@@ -614,6 +618,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       for (const item of items) {
         if (item.state !== 'open') continue;
         itemsByUrl.set(item.htmlUrl, item);
+        let comments = commentsByUrl.get(item.htmlUrl);
+        if (comments === undefined) {
+          comments = await this.issueCommentsOf(item.htmlUrl);
+          commentsByUrl.set(item.htmlUrl, comments);
+        }
         const body = item.body;
         if (body !== null) {
           const mentionDecidingBodies = await this.mentionDecidingBodiesOf(
@@ -623,20 +632,35 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             creationBodyUnknownUrls,
           );
           if (conversationId === undefined) {
-            for (const { sentMessageId } of batch) {
+            const recipientRecordText = [
+              ...mentionDecidingBodies,
+              ...comments
+                .filter((comment) => !isInboundTaskCommentBody(comment.body))
+                .map((comment) => comment.body),
+            ].join('\n');
+            for (const sentMessage of batch) {
+              const { sentMessageId } = sentMessage;
+              const isRecipientTimeMatch =
+                isSentMessageRecordedByRecipientAndTime(
+                  recipientRecordText,
+                  sentMessage,
+                );
               const isMentioned = mentionDecidingBodies.some(
                 (bodyText) =>
-                  mentionsSentMessageId(bodyText, sentMessageId) &&
-                  (sentMessageId !== rootConversationId ||
-                    hasSentTableRecordForMessageId(bodyText, sentMessageId) ||
-                    hasConversationRecordLine(bodyText, sentMessageId) ||
-                    hasConversationSpaceRecordLine(bodyText, sentMessageId)),
+                  isRecipientTimeMatch ||
+                  (mentionsSentMessageId(bodyText, sentMessageId) &&
+                    (sentMessageId !== rootConversationId ||
+                      hasSentTableRecordForMessageId(bodyText, sentMessageId) ||
+                      hasConversationRecordLine(bodyText, sentMessageId) ||
+                      hasConversationSpaceRecordLine(bodyText, sentMessageId))),
               );
               if (isMentioned)
                 mentions.push({
                   sentMessageId,
                   issueUrl: item.htmlUrl,
-                  mentionedAtIso: item.createdAtIso,
+                  mentionedAtIso: isRecipientTimeMatch
+                    ? sentMessage.sentAtIso
+                    : item.createdAtIso,
                 });
               else if (creationBodyUnknownUrls.has(item.htmlUrl)) {
                 const warningKey = `${item.htmlUrl}\u0000${sentMessageId}`;
@@ -670,35 +694,40 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             }
           }
         }
-        let comments = commentsByUrl.get(item.htmlUrl);
-        if (comments === undefined) {
-          comments = await this.issueCommentsOf(item.htmlUrl);
-          commentsByUrl.set(item.htmlUrl, comments);
-        }
         for (const comment of comments) {
           if (isInboundTaskCommentBody(comment.body)) continue;
           if (conversationId === undefined) {
-            for (const { sentMessageId } of batch) {
+            for (const sentMessage of batch) {
+              const { sentMessageId } = sentMessage;
               const isRootSentMessage =
                 sentMessageId === rootConversationId &&
                 rootConversationId !== undefined;
               if (
-                mentionsSentMessageId(comment.body, sentMessageId) &&
-                (!isRootSentMessage ||
-                  hasConversationCommentRecord(
-                    comment.body,
-                    rootConversationId,
-                  ) ||
-                  (/^\s*From: :robot:/.test(comment.body) &&
-                    hasSentTableRecordForMessageId(
+                isSentMessageRecordedByRecipientAndTime(
+                  comment.body,
+                  sentMessage,
+                ) ||
+                (mentionsSentMessageId(comment.body, sentMessageId) &&
+                  (!isRootSentMessage ||
+                    hasConversationCommentRecord(
                       comment.body,
                       rootConversationId,
-                    )))
+                    ) ||
+                    (/^\s*From: :robot:/.test(comment.body) &&
+                      hasSentTableRecordForMessageId(
+                        comment.body,
+                        rootConversationId,
+                      ))))
               )
                 mentions.push({
                   sentMessageId,
                   issueUrl: item.htmlUrl,
-                  mentionedAtIso: comment.createdAtIso,
+                  mentionedAtIso: isSentMessageRecordedByRecipientAndTime(
+                    comment.body,
+                    sentMessage,
+                  )
+                    ? sentMessage.sentAtIso
+                    : comment.createdAtIso,
                 });
             }
           }
