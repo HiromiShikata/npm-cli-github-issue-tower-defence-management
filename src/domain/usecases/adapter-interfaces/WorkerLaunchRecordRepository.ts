@@ -10,4 +10,9 @@ export interface WorkerLaunchRecordRepository {
     launchId: string,
     settlement: WorkerLaunchSettlement,
   ): Promise<void>;
+  recordLaunchHost(
+    launchId: string,
+    hostName: string,
+    hostBootId: string,
+  ): Promise<void>;
 }

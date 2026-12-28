@@ -50,6 +50,17 @@ export class FileSystemWorkerLaunchRecordRepository implements WorkerLaunchRecor
     await this.writeRecord({ ...current, settlement });
   };
 
+  recordLaunchHost = async (
+    launchId: string,
+    hostName: string,
+    hostBootId: string,
+  ): Promise<void> => {
+    const filePath = this.filePathOf(launchId);
+    const current = parseWorkerLaunchRecord(await readFile(filePath, 'utf8'));
+    if (current.hostName !== null) return;
+    await this.writeRecord({ ...current, hostName, hostBootId });
+  };
+
   private filePathOf = (launchId: string): string =>
     path.join(this.directoryPath, `${launchId}.json`);
 
@@ -75,7 +86,7 @@ export const parseWorkerLaunchRecord = (
   return {
     launchId: readStringField(object, 'launchId'),
     issueUrl: readStringField(object, 'issueUrl'),
-    hostName: readStringField(object, 'hostName'),
+    hostName: readNullableStringField(object, 'hostName'),
     hostBootId: readNullableStringField(object, 'hostBootId'),
     launchedAt: readStringField(object, 'launchedAt'),
     oauthTokenName: readNullableStringField(object, 'oauthTokenName'),

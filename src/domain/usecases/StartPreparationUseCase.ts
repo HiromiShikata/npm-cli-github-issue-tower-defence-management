@@ -178,7 +178,7 @@ export class StartPreparationUseCase {
     await this.workerLaunchRecordRepository.createRecord({
       launchId: params.launchId,
       issueUrl: params.issueUrl,
-      hostName: this.workerHostName,
+      hostName: null,
       hostBootId: null,
       launchedAt: new Date().toISOString(),
       oauthTokenName: params.oauthTokenName,

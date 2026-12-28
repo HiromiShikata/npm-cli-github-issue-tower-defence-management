@@ -184,6 +184,8 @@ export class RevertOrphanedPreparationUseCase {
     const failures: Array<{ issueUrl: string; error: unknown }> = [];
     const fleetContext = await this.readFleetJudgementContext(params);
     for (const issue of preparationIssues) {
+      let workerFailedLaunchId: string | null = null;
+      let issueProcessingFailed = false;
       try {
         if (fleetContext !== null) {
           const judgement = judgeWorkerLaunchFleetState({
@@ -197,6 +199,22 @@ export class RevertOrphanedPreparationUseCase {
               : null,
             nowEpochSeconds: Date.now() / 1000,
           });
+          const record = fleetContext.latestRecordByIssueUrl.get(issue.url);
+          if (
+            record?.hostName === null &&
+            judgement.launchId !== undefined &&
+            judgement.launchHostName !== undefined &&
+            judgement.launchHostBootId !== undefined
+          ) {
+            await fleetContext.workerLaunchRecordRepository.recordLaunchHost(
+              judgement.launchId,
+              judgement.launchHostName,
+              judgement.launchHostBootId,
+            );
+          }
+          if (judgement.kind === 'workerFailed') {
+            workerFailedLaunchId = judgement.launchId;
+          }
           const handled = await this.applyFleetJudgement({
             judgement,
             issue,
@@ -207,6 +225,16 @@ export class RevertOrphanedPreparationUseCase {
           });
           if (handled === 'skipIssue') {
             continue;
+          }
+          if (judgement.kind === 'legacyOrphan') {
+            const isOrphaned = await isOrphanedWorkerProcess(
+              issue,
+              this.localCommandRunner,
+              params,
+            );
+            if (!isOrphaned) {
+              continue;
+            }
           }
         } else {
           const isOrphaned = await isOrphanedWorkerProcess(
@@ -470,6 +498,7 @@ export class RevertOrphanedPreparationUseCase {
           rejectionStatusMessage,
         );
       } catch (error) {
+        issueProcessingFailed = true;
         if (error instanceof StaleProjectItemError) {
           console.warn(
             `RevertOrphanedPreparationUseCase: project item no longer exists in GitHub, skipping revert. issueUrl: ${issue.url} itemId: ${error.itemId}`,
@@ -477,6 +506,17 @@ export class RevertOrphanedPreparationUseCase {
           continue;
         }
         failures.push({ issueUrl: issue.url, error });
+      } finally {
+        if (workerFailedLaunchId !== null && !issueProcessingFailed) {
+          try {
+            await fleetContext?.workerLaunchRecordRepository.settleRecord(
+              workerFailedLaunchId,
+              'failedCounted',
+            );
+          } catch (error) {
+            failures.push({ issueUrl: issue.url, error });
+          }
+        }
       }
     }
     if (failures.length > 0) {
@@ -554,10 +594,6 @@ export class RevertOrphanedPreparationUseCase {
       return 'continueToOrphanPath';
     }
     if (judgement.kind === 'workerFailed') {
-      await params.workerLaunchRecordRepository.settleRecord(
-        judgement.launchId,
-        'failedCounted',
-      );
       return 'continueToOrphanPath';
     }
     const stillInPreparation = await this.isStillInStatus(

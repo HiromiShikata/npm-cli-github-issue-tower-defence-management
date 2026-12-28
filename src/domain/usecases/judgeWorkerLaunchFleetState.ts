@@ -4,21 +4,35 @@ import {
   WorkerHostLivenessReading,
 } from './adapter-interfaces/WorkerLaunchLivenessRepository';
 
-/**
- * How long a launch may stay without any `aw` record on its host before it
- * is treated as never started.
- */
-export const LAUNCH_RECORD_GRACE_SECONDS = 30 * 60;
-
 export type FleetLaunchJudgement =
   // alive, unknown, or already settled: the caller changes nothing
-  | { kind: 'noAction' }
+  | {
+      kind: 'noAction';
+      launchId?: string;
+      launchHostName?: string;
+      launchHostBootId?: string;
+    }
   // the worker was stopped by the fleet, not by the task: back to Awaiting Workspace, not counted
-  | { kind: 'fleetInterrupted'; launchId: string }
+  | {
+      kind: 'fleetInterrupted';
+      launchId: string;
+      launchHostName: string;
+      launchHostBootId: string;
+    }
   // the launch never started a worker: back to Awaiting Workspace, not counted
-  | { kind: 'notStarted'; launchId: string }
+  | {
+      kind: 'notStarted';
+      launchId: string;
+      launchHostName: string;
+      launchHostBootId: string;
+    }
   // the worker ended by itself or stalled: counted once as a task failure
-  | { kind: 'workerFailed'; launchId: string }
+  | {
+      kind: 'workerFailed';
+      launchId: string;
+      launchHostName: string;
+      launchHostBootId: string;
+    }
   // no launch record anywhere and every host answered: the legacy orphan path applies
   | { kind: 'legacyOrphan' };
 
@@ -40,35 +54,67 @@ export const judgeWorkerLaunchFleetState = (params: {
   if (record.settlement !== null) {
     return { kind: 'noAction' };
   }
-  if (!params.configuredHostNames.includes(record.hostName)) {
-    return { kind: 'fleetInterrupted', launchId: record.launchId };
-  }
-  const state = params.hostStates.get(record.hostName);
-  if (state === undefined || state.kind === 'unknown') {
-    return { kind: 'noAction' };
-  }
-  const awLaunch = state.launches.find(
-    (launch) => launch.launchId === record.launchId,
-  );
-  if (awLaunch === undefined) {
-    if (state.runningIssueUrls.includes(params.issueUrl)) {
-      return { kind: 'noAction' };
+  let launchHostName: string | null = null;
+  let state: WorkerHostLivenessReading | undefined;
+  let awLaunch: WorkerHostAwLaunch | undefined;
+  for (const hostName of params.configuredHostNames) {
+    const candidateState = params.hostStates.get(hostName);
+    if (candidateState === undefined || candidateState.kind === 'unknown') {
+      continue;
     }
-    const launchedAtEpochSeconds = Date.parse(record.launchedAt) / 1000;
+    const candidateLaunch = candidateState.launches.find(
+      (launch) => launch.launchId === record.launchId,
+    );
+    if (candidateLaunch !== undefined) {
+      launchHostName = hostName;
+      state = candidateState;
+      awLaunch = candidateLaunch;
+      break;
+    }
+  }
+  if (
+    launchHostName === null ||
+    state === undefined ||
+    awLaunch === undefined
+  ) {
     if (
-      params.nowEpochSeconds - launchedAtEpochSeconds >=
-      LAUNCH_RECORD_GRACE_SECONDS
+      params.configuredHostNames.every((hostName) => {
+        const hostState = params.hostStates.get(hostName);
+        return hostState !== undefined && hostState.kind === 'reachable';
+      })
     ) {
-      return { kind: 'notStarted', launchId: record.launchId };
+      if (
+        params.configuredHostNames.some(
+          (hostName) =>
+            (params.hostStates.get(hostName)?.kind === 'reachable' &&
+              params.hostStates
+                .get(hostName)
+                ?.runningIssueUrls.includes(params.issueUrl)) ??
+            false,
+        )
+      ) {
+        return { kind: 'noAction' };
+      }
+      return { kind: 'legacyOrphan' };
     }
     return { kind: 'noAction' };
   }
   if (awLaunch.bootId !== state.bootId) {
-    return { kind: 'fleetInterrupted', launchId: record.launchId };
+    return {
+      kind: 'fleetInterrupted',
+      launchId: record.launchId,
+      launchHostName,
+      launchHostBootId: awLaunch.bootId,
+    };
   }
   if (awLaunch.endedAt === null) {
     if (!isProcessAlive(awLaunch)) {
-      return { kind: 'workerFailed', launchId: record.launchId };
+      return {
+        kind: 'workerFailed',
+        launchId: record.launchId,
+        launchHostName,
+        launchHostBootId: awLaunch.bootId,
+      };
     }
     if (
       isLogStale(
@@ -77,24 +123,50 @@ export const judgeWorkerLaunchFleetState = (params: {
         params.staleLogThresholdSeconds,
       )
     ) {
-      return { kind: 'workerFailed', launchId: record.launchId };
+      return {
+        kind: 'workerFailed',
+        launchId: record.launchId,
+        launchHostName,
+        launchHostBootId: awLaunch.bootId,
+      };
     }
-    return { kind: 'noAction' };
+    return {
+      kind: 'noAction',
+      launchId: record.launchId,
+      launchHostName,
+      launchHostBootId: awLaunch.bootId,
+    };
   }
-  return judgeEndedLaunch(awLaunch);
+  return judgeEndedLaunch(awLaunch, launchHostName);
 };
 
 const judgeEndedLaunch = (
   awLaunch: WorkerHostAwLaunch,
+  launchHostName: string,
 ): FleetLaunchJudgement => {
   switch (awLaunch.endReason) {
     case 'stoppedBySignal':
     case 'apiProxyUnreachable':
-      return { kind: 'fleetInterrupted', launchId: awLaunch.launchId };
+      return {
+        kind: 'fleetInterrupted',
+        launchId: awLaunch.launchId,
+        launchHostName,
+        launchHostBootId: awLaunch.bootId,
+      };
     case 'launchRefused':
-      return { kind: 'notStarted', launchId: awLaunch.launchId };
+      return {
+        kind: 'notStarted',
+        launchId: awLaunch.launchId,
+        launchHostName,
+        launchHostBootId: awLaunch.bootId,
+      };
     default:
-      return { kind: 'workerFailed', launchId: awLaunch.launchId };
+      return {
+        kind: 'workerFailed',
+        launchId: awLaunch.launchId,
+        launchHostName,
+        launchHostBootId: awLaunch.bootId,
+      };
   }
 };
 
