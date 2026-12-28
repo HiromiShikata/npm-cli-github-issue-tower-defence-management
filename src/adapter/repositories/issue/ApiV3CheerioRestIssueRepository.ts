@@ -1259,7 +1259,15 @@ export class ApiV3CheerioRestIssueRepository
 
   private readonly getAllIssuesRefreshMemo = new Map<
     Project['id'],
-    { issues: Issue[]; project: Project; cacheUsed: boolean }
+    {
+      issues: Issue[];
+      project: Project;
+      cacheUsed: boolean;
+      // Status of each item as stored at refresh or the last write. Callers
+      // mutate the Issue objects in `issues`, so this snapshot is the only
+      // place the previous Status survives.
+      statusByItemId: Map<Issue['itemId'], Issue['status']>;
+    }
   >();
 
   private readonly getAllIssuesInFlight = new Map<
@@ -1654,7 +1662,12 @@ export class ApiV3CheerioRestIssueRepository
         const current = this.getAllIssuesRefreshMemo.get(projectId);
         if (current !== undefined) return current;
       }
-      this.getAllIssuesRefreshMemo.set(projectId, result);
+      this.getAllIssuesRefreshMemo.set(projectId, {
+        ...result,
+        statusByItemId: new Map(
+          result.issues.map((issue) => [issue.itemId, issue.status]),
+        ),
+      });
       return result;
     } finally {
       if (this.getAllIssuesInFlight.get(projectId) === refresh) {
@@ -2788,17 +2801,22 @@ export class ApiV3CheerioRestIssueRepository
     projectId: string,
     itemId: string,
     patch:
-      IssueFieldsPatch | ((previous: Issue | undefined) => IssueFieldsPatch),
+      | IssueFieldsPatch
+      | ((previous: Pick<Issue, 'status'> | undefined) => IssueFieldsPatch),
   ): Promise<void> => {
     await this.projectIssuesCacheRepository.withLock(projectId, async () => {
       const cached = await this.projectIssuesCacheRepository.read(projectId);
       const cachedIssue = cached?.issues.find((i) => i.itemId === itemId);
       const memoized = this.getAllIssuesRefreshMemo.get(projectId);
-      const memoizedIssue = memoized?.issues.find((i) => i.itemId === itemId);
+      const storedStatus = memoized?.statusByItemId.get(itemId);
+      const previous: Pick<Issue, 'status'> | undefined =
+        cachedIssue ??
+        (storedStatus === undefined ? undefined : { status: storedStatus });
       const resolvedPatch =
-        typeof patch === 'function'
-          ? patch(cachedIssue ?? memoizedIssue)
-          : patch;
+        typeof patch === 'function' ? patch(previous) : patch;
+      if (memoized && resolvedPatch.status !== undefined) {
+        memoized.statusByItemId.set(itemId, resolvedPatch.status);
+      }
       if (memoized) {
         this.getAllIssuesRefreshMemo.set(projectId, {
           ...memoized,

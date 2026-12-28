@@ -371,31 +371,41 @@ describe('ApiV3CheerioRestIssueRepository.updateStatus statusEnteredAt', () => {
 
   it.each([
     {
-      name: 'same Status, cache empty',
+      name: 'same Status as stored, cache empty',
       cacheValue: null,
-      currentStatus: AWAITING_OWNER.name,
+      storedStatus: AWAITING_OWNER.name,
+      callerStatus: AWAITING_OWNER.name,
       expectedEnteredAt: PREVIOUS_STATUS_ENTERED_AT,
     },
     {
-      name: 'same Status, cache does not hold the issue',
+      name: 'same Status as stored, cache does not hold the issue',
       cacheValue: {
         lastFetchedAt: '2026-12-28T06:00:00.000Z',
         lastFullFetchAt: '2026-12-28T00:00:00.000Z',
         project: projectWith([AWAITING_OWNER, AWAITING_WORKSPACE, PREPARATION]),
         issues: [],
       },
-      currentStatus: AWAITING_OWNER.name,
+      storedStatus: AWAITING_OWNER.name,
+      callerStatus: AWAITING_OWNER.name,
       expectedEnteredAt: PREVIOUS_STATUS_ENTERED_AT,
+    },
+    {
+      name: 'caller already set the new Status on the memoized object, cache empty',
+      cacheValue: null,
+      storedStatus: PREPARATION.name,
+      callerStatus: AWAITING_OWNER.name,
+      expectedEnteredAt: WRITE_TIME,
     },
     {
       name: 'different Status, cache empty',
       cacheValue: null,
-      currentStatus: PREPARATION.name,
+      storedStatus: PREPARATION.name,
+      callerStatus: PREPARATION.name,
       expectedEnteredAt: WRITE_TIME,
     },
   ])(
     'in-memory fallback when $name',
-    async ({ cacheValue, currentStatus, expectedEnteredAt }) => {
+    async ({ cacheValue, storedStatus, callerStatus, expectedEnteredAt }) => {
       const {
         repository,
         graphqlProjectItemRepository,
@@ -406,7 +416,7 @@ describe('ApiV3CheerioRestIssueRepository.updateStatus statusEnteredAt', () => {
         AWAITING_WORKSPACE,
         PREPARATION,
       ]);
-      const issue = issueWith(currentStatus);
+      const issue = issueWith(callerStatus);
       graphqlProjectItemRepository.updateProjectField.mockResolvedValue(
         'applied',
       );
@@ -416,7 +426,12 @@ describe('ApiV3CheerioRestIssueRepository.updateStatus statusEnteredAt', () => {
       if (!(memo instanceof Map)) {
         throw new Error('getAllIssuesRefreshMemo is not a Map');
       }
-      memo.set(project.id, { issues: [issue], project, cacheUsed: false });
+      memo.set(project.id, {
+        issues: [issue],
+        project,
+        cacheUsed: false,
+        statusByItemId: new Map([[issue.itemId, storedStatus]]),
+      });
       await repository.updateStatus(project, issue, AWAITING_OWNER.id);
       const memoized: unknown = memo.get(project.id);
       const memoizedIssue: unknown = Reflect.get(
