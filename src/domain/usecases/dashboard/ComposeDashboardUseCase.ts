@@ -41,6 +41,7 @@ export type ComposeDashboardMachineStatus = {
   diskWaitProcessCount: number | null;
   swapUsedPercent: number | null;
   hostname?: string | null;
+  configuredName?: string | null;
   capturedAtMs?: number | null;
   runqueue?: ComposeDashboardRunqueue | null;
   ioPressureSome60?: number | null;
@@ -255,7 +256,10 @@ export const formatMachineStatusLines = (
 ): string[] => {
   const remoteRows = remoteMachines ?? [];
   const rowNames = [
-    deriveServerRowLabel(machineStatus?.hostname ?? null, ''),
+    deriveServerRowLabel(
+      machineStatus?.hostname ?? null,
+      machineStatus?.configuredName ?? '',
+    ),
     ...remoteRows.map((remote) =>
       deriveServerRowLabel(remote.hostname ?? null, remote.name),
     ),

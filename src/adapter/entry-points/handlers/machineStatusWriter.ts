@@ -12,6 +12,7 @@ export type MachineStatusWriterParams = {
   dashboardDataDir: string | null | undefined;
   allIssuesCacheDir: string | null | undefined;
   disks?: DiskConfig[] | null;
+  configuredName?: string | null;
   hostMetricsRepository?: ProcHostMetricsRepository;
   now?: Date;
 };
@@ -33,6 +34,7 @@ export type MachineStatusFile = {
   lastFetchedAt: string | null;
   capturedAt: string;
   hostname?: string | null;
+  configuredName?: string | null;
   runqueue?: ReturnType<typeof parseCpuRunqueueStateLine>;
   ioPressureSome60?: number | null;
 };
@@ -123,6 +125,7 @@ export const writeMachineStatus = async (
     lastFetchedAt: currentLastFetchedAt,
     capturedAt: (params.now ?? new Date()).toISOString(),
     hostname,
+    configuredName: params.configuredName ?? null,
     runqueue,
     ioPressureSome60,
   };

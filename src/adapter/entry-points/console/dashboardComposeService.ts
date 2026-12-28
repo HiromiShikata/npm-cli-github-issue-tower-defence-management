@@ -309,6 +309,8 @@ export const parseMachineStatusFile = (
     load: parseLoad(value.load),
     cycleMinutes,
     hostname: typeof value.hostname === 'string' ? value.hostname : null,
+    configuredName:
+      typeof value.configuredName === 'string' ? value.configuredName : null,
     capturedAtMs: asDateMs(value.capturedAt),
     runqueue: parseRunqueue(value.runqueue),
     ioPressureSome60: asFiniteNumber(value.ioPressureSome60),
