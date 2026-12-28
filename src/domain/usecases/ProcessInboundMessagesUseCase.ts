@@ -2996,7 +2996,7 @@ export class ProcessInboundMessagesUseCase {
         judgement.category === 'record' &&
         judgement.destination.kind === 'withoutDestination'
       ) {
-        return this.recordInboundMessageToDigest(
+        return await this.recordInboundMessageToDigest(
           message,
           project,
           onGithubWritten,
