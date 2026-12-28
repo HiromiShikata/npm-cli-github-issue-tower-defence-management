@@ -393,4 +393,13 @@ describe('server row labels', () => {
   ])('derives %s as %s', (hostname, fallbackName, expected) => {
     expect(deriveServerRowLabel(hostname, fallbackName)).toBe(expected);
   });
+
+  it.each([
+    ['devbox01.internal', '🟢devb 10 10 10   1   1   1  0  1  1'],
+    [null, '🟢-    10 10 10   1   1   1  0  1  1'],
+  ])('formats the first machine row for hostname %s', (hostname, expected) => {
+    expect(
+      formatMachineStatusLines(machineStatus({ hostname }), null, composedAtMs),
+    ).toEqual(['08:38   M  D  S  LA         rn ra io', expected]);
+  });
 });
