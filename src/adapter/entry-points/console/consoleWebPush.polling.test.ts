@@ -66,6 +66,9 @@ describe('console web push polling', () => {
 
   it('sends the current list revision to a stored subscription after a list change', async () => {
     jest.useFakeTimers();
+    const realTimers =
+      jest.requireActual<typeof import('node:timers')>('node:timers');
+    const sendCallsBefore = webPush.sendNotification.mock.calls.length;
     const dataDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-web-push-polling-'),
     );
@@ -118,11 +121,16 @@ describe('console web push polling', () => {
     try {
       await jest.advanceTimersByTimeAsync(5000);
       await jest.runOnlyPendingTimersAsync();
-      await new Promise<void>((resolve) => {
-        jest
-          .requireActual<typeof import('node:timers')>('node:timers')
-          .setImmediate(resolve);
-      });
+      for (
+        let attempt = 0;
+        attempt < 500 &&
+        webPush.sendNotification.mock.calls.length === sendCallsBefore;
+        attempt += 1
+      ) {
+        await new Promise<void>((resolve) => {
+          realTimers.setTimeout(resolve, 10);
+        });
+      }
       expect(webPush.sendNotification).toHaveBeenCalledWith(
         expect.objectContaining({
           endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
