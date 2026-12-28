@@ -809,7 +809,7 @@ describe('REMOTE_METRICS_COMMAND', () => {
     const { execFile } = await import('child_process');
     const stdout = await new Promise<string>((resolve, reject) => {
       execFile('sh', ['-c', REMOTE_METRICS_COMMAND], (error, output) => {
-        if (error) reject(error);
+        if (error) reject(new Error(error.message, { cause: error }));
         else resolve(output);
       });
     });
