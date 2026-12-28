@@ -120,6 +120,8 @@ type FetchState = {
     storyOptionId: string;
     storyName: string;
   };
+  failedStoryListFetchRequests?: number;
+  storyListFetchRequests?: number;
 };
 
 const installFetch = (state: FetchState): jest.Mock => {
@@ -193,17 +195,39 @@ const installFetch = (state: FetchState): jest.Mock => {
       if (url.endsWith('/list.json')) {
         if (state.failNextStoryListFetch && url.includes('/stories/')) {
           state.failNextStoryListFetch = false;
+          state.storyListFetchRequests = (state.storyListFetchRequests ?? 0) + 1;
+          state.failedStoryListFetchRequests =
+            (state.failedStoryListFetchRequests ?? 0) + 1;
           throw new TypeError('story list unavailable');
         }
         return response(storyPayload(state.serverStories));
       }
-      if (url.includes('/lists'))
+      if (url.includes('/lists')) {
+        state.storyListFetchRequests = (state.storyListFetchRequests ?? 0) + 1;
+        if (state.failNextStoryListFetch) {
+          state.failNextStoryListFetch = false;
+          state.failedStoryListFetchRequests =
+            (state.failedStoryListFetchRequests ?? 0) + 1;
+          throw new TypeError('story list unavailable');
+        }
+        const snapshot = storyPayload(state.serverStories);
+        const { stories, items: _items, ...document } = snapshot;
         return response({
           revision: 1,
           mode: 'full',
           removedTabs: [],
-          tabs: {},
+          tabs: {
+            stories: {
+              document,
+              order: stories.map(({ storyOptionId }) => storyOptionId),
+              upserts: stories.map((story) => ({
+                id: story.storyOptionId,
+                row: story,
+              })),
+            },
+          },
         });
+      }
       return response({});
     },
   );
@@ -534,7 +558,9 @@ describe('ConsolePage story write recovery', () => {
         : story,
     );
     const refreshedView = await renderStories(state);
-    expect(refreshedView.getByText('Server changed name')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(refreshedView.getByText('Server changed name')).toBeInTheDocument(),
+    );
     expect(refreshedView.queryByText('Offline renamed story')).toBeNull();
     expect(refreshedView.getAllByText('Offline added story')).toHaveLength(1);
     const addedRow = storyRow(refreshedView, 'Offline added story');
@@ -633,6 +659,8 @@ describe('ConsolePage story write recovery', () => {
     await waitFor(() =>
       expect(state.requests.filter(({ url }) => url === '/api/renamestory')).toHaveLength(1),
     );
+    await waitFor(() => expect(state.storyListFetchRequests).toBe(1));
+    await waitFor(() => expect(state.failedStoryListFetchRequests).toBe(1));
     expect(view.getByText('Accepted rename')).toBeInTheDocument();
   });
 });
