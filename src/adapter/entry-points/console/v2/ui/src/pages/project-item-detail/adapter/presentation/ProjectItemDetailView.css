@@ -235,8 +235,8 @@
   background: #161b22;
 }
 .console-file-diff-table {
+  grid-column: 1 / -1;
   width: 100%;
-  table-layout: fixed;
   border-collapse: collapse;
   background: #161b22;
   font:
@@ -256,7 +256,7 @@
 }
 .console-file-diff-table td:nth-child(1),
 .console-file-diff-table td:nth-child(2) {
-  width: 3.5rem;
+  width: 1%;
   color: #8b949e;
   text-align: right;
   user-select: none;
@@ -265,12 +265,9 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.console-file-diff-table td:nth-child(4) {
-  width: 5.5rem;
-  white-space: nowrap;
-}
 .console-file-diff-line {
-  white-space: normal;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .console-file-diff-line-add {
   background: rgba(46, 160, 67, 0.18);
