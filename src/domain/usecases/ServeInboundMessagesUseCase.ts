@@ -385,9 +385,12 @@ export class ServeInboundMessagesUseCase {
     gmail: false,
     chat: false,
   };
-  private readonly inFlightMessageIds: Record<'gmail' | 'chat', Set<string>> = {
-    gmail: new Set(),
-    chat: new Set(),
+  private readonly inFlightMessageIds: Record<
+    'gmail' | 'chat',
+    Map<string, Promise<boolean>>
+  > = {
+    gmail: new Map(),
+    chat: new Map(),
   };
   private readonly runningCycleDones: Record<
     'gmail' | 'chat',
@@ -584,6 +587,15 @@ export class ServeInboundMessagesUseCase {
   ): Promise<void> {
     this.d.processMessages.beginCycle?.();
     const releaseCycleGate = await this.acquireCycleGate(source, sweep);
+    const claimSettlers = new Map<string, (succeeded: boolean) => void>();
+    const settleClaims = (messageIds: string[], succeeded: boolean): void => {
+      for (const messageId of messageIds) {
+        const settle = claimSettlers.get(messageId);
+        if (settle === undefined) continue;
+        claimSettlers.delete(messageId);
+        settle(succeeded);
+      }
+    };
     try {
       const state = this.namedState.load();
       const heldDeliveryKeysAtStart =
@@ -667,7 +679,6 @@ export class ServeInboundMessagesUseCase {
         const excludedMessageIds = new Set([
           ...rechecked.excludedMessageIds,
           ...pendingRetries.map((retry) => retry.messageId),
-          ...this.inFlightMessageIds.gmail,
         ]);
         const cycle = await this.gmailCycle(
           s,
@@ -770,6 +781,11 @@ export class ServeInboundMessagesUseCase {
         units = await this.prepareGmailUnits(units, gmailLabelIds);
       let all = true;
       const ack: string[] = [];
+      const deferredAcks: {
+        ackIds: string[];
+        claimWaits: Promise<boolean>[];
+        unitOk: boolean;
+      }[] = [];
       let rateLimited = false;
       let searchRateLimited = false;
       let cycleProcessedSuccessfully = false;
@@ -907,12 +923,12 @@ export class ServeInboundMessagesUseCase {
               }),
             );
         }
-        const processable = unit.messages.filter(
+        const candidates = unit.messages.filter(
           (m) =>
             !isSkippedInboundMessage(m, this.d.project.skipLabelIds) ||
             this.isOwnerAnswer(m),
         );
-        if (processable.length === 0) {
+        if (candidates.length === 0) {
           for (const message of unit.messages) {
             this.writeStageTiming({
               source,
@@ -959,11 +975,32 @@ export class ServeInboundMessagesUseCase {
           }
           continue;
         }
-        let unitOk = true;
-        for (const message of processable) {
-          cycleMessageIds.add(message.messageId);
-          this.inFlightMessageIds[source].add(message.messageId);
+        const claimWaits: Promise<boolean>[] = [];
+        const processable: InboundMessage[] = [];
+        const newlyClaimedMessageIds: string[] = [];
+        for (const message of candidates) {
+          const claim = this.inFlightMessageIds[source].get(message.messageId);
+          if (claim !== undefined && !cycleMessageIds.has(message.messageId)) {
+            claimWaits.push(claim);
+            continue;
+          }
+          processable.push(message);
+          if (claim === undefined) {
+            newlyClaimedMessageIds.push(message.messageId);
+            cycleMessageIds.add(message.messageId);
+            this.inFlightMessageIds[source].set(
+              message.messageId,
+              new Promise<boolean>((resolve) => {
+                claimSettlers.set(message.messageId, resolve);
+              }),
+            );
+          }
         }
+        if (processable.length === 0) {
+          deferredAcks.push({ ackIds: unit.ackIds, claimWaits, unitOk: true });
+          continue;
+        }
+        let unitOk = true;
         const appliedOutcomes = new Set<InboundMessageOutcome>();
         const stageTimingByMessageKey = new Map<
           string,
@@ -1282,8 +1319,12 @@ export class ServeInboundMessagesUseCase {
           ]);
           break;
         }
-        if (unitOk) ack.push(...unit.ackIds);
+        settleClaims(newlyClaimedMessageIds, unitOk);
+        if (claimWaits.length > 0)
+          deferredAcks.push({ ackIds: unit.ackIds, claimWaits, unitOk });
+        else if (unitOk) ack.push(...unit.ackIds);
       }
+      settleClaims([...cycleMessageIds], false);
       if (source === 'gmail' && !this.d.dryRun)
         labelFailures.push(
           ...(await this.retryPendingGmailLabels(
@@ -1292,8 +1333,17 @@ export class ServeInboundMessagesUseCase {
           )),
         );
       if (labelFailures.length > 0) markCycleFailed();
-      const ackIds = ack.filter((id) => id.length > 0);
       releaseCycleGate();
+      for (const deferred of deferredAcks) {
+        const claimOutcomes = await Promise.all(deferred.claimWaits);
+        if (deferred.unitOk && claimOutcomes.every((succeeded) => succeeded))
+          ack.push(...deferred.ackIds);
+        else {
+          all = false;
+          markCycleFailed();
+        }
+      }
+      const ackIds = ack.filter((id) => id.length > 0);
       if (sweep) await previousCommit;
       const currentState = this.namedState.load();
       const hasRetryableEarlierCycle = this.commitBlocked[source];
@@ -1425,6 +1475,7 @@ export class ServeInboundMessagesUseCase {
       }
     } finally {
       this.d.processMessages.endCycle?.();
+      settleClaims([...cycleMessageIds], false);
       for (const messageId of cycleMessageIds)
         this.inFlightMessageIds[source].delete(messageId);
       releaseCommit();

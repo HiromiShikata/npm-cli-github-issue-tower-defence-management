@@ -5296,7 +5296,7 @@ describe('ServeInboundMessagesUseCase', () => {
     releaseCandidateSearch();
     await Promise.all([firstCycle, secondCycle]);
     expect(fakes.state.state.gmailHistoryId).not.toBe('h2');
-    expect(fakes.deps.pushSubscription.acknowledge).toHaveBeenCalledWith(
+    expect(fakes.deps.pushSubscription.acknowledge).not.toHaveBeenCalledWith(
       expect.any(String),
       ['ack-h2'],
     );
