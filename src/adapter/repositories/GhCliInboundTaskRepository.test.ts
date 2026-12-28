@@ -2256,11 +2256,11 @@ describe('GhCliInboundTaskRepository', () => {
                     title: 'First board task',
                     body: 'body one',
                     comments: {
-                      totalCount: 2,
+                      totalCount: 3,
                       nodes: [
                         { body: 'ordinary comment' },
                         {
-                          body: 'From: :robot: inbound\nInbound message body',
+                          body: `${inboundHeader}\n\nInbound message body`,
                         },
                       ],
                     },
@@ -2274,7 +2274,7 @@ describe('GhCliInboundTaskRepository', () => {
             stdout: JSON.stringify([
               { body: 'ordinary comment', created_at: '2026-12-19T00:00:00Z' },
               {
-                body: 'From: :robot: inbound\nInbound message body',
+                body: `${inboundHeader}\n\nInbound message body`,
                 created_at: '2026-12-19T00:01:00Z',
               },
               { body: 'overflow comment', created_at: '2026-12-19T00:02:00Z' },

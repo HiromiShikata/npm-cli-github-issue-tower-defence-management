@@ -210,12 +210,12 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
   const runSoundAlike = async (judgement: Judgement) => {
     const runTriage = jest.fn(async ({ prompt }: { prompt: string }) => {
       if (prompt.startsWith('Give the katakana reading')) {
+        const readings = [
+          { name: 'サクラダ', reading: 'サクラダ' },
+          { name: '桜田', reading: 'サクラダ' },
+        ].filter(({ name }) => prompt.includes(name));
         return {
-          rawText: JSON.stringify({
-            readings: prompt.includes('桜田')
-              ? [{ name: '桜田', reading: 'サクラダ' }]
-              : [],
-          }),
+          rawText: JSON.stringify({ readings }),
           inputTokens: 1,
           outputTokens: 1,
         };
