@@ -115,7 +115,10 @@ const runServe = async (toAddress: string, id: string) => {
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => []),
     searchOpenTasksMentioningAny: jest.fn(async () => []),
-    searchOpenTasksRecordingConversation: jest.fn(async () => [task]),
+    searchOpenTasksRecordingConversation: jest.fn(
+      async (_repository: string, threadId: string) =>
+        threadId === 'synthetic-original-thread-940001' ? [task] : [],
+    ),
     searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
     taskRecordsConversation: jest.fn(async () => true),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
@@ -135,7 +138,7 @@ const runServe = async (toAddress: string, id: string) => {
             ([, messageId]) => ({
               messageId,
               category: 'action',
-              candidateIssueUrl: 'new',
+              candidateIssueUrl: task.issueUrl,
             }),
           ),
         }),
