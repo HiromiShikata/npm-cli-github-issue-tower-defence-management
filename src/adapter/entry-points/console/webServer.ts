@@ -66,6 +66,7 @@ import {
   startConsoleActionReceipt,
   type ConsoleActionReceiptTracker,
 } from './consoleActionReceiptLog';
+import { CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS } from './consoleActionAcceptsInProgressPaths';
 import {
   CONSOLE_VERSION_HEADER,
   resolveConsoleBundleVersion,
@@ -1739,23 +1740,48 @@ const operationErrorMessage = (error: unknown): string => {
   return String(error);
 };
 
-const acceptsInProgressPaths = new Set([
-  '/api/review',
-  '/api/triage',
-  '/api/intmux',
-  '/api/comment',
-  '/api/createissue',
-  '/api/renameissue',
-  '/api/deleteallcomments',
-  '/api/setdependedissueurl',
-  '/api/addstory',
-  '/api/deletestory',
-  '/api/renamestory',
-  '/api/reorderstory',
-  '/api/sortstoriesbycolor',
-  '/api/storycolor',
-  '/api/storydescription',
-]);
+const postProcessConsoleOperationResponse = (
+  response: ConsoleOperationResponse,
+): ConsoleOperationResponse => {
+  if (
+    response.statusCode < 400 ||
+    !isRecord(response.body) ||
+    typeof response.body.rateLimitResetAt !== 'string'
+  ) {
+    return response;
+  }
+  return {
+    statusCode: 429,
+    body: { ...response.body, statusCode: 429 },
+  };
+};
+
+const consoleOperationFailureResponse = (
+  options: WebServerOptions,
+  requestPath: string,
+  body: Record<string, unknown>,
+  error: unknown,
+): ConsoleOperationResponse => {
+  console.error('console operation failed', error);
+  if (error instanceof GraphqlRateLimitError) {
+    return { statusCode: 502, body: { error: error.message } };
+  }
+  if (error instanceof GitHubRateLimitError) {
+    return {
+      statusCode: 502,
+      body: { error: error.message, rateLimitResetAt: error.rateLimitResetAt },
+    };
+  }
+  if (options.consoleErrorReporter != null) {
+    void options.consoleErrorReporter(error, requestPath, body);
+  }
+  return actionIdOfRequestBody(body) === null
+    ? { statusCode: 502, body: { error: operationErrorMessage(error) } }
+    : {
+        statusCode: 500,
+        body: { ok: false, error: operationErrorMessage(error) },
+      };
+};
 
 const validateAcceptedConsoleAction = (
   requestPath: string,
@@ -1808,7 +1834,11 @@ const itemOperationIdentifiersOf = (
   if (requestPath === '/api/review' && typeof body.prUrl === 'string') {
     identifiers.push(body.prUrl);
   }
-  if (requestPath.includes('story') && typeof body.pjcode === 'string') {
+  if (
+    (requestPath.includes('story') ||
+      requestPath === '/api/sortstoriesbycolor') &&
+    typeof body.pjcode === 'string'
+  ) {
     identifiers.push(`story:${body.pjcode}`);
   }
   return identifiers;
@@ -2141,8 +2171,43 @@ const handleOperationApi = async (
       statusCode = result.statusCode;
       return result;
     }
+    const executeOperation = (): Promise<ConsoleOperationResponse | null> =>
+      runConsoleOperationOnce(context, body.actionId, (attemptContext) => {
+        const dispatched = dispatchOperation(
+          attemptContext,
+          options.resolveGithubToken ?? null,
+          requestPath,
+          body,
+        );
+        return (
+          dispatched
+            ?.catch((error: unknown) =>
+              consoleOperationFailureResponse(
+                options,
+                requestPath,
+                body,
+                error,
+              ),
+            )
+            .then((response) => {
+              const result = postProcessConsoleOperationResponse(response);
+              if (result.statusCode >= 400 && result.statusCode < 500) {
+                const errorMsg =
+                  typeof result.body === 'object' &&
+                  result.body !== null &&
+                  'error' in result.body
+                    ? String(result.body.error)
+                    : String(result.body);
+                console.warn(
+                  `${new Date().toISOString()} console operation validation failure: path=${requestPath} status=${result.statusCode} error=${errorMsg}`,
+                );
+              }
+              return result;
+            }) ?? null
+        );
+      });
     if (
-      acceptsInProgressPaths.has(requestPath) &&
+      CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(requestPath) &&
       actionIdOfRequestBody(body) !== null &&
       body.acceptsInProgress === true
     ) {
@@ -2172,20 +2237,6 @@ const handleOperationApi = async (
           body: current.body.result,
         };
       }
-      const executeOperation = (): Promise<ConsoleOperationResponse | null> =>
-        runConsoleOperationOnce(context, body.actionId, (attemptContext) =>
-          dispatchOperation(
-            attemptContext,
-            options.resolveGithubToken ?? null,
-            requestPath,
-            body,
-          ),
-        );
-      if (actionStateOf(current.body) === 'completed') {
-        const result = await executeOperation();
-        if (result === null) return null;
-        return result;
-      }
       void executeOperation().then((result) => {
         if (result === null) return;
         const writeCompletion = async (): Promise<void> => {
@@ -2209,17 +2260,7 @@ const handleOperationApi = async (
       };
     }
     try {
-      const dispatched = await runConsoleOperationOnce(
-        context,
-        body.actionId,
-        (attemptContext) =>
-          dispatchOperation(
-            attemptContext,
-            options.resolveGithubToken ?? null,
-            requestPath,
-            body,
-          ),
-      );
+      const dispatched = await executeOperation();
       if (dispatched === null) {
         return null;
       }
@@ -2229,43 +2270,14 @@ const handleOperationApi = async (
           console.error('[console-operation] background task failed:', error),
         );
       }
-      if (result.statusCode >= 400 && result.statusCode < 500) {
-        const errorMsg =
-          typeof result.body === 'object' &&
-          result.body !== null &&
-          'error' in result.body
-            ? String(result.body.error)
-            : String(result.body);
-        console.warn(
-          `${new Date().toISOString()} console operation validation failure: path=${requestPath} status=${result.statusCode} error=${errorMsg}`,
-        );
-      }
       statusCode = result.statusCode;
       return result;
     } catch (error) {
-      console.error('console operation failed', error);
-      if (error instanceof GraphqlRateLimitError) {
-        statusCode = 502;
-        return { statusCode, body: { error: error.message } };
-      }
-      if (error instanceof GitHubRateLimitError) {
-        statusCode = 502;
-        return {
-          statusCode,
-          body: {
-            error: error.message,
-            rateLimitResetAt: error.rateLimitResetAt,
-          },
-        };
-      }
-      if (options.consoleErrorReporter != null) {
-        void options.consoleErrorReporter(error, requestPath, body);
-      }
-      statusCode = 502;
-      return {
-        statusCode,
-        body: { error: operationErrorMessage(error) },
-      };
+      const result = postProcessConsoleOperationResponse(
+        consoleOperationFailureResponse(options, requestPath, body, error),
+      );
+      statusCode = result.statusCode;
+      return result;
     }
   } finally {
     const elapsedMs = Date.now() - startedAt;

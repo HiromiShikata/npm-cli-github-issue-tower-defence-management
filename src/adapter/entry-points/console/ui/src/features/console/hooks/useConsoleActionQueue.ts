@@ -622,8 +622,6 @@ export const useConsoleActionQueue = (
         releasePersistedConsoleActions(
           offlinePayloads.map((payload) => String(payload.id)),
         );
-        diagnoseOfflinePayloadsHeld(offlinePayloads);
-        action.onUncommitted?.({ status: 'held_offline' });
         setWriteState({ status: 'unconfirmed', attempt });
         replayRef.current();
         return;

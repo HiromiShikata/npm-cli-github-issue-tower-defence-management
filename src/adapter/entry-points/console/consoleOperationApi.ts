@@ -350,9 +350,14 @@ const readStoredActionRecordFor = (
     context.consoleDataOutputDir === null
       ? null
       : readConsoleActionRecords(context.consoleDataOutputDir, Date.now());
+  const memoryRecord = inMemoryActionRecords.get(actionId) ?? null;
+  const currentMemoryRecord =
+    memoryRecord !== null && memoryRecord.recordedAtMs <= Date.now()
+      ? memoryRecord
+      : null;
   return context.consoleDataOutputDir === null
-    ? (inMemoryActionRecords.get(actionId) ?? null)
-    : (records?.[actionId] ?? inMemoryActionRecords.get(actionId) ?? null);
+    ? currentMemoryRecord
+    : (records?.[actionId] ?? currentMemoryRecord);
 };
 
 const elapsedCommentRetryTimers = new Map<
@@ -2638,9 +2643,7 @@ const duplicateResponse = (
   return { ...response, body: { ...body, duplicate: true } };
 };
 
-type ConsoleOperationOnceOptions = {
-  markDuplicate: boolean;
-};
+type ConsoleOperationOnceOptions = { markDuplicate: boolean };
 
 export const runConsoleOperationOnce = async (
   context: ConsoleOperationContext,
@@ -2653,14 +2656,7 @@ export const runConsoleOperationOnce = async (
   if (!isNonEmptyString(actionId) || context.actionOnceClaimed === true) {
     return operation(context);
   }
-  const records =
-    context.consoleDataOutputDir === null
-      ? null
-      : readConsoleActionRecords(context.consoleDataOutputDir, Date.now());
-  const stored =
-    context.consoleDataOutputDir === null
-      ? (inMemoryActionRecords.get(actionId) ?? null)
-      : (records?.[actionId] ?? inMemoryActionRecords.get(actionId) ?? null);
+  const stored = readStoredActionRecordFor(context, actionId);
   const recordActionResult = (
     response: {
       statusCode: number;
@@ -2770,21 +2766,23 @@ export const runConsoleOperationOnce = async (
     const first = pendingActionResults.keys().next().value;
     if (typeof first === 'string') pendingActionResults.delete(first);
   }
-  const promise = Promise.resolve()
-    .then(() =>
-      operation({
-        ...context,
-        priorAttempt: stored,
-        actionOnceClaimed: true,
-      }),
-    )
-    .then(async (operationResult) => {
-      if (operationResult === null) {
-        throw new Error('operation returned no response');
-      }
-      recordActionResult(operationResult);
-      return operationResult;
-    });
+  const priorAttempt =
+    stored?.body.commentPosted === true ||
+    stored?.body.merged === true ||
+    stored?.body.issueCreated === true ||
+    stored?.body.issueCreationPending === true
+      ? stored
+      : null;
+  const operationResult = operation({
+    ...context,
+    priorAttempt,
+    actionOnceClaimed: true,
+  });
+  if (operationResult === null) return null;
+  const promise = Promise.resolve(operationResult).then((response) => {
+    recordActionResult(response);
+    return response;
+  });
   pendingActionResults.set(actionId, promise);
   try {
     return await promise;
@@ -2815,13 +2813,8 @@ export const handleTriage = async (
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
   requireOperationResponse(
-    await runConsoleOperationOnce(
-      context,
-      body.actionId,
-      (attemptContext) => handleTriageImpl(attemptContext, body),
-      {
-        markDuplicate: true,
-      },
+    await runConsoleOperationOnce(context, body.actionId, (attemptContext) =>
+      handleTriageImpl(attemptContext, body),
     ),
   );
 
@@ -3121,10 +3114,7 @@ export const handleActionStatus = async (
     };
   }
   if (pendingActionResults.has(actionId)) {
-    return {
-      statusCode: 200,
-      body: { ok: true, state: 'in_progress' },
-    };
+    return { statusCode: 200, body: { ok: true, state: 'in_progress' } };
   }
   const stored = readStoredActionRecordFor(context, actionId);
   if (
@@ -3145,10 +3135,6 @@ export const handleActionStatus = async (
     };
   }
   if (stored !== null) {
-    const failureResult =
-      stored.body.issueCreated === true || stored.body.issueUrl !== undefined
-        ? { result: stored.body }
-        : {};
     return {
       statusCode: 200,
       body: {
@@ -3160,7 +3146,9 @@ export const handleActionStatus = async (
             ? stored.body.error
             : `HTTP ${stored.statusCode}`,
         result: stored.body,
-        ...failureResult,
+        ...(typeof stored.body.rateLimitResetAt === 'string'
+          ? { rateLimitResetAt: stored.body.rateLimitResetAt }
+          : {}),
       },
     };
   }
@@ -3183,9 +3171,7 @@ export const handleCreateIssue = async (
         handleCreateIssueImpl(attemptContext, body, () =>
           handleCreateIssue(context, body),
         ),
-      {
-        markDuplicate: false,
-      },
+      { markDuplicate: false },
     ),
   );
 
@@ -3732,20 +3718,6 @@ const handleCreateIssueImpl = async (
   };
   persistProgress();
 
-  const failedCreateIssueResponse = (
-    failedStep: string,
-    error: string,
-  ): ConsoleOperationResponse => ({
-    statusCode: 500,
-    body: {
-      ok: false,
-      issueCreated: true,
-      issueUrl,
-      failedStep,
-      error,
-    },
-  });
-
   const runStep = async (
     step: string,
     operation: () => Promise<void>,
@@ -3762,7 +3734,16 @@ const handleCreateIssueImpl = async (
       console.error(`[handleCreateIssue] ${step} failed:`, error);
       if (actionId === null) throw error;
       persistProgress();
-      return failedCreateIssueResponse(step, errorMessage);
+      return {
+        statusCode: 500,
+        body: {
+          ok: false,
+          issueCreated: true,
+          issueUrl,
+          failedStep: step,
+          error: errorMessage,
+        },
+      };
     }
   };
 
@@ -3924,7 +3905,16 @@ const handleCreateIssueImpl = async (
         error instanceof Error ? error.message : String(error);
       console.error('[handleCreateIssue] addIssueToProject failed:', error);
       persistProgress();
-      return failedCreateIssueResponse('addIssueToProject', errorMessage);
+      return {
+        statusCode: 500,
+        body: {
+          ok: false,
+          issueCreated: true,
+          issueUrl,
+          failedStep: 'addIssueToProject',
+          error: errorMessage,
+        },
+      };
     }
   }
   const completeStepIfLiveStateMatches = async (

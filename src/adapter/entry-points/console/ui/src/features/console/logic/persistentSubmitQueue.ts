@@ -44,14 +44,12 @@ const isPending = (entry: PersistentSubmitEntry): boolean =>
   entry.failedReason === undefined;
 
 export const deliveryKeyOf = (entry: PersistentSubmitEntry): string => {
-  if ('projectItemId' in entry && typeof entry.projectItemId === 'string') {
+  if (
+    'projectItemId' in entry &&
+    typeof entry.projectItemId === 'string' &&
+    entry.projectItemId.length > 0
+  ) {
     return entry.projectItemId;
-  }
-  if ('itemUrl' in entry && typeof entry.itemUrl === 'string') {
-    return `url:${entry.itemUrl}`;
-  }
-  if ('url' in entry && typeof entry.url === 'string') {
-    return `url:${entry.url}`;
   }
   if (
     'apiPath' in entry &&
@@ -60,7 +58,31 @@ export const deliveryKeyOf = (entry: PersistentSubmitEntry): string => {
       entry.apiPath,
     )
   ) {
-    return 'story';
+    const requestBody = 'requestBody' in entry ? entry.requestBody : null;
+    const pjcode =
+      typeof requestBody === 'object' &&
+      requestBody !== null &&
+      'pjcode' in requestBody &&
+      typeof requestBody.pjcode === 'string'
+        ? requestBody.pjcode
+        : '';
+    return pjcode.length > 0 ? `story:${pjcode}` : 'story';
+  }
+  if (
+    'apiPath' in entry &&
+    (entry.apiPath === '/api/createissue' ||
+      entry.apiPath === '/console-create-task-with-attachments')
+  )
+    return entry.id;
+  if (
+    'itemUrl' in entry &&
+    typeof entry.itemUrl === 'string' &&
+    entry.itemUrl.length > 0
+  ) {
+    return `url:${entry.itemUrl}`;
+  }
+  if ('url' in entry && typeof entry.url === 'string' && entry.url.length > 0) {
+    return `url:${entry.url}`;
   }
   if (!('apiPath' in entry)) return 'story';
   return entry.id;
@@ -115,6 +137,7 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
         try {
           await deliver(next);
         } catch (cause: unknown) {
+          if (!store.load().some((entry) => entry.id === next.id)) continue;
           if (isDeferral?.(cause) === true) {
             deferredIds.add(next.id);
             listeners.onDeferred?.(next, cause);
@@ -213,6 +236,7 @@ export const createPersistentSubmitQueue = <T extends PersistentSubmitEntry>(
       flushOptions: PersistentSubmitFlushOptions<T> = {},
     ): Promise<PersistentSubmitFlushOutcome> => {
       const previous = activeFlush;
+      startActiveFlush?.();
       const run =
         previous === null
           ? runFlush(flushOptions)
