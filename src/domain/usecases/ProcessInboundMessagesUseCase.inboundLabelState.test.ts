@@ -74,7 +74,7 @@ describe('ProcessInboundMessagesUseCase no-reply label persistence', () => {
     const workNeedGate: ProcessInboundMessagesDependencies['workNeedGate'] = {
       repository: {
         judge: (async () => ({
-          text: '{"workNeeded":true,"duty":"inbound","reason":"needs triage"}',
+          text: '{"workNeeded":false,"duty":null,"reason":"not needed"}',
           inputTokens: 1,
           outputTokens: 1,
           latencyMs: 0,
@@ -129,16 +129,17 @@ describe('ProcessInboundMessagesUseCase no-reply label persistence', () => {
         throw new Error('processed write was repeated');
       },
     };
-    for (const plannedLabel of savedState.plannedLabels)
-      labelGateway.addLabel(plannedLabel.messageKey, plannedLabel.labelName);
-
-    await new ProcessInboundMessagesUseCase({
+    const restartedDependencies: ProcessInboundMessagesDependencies & {
+      labelGateway: typeof labelGateway;
+    } = {
       triageRepository,
       taskRepository,
       processedStateRepository: restartedProcessedState,
       threadIdOfRfcMessageId: async () => null,
       workNeedGate,
-    }).execute({
+      labelGateway,
+    };
+    await new ProcessInboundMessagesUseCase(restartedDependencies).execute({
       project,
       triageModel: 'model',
       criteriaText: 'criteria',
