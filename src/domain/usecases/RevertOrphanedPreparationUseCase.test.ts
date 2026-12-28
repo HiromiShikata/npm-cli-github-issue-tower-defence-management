@@ -1909,7 +1909,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
     });
 
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(4);
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(5);
     expect(mockLocalCommandRunner.runCommand.mock.calls[1]).toEqual([
       'sh',
       [
@@ -1929,6 +1929,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         '/home/user/logs-aw',
         'myorg_myrepo_42_*',
         '15',
+      ],
+    ]);
+    expect(mockLocalCommandRunner.runCommand.mock.calls[4]).toEqual([
+      'sh',
+      [
+        '-c',
+        'find "$1/" -maxdepth 1 -name "$2"',
+        '--',
+        '/home/user/logs-aw',
+        'myorg_myrepo_42_*',
       ],
     ]);
   });
@@ -2069,7 +2079,17 @@ describe('RevertOrphanedPreparationUseCase', () => {
     });
 
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(3);
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(4);
+    expect(mockLocalCommandRunner.runCommand.mock.calls[3]).toEqual([
+      'sh',
+      [
+        '-c',
+        'find "$1/" -maxdepth 1 -name "$2"',
+        '--',
+        '/home/user/logs-aw',
+        'myorg_myrepo_42_*',
+      ],
+    ]);
   });
 
   it('should substitute {URL} placeholder with the issue URL in the check command', async () => {
