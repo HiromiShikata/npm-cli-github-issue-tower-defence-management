@@ -55,6 +55,49 @@ describe('console action queue latency contract', () => {
     jest.useRealTimers();
   });
 
+  it.each([
+    '/api/review',
+    '/api/triage',
+    '/api/intmux',
+    '/api/comment',
+    '/api/createissue',
+    '/api/renameissue',
+    '/api/deleteallcomments',
+    '/api/setdependedissueurl',
+    '/api/addstory',
+    '/api/deletestory',
+    '/api/renamestory',
+    '/api/reorderstory',
+    '/api/sortstoriesbycolor',
+    '/api/storycolor',
+    '/api/storydescription',
+  ])('sends acceptsInProgress for $0 when replaying an action', async (apiPath) => {
+    const queued = {
+      ...action(`accepted-${apiPath.slice('/api/'.length)}`),
+      apiPath,
+      requestBody: {
+        pjcode: 'acme',
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        url: 'https://github.com/acme/repo/issues/1',
+        projectItemId: 'item-1',
+      },
+    };
+    global.fetch = jest.fn((_url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      expect(body).toMatchObject({
+        actionId: queued.id,
+        acceptsInProgress: true,
+      });
+      return Promise.resolve(response({ ok: true }));
+    }) as unknown as typeof fetch;
+
+    await persistConsoleActionAndWait(queued);
+    await expect(deliverPersistedConsoleAction(queued)).resolves.toEqual({
+      ok: true,
+    });
+    expect(loadPersistedConsoleActions()).toEqual([]);
+  });
+
   it('keeps an online queue-order hold out of the offline state while an earlier send is slow', async () => {
     const earlier = action('earlier-slow-send');
     const queued = action('online-queue-order-hold');

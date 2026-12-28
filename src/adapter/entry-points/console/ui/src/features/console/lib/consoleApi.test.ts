@@ -671,6 +671,62 @@ describe('postConsoleOperation', () => {
     ).rejects.toThrow('GitHub write rejected');
   });
 
+  it('maps a finished failed actionstatus response like the direct operation response', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'in_progress',
+            actionId: 'triage-finished-rate-limit',
+          }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'failed',
+            statusCode: 429,
+            error: 'GitHub API rate limit exceeded',
+            result: {
+              ok: false,
+              error: 'GitHub API rate limit exceeded',
+              commentPosted: false,
+              rateLimitResetAt: '2026-09-05T15:20:00.000Z',
+            },
+          }),
+      }) as unknown as typeof fetch;
+
+    const error = await postConsoleOperation(
+      '/api/triage',
+      {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/o/r/issues/1',
+        projectItemId: 'PVTI_1',
+        actionId: 'triage-finished-rate-limit',
+      },
+    ).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      name: 'ConsoleOperationRejectedError',
+      message:
+        'GitHub API rate limit exceeded; Rate limit resets at 2026-09-05T15:20:00.000Z.',
+      commentPosted: false,
+      httpStatus: 429,
+      payload: {
+        ok: false,
+        error: 'GitHub API rate limit exceeded',
+        commentPosted: false,
+      },
+    });
+  });
+
   it('rejects when the successful response body cannot be parsed', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
