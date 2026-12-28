@@ -261,6 +261,20 @@ const hasThreadIdSentence = (text: string, conversationKey: string): boolean =>
     `(?:^|[\\s。！？])スレッドの ID は ${escapeRegExp(conversationKey)}(?=$|[\\s。！？])`,
   ).test(text);
 
+const hasInlineSentMailThreadRecord = (
+  text: string,
+  conversationKey: string,
+): boolean => {
+  const threadToken = new RegExp(
+    `Gmail\\s+スレッド\\s+ID=\\x60?${escapeRegExp(conversationKey)}\\x60?(?=$|[\\s、,])`,
+  );
+  return text
+    .split('\n')
+    .some(
+      (line) => /(?:^|[\s、,])To=/.test(line) && threadToken.test(line),
+    );
+};
+
 const hasConversationCommentRecord = (
   text: string,
   conversationKey: string,
@@ -310,7 +324,8 @@ const hasConversationCommentRecord = (
       ((hasThreadTableRecord.test(text) || hasThreadLineRecord.test(text)) &&
         (hasSentTableRecord.test(text) || hasSentLineRecord.test(text))) ||
       (!hasRelayedInboundMessageHeader &&
-        hasConversationSpaceRecordLine(unquotedReportText, conversationKey))
+        (hasConversationSpaceRecordLine(unquotedReportText, conversationKey) ||
+          hasInlineSentMailThreadRecord(unquotedReportText, conversationKey)))
     );
   }
   if (/^\s*Sender:/.test(text)) {
@@ -594,6 +609,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       taskRepository,
       conversationId,
       100,
+      true,
+      true,
+      false,
+      true,
     );
     const recentItems = await this.recentOpenIssueItems(taskRepository);
     const candidates = this.mergeCandidateTasks(recentItems, items);
