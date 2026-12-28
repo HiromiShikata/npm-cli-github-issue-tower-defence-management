@@ -103,13 +103,14 @@ const regexSource = (
   record: Record<string, unknown>,
   key: string,
   path: string,
+  flags = '',
 ): RegExp | null => {
   const value = record[key];
   if (value === undefined) return null;
   if (typeof value !== 'string' || value.trim() === '')
     throw new Error(`${path}.${key} must be a valid regular expression`);
   try {
-    return new RegExp(value);
+    return new RegExp(value, flags);
   } catch {
     throw new Error(`${path}.${key} must be a valid regular expression`);
   }
@@ -147,8 +148,10 @@ const counterpartyKeyRulesOf = (
       serviceDomains: [],
       portalRelayDomains: [],
       dealNumberSubjectPatterns: [],
+      dealNumberTextPattern: null,
       dealCodePattern: null,
       platformRoomNoticeSubjectPattern: null,
+      platformRoomIdTextPattern: null,
       platformRoomIdBodyPattern: null,
     };
   }
@@ -168,6 +171,12 @@ const counterpartyKeyRulesOf = (
       'dealNumberSubjectPatterns',
       path,
     ),
+    dealNumberTextPattern: regexSource(
+      value,
+      'dealNumberTextPattern',
+      path,
+      'g',
+    ),
     dealCodePattern: regexSource(value, 'dealCodePattern', path),
     platformRoomNoticeSubjectPattern: regexSource(
       value,
@@ -178,6 +187,12 @@ const counterpartyKeyRulesOf = (
       value,
       'platformRoomIdBodyPattern',
       path,
+    ),
+    platformRoomIdTextPattern: regexSource(
+      value,
+      'platformRoomIdTextPattern',
+      path,
+      'g',
     ),
   };
 };

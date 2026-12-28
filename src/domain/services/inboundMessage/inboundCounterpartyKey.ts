@@ -564,37 +564,40 @@ export const counterpartyKeysInRecordText = (
     )
       found.push({ index: match.index, key });
   }
-  for (const match of text.matchAll(
-    /(?:(?:売り)?案件\s*No\.?\s*|交渉\s*(?:No\.?\s*)?)(\d{4,10})(?!\d)/g,
-  ))
-    if (match.index !== undefined)
-      found.push({
-        index: match.index,
-        key: { kind: 'platformDealNumber', value: match[1] },
-      });
-  for (const match of text.matchAll(
-    /(?:交渉ルーム|トークルーム|ルーム)\s*(?:ID\s*[:：]?\s*)?([A-Z]\d{5,8})(?![A-Za-z0-9])|room\s*([A-Z]\d{5,8})(?![A-Za-z0-9])/gi,
-  ))
-    if (match.index !== undefined)
-      found.push({
-        index: match.index,
-        key: { kind: 'platformRoomId', value: match[1] ?? match[2] },
-      });
-  for (const match of text.matchAll(
-    /(?<![A-Za-z0-9])(?!X[A-Z])[A-Z]{2,4}\d{5,8}(?![A-Za-z0-9])/g,
-  ))
-    if (
-      match.index !== undefined &&
-      isCounterpartyOccurrenceAllowed(
-        text,
-        match.index,
-        match.index + match[0].length,
+  if (rules.dealNumberTextPattern !== null)
+    for (const match of text.matchAll(
+      withGlobalFlag(rules.dealNumberTextPattern),
+    ))
+      if (match.index !== undefined)
+        found.push({
+          index: match.index,
+          key: { kind: 'platformDealNumber', value: match[1] },
+        });
+  if (rules.platformRoomIdTextPattern !== null)
+    for (const match of text.matchAll(
+      withGlobalFlag(rules.platformRoomIdTextPattern),
+    )) {
+      const roomId = match.slice(1).find((capture) => capture !== undefined);
+      if (match.index !== undefined && roomId !== undefined)
+        found.push({
+          index: match.index,
+          key: { kind: 'platformRoomId', value: roomId },
+        });
+    }
+  if (rules.dealCodePattern !== null)
+    for (const match of text.matchAll(withGlobalFlag(rules.dealCodePattern)))
+      if (
+        match.index !== undefined &&
+        isCounterpartyOccurrenceAllowed(
+          text,
+          match.index,
+          match.index + match[0].length,
+        )
       )
-    )
-      found.push({
-        index: match.index,
-        key: { kind: 'dealCode', value: match[0] },
-      });
+        found.push({
+          index: match.index,
+          key: { kind: 'dealCode', value: match[0] },
+        });
   for (const match of text.matchAll(phonePattern)) {
     const digits = match[0].replace(/\D/g, '');
     const value = digits.startsWith('81') ? `0${digits.slice(2)}` : digits;
