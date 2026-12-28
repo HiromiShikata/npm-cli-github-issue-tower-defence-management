@@ -1640,9 +1640,7 @@ export const ConsolePage = () => {
   const nextOpenedItemUrls = useMemo(
     () =>
       selectedItem === null
-        ? [
-            ...new Set(pendingItems.map((pendingItem) => pendingItem.url)),
-          ]
+        ? [...new Set(pendingItems.map((pendingItem) => pendingItem.url))]
         : [],
     [selectedItem, pendingItems],
   );
