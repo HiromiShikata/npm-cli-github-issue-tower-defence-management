@@ -677,7 +677,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     });
   });
 
-  it('wakes a plain reservation when comment lookup fails', async () => {
+  it('wakes a plain reservation without a comment lookup, so a lookup failure does not affect it', async () => {
     const issueUrl = 'https://github.com/example-org/example-tasks/issues/3';
     const plainEntry: InboundWakePending = {
       issueUrl,
@@ -719,7 +719,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     });
 
     expect(result.woken).toHaveLength(1);
-    expect(issueCommentRepository.getCommentsFromIssue).toHaveBeenCalled();
+    expect(issueCommentRepository.getCommentsFromIssue).not.toHaveBeenCalled();
     expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
       remove: [plainEntry],
       replace: [],

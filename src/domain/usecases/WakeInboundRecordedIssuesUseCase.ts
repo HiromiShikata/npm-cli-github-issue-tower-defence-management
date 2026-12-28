@@ -199,15 +199,13 @@ export class WakeInboundRecordedIssuesUseCase {
           (dueEntry) => dueEntry.issueUrl === entry.issueUrl,
         );
         let comments: unknown[] = [];
-        try {
-          comments =
-            await this.dependencies.issueCommentRepository.getCommentsFromIssue(
-              {
-                url: entry.issueUrl,
-              },
-            );
-        } catch (error) {
-          if (dueEntries.some(hasSentAt)) {
+        if (dueEntries.some(hasSentAt)) {
+          try {
+            comments =
+              await this.dependencies.issueCommentRepository.getCommentsFromIssue(
+                { url: entry.issueUrl },
+              );
+          } catch (error) {
             commentLookupFailedUrls.add(entry.issueUrl);
             result.failed.push({
               issueUrl: entry.issueUrl,
