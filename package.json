@@ -53,6 +53,15 @@
             {
               "type": "revert",
               "release": "patch"
+            },
+            {
+              "breaking": true,
+              "release": "major"
+            },
+            {
+              "type": "chore",
+              "scope": "voice-console",
+              "release": "patch"
             }
           ]
         }

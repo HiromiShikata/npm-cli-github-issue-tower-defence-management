@@ -273,8 +273,8 @@ const runHeaderPlacementScenario = async (
   const baseline = await measureLayout(page);
 
   const goOffline = async (): Promise<void> => {
-    await context.setOffline(true);
     harness.cutNetwork();
+    await context.setOffline(true);
   };
   const goOnline = async (): Promise<void> => {
     await context.setOffline(false);

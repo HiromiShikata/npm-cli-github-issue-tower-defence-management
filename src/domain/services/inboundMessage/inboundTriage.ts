@@ -1,11 +1,13 @@
 import type {
   CandidateTask,
-  InboundDestination,
+  InboundNonSameEventDestination,
   InboundMessage,
   InboundTriageJudgement,
 } from '../../entities/inboundMessage/InboundMessage';
 import { trackerKeyOf } from './inboundCandidateSearchTerms';
 import { eligibleCandidatesOf } from './inboundCandidateTaskMatch';
+import { INBOUND_TASK_COMMENT_HEADER_LABELS } from './inboundTaskComment';
+import { inboundTaskHeaderBlocksOf } from './inboundSameConversation';
 import { meetingNameOfInboundMessage } from './inboundMeetingNotes';
 import { occurrenceDateInSubjectOf } from './inboundOccurrenceDate';
 
@@ -47,9 +49,30 @@ export const inboundBodyExcerptOf = (body: string): string =>
     ? body
     : body.slice(0, INBOUND_BODY_EXCERPT_MAX_CHARACTERS);
 
+const recentInboundTaskBodyExcerptOf = (body: string): string =>
+  (() => {
+    const lines = body.split('\n');
+    const headerIndex = lines.findIndex((line) => line.startsWith('Sender: '));
+    const bodyStart = headerIndex === -1 ? 2 : headerIndex + 6;
+    const sentAtLine = lines.find((line) =>
+      line.startsWith(`${INBOUND_TASK_COMMENT_HEADER_LABELS[1]}: `),
+    );
+    const excerpt = lines.slice(bodyStart).join('\n').slice(0, 500);
+    return sentAtLine === undefined ? excerpt : `${sentAtLine}\n${excerpt}`;
+  })();
+
+const recentInboundTaskRecordedLinesOf = (body: string): string[] =>
+  inboundTaskHeaderBlocksOf(body)
+    .slice(1)
+    .map(
+      (header) =>
+        `  recorded: ${header.sentAtIso} ${header.senderAddress} ${header.subject}`,
+    );
+
 export const buildInboundTriagePrompt = (input: {
   criteriaText: string;
   items: readonly InboundTriageBatchItem[];
+  recentInboundTasks?: readonly CandidateTask[];
   strict?: boolean;
 }): string => {
   const itemLines = input.items.map((item) => {
@@ -86,16 +109,19 @@ export const buildInboundTriagePrompt = (input: {
       candidateLines,
     ].join('\n');
   });
+  const recentInboundTasks = input.recentInboundTasks ?? [];
+  const hasRecentInboundTasks = recentInboundTasks.length > 0;
   const promptLines = [
     'You classify inbound messages. Follow the criteria below.',
     'Output only a JSON object, with no prose and no code fence, shaped as:',
-    '{"judgements":[{"messageId":"<id>","category":"action|record|ignore","candidateIssueUrl":"<candidate URL, or new for action, or null for record without candidate>"}]}',
+    '{"judgements":[{"messageId":"<id>","category":"action|record|ignore","candidateIssueUrl":"<candidate URL, or new for action, or null for record without candidate>","sameEventMessageId":"<another message of this batch, when applicable>"}]}',
     'Give exactly one judgement per messageId listed.',
+    'Name another message of this batch in sameEventMessageId only when both messages notify the same event (the same payment: same amount and time; the same booking; the same case; or the same sign-in or authentication, such as a sign-in notice and the token or code issued for that same sign-in), even from different senders; otherwise omit it.',
     `Each message lists at most ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE} candidate tasks: the open tasks mentioning the conversation, followed by the most recently updated open tasks mentioning a platform identifier, a case identifier, the counterparty term or the extra term (the sender display name for a chat message, or the first phone number in the subject). A task sharing only the sender address is listed only when it waits for a follow-up from that sender, and is marked accordingly; record the message on that task only when it is the follow-up that task waits for, and judge a message about a different matter as if that task were not listed. Thread matches come first; the remaining candidates are balanced across the identifier, counterparty and extra-term matches. An older matching task may exist but not be listed, so prefer not creating a new task when a listed candidate plausibly matches.`,
     `Meeting-notes notices may list up to ${INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE * 2} candidate tasks to include appended name matches.`,
     'A task that shares only the sender address with the message is never listed, because a sender address alone does not link a message to a task, except for the waiting follow-up route described above.',
     'A task marked with a shared name is listed after the others, even beyond that limit, and is a candidate to record on. When the message continues or supplies material for the matter of that task, record on it instead of creating a new task. A shared name alone is not enough when the matter differs.',
-    'record requires candidateIssueUrl to be one of the candidate task URLs listed for that message, or null (or none) for a notice that needs nothing and has no destination. For a message with no candidate task, use record with candidateIssueUrl null for an automatic notice that needs nothing, ignore for what the criteria call ignorable, otherwise action with candidateIssueUrl new.',
+    `record requires candidateIssueUrl to be one of the candidate task URLs listed for that message${hasRecentInboundTasks ? ' or one of the task URLs listed under Recent inbound tasks when the message notifies the same event as that task' : ''}, or null (or none) for a notice that needs nothing and has no destination. ${hasRecentInboundTasks ? 'For a message with no candidate task and no Recent inbound task notifying the same event,' : 'For a message with no candidate task,'} use record with candidateIssueUrl null for an automatic notice that needs nothing, ignore for what the criteria call ignorable, otherwise action with candidateIssueUrl new.`,
     'For ignore, candidateIssueUrl is the candidate task this message belongs to by sender, case or thread, or null (or none) when it belongs to none; use it only when it is one of the listed candidates.',
     '',
     '## Criteria',
@@ -104,6 +130,17 @@ export const buildInboundTriagePrompt = (input: {
     '## Messages',
     itemLines.join('\n\n'),
   ];
+  if (hasRecentInboundTasks) {
+    promptLines.push(
+      '',
+      '## Recent inbound tasks',
+      "These are tasks created from inbound messages in this run or in the previous 24 hours. record a message on one of these tasks only when the message notifies the same event as that task; name that task's URL as candidateIssueUrl, whether the category is action or record, when it does (same payment: same amount and time; same booking; same case; or the same sign-in or authentication, such as a sign-in notice and the token or code issued for that same sign-in), even from a different sender; a different event, including another payment to the same merchant, is judged as if these tasks were not listed.",
+      ...recentInboundTasks.map((task) => {
+        const recordedLines = recentInboundTaskRecordedLinesOf(task.body ?? '');
+        return `- ${task.issueUrl} ${truncateCharacters(task.title, INBOUND_TRIAGE_CANDIDATE_TITLE_MAX_CHARACTERS)}\n  body: ${recentInboundTaskBodyExcerptOf(task.body ?? '')}${recordedLines.length === 0 ? '' : `\n${recordedLines.join('\n')}`}`;
+      }),
+    );
+  }
   if (
     input.items.some(
       (item) => meetingNameOfInboundMessage(item.message) !== null,
@@ -132,7 +169,7 @@ const destinationOf = (
   category: 'action' | 'record',
   candidateIssueUrl: unknown,
   candidateUrls: ReadonlySet<string>,
-): InboundDestination | null => {
+): InboundNonSameEventDestination | null => {
   if (typeof candidateIssueUrl !== 'string') return null;
   if (category === 'action' && candidateIssueUrl === 'new') {
     return { kind: 'newTask' };
@@ -146,9 +183,11 @@ const destinationOf = (
 const judgementOf = (
   raw: unknown,
   candidateUrlsByMessageId: ReadonlyMap<string, ReadonlySet<string>>,
+  messageIds: ReadonlySet<string>,
+  recentTaskUrls: ReadonlySet<string>,
 ): InboundTriageJudgement | null => {
   if (!isRecord(raw)) return null;
-  const { messageId, category, candidateIssueUrl } = raw;
+  const { messageId, category, candidateIssueUrl, sameEventMessageId } = raw;
   if (typeof messageId !== 'string') return null;
   const candidateUrls = candidateUrlsByMessageId.get(messageId);
   if (candidateUrls === undefined) return null;
@@ -158,17 +197,81 @@ const judgementOf = (
       ? { messageId, category: 'ignore', connectedTaskUrl: candidateIssueUrl }
       : { messageId, category: 'ignore' };
   }
+  const normalizedSameEventMessageId =
+    typeof sameEventMessageId === 'string' &&
+    sameEventMessageId !== '' &&
+    sameEventMessageId !== 'none'
+      ? sameEventMessageId
+      : undefined;
+  if (
+    normalizedSameEventMessageId !== undefined &&
+    (normalizedSameEventMessageId === messageId ||
+      !messageIds.has(normalizedSameEventMessageId))
+  )
+    return null;
   if (category === 'action') {
+    if (normalizedSameEventMessageId !== undefined) {
+      const fallbackDestination =
+        candidateIssueUrl === 'new'
+          ? { kind: 'newTask' as const }
+          : typeof candidateIssueUrl === 'string' &&
+              (candidateUrls.has(candidateIssueUrl) ||
+                recentTaskUrls.has(candidateIssueUrl))
+            ? { kind: 'existingTask' as const, issueUrl: candidateIssueUrl }
+            : null;
+      if (fallbackDestination === null) return null;
+      return {
+        messageId,
+        category: 'action',
+        destination: {
+          kind: 'sameEventMessage',
+          messageId: normalizedSameEventMessageId,
+          fallbackDestination,
+        },
+      };
+    }
     const destination = destinationOf(
       category,
       candidateIssueUrl,
-      candidateUrls,
+      new Set([...candidateUrls, ...recentTaskUrls]),
     );
     return destination === null
       ? null
       : { messageId, category: 'action', destination };
   }
   if (category === 'record') {
+    if (normalizedSameEventMessageId !== undefined) {
+      const fallbackDestination =
+        candidateIssueUrl === undefined ||
+        candidateIssueUrl === null ||
+        candidateIssueUrl === 'none'
+          ? { kind: 'withoutDestination' as const }
+          : typeof candidateIssueUrl === 'string' &&
+              (candidateUrls.has(candidateIssueUrl) ||
+                recentTaskUrls.has(candidateIssueUrl))
+            ? { kind: 'existingTask' as const, issueUrl: candidateIssueUrl }
+            : null;
+      if (fallbackDestination === null) return null;
+      const judgement: InboundTriageJudgement = {
+        messageId,
+        category: 'record',
+        destination: {
+          kind: 'sameEventMessage',
+          messageId: normalizedSameEventMessageId,
+          fallbackDestination,
+        },
+      };
+      if (candidateIssueUrl === undefined)
+        return {
+          messageId,
+          category: 'record',
+          destination: {
+            kind: 'sameEventMessage',
+            messageId: normalizedSameEventMessageId,
+          },
+        };
+      return judgement;
+    }
     if (candidateIssueUrl === null || candidateIssueUrl === 'none')
       return {
         messageId,
@@ -178,7 +281,7 @@ const judgementOf = (
     const destination = destinationOf(
       category,
       candidateIssueUrl,
-      candidateUrls,
+      new Set([...candidateUrls, ...recentTaskUrls]),
     );
     return destination === null || destination.kind !== 'existingTask'
       ? null
@@ -190,6 +293,7 @@ const judgementOf = (
 export const parseInboundTriageOutput = (
   rawText: string,
   items: readonly InboundTriageBatchItem[],
+  recentInboundTasks: readonly CandidateTask[] = [],
 ): InboundTriageParseResult => {
   const candidateUrlsByMessageId = new Map<string, Set<string>>(
     items.map((item) => [
@@ -203,6 +307,10 @@ export const parseInboundTriageOutput = (
   );
   const unjudged = new Set(items.map((item) => item.message.messageId));
   const judgements: InboundTriageJudgement[] = [];
+  const messageIds = new Set(items.map((item) => item.message.messageId));
+  const recentTaskUrls = new Set(
+    recentInboundTasks.map((task) => task.issueUrl),
+  );
   let parsed: unknown;
   const trimmedText = rawText.trim();
   const unfencedText =
@@ -230,7 +338,12 @@ export const parseInboundTriageOutput = (
     return { judgements, unjudgedMessageIds: [...unjudged] };
   }
   for (const raw of list) {
-    const judgement = judgementOf(raw, candidateUrlsByMessageId);
+    const judgement = judgementOf(
+      raw,
+      candidateUrlsByMessageId,
+      messageIds,
+      recentTaskUrls,
+    );
     if (judgement === null || !unjudged.has(judgement.messageId)) continue;
     judgements.push(judgement);
     unjudged.delete(judgement.messageId);

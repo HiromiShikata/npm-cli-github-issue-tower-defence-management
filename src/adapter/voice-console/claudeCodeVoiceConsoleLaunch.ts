@@ -21,7 +21,7 @@ const REMOVED_ENV_NAMES = [
   'ANTHROPIC_BASE_URL',
 ];
 
-const VOICE_CONSOLE_MODEL_ID = 'claude-opus-5-5';
+const VOICE_CONSOLE_MODEL_ID = 'claude-opus-5-6';
 
 const buildChildEnv = (
   input: ClaudeCodeVoiceConsoleLaunchInput,

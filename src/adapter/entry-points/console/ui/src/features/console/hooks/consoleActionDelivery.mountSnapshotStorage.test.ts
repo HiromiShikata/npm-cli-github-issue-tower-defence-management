@@ -1,20 +1,17 @@
 import 'fake-indexeddb/auto';
 
-import { CLIENT_DIAGNOSTICS_STORAGE_KEY } from '../logic/clientDiagnosticsRecorder';
+import { CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX } from '../logic/clientDiagnosticsRecorder';
 import { hydrateConsoleActionQueue } from './consoleActionDelivery';
 
 type DiagnosticEvent = Record<string, unknown>;
 
-const diagnostics = (): DiagnosticEvent[] => {
-  const raw = localStorage.getItem(CLIENT_DIAGNOSTICS_STORAGE_KEY);
-  const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-  return Array.isArray(parsed)
-    ? parsed.filter(
-        (entry): entry is DiagnosticEvent =>
-          entry !== null && typeof entry === 'object' && !Array.isArray(entry),
-      )
-    : [];
-};
+const diagnostics = (): DiagnosticEvent[] =>
+  Object.keys(localStorage)
+    .filter((key) => key.startsWith(CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX))
+    .flatMap(
+      (key) =>
+        JSON.parse(localStorage.getItem(key) ?? '[]') as DiagnosticEvent[],
+    );
 
 describe('mount snapshot storage diagnostics', () => {
   beforeEach(async () => {

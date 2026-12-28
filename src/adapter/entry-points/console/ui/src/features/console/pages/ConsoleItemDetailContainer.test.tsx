@@ -256,6 +256,16 @@ const DurableSubmitQueueHarness = ({
   );
 };
 
+const storedClientDiagnosticsRaw = (): string =>
+  JSON.stringify(
+    Object.keys(globalThis.localStorage)
+      .filter((key) => key.startsWith('console-client-diagnostics:'))
+      .flatMap(
+        (key) =>
+          JSON.parse(globalThis.localStorage.getItem(key) ?? '[]') as unknown[],
+      ),
+  );
+
 describe('ConsoleItemDetailContainer', () => {
   it('keeps the cached media preview until both the body and comments have loaded', async () => {
     let resolveBody: (value: string) => void = () => {};
@@ -5709,7 +5719,7 @@ describe('console comment held offline diagnostics', () => {
     fireEvent.click(getByText('Comment'));
 
     await waitFor(() => {
-      const raw = globalThis.localStorage.getItem('console-client-diagnostics');
+      const raw = storedClientDiagnosticsRaw();
       const events: Array<{ type?: string; source?: string }> =
         raw === null ? [] : JSON.parse(raw);
       expect(events).toEqual(

@@ -62,6 +62,10 @@ import {
   handleClientDiagnosticsPost,
 } from './clientDiagnostics';
 import {
+  actionIdOfRequestBody,
+  startConsoleActionReceipt,
+} from './consoleActionReceiptLog';
+import {
   CONSOLE_VERSION_HEADER,
   resolveConsoleBundleVersion,
 } from './consoleBundleVersion';
@@ -2348,17 +2352,32 @@ const handleTokenedRequest = async (
         sendJson(response, 400, { error: 'invalid JSON body' });
         return;
       }
-      const operationResult = await handleOperationApi(
-        options,
-        requestPath,
-        parsedBody,
-      );
-      if (operationResult === null) {
-        sendNotFound(response);
+      const actionId = actionIdOfRequestBody(parsedBody);
+      const receipt =
+        actionId === null
+          ? null
+          : startConsoleActionReceipt({
+              actionId,
+              route: requestPath,
+              response,
+              write: (line) => console.log(line),
+              now: () => new Date(),
+            });
+      try {
+        const operationResult = await handleOperationApi(
+          options,
+          requestPath,
+          parsedBody,
+        );
+        if (operationResult === null) {
+          sendNotFound(response);
+          return;
+        }
+        sendJson(response, operationResult.statusCode, operationResult.body);
         return;
+      } finally {
+        receipt?.finish();
       }
-      sendJson(response, operationResult.statusCode, operationResult.body);
-      return;
     }
     sendNotFound(response);
     return;

@@ -5,7 +5,7 @@ import {
 import { CLIENT_DIAGNOSTIC_MAX_REQUEST_BODY_BYTES } from './clientDiagnosticsContract';
 import {
   CLIENT_DIAGNOSTICS_STORAGE_BYTE_LIMIT,
-  CLIENT_DIAGNOSTICS_STORAGE_KEY,
+  CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX,
   type ClientDiagnosticEvent,
   type ClientDiagnosticsKeyValueStorage,
   createClientDiagnosticsRecorder,
@@ -13,10 +13,13 @@ import {
 
 type DiagnosticEvent = Record<string, unknown>;
 
-const storedEvents = (): DiagnosticEvent[] => {
-  const raw = localStorage.getItem(CLIENT_DIAGNOSTICS_STORAGE_KEY);
-  return raw === null ? [] : (JSON.parse(raw) as DiagnosticEvent[]);
-};
+const storedEvents = (): DiagnosticEvent[] =>
+  Object.keys(localStorage)
+    .filter((key) => key.startsWith(CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX))
+    .flatMap(
+      (key) =>
+        JSON.parse(localStorage.getItem(key) ?? '[]') as DiagnosticEvent[],
+    );
 
 beforeEach(() => {
   localStorage.clear();
@@ -119,9 +122,12 @@ describe('diagnostic requestBody budget', () => {
       const storage: ClientDiagnosticsKeyValueStorage = {
         getItem: (key) => values.get(key) ?? null,
         setItem: (key, value) => values.set(key, value),
+        removeItem: (key) => values.delete(key),
+        listKeys: () => [...values.keys()],
       };
       const recorder = createClientDiagnosticsRecorder({
         storage,
+        ownStorageKey: `${CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX}request-body`,
         send: () => new Promise<void>(() => undefined),
         createId: () => 'generated-id',
         onStorageError: () => undefined,
@@ -131,7 +137,8 @@ describe('diagnostic requestBody budget', () => {
       for (const diagnosticEvent of events()) recorder.record(diagnosticEvent);
 
       const stored = JSON.parse(
-        values.get(CLIENT_DIAGNOSTICS_STORAGE_KEY) ?? '[]',
+        values.get(`${CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX}request-body`) ??
+          '[]',
       ) as ClientDiagnosticEvent[];
       expect(stored.map(({ id }) => id)).toEqual(expectedIds);
       expect(stored.at(-1)?.id).toBe(expectedIds.at(-1));
@@ -145,6 +152,8 @@ describe('diagnostic requestBody budget', () => {
       setItem: () => {
         throw cause;
       },
+      removeItem: () => undefined,
+      listKeys: () => [],
     };
     const storageErrors: Array<['load' | 'save', unknown]> = [];
     const recorder = createClientDiagnosticsRecorder({
@@ -154,6 +163,7 @@ describe('diagnostic requestBody budget', () => {
       onStorageError: (operation, error) =>
         storageErrors.push([operation, error]),
       onSendError: () => undefined,
+      ownStorageKey: `${CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX}request-body`,
     });
 
     recorder.record(event('save-error'));
