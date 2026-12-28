@@ -198,4 +198,38 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
     );
     error.mockRestore();
   });
+
+  it('persists an issue update watermark per project and reads it after a restart', () => {
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+    const watermark = new Date('2026-12-28T00:03:00.000Z');
+
+    expect(repository.readIssueUpdateWatermark('acme/repo')).toBeNull();
+    repository.writeIssueUpdateWatermark('acme/repo', watermark);
+
+    const restartedRepository = new FileSystemConsoleTabsRepository(
+      directory,
+      'board',
+    );
+    expect(restartedRepository.readIssueUpdateWatermark('acme/repo')).toEqual(
+      watermark,
+    );
+  });
+
+  it('logs an unreadable watermark file and treats it as missing', () => {
+    const file = path.join(directory, 'board', '.issue-update-watermarks.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '{broken');
+    const error = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+
+    expect(repository.readIssueUpdateWatermark('acme/repo')).toBeNull();
+    expect(error).toHaveBeenCalledWith(
+      expect.stringContaining(file),
+      expect.anything(),
+    );
+    error.mockRestore();
+  });
 });

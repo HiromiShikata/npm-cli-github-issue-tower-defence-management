@@ -87,4 +87,59 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
     expect(firstPatch).toHaveBeenCalledWith([update('acme/shared', 5)]);
     expect(secondPatch).toHaveBeenCalledWith([update('acme/shared', 5)]);
   });
+
+  it('uses the oldest stored watermark and writes the newest update to every project', async () => {
+    const firstWatermark = new Date('2026-12-28T00:01:00Z');
+    const secondWatermark = new Date('2026-12-28T00:02:00Z');
+    const list = jest.fn().mockResolvedValue([update('acme/shared', 3)]);
+    const firstProjectWrite = jest.fn();
+    const secondProjectWrite = jest.fn();
+    const firstProject = {
+      listRepositoryNamesWithOwner: () => ['acme/shared'],
+      patchIssueUpdates: jest.fn(),
+      readIssueUpdateWatermark: jest.fn(() => firstWatermark),
+      writeIssueUpdateWatermark: firstProjectWrite,
+    };
+    const secondProject = {
+      listRepositoryNamesWithOwner: () => ['acme/shared'],
+      patchIssueUpdates: jest.fn(),
+      readIssueUpdateWatermark: jest.fn(() => secondWatermark),
+      writeIssueUpdateWatermark: secondProjectWrite,
+    };
+    const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+      () => ({ listRecentlyUpdatedIssues: list }),
+      () => [firstProject, secondProject],
+    );
+
+    await useCase.syncRepository('acme/shared');
+
+    expect(list).toHaveBeenCalledWith('acme/shared', firstWatermark);
+    expect(firstProjectWrite).toHaveBeenCalledWith(
+      'acme/shared',
+      new Date('2026-12-28T00:03:00Z'),
+    );
+    expect(secondProjectWrite).toHaveBeenCalledWith(
+      'acme/shared',
+      new Date('2026-12-28T00:03:00Z'),
+    );
+
+    const restartedList = jest.fn().mockResolvedValue([]);
+    const restartedProject = {
+      listRepositoryNamesWithOwner: () => ['acme/shared'],
+      patchIssueUpdates: jest.fn(),
+      readIssueUpdateWatermark: jest.fn(() => new Date('2026-12-28T00:03:00Z')),
+      writeIssueUpdateWatermark: jest.fn(),
+    };
+    const restartedUseCase = new ConsoleListItemIssueUpdateSyncUseCase(
+      () => ({ listRecentlyUpdatedIssues: restartedList }),
+      () => [restartedProject],
+    );
+
+    await restartedUseCase.syncRepository('acme/shared');
+
+    expect(restartedList).toHaveBeenCalledWith(
+      'acme/shared',
+      new Date('2026-12-28T00:03:00Z'),
+    );
+  });
 });

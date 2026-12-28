@@ -68,8 +68,28 @@ describe('useConsoleTabData device copy and delta sync', () => {
     cleanup();
   });
 
-  it('refreshes every 60 seconds', () => {
-    expect(CONSOLE_TAB_REFRESH_INTERVAL_MS).toBe(60000);
+  it('refreshes the lists again 45 seconds after the previous refresh', async () => {
+    jest.useFakeTimers();
+    const calls: FetchCall[] = [];
+    global.fetch = serveLists(calls, () =>
+      fullPrsResponse(11, 'Updated'),
+    ) as unknown as typeof fetch;
+
+    const { unmount } = renderHook(() => useConsoleTabData('acme'));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const initialCallCount = calls.length;
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(45_000);
+    });
+
+    expect(CONSOLE_TAB_REFRESH_INTERVAL_MS).toBe(45_000);
+    expect(calls.length).toBeGreaterThan(initialCallCount);
+    unmount();
+    jest.useRealTimers();
   });
 
   it('renders the device copy before the network answers', async () => {
