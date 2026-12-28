@@ -107,7 +107,7 @@ export const buildInboundCompanyReadingPrompt = (
   names: readonly string[],
 ): string =>
   [
-    'Give the katakana reading of each company name as it is pronounced in Japanese.',
+    'Give the katakana reading of each company name as it is pronounced in Japanese. Include every plausible reading.',
     'The name is the company name without its legal form (株式会社 and similar).',
     'Use the name exactly as given in "name".',
     'Output only JSON shaped exactly as {"readings": [{"name": string, "reading": string}]}.',
@@ -138,7 +138,7 @@ const readingOfAnswer = (reading: string): string =>
 export const parseInboundCompanyReadings = (
   rawText: string,
   names: readonly string[],
-): Map<string, string> => {
+): Map<string, string[]> => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawText);
@@ -149,7 +149,7 @@ export const parseInboundCompanyReadings = (
   if (!Array.isArray(readings))
     throw new Error('Company reading returned no readings array');
   const requested = new Set(names);
-  const result = new Map<string, string>();
+  const result = new Map<string, string[]>();
   for (const entry of readings) {
     if (!isRecord(entry)) continue;
     const { name, reading } = entry;
@@ -160,7 +160,11 @@ export const parseInboundCompanyReadings = (
       !KATAKANA_READING_PATTERN.test(readingOfAnswer(reading))
     )
       continue;
-    result.set(name, readingOfAnswer(reading));
+    const normalizedReading = readingOfAnswer(reading);
+    const readingsForName = result.get(name) ?? [];
+    if (!readingsForName.includes(normalizedReading))
+      readingsForName.push(normalizedReading);
+    result.set(name, readingsForName);
   }
   return result;
 };

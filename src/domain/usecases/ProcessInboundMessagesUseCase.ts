@@ -453,7 +453,7 @@ const withMatchedKey = (tasks: CandidateTask[], key: string): CandidateTask[] =>
 
 export class ProcessInboundMessagesUseCase {
   private readonly dependencies: ProcessInboundMessagesDependencies;
-  private readonly companyReadingCache = new Map<string, string | null>();
+  private readonly companyReadingCache = new Map<string, string[] | null>();
 
   constructor(dependencies: ProcessInboundMessagesDependencies) {
     this.dependencies = {
@@ -1369,7 +1369,7 @@ export class ProcessInboundMessagesUseCase {
     names: readonly string[],
     model: string,
     usages: InboundTriageUsage[],
-  ): Promise<Map<string, string | null>> {
+  ): Promise<Map<string, string[] | null>> {
     const missingNames = names.filter(
       (name) => !this.companyReadingCache.has(name),
     );
@@ -1490,6 +1490,16 @@ export class ProcessInboundMessagesUseCase {
         );
       }
       const shortlistedNameSet = new Set(shortlistedNames);
+      const readings = await this.companyReadingsOf(
+        [...new Set([...unmatchedTranscriptNames, ...shortlistedNames])],
+        model,
+        usages,
+      );
+      const transcriptKeys = new Set(
+        unmatchedTranscriptNames.flatMap((core) =>
+          (readings.get(core) ?? []).map(companyReadingKeyOf),
+        ),
+      );
       return {
         item: {
           message: item.message,
@@ -1497,7 +1507,11 @@ export class ProcessInboundMessagesUseCase {
             baseCandidates,
             boardCorporateTasks,
             coresByIssueUrl,
-            (core) => shortlistedNameSet.has(core),
+            (core) =>
+              shortlistedNameSet.has(core) &&
+              (readings.get(core) ?? []).some((reading) =>
+                transcriptKeys.has(companyReadingKeyOf(reading)),
+              ),
           ),
         },
         usage: sumTriageUsages(usages),
@@ -1511,9 +1525,7 @@ export class ProcessInboundMessagesUseCase {
     const transcriptKeys = new Set(
       unmatchedTranscriptNames.flatMap((core) => {
         const reading = readings.get(core);
-        return reading === null || reading === undefined
-          ? []
-          : [companyReadingKeyOf(reading)];
+        return (reading ?? []).map(companyReadingKeyOf);
       }),
     );
     return {
@@ -1525,10 +1537,8 @@ export class ProcessInboundMessagesUseCase {
           coresByIssueUrl,
           (core) => {
             const reading = readings.get(core);
-            return (
-              reading !== null &&
-              reading !== undefined &&
-              transcriptKeys.has(companyReadingKeyOf(reading))
+            return (reading ?? []).some((value) =>
+              transcriptKeys.has(companyReadingKeyOf(value)),
             );
           },
         ),
