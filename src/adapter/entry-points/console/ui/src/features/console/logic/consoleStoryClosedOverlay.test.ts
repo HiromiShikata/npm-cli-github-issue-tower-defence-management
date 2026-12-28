@@ -314,6 +314,51 @@ describe('consoleStoryEntriesWithClosedOverlay', () => {
     expect(reorderedResult[1]).toBe(firstResult[0]);
   });
 
+  it.each([
+    {
+      label: 'an unrelated overlay entry is added',
+      firstOverlay: {},
+      secondOverlay: {
+        'unrelated-item': {
+          ts: 1,
+          mode: 'todo-by-human',
+          closedAtMs: 1,
+        },
+      },
+      firstGeneratedAt: null,
+      secondGeneratedAt: null,
+    },
+    {
+      label: 'the snapshot generation changes',
+      firstOverlay: {},
+      secondOverlay: {},
+      firstGeneratedAt: '2026-10-05T00:00:00.000Z',
+      secondGeneratedAt: '2026-10-05T00:00:01.000Z',
+    },
+  ])(
+    'reuses an entry when $label does not change its closed items',
+    ({
+      firstOverlay,
+      secondOverlay,
+      firstGeneratedAt,
+      secondGeneratedAt,
+    }) => {
+      const story = makeStories()[0];
+      const firstResult = consoleStoryEntriesWithClosedOverlay(
+        [story],
+        firstOverlay as ConsoleOverlay,
+        firstGeneratedAt,
+      );
+      const secondResult = consoleStoryEntriesWithClosedOverlay(
+        [story],
+        secondOverlay as ConsoleOverlay,
+        secondGeneratedAt,
+      );
+
+      expect(secondResult[0]).toBe(firstResult[0]);
+    },
+  );
+
   it('reuses processed entries without reading item fields in a new array order', () => {
     const firstStory = makeStories();
     const secondStory = makeStories({ number: 67890 });
