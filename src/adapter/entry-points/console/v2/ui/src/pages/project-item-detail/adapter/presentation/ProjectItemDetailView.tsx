@@ -1,9 +1,13 @@
 import { type ReactNode, useState } from 'react';
-import { flushSync } from 'react-dom';
 import type { Comment } from '../../../../domain/Comment';
 import { foldComments } from '../../../../domain/CommentFold';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
 import type { ScreenData } from '../../../../usecase/screenData';
+import {
+  fenceMarkerOf,
+  parseMarkdownCheckboxLine,
+  toggleMarkdownCheckbox,
+} from '../../domain/markdownCheckbox';
 import {
   buildProjectItemDetailActionViews,
   type ProjectItemDetailAction,
@@ -13,7 +17,6 @@ import {
   buildProjectItemDetailSubmitNotice,
   type ProjectItemDetailSubmitAction,
 } from '../../domain/projectItemDetailSubmitNotice';
-import { ProjectItemMarkdownEditor } from './ProjectItemMarkdownEditor';
 import { ProjectItemTitleEditor } from './ProjectItemTitleEditor';
 import './ProjectItemDetailView.css';
 
@@ -177,7 +180,16 @@ const inlineMarkdown = (text: string): ReactNode[] => {
   });
 };
 
-const markdown = (body: string): ReactNode => {
+const UNORDERED_ITEM_PATTERN = /^\s*[-*+]\s+/;
+const ORDERED_ITEM_PATTERN = /^\s*\d+[.)]\s+/;
+const LIST_ITEM_MARKER_PATTERN = /^\s*(?:[-*+]|\d+[.)])\s+/;
+
+type MarkdownCheckboxes = {
+  nextIndex: number;
+  onToggle: (checkboxIndex: number) => void;
+};
+
+const markdown = (body: string, checkboxes?: MarkdownCheckboxes): ReactNode => {
   const lines = body.replace(/\r/g, '').split('\n');
   const blocks: ReactNode[] = [];
   let index = 0;
@@ -187,11 +199,12 @@ const markdown = (body: string): ReactNode => {
       index += 1;
       continue;
     }
-    if (line.startsWith('```')) {
-      const language = line.slice(3).trim();
+    const fence = fenceMarkerOf(line);
+    if (fence !== null) {
+      const language = line.trim().slice(fence.length).trim();
       const code: string[] = [];
       index += 1;
-      while (index < lines.length && !lines[index].startsWith('```')) {
+      while (index < lines.length && !lines[index].trim().startsWith(fence)) {
         code.push(lines[index]);
         index += 1;
       }
@@ -278,23 +291,41 @@ const markdown = (body: string): ReactNode => {
       );
       continue;
     }
-    if (/^\s*[-*+]\s+/.test(line) || /^\s*\d+\.\s+/.test(line)) {
-      const ordered = /^\s*\d+\.\s+/.test(line);
+    if (UNORDERED_ITEM_PATTERN.test(line) || ORDERED_ITEM_PATTERN.test(line)) {
+      const ordered = ORDERED_ITEM_PATTERN.test(line);
       const List = ordered ? 'ol' : 'ul';
       const items: ReactNode[] = [];
       while (
         index < lines.length &&
         (ordered
-          ? /^\s*\d+\.\s+/.test(lines[index])
-          : /^\s*[-*+]\s+/.test(lines[index]))
+          ? ORDERED_ITEM_PATTERN.test(lines[index])
+          : UNORDERED_ITEM_PATTERN.test(lines[index]))
       ) {
-        items.push(
-          <li key={`${index}-${lines[index]}`}>
-            {inlineMarkdown(
-              lines[index].replace(/^\s*(?:[-*+]\s+|\d+\.\s+)/, ''),
-            )}
-          </li>,
-        );
+        const checkbox = parseMarkdownCheckboxLine(lines[index]);
+        if (checkboxes !== undefined && checkbox !== null) {
+          const checkboxIndex = checkboxes.nextIndex;
+          const onToggle = checkboxes.onToggle;
+          checkboxes.nextIndex += 1;
+          items.push(
+            <li key={`${index}-${lines[index]}`}>
+              <input
+                checked={checkbox.checked}
+                data-checkbox-index={checkboxIndex}
+                onChange={() => onToggle(checkboxIndex)}
+                type="checkbox"
+              />{' '}
+              {inlineMarkdown(checkbox.text.trimStart())}
+            </li>,
+          );
+        } else {
+          items.push(
+            <li key={`${index}-${lines[index]}`}>
+              {inlineMarkdown(
+                lines[index].replace(LIST_ITEM_MARKER_PATTERN, ''),
+              )}
+            </li>,
+          );
+        }
         index += 1;
       }
       blocks.push(<List key={`list-${index}`}>{items}</List>);
@@ -305,7 +336,9 @@ const markdown = (body: string): ReactNode => {
     while (
       index < lines.length &&
       lines[index].trim() &&
-      !/^(#{1,6})\s|^```|^> |^\s*[-*+]\s+|^\s*\d+\.\s+/.test(lines[index])
+      !/^(#{1,6})\s|^> /.test(lines[index]) &&
+      fenceMarkerOf(lines[index]) === null &&
+      !LIST_ITEM_MARKER_PATTERN.test(lines[index])
     ) {
       paragraph.push(lines[index]);
       index += 1;
@@ -331,18 +364,12 @@ const CommentPanel = ({
   comments,
   pendingComments,
   foldSettings,
-  openCommentId,
-  onEditComment,
-  onSaveComment,
-  onCancelComment,
+  onToggleCommentCheckbox,
 }: {
   comments: Comment[];
   pendingComments: Comment[];
   foldSettings: { oldestCount: number; latestCount: number };
-  openCommentId: string | null;
-  onEditComment: (commentId: string) => void;
-  onSaveComment: (commentId: string, body: string) => void;
-  onCancelComment: () => void;
+  onToggleCommentCheckbox: (commentId: string, checkboxIndex: number) => void;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const displayedComments = [
@@ -374,25 +401,20 @@ const CommentPanel = ({
           <time className="console-comment-time">
             {relativeTime(comment.createdAt)}
           </time>
-          {openCommentId === comment.commentId ? (
-            <ProjectItemMarkdownEditor
-              body={comment.body}
-              onCancel={onCancelComment}
-              onSave={(body) => onSaveComment(comment.commentId, body)}
-            />
-          ) : (
-            <>
-              <p>{markdown(comment.body)}</p>
-              <button
-                aria-label="Edit comment"
-                className="console-detail-edit-button"
-                onClick={() => onEditComment(comment.commentId)}
-                type="button"
-              >
-                Edit comment
-              </button>
-            </>
-          )}
+          <p>
+            {markdown(
+              comment.body,
+              pendingComments.some(
+                (pending) => pending.commentId === comment.commentId,
+              )
+                ? undefined
+                : {
+                    nextIndex: 0,
+                    onToggle: (checkboxIndex) =>
+                      onToggleCommentCheckbox(comment.commentId, checkboxIndex),
+                  },
+            )}
+          </p>
         </article>
       ))}
       {!expanded && folded.isFolded
@@ -437,9 +459,6 @@ export const ProjectItemDetailView = ({
   const [comment, setComment] = useState('');
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const [pendingComments, setPendingComments] = useState<Comment[]>([]);
-  const [openEditor, setOpenEditor] = useState<
-    { type: 'body' } | { type: 'comment'; commentId: string } | null
-  >(null);
   const comments = screen.itemDetail?.comments ?? [];
   const [localEdits, setLocalEdits] = useState<LocalEdits | null>(null);
   const sameScreenEdits = localEdits?.basedOn === screen ? localEdits : null;
@@ -531,6 +550,31 @@ export const ProjectItemDetailView = ({
     } else if (body !== null) {
       setComment(body);
     }
+  };
+  const toggleBodyCheckbox = (checkboxIndex: number) => {
+    const body = toggleMarkdownCheckbox(
+      localBody ?? detail.body,
+      checkboxIndex,
+    );
+    setLocalEdits({
+      basedOn: screen,
+      body,
+      commentBodies: localCommentBodies,
+    });
+    void announce({ type: 'UpdateIssueBody', body });
+  };
+  const toggleCommentCheckbox = (commentId: string, checkboxIndex: number) => {
+    const current = commentsWithLocalEdits.find(
+      (candidate) => candidate.commentId === commentId,
+    );
+    if (!current) return;
+    const body = toggleMarkdownCheckbox(current.body, checkboxIndex);
+    setLocalEdits({
+      basedOn: screen,
+      body: localBody,
+      commentBodies: { ...localCommentBodies, [commentId]: body },
+    });
+    void announce({ type: 'UpdateIssueCommentBody', commentId, body });
   };
   return (
     <article className="console-detail pb-48">
@@ -676,38 +720,12 @@ export const ProjectItemDetailView = ({
             ▸ Description
           </button>
           {descriptionExpanded ? (
-            openEditor?.type === 'body' ? (
-              <ProjectItemMarkdownEditor
-                body={detail.body}
-                onCancel={() => setOpenEditor(null)}
-                onSave={(body) => {
-                  setOpenEditor(null);
-                  setLocalEdits({
-                    basedOn: screen,
-                    body,
-                    commentBodies: localCommentBodies,
-                  });
-                  void announce({ type: 'UpdateIssueBody', body });
-                }}
-              />
-            ) : (
-              <div className="console-markdown">
-                {markdown(localBody ?? detail.body)}
-              </div>
-            )
-          ) : null}
-          {openEditor?.type !== 'body' ? (
-            <button
-              aria-label="Edit body"
-              className="console-detail-edit-button"
-              onClick={() => {
-                flushSync(() => setOpenEditor({ type: 'body' }));
-                setDescriptionExpanded(true);
-              }}
-              type="button"
-            >
-              Edit body
-            </button>
+            <div className="console-markdown">
+              {markdown(localBody ?? detail.body, {
+                nextIndex: 0,
+                onToggle: toggleBodyCheckbox,
+              })}
+            </div>
           ) : null}
         </section>
         {item.kind === 'PullRequest' && detail.pullRequest ? (
@@ -754,22 +772,7 @@ export const ProjectItemDetailView = ({
           comments={commentsWithLocalEdits}
           pendingComments={pendingComments}
           foldSettings={foldSettings}
-          openCommentId={
-            openEditor?.type === 'comment' ? openEditor.commentId : null
-          }
-          onEditComment={(commentId) =>
-            flushSync(() => setOpenEditor({ type: 'comment', commentId }))
-          }
-          onCancelComment={() => setOpenEditor(null)}
-          onSaveComment={(commentId, body) => {
-            setOpenEditor(null);
-            setLocalEdits({
-              basedOn: screen,
-              body: localBody,
-              commentBodies: { ...localCommentBodies, [commentId]: body },
-            });
-            void announce({ type: 'UpdateIssueCommentBody', commentId, body });
-          }}
+          onToggleCommentCheckbox={toggleCommentCheckbox}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <details className="console-panel" open>

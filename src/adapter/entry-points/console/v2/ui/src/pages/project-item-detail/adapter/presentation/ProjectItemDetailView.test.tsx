@@ -647,62 +647,159 @@ describe('ProjectItemDetailView editing affordances', () => {
     element.dispatchEvent(new Event('change', { bubbles: true }));
   };
 
-  it('saves an edited body for every item', async () => {
+  it('toggles a body checkbox, shows it at once and saves the whole body', async () => {
     const onSubmit = vi.fn<
       (action: ProjectItemDetailSubmitAction) => Promise<boolean>
-    >(async () => true);
-    const { container, root } = renderView(makeScreen(), onSubmit);
-    Array.from(container.querySelectorAll('button'))
-      .find((button) => button.textContent?.includes('Edit body'))
-      ?.click();
-    const editor = container.querySelector('textarea');
-    expect(editor).not.toBeNull();
+    >(() => new Promise<boolean>(() => undefined));
+    const { container, root } = renderView(
+      makeScreen({ body: '- [ ] first\n- [ ] second' }),
+      onSubmit,
+    );
+    const checkboxes = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    );
+    expect(checkboxes).toHaveLength(2);
     await act(async () => {
-      setValue(editor as HTMLTextAreaElement, 'Updated body');
-      Array.from(container.querySelectorAll('button'))
-        .find((button) => button.textContent === 'Save')
-        ?.click();
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      checkboxes[1]?.click();
     });
     expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0]?.[0]).toEqual({
       type: 'UpdateIssueBody',
-      body: 'Updated body',
+      body: '- [ ] first\n- [x] second',
+    });
+    const shown = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    ).map((checkbox) => checkbox.checked);
+    expect(shown).toEqual([false, true]);
+    root.unmount();
+    container.remove();
+  });
+
+  it('builds each toggle on the body left by the previous toggle', async () => {
+    const onSubmit = vi.fn<
+      (action: ProjectItemDetailSubmitAction) => Promise<boolean>
+    >(() => new Promise<boolean>(() => undefined));
+    const { container, root } = renderView(
+      makeScreen({ body: '- [ ] a\n- [ ] b\n- [x] c' }),
+      onSubmit,
+    );
+    const checkboxes = () =>
+      Array.from(
+        container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+      );
+    await act(async () => {
+      checkboxes()[0]?.click();
+    });
+    await act(async () => {
+      checkboxes()[1]?.click();
+    });
+    expect(onSubmit.mock.calls.map((call) => call[0])).toEqual([
+      { type: 'UpdateIssueBody', body: '- [x] a\n- [ ] b\n- [x] c' },
+      { type: 'UpdateIssueBody', body: '- [x] a\n- [x] b\n- [x] c' },
+    ]);
+    root.unmount();
+    container.remove();
+  });
+
+  it('does not render a checkbox inside a code block, and counts only the real ones', async () => {
+    const onSubmit = vi.fn<
+      (action: ProjectItemDetailSubmitAction) => Promise<boolean>
+    >(() => new Promise<boolean>(() => undefined));
+    const body = [
+      '```',
+      '- [ ] inside a code block',
+      '```',
+      '- [ ] nested parent',
+      '  - [ ] nested child',
+    ].join('\n');
+    const { container, root } = renderView(makeScreen({ body }), onSubmit);
+    const checkboxes = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    );
+    expect(checkboxes).toHaveLength(2);
+    expect(container.querySelector('pre')?.textContent).toBe(
+      '- [ ] inside a code block',
+    );
+    await act(async () => {
+      checkboxes[1]?.click();
+    });
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({
+      type: 'UpdateIssueBody',
+      body: [
+        '```',
+        '- [ ] inside a code block',
+        '```',
+        '- [ ] nested parent',
+        '  - [x] nested child',
+      ].join('\n'),
     });
     root.unmount();
     container.remove();
   });
 
-  it('saves an edited body for the selected comment', async () => {
+  it('toggles a checkbox of a comment and saves that comment body', async () => {
     const onSubmit = vi.fn<
       (action: ProjectItemDetailSubmitAction) => Promise<boolean>
-    >(async () => true);
-    const { container, root } = renderView(
-      makeScreen({ commentCount: 2 }),
-      onSubmit,
+    >(() => new Promise<boolean>(() => undefined));
+    const base = makeScreen();
+    const screen: ScreenData = {
+      ...base,
+      itemDetail: base.itemDetail
+        ? {
+            ...base.itemDetail,
+            comments: [
+              {
+                commentId: 'comment-0',
+                projectItemId: 'item',
+                author: 'owner',
+                body: 'Plain comment',
+                createdAt: new Date(0),
+              },
+              {
+                commentId: 'comment-1',
+                projectItemId: 'item',
+                author: 'owner',
+                body: '* [ ] comment task',
+                createdAt: new Date(0),
+              },
+            ],
+          }
+        : base.itemDetail,
+    };
+    const { container, root } = renderView(screen, onSubmit);
+    const toggles = Array.from(
+      container.querySelectorAll<HTMLInputElement>(
+        'article.console-comment input[type="checkbox"]',
+      ),
     );
-    const editButtons = Array.from(container.querySelectorAll('button')).filter(
-      (button) => button.getAttribute('aria-label') === 'Edit comment',
-    );
-    expect(editButtons).toHaveLength(2);
-    editButtons[1]?.click();
-    const editor = Array.from(container.querySelectorAll('textarea')).find(
-      (textarea) => textarea.value === 'Comment 1',
-    );
-    expect(editor).not.toBeUndefined();
+    expect(toggles).toHaveLength(1);
     await act(async () => {
-      setValue(editor as HTMLTextAreaElement, 'Updated comment');
-      Array.from(container.querySelectorAll('button'))
-        .find((button) => button.textContent === 'Save')
-        ?.click();
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      toggles[0]?.click();
     });
-    expect(onSubmit).toHaveBeenCalledTimes(1);
     expect(onSubmit.mock.calls[0]?.[0]).toEqual({
       type: 'UpdateIssueCommentBody',
       commentId: 'comment-1',
-      body: 'Updated comment',
+      body: '* [x] comment task',
     });
+    root.unmount();
+    container.remove();
+  });
+
+  it('has no free-text body or comment editor', () => {
+    const { container, root } = renderView(
+      makeScreen({ body: '- [ ] task', commentCount: 1 }),
+      vi.fn<(action: ProjectItemDetailSubmitAction) => Promise<boolean>>(
+        async () => true,
+      ),
+    );
+    expect(
+      container.querySelector('textarea[aria-label="Edit markdown"]'),
+    ).toBeNull();
+    expect(
+      Array.from(container.querySelectorAll('button')).some((button) =>
+        /Edit (body|comment)/.test(button.textContent ?? ''),
+      ),
+    ).toBe(false);
     root.unmount();
     container.remove();
   });
