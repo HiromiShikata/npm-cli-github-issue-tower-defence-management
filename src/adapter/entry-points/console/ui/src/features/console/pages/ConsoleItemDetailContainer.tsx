@@ -29,6 +29,7 @@ import {
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleItemDetailData } from '../hooks/useConsoleItemDetailData';
+import { useConsoleOpenedItemMediaRecord } from '../hooks/useConsoleOpenedItemMediaRecord';
 import {
   AWAITING_WORKSPACE_COMMENT_BODY,
   buildIntmuxRequest,
@@ -53,6 +54,7 @@ import {
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
 } from '../lib/consoleApi';
 import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
+import { removeConsoleOpenedItemMediaPreview } from '../lib/consoleOpenedItemMediaPreview';
 import { runWhenConsoleForegroundIdle } from '../lib/consoleRequestPriorityGate';
 import { buildImageProxyUrl } from '../lib/imageProxy';
 import {
@@ -446,6 +448,11 @@ export const ConsoleItemDetailContainer = ({
     });
   }, [item.url]);
   const detail = useConsoleItemDetailData(caches, item, tab, pjcode);
+  useEffect(() => {
+    if (!detail.bodyIsLoading && !detail.commentsAreLoading) {
+      removeConsoleOpenedItemMediaPreview();
+    }
+  }, [detail.bodyIsLoading, detail.commentsAreLoading]);
   const resolveImageProxyUrl = useCallback(
     (src: string): string => buildImageProxyUrl(src, item.url),
     [item.url],
@@ -1504,6 +1511,7 @@ export const ConsoleItemDetailContainer = ({
     [...new Set(attachmentUrls)],
     item.url,
   );
+  useConsoleOpenedItemMediaRecord(item.url);
   const currentNextActionDate =
     item.nextActionDate === null ? null : item.nextActionDate.slice(0, 10);
   const appliedReactivationTriggerOverlay =

@@ -696,6 +696,86 @@ describe('ingestInboundMessages', () => {
     );
   });
 
+  it('records the owed label before committing the processed key on the work-not-needed path', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures([
+      {
+        messageId: 'm1',
+        channel: 'gmail',
+        conversationId: 't1',
+        senderAddress: 'sender@example.com',
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 's',
+        body: 'b',
+        labelIds: [],
+        isSentByMailbox: false,
+      },
+    ]);
+    const serveStateFilePath = path.join(directory, 'serve-state.json');
+    addServeSection(configFilePath, serveStateFilePath);
+    fs.writeFileSync(serveStateFilePath, JSON.stringify(emptyServeState()));
+    const skillsDirectoryPath = path.join(directory, 'skills');
+    fs.mkdirSync(skillsDirectoryPath);
+    fs.mkdirSync(path.join(skillsDirectoryPath, 'fixture-skill'));
+    fs.writeFileSync(
+      path.join(skillsDirectoryPath, 'fixture-skill', 'SKILL.md'),
+      'description: duties from skill',
+    );
+    fs.appendFileSync(
+      configFilePath,
+      [
+        '\n  workNeedGate:',
+        '    model: claude-haiku-5-5',
+        `    skillsDirectoryPath: ${skillsDirectoryPath}`,
+        '',
+      ].join('\n'),
+    );
+    const triageRunner = commandRunnerForNewTasks(['m1'], 'ignore');
+    const runCommand = jest.fn(async (command: string, args: string[]) => {
+      if (command === 'claude' && isWorkNeedGateCall(args))
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            result: JSON.stringify({
+              workNeeded: false,
+              duty: 'none',
+              reason: 'Reason from gate',
+              category: 'ignore',
+            }),
+            usage: { input_tokens: 1, output_tokens: 2 },
+          }),
+          stderr: '',
+        };
+      return triageRunner.runCommand(command, args);
+    });
+    let serveStateAtProcessedCommit: unknown = null;
+    const processed = new Set<string>();
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: async (key) => processed.has(key),
+      markProcessed: async (keys) => {
+        if (keys.includes('gmail:m1'))
+          serveStateAtProcessedCommit = JSON.parse(
+            fs.readFileSync(serveStateFilePath, 'utf8'),
+          );
+        keys.forEach((key) => processed.add(key));
+      },
+    };
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      { runCommand, spawnInteractive: () => undefined },
+      processedStateRepository,
+    );
+
+    expect(processed).toEqual(new Set(['gmail:m1']));
+    expect(serveStateAtProcessedCommit).toEqual(
+      expect.objectContaining({
+        gmailPendingLabels: [
+          expect.objectContaining({ messageId: 'm1', labelName: 'no-action' }),
+        ],
+      }),
+    );
+  });
+
   it('does not create a missing serve state file for a rate-limit-free message', async () => {
     const { configFilePath, messagesFilePath } = writeFixtures([
       {

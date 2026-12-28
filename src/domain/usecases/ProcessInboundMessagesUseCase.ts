@@ -836,6 +836,10 @@ export class ProcessInboundMessagesUseCase {
                   category: 'record',
                 });
 
+                input.onBeforeProcessedMark?.(
+                  messageKey,
+                  outcomesOfMessage(outcomes, messageKey),
+                );
                 await state.markProcessed([messageKey]);
                 notifyMessageSucceeded(messageKey);
                 continue;
@@ -858,6 +862,10 @@ export class ProcessInboundMessagesUseCase {
                   });
                   outcomes.push({ messageKey, outcome: 'ignored' });
                 }
+                input.onBeforeProcessedMark?.(
+                  messageKey,
+                  outcomesOfMessage(outcomes, messageKey),
+                );
                 await state.markProcessed([messageKey]);
                 notifyMessageSucceeded(messageKey);
                 continue;
