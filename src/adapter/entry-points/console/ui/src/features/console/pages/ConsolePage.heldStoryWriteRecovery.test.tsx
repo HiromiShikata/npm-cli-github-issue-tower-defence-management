@@ -173,7 +173,7 @@ const renderStories = async (state: FetchState): Promise<ReturnType<typeof rende
   installFetch(state);
   window.history.replaceState({}, '', '/projects/demo/stories');
   const view = render(<ConsolePage />);
-  await waitFor(() => expect(view.getByText('Existing story')).toBeInTheDocument());
+  await waitFor(() => expect(view.getByRole('button', { name: 'Sort by color' })).toBeInTheDocument());
   return view;
 };
 
@@ -317,6 +317,7 @@ describe('ConsolePage story write recovery', () => {
     expect(secondView.getByText('Offline renamed story')).toBeInTheDocument();
     expect(secondView.getByText('Offline story description')).toBeInTheDocument();
     expect(secondView.getByText('Offline added story')).toBeInTheDocument();
+    expect(secondView.queryByText('Existing story')).toBeNull();
   });
 
   it('removes a held story write after a definitive delivery rejection and restores the server list', async () => {
