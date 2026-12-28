@@ -52,7 +52,10 @@ jest.mock('ky', () => ({
   __esModule: true,
 }));
 
-import { RestIssueRepository } from './RestIssueRepository';
+import {
+  RestIssueCreationError,
+  RestIssueRepository,
+} from './RestIssueRepository';
 import { LocalStorageRepository } from '../LocalStorageRepository';
 import { Issue } from '../../../domain/entities/Issue';
 import { GitHubRateLimitError } from './githubRateLimitRetry';
@@ -499,6 +502,79 @@ describe('RestIssueRepository', () => {
       expect(rateLimitLog).toContain('remaining=4999');
       consoleLogSpy.mockRestore();
     });
+
+    it.each([
+      {
+        response: new Response('API rate limit exceeded', {
+          status: 403,
+          headers: {
+            'x-ratelimit-remaining': '0',
+            'x-ratelimit-reset': '1725547200',
+          },
+        }),
+        expectedResetAt: new Date(1725547200 * 1000).toISOString(),
+        caseName: 'primary rate limit response',
+      },
+      {
+        response: new Response('API rate limit exceeded', {
+          status: 429,
+          headers: { 'retry-after': '60' },
+        }),
+        expectedResetAt: null,
+        caseName: 'retry-after rate limit response',
+      },
+    ])(
+      'surfaces a GitHubRateLimitError for a $caseName from createNewIssue',
+      async ({ response, expectedResetAt }) => {
+        global.fetch = jest.fn().mockResolvedValue(response);
+
+        const creation = restIssueRepository.createNewIssue(
+          'HiromiShikata',
+          'test-repository',
+          'rate-limited issue',
+          'body',
+          [],
+          [],
+        );
+
+        await expect(creation).rejects.toBeInstanceOf(GitHubRateLimitError);
+        await expect(creation).rejects.toMatchObject({
+          rateLimitResetAt: expectedResetAt,
+        });
+      },
+    );
+
+    it.each([
+      {
+        response: new Response('Resource not accessible by integration', {
+          status: 403,
+        }),
+        caseName: 'forbidden response without rate-limit signals',
+      },
+      {
+        response: new Response('Validation Failed', { status: 422 }),
+        caseName: 'unprocessable response',
+      },
+    ])(
+      'keeps a $caseName as RestIssueCreationError from createNewIssue',
+      async ({ response }) => {
+        global.fetch = jest.fn().mockResolvedValue(response);
+
+        const creation = restIssueRepository.createNewIssue(
+          'HiromiShikata',
+          'test-repository',
+          'failed issue',
+          'body',
+          [],
+          [],
+        );
+
+        await expect(creation).rejects.toBeInstanceOf(RestIssueCreationError);
+        await expect(creation).rejects.toMatchObject({
+          status: response.status,
+        });
+      },
+    );
 
     it('throws for owner or repo containing URL-unsafe characters', async () => {
       await expect(
