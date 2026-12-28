@@ -41,6 +41,7 @@ import {
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
   candidateSearchTermsOf,
+  firstPhoneNumberOf,
   isCallNoticeInboundMessage,
   platformIdentifierTermsOf,
   namedSubjectCounterpartyTermsOf,
@@ -1406,13 +1407,79 @@ export class ProcessInboundMessagesUseCase {
         ),
       ),
     );
+    const keyTermIssueUrls = new Set<string>();
+    const senderLocalPart =
+      message.senderAddress.match(/^([^@\s]+)@/)?.[1]?.toLowerCase() ?? '';
+    const roleSenderPrefixes = [
+      'info',
+      'noreply',
+      'no-reply',
+      'no_reply',
+      'donotreply',
+      'marketing',
+      'newsletter',
+      'notification',
+      'notice',
+      'contact',
+      'system',
+      'token',
+      'accounting',
+      'support',
+    ];
+    const isRoleSender = roleSenderPrefixes.some(
+      (prefix) =>
+        senderLocalPart === prefix ||
+        new RegExp(`^${prefix.replace('-', '\\-')}[-_.+]`).test(
+          senderLocalPart,
+        ),
+    );
+    const isKeySenderAddress =
+      message.senderAddress.trim() !== '' &&
+      !isRoleSender &&
+      !/^List-Unsubscribe:/m.test(message.originalHeaderText ?? '') &&
+      !ownMailboxDomains.some(
+        (domain) =>
+          domain.toLowerCase() ===
+          message.senderAddress.split('@').at(-1)?.toLowerCase(),
+      );
+    const isCorporateName = (term: string): boolean =>
+      /(?:株式会社|有限会社|合同会社)/.test(term);
+    const leadingSubjectOrganisation = message.subject.match(
+      /^(?:【([^】]*)】|\[([^\]]*)\])/,
+    );
+    const keySearchTerm = (term: string): boolean => {
+      if (term === trackerKey || term === firstPhoneNumberOf(message))
+        return true;
+      if (platformIdentifierTermsOf(message).includes(term)) return true;
+      if (term.toLowerCase() === message.senderAddress.toLowerCase())
+        return isKeySenderAddress;
+      if (isCorporateName(term)) return true;
+      if (
+        leadingSubjectOrganisation !== null &&
+        term ===
+          (leadingSubjectOrganisation[1] ?? leadingSubjectOrganisation[2])
+      )
+        return true;
+      return false;
+    };
+    const markKeyTermCandidates = (
+      tasks: readonly CandidateTask[],
+      term: string,
+    ): CandidateTask[] => {
+      if (keySearchTerm(term))
+        for (const task of tasks) keyTermIssueUrls.add(task.issueUrl);
+      return [...tasks];
+    };
     const trackerKeyMatches = async (): Promise<CandidateTask[]> =>
       isDeliveryFailure || trackerKey === null
         ? []
-        : this.dependencies.taskRepository.searchOpenTasksMentioning(
-            project.taskRepository,
+        : markKeyTermCandidates(
+            await this.dependencies.taskRepository.searchOpenTasksMentioning(
+              project.taskRepository,
+              trackerKey,
+              { includeTitle: true },
+            ),
             trackerKey,
-            { includeTitle: true },
           );
     const bodyOnlyPlatformIdentifierTerms = identifiers.filter(
       (identifier) => !subjectPlatformIdentifierTerms.includes(identifier),
@@ -1465,6 +1532,8 @@ export class ProcessInboundMessagesUseCase {
     };
     const identifierCandidates = async (): Promise<CandidateTask[]> => {
       const matches = await identifierMatches();
+      for (const task of [...matches.subject, ...matches.body])
+        keyTermIssueUrls.add(task.issueUrl);
       return eligibleCandidatesOf(
         trackerKey,
         await conversationScopedCandidatesOf(
@@ -1478,8 +1547,11 @@ export class ProcessInboundMessagesUseCase {
     const counterpartyMatches = async (): Promise<CandidateTask[]> =>
       isDeliveryFailure || terms.counterpartyTerm === null
         ? []
-        : this.dependencies.taskRepository.searchOpenTasksMentioning(
-            project.taskRepository,
+        : markKeyTermCandidates(
+            await this.dependencies.taskRepository.searchOpenTasksMentioning(
+              project.taskRepository,
+              terms.counterpartyTerm,
+            ),
             terms.counterpartyTerm,
           );
     let extraTermMatchesCache: CandidateTask[] | null = null;
@@ -1488,7 +1560,7 @@ export class ProcessInboundMessagesUseCase {
       if (isDeliveryFailure || terms.extraTerm === null)
         extraTermMatchesCache = [];
       else if (isCallNotice)
-        extraTermMatchesCache =
+        extraTermMatchesCache = markKeyTermCandidates(
           await this.dependencies.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
             terms.extraTerm,
@@ -1496,13 +1568,17 @@ export class ProcessInboundMessagesUseCase {
               includeComments: true,
               includeInboundWrittenComments: true,
             },
-          );
+          ),
+          terms.extraTerm,
+        );
       else
-        extraTermMatchesCache =
+        extraTermMatchesCache = markKeyTermCandidates(
           await this.dependencies.taskRepository.searchOpenTasksMentioning(
             project.taskRepository,
             terms.extraTerm,
-          );
+          ),
+          terms.extraTerm,
+        );
       return extraTermMatchesCache;
     };
     const conversationKey =
@@ -1525,8 +1601,41 @@ export class ProcessInboundMessagesUseCase {
     const senderFollowUpCandidates = async (): Promise<CandidateTask[]> => {
       const taskRepository = this.dependencies.taskRepository;
       const nextActionRepository = this.dependencies.nextActionRepository;
-      if (nextActionRepository?.findIssueUrlsWithNextActionSet === undefined)
-        return [];
+      if (nextActionRepository?.findIssueUrlsWithNextActionSet === undefined) {
+        if (
+          message.channel !== 'gmail' ||
+          message.senderDisplayName === null ||
+          message.senderDisplayName.trim() === '' ||
+          message.senderAddress.trim() === ''
+        )
+          return [];
+        const senderAddressTasks = markKeyTermCandidates(
+          await (taskRepository.searchOpenTasksRecordingSender === undefined
+            ? taskRepository.searchOpenTasksMentioning(
+                project.taskRepository,
+                message.senderAddress,
+                { includeComments: true },
+              )
+            : taskRepository.searchOpenTasksRecordingSender(
+                project.taskRepository,
+                message.senderAddress,
+              )),
+          message.senderAddress,
+        );
+        const senderTermTasks = await Promise.all(
+          senderFollowUpSearchTermsOf(message).map(async (term) =>
+            markKeyTermCandidates(
+              await taskRepository.searchOpenTasksMentioning(
+                project.taskRepository,
+                term,
+                { includeComments: true },
+              ),
+              term,
+            ),
+          ),
+        );
+        return mergeCandidateTasks(senderAddressTasks, ...senderTermTasks);
+      }
       try {
         const senderSearchTerms = senderFollowUpSearchTermsOf(message);
         const senderTaskGroups: CandidateTask[][] = [];
@@ -1535,19 +1644,22 @@ export class ProcessInboundMessagesUseCase {
           message.senderAddress.trim() !== ''
         )
           senderTaskGroups.push(
-            await taskRepository.searchOpenTasksRecordingSender(
-              project.taskRepository,
+            markKeyTermCandidates(
+              await taskRepository.searchOpenTasksRecordingSender(
+                project.taskRepository,
+                message.senderAddress,
+              ),
               message.senderAddress,
             ),
           );
         senderTaskGroups.push(
           ...(await Promise.all(
             senderSearchTerms.map((term) =>
-              taskRepository.searchOpenTasksMentioning(
-                project.taskRepository,
-                term,
-                { includeComments: true },
-              ),
+              taskRepository
+                .searchOpenTasksMentioning(project.taskRepository, term, {
+                  includeComments: true,
+                })
+                .then((tasks) => markKeyTermCandidates(tasks, term)),
             ),
           )),
         );
@@ -1559,15 +1671,13 @@ export class ProcessInboundMessagesUseCase {
         const subjectCounterpartyTasks = (
           await Promise.all(
             waitingFollowUpTerms.map((term) =>
-              taskRepository.searchOpenTasksMentioning(
-                project.taskRepository,
-                term,
-                {
+              taskRepository
+                .searchOpenTasksMentioning(project.taskRepository, term, {
                   includeTitle: true,
                   includeComments: true,
                   matchAsCounterpartyName: true,
-                },
-              ),
+                })
+                .then((tasks) => markKeyTermCandidates(tasks, term)),
             ),
           )
         ).flat();
@@ -1885,6 +1995,10 @@ export class ProcessInboundMessagesUseCase {
       const taskRepository = this.dependencies.taskRepository;
       const gatedTasks: CandidateTask[] = [];
       for (const task of tasks) {
+        if (keyTermIssueUrls.has(task.issueUrl)) {
+          gatedTasks.push(task);
+          continue;
+        }
         const candidateTaskText = {
           issueUrl: task.issueUrl,
           title: task.title,
