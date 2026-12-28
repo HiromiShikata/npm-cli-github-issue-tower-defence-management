@@ -17,6 +17,11 @@ import { ProjectItemMarkdownEditor } from './ProjectItemMarkdownEditor';
 import { ProjectItemTitleEditor } from './ProjectItemTitleEditor';
 import './ProjectItemDetailView.css';
 
+type LocalEdits = {
+  basedOn: ScreenData;
+  body: string | null;
+  commentBodies: Record<string, string>;
+};
 export type ProjectItemDetailViewProps = {
   screen: ScreenData;
   projectItemId: string;
@@ -436,6 +441,15 @@ export const ProjectItemDetailView = ({
     { type: 'body' } | { type: 'comment'; commentId: string } | null
   >(null);
   const comments = screen.itemDetail?.comments ?? [];
+  const [localEdits, setLocalEdits] = useState<LocalEdits | null>(null);
+  const sameScreenEdits = localEdits?.basedOn === screen ? localEdits : null;
+  const localBody = sameScreenEdits?.body ?? null;
+  const localCommentBodies = sameScreenEdits?.commentBodies ?? {};
+  const commentsWithLocalEdits = comments.map((comment) =>
+    localCommentBodies[comment.commentId] === undefined
+      ? comment
+      : { ...comment, body: localCommentBodies[comment.commentId] },
+  );
   const [descriptionExpanded, setDescriptionExpanded] = useState(
     comments.length === 0,
   );
@@ -668,11 +682,18 @@ export const ProjectItemDetailView = ({
                 onCancel={() => setOpenEditor(null)}
                 onSave={(body) => {
                   setOpenEditor(null);
+                  setLocalEdits({
+                    basedOn: screen,
+                    body,
+                    commentBodies: localCommentBodies,
+                  });
                   void announce({ type: 'UpdateIssueBody', body });
                 }}
               />
             ) : (
-              <div className="console-markdown">{markdown(detail.body)}</div>
+              <div className="console-markdown">
+                {markdown(localBody ?? detail.body)}
+              </div>
             )
           ) : null}
           {openEditor?.type !== 'body' ? (
@@ -730,7 +751,7 @@ export const ProjectItemDetailView = ({
           </section>
         ) : null}
         <CommentPanel
-          comments={comments}
+          comments={commentsWithLocalEdits}
           pendingComments={pendingComments}
           foldSettings={foldSettings}
           openCommentId={
@@ -742,6 +763,11 @@ export const ProjectItemDetailView = ({
           onCancelComment={() => setOpenEditor(null)}
           onSaveComment={(commentId, body) => {
             setOpenEditor(null);
+            setLocalEdits({
+              basedOn: screen,
+              body: localBody,
+              commentBodies: { ...localCommentBodies, [commentId]: body },
+            });
             void announce({ type: 'UpdateIssueCommentBody', commentId, body });
           }}
         />
