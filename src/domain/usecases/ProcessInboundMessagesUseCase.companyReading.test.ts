@@ -162,9 +162,10 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
 
     expect(fakes.listOpenBoardTasks).toHaveBeenCalledWith(project);
     expect(
-      promptsOf(fakes.runTriage).some((prompt) =>
-        prompt.includes('shares name: 見本鉄工') &&
-        prompt.includes('read the same as サクラダ'),
+      promptsOf(fakes.runTriage).some(
+        (prompt) =>
+          prompt.includes('shares name: 見本鉄工') &&
+          prompt.includes('read the same as サクラダ'),
       ),
     ).toBe(true);
     expect(fakes.commentOnTask).toHaveBeenCalledWith(
