@@ -139,6 +139,13 @@ const run = async (
   };
 };
 
+const promptsOf = (runTriage: { mock: { calls: unknown[][] } }): string[] =>
+  runTriage.mock.calls.map(([call]) =>
+    typeof call === 'object' && call !== null && 'prompt' in call
+      ? String(call.prompt)
+      : '',
+  );
+
 describe('ProcessInboundMessagesUseCase company name reading match', () => {
   it('offers the open board task whose company name reads the same and records the voicemail there when the triage judges the same matter', async () => {
     const fakes = await run({
@@ -147,11 +154,11 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
     });
 
     expect(fakes.listOpenBoardTasks).toHaveBeenCalledWith(project);
-    expect(fakes.runTriage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        prompt: expect.stringContaining('shares name: 見本鉄工'),
-      }),
-    );
+    expect(
+      promptsOf(fakes.runTriage).some((prompt) =>
+        prompt.includes('shares name: 見本鉄工'),
+      ),
+    ).toBe(true);
     expect(fakes.commentOnTask).toHaveBeenCalledWith(
       sameCompanyTask.issueUrl,
       expect.any(String),
@@ -193,21 +200,21 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
         call.prompt.includes('shortlist'),
       ),
     ).toBe(true);
-    expect(fakes.runTriage).not.toHaveBeenCalledWith(
-      expect.objectContaining({
-        prompt: expect.stringContaining('Give the katakana reading'),
-      }),
-    );
-    expect(fakes.runTriage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        prompt: expect.stringContaining('shares name: 見本鉄工'),
-      }),
-    );
-    expect(fakes.runTriage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        prompt: expect.stringContaining(duplicateSameCompanyTask.issueUrl),
-      }),
-    );
+    expect(
+      promptsOf(fakes.runTriage).some((prompt) =>
+        prompt.includes('Give the katakana reading'),
+      ),
+    ).toBe(false);
+    expect(
+      promptsOf(fakes.runTriage).some((prompt) =>
+        prompt.includes('shares name: 見本鉄工'),
+      ),
+    ).toBe(true);
+    expect(
+      promptsOf(fakes.runTriage).some((prompt) =>
+        prompt.includes(duplicateSameCompanyTask.issueUrl),
+      ),
+    ).toBe(true);
     expect(fakes.commentOnTask).toHaveBeenCalledWith(
       sameCompanyTask.issueUrl,
       expect.any(String),
