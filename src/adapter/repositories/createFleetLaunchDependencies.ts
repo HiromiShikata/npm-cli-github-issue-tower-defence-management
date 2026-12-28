@@ -4,7 +4,7 @@ import {
   defaultWorkerLaunchRecordDirectoryPath,
   FileSystemWorkerLaunchRecordRepository,
 } from './FileSystemWorkerLaunchRecordRepository';
-import { SshWorkerHostStateRepository } from './SshWorkerHostStateRepository';
+import { SshWorkerLaunchLivenessRepository } from './SshWorkerLaunchLivenessRepository';
 
 export const createFleetLaunchDependencies = (
   localCommandRunner: LocalCommandRunner,
@@ -12,7 +12,7 @@ export const createFleetLaunchDependencies = (
   workerLaunchRecordRepository: new FileSystemWorkerLaunchRecordRepository(
     defaultWorkerLaunchRecordDirectoryPath(),
   ),
-  workerHostStateRepository: new SshWorkerHostStateRepository(
+  workerLaunchLivenessRepository: new SshWorkerLaunchLivenessRepository(
     localCommandRunner,
   ),
 });

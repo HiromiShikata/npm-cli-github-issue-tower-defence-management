@@ -1744,12 +1744,14 @@ export class StartPreparationUseCase {
         let spawnResult;
         let workerLaunchRecordCreated = false;
         try {
-          await this.createWorkerLaunchRecord({
-            launchId: awLaunchId,
-            issueUrl: issue.url,
-            oauthTokenName: selectedTokenName,
-          });
-          workerLaunchRecordCreated = true;
+          if (this.workerLaunchRecordRepository !== null) {
+            await this.createWorkerLaunchRecord({
+              launchId: awLaunchId,
+              issueUrl: issue.url,
+              oauthTokenName: selectedTokenName,
+            });
+            workerLaunchRecordCreated = true;
+          }
           spawnResult = await this.localCommandRunner.runCommand(
             'aw',
             awArgs,
@@ -1773,7 +1775,9 @@ export class StartPreparationUseCase {
           return;
         }
         if (spawnResult.exitCode !== 0) {
-          await this.settleWorkerLaunchRecord(awLaunchId, 'notStarted');
+          if (this.workerLaunchRecordRepository !== null) {
+            await this.settleWorkerLaunchRecord(awLaunchId, 'notStarted');
+          }
           if (
             spawnResult.exitCode ===
             AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED

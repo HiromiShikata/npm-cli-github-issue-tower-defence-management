@@ -11,8 +11,8 @@ import {
 import {
   WorkerHost,
   WorkerHostAwLaunch,
-  WorkerHostState,
-} from './adapter-interfaces/WorkerHostStateRepository';
+  WorkerHostLivenessReading,
+} from './adapter-interfaces/WorkerLaunchLivenessRepository';
 
 const PROJECT_URL = 'https://github.com/orgs/user/projects/1';
 const ISSUE_URL = 'https://github.com/user/repo/issues/10';
@@ -137,8 +137,10 @@ const awLaunch = (
 });
 
 const reachable = (
-  overrides: Partial<Extract<WorkerHostState, { kind: 'reachable' }>> = {},
-): WorkerHostState => ({
+  overrides: Partial<
+    Extract<WorkerHostLivenessReading, { kind: 'reachable' }>
+  > = {},
+): WorkerHostLivenessReading => ({
   kind: 'reachable',
   bootId: BOOT_CURRENT,
   nowEpochSeconds: NOW,
@@ -147,7 +149,7 @@ const reachable = (
   ...overrides,
 });
 
-const unreachable: WorkerHostState = {
+const unreachable: WorkerHostLivenessReading = {
   kind: 'unknown',
   reason: 'ssh exited with 255',
 };
@@ -170,7 +172,7 @@ type Harness = {
   statusWrites: Array<{ issueUrl: string; statusId: string }>;
   comments: string[];
   records: Map<string, WorkerLaunchRecord>;
-  hostStates: Map<string, WorkerHostState>;
+  hostStates: Map<string, WorkerHostLivenessReading>;
   hostReadCount: { value: number };
   commandRunnerCalls: { value: number };
   setPriorComments: (comments: string[]) => void;
@@ -186,7 +188,7 @@ const createHarness = (initialRecords: WorkerLaunchRecord[]): Harness => {
   const statusWrites: Array<{ issueUrl: string; statusId: string }> = [];
   const comments: string[] = [];
   const records = new Map(initialRecords.map((r) => [r.launchId, r]));
-  const hostStates = new Map<string, WorkerHostState>();
+  const hostStates = new Map<string, WorkerHostLivenessReading>();
   const hostReadCount = { value: 0 };
   const commandRunnerCalls = { value: 0 };
   let priorComments: string[] = [];
@@ -251,8 +253,8 @@ const createHarness = (initialRecords: WorkerLaunchRecord[]): Harness => {
         records.set(launchId, { ...current, settlement });
       },
     },
-    workerHostStateRepository: {
-      readWorkerHostState: async (host: WorkerHost) => {
+    workerLaunchLivenessRepository: {
+      readLaunchLiveness: async (host: WorkerHost) => {
         hostReadCount.value++;
         return hostStates.get(host.name) ?? unreachable;
       },

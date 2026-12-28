@@ -44,19 +44,19 @@ import {
 import { WorkerLaunchRecordRepository } from './adapter-interfaces/WorkerLaunchRecordRepository';
 import {
   WorkerHost,
-  WorkerHostState,
-  WorkerHostStateRepository,
-} from './adapter-interfaces/WorkerHostStateRepository';
+  WorkerHostLivenessReading,
+  WorkerLaunchLivenessRepository,
+} from './adapter-interfaces/WorkerLaunchLivenessRepository';
 import { WorkerLaunchRecord } from '../entities/WorkerLaunchRecord';
 
 export type FleetLaunchDependencies = {
   workerLaunchRecordRepository: WorkerLaunchRecordRepository;
-  workerHostStateRepository: WorkerHostStateRepository;
+  workerLaunchLivenessRepository: WorkerLaunchLivenessRepository;
 };
 
 type FleetJudgementContext = {
   configuredHostNames: string[];
-  hostStates: ReadonlyMap<string, WorkerHostState>;
+  hostStates: ReadonlyMap<string, WorkerHostLivenessReading>;
   latestRecordByIssueUrl: ReadonlyMap<string, WorkerLaunchRecord>;
   workerLaunchRecordRepository: WorkerLaunchRecordRepository;
 };
@@ -465,12 +465,12 @@ export class RevertOrphanedPreparationUseCase {
     ) {
       return null;
     }
-    const hostStates = new Map<string, WorkerHostState>();
+    const hostStates = new Map<string, WorkerHostLivenessReading>();
     for (const host of params.workerHosts) {
       try {
         hostStates.set(
           host.name,
-          await this.fleetLaunch.workerHostStateRepository.readWorkerHostState(
+          await this.fleetLaunch.workerLaunchLivenessRepository.readLaunchLiveness(
             host,
           ),
         );

@@ -223,6 +223,9 @@ const harnessCreate = () => {
   };
 };
 
+const awLaunchIdPattern: unknown =
+  expect.stringMatching(/^[0-9A-Za-z-]{8,64}$/);
+
 describe('StartPreparationUseCase.run launch across several stories with the sleep function as the eighth constructor argument', () => {
   let consoleSpies: jest.SpyInstance[];
 
@@ -271,6 +274,7 @@ describe('StartPreparationUseCase.run launch across several stories with the sle
         branchArgument: `i${topRankedStoryIssue.number}`,
         options: {
           env: {
+            AW_LAUNCH_ID: awLaunchIdPattern,
             CLAUDE_CODE_OAUTH_TOKEN: SPAWN_TOKEN,
             ANTHROPIC_BASE_URL: PROXY_BASE_URL,
           },
