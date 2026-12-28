@@ -1,5 +1,6 @@
 import {
   ComposeDashboardInput,
+  ComposeDashboardMachineStatus,
   ComposeDashboardRemoteMachine,
   ComposeDashboardUseCase,
   formatMachineStatusLines,
@@ -7,17 +8,24 @@ import {
 
 const composedAtMs = Date.parse('2026-11-29T13:17:00Z');
 
-const mainLoad: [number, number, number] = [5, 16, 29];
-const mainStatus = {
+const mainStatus: ComposeDashboardMachineStatus = {
   memPct: 43,
   cpuPct: 51,
   diskPct: 78,
   disks: [{ title: 'S', pct: 53 }],
-  load: mainLoad,
+  load: [5, 16, 29],
   cycleMinutes: 0,
   diskWaitProcessCount: 4,
   swapUsedPercent: 20,
-};
+  hostname: '202603.example.com',
+  capturedAtMs: composedAtMs,
+  runqueue: {
+    epochSeconds: composedAtMs / 1000 - 1,
+    minPerCpu: 0,
+    avgPerCpu: 1,
+  },
+  ioPressureSome60: 1,
+} as ComposeDashboardMachineStatus;
 
 const reachableWorker: ComposeDashboardRemoteMachine = {
   name: 'worker-a',
@@ -28,45 +36,35 @@ const reachableWorker: ComposeDashboardRemoteMachine = {
   load: [33, 78, 75],
   diskWaitProcessCount: 6,
   swapUsedPercent: 40,
-};
+  hostname: '202610.example.com',
+  capturedAtMs: composedAtMs,
+  runqueue: {
+    epochSeconds: composedAtMs / 1000 - 1,
+    minPerCpu: 0,
+    avgPerCpu: 1,
+  },
+  ioPressureSome60: 1,
+} as ComposeDashboardRemoteMachine;
 
 describe('formatMachineStatusLines remote machine table', () => {
-  it('renders the main row with the fixed header and S disk column', () => {
-    expect(formatMachineStatusLines(mainStatus, null, composedAtMs)).toEqual([
-      '29 13:17    M  C  D  S cy LA       dw sw',
-      '🟡main     43 51 78 53  0  5 16 29  4 20',
-    ]);
-  });
-
-  it('pins the layout of a main-only machine status without disks', () => {
-    const mainStatusWithoutDisks = {
-      memPct: 43,
-      cpuPct: 51,
-      diskPct: 78,
-      load: mainLoad,
-      cycleMinutes: 0,
-      diskWaitProcessCount: 4,
-      swapUsedPercent: 20,
-    };
-    expect(
-      formatMachineStatusLines(mainStatusWithoutDisks, null, composedAtMs),
-    ).toEqual([
-      '29 13:17  M  C  D  S cy LA       dw sw',
-      '🟡main   43 51 78  -  0  5 16 29  4 20',
-    ]);
-  });
-
-  it('renders a reachable remote row and pads names to the widest row', () => {
+  it('renders the local and remote rows with hostname labels and the approved columns', () => {
     expect(
       formatMachineStatusLines(mainStatus, [reachableWorker], composedAtMs),
     ).toEqual([
-      '29 13:17    M  C  D  S cy LA       dw sw',
-      '🟡main     43 51 78 53  0  5 16 29  4 20',
-      '🔴worker-a 23 61 69  -  - 33 78 75  6 40',
+      '13:17   M  D  S  LA         rn ra io',
+      '🟡2603 43 78 53  5 16 29  0  1  1',
+      '🟢2610 23 69  - 33 78 75  0  1  1',
     ]);
   });
 
-  it('renders an unreachable remote as a forced-red row of placeholders', () => {
+  it('renders a missing local status with the approved placeholders', () => {
+    expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
+      '13:17   M  D  S  LA         rn ra io',
+      '🔴-     ?  ?  ?   ?   ?   ?  -  -  -',
+    ]);
+  });
+
+  it('renders unreachable remote runqueue and pressure values as dashes', () => {
     expect(
       formatMachineStatusLines(
         mainStatus,
@@ -74,80 +72,49 @@ describe('formatMachineStatusLines remote machine table', () => {
           {
             ...reachableWorker,
             reachable: false,
+            hostname: null,
             memPct: null,
             cpuPct: null,
             diskPct: null,
             load: null,
-          },
+            runqueue: null,
+            ioPressureSome60: null,
+          } as ComposeDashboardRemoteMachine,
         ],
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17    M  C  D  S cy LA       dw sw',
-      '🟡main     43 51 78 53  0  5 16 29  4 20',
-      '🔴worker-a  ?  ?  ?  ?  ?  ?  ?  ?  ?  ?',
+      '13:17   M  D  S  LA         rn ra io',
+      '🟡2603 43 78 53  5 16 29  0  1  1',
+      '🔴work ?  ?  -   ?   ?   ?  -  -  -',
     ]);
   });
 
-  it('applies red and yellow thresholds, rounds loads, and caps values at 99', () => {
+  it('uses the runqueue and pressure values rather than the removed columns', () => {
     expect(
       formatMachineStatusLines(
         {
+          ...mainStatus,
           memPct: 100,
-          cpuPct: 80,
-          diskPct: 1,
-          load: [4.5, 1.5, 2.5],
-          cycleMinutes: null,
-          diskWaitProcessCount: null,
-          swapUsedPercent: null,
-        },
+          runqueue: {
+            epochSeconds: composedAtMs / 1000 - 1,
+            minPerCpu: 4,
+            avgPerCpu: 4.5,
+          },
+          ioPressureSome60: 2.5,
+        } as ComposeDashboardMachineStatus,
         null,
         composedAtMs,
       ),
     ).toEqual([
-      '29 13:17  M  C  D  S cy LA       dw sw',
-      '🔴main   99 80  1  -  -  4  2  2  ?  ?',
-    ]);
-  });
-
-  it.each([
-    { diskWaitProcessCount: 4, swapUsedPercent: 49, dot: '🟢' },
-    { diskWaitProcessCount: 5, swapUsedPercent: 49, dot: '🟡' },
-    { diskWaitProcessCount: 9, swapUsedPercent: 50, dot: '🟡' },
-    { diskWaitProcessCount: 10, swapUsedPercent: 0, dot: '🔴' },
-    { diskWaitProcessCount: 0, swapUsedPercent: 90, dot: '🔴' },
-  ])(
-    'colours disk-wait and swap thresholds',
-    ({ diskWaitProcessCount, swapUsedPercent, dot }) => {
-      const [row] = formatMachineStatusLines(
-        {
-          memPct: 0,
-          cpuPct: 0,
-          diskPct: 0,
-          load: [0, 0, 0],
-          cycleMinutes: null,
-          diskWaitProcessCount,
-          swapUsedPercent,
-        },
-        null,
-        composedAtMs,
-      ).slice(1);
-      expect(row).toBe(
-        `${dot}main    0  0  0  -  -  0  0  0 ${String(diskWaitProcessCount).padStart(2)} ${String(swapUsedPercent).padStart(2)}`,
-      );
-    },
-  );
-
-  it('forces all columns red when the main machine status is null', () => {
-    expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
-      '29 13:17  M  C  D  S cy LA       dw sw',
-      '🔴main    ?  ?  ?  ?  ?  ?  ?  ?  ?  ?',
+      '13:17   M  D  S  LA         rn ra io',
+      '🔴2603 99 78 53  5 16 29  4  4  2',
     ]);
   });
 });
 
 describe('ComposeDashboardUseCase remote machine output', () => {
-  it('starts the composed dashboard with the remote-machine table header', () => {
+  it('starts the composed dashboard with the approved machine header', () => {
     const input: ComposeDashboardInput = {
       machineStatus: mainStatus,
       remoteMachines: [reachableWorker],
@@ -156,9 +123,7 @@ describe('ComposeDashboardUseCase remote machine output', () => {
       nowMs: composedAtMs,
     };
     expect(new ComposeDashboardUseCase().run(input)).toMatch(
-      new RegExp(
-        `^<tt>29&nbsp;13:17${'&nbsp;'.repeat(4)}M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dw&nbsp;sw<\\/tt><br>\\n<tt>`,
-      ),
+      /^<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io<\/tt><br>\n<tt>/,
     );
   });
 });
