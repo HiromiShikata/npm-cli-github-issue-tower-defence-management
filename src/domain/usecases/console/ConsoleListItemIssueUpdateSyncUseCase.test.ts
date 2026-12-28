@@ -126,6 +126,36 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
+  it('reuses the fallback watermark after an empty poll when the clock advances', async () => {
+    let currentTime = new Date('2026-12-28T02:00:00Z');
+    const list = jest.fn().mockResolvedValue([]);
+    const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+      () => ({ listRecentlyUpdatedIssues: list }),
+      () => [
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one'],
+          patchIssueUpdates: jest.fn(),
+        },
+      ],
+      () => currentTime,
+    );
+
+    await useCase.syncRepository('acme/one');
+    currentTime = new Date('2026-12-28T02:00:10Z');
+    await useCase.syncRepository('acme/one');
+
+    expect(list).toHaveBeenNthCalledWith(
+      1,
+      'acme/one',
+      new Date('2026-12-28T00:00:00Z'),
+    );
+    expect(list).toHaveBeenNthCalledWith(
+      2,
+      'acme/one',
+      new Date('2026-12-28T00:00:00Z'),
+    );
+  });
+
   it('patches every console project and advances only after every patch succeeds', async () => {
     const firstPatch = jest.fn();
     const secondPatch = jest.fn();

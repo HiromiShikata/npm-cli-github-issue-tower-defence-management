@@ -300,6 +300,42 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
     );
   });
 
+  it('does not interleave a comment patch with a live full-list writer lock', () => {
+    const listPath = path.join(directory, 'board', 'prs', 'list.json');
+    const lockPath = path.join(directory, 'board', '.console-list-write.lock');
+    fs.mkdirSync(path.dirname(listPath), { recursive: true });
+    fs.writeFileSync(
+      listPath,
+      JSON.stringify({
+        items: [
+          {
+            url: 'https://github.com/acme/one/issues/1',
+            updatedAt: '2026-12-28T00:00:00.000Z',
+            commentCount: 1,
+          },
+        ],
+      }),
+    );
+    fs.writeFileSync(lockPath, 'live holder');
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+
+    repository.patchIssueUpdates([
+      {
+        url: 'https://github.com/acme/one/issues/1',
+        updatedAt: new Date('2026-12-28T00:01:00Z'),
+        commentCount: 2,
+      },
+    ]);
+
+    expect(readJsonRecord(listPath).items).toEqual([
+      {
+        url: 'https://github.com/acme/one/issues/1',
+        updatedAt: '2026-12-28T00:00:00.000Z',
+        commentCount: 1,
+      },
+    ]);
+  });
+
   it('logs an unreadable watermark file and treats it as missing', () => {
     const file = path.join(directory, 'board', '.issue-update-watermarks.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
