@@ -606,3 +606,83 @@ describe('ProjectItemDetailView', () => {
     },
   );
 });
+
+
+describe('ProjectItemDetailView editing affordances', () => {
+  const renderView = (screen: ScreenData, onSubmit: ReturnType<typeof vi.fn>) => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    act(() => {
+      root.render(
+        <ProjectItemDetailView
+          screen={screen}
+          projectItemId="item"
+          foldSettings={{ oldestCount: 2, latestCount: 2 }}
+          onSubmit={onSubmit}
+          notice={null}
+        />,
+      );
+    });
+    return { container, root };
+  };
+  const setValue = (element: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(element, value);
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  it('saves an edited body for every item', async () => {
+    const onSubmit = vi.fn(async () => true);
+    const { container, root } = renderView(makeScreen(), onSubmit);
+    Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Edit body'))?.click();
+    const editor = container.querySelector('textarea');
+    expect(editor).not.toBeNull();
+    await act(async () => {
+      setValue(editor as HTMLTextAreaElement, 'Updated body');
+      Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Save')?.click();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({ type: 'UpdateIssueBody', body: 'Updated body' });
+    root.unmount();
+    container.remove();
+  });
+
+  it('saves an edited body for the selected comment', async () => {
+    const onSubmit = vi.fn(async () => true);
+    const { container, root } = renderView(makeScreen({ commentCount: 2 }), onSubmit);
+    const editButtons = Array.from(container.querySelectorAll('button')).filter((button) => button.getAttribute('aria-label') === 'Edit comment');
+    expect(editButtons).toHaveLength(2);
+    editButtons[1]?.click();
+    const editor = Array.from(container.querySelectorAll('textarea')).find((textarea) => textarea.value === 'Comment 1');
+    expect(editor).not.toBeUndefined();
+    await act(async () => {
+      setValue(editor as HTMLTextAreaElement, 'Updated comment');
+      Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'Save')?.click();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({ type: 'UpdateIssueCommentBody', commentId: 'comment-1', body: 'Updated comment' });
+    root.unmount();
+    container.remove();
+  });
+
+  it('saves an edited title as a rename action', async () => {
+    const onSubmit = vi.fn(async () => true);
+    const { container, root } = renderView(makeScreen(), onSubmit);
+    container.querySelector<HTMLButtonElement>('[aria-label="Edit title"]')?.click();
+    const input = container.querySelector<HTMLInputElement>('input[aria-label="Edit title"]');
+    expect(input).not.toBeNull();
+    await act(async () => {
+      setValue(input as HTMLInputElement, 'Renamed item');
+      input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({ type: 'RenameIssue', newTitle: 'Renamed item' });
+    root.unmount();
+    container.remove();
+  });
+});
