@@ -37,6 +37,35 @@ import {
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { isOrphanedWorkerProcess } from './isOrphanedWorkerProcess';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
+import {
+  judgeWorkerLaunchFleetState,
+  FleetLaunchJudgement,
+} from './judgeWorkerLaunchFleetState';
+import { WorkerLaunchRecordRepository } from './adapter-interfaces/WorkerLaunchRecordRepository';
+import {
+  WorkerHost,
+  WorkerHostState,
+  WorkerHostStateRepository,
+} from './adapter-interfaces/WorkerHostStateRepository';
+import { WorkerLaunchRecord } from '../entities/WorkerLaunchRecord';
+
+export type FleetLaunchDependencies = {
+  workerLaunchRecordRepository: WorkerLaunchRecordRepository;
+  workerHostStateRepository: WorkerHostStateRepository;
+};
+
+type FleetJudgementContext = {
+  configuredHostNames: string[];
+  hostStates: ReadonlyMap<string, WorkerHostState>;
+  latestRecordByIssueUrl: ReadonlyMap<string, WorkerLaunchRecord>;
+  workerLaunchRecordRepository: WorkerLaunchRecordRepository;
+};
+
+const FLEET_INTERRUPTION_COMMENT =
+  'Fleet interruption: the worker for this launch ended because its host restarted, its daemon or API proxy stopped, or its host left the host list. Returned to Awaiting Workspace. This launch is not counted toward Failed Preparation.';
+
+const LAUNCH_NOT_STARTED_COMMENT =
+  'Launch not started: the host refused the launch before a worker started. Returned to Awaiting Workspace. This launch is not counted toward Failed Preparation.';
 
 const ORPHANED_PREPARATION_REJECTION_DETAIL = 'ORPHANED_PREPARATION';
 
@@ -84,6 +113,7 @@ export class RevertOrphanedPreparationUseCase {
     >,
     readonly localCommandRunner: LocalCommandRunner,
     readonly sleep: Sleep = realSleep,
+    readonly fleetLaunch: FleetLaunchDependencies | null = null,
   ) {
     this.closeIssueAsRequestApplier = new CloseIssueAsRequestApplier(
       issueRepository,
@@ -103,6 +133,7 @@ export class RevertOrphanedPreparationUseCase {
     allowedIssueAuthors?: string[] | null;
     agents?: string[] | null;
     developerAgentNames?: string[] | null;
+    workerHosts?: WorkerHost[] | null;
   }): Promise<void> => {
     const projectId = await this.projectRepository.findProjectIdByUrl(
       params.projectUrl,
@@ -149,15 +180,41 @@ export class RevertOrphanedPreparationUseCase {
       awaitingWorkspaceStatusOption.id;
 
     const failures: Array<{ issueUrl: string; error: unknown }> = [];
+    const fleetContext = await this.readFleetJudgementContext(params);
     for (const issue of preparationIssues) {
       try {
-        const isOrphaned = await isOrphanedWorkerProcess(
-          issue,
-          this.localCommandRunner,
-          params,
-        );
-        if (!isOrphaned) {
-          continue;
+        if (fleetContext !== null) {
+          const judgement = judgeWorkerLaunchFleetState({
+            issueUrl: issue.url,
+            latestRecord:
+              fleetContext.latestRecordByIssueUrl.get(issue.url) ?? null,
+            configuredHostNames: fleetContext.configuredHostNames,
+            hostStates: fleetContext.hostStates,
+            staleLogThresholdSeconds: params.awLogStaleThresholdMinutes
+              ? params.awLogStaleThresholdMinutes * 60
+              : null,
+            nowEpochSeconds: Date.now() / 1000,
+          });
+          const handled = await this.applyFleetJudgement({
+            judgement,
+            issue,
+            project,
+            awaitingWorkspaceStatusOptionId: awaitingWorkspaceStatusOption.id,
+            workerLaunchRecordRepository:
+              fleetContext.workerLaunchRecordRepository,
+          });
+          if (handled === 'skipIssue') {
+            continue;
+          }
+        } else {
+          const isOrphaned = await isOrphanedWorkerProcess(
+            issue,
+            this.localCommandRunner,
+            params,
+          );
+          if (!isOrphaned) {
+            continue;
+          }
         }
         if (issue.dependedIssueUrls.length > 0) {
           await this.issueRepository.updateStatus(
@@ -396,6 +453,106 @@ export class RevertOrphanedPreparationUseCase {
         `RevertOrphanedPreparationUseCase: failed to revert ${failures.length} issue(s): ${failures.map((f) => `${f.issueUrl} (${f.error instanceof Error ? f.error.message : String(f.error)})`).join(', ')}`,
       );
     }
+  };
+
+  private readFleetJudgementContext = async (params: {
+    workerHosts?: WorkerHost[] | null;
+  }): Promise<FleetJudgementContext | null> => {
+    if (
+      this.fleetLaunch === null ||
+      !params.workerHosts ||
+      params.workerHosts.length === 0
+    ) {
+      return null;
+    }
+    const hostStates = new Map<string, WorkerHostState>();
+    for (const host of params.workerHosts) {
+      try {
+        hostStates.set(
+          host.name,
+          await this.fleetLaunch.workerHostStateRepository.readWorkerHostState(
+            host,
+          ),
+        );
+      } catch (error) {
+        hostStates.set(host.name, {
+          kind: 'unknown',
+          reason: String(error),
+        });
+      }
+    }
+    const latestRecordByIssueUrl = new Map<string, WorkerLaunchRecord>();
+    const records =
+      await this.fleetLaunch.workerLaunchRecordRepository.listRecords();
+    for (const record of records) {
+      const current = latestRecordByIssueUrl.get(record.issueUrl);
+      if (
+        current === undefined ||
+        Date.parse(record.launchedAt) > Date.parse(current.launchedAt)
+      ) {
+        latestRecordByIssueUrl.set(record.issueUrl, record);
+      }
+    }
+    return {
+      configuredHostNames: params.workerHosts.map((host) => host.name),
+      hostStates,
+      latestRecordByIssueUrl,
+      workerLaunchRecordRepository:
+        this.fleetLaunch.workerLaunchRecordRepository,
+    };
+  };
+
+  /**
+   * Returns `skipIssue` when the judgement settles the issue with no counted
+   * failure, and `continueToOrphanPath` when the issue goes through the existing
+   * orphan handling (a counted failure or the legacy orphan check).
+   */
+  private applyFleetJudgement = async (params: {
+    judgement: FleetLaunchJudgement;
+    issue: Issue;
+    project: Project;
+    awaitingWorkspaceStatusOptionId: string;
+    workerLaunchRecordRepository: WorkerLaunchRecordRepository;
+  }): Promise<'skipIssue' | 'continueToOrphanPath'> => {
+    const { judgement } = params;
+    if (judgement.kind === 'noAction') {
+      return 'skipIssue';
+    }
+    if (judgement.kind === 'legacyOrphan') {
+      return 'continueToOrphanPath';
+    }
+    if (judgement.kind === 'workerFailed') {
+      await params.workerLaunchRecordRepository.settleRecord(
+        judgement.launchId,
+        'failedCounted',
+      );
+      return 'continueToOrphanPath';
+    }
+    const stillInPreparation = await this.isStillInStatus(
+      params.issue,
+      params.project,
+      PREPARATION_STATUS_NAME,
+      'fleet launch return',
+    );
+    if (!stillInPreparation) {
+      return 'skipIssue';
+    }
+    await this.issueRepository.updateStatus(
+      params.project,
+      params.issue,
+      params.awaitingWorkspaceStatusOptionId,
+    );
+    await this.issueCommentRepository.createComment(
+      params.issue,
+      judgement.kind === 'fleetInterrupted'
+        ? FLEET_INTERRUPTION_COMMENT
+        : LAUNCH_NOT_STARTED_COMMENT,
+    );
+    await params.workerLaunchRecordRepository.settleRecord(
+      judgement.launchId,
+      judgement.kind === 'fleetInterrupted' ? 'fleetInterrupted' : 'notStarted',
+    );
+    return 'skipIssue';
   };
 
   private createCommentWithDedup = async (
