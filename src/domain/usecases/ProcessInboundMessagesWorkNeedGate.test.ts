@@ -728,9 +728,13 @@ describe('work-need gate: no-work message recorded on the counterparty open task
   });
 
   const noWorkReply = {
-    text: '{"workNeeded":false,"duty":"Duty","reason":"No work"}',
+    text: '{"workNeeded":false,"duty":"Duty","reason":"No work","category":"record"}',
     inputTokens: 1,
     outputTokens: 1,
+  };
+  const noWorkIgnoreReply = {
+    ...noWorkReply,
+    text: '{"workNeeded":false,"duty":"Duty","reason":"No work","category":"ignore"}',
   };
 
   it.each([
@@ -847,7 +851,9 @@ describe('work-need gate: no-work message recorded on the counterparty open task
   ])(
     'applies the no-work counterparty scope for $name',
     async ({ inboundMessage, setup, expectedRecorded }) => {
-      const fakes = fakesWith(noWorkReply);
+      const fakes = fakesWith(
+        expectedRecorded ? noWorkReply : noWorkIgnoreReply,
+      );
       setup(fakes);
       await run(fakes, true, [inboundMessage]);
       if (expectedRecorded) {
@@ -892,7 +898,9 @@ describe('work-need gate: no-work message recorded on the counterparty open task
   ])(
     'handles $name when the message has a legal form and the domain appears in the $whereDomainAppears',
     async ({ task: matchingTask, expectedOutcome }) => {
-      const fakes = fakesWith(noWorkReply);
+      const fakes = fakesWith(
+        expectedOutcome === 'ignored' ? noWorkIgnoreReply : noWorkReply,
+      );
       const inboundMessage = counterpartyMessage({
         senderAddress: 'staff@alpha-test.example.co.jp',
         subject: '株式会社テストアルファへのご連絡',
@@ -1072,7 +1080,7 @@ describe('work-need gate: no-work message recorded on the counterparty open task
       },
     },
   ])('does not record when $name', async ({ matchingTask }) => {
-    const fakes = fakesWith(noWorkReply);
+    const fakes = fakesWith(noWorkIgnoreReply);
     fakes.mention.mockImplementation(async (_scope, searchText) =>
       searchText === '24680' ? [matchingTask] : [],
     );
@@ -1122,7 +1130,7 @@ describe('work-need gate: no-work message recorded on the counterparty open task
   ])(
     'ignores the no-work message when $name',
     async ({ senderAddress, matchingTerm }) => {
-      const fakes = fakesWith(noWorkReply);
+      const fakes = fakesWith(noWorkIgnoreReply);
       fakes.mention.mockImplementation(async (_scope, text) =>
         text === matchingTerm ? [task] : [],
       );
@@ -1141,7 +1149,7 @@ describe('work-need gate: no-work message recorded on the counterparty open task
 describe('work-need gate: own company domain is not a counterparty key', () => {
   it('ignores a no-work message whose sender is on the own mailbox domain', async () => {
     const fakes = fakesWith({
-      text: '{"workNeeded":false,"duty":"Duty","reason":"No work"}',
+      text: '{"workNeeded":false,"duty":"Duty","reason":"No work","category":"ignore"}',
       inputTokens: 1,
       outputTokens: 1,
     });
@@ -1187,7 +1195,7 @@ describe('work-need gate: call notice recorded on the open task of the caller', 
     'records a no-work call notice on $name',
     async ({ mentionTerm, expectedUrl }) => {
       const fakes = fakesWith({
-        text: '{"workNeeded":false,"duty":"Duty","reason":"No work"}',
+        text: '{"workNeeded":false,"duty":"Duty","reason":"No work","category":"record"}',
         inputTokens: 1,
         outputTokens: 1,
       });
@@ -1212,7 +1220,7 @@ describe('work-need gate: call notice recorded on the open task of the caller', 
 
   it('ignores a no-work call notice when no open task records the caller number', async () => {
     const fakes = fakesWith({
-      text: '{"workNeeded":false,"duty":"Duty","reason":"No work"}',
+      text: '{"workNeeded":false,"duty":"Duty","reason":"No work","category":"ignore"}',
       inputTokens: 1,
       outputTokens: 1,
     });
@@ -1229,7 +1237,7 @@ describe('work-need gate: call notice recorded on the open task of the caller', 
 describe('work-need gate: notification platform sender is not a counterparty key', () => {
   it('ignores a no-work call notice when only the platform name or address matches an open task', async () => {
     const fakes = fakesWith({
-      text: '{"workNeeded":false,"duty":"none","reason":"No work"}',
+      text: '{"workNeeded":false,"duty":"none","reason":"No work","category":"ignore"}',
       inputTokens: 1,
       outputTokens: 1,
     });
@@ -1264,7 +1272,7 @@ describe('work-need gate: notification platform sender is not a counterparty key
 describe('work-need gate: owner-domain sender identity is not a counterparty key', () => {
   it('ignores a no-work message from the own domain when its sender address matches an open task', async () => {
     const fakes = fakesWith({
-      text: '{"workNeeded":false,"duty":"none","reason":"No work"}',
+      text: '{"workNeeded":false,"duty":"none","reason":"No work","category":"ignore"}',
       inputTokens: 1,
       outputTokens: 1,
     });

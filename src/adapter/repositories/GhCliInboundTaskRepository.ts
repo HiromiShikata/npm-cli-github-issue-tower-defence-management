@@ -898,17 +898,25 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     conversationId: string,
   ): Promise<CandidateTask[]> {
     if (conversationId.trim() === '') return [];
-    const items = await this.searchOpenTasksByTerm(
+    let items = await this.searchOpenTasksByTerm(
       searchScope,
       conversationId,
       100,
-      true,
-      true,
-      false,
-      true,
     );
     const recentItems = await this.recentOpenIssueItems(searchScope);
-    const candidates = this.mergeCandidateTasks(recentItems, items);
+    let candidates = this.mergeCandidateTasks(recentItems, items);
+    if (candidates.length === 0) {
+      items = await this.searchOpenTasksByTerm(
+        searchScope,
+        conversationId,
+        100,
+        true,
+        true,
+        false,
+        true,
+      );
+      candidates = this.mergeCandidateTasks(recentItems, items);
+    }
     const matchingCandidates: CandidateTask[] = [];
     for (const candidate of candidates) {
       const hasBodyRecord =

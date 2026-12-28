@@ -7366,6 +7366,7 @@ describe('GhCliInboundTaskRepository conversation record search in comments', ()
     const conversationId = 'thread-042';
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       const joined = args.join(' ');
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (joined.includes('graphql'))
         return {
           stdout: JSON.stringify(noBodyEditsResponse),

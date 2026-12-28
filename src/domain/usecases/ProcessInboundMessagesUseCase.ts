@@ -660,6 +660,7 @@ export class ProcessInboundMessagesUseCase {
                 message,
                 input.project,
                 input.ownMailboxDomains ??
+                  input.ownDomains ??
                   this.dependencies.ownMailboxDomains ??
                   [],
               );
@@ -1066,6 +1067,7 @@ export class ProcessInboundMessagesUseCase {
                 message,
                 input.project,
                 input.ownMailboxDomains ??
+                  input.ownDomains ??
                   this.dependencies.ownMailboxDomains ??
                   [],
               );
@@ -2033,8 +2035,8 @@ export class ProcessInboundMessagesUseCase {
     const trackerKeyMatches = async (): Promise<CandidateTask[]> =>
       isDeliveryFailure || trackerKey === null
         ? []
-        : withMatchedKey(
-            markKeyTermCandidates(
+        : markKeyTermCandidates(
+            withMatchedKey(
               await this.dependencies.taskRepository.searchOpenTasksMentioning(
                 project,
                 trackerKey,
@@ -2110,9 +2112,12 @@ export class ProcessInboundMessagesUseCase {
 
     const counterpartyMatches = async (): Promise<CandidateTask[]> => {
       if (isDeliveryFailure || terms.counterpartyTerm === null) return [];
-      return withMatchedKey(
-        await this.dependencies.taskRepository.searchOpenTasksMentioning(
-          project,
+      return markKeyTermCandidates(
+        withMatchedKey(
+          await this.dependencies.taskRepository.searchOpenTasksMentioning(
+            project,
+            terms.counterpartyTerm,
+          ),
           terms.counterpartyTerm,
         ),
         terms.counterpartyTerm,
@@ -2125,21 +2130,27 @@ export class ProcessInboundMessagesUseCase {
       if (isDeliveryFailure || terms.extraTerm === null)
         extraTermMatchesCache = [];
       else if (isCallNotice)
-        extraTermMatchesCache = withMatchedKey(
-          await this.dependencies.taskRepository.searchOpenTasksMentioning(
-            project,
+        extraTermMatchesCache = markKeyTermCandidates(
+          withMatchedKey(
+            await this.dependencies.taskRepository.searchOpenTasksMentioning(
+              project,
+              terms.extraTerm,
+              {
+                includeComments: true,
+                includeInboundWrittenComments: true,
+              },
+            ),
             terms.extraTerm,
-            {
-              includeComments: true,
-              includeInboundWrittenComments: true,
-            },
           ),
           terms.extraTerm,
         );
       else
-        extraTermMatchesCache = withMatchedKey(
-          await this.dependencies.taskRepository.searchOpenTasksMentioning(
-            project,
+        extraTermMatchesCache = markKeyTermCandidates(
+          withMatchedKey(
+            await this.dependencies.taskRepository.searchOpenTasksMentioning(
+              project,
+              terms.extraTerm,
+            ),
             terms.extraTerm,
           ),
           terms.extraTerm,
@@ -2212,18 +2223,22 @@ export class ProcessInboundMessagesUseCase {
           message.senderAddress.trim() !== ''
         )
           senderTaskGroups.push(
-            await taskRepository.searchOpenTasksRecordingSender(
-              project,
-
+            markKeyTermCandidates(
+              await taskRepository.searchOpenTasksRecordingSender(
+                project,
+                message.senderAddress,
+              ),
               message.senderAddress,
             ),
           );
         senderTaskGroups.push(
           ...(await Promise.all(
             senderSearchTerms.map((term) =>
-              taskRepository.searchOpenTasksMentioning(project, term, {
-                includeComments: true,
-              }),
+              taskRepository
+                .searchOpenTasksMentioning(project, term, {
+                  includeComments: true,
+                })
+                .then((tasks) => markKeyTermCandidates(tasks, term)),
             ),
           )),
         );
