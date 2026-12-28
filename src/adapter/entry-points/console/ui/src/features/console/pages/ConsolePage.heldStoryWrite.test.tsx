@@ -1,4 +1,10 @@
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from '@testing-library/react';
 import type { ConsoleQueuedAction } from '../hooks/useConsoleActionQueue';
 import type { ConsolePage as ConsolePageComponent } from './ConsolePage';
 
@@ -58,7 +64,9 @@ const listSnapshot = (story: {
   generatedAt: '2026-12-28T00:00:00.000Z',
   statusOptions: [],
   agentOptions: [],
-  storyOptions: [{ id: story.storyOptionId, name: story.storyName, color: 'BLUE' }],
+  storyOptions: [
+    { id: story.storyOptionId, name: story.storyName, color: 'BLUE' },
+  ],
   storyColors: { [story.storyName]: { color: 'BLUE' } },
   stories: [{ ...story, color: 'BLUE', openItemCount: 1, storyViewUrl: null }],
   items: [],
@@ -81,50 +89,54 @@ const response = (body: unknown): Response =>
   ({ ok: true, status: 200, json: async () => body }) as Response;
 
 const installFetch = (server = serverStory): void => {
-  global.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input.toString();
-    if (url === '/api/projects') return response({ pjcodes: ['acme'] });
-    if (url.endsWith('/list.json')) return response(listSnapshot(server));
-    if (url.startsWith('/projects/acme/lists')) {
-      const snapshot = listSnapshot(server);
-      const { stories: _stories, items: _items, ...document } = snapshot;
-      return response({
-        revision: 1,
-        mode: 'full',
-        removedTabs: [],
-        tabs: {
-          stories: {
-            document,
-            order: snapshot.stories.map((story) => story.storyOptionId),
-            upserts: snapshot.stories.map((story) => ({
-              id: story.storyOptionId,
-              row: story,
-            })),
+  global.fetch = jest.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/projects') return response({ pjcodes: ['acme'] });
+      if (url.endsWith('/list.json')) return response(listSnapshot(server));
+      if (url.startsWith('/projects/acme/lists')) {
+        const snapshot = listSnapshot(server);
+        const { stories: _stories, items: _items, ...document } = snapshot;
+        return response({
+          revision: 1,
+          mode: 'full',
+          removedTabs: [],
+          tabs: {
+            stories: {
+              document,
+              order: snapshot.stories.map((story) => story.storyOptionId),
+              upserts: snapshot.stories.map((story) => ({
+                id: story.storyOptionId,
+                row: story,
+              })),
+            },
           },
-        },
-      });
-    }
-    if (url === '/api/renamestory') {
-      const body = JSON.parse(String(init?.body)) as { newName: string };
-      return response({ stories: [{ ...server, name: body.newName }] });
-    }
-    if (url === '/api/storydescription') {
-      return response([{ id: 'st1', name: server.storyName, color: 'BLUE' }]);
-    }
-    if (url === '/api/addstory') return response({ stories: [server] });
-    return response({});
-  }) as unknown as typeof fetch;
+        });
+      }
+      if (url === '/api/renamestory') {
+        const body = JSON.parse(String(init?.body)) as { newName: string };
+        return response({ stories: [{ ...server, name: body.newName }] });
+      }
+      if (url === '/api/storydescription') {
+        return response([{ id: 'st1', name: server.storyName, color: 'BLUE' }]);
+      }
+      if (url === '/api/addstory') return response({ stories: [server] });
+      return response({});
+    },
+  ) as unknown as typeof fetch;
 };
 
 const flush = async (): Promise<void> => {
   for (let index = 0; index < 8; index += 1) await Promise.resolve();
 };
 
-const renderStories = async (story = {
-  storyName: 'Original story',
-  storyOptionId: 'st1',
-  description: 'Original description',
-}): Promise<ReturnType<typeof render>> => {
+const renderStories = async (
+  story = {
+    storyName: 'Original story',
+    storyOptionId: 'st1',
+    description: 'Original description',
+  },
+): Promise<ReturnType<typeof render>> => {
   installFetch({
     ...serverStory,
     storyName: story.storyName,
@@ -133,7 +145,9 @@ const renderStories = async (story = {
   });
   window.history.replaceState({}, '', '/projects/acme/stories');
   const view = render(<ConsolePage />);
-  await waitFor(() => expect(view.getByText(story.storyName)).toBeInTheDocument());
+  await waitFor(() =>
+    expect(view.getByText(story.storyName)).toBeInTheDocument(),
+  );
   return view;
 };
 
@@ -183,9 +197,24 @@ describe('ConsolePage held story writes', () => {
 
   it('AC1 held visible: add, rename, and description writes keep their optimistic story content visible after a network failure', async () => {
     const cases = [
-      { name: 'rename', submit: (view: ReturnType<typeof render>) => submitRename(view, 'Offline renamed story'), expected: 'Offline renamed story' },
-      { name: 'description', submit: (view: ReturnType<typeof render>) => submitDescription(view, 'Offline story description'), expected: 'Offline story description' },
-      { name: 'add', submit: (view: ReturnType<typeof render>) => submitAdd(view, 'Offline added story'), expected: 'Offline added story' },
+      {
+        name: 'rename',
+        submit: (view: ReturnType<typeof render>) =>
+          submitRename(view, 'Offline renamed story'),
+        expected: 'Offline renamed story',
+      },
+      {
+        name: 'description',
+        submit: (view: ReturnType<typeof render>) =>
+          submitDescription(view, 'Offline story description'),
+        expected: 'Offline story description',
+      },
+      {
+        name: 'add',
+        submit: (view: ReturnType<typeof render>) =>
+          submitAdd(view, 'Offline added story'),
+        expected: 'Offline added story',
+      },
     ];
     for (const testCase of cases) {
       queuedActions.length = 0;
@@ -193,7 +222,8 @@ describe('ConsolePage held story writes', () => {
       try {
         testCase.submit(view);
         const action = queuedActions.at(-1);
-        if (action?.commitWithActionId === undefined) throw new Error('story action was not queued');
+        if (action?.commitWithActionId === undefined)
+          throw new Error('story action was not queued');
         const commitWithActionId = action.commitWithActionId;
         global.fetch = jest.fn(async () => {
           throw new TypeError('offline');
@@ -214,11 +244,13 @@ describe('ConsolePage held story writes', () => {
     const view = await renderStories();
     submitRename(view, 'Optimistic story name');
     const action = queuedActions.at(-1);
-    if (action?.offline?.[0]?.id === undefined) throw new Error('story action was not queued');
+    if (action?.offline?.[0]?.id === undefined)
+      throw new Error('story action was not queued');
     expect(view.getByText('Optimistic story name')).toBeInTheDocument();
     installFetch(serverStory);
     await act(async () => {
-      for (const listener of deliveredListeners) listener({ id: String(action.offline?.[0]?.id) });
+      for (const listener of deliveredListeners)
+        listener({ id: String(action.offline?.[0]?.id) });
       await flush();
     });
     expect(view.queryByText('Optimistic story name')).toBeNull();
@@ -246,7 +278,8 @@ describe('ConsolePage held story writes', () => {
     const view = await renderStories();
     submitRename(view, 'Optimistic online story');
     const action = queuedActions.at(-1);
-    if (action?.commitWithActionId === undefined) throw new Error('story action was not queued');
+    if (action?.commitWithActionId === undefined)
+      throw new Error('story action was not queued');
     expect(view.getByText('Optimistic online story')).toBeInTheDocument();
     let resolveCommit: ((value: Response) => void) | undefined;
     const commit = new Promise<Response>((resolve) => {
@@ -254,13 +287,28 @@ describe('ConsolePage held story writes', () => {
     });
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input.toString();
-      if (url.endsWith('/list.json')) return response(listSnapshot(serverStory));
+      if (url.endsWith('/list.json'))
+        return response(listSnapshot(serverStory));
       if (url === '/api/projects') return response({ pjcodes: ['acme'] });
       return commit;
     }) as unknown as typeof fetch;
-    const commitPromise = action.commitWithActionId(0, String(action.offline?.[0]?.id));
+    const commitPromise = action.commitWithActionId(
+      0,
+      String(action.offline?.[0]?.id),
+    );
     expect(view.getByText('Optimistic online story')).toBeInTheDocument();
-    resolveCommit?.(response({ stories: [{ id: 'st1', name: 'Server-confirmed story', color: 'BLUE', description: 'server-confirmed description' }] }));
+    resolveCommit?.(
+      response({
+        stories: [
+          {
+            id: 'st1',
+            name: 'Server-confirmed story',
+            color: 'BLUE',
+            description: 'server-confirmed description',
+          },
+        ],
+      }),
+    );
     await act(async () => {
       await commit;
       await commitPromise;
