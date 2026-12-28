@@ -231,6 +231,16 @@ const isReceivedMailDescriptionLine = (
     text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd),
   );
 };
+const normalizedPhoneKeys = (text: string): CounterpartyKey[] =>
+  [...text.matchAll(phonePattern)].flatMap((match) => {
+    const digits = match[0].replace(/\D/g, '');
+    const value = digits.startsWith('81') ? `0${digits.slice(2)}` : digits;
+    return /^0\d{9,10}$/.test(value) &&
+      match.index !== undefined &&
+      !isReceivedMailDescriptionLine(text, match.index)
+      ? [{ kind: 'callerPhoneNumber' as const, value }]
+      : [];
+  });
 
 export const counterpartyKeysInRecordText = (
   text: string,
@@ -286,18 +296,9 @@ export const counterpartyKeysInRecordText = (
         index: match.index,
         key: { kind: 'platformRoomId', value: match[1] ?? match[2] },
       });
-  for (const match of text.matchAll(phonePattern)) {
-    const digits = match[0].replace(/\D/g, '');
-    const value = digits.startsWith('81') ? `0${digits.slice(2)}` : digits;
-    if (
-      /^0\d{9,10}$/.test(value) &&
-      match.index !== undefined &&
-      !isReceivedMailDescriptionLine(text, match.index)
-    )
-      found.push({
-        index: match.index,
-        key: { kind: 'callerPhoneNumber', value },
-      });
+  for (const key of normalizedPhoneKeys(text)) {
+    const index = text.indexOf(key.value);
+    found.push({ index: index < 0 ? text.length : index, key });
   }
   for (const match of text.matchAll(COMPANY_NAME_PATTERN)) {
     const name = normalizedCompanyName(match[1]);
