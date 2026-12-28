@@ -357,6 +357,64 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
     expect(fakes.skippedRecords).toHaveLength(0);
   });
 
+  it('holds the matter lock until a triage record digest write settles', async () => {
+    const fakes = fakesWith();
+    fakes.triage.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'record', candidateIssueUrl: null },
+          { messageId: 'm2', category: 'record', candidateIssueUrl: null },
+        ],
+      }),
+      inputTokens: 10,
+      outputTokens: 2,
+    });
+    fakes.findDigest.mockResolvedValue(task);
+    let releaseFirstDigestWrite!: () => void;
+    const firstDigestWrite = new Promise<void>((resolve) => {
+      releaseFirstDigestWrite = resolve;
+    });
+    let markFirstDigestWriteStarted!: () => void;
+    const firstDigestWriteStarted = new Promise<void>((resolve) => {
+      markFirstDigestWriteStarted = resolve;
+    });
+    fakes.comment
+      .mockImplementationOnce(async () => {
+        markFirstDigestWriteStarted();
+        await firstDigestWrite;
+      })
+      .mockResolvedValue(undefined);
+
+    const useCase = useCaseWith(fakes, true);
+    const executeWith = (messages: InboundMessage[]) =>
+      useCase.execute({
+        project,
+        triageModel: 'claude-haiku-5-5',
+        criteriaText: 'criteria',
+        messages,
+        reserveNewTask: () => true,
+      });
+
+    const firstMessage = message('m1');
+    const secondMessage = {
+      ...message('m2'),
+      conversationId: firstMessage.conversationId,
+    };
+    const firstRun = executeWith([firstMessage]);
+    await firstDigestWriteStarted;
+
+    const secondRun = executeWith([secondMessage]);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    try {
+      expect(fakes.comment).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseFirstDigestWrite();
+      await Promise.all([firstRun, secondRun]);
+    }
+    expect(fakes.comment).toHaveBeenCalledTimes(2);
+  });
+
   it.each([
     {
       name: 'record',
