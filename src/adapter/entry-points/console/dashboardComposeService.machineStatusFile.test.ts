@@ -18,6 +18,7 @@ describe('parseMachineStatusFile', () => {
 
     expect(parsed).toMatchObject({
       hostname: null,
+      configuredName: null,
       runqueue: null,
       ioPressureSome60: null,
     });
@@ -31,6 +32,23 @@ describe('parseMachineStatusFile', () => {
       '08:38   M  D  S  LA         rn ra io',
       '🔴-    66 86 90 181 151 144  -  -  -',
     ]);
+  });
+
+  it('reads the configured local host name', () => {
+    expect(
+      parseMachineStatusFile({
+        memPct: 1,
+        cpuPct: 2,
+        diskPct: 3,
+        load: [1, 2, 3],
+        cycleMinutes: null,
+        diskWaitProcessCount: null,
+        swapUsedPercent: null,
+        hostname: 'local-host.example.test',
+        configuredName: 'local.example.test',
+        capturedAt: '2026-12-28T08:38:00.000Z',
+      }),
+    ).toMatchObject({ configuredName: 'local.example.test' });
   });
 
   it.each([

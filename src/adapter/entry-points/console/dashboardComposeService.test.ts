@@ -264,6 +264,7 @@ describe('buildComposeDashboardInput', () => {
         diskWaitProcessCount: 7,
         swapUsedPercent: 63,
         hostname: null,
+        configuredName: null,
         capturedAtMs: null,
         runqueue: null,
         ioPressureSome60: null,

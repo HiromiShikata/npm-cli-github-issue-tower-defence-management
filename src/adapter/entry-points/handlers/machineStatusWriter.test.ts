@@ -103,10 +103,27 @@ describe('writeMachineStatus', () => {
       lastFetchedAt: '2026-06-26T12:00:00.000Z',
       capturedAt: '2026-06-26T12:00:00.000Z',
       hostname: '202603.example.com',
+      configuredName: null,
       runqueue: { epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 },
       ioPressureSome60: 32.95,
     };
     expect(written).toEqual(expected);
+  });
+
+  it('writes the configured local host name', async () => {
+    const { repository } = buildHostMetricsRepository(procDirectory);
+
+    await writeMachineStatus({
+      dashboardDataDir: dir,
+      allIssuesCacheDir: null,
+      configuredName: 'local.example.test',
+      hostMetricsRepository: repository,
+      now: new Date('2026-06-26T12:00:00.000Z'),
+    });
+
+    expect(readJson(path.join(dir, 'machine-status.json'))).toMatchObject({
+      configuredName: 'local.example.test',
+    });
   });
 
   it('writes a per-mountpoint disks array when a disks list is configured', async () => {

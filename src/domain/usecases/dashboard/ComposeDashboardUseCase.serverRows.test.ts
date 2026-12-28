@@ -390,16 +390,35 @@ describe('server row labels', () => {
     ['not-a-date.example.com', 'fallback-name', 'fall'],
     ['not-a-date.example.com', '', '-'],
     [null, 'fallback-name', 'fall'],
-  ])('derives %s as %s', (hostname, fallbackName, expected) => {
-    expect(deriveServerRowLabel(hostname, fallbackName)).toBe(expected);
-  });
+  ])(
+    'derives %s with configured name %s',
+    (hostname, configuredName, expected) => {
+      expect(deriveServerRowLabel(hostname, configuredName)).toBe(expected);
+    },
+  );
 
   it.each([
-    ['devbox01.internal', '🟢-    10 10 10   1   1   1  0  1  1'],
-    [null, '🟢-    10 10 10   1   1   1  0  1  1'],
-  ])('formats the first machine row for hostname %s', (hostname, expected) => {
-    expect(
-      formatMachineStatusLines(machineStatus({ hostname }), null, composedAtMs),
-    ).toEqual(['08:38   M  D  S  LA         rn ra io', expected]);
-  });
+    [
+      'devbox01.internal',
+      'local.example.test',
+      '🟢loca 10 10 10   1   1   1  0  1  1',
+    ],
+    [
+      '202603.example.com',
+      'configured.example.test',
+      '🟢2603 10 10 10   1   1   1  0  1  1',
+    ],
+    ['devbox01.internal', '', '🟢-    10 10 10   1   1   1  0  1  1'],
+  ])(
+    'formats the first machine row for hostname %s and configured name %s',
+    (hostname, configuredName, expected) => {
+      expect(
+        formatMachineStatusLines(
+          machineStatus({ hostname, configuredName }),
+          null,
+          composedAtMs,
+        ),
+      ).toEqual(['08:38   M  D  S  LA         rn ra io', expected]);
+    },
+  );
 });
