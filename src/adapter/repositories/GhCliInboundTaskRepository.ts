@@ -5,6 +5,7 @@ import path from 'node:path';
 import type {
   CandidateTask,
   InboundMessage,
+  RecentInboundTaskSearchResult,
 } from '../../domain/entities/inboundMessage/InboundMessage';
 import { INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE } from '../../domain/services/inboundMessage/inboundTriage';
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
@@ -53,6 +54,7 @@ import type { InboundTaskText } from '../../domain/entities/inboundMessage/Inbou
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
+const MAX_CONCURRENT_COMMENT_LOOKUPS = 4;
 const SEARCH_QUERY_MAX_TERMS = 6;
 const SEARCH_QUERY_MAX_LENGTH = 256;
 
@@ -870,6 +872,81 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     return result;
   }
 
+  async searchOpenTasksCreatedFromInboundSince(
+    taskRepository: string,
+    createdSinceIso: string,
+  ): Promise<RecentInboundTaskSearchResult> {
+    const marker =
+      'Created from an inbound message by the inbound message ingest.';
+    const inboundQuery = `repo:${taskRepository} is:issue is:open "${marker}" in:body created:>=${createdSinceIso}`;
+    const items: SearchItem[] = [];
+    for (let page = 1; page <= GITHUB_SEARCH_MAX_PAGES; page += 1) {
+      const pageItems = await this.searchIssueItems(
+        inboundQuery,
+        100,
+        page,
+        'created',
+      );
+      items.push(...pageItems);
+      if (pageItems.length < 100) break;
+    }
+    const matchingItems = items.filter(
+      (item) =>
+        item.state === 'open' &&
+        item.body !== null &&
+        item.body.includes(marker),
+    );
+    const candidates: CandidateTask[] = [];
+    const failures: { item: SearchItem; error: unknown }[] = [];
+    for (
+      let index = 0;
+      index < matchingItems.length;
+      index += MAX_CONCURRENT_COMMENT_LOOKUPS
+    ) {
+      const batch = matchingItems.slice(
+        index,
+        index + MAX_CONCURRENT_COMMENT_LOOKUPS,
+      );
+      const results = await Promise.allSettled(
+        batch.map(async (item) => {
+          let comments: SearchComment[] = [];
+          if (item.comments !== undefined && item.comments !== 0)
+            comments = await this.issueCommentsOf(item.htmlUrl);
+          return {
+            issueUrl: item.htmlUrl,
+            title: item.title,
+            body: [item.body, ...comments.map((comment) => comment.body)]
+              .filter((part): part is string => part !== null && part !== '')
+              .join('\n\n'),
+          };
+        }),
+      );
+      results.forEach((result, resultIndex) => {
+        if (result.status === 'fulfilled') candidates.push(result.value);
+        else
+          failures.push({
+            item: batch[resultIndex],
+            error: result.reason,
+          });
+      });
+    }
+    const rateLimitFailure = failures.find(
+      ({ error }) => error instanceof InboundSearchRateLimitError,
+    );
+    if (rateLimitFailure !== undefined) throw rateLimitFailure.error;
+    return {
+      tasks: candidates,
+      commentLookupFailures: failures.map(({ item, error }) => ({
+        task: {
+          issueUrl: item.htmlUrl,
+          title: item.title,
+          body: item.body ?? '',
+        },
+        reason: `${item.htmlUrl}: ${error instanceof Error ? error.message : String(error)}`,
+      })),
+    };
+  }
+
   async searchOpenTasksRecordingSender(
     taskRepository: string,
     senderAddress: string,
@@ -1482,6 +1559,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     query: string,
     perPage: number,
     page?: number,
+    sort: 'updated' | 'created' = 'updated',
   ): Promise<SearchItem[]> {
     while (true) {
       await this.searchPacer.beforeRequest();
@@ -1493,7 +1571,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         '-f',
         `q=${query}`,
         '-f',
-        `sort=updated`,
+        `sort=${sort}`,
         '-f',
         'order=desc',
         '-f',
@@ -1557,6 +1635,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
               : undefined,
           hasBody: 'body' in item,
           body,
+          comments:
+            'comments' in item && typeof item.comments === 'number'
+              ? item.comments
+              : undefined,
           createdAtIso:
             'created_at' in item && typeof item.created_at === 'string'
               ? item.created_at
@@ -1854,4 +1936,5 @@ type SearchItem = {
   body: string | null;
   createdAtIso: string;
   labels?: string[];
+  comments?: number;
 };
