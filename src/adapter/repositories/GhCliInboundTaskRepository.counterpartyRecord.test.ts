@@ -219,9 +219,13 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     expect(tasks[0]?.recordedCounterpartyKeys).toEqual([
       {
         key: { kind: 'emailDomain', value: 'client.example' },
-        recordedAtIso: '2026-12-24T13:20:00Z',
+        recordedAtIso: '2026-12-24T13:00:00Z',
       },
     ]);
+    expect(tasks[0]?.recordedCounterpartyKeys?.[0]).toMatchObject({
+      commentCreatedAtIso: '2026-12-24T13:20:00Z',
+      sentAtIso: '2026-12-24T13:00:00Z',
+    });
   });
 
   it('does not take a counterparty key from a link inside a send record', async () => {
