@@ -583,16 +583,18 @@ describe('ConsolePage story write recovery', () => {
     const refreshedView = await renderStories(state);
     await waitFor(
       () =>
-        expect(refreshedView.getAllByText('Accepted online story')).toHaveLength(
-          1,
-        ),
+        expect(
+          refreshedView.getAllByText('Accepted online story'),
+        ).toHaveLength(1),
       { timeout: 10000 },
     );
     const addedRow = storyRow(refreshedView, 'Accepted online story');
     fireEvent.click(
       within(addedRow).getByRole('button', { name: 'More options' }),
     );
-    expect(refreshedView.getByRole('menuitem', { name: 'Rename' })).toBeEnabled();
+    expect(
+      refreshedView.getByRole('menuitem', { name: 'Rename' }),
+    ).toBeEnabled();
   });
 
   it('drops an online rename overlay when the following story list fetch fails', async () => {
@@ -629,9 +631,9 @@ describe('ConsolePage story write recovery', () => {
     const refreshedView = await renderStories(state);
     await waitFor(
       () =>
-        expect(refreshedView.getAllByText('Accepted online rename')).toHaveLength(
-          1,
-        ),
+        expect(
+          refreshedView.getAllByText('Accepted online rename'),
+        ).toHaveLength(1),
       { timeout: 10000 },
     );
   });
