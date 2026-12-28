@@ -1263,9 +1263,6 @@ export class ApiV3CheerioRestIssueRepository
       issues: Issue[];
       project: Project;
       cacheUsed: boolean;
-      // Status of each item as stored at refresh or the last write. Callers
-      // mutate the Issue objects in `issues`, so this snapshot is the only
-      // place the previous Status survives.
       statusByItemId: Map<Issue['itemId'], Issue['status']>;
     }
   >();
