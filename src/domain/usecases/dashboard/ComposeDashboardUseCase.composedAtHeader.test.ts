@@ -62,15 +62,15 @@ describe('formatMachineStatusLines composed-at header', () => {
       formatMachineStatusLines(mainStatus, [remoteWorker], composedAt),
     ).toEqual([
       '13:17   M  D  S  LA         rn ra io',
-      '🟢2603 43 78 53  5 16 29  0  1  1',
-      '🟢2610 23 69  - 33 78 75  0  1  1',
+      '🟢2603 43 78 53   5  16  29  0  1  1',
+      '🟢2610 23 69  -  33  78  75  0  1  1',
     ]);
   });
 
   it('keeps the fixed stamp when machine status is absent', () => {
     expect(formatMachineStatusLines(null, null, composedAt)).toEqual([
       '13:17   M  D  S  LA         rn ra io',
-      '🔴-     ?  ?  ?   ?   ?   ?  -  -  -',
+      '🔴-    ? ? ? ? ? ? ? ? ?',
     ]);
   });
 });
@@ -85,7 +85,7 @@ describe('ComposeDashboardUseCase.run composed-at header', () => {
       nowMs: composedAt,
     };
     expect(new ComposeDashboardUseCase().run(input).split('\n')[0]).toBe(
-      '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io</tt><br>',
+      '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io</tt><br>',
     );
   });
 });

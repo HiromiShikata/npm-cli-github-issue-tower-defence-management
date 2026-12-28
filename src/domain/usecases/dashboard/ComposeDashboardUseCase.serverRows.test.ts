@@ -237,8 +237,8 @@ describe('server row colours and freshness', () => {
         }),
       ],
       composedAtMs,
-    ).slice(1);
-    expect(row).toBe('🔴worker ?  ?  ?   ?   ?   ?  -  -  -');
+    ).slice(2);
+    expect(row).toBe('🔴work ? ? - ? ? ? - - -');
   });
 });
 

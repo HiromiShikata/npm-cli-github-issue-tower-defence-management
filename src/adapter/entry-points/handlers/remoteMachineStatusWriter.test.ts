@@ -93,10 +93,6 @@ const metricsOutput = [
   '1000 200 200',
   '#TDPM-SEP',
   'procs_blocked 7',
-].join('\n');
-
-const metricsOutputWithServerFields = [
-  metricsOutput,
   '#TDPM-SEP',
   '1798455643 12 0 30.41 1156 3 0 0 24.13 21 1798455622 1 33681776640 1000000 0.40 78',
   '#TDPM-SEP',
@@ -104,6 +100,8 @@ const metricsOutputWithServerFields = [
   '#TDPM-SEP',
   '202603.example.com',
 ].join('\n');
+
+const metricsOutputWithServerFields = metricsOutput;
 
 const encodedMetadata = (content: string): string =>
   Buffer.from(content).toString('base64');
@@ -159,6 +157,9 @@ describe('remote machine status writer parsing', () => {
       diskWaitProcessCount: 7,
       swapUsedPercent: 25,
       load: [3.5, 2.5, 1.5],
+      hostname: '202603.example.com',
+      runqueue: { epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 },
+      ioPressureSome60: 32.95,
     });
   });
 
@@ -227,7 +228,7 @@ describe('remote machine status writer parsing', () => {
 
   it('includes the procs_blocked read as the fifth remote metrics section', () => {
     expect(REMOTE_METRICS_COMMAND).toBe(
-      "cat /proc/meminfo; echo '#TDPM-SEP'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '#TDPM-SEP'; cat /proc/loadavg; echo '#TDPM-SEP'; stat -f -c '%b %f %a' /; echo '#TDPM-SEP'; grep '^procs_blocked ' /proc/stat",
+      "cat /proc/meminfo; echo '#TDPM-SEP'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '#TDPM-SEP'; cat /proc/loadavg; echo '#TDPM-SEP'; stat -f -c '%b %f %a' /; echo '#TDPM-SEP'; grep '^procs_blocked ' /proc/stat; echo '#TDPM-SEP'; cat \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cpu-runqueue.state\" 2>/dev/null; echo '#TDPM-SEP'; cat /proc/pressure/io 2>/dev/null; echo '#TDPM-SEP'; hostname",
     );
   });
 
@@ -314,6 +315,9 @@ describe('writeRemoteMachineStatus', () => {
           diskWaitProcessCount: 7,
           swapUsedPercent: 25,
           load: [3.5, 2.5, 1.5],
+          hostname: '202603.example.com',
+          runqueue: { epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 },
+          ioPressureSome60: 32.95,
           subagentCounts: {
             claudeByIssueUrl: {
               'https://github.com/example-org/example-repo/issues/101': 2,
@@ -373,7 +377,7 @@ describe('writeRemoteMachineStatus', () => {
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath,
-      runRemoteCommand: jest.fn().mockResolvedValue(metricsOutput),
+      runRemoteCommand: jest.fn().mockResolvedValue(metricsOutput.split('\n#TDPM-SEP\n').slice(0, 5).join('\n#TDPM-SEP\n')),
       reportError,
     });
     const written = parseStatusFile(

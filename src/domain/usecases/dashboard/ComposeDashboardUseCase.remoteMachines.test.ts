@@ -52,15 +52,15 @@ describe('formatMachineStatusLines remote machine table', () => {
       formatMachineStatusLines(mainStatus, [reachableWorker], composedAtMs),
     ).toEqual([
       '13:17   M  D  S  LA         rn ra io',
-      '🟢2603 43 78 53  5 16 29  0  1  1',
-      '🟢2610 23 69  - 33 78 75  0  1  1',
+      '🟢2603 43 78 53   5  16  29  0  1  1',
+      '🟢2610 23 69  -  33  78  75  0  1  1',
     ]);
   });
 
   it('renders a missing local status with the approved placeholders', () => {
     expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
       '13:17   M  D  S  LA         rn ra io',
-      '🔴-     ?  ?  ?   ?   ?   ?  -  -  -',
+      '🔴-    ? ? ? ? ? ? ? ? ?',
     ]);
   });
 
@@ -85,8 +85,8 @@ describe('formatMachineStatusLines remote machine table', () => {
       ),
     ).toEqual([
       '13:17   M  D  S  LA         rn ra io',
-      '🟢2603 43 78 53  5 16 29  0  1  1',
-      '🔴work ?  ?  -   ?   ?   ?  -  -  -',
+      '🟢2603 43 78 53   5  16  29  0  1  1',
+      '🔴work ? ? - ? ? ? - - -',
     ]);
   });
 
@@ -108,7 +108,7 @@ describe('formatMachineStatusLines remote machine table', () => {
       ),
     ).toEqual([
       '13:17   M  D  S  LA         rn ra io',
-      '🔴2603 99 78 53  5 16 29  4  4  2',
+      '🔴2603 99 78 53   5  16  29  4  4  2',
     ]);
   });
 });
@@ -123,7 +123,7 @@ describe('ComposeDashboardUseCase remote machine output', () => {
       nowMs: composedAtMs,
     };
     expect(new ComposeDashboardUseCase().run(input)).toMatch(
-      /^<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io<\/tt><br>\n<tt>/,
+      /^<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io<\/tt><br>\n<tt>/,
     );
   });
 });
