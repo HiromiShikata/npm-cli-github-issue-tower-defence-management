@@ -8,6 +8,8 @@ import type {
   InboundServeStateRepository,
 } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 import { ingestInboundMessages } from './ingestInboundMessages';
+import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
+import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 
 const isBoardRecentItemsCall = (args: string[]): boolean =>
   args.some(
@@ -691,6 +693,44 @@ describe('ingestInboundMessages', () => {
     expect(
       result.outcomes.filter(({ outcome }) => outcome === 'rateLimited'),
     ).toHaveLength(1);
+  });
+
+  it('saves a finished message key to disk before the next message creates its task', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures([
+      newTaskMessage('m1'),
+      newTaskMessage('m2'),
+    ]);
+    const stateFilePath = path.join(directory, 'state.json');
+    const processedStateRepository =
+      new DeferredInboundProcessedStateRepository(
+        new NodeFileInboundProcessedStateRepository(stateFilePath),
+      );
+    const base = commandRunnerForNewTasks(['m1', 'm2']);
+    let taskCreateCount = 0;
+    let firstMessageKeySavedWhenSecondTaskCreated: boolean | null = null;
+    const runner: LocalCommandRunner = {
+      runCommand: async (command: string, args: string[]) => {
+        if (command === 'gh' && args[0] === 'issue' && args[1] === 'create') {
+          taskCreateCount += 1;
+          if (taskCreateCount === 2)
+            firstMessageKeySavedWhenSecondTaskCreated =
+              await new NodeFileInboundProcessedStateRepository(
+                stateFilePath,
+              ).isProcessed('gmail:m1');
+        }
+        return base.runCommand(command, args);
+      },
+      spawnInteractive: () => undefined,
+    };
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      runner,
+      processedStateRepository,
+    );
+
+    expect(taskCreateCount).toBe(2);
+    expect(firstMessageKeySavedWhenSecondTaskCreated).toBe(true);
   });
 
   it('records the outcome label owed for a Gmail message whose processed key it commits', async () => {
