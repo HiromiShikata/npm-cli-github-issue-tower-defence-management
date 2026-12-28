@@ -861,6 +861,30 @@ const routeDetailWithChangedFile = async (page: Page) => {
   });
 };
 
+const deleteStoredDetail = async (page: Page) => {
+  await page.evaluate(async (seededProjectItemId) => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('tdpm-console-v2');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction(
+          'projectItemDetails',
+          'readwrite',
+        );
+        transaction
+          .objectStore('projectItemDetails')
+          .delete(seededProjectItemId);
+        transaction.oncomplete = () => {
+          database.close();
+          resolve();
+        };
+        transaction.onerror = () => reject(transaction.error);
+      };
+    });
+  }, projectItemId);
+};
+
 const submitFictionalLineComment = async (page: Page) => {
   await page
     .locator('details.console-file-row')
@@ -883,6 +907,7 @@ test('sends a line review comment and clears it when the server applies it (oper
   page,
 }) => {
   await seedLocalDatabase(page);
+  await deleteStoredDetail(page);
   await routeDetailWithChangedFile(page);
   const sentBodies: unknown[] = [];
   await page.route(
@@ -928,6 +953,7 @@ test('shows a line review comment as rejected when the server does not apply it 
   page,
 }) => {
   await seedLocalDatabase(page);
+  await deleteStoredDetail(page);
   await routeDetailWithChangedFile(page);
   await page.route(
     `**/v2/api/projects/${projectCode}/operations`,
