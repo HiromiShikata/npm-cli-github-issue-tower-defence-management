@@ -143,9 +143,9 @@ describe('counterparty keys of inbound messages', () => {
 
   it('does not use bulk or role sender addresses as counterparty keys', () => {
     const cases = [
-      'info-hnavi@ml.itmedia.co.jp',
-      'contact@7sea.world',
-      'token@bank.gmo-aozora.com',
+      'info-bulk@ml.example.com',
+      'contact@example.org',
+      'token@bank.example.net',
       'notification@smarusu.com',
     ];
     for (const senderAddress of cases) {
@@ -161,7 +161,7 @@ describe('counterparty keys of inbound messages', () => {
     expect(
       counterpartyKeysOfInboundMessage(
         message({
-          senderAddress: 'person@yjs.ne.jp',
+          senderAddress: 'person@example.jp',
           originalHeaderText:
             'List-Unsubscribe: <https://example.com/unsubscribe>',
         }),
@@ -172,10 +172,10 @@ describe('counterparty keys of inbound messages', () => {
     ).toEqual([]);
     expect(
       counterpartyKeysOfInboundMessage(
-        message({ senderAddress: 'kijima@yjs.ne.jp' }),
+        message({ senderAddress: 'kijima@example.jp' }),
         ownDomains,
       ),
-    ).toEqual([{ kind: 'emailDomain', value: 'yjs.ne.jp' }]);
+    ).toEqual([{ kind: 'emailDomain', value: 'example.jp' }]);
   });
 
   it('extracts deal numbers with a space after 案件No in records and subjects', () => {
