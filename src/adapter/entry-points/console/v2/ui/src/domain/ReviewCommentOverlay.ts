@@ -8,6 +8,26 @@ export type PendingReviewComment = {
   body: string;
 };
 
+export const pendingReviewCommentsForProjectItem = (
+  operations: ProjectOrItemPendingOperation[],
+  projectItemId: string,
+): PendingReviewComment[] =>
+  operations.flatMap((operation) => {
+    if (
+      operation.kind !== 'ReviewComment' ||
+      operation.projectItemId !== projectItemId ||
+      (operation.state !== 'Queued' && operation.state !== 'Sending')
+    )
+      return [];
+    const value = operation.value as {
+      path: string;
+      line: number;
+      side: 'LEFT' | 'RIGHT';
+      body: string;
+    };
+    return [{ operationId: operation.operationId, ...value }];
+  });
+
 export const overlayReviewCommentsForLine = ({
   operations,
   projectItemId,

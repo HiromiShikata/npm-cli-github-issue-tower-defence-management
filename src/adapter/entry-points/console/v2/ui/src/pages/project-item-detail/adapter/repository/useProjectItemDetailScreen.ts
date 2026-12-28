@@ -4,6 +4,10 @@ import { createHttpServerProjectItemDetailGateway } from '../../../../adapter/re
 import type { ProjectItem } from '../../../../domain/ProjectItem';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
 import { buildProjectItemActionChanges } from '../../../../domain/ProjectItemAction';
+import {
+  type PendingReviewComment,
+  pendingReviewCommentsForProjectItem,
+} from '../../../../domain/ReviewCommentOverlay';
 import type { LocalStoreRepositories } from '../../../../usecase/adapter-interface/localStoreRepositories';
 import {
   type PendingOperationDraft,
@@ -169,6 +173,7 @@ export const createReviewDraft = (
 
 export type ProjectItemDetailScreenState = {
   screen: ScreenData | null;
+  pendingReviewComments: PendingReviewComment[];
   error: string | null;
   notFound: boolean;
   notReached: boolean;
@@ -181,6 +186,9 @@ export const useProjectItemDetailScreen = (
   projectItemId: string,
 ): ProjectItemDetailScreenState => {
   const [screen, setScreen] = useState<ScreenData | null>(null);
+  const [pendingReviewComments, setPendingReviewComments] = useState<
+    PendingReviewComment[]
+  >([]);
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [notReached, setNotReached] = useState(false);
@@ -224,6 +232,15 @@ export const useProjectItemDetailScreen = (
           store.repositories,
         )(pjcode, projectItemId);
         if (!active) return;
+        if (result === 'found')
+          setPendingReviewComments(
+            pendingReviewCommentsForProjectItem(
+              await store.repositories.pendingOperationRepository.listByProject(
+                pjcode,
+              ),
+              projectItemId,
+            ),
+          );
         if (
           result === 'notFound' &&
           reloaded.screen.itemDetail?.detail === null
@@ -348,21 +365,23 @@ export const useProjectItemDetailScreen = (
                     ];
       let latest = screen;
       for (const draft of drafts) {
-        const operationInput = {
+        const result = await pendingOperationCreate({
           localStore: repositories,
           clock: { now: () => new Date() },
+        })({
           pjcode,
           screenUrl: screenUrl(),
           itemDetailProjectItemId: projectItemId,
           draft,
-        };
-        const pendingCreate = pendingOperationCreate(operationInput);
-        const result =
-          typeof pendingCreate === 'function'
-            ? await pendingCreate(operationInput)
-            : await pendingCreate;
+        });
         if (result.kind === 'created') latest = result.screen;
       }
+      setPendingReviewComments(
+        pendingReviewCommentsForProjectItem(
+          await repositories.pendingOperationRepository.listByProject(pjcode),
+          projectItemId,
+        ),
+      );
       const commentOperationIds = new Set(
         drafts
           .filter((draft) => draft.kind === 'Comment')
@@ -393,6 +412,7 @@ export const useProjectItemDetailScreen = (
   };
   return {
     screen,
+    pendingReviewComments,
     error,
     notFound,
     notReached,

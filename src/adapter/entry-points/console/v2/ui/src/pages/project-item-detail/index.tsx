@@ -32,6 +32,7 @@ export const ProjectItemDetailPage = () => {
   return (
     <ProjectItemDetailView
       screen={state.screen}
+      pendingReviewComments={state.pendingReviewComments}
       projectItemId={projectItemId}
       foldSettings={foldSettings}
       onSubmit={state.submit}

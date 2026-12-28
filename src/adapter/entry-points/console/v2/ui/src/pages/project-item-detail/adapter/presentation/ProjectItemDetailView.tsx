@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import type { Comment } from '../../../../domain/Comment';
 import { foldComments } from '../../../../domain/CommentFold';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
+import type { PendingReviewComment } from '../../../../domain/ReviewCommentOverlay';
 import type { ScreenData } from '../../../../usecase/screenData';
 import {
   buildProjectItemDetailActionViews,
@@ -16,6 +17,7 @@ import './ProjectItemDetailView.css';
 
 export type ProjectItemDetailViewProps = {
   screen: ScreenData;
+  pendingReviewComments?: PendingReviewComment[];
   projectItemId: string;
   foldSettings: { oldestCount: number; latestCount: number };
   onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
@@ -390,6 +392,7 @@ const CommentPanel = ({
 
 export const ProjectItemDetailView = ({
   screen,
+  pendingReviewComments = [],
   projectItemId,
   foldSettings,
   onSubmit,
@@ -661,9 +664,9 @@ export const ProjectItemDetailView = ({
                     <ProjectItemChangedFileDiff
                       path={file.path}
                       patch={file.patch}
-                      pendingReviewComments={(
-                        screen.pendingReviewComments ?? []
-                      ).filter((comment) => comment.path === file.path)}
+                      pendingReviewComments={pendingReviewComments.filter(
+                        (comment) => comment.path === file.path,
+                      )}
                       onAddReviewComment={async (target) => {
                         await announce({ type: 'AddReviewComment', ...target });
                       }}

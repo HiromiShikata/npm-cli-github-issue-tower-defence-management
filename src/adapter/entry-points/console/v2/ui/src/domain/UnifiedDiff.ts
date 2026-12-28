@@ -15,7 +15,7 @@ export const parseUnifiedDiff = (patch: string | null): DiffRow[] => {
   let newLineNumber = 0;
   let inHunk = false;
   const rows: DiffRow[] = [];
-  for (const text of patch.split(/\\n|\n/)) {
+  for (const text of patch.split('\n')) {
     const hunk = hunkHeader.exec(text);
     if (hunk) {
       oldLineNumber = Number(hunk[1]);
