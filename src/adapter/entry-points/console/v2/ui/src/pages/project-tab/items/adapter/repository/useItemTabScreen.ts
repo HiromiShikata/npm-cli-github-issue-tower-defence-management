@@ -180,15 +180,13 @@ export const useItemTabScreen = ({
         localStore: store.repositories,
         clock,
       });
-      const result = await (typeof undoOperation === 'function'
-        ? undoOperation({
-            pjcode,
-            screenUrl,
-            tabName,
-            agentFilter: null,
-            operationId: currentToast.operationId,
-          })
-        : undoOperation);
+      const result = await undoOperation({
+        pjcode,
+        screenUrl,
+        tabName,
+        agentFilter: null,
+        operationId: currentToast.operationId,
+      });
       operationItemIds.current.delete(currentToast.operationId);
       if (version !== requestVersion.current) return;
       if ('screen' in result) {

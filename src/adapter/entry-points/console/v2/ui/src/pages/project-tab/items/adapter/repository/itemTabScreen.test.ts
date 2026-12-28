@@ -380,7 +380,7 @@ describe('item tab screen repository functions', () => {
     vi.doMock('./itemTabScreen', () => ({
       itemTabScreenLoad: vi.fn(),
       itemTabScreenOk: vi.fn(),
-      itemTabScreenUndo: vi.fn(async () => ({
+      itemTabScreenUndo: vi.fn(() => async () => ({
         kind: 'refused',
         from: 'Sending',
         screen: reloadedScreen,

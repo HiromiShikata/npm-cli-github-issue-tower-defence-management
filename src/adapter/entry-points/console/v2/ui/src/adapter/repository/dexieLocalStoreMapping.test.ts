@@ -480,12 +480,10 @@ describe('dexieLocalStoreMapping', () => {
     expect(
       fromProjectItemRow(toProjectItemRow('project-a', extendedItem)),
     ).toEqual(extendedItem);
-    expect(fromProjectRow(toProjectRow(project))).not.toHaveProperty(
-      'assigneeLogin',
-    );
+    expect(fromProjectRow(toProjectRow(project)).assigneeLogin).toBeUndefined();
     expect(
-      fromProjectItemRow(toProjectItemRow('project-a', item)),
-    ).not.toHaveProperty('createdAt');
+      fromProjectItemRow(toProjectItemRow('project-a', item)).createdAt,
+    ).toBeUndefined();
   });
 
   it('throws when any from mapping receives an unmappable row', () => {

@@ -173,7 +173,7 @@ const MERGEABLE_STATUSES: readonly MergeableStatus[] = [
 export const toProjectRow = (project: Project): ProjectRow => ({ ...project });
 export const fromProjectRow = (row: ProjectRow): Project => {
   const value = record(row);
-  const project: Project = {
+  return {
     pjcode: string(value.pjcode),
     name: string(value.name),
     githubProjectUrl: string(value.githubProjectUrl),
@@ -198,26 +198,6 @@ export const fromProjectRow = (row: ProjectRow): Project => {
         ? undefined
         : options(value.agentOptions),
   };
-  if ('assigneeLogin' in value)
-    project.assigneeLogin = string(value.assigneeLogin);
-  if ('visibleAssigneeLogins' in value)
-    project.visibleAssigneeLogins = strings(value.visibleAssigneeLogins);
-  if ('workflowBlockerStoryName' in value)
-    project.workflowBlockerStoryName = nullableString(
-      value.workflowBlockerStoryName,
-    );
-  if ('statusOptions' in value)
-    project.statusOptions = (
-      value.statusOptions as Project['statusOptions']
-    )?.map((option) => ({
-      name: string(option.name),
-      color: string(option.color),
-    }));
-  if ('agentOptions' in value)
-    project.agentOptions = (value.agentOptions as Project['agentOptions'])?.map(
-      (option) => ({ name: string(option.name), color: string(option.color) }),
-    );
-  return project;
 };
 
 export const toProjectPreparationLimitListRow = (
@@ -268,7 +248,7 @@ export const toProjectItemRow = (
 };
 export const fromProjectItemRow = (row: ProjectItemRow): ProjectItem => {
   const value = record(row);
-  const item: ProjectItem = {
+  return {
     projectItemId: string(value.projectItemId),
     kind: oneOf<ProjectItemKind>(value.kind, PROJECT_ITEM_KINDS),
     number: number(value.number),
@@ -300,14 +280,6 @@ export const fromProjectItemRow = (row: ProjectItemRow): ProjectItem => {
         ? undefined
         : number(value.boardPosition),
   };
-  if ('repositoryNameWithOwner' in value)
-    item.repositoryNameWithOwner = string(value.repositoryNameWithOwner);
-  if ('createdAt' in value) item.createdAt = isoToDate(value.createdAt);
-  if ('executiveSummary' in value)
-    item.executiveSummary = nullableString(value.executiveSummary);
-  if ('boardPosition' in value)
-    item.boardPosition = number(value.boardPosition);
-  return item;
 };
 
 export const toProjectItemDetailRow = (
