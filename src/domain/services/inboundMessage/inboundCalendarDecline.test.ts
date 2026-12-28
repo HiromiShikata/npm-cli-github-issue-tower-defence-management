@@ -68,7 +68,11 @@ describe('detectNewCalendarDeclines', () => {
       events: [
         event({
           attendees: [
-            { email: 'self@example.net', responseStatus: 'declined', self: true },
+            {
+              email: 'self@example.net',
+              responseStatus: 'declined',
+              self: true,
+            },
             {
               email: 'organizer@example.net',
               responseStatus: 'declined',
@@ -166,9 +170,18 @@ describe('detectNewCalendarDeclines', () => {
       events: [
         event({
           attendees: [
-            { email: 'needs-action@another.example.net', responseStatus: 'needsAction' },
-            { email: 'accepted@another.example.net', responseStatus: 'accepted' },
-            { email: 'tentative@another.example.net', responseStatus: 'tentative' },
+            {
+              email: 'needs-action@another.example.net',
+              responseStatus: 'needsAction',
+            },
+            {
+              email: 'accepted@another.example.net',
+              responseStatus: 'accepted',
+            },
+            {
+              email: 'tentative@another.example.net',
+              responseStatus: 'tentative',
+            },
           ],
         }),
       ],
