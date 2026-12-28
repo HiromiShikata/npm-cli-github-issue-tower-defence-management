@@ -48,7 +48,7 @@ describe('isOrphanedWorkerProcess while the aw launcher for the issue is alive',
     ).toBe(expectedOrphaned);
   });
 
-  it('is an orphan when the process table cannot be read, because no aw launcher can be seen', async () => {
+  it('throws instead of judging the issue when the process table cannot be read', async () => {
     const runner: LocalCommandRunner = {
       runCommand: jest.fn((program: string) =>
         Promise.resolve(
@@ -59,17 +59,12 @@ describe('isOrphanedWorkerProcess while the aw launcher for the issue is alive',
       ),
       spawnInteractive: jest.fn(),
     };
-    const warn = jest
-      .spyOn(console, 'warn')
-      .mockImplementation(() => undefined);
 
-    expect(
-      await isOrphanedWorkerProcess(ISSUE, runner, {
+    await expect(
+      isOrphanedWorkerProcess(ISSUE, runner, {
         preparationProcessCheckCommand: CONFIGURED_CHECK,
       }),
-    ).toBe(true);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('ps failed'));
-    warn.mockRestore();
+    ).rejects.toThrow('ps failed');
   });
 
   it('is not an orphan when the configured worker check already matches, whatever the aw launcher table says', async () => {

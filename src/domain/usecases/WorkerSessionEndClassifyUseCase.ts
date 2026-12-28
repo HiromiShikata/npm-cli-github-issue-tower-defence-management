@@ -280,6 +280,7 @@ export class WorkerSessionEndClassifyUseCase {
         logEnding.terminalReason === BLOCKING_LIMIT_TERMINAL_REASON &&
         !logEnding.assistantToolCallFound,
       turnNotCompleted:
+        logReadResult.outcome === 'read' &&
         logEnding.finalTerminalLine === null &&
         !rateLimitRejection.rateLimitRejected,
       sessionErrorLine: failureStreakOutcome.sessionErrorLine,

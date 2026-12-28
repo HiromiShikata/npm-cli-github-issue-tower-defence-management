@@ -60,11 +60,19 @@ export class RevertOrphanedWaitConditionUseCase {
     );
 
     for (const issue of waitConditionIssues) {
-      const isOrphaned = await isOrphanedWorkerProcess(
-        issue,
-        this.localCommandRunner,
-        params,
-      );
+      let isOrphaned: boolean;
+      try {
+        isOrphaned = await isOrphanedWorkerProcess(
+          issue,
+          this.localCommandRunner,
+          params,
+        );
+      } catch (error) {
+        console.warn(
+          `RevertOrphanedWaitConditionUseCase: skipping ${issue.url} this run: ${String(error)}`,
+        );
+        continue;
+      }
       if (!isOrphaned) {
         continue;
       }

@@ -42,10 +42,9 @@ const isAwLauncherAliveForIssue = async (
     ['-eo', 'args='],
   );
   if (exitCode !== 0) {
-    console.warn(
+    throw new Error(
       `isOrphanedWorkerProcess: ps failed, so an aw launcher for ${issueUrl} cannot be seen: ${stderr.trim()}`,
     );
-    return false;
   }
   return stdout.split('\n').some((line) => {
     const tokens = line.trim().split(/\s+/);

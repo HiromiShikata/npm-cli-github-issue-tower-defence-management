@@ -1902,6 +1902,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         expect(classification.rateLimitRejected).toBe(false);
         expect(classification.promptTooLongOnResume).toBe(false);
         expect(classification.sessionErrorLine).toBeNull();
+        expect(classification.turnNotCompleted).toBe(false);
         expect(
           workerSessionFailureStreakRepository.storedStreakOf(issueUrl),
         ).toBeNull();

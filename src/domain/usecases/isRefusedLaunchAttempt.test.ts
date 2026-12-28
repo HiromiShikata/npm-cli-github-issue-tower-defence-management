@@ -72,7 +72,7 @@ describe('isRefusedLaunchAttempt', () => {
     expect(await isRefusedLaunchAttempt(ISSUE, runner, null)).toBe(false);
   });
 
-  it('is not a refused launch when the aw log directory cannot be listed', async () => {
+  it('throws instead of judging the launch when the aw log directory cannot be listed', async () => {
     const runner: LocalCommandRunner = {
       runCommand: jest.fn(() =>
         Promise.resolve({
@@ -83,20 +83,13 @@ describe('isRefusedLaunchAttempt', () => {
       ),
       spawnInteractive: jest.fn(),
     };
-    const warn = jest
-      .spyOn(console, 'warn')
-      .mockImplementation(() => undefined);
 
-    expect(await isRefusedLaunchAttempt(ISSUE, runner, LOG_DIRECTORY)).toBe(
-      false,
-    );
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('could not list aw logs'),
-    );
-    warn.mockRestore();
+    await expect(
+      isRefusedLaunchAttempt(ISSUE, runner, LOG_DIRECTORY),
+    ).rejects.toThrow('could not list aw logs');
   });
 
-  it('is not a refused launch when the newest log cannot be read', async () => {
+  it('throws instead of judging the launch when the newest log cannot be read', async () => {
     const runner: LocalCommandRunner = {
       runCommand: jest.fn((program: string) =>
         Promise.resolve(
@@ -107,16 +100,9 @@ describe('isRefusedLaunchAttempt', () => {
       ),
       spawnInteractive: jest.fn(),
     };
-    const warn = jest
-      .spyOn(console, 'warn')
-      .mockImplementation(() => undefined);
 
-    expect(await isRefusedLaunchAttempt(ISSUE, runner, LOG_DIRECTORY)).toBe(
-      false,
-    );
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('could not read the last line'),
-    );
-    warn.mockRestore();
+    await expect(
+      isRefusedLaunchAttempt(ISSUE, runner, LOG_DIRECTORY),
+    ).rejects.toThrow('could not read the last line');
   });
 });

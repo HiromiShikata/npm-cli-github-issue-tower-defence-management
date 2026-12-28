@@ -21,10 +21,9 @@ export const isRefusedLaunchAttempt = async (
     ],
   );
   if (exitCode !== 0) {
-    console.warn(
+    throw new Error(
       `isRefusedLaunchAttempt: could not list aw logs in ${awLogDirectoryPath}: ${stderr.trim()}`,
     );
-    return false;
   }
   const logPaths = stdout
     .split('\n')
@@ -38,10 +37,9 @@ export const isRefusedLaunchAttempt = async (
     newestLogPath,
   ]);
   if (tail.exitCode !== 0) {
-    console.warn(
+    throw new Error(
       `isRefusedLaunchAttempt: could not read the last line of ${newestLogPath}: ${tail.stderr.trim()}`,
     );
-    return false;
   }
   return REFUSED_LAUNCH_LAST_LINE_PATTERN.test(tail.stdout.trim());
 };

@@ -171,11 +171,16 @@ describe('RevertOrphanedWaitConditionUseCase', () => {
         issues: [waitingIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
       await useCase.run({
@@ -280,11 +285,16 @@ describe('RevertOrphanedWaitConditionUseCase', () => {
       issues: [waitingIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
     await useCase.run({
@@ -349,11 +359,16 @@ describe('RevertOrphanedWaitConditionUseCase', () => {
       issues: [waitingIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -383,11 +398,16 @@ describe('RevertOrphanedWaitConditionUseCase', () => {
       issues: [waitingIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     const seventeenHoursAgo = new Date(Date.now() - 17 * 60 * 60 * 1000);
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
