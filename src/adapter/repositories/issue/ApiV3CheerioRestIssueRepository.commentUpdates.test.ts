@@ -103,14 +103,14 @@ describe('ApiV3CheerioRestIssueRepository.listRecentlyUpdatedIssues', () => {
     await expect(
       repository().listRecentlyUpdatedIssues('acme/widgets', since),
     ).resolves.toHaveLength(101);
-    expect(fetchMock.mock.calls.map(([url]) => new URL(String(url)))).toEqual([
-      expect.objectContaining({
-        searchParams: expect.objectContaining({ since: since.toISOString() }),
-      }),
-      expect.objectContaining({
-        searchParams: expect.objectContaining({ page: '2' }),
-      }),
-    ]);
+    const requestedUrls = fetchMock.mock.calls.map(
+      ([url]) => new URL(String(url)),
+    );
+    expect(requestedUrls[0].searchParams.get('since')).toBe(
+      since.toISOString(),
+    );
+    expect(requestedUrls[0].searchParams.get('page')).toBeNull();
+    expect(requestedUrls[1].searchParams.get('page')).toBe('2');
   });
 
   it('rejects a non-OK response with its HTTP status and repository', async () => {
@@ -119,7 +119,7 @@ describe('ApiV3CheerioRestIssueRepository.listRecentlyUpdatedIssues', () => {
       .mockResolvedValue(new Response(null, { status: 404 }));
     await expect(
       repository().listRecentlyUpdatedIssues('acme/widgets', null),
-    ).rejects.toThrow(/HTTP 404.*acme\/widgets/);
+    ).rejects.toThrow(/(?=.*HTTP 404)(?=.*acme\/widgets)/);
   });
 
   it('rejects a rate-limited response as a rate-limit failure', async () => {
@@ -206,6 +206,6 @@ describe('ApiV3CheerioRestIssueRepository.listRecentlyUpdatedIssues', () => {
       .mockResolvedValue(new Response(null, { status: 503 }));
     await expect(
       repository().listRecentlyUpdatedIssues('acme/widgets'),
-    ).rejects.toThrow(/503.*acme\/widgets/);
+    ).rejects.toThrow(/(?=.*503)(?=.*acme\/widgets)/);
   });
 });

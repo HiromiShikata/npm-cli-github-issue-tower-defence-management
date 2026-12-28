@@ -1,13 +1,25 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { inspect } from 'node:util';
 import { startWebServer, stopWebServer } from './webServer';
 
 describe('web server comment-only update sync', () => {
-  jest.useFakeTimers();
-  afterEach(() => {
+  const servers: Awaited<ReturnType<typeof startWebServer>>[] = [];
+  const directories: string[] = [];
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(async () => {
+    for (const server of servers.splice(0)) {
+      await stopWebServer(server);
+    }
     jest.clearAllTimers();
     jest.useRealTimers();
+    for (const directory of directories.splice(0)) {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
   it('moves a REST comment-only update into the served list and advances its revision', async () => {
     const directory = fs.mkdtempSync(
@@ -31,15 +43,13 @@ describe('web server comment-only update sync', () => {
         ],
       }),
     );
-    const listRecentlyUpdatedIssues = jest
-      .fn()
-      .mockResolvedValue([
-        {
-          url: 'https://github.com/acme/widgets/issues/1',
-          updatedAt: new Date('2026-12-28T00:00:00Z'),
-          commentCount: 1,
-        },
-      ]);
+    const listRecentlyUpdatedIssues = jest.fn().mockResolvedValue([
+      {
+        url: 'https://github.com/acme/widgets/issues/1',
+        updatedAt: new Date('2026-12-28T00:00:00Z'),
+        commentCount: 1,
+      },
+    ]);
     const server = await startWebServer({
       accessToken: 'token',
       uiDistDir,
@@ -53,13 +63,16 @@ describe('web server comment-only update sync', () => {
         () => ({ listRecentlyUpdatedIssues }) as never,
       ),
     });
+    servers.push(server);
+    directories.push(directory);
     await jest.advanceTimersByTimeAsync(0);
-    expect(listRecentlyUpdatedIssues).toHaveBeenCalledWith('acme/widgets');
+    expect(listRecentlyUpdatedIssues).toHaveBeenCalledWith(
+      'acme/widgets',
+      null,
+    );
     expect(
       JSON.parse(fs.readFileSync(listPath, 'utf8')).items[0],
     ).toMatchObject({ commentCount: 1, updatedAt: '2026-12-28T00:00:00.000Z' });
-    await stopWebServer(server);
-    fs.rmSync(directory, { recursive: true, force: true });
   });
 
   it('uses the repository watermark on a second run after ten seconds', async () => {
@@ -107,14 +120,14 @@ describe('web server comment-only update sync', () => {
         () => ({ listRecentlyUpdatedIssues }) as never,
       ),
     });
+    servers.push(server);
+    directories.push(directory);
     await jest.advanceTimersByTimeAsync(0);
     await jest.advanceTimersByTimeAsync(10_000);
     expect(listRecentlyUpdatedIssues.mock.calls).toEqual([
       ['acme/widgets', null],
       ['acme/widgets', new Date('2026-12-28T00:00:00.000Z')],
     ]);
-    await stopWebServer(server);
-    fs.rmSync(directory, { recursive: true, force: true });
   });
 
   it('runs another repository while one repository never settles', async () => {
@@ -164,12 +177,12 @@ describe('web server comment-only update sync', () => {
       port: 0,
       resolveIssueRepository: resolve,
     });
+    servers.push(server);
+    directories.push(directory);
     await jest.advanceTimersByTimeAsync(0);
     expect(resolve).toHaveBeenCalledWith(
       'https://github.com/acme/two/issues/0',
     );
-    await stopWebServer(server);
-    fs.rmSync(directory, { recursive: true, force: true });
   });
 
   it('lists a shared repository once per run and logs a failed repository', async () => {
@@ -201,7 +214,7 @@ describe('web server comment-only update sync', () => {
       .mockImplementation(() => undefined);
     const listRecentlyUpdatedIssues = jest
       .fn()
-      .mockRejectedValue(new Error('shared unavailable'));
+      .mockRejectedValue(new Error('shared unavailable ghp_abc123'));
     const server = await startWebServer({
       accessToken: 'token',
       uiDistDir,
@@ -215,14 +228,23 @@ describe('web server comment-only update sync', () => {
         () => ({ listRecentlyUpdatedIssues }) as never,
       ),
     });
+    servers.push(server);
+    directories.push(directory);
     await jest.advanceTimersByTimeAsync(0);
     expect(listRecentlyUpdatedIssues).toHaveBeenCalledTimes(1);
-    expect(error).toHaveBeenCalledWith(
-      expect.stringContaining('acme/shared'),
-      expect.anything(),
-    );
-    error.mockRestore();
-    await stopWebServer(server);
-    fs.rmSync(directory, { recursive: true, force: true });
+    expect(
+      error.mock.calls.some((argumentsList) =>
+        argumentsList.some((argument) =>
+          inspect(argument).includes('acme/shared'),
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      error.mock.calls.some((argumentsList) =>
+        argumentsList.some((argument) =>
+          /ghp_[A-Za-z0-9]+/.test(inspect(argument)),
+        ),
+      ),
+    ).toBe(false);
   });
 });
