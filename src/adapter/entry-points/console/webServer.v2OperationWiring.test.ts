@@ -289,3 +289,150 @@ describe('createWebServer V2 operation wiring', () => {
     }
   });
 });
+
+describe('createWebServer V2 issue edit operations', () => {
+  const startIssueEditServer = async (enabled: boolean) => {
+    const fixtureDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-web-server-v2-edit-'),
+    );
+    const v1Directory = path.join(fixtureDirectory, 'v1');
+    const v2Directory = path.join(fixtureDirectory, 'v2');
+    fs.mkdirSync(v1Directory, { recursive: true });
+    fs.mkdirSync(v2Directory, { recursive: true });
+    fs.writeFileSync(path.join(v1Directory, 'index.html'), 'v1-index');
+    fs.writeFileSync(path.join(v2Directory, 'index.html'), 'v2-index');
+    const cachedProjectIssues: CachedProjectIssues = {
+      lastFetchedAt: '2026-12-25T00:00:00.000Z',
+      lastFullFetchAt: '2026-12-25T00:00:00.000Z',
+      project,
+      issues: [issue],
+      storyIssueUrlByOptionName: {},
+      storyOptions: [],
+      itemUpdatedAtByItemId: { [issue.itemId]: '2026-12-25T00:00:00.000Z' },
+    };
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue(issue);
+    issueRepository.updateIssueTitle.mockResolvedValue(undefined);
+    issueRepository.updateIssueBody.mockResolvedValue(undefined);
+    issueRepository.updateIssueCommentBody.mockResolvedValue(undefined);
+    const server = createWebServerWithIssueOperations(
+      {
+        accessToken: 'test-token',
+        uiDistDir: v1Directory,
+        v2UiDistDir: v2Directory,
+        consoleDataOutputDir: fixtureDirectory,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        projectIssuesCacheRepository: {
+          read: jest.fn().mockResolvedValue(cachedProjectIssues),
+        },
+        resolveProject: jest.fn().mockResolvedValue({
+          pjcode: 'example',
+          project,
+        }),
+        resolveUnqueuedIssueRepository: jest
+          .fn()
+          .mockReturnValue(issueRepository),
+        resolveUnqueuedProjectRepository: jest.fn().mockReturnValue({
+          updateStoryList: jest.fn(),
+          getProject: jest.fn(),
+        }),
+        issueAttachmentRepository: { uploadAttachment: jest.fn() },
+        isRepositoryConfigured: jest.fn().mockReturnValue(true),
+      },
+      enabled,
+    );
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
+    return {
+      port: address.port,
+      issueRepository,
+      close: async () => {
+        await new Promise<void>((resolve, reject) =>
+          server.close((error) => (error ? reject(error) : resolve())),
+        );
+        fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+      },
+    };
+  };
+  const editBodies = [
+    {
+      kind: 'IssueRename',
+      value: { kind: 'IssueRename', newTitle: 'Renamed issue' },
+    },
+    {
+      kind: 'IssueBodyUpdate',
+      value: { kind: 'IssueBodyUpdate', body: '- [x] Checked task' },
+    },
+  ] as const;
+
+  it.each(editBodies)(
+    'applies a $kind operation through the endpoint when issue operations are enabled',
+    async ({ kind, value }) => {
+      const started = await startIssueEditServer(true);
+      try {
+        const response = await request(
+          started.port,
+          '/v2/api/projects/example/operations',
+          JSON.stringify({
+            operationId: `operation-${kind}-1`,
+            kind,
+            projectItemId: issue.itemId,
+            value,
+          }),
+        );
+
+        expect(response.statusCode).toBe(200);
+        expect(JSON.parse(response.body)).toEqual({ kind: 'applied' });
+        if (kind === 'IssueRename') {
+          expect(started.issueRepository.updateIssueTitle).toHaveBeenCalledWith(
+            issue,
+            'Renamed issue',
+          );
+        } else {
+          expect(started.issueRepository.updateIssueBody).toHaveBeenCalledWith(
+            expect.anything(),
+            '- [x] Checked task',
+          );
+        }
+      } finally {
+        await started.close();
+      }
+    },
+  );
+
+  it.each(editBodies)(
+    'does not write a $kind operation to GitHub when issue operations are disabled',
+    async ({ kind, value }) => {
+      const started = await startIssueEditServer(false);
+      try {
+        const response = await request(
+          started.port,
+          '/v2/api/projects/example/operations',
+          JSON.stringify({
+            operationId: `operation-${kind}-2`,
+            kind,
+            projectItemId: issue.itemId,
+            value,
+          }),
+        );
+
+        expect(response.statusCode).toBe(501);
+        expect(JSON.parse(response.body)).toEqual({
+          kind: 'unsupportedKind',
+          operationKind: kind,
+        });
+        expect(started.issueRepository.updateIssueTitle).not.toHaveBeenCalled();
+        expect(started.issueRepository.updateIssueBody).not.toHaveBeenCalled();
+      } finally {
+        await started.close();
+      }
+    },
+  );
+});
