@@ -13,6 +13,7 @@ import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inb
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { InboundNextActionRepository } from '../../../domain/usecases/adapter-interfaces/InboundNextActionRepository';
 import {
+  inboundOutcomeRecorderOf,
   persistInboundRecords,
   persistInboundIngestRecords,
   runIngestSlackInboundMessages,
@@ -1247,5 +1248,48 @@ describe('persistInboundRecords', () => {
           `https://github.com/example-org/example-tasks/issues/${index + 1}`,
       ).sort(),
     );
+  });
+});
+
+describe('inboundOutcomeRecorderOf', () => {
+  it('appends each recorded outcome once and returns only the outcomes it did not record', async () => {
+    const paths = await createTestPaths();
+    const message: InboundMessage = {
+      messageId: 'slack:C1EXAMPLE/1797175800.000000',
+      channel: 'slack',
+      conversationId: 'C1EXAMPLE/1797175800.000000',
+      senderAddress: 'slack:U1EXAMPLE',
+      sentAtIso: '2026-12-13T15:30:00.000Z',
+      subject: 'Please review this existing matter',
+      body: 'Please review this existing matter',
+      labelIds: [],
+      isSentByMailbox: false,
+      senderDisplayName: null,
+    };
+    const recordedOutcome: InboundMessageOutcome = {
+      messageKey: inboundMessageKeyOf(message),
+      outcome: 'actionOnExistingTask',
+      issueUrl,
+    };
+    const failedOutcome: InboundMessageOutcome = {
+      messageKey: 'slack:C1EXAMPLE/1797175801.000000',
+      outcome: 'failed',
+      reason: 'comment write failed',
+    };
+    const recorder = inboundOutcomeRecorderOf({
+      stateDirectoryPath: paths.stateDirectoryPath,
+      messages: [message],
+    });
+
+    await recorder.recordBeforeMark([recordedOutcome]);
+
+    expect(
+      recorder.unrecordedOutcomesOf([recordedOutcome, failedOutcome]),
+    ).toEqual([failedOutcome]);
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
+    ).toEqual({
+      records: [expect.objectContaining({ category: 'action', issueUrl })],
+    });
   });
 });

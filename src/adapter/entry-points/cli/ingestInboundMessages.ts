@@ -59,6 +59,9 @@ export const ingestInboundMessages = async (
   commandRunner: LocalCommandRunner,
   processedStateRepository?: InboundProcessedStateRepository,
   reservationRepository?: InboundServeStateRepository,
+  recordBeforeMark?: (
+    messageOutcomes: readonly InboundMessageOutcome[],
+  ) => Promise<void>,
 ): Promise<
   ProcessInboundMessagesResult & {
     failedCount: number;
@@ -268,7 +271,10 @@ export const ingestInboundMessages = async (
     messages,
     reserveNewTask,
     releaseNewTaskReservation,
-    onBeforeProcessedMark: recordOwedGmailLabels,
+    onBeforeProcessedMark: async (messageKey, messageOutcomes) => {
+      await recordBeforeMark?.(messageOutcomes);
+      recordOwedGmailLabels?.(messageKey, messageOutcomes);
+    },
     ownDomains: mailboxDomain === null ? [] : [mailboxDomain],
     ownMailboxDomains: readInboundOwnMailboxDomains(options.configFilePath),
   });

@@ -65,7 +65,6 @@ import {
 } from '../../../domain/services/inboundMessage/newTaskReservation';
 import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTaskRepository';
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
-import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import {
   slackCursorsAfter,
@@ -488,6 +487,21 @@ export const runInboundTriageCheck = async (
     checkFingerprint,
   });
 };
+export const inboundOutcomeRecorderOfFiles = (options: {
+  configFilePath: string;
+  projectCode: string;
+  messagesFilePath: string;
+}): InboundOutcomeRecorder => {
+  const config = readInboundOperationsConfig(options.configFilePath);
+  projectOf(config, options.projectCode);
+  return inboundOutcomeRecorderOf({
+    stateDirectoryPath: config.operations.stateDirectoryPath,
+    messages: parseInboundMessages(
+      JSON.parse(fs.readFileSync(options.messagesFilePath, 'utf8')),
+    ),
+  });
+};
+
 export const persistInboundIngestRecords = async (options: {
   configFilePath: string;
   projectCode: string;
@@ -507,6 +521,35 @@ export const persistInboundIngestRecords = async (options: {
     nowIso: options.nowIso,
   });
 };
+export type InboundOutcomeRecorder = {
+  recordBeforeMark: (
+    messageOutcomes: readonly InboundMessageOutcome[],
+  ) => Promise<void>;
+  unrecordedOutcomesOf: (
+    outcomes: readonly InboundMessageOutcome[],
+  ) => InboundMessageOutcome[];
+};
+export const inboundOutcomeRecorderOf = (input: {
+  stateDirectoryPath: string;
+  messages: InboundMessage[];
+}): InboundOutcomeRecorder => {
+  const recorded = new Set<InboundMessageOutcome>();
+  return {
+    recordBeforeMark: async (messageOutcomes) => {
+      if (messageOutcomes.length > 0)
+        await persistInboundRecords({
+          stateDirectoryPath: input.stateDirectoryPath,
+          messages: input.messages,
+          outcomes: [...messageOutcomes],
+          nowIso: new Date().toISOString(),
+        });
+      for (const outcome of messageOutcomes) recorded.add(outcome);
+    },
+    unrecordedOutcomesOf: (outcomes) =>
+      outcomes.filter((outcome) => !recorded.has(outcome)),
+  };
+};
+
 export const persistInboundRecords = async (input: {
   stateDirectoryPath: string;
   messages: InboundMessage[];
@@ -663,8 +706,6 @@ export const runIngestSlackInboundMessages = async (
   const processedStateRepository = new NodeFileInboundProcessedStateRepository(
     config.ingest.stateFilePath,
   );
-  const deferredProcessedStateRepository =
-    new DeferredInboundProcessedStateRepository(processedStateRepository);
   const tasks = options.dryRun
     ? new DryRunInboundTaskRepository({ reader: taskReader, intendedActions })
     : taskReader;
@@ -728,6 +769,13 @@ export const runIngestSlackInboundMessages = async (
     }));
     reservationState = nextState.recentNewTaskCreatedAtIso;
   };
+  const polledMessages = polled.entries.flatMap((entry) =>
+    entry.message === null ? [] : [entry.message],
+  );
+  const outcomeRecorder = inboundOutcomeRecorderOf({
+    stateDirectoryPath: config.operations.stateDirectoryPath,
+    messages: polledMessages,
+  });
   const result = await new ProcessInboundMessagesUseCase({
     counterpartyKeyRules: config.ingest.counterpartyKeyRules,
     triageRepository: new ClaudeCliInboundTriageRepository(
@@ -764,7 +812,7 @@ export const runIngestSlackInboundMessages = async (
     taskRepository: tasks,
     processedStateRepository: options.dryRun
       ? new ReadOnlyInboundProcessedStateRepository(processedStateRepository)
-      : deferredProcessedStateRepository,
+      : processedStateRepository,
     issueStatusRepository: issueStatusRepositoryOf(
       projectOf(config, options.projectCode).operations.projectUrl,
       inboundReadTokenSourceOf(options),
@@ -792,23 +840,24 @@ export const runIngestSlackInboundMessages = async (
     project: ingest,
     triageModel: config.ingest.triageModel,
     criteriaText: fs.readFileSync(ingest.criteriaFilePath, 'utf8'),
-    messages: polled.entries.flatMap((entry) =>
-      entry.message === null ? [] : [entry.message],
-    ),
+    messages: polledMessages,
     reserveNewTask,
     releaseNewTaskReservation,
     ownerSenderIds: config.ownerSenderIds,
+    ...(options.dryRun
+      ? {}
+      : {
+          onBeforeProcessedMark: (_messageKey, messageOutcomes) =>
+            outcomeRecorder.recordBeforeMark(messageOutcomes),
+        }),
   });
   if (!options.dryRun) {
     await persistInboundRecords({
       stateDirectoryPath: config.operations.stateDirectoryPath,
-      outcomes: result.outcomes,
-      messages: polled.entries.flatMap((entry) =>
-        entry.message === null ? [] : [entry.message],
-      ),
+      outcomes: outcomeRecorder.unrecordedOutcomesOf(result.outcomes),
+      messages: polledMessages,
       nowIso: options.nowIso,
     });
-    await deferredProcessedStateRepository.flush();
     const outcomeKindByKey = new Map(
       result.outcomes.map((outcome) => [outcome.messageKey, outcome.outcome]),
     );

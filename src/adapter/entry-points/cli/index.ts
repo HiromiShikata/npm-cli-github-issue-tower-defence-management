@@ -35,6 +35,7 @@ import {
 } from './ingestInboundMessages';
 import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import {
+  inboundOutcomeRecorderOfFiles,
   persistInboundIngestRecords,
   readInboundOperationsConfig,
   runInboundTriageCheck,
@@ -96,8 +97,6 @@ import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunne
 import { SlackWebApiInboundSourceRepository } from '../../repositories/SlackWebApiInboundSourceRepository';
 import { SlackWebApiInboundUserSourceRepository } from '../../repositories/SlackWebApiInboundUserSourceRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
-import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
-import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
 import {
   clearWorkerHostCredentialAlert,
   writeWorkerHostCredentialAlert,
@@ -2844,13 +2843,11 @@ program
     'optional TDPM project config YAML file containing claudeCodeOauthTokenListJsonPath; otherwise CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH is used',
   )
   .action(async (options: IngestInboundMessagesCliOptions) => {
-    const ingestConfig = readInboundOperationsConfig(
-      options.configFilePath,
-    ).ingest;
-    const deferredProcessedStateRepository =
-      new DeferredInboundProcessedStateRepository(
-        new NodeFileInboundProcessedStateRepository(ingestConfig.stateFilePath),
-      );
+    const recorder = inboundOutcomeRecorderOfFiles({
+      configFilePath: options.configFilePath,
+      projectCode: options.projectCode,
+      messagesFilePath: options.messagesFilePath,
+    });
     const result = await ingestInboundMessages(
       {
         configFilePath: options.configFilePath,
@@ -2859,7 +2856,9 @@ program
         tokenConfigFilePath: options.tokenConfigFilePath,
       },
       new NodeLocalCommandRunner(),
-      deferredProcessedStateRepository,
+      undefined,
+      undefined,
+      recorder.recordBeforeMark,
     );
     process.stdout.write(
       `${JSON.stringify({ outcomes: result.outcomes, triageUsages: result.triageUsages }, null, 2)}\n`,
@@ -2868,10 +2867,9 @@ program
       configFilePath: options.configFilePath,
       projectCode: options.projectCode,
       messagesFilePath: options.messagesFilePath,
-      outcomes: result.outcomes,
+      outcomes: recorder.unrecordedOutcomesOf(result.outcomes),
       nowIso: new Date().toISOString(),
     });
-    await deferredProcessedStateRepository.flush();
     process.exitCode = ingestExitCodeOf(result.outcomes);
   });
 

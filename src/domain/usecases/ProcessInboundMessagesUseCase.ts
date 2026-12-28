@@ -411,7 +411,7 @@ export type ProcessInboundMessagesInput = {
   onBeforeProcessedMark?: (
     messageKey: string,
     outcomes: readonly InboundMessageOutcome[],
-  ) => void;
+  ) => void | Promise<void>;
   onMessageSucceeded?: (messageKey: string) => void;
   onBatchOutcomes?: (batch: InboundOutcomeBatch) => Promise<void>;
   onTriageStarted?: (messageKeys: string[]) => void;
@@ -928,7 +928,7 @@ export class ProcessInboundMessagesUseCase {
                     retrySentRecordResult.succeededIssueUrls,
                   ),
                 );
-              input.onBeforeProcessedMark?.(
+              await input.onBeforeProcessedMark?.(
                 messageKey,
                 outcomesOfMessage(outcomes, messageKey),
               );
@@ -1040,7 +1040,7 @@ export class ProcessInboundMessagesUseCase {
               outcome: 'skipped',
               reason: skipReason,
             });
-          input.onBeforeProcessedMark?.(
+          await input.onBeforeProcessedMark?.(
             messageKey,
             outcomesOfMessage(outcomes, messageKey),
           );
@@ -1053,7 +1053,7 @@ export class ProcessInboundMessagesUseCase {
             messageKey,
             outcome: 'calendarNotificationExcluded',
           });
-          input.onBeforeProcessedMark?.(
+          await input.onBeforeProcessedMark?.(
             messageKey,
             outcomesOfMessage(outcomes, messageKey),
           );
@@ -1312,7 +1312,7 @@ export class ProcessInboundMessagesUseCase {
         );
         if (processedMessageKeys.length > 0) {
           for (const messageKey of processedMessageKeys)
-            input.onBeforeProcessedMark?.(
+            await input.onBeforeProcessedMark?.(
               messageKey,
               outcomesOfMessage(outcomes, messageKey),
             );
@@ -2774,7 +2774,7 @@ export class ProcessInboundMessagesUseCase {
       onBeforeProcessedMark?: (
         messageKey: string,
         outcomes: readonly InboundMessageOutcome[],
-      ) => void;
+      ) => void | Promise<void>;
     },
     aiItems: InboundTriageBatchItem[],
     outcomes: InboundMessageOutcome[],
@@ -3403,7 +3403,7 @@ export class ProcessInboundMessagesUseCase {
           });
           continue;
         }
-        input.onBeforeProcessedMark?.(
+        await input.onBeforeProcessedMark?.(
           messageKey,
           outcomesOfMessage(outcomes, messageKey),
         );
