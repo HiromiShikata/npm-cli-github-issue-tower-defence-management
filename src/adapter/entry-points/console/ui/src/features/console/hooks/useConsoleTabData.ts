@@ -413,7 +413,7 @@ const prefetchChangedTabs = (
   );
 };
 
-const prefetchUpdatedItems = (
+export const prefetchUpdatedItems = (
   stored: ConsoleStoredLists,
   previousSnapshots:
     Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
@@ -421,13 +421,18 @@ const prefetchUpdatedItems = (
   for (const tab of CONSOLE_TABS) {
     const storedTab = stored.tabs[tab.name];
     if (storedTab === undefined) continue;
+    const previousSnapshot = previousSnapshots?.[tab.name];
+    // Without an earlier snapshot of this tab there is no baseline, so every
+    // item would count as changed. A reload hits this case on every tab, and
+    // it would re-prefetch the whole board's media on the main thread while
+    // the owner is already opening an item.
+    if (previousSnapshot === undefined || previousSnapshot === null) continue;
     const payload = buildConsoleTabPayload(storedTab);
     const previousItems = new Map<string, ConsoleListItem>();
-    const previousSnapshot = previousSnapshots?.[tab.name];
-    for (const item of previousSnapshot?.items ?? []) {
+    for (const item of previousSnapshot.items) {
       previousItems.set(item.projectItemId, item);
     }
-    for (const story of previousSnapshot?.stories ?? []) {
+    for (const story of previousSnapshot.stories) {
       for (const item of story.items) {
         previousItems.set(item.projectItemId, item);
       }
