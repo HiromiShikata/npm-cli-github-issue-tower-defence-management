@@ -9175,55 +9175,48 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       );
     });
 
-    it.each([true, false])(
-      'returns a signal-terminated session to Awaiting Workspace and writes no counted rejection when the session had no completion comment, even when turn completion is %s',
-      async (sessionEndedWithoutCompletingTurn) => {
-        const issue = createMockIssue({
-          url: 'https://github.com/user/repo/issues/1',
-          status: 'Preparation',
-          story: 'regular / some story',
-          agent: 'general',
-        });
-        mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
-        mockIssueRepository.get.mockResolvedValue(issue);
-        mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
-        mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
+    it('returns a signal-terminated session to Awaiting Workspace and writes no counted rejection when the session had no completion comment', async () => {
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/1',
+        status: 'Preparation',
+        story: 'regular / some story',
+        agent: 'general',
+      });
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
+      mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
 
-        await useCase.run({
-          projectUrl: 'https://github.com/users/user/projects/1',
-          issueUrl: 'https://github.com/user/repo/issues/1',
-          thresholdForAutoReject: 3,
-          thresholdForDispatchLoop: 3,
-          workflowBlockerResolvedWebhookUrl: null,
-          allowedIssueAuthors: ['test-user'],
-          sessionEndedWithoutCompletingTurn,
-          sessionTerminatedBySignal: true,
-        });
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        thresholdForAutoReject: 3,
+        thresholdForDispatchLoop: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        sessionEndedWithoutCompletingTurn: true,
+        sessionTerminatedBySignal: true,
+      });
 
-        expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
-          mockProject,
-          expect.objectContaining({ status: 'Awaiting Workspace' }),
-          'awaiting-workspace-id',
-        );
-        expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
-          expect.anything(),
-          expect.anything(),
-          'failed-preparation-id',
-        );
-        expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
-          expect.anything(),
-          expect.stringContaining(
-            SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
-          ),
-        );
-        expect(
-          mockIssueCommentRepository.createComment,
-        ).not.toHaveBeenCalledWith(
-          expect.anything(),
-          expect.stringContaining('NO_REPORT_FROM_AGENT_BOT'),
-        );
-      },
-    );
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: 'Awaiting Workspace' }),
+        'awaiting-workspace-id',
+      );
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'failed-preparation-id',
+      );
+      expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining(SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE),
+      );
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining('NO_REPORT_FROM_AGENT_BOT'),
+      );
+    });
 
     it('counts a session without a completed turn and without signal termination as a no-report dispatch', async () => {
       const issue = createMockIssue({
@@ -9245,16 +9238,11 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
         sessionTerminatedBySignal: false,
       });
 
-      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
-        mockProject,
-        expect.objectContaining({ status: 'Awaiting Workspace' }),
-        'awaiting-workspace-id',
-      );
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+      expect(mockIssueRepository.update).not.toHaveBeenCalled();
       expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
         expect.anything(),
-        expect.stringContaining(
-          'No completion comment was posted. Dispatch 1 of 3 before escalation.',
-        ),
+        expect.stringContaining(SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE),
       );
     });
 

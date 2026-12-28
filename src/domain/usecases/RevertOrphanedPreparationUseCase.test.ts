@@ -4950,6 +4950,38 @@ describe('RevertOrphanedPreparationUseCase', () => {
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
     });
 
+    it('advances a finished-and-reported issue after its newest launch was refused', async () => {
+      dispatchingRunner({
+        configuredCheckExitCode: 1,
+        processTable: '',
+        logs: {
+          [logFile('20261227_101814')]: `Dispatch started\n${refusedLine}\n`,
+        },
+      });
+      mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([
+        createPassingPr(),
+      ]);
+
+      await runWithStuckIssue(
+        [
+          {
+            author: 'bot',
+            content: '```json\n{"nextStep": null}\n```',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        ],
+        3,
+      );
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ url: issueUrl }),
+        '4',
+      );
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+    });
+
     it('still moves a real orphan to Failed Preparation at the threshold when its newest launch ended with a finished worker', async () => {
       dispatchingRunner({
         configuredCheckExitCode: 1,
