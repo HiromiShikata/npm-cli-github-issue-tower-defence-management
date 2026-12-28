@@ -415,6 +415,77 @@ describe('counterparty-record use case routing', () => {
     ]);
   });
 
+  it.each([
+    {
+      name: 'routes a role-address reply by its exact recorded address',
+      recordedKey: {
+        kind: 'emailAddress' as const,
+        value: 'info@manufacturer.example',
+      },
+      recipientAddress: 'info@manufacturer.example',
+      expectedTaskUrl: 'https://github.com/example/tasks/issues/73',
+      expectedTriageCalls: 0,
+      expectedCreateCalls: 0,
+    },
+    {
+      name: 'does not route an unrecorded role address by its company domain',
+      recordedKey: {
+        kind: 'emailDomain' as const,
+        value: 'manufacturer.example',
+      },
+      recipientAddress: 'contact@manufacturer.example',
+      expectedTaskUrl: null,
+      expectedTriageCalls: 1,
+      expectedCreateCalls: 1,
+    },
+  ])(
+    '$name',
+    async ({
+      recordedKey,
+      recipientAddress,
+      expectedTaskUrl,
+      expectedTriageCalls,
+      expectedCreateCalls,
+    }) => {
+      const taskA = owner('73');
+      const actual = await executeWith({
+        counterpartyOwners: [],
+        counterpartyRecordTasks: [
+          {
+            ...taskA,
+            recordedCounterpartyKeys: [
+              {
+                key: recordedKey,
+                recordedAtIso: '2026-12-24T07:00:00Z',
+                recipientAddress,
+              },
+            ],
+            replies: [],
+          },
+        ],
+        message: {
+          ...inboundMessage,
+          senderAddress: 'info@manufacturer.example',
+          sentAtIso: '2026-12-24T08:00:00Z',
+        },
+        triageIssueUrl: null,
+      });
+
+      if (expectedTaskUrl === null)
+        expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+          taskA.issueUrl,
+          expect.anything(),
+        );
+      else
+        expect(actual.commentOnTask).toHaveBeenCalledWith(
+          expectedTaskUrl,
+          expect.any(String),
+        );
+      expect(actual.createTask).toHaveBeenCalledTimes(expectedCreateCalls);
+      expect(actual.triageRun).toHaveBeenCalledTimes(expectedTriageCalls);
+    },
+  );
+
   it('routes away from a Story issue when another task recorded the same send', async () => {
     const storyTask = owner('38763');
     const regularTask = owner('38764');

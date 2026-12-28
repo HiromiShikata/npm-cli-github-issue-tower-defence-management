@@ -247,6 +247,100 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     ]);
   });
 
+  it.each([
+    {
+      name: 'matches the exact role recipient address',
+      comments: [
+        {
+          body: '2026-12-24T07:00:00Z 宛先: info@manufacturer.example に送信',
+          createdAt: '2026-12-24T07:01:00Z',
+        },
+        {
+          body: [
+            'Sender: info@manufacturer.example',
+            'Sent at (UTC): 2026-12-24T08:00:00Z',
+            'Channel: gmail',
+            'Conversation id: thread0000000003',
+            'Subject: Re: Inquiry',
+            '',
+            'Reply body',
+          ].join('\n'),
+          createdAt: '2026-12-24T08:01:00Z',
+        },
+      ],
+      expectedIssueNumbers: [91],
+      expectedRecipientAddress: 'info@manufacturer.example',
+      expectedReplies: [
+        {
+          key: {
+            kind: 'emailAddress' as const,
+            value: 'info@manufacturer.example',
+          },
+          repliedAtIso: '2026-12-24T08:00:00Z',
+        },
+      ],
+    },
+    {
+      name: 'does not match another address of the same domain',
+      comments: [
+        {
+          body: '2026-12-24T07:00:00Z 宛先: contact@manufacturer.example に送信',
+          createdAt: '2026-12-24T07:01:00Z',
+        },
+      ],
+      expectedIssueNumbers: [],
+      expectedRecipientAddress: undefined,
+      expectedReplies: [],
+    },
+    {
+      name: 'does not match an address on a received-notice line',
+      comments: [
+        {
+          body: '2026-12-24T07:00:00Z 受信: info@manufacturer.example からの依頼',
+          createdAt: '2026-12-24T07:01:00Z',
+        },
+      ],
+      expectedIssueNumbers: [],
+      expectedRecipientAddress: undefined,
+      expectedReplies: [],
+    },
+  ])(
+    '$name',
+    async ({
+      comments,
+      expectedIssueNumbers,
+      expectedRecipientAddress,
+      expectedReplies,
+    }) => {
+      const queries: string[] = [];
+      const tasks = await repositoryFor(
+        [
+          {
+            issueNumber: 91,
+            state: 'open',
+            createdAt: '2026-12-23T00:00:00Z',
+            body: 'Inquiry sent.',
+            comments,
+          },
+        ],
+        queries,
+      ).searchOpenTasksRecordingCounterpartyKeys(
+        'example-owner/example-tasks',
+        [{ kind: 'emailAddress', value: 'info@manufacturer.example' }],
+        ownDomains,
+      );
+
+      expect(tasks.map((task) => task.issueUrl)).toEqual(
+        expectedIssueNumbers.map(taskUrl),
+      );
+      if (expectedRecipientAddress !== undefined)
+        expect(tasks[0]?.recordedCounterpartyKeys?.[0]?.recipientAddress).toBe(
+          expectedRecipientAddress,
+        );
+      expect(tasks[0]?.replies ?? []).toEqual(expectedReplies);
+    },
+  );
+
   it('records the labelled recipient address from a send line with received-mail wording', async () => {
     const queries: string[] = [];
     const tasks = await repositoryFor(

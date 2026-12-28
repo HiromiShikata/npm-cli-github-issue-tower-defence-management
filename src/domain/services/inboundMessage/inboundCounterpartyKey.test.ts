@@ -95,7 +95,7 @@ describe('counterparty keys of inbound messages', () => {
       {
         name: 'excluded sender domains',
         input: { senderAddress: 'person@gmail.com' },
-        expected: [],
+        expected: [{ kind: 'emailAddress', value: 'person@gmail.com' }],
       },
       {
         name: 'own mailbox sender',
@@ -144,22 +144,43 @@ describe('counterparty keys of inbound messages', () => {
     ).not.toContainEqual({ kind: 'emailDomain', value: 'e-uchina.net' });
   });
 
-  it('does not use bulk or role sender addresses as counterparty keys', () => {
-    const cases = [
-      'info-bulk@ml.example.com',
-      'contact@example.org',
-      'token@bank.example.net',
-      'notification@smarusu.com',
+  it('uses exact role sender addresses and excludes bulk sender addresses', () => {
+    const cases: {
+      senderAddress: string;
+      originalHeaderText?: string;
+      expected: CounterpartyKey[];
+    }[] = [
+      {
+        senderAddress: 'newsletter@manufacturer.example',
+        originalHeaderText:
+          'List-Unsubscribe: <https://manufacturer.example/unsubscribe>',
+        expected: [],
+      },
+      {
+        senderAddress: 'contact@example.org',
+        expected: [{ kind: 'emailAddress', value: 'contact@example.org' }],
+      },
+      {
+        senderAddress: 'token@bank.example.net',
+        expected: [{ kind: 'emailAddress', value: 'token@bank.example.net' }],
+      },
+      {
+        senderAddress: 'notification@smarusu.com',
+        expected: [],
+      },
     ];
-    for (const senderAddress of cases) {
+    for (const testCase of cases) {
       expect(
         counterpartyKeysOfInboundMessage(
-          message({ senderAddress }),
+          message({
+            senderAddress: testCase.senderAddress,
+            originalHeaderText: testCase.originalHeaderText,
+          }),
           ownDomains,
         ).filter(
           (key) => key.kind === 'emailAddress' || key.kind === 'emailDomain',
         ),
-      ).toEqual([]);
+      ).toEqual(testCase.expected);
     }
     expect(
       counterpartyKeysOfInboundMessage(
@@ -196,7 +217,7 @@ describe('counterparty keys of inbound messages', () => {
           message({ senderAddress }),
           ownDomains,
         ),
-      ).toEqual([]);
+      ).toEqual([{ kind: 'emailAddress', value: senderAddress }]);
 
     expect(
       counterpartyKeysOfInboundMessage(
@@ -300,6 +321,32 @@ describe('counterparty keys in record text', () => {
         testCase.expected,
       );
     }
+  });
+
+  it('recognizes labelled destinations beside received-mail wording', () => {
+    const cases: { line: string; expected: CounterpartyKey[] }[] = [
+      {
+        line: '- 宛先は `taro@client-a.example` 、CC は ours@own-mailbox.example 、件名は「Re: 見積もり」です',
+        expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
+      },
+      {
+        line: '同社から通知が届いたため、署名にある taro@client-a.example へ、同じスレッドの返信として送りました。',
+        expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
+      },
+      {
+        line: '| 宛先 | taro@client-a.example | 件名 | 見積もり |',
+        expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
+      },
+      {
+        line: 'Gmail で to:taro@client-a.example を検索、受信0件',
+        expected: [],
+      },
+    ];
+
+    for (const testCase of cases)
+      expect(counterpartyKeysInRecordText(testCase.line, ownDomains)).toEqual(
+        testCase.expected,
+      );
   });
 
   it('rejects received descriptions without a destination send context', () => {
