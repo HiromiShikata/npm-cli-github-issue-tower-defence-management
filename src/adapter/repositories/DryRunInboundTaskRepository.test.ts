@@ -6,8 +6,10 @@ describe('DryRunInboundTaskRepository', () => {
       serviceDomains: ['service-a.example'],
       portalRelayDomains: ['portal-relay.example'],
       dealNumberSubjectPatterns: [/^Deal No\. (\d+)$/],
+      dealNumberTextPattern: null,
       dealCodePattern: null,
       platformRoomNoticeSubjectPattern: null,
+      platformRoomIdTextPattern: null,
       platformRoomIdBodyPattern: null,
     };
     const reader: InboundTaskRepository = {

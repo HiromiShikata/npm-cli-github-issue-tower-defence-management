@@ -728,6 +728,42 @@ describe('counterparty keys of inbound messages', () => {
 
 describe('counterparty keys in record text', () => {
   it.each([
+    {
+      name: 'deal number wording',
+      text: '売り案件No. 80011の交渉記録',
+      expected: { kind: 'platformDealNumber' as const, value: '80011' },
+    },
+    {
+      name: 'room wording',
+      text: '交渉ルーム B000001の記録',
+      expected: { kind: 'platformRoomId' as const, value: 'B000001' },
+    },
+    {
+      name: 'deal code shape',
+      text: 'SERVICE-A の案件コード AB012345',
+      expected: { kind: 'dealCode' as const, value: 'AB012345' },
+    },
+  ])(
+    'extracts $name from record text with fixture rules and not with empty rules',
+    ({ text, expected }) => {
+      expect(
+        counterpartyKeysInRecordText(
+          text,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).toContainEqual(expected);
+      expect(
+        counterpartyKeysInRecordText(
+          text,
+          ownDomains,
+          EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+        ),
+      ).not.toContainEqual(expected);
+    },
+  );
+
+  it.each([
     '見本製作株式会社 山田様からご連絡',
     '見本製作株式会社 山田 予約確認',
     '見本製作株式会社 山田とのお打ち合わせ',
@@ -997,7 +1033,7 @@ describe('counterparty keys in record text', () => {
   it('extracts distinct record-side keys in first-appearance order', () => {
     const cases = [
       {
-        text: 'info@company.example and 交渉 12345; 交渉ルーム B000001; 090-1234-5678',
+        text: 'info@company.example and 案件No. 12345; 交渉ルーム B000001; 090-1234-5678',
         expected: [
           { kind: 'emailDomain', value: 'company.example' },
           { kind: 'platformDealNumber', value: '12345' },

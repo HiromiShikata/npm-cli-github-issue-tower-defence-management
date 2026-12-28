@@ -26,8 +26,10 @@ describe('parseInboundIngestConfig', () => {
         serviceDomains: [],
         portalRelayDomains: [],
         dealNumberSubjectPatterns: [],
+        dealNumberTextPattern: null,
         dealCodePattern: null,
         platformRoomNoticeSubjectPattern: null,
+        platformRoomIdTextPattern: null,
         platformRoomIdBodyPattern: null,
       },
     });
@@ -38,8 +40,10 @@ describe('parseInboundIngestConfig', () => {
       serviceDomains: [],
       portalRelayDomains: [],
       dealNumberSubjectPatterns: [],
+      dealNumberTextPattern: null,
       dealCodePattern: null,
       platformRoomNoticeSubjectPattern: null,
+      platformRoomIdTextPattern: null,
       platformRoomIdBodyPattern: null,
     });
   });
@@ -52,9 +56,13 @@ describe('parseInboundIngestConfig', () => {
           serviceDomains: ['service-a.example'],
           portalRelayDomains: ['portal-relay.example'],
           dealNumberSubjectPatterns: ['案件No\\.?\\s*(\\d+)'],
+          dealNumberTextPattern:
+            '(?:売り案件\\s*No\\.?|案件\\s*No\\.?)\\s*(\\d+)',
           dealCodePattern: '(?<![A-Za-z0-9])[A-Z]{2,4}\\d{5,8}',
           platformRoomNoticeSubjectPattern:
             '^【SERVICE-B】.*交渉ルームに新着メッセージがあります$',
+          platformRoomIdTextPattern:
+            '(?:交渉ルーム|トークルーム|ルーム)\\s*(?:ID\\s*[:：]?\\s*)?([A-Z]\\d{5,8})',
           platformRoomIdBodyPattern: 'ルーム\\s*([A-Z]\\d{5,8})',
         },
       }),
@@ -66,9 +74,12 @@ describe('parseInboundIngestConfig', () => {
         serviceDomains: ['service-a.example'],
         portalRelayDomains: ['portal-relay.example'],
         dealNumberSubjectPatterns: [/案件No\.?\s*(\d+)/],
+        dealNumberTextPattern: /(?:売り案件\s*No\.?|案件\s*No\.?)\s*(\d+)/g,
         dealCodePattern: /(?<![A-Za-z0-9])[A-Z]{2,4}\d{5,8}/,
         platformRoomNoticeSubjectPattern:
           /^【SERVICE-B】.*交渉ルームに新着メッセージがあります$/,
+        platformRoomIdTextPattern:
+          /(?:交渉ルーム|トークルーム|ルーム)\s*(?:ID\s*[:：]?\s*)?([A-Z]\d{5,8})/g,
         platformRoomIdBodyPattern: /ルーム\s*([A-Z]\d{5,8})/,
       },
     });
@@ -76,8 +87,10 @@ describe('parseInboundIngestConfig', () => {
 
   it.each([
     'dealNumberSubjectPatterns',
+    'dealNumberTextPattern',
     'dealCodePattern',
     'platformRoomNoticeSubjectPattern',
+    'platformRoomIdTextPattern',
     'platformRoomIdBodyPattern',
   ])('rejects an invalid regex source for %s with its full path', (key) => {
     expect(() =>
