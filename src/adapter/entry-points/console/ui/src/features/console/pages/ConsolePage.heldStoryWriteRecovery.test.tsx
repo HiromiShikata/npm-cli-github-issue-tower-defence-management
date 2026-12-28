@@ -216,6 +216,7 @@ const installFetch = (state: FetchState): jest.Mock => {
         if (
           state.failStoryListFetchAfterAddAccepted ||
           state.failStoryListFetchAfterRenameAcceptedOnline ||
+          state.failStoryListFetchAfterRenameAccepted ||
           (state.failNextStoryListFetch && url.includes('/stories/'))
         ) {
           state.failNextStoryListFetch = false;
@@ -841,15 +842,16 @@ describe('ConsolePage story write recovery', () => {
         state.requests.filter(({ url }) => url === '/api/renamestory'),
       ).toHaveLength(1),
     );
-    state.failStoryListFetchAfterRenameAccepted = true;
-    const listFetchMock = installFetch(state);
-    await expect(listFetchMock('/projects/demo/lists?since=1')).rejects.toThrow(
-      'story list unavailable',
+    await waitFor(
+      () => expect(state.failedStoryListFetchRequests ?? 0).toBeGreaterThan(0),
+      { timeout: 10000 },
     );
-    await waitFor(() =>
-      expect(state.failedStoryListFetchRequests ?? 0).toBeGreaterThan(0),
+    await waitFor(
+      () => {
+        expect(view.queryByText('Accepted rename')).toBeNull();
+        expect(view.getByText('Existing story')).toBeInTheDocument();
+      },
+      { timeout: 10000 },
     );
-    expect(view.queryByText('Accepted rename')).toBeNull();
-    expect(view.getByText('Existing story')).toBeInTheDocument();
   });
 });
