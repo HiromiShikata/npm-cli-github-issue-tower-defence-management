@@ -389,6 +389,13 @@ export class ServeInboundMessagesUseCase {
     gmail: new Set(),
     chat: new Set(),
   };
+  private readonly runningCycleDones: Record<
+    'gmail' | 'chat',
+    Set<Promise<void>>
+  > = {
+    gmail: new Set(),
+    chat: new Set(),
+  };
   private async acquireCycleGate(
     source: 'gmail' | 'chat',
     sweep: boolean,
@@ -465,6 +472,12 @@ export class ServeInboundMessagesUseCase {
     this.commitLocks[source] = new Promise<void>((resolve) => {
       releaseCommit = resolve;
     });
+    let markCycleDone: () => void = () => undefined;
+    const cycleDone = new Promise<void>((resolve) => {
+      markCycleDone = resolve;
+    });
+    const earlierRunningCycleDones = [...this.runningCycleDones[source]];
+    this.runningCycleDones[source].add(cycleDone);
     try {
       await this.processExclusiveCycle(
         deliveries,
@@ -479,6 +492,8 @@ export class ServeInboundMessagesUseCase {
         cyclePersistedIngestFailure,
         cycleSuccessTime,
       );
+      if (cycleMessageIds.size === 0)
+        await Promise.all(earlierRunningCycleDones);
     } catch (error: unknown) {
       releaseCommit();
       this.commitBlocked[source] = true;
@@ -522,6 +537,9 @@ export class ServeInboundMessagesUseCase {
           };
         });
       throw error;
+    } finally {
+      this.runningCycleDones[source].delete(cycleDone);
+      markCycleDone();
     }
   }
   private recordCycleSuccess(source: 'gmail' | 'chat'): void {
