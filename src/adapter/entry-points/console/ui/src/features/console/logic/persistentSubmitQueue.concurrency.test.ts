@@ -84,9 +84,15 @@ describe('persistent submit queue concurrency', () => {
       describeFailure: (cause) => String(cause),
     });
 
-    queue.enqueue(urlEntry('same-url-first', 'https://github.com/acme/repo/issues/1'));
-    queue.enqueue(urlEntry('same-url-second', 'https://github.com/acme/repo/issues/1'));
-    queue.enqueue(urlEntry('other-url', 'https://github.com/acme/repo/issues/2'));
+    queue.enqueue(
+      urlEntry('same-url-first', 'https://github.com/acme/repo/issues/1'),
+    );
+    queue.enqueue(
+      urlEntry('same-url-second', 'https://github.com/acme/repo/issues/1'),
+    );
+    queue.enqueue(
+      urlEntry('other-url', 'https://github.com/acme/repo/issues/2'),
+    );
     const flushing = queue.flush();
 
     await flushMicrotasks();

@@ -702,16 +702,13 @@ describe('postConsoleOperation', () => {
           }),
       }) as unknown as typeof fetch;
 
-    const error = await postConsoleOperation(
-      '/api/triage',
-      {
-        pjcode: 'acme',
-        action: 'close',
-        issueUrl: 'https://github.com/o/r/issues/1',
-        projectItemId: 'PVTI_1',
-        actionId: 'triage-finished-rate-limit',
-      },
-    ).catch((cause: unknown) => cause);
+    const error = await postConsoleOperation('/api/triage', {
+      pjcode: 'acme',
+      action: 'close',
+      issueUrl: 'https://github.com/o/r/issues/1',
+      projectItemId: 'PVTI_1',
+      actionId: 'triage-finished-rate-limit',
+    }).catch((cause: unknown) => cause);
 
     expect(error).toMatchObject({
       name: 'ConsoleOperationRejectedError',
