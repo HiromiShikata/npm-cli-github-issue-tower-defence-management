@@ -203,14 +203,13 @@ export class RevertOrphanedPreparationUseCase {
           if (
             judgement.kind === 'noAction' &&
             record?.hostName === null &&
-            judgement.launchId !== undefined &&
-            judgement.launchHostName !== undefined &&
-            judgement.launchHostBootId !== undefined
+            judgement.hostName !== undefined &&
+            judgement.hostBootId !== undefined
           ) {
             await fleetContext.workerLaunchRecordRepository.recordLaunchHost(
-              judgement.launchId,
-              judgement.launchHostName,
-              judgement.launchHostBootId,
+              record.launchId,
+              judgement.hostName,
+              judgement.hostBootId,
             );
           }
           if (judgement.kind === 'workerFailed') {

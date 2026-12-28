@@ -10,30 +10,23 @@ export type FleetLaunchJudgement =
   // alive, unknown, or already settled: the caller changes nothing
   | {
       kind: 'noAction';
-      launchId?: string;
-      launchHostName?: string;
-      launchHostBootId?: string;
+      hostName?: string;
+      hostBootId?: string;
     }
   // the worker was stopped by the fleet, not by the task: back to Awaiting Workspace, not counted
   | {
       kind: 'fleetInterrupted';
       launchId: string;
-      launchHostName?: string;
-      launchHostBootId?: string;
     }
   // the launch never started a worker: back to Awaiting Workspace, not counted
   | {
       kind: 'notStarted';
       launchId: string;
-      launchHostName: string;
-      launchHostBootId: string;
     }
   // the worker ended by itself or stalled: counted once as a task failure
   | {
       kind: 'workerFailed';
       launchId: string;
-      launchHostName: string;
-      launchHostBootId: string;
     }
   // no launch record anywhere and every host answered: the legacy orphan path applies
   | { kind: 'legacyOrphan' };
@@ -116,8 +109,6 @@ export const judgeWorkerLaunchFleetState = (params: {
     return {
       kind: 'fleetInterrupted',
       launchId: record.launchId,
-      launchHostName,
-      launchHostBootId: awLaunch.bootId,
     };
   }
   if (awLaunch.endedAt === null) {
@@ -125,8 +116,6 @@ export const judgeWorkerLaunchFleetState = (params: {
       return {
         kind: 'workerFailed',
         launchId: record.launchId,
-        launchHostName,
-        launchHostBootId: awLaunch.bootId,
       };
     }
     if (
@@ -139,23 +128,21 @@ export const judgeWorkerLaunchFleetState = (params: {
       return {
         kind: 'workerFailed',
         launchId: record.launchId,
-        launchHostName,
-        launchHostBootId: awLaunch.bootId,
       };
     }
-    return {
-      kind: 'noAction',
-      launchId: record.launchId,
-      launchHostName,
-      launchHostBootId: awLaunch.bootId,
-    };
+    return record.hostName === null
+      ? {
+          kind: 'noAction',
+          hostName: launchHostName,
+          hostBootId: awLaunch.bootId,
+        }
+      : { kind: 'noAction' };
   }
-  return judgeEndedLaunch(awLaunch, launchHostName);
+  return judgeEndedLaunch(awLaunch);
 };
 
 const judgeEndedLaunch = (
   awLaunch: WorkerHostAwLaunch,
-  launchHostName: string,
 ): FleetLaunchJudgement => {
   switch (awLaunch.endReason) {
     case 'stoppedBySignal':
@@ -163,22 +150,16 @@ const judgeEndedLaunch = (
       return {
         kind: 'fleetInterrupted',
         launchId: awLaunch.launchId,
-        launchHostName,
-        launchHostBootId: awLaunch.bootId,
       };
     case 'launchRefused':
       return {
         kind: 'notStarted',
         launchId: awLaunch.launchId,
-        launchHostName,
-        launchHostBootId: awLaunch.bootId,
       };
     default:
       return {
         kind: 'workerFailed',
         launchId: awLaunch.launchId,
-        launchHostName,
-        launchHostBootId: awLaunch.bootId,
       };
   }
 };
