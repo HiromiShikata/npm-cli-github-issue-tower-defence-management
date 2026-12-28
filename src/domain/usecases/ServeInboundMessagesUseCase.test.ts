@@ -3950,6 +3950,187 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(acked).toEqual([]);
   });
 
+  it('does not retry or record a finished message after a later unit throws', async () => {
+    const processMessages = {
+      execute: jest
+        .fn()
+        .mockResolvedValueOnce({
+          outcomes: [
+            {
+              messageKey: 'gmail:m1',
+              outcome: 'recordedToDigest',
+              issueUrl: 'https://example.invalid/tasks/1',
+            },
+          ],
+          triageUsages: [],
+        })
+        .mockRejectedValueOnce(new Error('second unit failed'))
+        .mockImplementation(
+          async ({ messages }: { messages: InboundMessage[] }) => ({
+            outcomes: messages.map((currentMessage) => ({
+              messageKey: `gmail:${currentMessage.messageId}`,
+              outcome: 'recordedToDigest',
+              issueUrl: 'https://example.invalid/tasks/1',
+            })),
+            triageUsages: [],
+          }),
+        ),
+    };
+    const { deps, state, recordIngestResult } = dependencies({
+      processMessages,
+      config: consumedCodeConfig(),
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: ['m1'],
+            otherMessageIds: [],
+          })
+          .mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: [],
+            otherMessageIds: [],
+          }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            id === 'm2'
+              ? consumedCodeMessage(id)
+              : gmailResource({ id, threadId: `thread-${id}` }),
+          ),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+    state.state.consumedCodeHolds = [
+      { messageId: 'm2', dueAtIso: '2026-12-13T00:00:00Z' },
+    ];
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('second unit failed');
+
+    expect(state.state.gmailPendingRetries).not.toContainEqual(
+      expect.objectContaining({ messageId: 'm1' }),
+    );
+    state.state.consumedCodeHolds = [];
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    const recordedMessageIds = recordIngestResult.mock.calls.flatMap(
+      ([record]: [PendingRecord]) =>
+        record.outcomes.map((outcome: InboundMessageOutcome) =>
+          outcome.messageKey.slice('gmail:'.length),
+        ),
+    );
+    expect(recordedMessageIds).toEqual(['m1', 'm2']);
+    expect(processMessages.execute).toHaveBeenCalledTimes(3);
+    expect(processMessages.execute).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        messages: [expect.objectContaining({ messageId: 'm2' })],
+      }),
+    );
+  });
+
+  it('does not retry or record a finished message after its batch callback throws', async () => {
+    const processMessages = {
+      execute: jest.fn(
+        async (input: {
+          messages: InboundMessage[];
+          onBatchOutcomes?: (batch: {
+            messages: InboundMessage[];
+            outcomes: InboundMessageOutcome[];
+            triageUsages: { inputTokens: number; outputTokens: number }[];
+          }) => Promise<void>;
+        }) => {
+          if (input.messages.some((current) => current.messageId === 'm1')) {
+            await input.onBatchOutcomes?.({
+              messages: input.messages,
+              outcomes: [
+                {
+                  messageKey: 'gmail:m1',
+                  outcome: 'recordedToDigest',
+                  issueUrl: 'https://example.invalid/tasks/1',
+                },
+              ],
+              triageUsages: [],
+            });
+            throw new Error('batch execution failed');
+          }
+          return {
+            outcomes: input.messages.map((currentMessage) => ({
+              messageKey: `gmail:${currentMessage.messageId}`,
+              outcome: 'recordedToDigest',
+              issueUrl: 'https://example.invalid/tasks/1',
+            })),
+            triageUsages: [],
+          };
+        },
+      ),
+    };
+    const { deps, state, recordIngestResult } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: ['m1', 'm2'],
+            otherMessageIds: [],
+          })
+          .mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: [],
+            otherMessageIds: [],
+          }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            gmailResource({ id, threadId: `thread-${id}` }),
+          ),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('batch execution failed');
+
+    expect(state.state.gmailPendingRetries).not.toContainEqual(
+      expect.objectContaining({ messageId: 'm1' }),
+    );
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    const recordedMessageIds = recordIngestResult.mock.calls.flatMap(
+      ([record]: [PendingRecord]) =>
+        record.outcomes.map((outcome: InboundMessageOutcome) =>
+          outcome.messageKey.slice('gmail:'.length),
+        ),
+    );
+    expect(recordedMessageIds).toEqual(['m1', 'm2']);
+    expect(processMessages.execute).toHaveBeenCalledTimes(2);
+    expect(processMessages.execute).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        messages: [expect.objectContaining({ messageId: 'm2' })],
+      }),
+    );
+  });
+
   it('keeps processing later chat deliveries after a new-task rate limit in an earlier one', async () => {
     const processMessages = {
       execute: jest
