@@ -5,7 +5,6 @@ import type { FieldOption, Project } from '../entities/Project';
 import { NO_STORY_STORY_NAME } from '../entities/RequiredProjectField';
 import type { StoryObjectMap } from '../entities/StoryObjectMap';
 import type { ClaudeTokenUsageRepository } from './adapter-interfaces/ClaudeTokenUsageRepository';
-import type { DispatchHostLoadRepository } from './adapter-interfaces/DispatchHostLoadRepository';
 import type { GitHubGraphqlRateLimitRepository } from './adapter-interfaces/GitHubGraphqlRateLimitRepository';
 import type { IssueLatestSessionBranchRepository } from './adapter-interfaces/IssueLatestSessionBranchRepository';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
@@ -10714,7 +10713,7 @@ describe('StartPreparationUseCase', () => {
       expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
     });
 
-    it('does not write Preparation, a comment, or a launch-slot reservation after CPU-gate refusal, and probes the same dispatch target only once', async () => {
+    it('does not write Preparation, a comment, or a launch-slot reservation after worker host refusal, and selects for the same dispatch target only once', async () => {
       const firstIssue = createMockIssue({
         url: 'https://github.com/user/repo/issues/201',
         number: 201,
@@ -10727,11 +10726,13 @@ describe('StartPreparationUseCase', () => {
         labels: ['category:impl'],
         status: 'Awaiting Workspace',
       });
-      const getDispatchHostLoads = jest
-        .fn()
-        .mockResolvedValue([{ hostName: 'delegated', load1: 13, cpuCount: 4 }]);
-      const dispatchHostLoadRepository: DispatchHostLoadRepository = {
-        getDispatchHostLoads,
+      const select = jest.fn().mockResolvedValue({
+        launchHost: null,
+        refusals: [{ host: 'delegated', reasons: ['cpu'] }],
+      });
+      const workerLaunchHostAdmission = {
+        selector: { select },
+        lock: { acquire: jest.fn().mockResolvedValue(() => undefined) },
       };
       useCase = new StartPreparationUseCase(
         mockProjectRepository,
@@ -10745,7 +10746,7 @@ describe('StartPreparationUseCase', () => {
         undefined,
         undefined,
         undefined,
-        dispatchHostLoadRepository,
+        workerLaunchHostAdmission,
       );
       mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
       mockIssueRepository.getStoryObjectMap.mockResolvedValue(
@@ -10766,8 +10767,11 @@ describe('StartPreparationUseCase', () => {
         normalConcurrentLimit: 6,
       });
 
-      expect(getDispatchHostLoads).toHaveBeenCalledTimes(1);
-      expect(getDispatchHostLoads).toHaveBeenCalledWith({ localOnly: false });
+      expect(select).toHaveBeenCalledTimes(1);
+      expect(select).toHaveBeenCalledWith({
+        localOnly: false,
+        excludedHostNames: [],
+      });
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
       expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
       expect(

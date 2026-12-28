@@ -25,11 +25,17 @@ We expect everyone participating in this project to adhere to our Code of Conduc
 
 ## Design Concept: Fleet Resource Usage
 
-Contributors should build fleet scheduling so that every worker host keeps its CPU busy and fleet tasks finish as quickly as possible without waste. The bottleneck resource should stay busy, following the Theory of Constraints: each host should run at a load slightly above its CPU count, never idle while work is queued and never far above it. A much higher load only multiplies work in progress and memory use, raises swap and disk wait, and lowers throughput.
+Contributors should build fleet scheduling so that every worker host keeps its CPU busy and fleet tasks finish as quickly as possible without waste. The bottleneck resource should stay busy, following the Theory of Constraints: a host should keep starting workers while work is queued, and a host whose run queue is already long should not receive more work.
 
-Worker count should not be tied to CPU count. Sleeping workers waiting on the model API, CI, reviews, or browsers do not use CPU. Admission should instead use measured host load—Linux load average includes runnable and disk-wait tasks—together with the not-yet-visible load of workers just admitted, memory, swap, and disk-wait limits. The margin must also cover daemon-loop latency.
+Worker count should not be tied to CPU count. Sleeping workers waiting on the model API, CI, reviews, or browsers do not use CPU. Admission is decided per resource, and a host is refused when any one resource is short:
 
-Resource allocation—how many workers to start and on which host, based on each host's state including remote hosts—must belong to the TDPM CLI. The `aw` launcher must remain a thin wrapper without complex logic or resource-allocation decisions. Logic added to the wrapper during experimentation should move into the TDPM CLI once the policy settles.
+- CPU: the mean number of waiting tasks per logical CPU from the run queue state file, which a monitor on each host writes once per second. A mean above 600 refuses. A missing, malformed, or stale (older than 5 seconds) record never refuses for CPU.
+- Memory: the available memory (`MemAvailable`) must stay at or above 36864 MiB on each host. The main machine adds 5120 MiB per live interactive session, up to 10240 MiB, so that the human's sessions keep room.
+- Disk: the root filesystem must keep at least 5 GiB free, and a remote host must keep at least 1 GiB free in its home directory.
+
+Load average is not used, because it includes disk-wait tasks and says nothing about the run queue that a new worker would join. Waiting counts never change the order in which hosts are tried.
+
+Resource allocation—how many workers to start and on which host, based on each host's state including remote hosts—must belong to the TDPM CLI. The `aw` launcher must remain a thin wrapper without complex logic or resource-allocation decisions. Logic added to the wrapper during experimentation should move into the TDPM CLI once the policy settles. The TDPM CLI chooses the host and passes it to `aw` in `AW_LAUNCH_HOST`; the host list and the thresholds are read from the fleet configuration (see `selectWorkerLaunchHost` in the README).
 
 Environments should be stateless: discard a working copy when its work ends, and keep only caches whose removal would make work slower. Periodic maintenance jobs, such as virus scans, must run at a level that does not slow fleet work.
 

@@ -225,11 +225,44 @@ Options for workerRequestTextRead:
   --issueUrl <url>                                 GitHub issue URL the worker session takes ownership of (required)
 ```
 
-The local-command dispatch-host-load repository probes dispatch capacity before
-moving an issue to Preparation by invoking `aw --print-dispatch-host-load` with a 60-second
-timeout. The command prints `<host> <load1> <cpu count>` per usable dispatch
-host. A worker launch admitted by this probe receives
-`AW_CPU_LOAD_ADMITTED_HOSTS` with the space-separated names of the admitting hosts.
+### Worker launch host selection
+
+Before an issue moves to Preparation, TDPM chooses the host that will run its worker. The choice is made by the TDPM CLI, not by `aw`. The TDPM CLI reads each host's state in one SSH connection, or one local command for the main machine, and refuses a host when any of these holds:
+
+- `cpu`: the mean number of waiting tasks per logical CPU in the run queue state file is above `maximumMeanWaitingTasksPerCpu` (600). A mean exactly equal to the limit is admitted. A record that is missing, malformed, or older than 5 seconds never refuses for CPU.
+- `memory`: `MemAvailable` is below `minimumAvailableMemoryMib` (36864 MiB). On the main machine the limit rises by `reservedMemoryMibPerLiveSession` (5120 MiB) for each live session, up to `maximumReservedMemoryMib` (10240 MiB).
+- `disk`: the root filesystem has less than `minimumRootAvailableBytes` (5 GiB) free. A remote host also needs `minimumRemoteHomeAvailableBytes` (1 GiB) free in its home directory.
+- `unreachable`: the host cannot be read.
+
+Remote hosts are tried first, in the order of the host list. The main machine is used only when no remote host is eligible. Waiting counts never change the order. A task labelled `run-on:main-machine` considers only the main machine. `AW_PRIORITY_DISPATCH=1` skips the CPU condition only.
+
+The fleet config file holds the `workerLaunch` section. When the file or the section is absent, only the main machine is a candidate and the built-in values above apply.
+
+```yaml
+workerLaunch:
+  workerHostsFilePath: ./worker-hosts.yaml # hosts[]: name, address, port, user
+  runQueueStateFilePath: /run/user/1000/cpu-runqueue.state # optional, main machine only
+  maximumMeanWaitingTasksPerCpu: 600
+  minimumAvailableMemoryMib: 36864
+  minimumRootAvailableBytes: 5368709120
+  minimumRemoteHomeAvailableBytes: 1073741824
+  localHost:
+    liveSessionCountCommand: count-live-sessions # prints one integer
+    reservedMemoryMibPerLiveSession: 5120
+    maximumReservedMemoryMib: 10240
+```
+
+`selectWorkerLaunchHost` prints the decision for one launch as one JSON line and exits with a status code:
+
+```
+selectWorkerLaunchHost [--fleetConfigFilePath <path>] [--localOnly] [--priorityDispatch]
+```
+
+- Exit 0: a host is eligible. The output is `{launchHost:remote-a,refusals:[{host:local,reasons:[memory]}]}`, with `launchHost` set to the host name or `local`.
+- Exit 75: no host is eligible. `launchHost` is `null`.
+- Exit 1: the decision could not be made.
+
+When `aw` is launched for a selected host, TDPM sets `AW_LAUNCH_HOST` to that host and `AW_LAUNCH_ID` to a new id for each attempt. When `aw` exits with a status other than 0, 75, or 77, TDPM removes that host from the candidates for this task and launches the same task on the next eligible host. When no host is left, the task stays in Awaiting Workspace.
 
 The `serveWeb` sub-command starts a local HTTP server that serves the TDPM web surface — the console tabs, the dashboard, and the in-tmux-by-human session list. It conditionally refreshes issue metadata for every repository represented in each project's lists every 10 seconds using REST requests rather than GraphQL, including comment-only updates, and stores each project's repository watermarks in `.issue-update-watermarks.json`, so unopened and open tasks receive current detail data. When no console tab has a stored watermark for a repository, the first sync queries changes from two hours before the current time; with a stored watermark, it queries from the oldest stored watermark. The console UI refreshes its device list copy every 45 seconds without making a GitHub request. `serveConsole` remains available as a deprecated alias that maps to the same handler, so existing invokers keep working during rollout; new usage should prefer `serveWeb`. One running instance serves every project: the user opens a per-project URL path `/projects/{pjcode}` (or `/projects/{pjcode}/{workflow-blocker|prs|triage|unread|failed-preparation|todo-by-human}`) and the bundled UI reads the `pjcode` from its own URL path and loads that project's list data. The server serves the bundled single-page-application `index.html` at `/`, `/index.html`, and every `/projects/{pjcode}` and `/projects/{pjcode}/{tab}` app route. Every response is sent with `Cache-Control: no-store`. Any request path containing a segment that begins with a dot (for example `/.git` or `/.env`) is rejected with HTTP 404. The UI bootstrap assets (HTML and JS) are served without authentication; served `*.json` files and `/api/*` paths require an access token supplied either as the `k` query parameter (`?k=<token>`) or the `X-PV-Token` request header. The access token is read from the `consoleAccessToken` config value and never appears on the command line. During rotation, a previous token can be accepted only over HTTPS during its configured grace window; the first accepted request replaces the browser cookie with the current token. When the built UI bundle directory (`ui-dist`) is absent the server still starts and serves a minimal placeholder index for `/`, `/index.html`, and the per-project app routes. HTTPS is opt-in: set both `--httpsPort` and `--acmeIpAddress` to obtain and serve an IP certificate with Let's Encrypt; the ACME data directory and directory URL are configurable with `--acmeDataDirectory` and `--acmeServerUrl`. Production issuance requires passing the production directory URL explicitly.
 

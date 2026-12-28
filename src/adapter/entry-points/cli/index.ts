@@ -84,7 +84,6 @@ import {
   realSleep,
 } from '../../repositories/issue/githubRateLimitRetry';
 import { LocalCommandIssueAttachmentRepository } from '../../repositories/LocalCommandIssueAttachmentRepository';
-import { LocalCommandDispatchHostLoadRepository } from '../../repositories/LocalCommandDispatchHostLoadRepository';
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import {
@@ -206,6 +205,7 @@ import {
   loadWorkflowImprovementIssueUrl,
   resolveFleetConfigFilePath,
 } from './fleetConfig';
+import { createWorkerLaunchHostSelection } from './workerLaunchHostWiring';
 import {
   type ConfigFile,
   fetchProjectReadme,
@@ -929,7 +929,11 @@ program
         previousDispatchRecordPathOf(resolveCacheDirectory(null)),
       ),
       os.hostname(),
-      new LocalCommandDispatchHostLoadRepository(localCommandRunner),
+      createWorkerLaunchHostSelection({
+        fleetConfigFilePath,
+        localCommandRunner,
+        priorityDispatch: process.env.AW_PRIORITY_DISPATCH === '1',
+      }),
     );
 
     const rawAllowedIssueAuthors = config.allowedIssueAuthors;
@@ -3063,6 +3067,44 @@ program
         configFilePath: options.configFilePath,
       }),
     ),
+  );
+
+program
+  .command('selectWorkerLaunchHost')
+  .description(
+    'Print the worker host that may start the next worker as one JSON line {launchHost, refusals}. Exit 0 with a host, 75 when no host is eligible, 1 on error.',
+  )
+  .option(
+    '--fleetConfigFilePath <path>',
+    'Fleet config file with a workerLaunch section',
+  )
+  .option('--localOnly', 'Consider only the main machine', false)
+  .option('--priorityDispatch', 'Skip the CPU condition', false)
+  .action(
+    async (options: {
+      fleetConfigFilePath?: string;
+      localOnly?: boolean;
+      priorityDispatch?: boolean;
+    }) => {
+      try {
+        const { selector } = createWorkerLaunchHostSelection({
+          fleetConfigFilePath: resolveFleetConfigFilePath(
+            options.fleetConfigFilePath ?? null,
+          ),
+          localCommandRunner: new NodeLocalCommandRunner(),
+          priorityDispatch: options.priorityDispatch === true,
+        });
+        const selection = await selector.select({
+          localOnly: options.localOnly === true,
+          excludedHostNames: [],
+        });
+        console.log(JSON.stringify(selection));
+        process.exit(selection.launchHost === null ? 75 : 0);
+      } catch (error) {
+        console.error(sanitizeErrorForLogging(error));
+        process.exit(1);
+      }
+    },
   );
 
 export const reportFatalErrorAndExit = (error: unknown): void => {
