@@ -81,6 +81,30 @@ describe('sanitizeProjectItemHtml', () => {
       expectedCount: 1,
     },
     {
+      name: 'relative link keeps its href as in V1',
+      html: '<a href="/projects/fictional">x</a>',
+      selector: 'a[href="/projects/fictional"]',
+      expectedCount: 1,
+    },
+    {
+      name: 'in-page link keeps its href as in V1',
+      html: '<a href="#fictional-section">x</a>',
+      selector: 'a[href="#fictional-section"]',
+      expectedCount: 1,
+    },
+    {
+      name: 'data link',
+      html: '<a href="data:text/html,fictional">x</a>',
+      selector: 'a[href]',
+      expectedCount: 0,
+    },
+    {
+      name: 'button element as in V1',
+      html: '<button type="button">t</button>',
+      selector: 'button',
+      expectedCount: 1,
+    },
+    {
       name: 'details element',
       html: '<details><summary>s</summary>b</details>',
       selector: 'details > summary',

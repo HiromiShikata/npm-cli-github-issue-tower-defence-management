@@ -19,6 +19,15 @@ export const renderProjectItemMermaid = async (
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: 'strict',
+    theme: 'dark',
+    themeVariables: {
+      background: '#0d1117',
+      primaryColor: '#161b22',
+      primaryTextColor: '#e6edf3',
+      primaryBorderColor: '#30363d',
+      lineColor: '#8b949e',
+      fontSize: '14px',
+    },
     htmlLabels: false,
     flowchart: { htmlLabels: false },
   });

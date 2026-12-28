@@ -24,6 +24,16 @@ describe('renderProjectItemMermaid', () => {
     );
   });
 
+  it('uses the dark theme that V1 uses for Mermaid diagrams', async () => {
+    await renderProjectItemMermaid('flowchart LR\n  A --> B');
+    expect(mermaid.initialize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        theme: 'dark',
+        themeVariables: expect.objectContaining({ background: '#0d1117' }),
+      }),
+    );
+  });
+
   it('returns the Mermaid SVG with its text labels kept', async () => {
     mermaid.render.mockResolvedValue({
       svg: '<svg><g class="label"><text y="-10.1">Start node</text></g></svg>',

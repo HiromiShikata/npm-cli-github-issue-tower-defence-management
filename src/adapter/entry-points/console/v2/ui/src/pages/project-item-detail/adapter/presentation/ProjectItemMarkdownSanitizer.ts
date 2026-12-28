@@ -1,5 +1,6 @@
 import DOMPurify from 'dompurify';
 
+const SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:/i;
 const SAFE_LINK_PATTERN = /^(https?:|mailto:)/i;
 const SAFE_IMAGE_PATTERN = /^https?:/i;
 
@@ -22,7 +23,12 @@ const installHooks = (): void => {
     const tagName = element.tagName.toLowerCase();
     if (tagName === 'a') {
       const href = element.getAttribute('href');
-      if (href !== null && !SAFE_LINK_PATTERN.test(normalizeUrl(href))) {
+      const linkUrl = href === null ? null : normalizeUrl(href);
+      if (
+        linkUrl !== null &&
+        SCHEME_PATTERN.test(linkUrl) &&
+        !SAFE_LINK_PATTERN.test(linkUrl)
+      ) {
         element.removeAttribute('href');
       }
       element.setAttribute('target', '_blank');
@@ -40,7 +46,7 @@ const installHooks = (): void => {
 export const sanitizeProjectItemHtml = (html: string): string => {
   installHooks();
   return DOMPurify.sanitize(html, {
-    FORBID_TAGS: ['style', 'form', 'input', 'textarea', 'select', 'button'],
+    FORBID_TAGS: ['style'],
     FORBID_ATTR: ['style'],
   });
 };
