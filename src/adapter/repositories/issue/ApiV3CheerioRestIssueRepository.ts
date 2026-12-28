@@ -1253,7 +1253,9 @@ export class ApiV3CheerioRestIssueRepository
       const pageUrl =
         since === null
           ? baseUrl
-          : `${baseUrl}&since=${encodeURIComponent(since.toISOString())}&page=${page}`;
+          : `${baseUrl}&since=${encodeURIComponent(since.toISOString())}${
+              page > 1 ? `&page=${page}` : ''
+            }`;
       let selectedToken = this.ghToken;
       const response = await this.fetchReadWithRateLimitRetry(
         (token) => {

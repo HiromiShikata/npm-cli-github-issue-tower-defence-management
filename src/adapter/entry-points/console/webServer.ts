@@ -3392,7 +3392,6 @@ const startConsoleListItemUpdateSyncForWebServer = (
     onError: (target, error) => {
       console.error(
         `Console issue update sync failed${target === '' ? '' : ` for repository ${target}`}: ${safeStatusLabelSyncMessage(error)}`,
-        error,
       );
     },
   });
