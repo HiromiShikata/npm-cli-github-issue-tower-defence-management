@@ -255,6 +255,16 @@ const DurableSubmitQueueHarness = ({
   );
 };
 
+const storedClientDiagnosticsRaw = (): string =>
+  JSON.stringify(
+    Object.keys(globalThis.localStorage)
+      .filter((key) => key.startsWith('console-client-diagnostics:'))
+      .flatMap(
+        (key) =>
+          JSON.parse(globalThis.localStorage.getItem(key) ?? '[]') as unknown[],
+      ),
+  );
+
 describe('ConsoleItemDetailContainer', () => {
   it('records a pending-upload Comment before claim or draft clearing can fail', () => {
     unsentCommentSendStorage.recordUnsentCommentSend.mockClear();
@@ -5647,7 +5657,7 @@ describe('console comment held offline diagnostics', () => {
     fireEvent.click(getByText('Comment'));
 
     await waitFor(() => {
-      const raw = globalThis.localStorage.getItem('console-client-diagnostics');
+      const raw = storedClientDiagnosticsRaw();
       const events: Array<{ type?: string; source?: string }> =
         raw === null ? [] : JSON.parse(raw);
       expect(events).toEqual(

@@ -1,5 +1,6 @@
 import { IDBDatabase, IDBFactory } from 'fake-indexeddb';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
+import { createSubmitRemovalAuditRecord } from './clientDiagnostics';
 import {
   createDurableSubmitQueueStore,
   type DurableSubmitQueueStore,
@@ -52,7 +53,10 @@ describe('durableSubmitQueueStore', () => {
     [
       'removeAction',
       async (store: DurableSubmitQueueStore) =>
-        store.removeAction('closed-remove'),
+        store.removeAction(
+          'closed-remove',
+          createSubmitRemovalAuditRecord('closed-remove', 'test'),
+        ),
     ],
   ])(
     'reopens the cached database after it closes before %s',
@@ -79,7 +83,11 @@ describe('durableSubmitQueueStore', () => {
 
       try {
         await operation(store);
-        expect(openSpy).toHaveBeenCalledTimes(2);
+        expect(
+          openSpy.mock.calls.filter(
+            ([databaseName]) => databaseName === 'console-submit-queue',
+          ),
+        ).toHaveLength(2);
         if (_operation === 'removeAction') {
           expect(await listIds(store)).not.toContain('closed-remove');
         } else {
@@ -141,7 +149,10 @@ describe('durableSubmitQueueStore', () => {
       });
 
     try {
-      await store.removeAction('retry-remove');
+      await store.removeAction(
+        'retry-remove',
+        createSubmitRemovalAuditRecord('retry-remove', 'test'),
+      );
     } finally {
       transactionSpy.mockRestore();
       openSpy.mockRestore();
@@ -159,7 +170,11 @@ describe('durableSubmitQueueStore', () => {
     ],
     [
       'removeAction',
-      (store: DurableSubmitQueueStore) => store.removeAction('retry-error'),
+      (store: DurableSubmitQueueStore) =>
+        store.removeAction(
+          'retry-error',
+          createSubmitRemovalAuditRecord('retry-error', 'test'),
+        ),
     ],
   ])(
     'rejects %s when both transaction attempts throw InvalidStateError',
@@ -196,7 +211,10 @@ describe('durableSubmitQueueStore', () => {
     [
       'removeAction',
       async (store: DurableSubmitQueueStore) =>
-        store.removeAction('error-remove'),
+        store.removeAction(
+          'error-remove',
+          createSubmitRemovalAuditRecord('error-remove', 'test'),
+        ),
     ],
   ])(
     'rethrows a non-InvalidStateError from %s',
@@ -258,7 +276,7 @@ describe('durableSubmitQueueStore', () => {
     await store.putAction(makeAction('a'));
     await store.putAction(makeAction('b'));
 
-    await store.removeAction('a');
+    await store.removeAction('a', createSubmitRemovalAuditRecord('a', 'test'));
 
     expect(await listIds(store)).toEqual(['b']);
   });
@@ -323,6 +341,8 @@ const makeInMemoryStore = (
     removeAction: async (id) => {
       actions.delete(id);
     },
+    listSubmitRemovalAudits: async () => [],
+    deleteSubmitRemovalAudits: async () => undefined,
   };
 };
 

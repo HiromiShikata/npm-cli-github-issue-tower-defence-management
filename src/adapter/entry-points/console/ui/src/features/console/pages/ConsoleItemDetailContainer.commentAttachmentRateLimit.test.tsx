@@ -84,6 +84,16 @@ const buildOperations = (): ConsoleOperationsApi =>
     uploadAttachment: jest.fn(async () => ''),
   }) as unknown as ConsoleOperationsApi;
 
+const storedClientDiagnosticsRaw = (): string =>
+  JSON.stringify(
+    Object.keys(globalThis.localStorage)
+      .filter((key) => key.startsWith('console-client-diagnostics:'))
+      .flatMap(
+        (key) =>
+          JSON.parse(globalThis.localStorage.getItem(key) ?? '[]') as unknown[],
+      ),
+  );
+
 describe('ConsoleItemDetailContainer pending comment with a rate-limited upload', () => {
   it('queues the comment with the held image reference when the upload settles as held', async () => {
     registerPendingUploadBatch(
@@ -219,7 +229,7 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
     });
     fireEvent.click(view.getByText('Comment'));
     await waitFor(() => {
-      const raw = globalThis.localStorage.getItem('console-client-diagnostics');
+      const raw = storedClientDiagnosticsRaw();
       const events: Array<{ type?: string }> =
         raw === null ? [] : JSON.parse(raw);
       expect(events).toEqual(
@@ -280,7 +290,7 @@ describe('ConsoleItemDetailContainer pending comment with a rate-limited upload'
       await Promise.resolve();
       await Promise.resolve();
     });
-    const raw = globalThis.localStorage.getItem('console-client-diagnostics');
+    const raw = storedClientDiagnosticsRaw();
     const events: Array<{ type?: string }> =
       raw === null ? [] : JSON.parse(raw);
     expect(events).toEqual(
