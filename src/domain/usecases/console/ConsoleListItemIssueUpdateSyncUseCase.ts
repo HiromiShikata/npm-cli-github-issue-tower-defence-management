@@ -5,12 +5,10 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
   constructor(
     private readonly resolveIssueRepository: (
       repositoryNameWithOwner: string,
-    ) => Required<Pick<IssueRepository, 'listRecentlyUpdatedIssues'>>,
-    private readonly consoleTabsRepository: Required<
-      Pick<
-        ConsoleTabsRepository,
-        'listRepositoryNamesWithOwner' | 'patchIssueUpdates'
-      >
+    ) => Pick<IssueRepository, 'listRecentlyUpdatedIssues'>,
+    private readonly consoleTabsRepository: Pick<
+      ConsoleTabsRepository,
+      'listRepositoryNamesWithOwner' | 'patchIssueUpdates'
     >,
   ) {}
 

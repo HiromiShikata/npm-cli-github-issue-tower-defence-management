@@ -34,6 +34,21 @@ const readTabListJson = (filePath: string): Record<string, unknown> | null => {
   }
 };
 
+const readConsoleTabListJson = (
+  filePath: string,
+): Record<string, unknown> | null => {
+  try {
+    const raw = fs.readFileSync(filePath, 'utf-8');
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return null;
+    return Array.isArray(parsed.items) || Array.isArray(parsed.stories)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+};
+
 const clearProjectItemIdFromDoneJson = (
   doneFilePath: string,
   projectItemId: string,
@@ -100,7 +115,7 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
         tabName,
         'list.json',
       );
-      const existing = readTabListJson(filePath);
+      const existing = readConsoleTabListJson(filePath);
       if (existing === null) continue;
       const collect = (value: unknown): void => {
         if (!Array.isArray(value)) return;
@@ -128,7 +143,7 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
         tabName,
         'list.json',
       );
-      const existing = readTabListJson(filePath);
+      const existing = readConsoleTabListJson(filePath);
       if (existing === null) continue;
       let changed = false;
       const patch = (value: unknown): unknown => {

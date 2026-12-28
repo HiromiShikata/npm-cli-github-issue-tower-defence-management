@@ -400,16 +400,7 @@ const prefetchChangedTabs = (
       (parsed.items.length > 0 ||
         parsed.stories.some((story) => story.items.length > 0))
     ) {
-      enqueueConsoleItemDetailPrefetch(
-        {
-          ...payload,
-          items: [
-            ...parsed.items,
-            ...parsed.stories.flatMap((story) => story.items),
-          ],
-        },
-        tab.name,
-      );
+      enqueueConsoleItemDetailPrefetch(payload, tab.name);
     }
     itemUrls.push(
       ...parsed.items.map((item) => item.url),
@@ -644,11 +635,7 @@ export const useConsoleTabData = (
         setError(null);
         if (applied.changedTabs.length > 0) {
           prefetchRevision(applied.stored, applied.changedTabs);
-        }
-        if (
-          previousRevision !== applied.stored.revision &&
-          previousSnapshots !== undefined
-        ) {
+        } else if (previousRevision !== applied.stored.revision) {
           prefetchUpdatedItems(applied.stored, previousSnapshots);
         }
         void refreshProjectDetailsOnce(activeProjectCode).catch(

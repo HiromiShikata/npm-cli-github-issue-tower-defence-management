@@ -4,6 +4,9 @@ import type { Issue } from '../../../domain/entities/Issue';
 import type { Project } from '../../../domain/entities/Project';
 import {
   ConsoleLists,
+  ConsoleListItem,
+  ConsoleQueuedTab,
+  ConsoleStatusTab,
   GenerateConsoleListsUseCase,
 } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
 import { appendCloseEventCount } from '../console/consoleCloseEventStore';
@@ -129,14 +132,12 @@ const preserveNewerIssueUpdates = (
       }
     }
   }
-  const patch = (value: unknown): unknown => {
-    if (!Array.isArray(value)) return value;
-    return value.map((item) => {
-      if (!isRecord(item) || typeof item.url !== 'string') return item;
+  const preserveItems = (items: ConsoleListItem[]): ConsoleListItem[] =>
+    items.map((item) => {
       const existing = existingUpdates.get(item.url);
       if (
         existing === undefined ||
-        typeof item.updatedAt !== 'string' ||
+        item.updatedAt === null ||
         new Date(existing.updatedAt).getTime() <=
           new Date(item.updatedAt).getTime()
       ) {
@@ -150,28 +151,28 @@ const preserveNewerIssueUpdates = (
           : { commentCount: existing.commentCount }),
       };
     });
+  const preserveStatusTab = (tab: ConsoleStatusTab): ConsoleStatusTab => ({
+    ...tab,
+    items: preserveItems(tab.items),
+  });
+  const preserveQueuedTab = (tab: ConsoleQueuedTab): ConsoleQueuedTab => ({
+    ...tab,
+    items: preserveItems(tab.items),
+  });
+  return {
+    'workflow-blocker': preserveStatusTab(lists['workflow-blocker']),
+    prs: preserveStatusTab(lists.prs),
+    'failed-preparation': preserveStatusTab(lists['failed-preparation']),
+    'todo-by-human': preserveStatusTab(lists['todo-by-human']),
+    queued: preserveQueuedTab(lists.queued),
+    stories: {
+      ...lists.stories,
+      stories: lists.stories.stories.map((story) => ({
+        ...story,
+        items: preserveItems(story.items),
+      })),
+    },
   };
-  return Object.fromEntries(
-    Object.entries(lists).map(([tabName, list]) => {
-      const rawList = list as unknown as Record<string, unknown>;
-      return [
-        tabName,
-        {
-          ...rawList,
-          items: patch(rawList.items),
-          stories: Array.isArray(rawList.stories)
-            ? rawList.stories.map((story) => {
-                const rawStory = isRecord(story) ? story : {};
-                return {
-                  ...rawStory,
-                  items: patch(rawStory.items),
-                };
-              })
-            : rawList.stories,
-        },
-      ];
-    }),
-  ) as unknown as ConsoleLists;
 };
 
 const recordNewlyClosedItems = (

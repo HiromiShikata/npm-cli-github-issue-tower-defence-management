@@ -26,6 +26,7 @@ type RotatedReadMethodName =
   | 'getProjectItemById'
   | 'getIssueByUrl'
   | 'getIssueBodyByUrl'
+  | 'listRecentlyUpdatedIssues'
   | 'searchIssue'
   | 'listIssuesCreatedSince'
   | 'searchIssues'
@@ -55,6 +56,7 @@ const READ_QUOTA_BUCKET_BY_METHOD: Record<
   getProjectItemById: 'graphql',
   getIssueByUrl: 'graphql',
   getIssueBodyByUrl: 'core',
+  listRecentlyUpdatedIssues: 'core',
   searchIssue: 'core',
   listIssuesCreatedSince: 'core',
   searchIssues: 'core',
@@ -324,6 +326,10 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
       rotate(url, 'getIssueByUrl', (r) => r.getIssueByUrl(url)),
     getIssueBodyByUrl: (url: string) =>
       rotate(url, 'getIssueBodyByUrl', (r) => r.getIssueBodyByUrl(url)),
+    listRecentlyUpdatedIssues: (repositoryNameWithOwner: string) =>
+      rotate(repositoryNameWithOwner, 'listRecentlyUpdatedIssues', (r) =>
+        r.listRecentlyUpdatedIssues(repositoryNameWithOwner),
+      ),
     searchIssue: (query: Parameters<IssueRepository['searchIssue']>[0]) =>
       rotate(JSON.stringify(query), 'searchIssue', (r) => r.searchIssue(query)),
     listIssuesCreatedSince: (

@@ -1235,9 +1235,9 @@ export class ApiV3CheerioRestIssueRepository
 
   private readonly projectIssuesCacheRepository: ProjectIssuesCacheRepository;
 
-  private readonly recentlyUpdatedIssuesByTokenAndUrl = new Map<
+  private readonly recentlyUpdatedIssuesByUrl = new Map<
     string,
-    { etag: string | null; updates: IssueUpdate[] }
+    Map<string, { etag: string | null; updates: IssueUpdate[] }>
   >();
 
   listRecentlyUpdatedIssues = async (
@@ -1246,11 +1246,11 @@ export class ApiV3CheerioRestIssueRepository
     const url = `https://api.github.com/repos/${repositoryNameWithOwner}/issues?state=all&sort=updated&direction=desc&per_page=100`;
     let selectedToken = this.ghToken;
     const response = await this.fetchReadWithRateLimitRetry(
-      async (token) => {
+      (token) => {
         selectedToken = token;
-        const key = `${token}:${url}`;
-        const previous = this.recentlyUpdatedIssuesByTokenAndUrl.get(key);
-        const result = await fetch(url, {
+        const entries = this.recentlyUpdatedIssuesByUrl.get(url);
+        const previous = entries?.get(token);
+        return fetch(url, {
           method: 'GET',
           headers: {
             Authorization: `Bearer ${token}`,
@@ -1258,47 +1258,51 @@ export class ApiV3CheerioRestIssueRepository
             ...(previous?.etag ? { 'If-None-Match': previous.etag } : {}),
           },
         });
-        if (result.status === 304 && previous !== undefined) return result;
-        if (!result.ok) {
-          throw new Error(
-            `GitHub REST issue update request returned ${result.status} for ${repositoryNameWithOwner}`,
-          );
-        }
-        const payload: unknown = await result.json();
-        if (!Array.isArray(payload)) {
-          throw new Error(
-            `GitHub REST issue update response was invalid for ${repositoryNameWithOwner}`,
-          );
-        }
-        const updates = payload.flatMap((item): IssueUpdate[] => {
-          if (!isRecord(item)) return [];
-          const issueUrl = readString(item.html_url);
-          const updatedAt = readString(item.updated_at);
-          const commentCount = item.comments;
-          if (
-            issueUrl === null ||
-            updatedAt === null ||
-            typeof commentCount !== 'number'
-          ) {
-            return [];
-          }
-          return [
-            { url: issueUrl, updatedAt: new Date(updatedAt), commentCount },
-          ];
-        });
-        this.recentlyUpdatedIssuesByTokenAndUrl.set(key, {
-          etag: result.headers.get('etag'),
-          updates,
-        });
-        return result;
       },
       { method: 'GET', path: `/repos/${repositoryNameWithOwner}/issues` },
     );
-    const stored = this.recentlyUpdatedIssuesByTokenAndUrl.get(
-      `${selectedToken}:${url}`,
-    );
-    if (response.status === 304 && stored !== undefined) return stored.updates;
-    return stored?.updates ?? [];
+    const entries = this.recentlyUpdatedIssuesByUrl.get(url);
+    const previous = entries?.get(selectedToken);
+    if (response.status === 304 && previous !== undefined)
+      return previous.updates;
+    if (!response.ok) {
+      throw new Error(
+        `GitHub REST issue update request returned ${response.status} for ${repositoryNameWithOwner}`,
+      );
+    }
+    const payload: unknown = await response.json();
+    if (!Array.isArray(payload)) {
+      throw new Error(
+        `GitHub REST issue update response was invalid for ${repositoryNameWithOwner}`,
+      );
+    }
+    const updates = payload.flatMap((item): IssueUpdate[] => {
+      if (!isRecord(item)) return [];
+      const issueUrl = readString(item.html_url);
+      const updatedAt = readString(item.updated_at);
+      const commentCount = item.comments;
+      if (
+        issueUrl === null ||
+        updatedAt === null ||
+        typeof commentCount !== 'number'
+      ) {
+        return [];
+      }
+      return [{ url: issueUrl, updatedAt: new Date(updatedAt), commentCount }];
+    });
+    const updatedEntries = entries ?? new Map();
+    updatedEntries.delete(selectedToken);
+    updatedEntries.set(selectedToken, {
+      etag: response.headers.get('etag'),
+      updates,
+    });
+    while (updatedEntries.size > 3) {
+      const oldestToken = updatedEntries.keys().next().value;
+      if (typeof oldestToken !== 'string') break;
+      updatedEntries.delete(oldestToken);
+    }
+    this.recentlyUpdatedIssuesByUrl.set(url, updatedEntries);
+    return updates;
   };
 
   getProjectItemById = (projectItemId: string) =>

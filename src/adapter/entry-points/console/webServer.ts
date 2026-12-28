@@ -3383,19 +3383,10 @@ const startConsoleListItemUpdateSyncForWebServer = (
         pjcode,
       );
       await new ConsoleListItemIssueUpdateSyncUseCase(
-        (repositoryNameWithOwner) => {
-          const repository = resolveIssueRepository(
+        (repositoryNameWithOwner) =>
+          resolveIssueRepository(
             `https://github.com/${repositoryNameWithOwner}/issues/0`,
-          );
-          if (repository.listRecentlyUpdatedIssues === undefined) {
-            throw new Error(
-              `Issue repository does not support update synchronization for ${repositoryNameWithOwner}`,
-            );
-          }
-          return {
-            listRecentlyUpdatedIssues: repository.listRecentlyUpdatedIssues,
-          };
-        },
+          ),
         tabsRepository,
       ).run();
     },
