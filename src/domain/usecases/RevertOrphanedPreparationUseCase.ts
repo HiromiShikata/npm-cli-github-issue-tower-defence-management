@@ -201,6 +201,7 @@ export class RevertOrphanedPreparationUseCase {
           });
           const record = fleetContext.latestRecordByIssueUrl.get(issue.url);
           if (
+            judgement.kind === 'noAction' &&
             record?.hostName === null &&
             judgement.launchId !== undefined &&
             judgement.launchHostName !== undefined &&

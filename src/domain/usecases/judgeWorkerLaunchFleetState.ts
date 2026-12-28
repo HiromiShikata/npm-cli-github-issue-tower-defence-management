@@ -4,6 +4,8 @@ import {
   WorkerHostLivenessReading,
 } from './adapter-interfaces/WorkerLaunchLivenessRepository';
 
+export const LAUNCH_RECORD_GRACE_SECONDS = 30 * 60;
+
 export type FleetLaunchJudgement =
   // alive, unknown, or already settled: the caller changes nothing
   | {
@@ -55,11 +57,12 @@ export const judgeWorkerLaunchFleetState = (params: {
     return { kind: 'noAction' };
   }
   let launchHostName: string | null = null;
-  let state: WorkerHostLivenessReading | undefined;
+  let state:
+    Extract<WorkerHostLivenessReading, { kind: 'reachable' }> | undefined;
   let awLaunch: WorkerHostAwLaunch | undefined;
   for (const hostName of params.configuredHostNames) {
     const candidateState = params.hostStates.get(hostName);
-    if (candidateState === undefined || candidateState.kind === 'unknown') {
+    if (candidateState?.kind !== 'reachable') {
       continue;
     }
     const candidateLaunch = candidateState.launches.find(
@@ -84,15 +87,19 @@ export const judgeWorkerLaunchFleetState = (params: {
       })
     ) {
       if (
-        params.configuredHostNames.some(
-          (hostName) =>
-            (params.hostStates.get(hostName)?.kind === 'reachable' &&
-              params.hostStates
-                .get(hostName)
-                ?.runningIssueUrls.includes(params.issueUrl)) ??
-            false,
-        )
+        params.configuredHostNames.some((hostName) => {
+          const hostState = params.hostStates.get(hostName);
+          return (
+            hostState?.kind === 'reachable' &&
+            hostState.runningIssueUrls.includes(params.issueUrl)
+          );
+        })
       ) {
+        return { kind: 'noAction' };
+      }
+      const launchAgeSeconds =
+        params.nowEpochSeconds - Date.parse(record.launchedAt) / 1000;
+      if (launchAgeSeconds < LAUNCH_RECORD_GRACE_SECONDS) {
         return { kind: 'noAction' };
       }
       return { kind: 'legacyOrphan' };
@@ -193,7 +200,7 @@ const judgeWithoutRecord = (params: {
   let everyHostAnswered = true;
   for (const hostName of params.configuredHostNames) {
     const state = params.hostStates.get(hostName);
-    if (state === undefined || state.kind === 'unknown') {
+    if (state?.kind !== 'reachable') {
       everyHostAnswered = false;
       continue;
     }
