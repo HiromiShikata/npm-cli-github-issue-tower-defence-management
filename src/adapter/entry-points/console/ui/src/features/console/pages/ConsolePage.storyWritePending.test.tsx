@@ -233,6 +233,17 @@ const postCount = (fetchMock: jest.Mock): number =>
     ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
   ).length;
 
+const postRequestBodies = (fetchMock: jest.Mock): Record<string, unknown>[] =>
+  fetchMock.mock.calls
+    .filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
+    .map(
+      ([, init]) =>
+        JSON.parse(String((init as RequestInit).body)) as Record<
+          string,
+          unknown
+        >,
+    );
+
 const settlePersistence = async (): Promise<void> => {
   for (let round = 0; round < 10; round += 1) {
     await whenPersistedWritesSettled();
@@ -307,7 +318,7 @@ const waitForPostCount = async (
 const resolveFailure = async (response: DeferredResponse): Promise<void> => {
   response.resolve({
     ok: false,
-    status: 500,
+    status: 404,
     json: async () => ({ error: 'story write failed' }),
   } as Response);
   await act(async () => {
@@ -475,10 +486,20 @@ describe('ConsolePage pending story write responses', () => {
     moveUp(view.container, 'Story Gamma');
 
     await startQueuedWrites(fetchMock);
+    expect(postRequestBodies(fetchMock)[0]).toMatchObject({
+      storyOptionId: 'story-alpha',
+      direction: 'down',
+      targetStoryOptionId: 'story-beta',
+    });
     await advanceNextQueuedWriteWindow();
     await advanceNextQueuedWriteWindow();
     await resolveFailure(postResponses[0]);
     await waitForPostCount(fetchMock, 2);
+    expect(postRequestBodies(fetchMock)[1]).toMatchObject({
+      storyOptionId: 'story-gamma',
+      direction: 'up',
+      targetStoryOptionId: 'story-alpha',
+    });
     await waitFor(() =>
       expect(view.getByText(/^Operation failed:/)).toBeInTheDocument(),
     );
