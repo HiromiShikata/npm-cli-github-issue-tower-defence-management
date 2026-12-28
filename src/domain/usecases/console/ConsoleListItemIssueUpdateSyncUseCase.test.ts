@@ -109,6 +109,23 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
     expect(patch).toHaveBeenCalledWith(updates);
   });
 
+  it('does not patch console projects when no updates are returned', async () => {
+    const patch = jest.fn();
+    const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+      () => ({ listRecentlyUpdatedIssues: jest.fn().mockResolvedValue([]) }),
+      () => [
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one'],
+          patchIssueUpdates: patch,
+        },
+      ],
+    );
+
+    await useCase.syncRepository('acme/one');
+
+    expect(patch).not.toHaveBeenCalled();
+  });
+
   it('patches every console project and advances only after every patch succeeds', async () => {
     const firstPatch = jest.fn();
     const secondPatch = jest.fn();

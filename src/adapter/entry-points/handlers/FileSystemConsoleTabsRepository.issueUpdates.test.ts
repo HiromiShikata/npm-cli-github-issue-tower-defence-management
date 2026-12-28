@@ -21,7 +21,92 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tabs-updates-'));
   });
   afterEach(() => {
+    jest.restoreAllMocks();
     fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('reuses unchanged list files across calls and repository instances', () => {
+    const file = path.join(directory, 'board', 'prs', 'list.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        items: [
+          { repo: 'acme/one', url: 'https://github.com/acme/one/issues/1' },
+        ],
+      }),
+    );
+    const readFileSync = jest.spyOn(fs, 'readFileSync');
+    const listFileReads = (filePath: string): number =>
+      readFileSync.mock.calls.filter(
+        ([readPath]) => String(readPath) === filePath,
+      ).length;
+
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+    expect(repository.listRepositoryNamesWithOwner()).toEqual(['acme/one']);
+    expect(listFileReads(file)).toBe(1);
+    expect(repository.listRepositoryNamesWithOwner()).toEqual(['acme/one']);
+    expect(
+      new FileSystemConsoleTabsRepository(
+        directory,
+        'board',
+      ).listRepositoryNamesWithOwner(),
+    ).toEqual(['acme/one']);
+    expect(listFileReads(file)).toBe(1);
+
+    const patchFile = path.join(directory, 'other', 'prs', 'list.json');
+    fs.mkdirSync(path.dirname(patchFile), { recursive: true });
+    fs.writeFileSync(
+      patchFile,
+      JSON.stringify({
+        items: [
+          { repo: 'acme/two', url: 'https://github.com/acme/two/issues/2' },
+        ],
+      }),
+    );
+    const patchRepository = new FileSystemConsoleTabsRepository(
+      directory,
+      'other',
+    );
+    patchRepository.patchIssueUpdates([]);
+    expect(listFileReads(patchFile)).toBe(1);
+    new FileSystemConsoleTabsRepository(directory, 'other').patchIssueUpdates(
+      [],
+    );
+    expect(listFileReads(patchFile)).toBe(1);
+    fs.writeFileSync(
+      patchFile,
+      JSON.stringify({
+        items: [
+          { repo: 'acme/two', url: 'https://github.com/acme/two/issues/2' },
+          {
+            repo: 'acme/three',
+            url: 'https://github.com/acme/three/issues/3',
+          },
+        ],
+      }),
+    );
+    new FileSystemConsoleTabsRepository(directory, 'other').patchIssueUpdates(
+      [],
+    );
+    expect(listFileReads(patchFile)).toBe(2);
+
+    fs.writeFileSync(
+      file,
+      JSON.stringify({
+        items: [
+          { repo: 'acme/one', url: 'https://github.com/acme/one/issues/1' },
+          { repo: 'acme/three', url: 'https://github.com/acme/three/issues/3' },
+        ],
+      }),
+    );
+    expect(
+      new FileSystemConsoleTabsRepository(
+        directory,
+        'board',
+      ).listRepositoryNamesWithOwner(),
+    ).toEqual(['acme/one', 'acme/three']);
+    expect(listFileReads(file)).toBe(2);
   });
 
   it('covers every tab, top-level rows, and story rows', () => {
