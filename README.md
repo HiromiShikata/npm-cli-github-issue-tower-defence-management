@@ -51,6 +51,8 @@ inboundMessageIngest:
 
 The work-need gate duty list is built from the `description:` line in each skill's `SKILL.md` file. The gate prompt also contains the full inbound triage criteria file text, and messages matching its action items need work.
 
+When a message is judged as needing no work, open tasks are matched by conversation, sender address, names, phone number, sender domain, case number, and negotiation number. One matching task records the message there; two or more are sent to triage with the matched key; none skips the message.
+
 The optional chat service-account settings `chatServiceAccountKeyFilePath` and
 `chatDelegatedUserEmail` provide delegated credentials for classifying Chat
 spaces. The delegated credential uses the Google Chat spaces scope.

@@ -1425,14 +1425,9 @@ export class ProcessInboundMessagesUseCase {
           ? new RegExp(`(?<!\\d)${term}(?!\\d)`).test(text)
           : text.includes(term);
       return tasks.filter((task) => {
-        if (
-          matches(task.title) ||
-          (task.body !== undefined && matches(task.body))
-        )
-          return true;
-        if (!/^\d+$/.test(term)) return false;
-        if (task.mentionExcerpts !== undefined) return false;
-        return ![task.title, task.body ?? ''].some((text) => /\d/.test(text));
+        return (
+          matches(task.title) || (task.body !== undefined && matches(task.body))
+        );
       });
     };
     const nameTermTasks = await Promise.all(
