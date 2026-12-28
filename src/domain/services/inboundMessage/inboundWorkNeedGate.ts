@@ -16,11 +16,14 @@ export type InboundWorkNeedGateDutySource = {
   description: string;
 };
 
-export type InboundWorkNeedGateJudgement = {
-  workNeeded: boolean;
-  duty: string;
-  reason: string;
-};
+export type InboundWorkNeedGateJudgement =
+  | { workNeeded: true; duty: string; reason: string }
+  | {
+      workNeeded: false;
+      duty: string;
+      reason: string;
+      category: 'record' | 'ignore';
+    };
 
 export type InboundWorkNeedGateReply =
   | { ok: true; judgement: InboundWorkNeedGateJudgement }
@@ -35,7 +38,7 @@ export const buildInboundWorkNeedGateSystemPrompt = (
   duties: string,
   criteriaText: string,
 ): string =>
-  `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\n${duties.trim()}\n\n受信メールの判定基準:\n${criteriaText.trim()}\n\nこの判定基準の action 項目に当たる連絡は、会社の仕事の一覧に当てはまる仕事がなくても作業が要ります。`;
+  `${INBOUND_WORK_NEED_GATE_BASE_SYSTEM_PROMPT}\n\n会社の仕事の一覧（スキル名: 読み込む条件）:\n${duties.trim()}\n\n受信メールの判定基準:\n${criteriaText.trim()}\n\nこの判定基準の action 項目に当たる連絡は、会社の仕事の一覧に当てはまる仕事がなくても作業が要ります。workNeeded が false のときは、同じ判定基準で category を返してください。category は、追加対応が不要な記録なら \"record\"、ignore list に当たる連絡なら \"ignore\" です。`;
 
 export const buildInboundWorkNeedGateUserPrompt = (message: {
   sender: string;
@@ -77,10 +80,23 @@ export const parseInboundWorkNeedGateReply = (
       typeof parsed.reason !== 'string'
     )
       return { ok: false, error: 'gate reply has invalid fields' };
+    if (parsed.workNeeded === false) {
+      if (parsed.category !== 'record' && parsed.category !== 'ignore')
+        return { ok: false, error: 'gate reply has invalid category' };
+      return {
+        ok: true,
+        judgement: {
+          workNeeded: false,
+          duty: parsed.duty,
+          reason: parsed.reason,
+          category: parsed.category,
+        },
+      };
+    }
     return {
       ok: true,
       judgement: {
-        workNeeded: parsed.workNeeded,
+        workNeeded: true,
         duty: parsed.duty,
         reason: parsed.reason,
       },
