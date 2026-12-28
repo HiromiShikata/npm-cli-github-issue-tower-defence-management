@@ -19,6 +19,7 @@ export type ConsoleProjectSettings = {
   manager: string | null;
   workflowBlockerStoryName: string | null;
   consoleVisibleAssigneeLogins: string[] | null;
+  defaultTaskNameWithOwner?: string;
 };
 
 export const consoleProjectConfigPath = (
@@ -62,6 +63,11 @@ export const readConsoleProjectSettings = (
   }
   const manager = parsed.manager;
   const visibleAssigneeLogins = parsed.consoleVisibleAssigneeLogins;
+  const defaultTaskNameWithOwner = readOptionalStringKey(
+    parsed,
+    'defaultTaskNameWithOwner',
+    configFilePath,
+  );
   return {
     manager: typeof manager === 'string' ? manager : null,
     workflowBlockerStoryName: readOptionalStringKey(
@@ -70,5 +76,6 @@ export const readConsoleProjectSettings = (
       configFilePath,
     ),
     consoleVisibleAssigneeLogins: readStringArray(visibleAssigneeLogins),
+    ...(defaultTaskNameWithOwner === null ? {} : { defaultTaskNameWithOwner }),
   };
 };

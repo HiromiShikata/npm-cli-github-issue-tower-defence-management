@@ -76,6 +76,8 @@ export const createLocalStorageCacheConsoleProjectItemSource = (input: {
       );
       maximumPreparingIssuesCount = null;
     }
+    const { defaultTaskNameWithOwner, ...settingsFields } =
+      await input.settingsReader.readSettings(projectCode);
     return {
       kind: 'found',
       project: {
@@ -99,7 +101,10 @@ export const createLocalStorageCacheConsoleProjectItemSource = (input: {
                 }),
               ),
             }),
-        ...(await input.settingsReader.readSettings(projectCode)),
+        ...settingsFields,
+        ...(defaultTaskNameWithOwner === undefined
+          ? {}
+          : { nameWithOwner: defaultTaskNameWithOwner }),
         maximumPreparingIssuesCount,
       },
       generatedAt: cached.lastFetchedAt,

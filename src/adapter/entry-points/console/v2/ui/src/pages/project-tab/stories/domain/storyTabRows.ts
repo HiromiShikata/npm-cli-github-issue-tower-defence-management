@@ -51,23 +51,29 @@ const isTriggered = (item: ProjectItem): boolean =>
 const isItemOfStory = (item: ProjectItem, story: Story): boolean =>
   item.storyOptionId === story.storyOptionId;
 
+const isItemVisibleByStatus = (
+  item: ProjectItem,
+  filter: StoryTabFilter,
+): boolean => {
+  if (filter.selectedStatuses !== null && filter.selectedStatuses.length > 0) {
+    const statusKey = item.isClosed ? DONE_ITEM_STATUS : (item.status ?? '');
+    return filter.selectedStatuses.includes(statusKey);
+  }
+  if (item.isClosed) return false;
+  return !(filter.hideTriggered && item.status === DONE_ITEM_STATUS);
+};
+
 const itemsOfStory = (
   story: Story,
   items: ProjectItem[],
   filter: StoryTabFilter,
 ) =>
-  items.filter((item) => {
-    if (!isItemOfStory(item, story) || item.isClosed) return false;
-    if (filter.selectedStatuses === null && item.status === DONE_ITEM_STATUS)
-      return false;
-    if (
-      filter.selectedStatuses !== null &&
-      filter.selectedStatuses.length > 0 &&
-      !filter.selectedStatuses.includes(item.status ?? '')
-    )
-      return false;
-    return !filter.hideTriggered || !isTriggered(item);
-  });
+  items.filter(
+    (item) =>
+      isItemOfStory(item, story) &&
+      isItemVisibleByStatus(item, filter) &&
+      (!filter.hideTriggered || !isTriggered(item)),
+  );
 
 const matches = (query: string, value: string): boolean =>
   query === '' || value.toLowerCase().includes(query.toLowerCase());
@@ -103,17 +109,12 @@ export const buildStoryTabRows = ({
         return null;
       if (!storyMatches && filter.searchQuery !== '' && storyItems.length === 0)
         return null;
-      const badgeCount =
-        filter.selectedStatuses !== null && filter.selectedStatuses.length > 0
-          ? storyItems.length
-          : storyItems.filter((item) => item.status !== DONE_ITEM_STATUS)
-              .length;
       return {
         storyOptionId: story.storyOptionId,
         name: story.name,
         color: story.color,
         description: story.description,
-        badgeCount,
+        badgeCount: storyItems.length,
         items: storyItems,
         isSearchExpanded: filter.searchQuery !== '' && !storyMatches,
       };
@@ -128,8 +129,9 @@ export const buildStoryTabSummary = ({
   const visibleStories = stories.filter(
     (story) => !filter.hideArchived || story.color !== HIDDEN_STORY_COLOR,
   );
-  const totalTaskCount = items.filter((item) =>
-    stories.some((story) => isItemOfStory(item, story)),
+  const totalTaskCount = items.filter(
+    (item) =>
+      !item.isClosed && stories.some((story) => isItemOfStory(item, story)),
   ).length;
   const visibleTaskCount = visibleStories.reduce(
     (count, story) => count + itemsOfStory(story, items, filter).length,

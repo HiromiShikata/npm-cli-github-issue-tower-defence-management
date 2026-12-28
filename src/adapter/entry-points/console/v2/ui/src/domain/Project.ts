@@ -16,7 +16,7 @@ export type ProjectStatusOption = {
 };
 
 export type ProjectAgentOption = {
-  agentOptionId?: string;
+  agentOptionId: string;
   name: string;
   color: string;
 };
