@@ -6,7 +6,7 @@ import { mock } from "jest-mock-extended";
 import type { Issue } from "../../../domain/entities/Issue";
 import type { Project } from "../../../domain/entities/Project";
 import type { IssueRepository } from "../../../domain/usecases/adapter-interfaces/IssueRepository";
-import { startWebServer } from "./webServer";
+import { startWebServer, stopWebServer } from "./webServer";
 
 const token = "console-action-status-latency-test-token";
 
@@ -44,7 +44,10 @@ const request = (
 	if (address === null || typeof address === "string")
 		throw new Error("server is not listening");
 	const payload = JSON.stringify(body);
-	return new Promise((resolve, reject) => {
+	const pendingRequest = new Promise<{
+		statusCode: number;
+		body: Record<string, unknown>;
+	}>((resolve, reject) => {
 		const clientRequest = http.request(
 			{
 				host: "127.0.0.1",
@@ -77,7 +80,15 @@ const request = (
 		);
 		clientRequest.end(payload);
 	});
+	pendingRequests.add(pendingRequest);
+	void pendingRequest.then(
+		() => pendingRequests.delete(pendingRequest),
+		() => pendingRequests.delete(pendingRequest),
+	);
+	return pendingRequest;
 };
+
+const pendingRequests = new Set<Promise<unknown>>();
 
 const options = (
 	dataDir: string,
@@ -94,6 +105,8 @@ const options = (
 	resolveProject: async (pjcode: string) =>
 		pjcode === "acme" ? { pjcode, project: project() } : null,
 	isPjcodeConfigured: (pjcode: string) => pjcode === "acme",
+	isRepositoryConfigured: (owner: string, repository: string) =>
+		owner === "acme" && repository === "repo",
 	port: 0,
 });
 
@@ -111,26 +124,39 @@ describe("console action status latency HTTP contract", () => {
 			itemId: "item-1",
 		});
 		issueRepository.getAllIssues.mockResolvedValue({
-			issues: [],
+			issues: [
+				{
+					...mock<Issue>(),
+					url: "https://github.com/acme/repo/issues/1",
+					itemId: "item-1",
+				},
+			],
 			project: project(),
 			cacheUsed: false,
 		});
 		issueRepository.getProjectItemById.mockResolvedValue({
+			projectId: "PVT_1",
 			itemId: "item-1",
 			issueUrl: "https://github.com/acme/repo/issues/1",
+			url: "https://github.com/acme/repo/issues/1",
+			isPr: false,
 		} as never);
+		issueRepository.getAuthenticatedUserLogin.mockResolvedValue("octocat");
+		issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+		issueRepository.createNewIssue.mockResolvedValue(1);
+		issueRepository.addIssueToProject.mockResolvedValue("item-1");
+		issueRepository.get.mockResolvedValue({
+			...mock<Issue>(),
+			url: "https://github.com/acme/repo/issues/1",
+			itemId: "item-1",
+		});
 	});
 
 	afterEach(async () => {
-		await Promise.all(
-			[...servers].map(
-				(server) =>
-					new Promise<void>((resolve) => {
-						server.closeAllConnections();
-						server.close(() => resolve());
-					}),
-			),
-		);
+		while (pendingRequests.size > 0) {
+			await Promise.allSettled([...pendingRequests]);
+		}
+		await Promise.all([...servers].map((server) => stopWebServer(server)));
 		servers.clear();
 		fs.rmSync(dataDir, { recursive: true, force: true });
 	});
