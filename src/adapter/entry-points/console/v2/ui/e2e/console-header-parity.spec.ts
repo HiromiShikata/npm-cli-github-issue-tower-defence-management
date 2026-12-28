@@ -199,6 +199,28 @@ const readPendingOperations = async (page: Page) =>
     );
   });
 
+const readPendingOperationRows = async (page: Page) =>
+  page.evaluate(async () => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('tdpm-console-v2');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const rows = await new Promise<unknown[]>((resolve, reject) => {
+      const request = database
+        .transaction('pendingOperations')
+        .objectStore('pendingOperations')
+        .getAll();
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    database.close();
+    return rows.map((row) => ({
+      ...(JSON.parse((row as { valueJson: string }).valueJson) as object),
+      state: (row as { state: string }).state,
+    }));
+  });
+
 const clearPendingOperations = async (page: Page) =>
   page.evaluate(async () => {
     const database = await new Promise<IDBDatabase>((resolve, reject) => {
@@ -322,6 +344,82 @@ test.describe('V2 header parity acceptance criteria', () => {
           projectMinutes: { acme: 30 },
         },
       ]);
+  });
+
+  test('AC-501 rejects unsupported header writes and restores server values', async ({
+    page,
+  }) => {
+    await page.route(
+      (url) => new URL(url).pathname.endsWith('/operations'),
+      (route) =>
+        route.fulfill({
+          status: 501,
+          contentType: 'application/json',
+          body: JSON.stringify({ kind: 'unsupportedKind' }),
+        }),
+    );
+    await openProject(page);
+    await page.getByRole('button', { name: 'Timer', exact: true }).click();
+    const timerDialog = page.getByRole('dialog', { name: 'Timer' });
+    await timerDialog.getByLabel('Timer Mode').uncheck();
+    await timerDialog.getByLabel('Minutes for acme').fill('10');
+    await timerDialog.getByRole('button', { name: 'Save and Close' }).click();
+    await expect
+      .poll(() => readPendingOperationRows(page))
+      .toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            kind: 'TimerSettings',
+            timerMode: false,
+            projectMinutes: { acme: 10 },
+            state: 'Rejected',
+          }),
+        ]),
+      );
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('tdpm-timer-settings')))
+      .toBe(JSON.stringify({ timerMode: true, projectMinutes: { acme: 30 } }));
+
+    await seedPreparationLimitList(page, [
+      {
+        pjcode: 'acme',
+        repositoryNameWithOwner: 'example/acme',
+        maximumPreparingIssuesCount: 5,
+      },
+    ]);
+    await page.reload();
+    await page.getByRole('button', { name: 'Open max settings' }).click();
+    const maxDialog = page.getByRole('dialog', { name: 'Max settings' });
+    await maxDialog
+      .getByLabel('Maximum preparing issues count for acme')
+      .fill('7');
+    await maxDialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect
+      .poll(() => readPendingOperationRows(page))
+      .toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            kind: 'ProjectMaximumPreparingIssues',
+            maximumPreparingIssuesCount: 7,
+            state: 'Rejected',
+          }),
+        ]),
+      );
+    await page.getByRole('button', { name: 'Open max settings' }).click();
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Max settings' })
+        .getByLabel('Maximum preparing issues count for acme'),
+    ).toHaveValue('5');
+    await expect(page.getByTestId('rejected-operation-count')).toContainText('2');
+    await expect
+      .poll(async () =>
+        (await readPendingOperationRows(page)).filter(
+          (operation) =>
+            (operation as { state?: string }).state === 'Queued',
+        ),
+      )
+      .toEqual([]);
   });
 
   test('AC3b saves timer settings without overwriting the project row', async ({
