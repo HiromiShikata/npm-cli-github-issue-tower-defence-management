@@ -1546,7 +1546,12 @@ export const ConsolePage = () => {
     stories: ConsoleStoryEntry[];
   } | null>(null);
   const [pendingStoryWrites, setPendingStoryWrites] = useState<
-    { id: string; actionId: string; write: ConsoleStoryWrite }[]
+    {
+      id: string;
+      actionId: string;
+      write: ConsoleStoryWrite | null;
+      optimisticStory?: ConsoleStoryEntry;
+    }[]
   >([]);
   const pendingStoryWritesRef = useRef(pendingStoryWrites);
   pendingStoryWritesRef.current = pendingStoryWrites;
@@ -2119,7 +2124,11 @@ export const ConsolePage = () => {
     () =>
       pendingStoryWrites.reduce(
         (entries, pendingWrite) =>
-          applyConsoleStoryWrite(entries, pendingWrite.write),
+          pendingWrite.write === null
+            ? pendingWrite.optimisticStory === undefined
+              ? entries
+              : entries.concat(pendingWrite.optimisticStory)
+            : applyConsoleStoryWrite(entries, pendingWrite.write),
         storyEntriesBeforeWrites,
       ),
     [pendingStoryWrites, storyEntriesBeforeWrites],
@@ -2654,6 +2663,11 @@ export const ConsolePage = () => {
     ],
   );
 
+  const applyStoryListFromServer = useCallback(async (): Promise<void> => {
+    await refreshSingleTab('stories');
+    setLocalStoryEntriesOverride(null);
+  }, [refreshSingleTab]);
+
   const showStoryEntriesAtOnce = useCallback(
     (stories: ConsoleStoryEntry[]): void => {
       setLocalStoryEntriesOverride({
@@ -2664,12 +2678,6 @@ export const ConsolePage = () => {
     },
     [pjcode],
   );
-
-  const applyStoryListFromServer = useCallback(async (): Promise<void> => {
-    if (pjcode === null) return;
-    const refreshedStoryList = await fetchConsoleProjectCreateOptions(pjcode);
-    showStoryEntriesAtOnce(refreshedStoryList.storyEntries);
-  }, [pjcode, showStoryEntriesAtOnce]);
 
   useEffect(
     () =>
@@ -2720,17 +2728,18 @@ export const ConsolePage = () => {
       commitWrite: () => Promise<unknown>,
       offline: Omit<ConsoleOfflinePayload, 'id'>,
       onUncommitted?: (outcome: 'undone' | 'failed') => void,
+      optimisticStory?: ConsoleStoryEntry,
     ): string => {
       const pendingWriteId = `${Date.now()}-${Math.random()}`;
       const actionId = generateActionId();
-      if (write !== null) {
+      if (write !== null || optimisticStory !== undefined) {
         pendingStoryWritesRef.current = [
           ...pendingStoryWritesRef.current,
-          { id: pendingWriteId, actionId, write },
+          { id: pendingWriteId, actionId, write, optimisticStory },
         ];
         setPendingStoryWrites((previous) => [
           ...previous,
-          { id: pendingWriteId, actionId, write },
+          { id: pendingWriteId, actionId, write, optimisticStory },
         ]);
       }
       const removePendingWrite = (): void => {
@@ -2886,6 +2895,16 @@ export const ConsolePage = () => {
           storyName,
           color,
         }),
+        undefined,
+        {
+          storyName,
+          storyOptionId: generateActionId(),
+          color,
+          description: '',
+          openItemCount: 0,
+          storyViewUrl: null,
+          items: [],
+        },
       );
     },
     [pjcode, enqueueStoryWrite, storyOfflinePayload],
