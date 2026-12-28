@@ -98,7 +98,7 @@ const executeWith = async (input: {
   });
 
 const triageReturning = (judgements: unknown[]) =>
-  jest.fn(async () => ({
+  jest.fn(async (_input: { prompt: string }) => ({
     rawText: JSON.stringify({ judgements }),
     inputTokens: 1,
     outputTokens: 1,
@@ -118,7 +118,7 @@ const runWith = async (input: {
   );
   const commentOnTask = jest.fn(async () => undefined);
   const runTriage = triageReturning(input.judgements);
-  await executeWith({
+  const execution = await executeWith({
     messages: input.messages,
     runTriage,
     taskRepository: repositoryOf({
@@ -133,7 +133,7 @@ const runWith = async (input: {
       ),
     }),
   });
-  return { createTask, commentOnTask, runTriage };
+  return { createTask, commentOnTask, runTriage, execution };
 };
 
 describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
@@ -610,6 +610,7 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
       mentionedTasks: CandidateTask[];
       expectedCreateCount: number;
       expectedCommentUrl: string | null;
+      subject?: string;
     }> = [
       {
         name: 'action creates a new task',
@@ -637,12 +638,13 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
         ],
         mentionedTasks: [
           task(
-            'Different open task for bank-sender@example.test.',
+            'Different open task for bank-sender@example.test and Example Company.',
             otherTaskUrl,
           ),
         ],
         expectedCreateCount: 0,
         expectedCommentUrl: otherTaskUrl,
+        subject: '[Example Company] Notice',
       },
       {
         name: 'ignore leaves the linked task untouched',
@@ -670,11 +672,21 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
 
     for (const testCase of cases) {
       const result = await runWith({
-        messages: [message({ messageId: testCase.name })],
+        messages: [
+          message({
+            messageId: testCase.name,
+            subject: testCase.subject,
+          }),
+        ],
         judgements: [{ messageId: testCase.name, ...testCase.judgement }],
         linkedTasks: testCase.linkedTasks,
         mentionedTasks: testCase.mentionedTasks,
       });
+
+      if (testCase.name === 'record uses a different open task') {
+        const prompt = result.runTriage.mock.calls[0]?.[0]?.prompt ?? '';
+        expect(prompt.split(/\s+/)).toContain(otherTaskUrl);
+      }
 
       expect(result.createTask).toHaveBeenCalledTimes(
         testCase.expectedCreateCount,
@@ -691,6 +703,31 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
         );
       }
     }
+  });
+
+  it('does not record an offered task URL that was not offered', async () => {
+    const unofferedTaskUrl =
+      'https://github.com/example-org/example-tasks/issues/77';
+    const result = await runWith({
+      messages: [message({ messageId: 'record-unoffered-task' })],
+      judgements: [
+        {
+          messageId: 'record-unoffered-task',
+          category: 'record',
+          candidateIssueUrl: unofferedTaskUrl,
+        },
+      ],
+    });
+
+    expect(result.commentOnTask).not.toHaveBeenCalledWith(
+      unofferedTaskUrl,
+      expect.anything(),
+    );
+    expect(result.createTask).not.toHaveBeenCalled();
+    const outcome = result.execution.outcomes[0];
+    expect(outcome).toBeDefined();
+    expect(['unjudged', 'failed']).toContain(outcome?.outcome);
+    expect(outcome?.outcome).not.toBe('recorded');
   });
 
   it('uses normal routing when no linked task is open', async () => {
