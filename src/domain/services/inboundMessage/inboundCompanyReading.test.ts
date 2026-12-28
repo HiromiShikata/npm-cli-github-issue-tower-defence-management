@@ -78,20 +78,24 @@ describe('corporateNamesInTextOf and corporateNameCoresInTextOf', () => {
 });
 
 describe('buildInboundCompanyReadingPrompt and parseInboundCompanyReadings', () => {
-  it('asks for katakana readings and returns the reading of each requested name', () => {
+  it('asks for every plausible katakana reading and returns all readings per requested name', () => {
     const prompt = buildInboundCompanyReadingPrompt(['見本鉄工', '架空商事']);
     expect(prompt).toContain('katakana reading');
+    expect(prompt).toContain('every plausible reading');
     expect(prompt).toContain('見本鉄工');
     const readings = parseInboundCompanyReadings(
       JSON.stringify({
         readings: [
           { name: '見本鉄工', reading: 'ミホンテッコウ' },
+          { name: '見本鉄工', reading: 'ミホンテッコー' },
           { name: '別の名前', reading: 'ベツ' },
         ],
       }),
       ['見本鉄工', '架空商事'],
     );
-    expect([...readings.entries()]).toEqual([['見本鉄工', 'ミホンテッコウ']]);
+    expect([...readings.entries()]).toEqual([
+      ['見本鉄工', ['ミホンテッコウ', 'ミホンテッコー']],
+    ]);
   });
 
   it('throws when the reading answer is not JSON', () => {

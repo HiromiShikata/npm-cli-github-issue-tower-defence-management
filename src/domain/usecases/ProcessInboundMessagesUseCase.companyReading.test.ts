@@ -21,10 +21,10 @@ const project: InboundIngestProjectConfig = {
 };
 
 const transcriptCompany = '株式会社ミホンテッコー';
-const readingByCompanyCore: Readonly<Record<string, string>> = {
-  見本鉄工: 'ミホンテッコウ',
-  架空商事: 'カクウショウジ',
-  ミホンテッコー: 'ミホンテッコー',
+const readingByCompanyCore: Readonly<Record<string, readonly string[]>> = {
+  見本鉄工: ['ミホンテッコウ'],
+  架空商事: ['カクウショウジ'],
+  ミホンテッコー: ['ミホンテッコー'],
 };
 
 const sameCompanyTask: CandidateTask = {
@@ -57,12 +57,19 @@ type Judgement = {
 const run = async (
   judgement: Judgement,
   boardTasks: CandidateTask[] = [sameCompanyTask, otherCompanyTask],
+  readingOverrides: Readonly<Record<string, readonly string[]>> = {},
 ) => {
+  const readingsByCompanyCore = {
+    ...readingByCompanyCore,
+    ...readingOverrides,
+  };
   const runTriage = jest.fn(async ({ prompt }: { prompt: string }) => {
     if (prompt.startsWith('Give the katakana reading')) {
-      const readings = Object.entries(readingByCompanyCore)
+      const readings = Object.entries(readingsByCompanyCore)
         .filter(([core]) => prompt.split('\n').includes(core))
-        .map(([core, reading]) => ({ name: core, reading }));
+        .flatMap(([core, readings]) =>
+          readings.map((reading) => ({ name: core, reading })),
+        );
       return {
         rawText: JSON.stringify({ readings }),
         inputTokens: 1,
@@ -179,7 +186,7 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
     expect(fakes.createTask).toHaveBeenCalled();
   });
 
-  it('offers shortlisted board tasks without requesting individual readings', async () => {
+  it('shortlists board names and then reads them before matching', async () => {
     const duplicateSameCompanyTask: CandidateTask = {
       issueUrl: 'https://github.com/example-owner/example-tasks/issues/201',
       title: '株式会社見本鉄工 別件',
@@ -201,10 +208,13 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
       ),
     ).toBe(true);
     expect(
-      promptsOf(fakes.runTriage).some((prompt) =>
-        prompt.includes('Give the katakana reading'),
+      promptsOf(fakes.runTriage).some(
+        (prompt) =>
+          prompt.includes('Give the katakana reading') &&
+          prompt.includes('見本鉄工') &&
+          prompt.includes('ミホンテッコー'),
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       promptsOf(fakes.runTriage).some((prompt) =>
         prompt.includes('shares name: 見本鉄工'),
@@ -219,6 +229,26 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
       sameCompanyTask.issueUrl,
       expect.any(String),
     );
+  });
+
+  it('does not match a shortlisted board name without a matching reading', async () => {
+    const boardTasks = [sameCompanyTask];
+    for (let index = 0; index < 51; index += 1)
+      boardTasks.push({
+        issueUrl: `https://github.com/example-owner/example-tasks/issues/${400 + index}`,
+        title: `株式会社架空会社${index} 依頼の件`,
+      });
+    const fakes = await run(
+      { category: 'record', candidateIssueUrl: null },
+      boardTasks,
+      { 見本鉄工: ['マッチシナイ'] },
+    );
+
+    expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
+      sameCompanyTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.createTask).toHaveBeenCalled();
   });
 
   const soundAlikeTask: CandidateTask = {
