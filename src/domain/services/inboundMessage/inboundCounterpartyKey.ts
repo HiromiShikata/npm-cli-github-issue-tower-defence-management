@@ -262,6 +262,7 @@ export const counterpartyKeysOfInboundMessage = (
     if (companyName !== null)
       addKey(keys, { kind: 'companyName', value: companyName });
   }
+  const subjectCompanyNames = new Set<string>();
   for (const pattern of [COMPANY_NAME_PATTERN, BARE_COMPANY_NAME_PATTERN])
     for (const match of message.subject.matchAll(pattern)) {
       const companyName = normalizedCompanyName(match[1]);
@@ -274,8 +275,12 @@ export const counterpartyKeysOfInboundMessage = (
           match.index + match[0].length,
         )
       )
-        addKey(keys, { kind: 'companyName', value: companyName });
+        subjectCompanyNames.add(companyName);
     }
+  const addressedCompanyNames = salutationCompanyNamesOf(message.body);
+  for (const companyName of subjectCompanyNames)
+    if (!addressedCompanyNames.has(companyName))
+      addKey(keys, { kind: 'companyName', value: companyName });
   return keys;
 };
 
@@ -288,7 +293,40 @@ const normalizedCompanyName = (raw: string): string | null => {
     .replace(/\s/g, '')
     .replace(/^(?:株式会社|有限会社)/, '')
     .replace(/(?:株式会社|有限会社)$/, '');
-  return value.length > 0 && !value.startsWith('の') ? value : null;
+  return value.length > 0 && !value.startsWith('の') && !isHonorific(value)
+    ? value
+    : null;
+};
+
+const isHonorific = (value: string): boolean =>
+  /^(?:様|御中|さま|殿|さん|氏|ご担当者)$/.test(value);
+
+const SALUTATION_COMPANY_NAME_PATTERN =
+  /([^\s、。,，()（）「」『』【】:：]{2,30}(?:株式会社|有限会社|合同会社))/g;
+const salutationCompanyNamesOf = (body: string): Set<string> => {
+  const lines = body.split(/\r?\n/).filter((line) => line.trim() !== '');
+  if (lines.length === 0 || /^\s*[>＞]/.test(lines[0])) return new Set();
+  const salutationLines: string[] = [];
+  for (const line of lines.slice(0, 4)) {
+    if (/^\s*[>＞]/.test(line)) return new Set();
+    salutationLines.push(line);
+    if (/(?:様|御中|さま|殿|各位)[\s。、,，.!！?？)]*$/.test(line)) break;
+  }
+  if (
+    salutationLines.length === 0 ||
+    !/(?:様|御中|さま|殿|各位)[\s。、,，.!！?？)]*$/.test(
+      salutationLines[salutationLines.length - 1],
+    )
+  )
+    return new Set();
+  const names = new Set<string>();
+  for (const match of salutationLines
+    .join('\n')
+    .matchAll(SALUTATION_COMPANY_NAME_PATTERN)) {
+    const name = normalizedCompanyName(match[1]);
+    if (name !== null) names.add(name);
+  }
+  return names;
 };
 
 const portalRelayCompanyNameOf = (subject: string): CounterpartyKey | null => {
