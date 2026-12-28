@@ -6,7 +6,8 @@ export const labelNameForOutcome = (
   outcome === 'recorded' ||
   outcome === 'actionOnExistingTask' ||
   outcome === 'threadMatchedWoken' ||
-  outcome === 'threadMatchedNotWoken'
+  outcome === 'threadMatchedNotWoken' ||
+  outcome === 'ownerReplyTaskRouted'
     ? names.recorded
     : outcome === 'taskCreated'
       ? names.newTask
