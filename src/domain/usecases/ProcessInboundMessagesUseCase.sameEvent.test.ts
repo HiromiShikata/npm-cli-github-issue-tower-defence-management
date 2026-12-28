@@ -405,16 +405,16 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
       }),
     });
 
-    const linkedOutcome = result.outcomes.find((outcome) =>
-      outcome.messageKey.includes('linked'),
+    const linkedOutcome = result.outcomes.find(
+      (outcome) => outcome.messageKey === 'gmail:linked',
     );
     expect(linkedOutcome?.outcome).toBe('failed');
     if (linkedOutcome?.outcome === 'failed') {
       expect(linkedOutcome.reason).toContain(failedTask.issueUrl);
       expect(linkedOutcome.reason).toContain('comment lookup failed');
     }
-    const unrelatedOutcome = result.outcomes.find((outcome) =>
-      outcome.messageKey.includes('unrelated'),
+    const unrelatedOutcome = result.outcomes.find(
+      (outcome) => outcome.messageKey === 'gmail:unrelated',
     );
     expect(unrelatedOutcome?.outcome).toBe('recordedWithoutDestination');
     expect(prompts).toHaveLength(1);
@@ -457,8 +457,8 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
       }),
     });
 
-    const validOutcome = result.outcomes.find((outcome) =>
-      outcome.messageKey.includes('valid'),
+    const validOutcome = result.outcomes.find(
+      (outcome) => outcome.messageKey === 'gmail:valid',
     );
     expect(validOutcome?.outcome).toBe('ignored');
     expect(searchOpenTasksCreatedFromInboundSince).toHaveBeenCalledWith(
