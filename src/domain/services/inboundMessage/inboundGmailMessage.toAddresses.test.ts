@@ -1,6 +1,4 @@
-import {
-  gmailMessageToInboundMessage,
-} from './inboundGmailMessage';
+import { gmailMessageToInboundMessage } from './inboundGmailMessage';
 import type { GmailMessageResource } from './inboundGmailMessage';
 
 const gmailMessage = (toHeader?: string): GmailMessageResource => ({
@@ -31,7 +29,11 @@ describe('gmailMessageToInboundMessage To header parsing', () => {
       name: 'records every comma-separated address',
       toHeader:
         'First Recipient <first@example.com>, second@example.org, Third Recipient <third@example.com>',
-      expected: ['first@example.com', 'second@example.org', 'third@example.com'],
+      expected: [
+        'first@example.com',
+        'second@example.org',
+        'third@example.com',
+      ],
     },
     {
       name: 'leaves the addresses undefined when To is missing or empty',

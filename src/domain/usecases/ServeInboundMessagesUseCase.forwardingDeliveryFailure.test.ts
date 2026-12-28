@@ -84,7 +84,10 @@ class FakeState {
   }
 }
 
-const gmailResource = (toAddress: string, id: string): GmailMessageResource => ({
+const gmailResource = (
+  toAddress: string,
+  id: string,
+): GmailMessageResource => ({
   id,
   threadId: 'synthetic-notice-thread-940001',
   internalDate: String(Date.parse('2026-12-13T00:00:00Z')),
@@ -126,13 +129,23 @@ const runServe = async (toAddress: string, id: string) => {
       markProcessed: jest.fn(async () => undefined),
     },
     triageRepository: {
-      runTriage: jest.fn(async () => ({
-        rawText: JSON.stringify({ judgements: [] }),
+      runTriage: jest.fn(async ({ prompt }: { prompt: string }) => ({
+        rawText: JSON.stringify({
+          judgements: [...prompt.matchAll(/messageId: (\S+)/g)].map(
+            ([, messageId]) => ({
+              messageId,
+              category: 'action',
+              candidateIssueUrl: 'new',
+            }),
+          ),
+        }),
         inputTokens: 1,
         outputTokens: 1,
       })),
     },
-    threadIdOfRfcMessageId: jest.fn(async () => 'synthetic-original-thread-940001'),
+    threadIdOfRfcMessageId: jest.fn(
+      async () => 'synthetic-original-thread-940001',
+    ),
   });
   const stateRepository = new FakeState();
   const gmailApi = {

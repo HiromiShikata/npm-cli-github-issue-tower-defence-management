@@ -5,10 +5,7 @@ import {
 } from './inboundMessageSkip';
 
 type InboundSkipReason =
-  | 'sentByMailbox'
-  | 'draft'
-  | 'skipLabel'
-  | 'forwardingDeliveryFailure';
+  'sentByMailbox' | 'draft' | 'skipLabel' | 'forwardingDeliveryFailure';
 
 const baseMessage: InboundMessage = {
   messageId: 'm1',
