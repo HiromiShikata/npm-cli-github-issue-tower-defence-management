@@ -165,7 +165,11 @@ import {
   writeConsoleTimerSettings,
 } from './consoleProjectTimerStore';
 import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSelectionSync';
-import { startConsoleStatusLabelSyncForProjects } from './consoleStatusLabelSync';
+import {
+  startConsoleStatusLabelSync,
+  startConsoleStatusLabelSyncForProjects,
+} from './consoleStatusLabelSync';
+import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
 import {
   buildComposeDashboardInput,
   readProjectRowWithFreshness,
@@ -3145,6 +3149,7 @@ export const createWebServer = (
     renewalTimer: null,
     stopConsoleTimeTrackingSelectionSync: null,
     stopConsoleStatusLabelSync: null,
+    stopConsoleListItemUpdateSync: null,
     consoleSyncService: options.consoleSyncService,
     consoleWebPushTimer: null,
   });
@@ -3161,6 +3166,7 @@ type WebServerResources = {
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
   stopConsoleStatusLabelSync: (() => void) | null;
+  stopConsoleListItemUpdateSync: (() => void) | null;
   consoleSyncService: ConsoleSyncService;
   consoleWebPushTimer: NodeJS.Timeout | null;
 };
@@ -3315,6 +3321,7 @@ export const logConsoleWarmUpFailure = (error: unknown): void => {
 };
 
 const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 60_000;
+const CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS = 10_000;
 
 const safeStatusLabelSyncMessage = (value: unknown): string => {
   const raw = value instanceof Error ? value.message : String(value);
@@ -3349,6 +3356,52 @@ const startConsoleStatusLabelSyncForWebServer = (
       const targetLabel = target === '' ? '' : ` for project ${target}`;
       console.error(
         `Console status label sync failed${targetLabel}: ${safeStatusLabelSyncMessage(error)}`,
+      );
+    },
+  });
+};
+
+const startConsoleListItemUpdateSyncForWebServer = (
+  options: WebServerOptions,
+): (() => void) => {
+  if (options.consoleDataOutputDir === null) return () => undefined;
+  const context = operationContextOf(options);
+  const resolveIssueRepository =
+    context?.resolveIssueRepository ?? options.resolveIssueRepository;
+  if (resolveIssueRepository === null || resolveIssueRepository === undefined) {
+    return () => undefined;
+  }
+  return startConsoleStatusLabelSync({
+    intervalMs: CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS,
+    listTargets: async () =>
+      options.dashboardProjectNames.filter(
+        (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
+      ),
+    runForTarget: async (pjcode) => {
+      const tabsRepository = new FileSystemConsoleTabsRepository(
+        options.consoleDataOutputDir as string,
+        pjcode,
+      );
+      await new ConsoleListItemIssueUpdateSyncUseCase(
+        (repositoryNameWithOwner) => {
+          const repository = resolveIssueRepository(
+            `https://github.com/${repositoryNameWithOwner}/issues/0`,
+          );
+          if (repository.listRecentlyUpdatedIssues === undefined) {
+            throw new Error(
+              `Issue repository does not support update synchronization for ${repositoryNameWithOwner}`,
+            );
+          }
+          return {
+            listRecentlyUpdatedIssues: repository.listRecentlyUpdatedIssues,
+          };
+        },
+        tabsRepository,
+      ).run();
+    },
+    onError: (target, error) => {
+      console.error(
+        `Console issue update sync failed${target === '' ? '' : ` for project ${target}`}: ${safeStatusLabelSyncMessage(error)}`,
       );
     },
   });
@@ -3449,6 +3502,8 @@ export const startWebServer = async (
     });
   const stopConsoleStatusLabelSync =
     startConsoleStatusLabelSyncForWebServer(options);
+  const stopConsoleListItemUpdateSync =
+    startConsoleListItemUpdateSyncForWebServer(options);
   let httpsServer: https.Server | null = null;
   if (shouldScheduleCertificateRenewal(options)) {
     httpsServer = await certificateAcquisition(
@@ -3493,6 +3548,7 @@ export const startWebServer = async (
     renewalTimer,
     stopConsoleTimeTrackingSelectionSync,
     stopConsoleStatusLabelSync,
+    stopConsoleListItemUpdateSync,
     consoleSyncService: server.consoleSyncService,
     consoleWebPushTimer,
   });
@@ -3510,6 +3566,7 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
     clearInterval(resources.consoleWebPushTimer);
   resources?.stopConsoleTimeTrackingSelectionSync?.();
   resources?.stopConsoleStatusLabelSync?.();
+  resources?.stopConsoleListItemUpdateSync?.();
   const closeServer = (target: http.Server | https.Server): Promise<void> =>
     new Promise((resolve, reject) => {
       target.close((error) => (error ? reject(error) : resolve()));

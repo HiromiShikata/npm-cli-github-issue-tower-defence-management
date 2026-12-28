@@ -15,6 +15,7 @@ import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenc
 import { isStoryUnset } from '../../../domain/usecases/storyGate/storyValueClassify';
 import { FieldOption, Project } from '../../../domain/entities/Project';
 import { Issue } from '../../../domain/entities/Issue';
+import type { IssueUpdate } from '../../../domain/entities/IssueUpdate';
 import { ProjectFieldWriteOutcome } from '../../../domain/entities/ProjectFieldWriteOutcome';
 import { SearchedIssue } from '../../../domain/entities/SearchedIssue';
 import { isPullRequestRelatedToIssue } from '../../../domain/services/pullRequestIssueRelation';
@@ -1233,6 +1234,72 @@ export class ApiV3CheerioRestIssueRepository
   }
 
   private readonly projectIssuesCacheRepository: ProjectIssuesCacheRepository;
+
+  private readonly recentlyUpdatedIssuesByTokenAndUrl = new Map<
+    string,
+    { etag: string | null; updates: IssueUpdate[] }
+  >();
+
+  listRecentlyUpdatedIssues = async (
+    repositoryNameWithOwner: string,
+  ): Promise<IssueUpdate[]> => {
+    const url = `https://api.github.com/repos/${repositoryNameWithOwner}/issues?state=all&sort=updated&direction=desc&per_page=100`;
+    let selectedToken = this.ghToken;
+    const response = await this.fetchReadWithRateLimitRetry(
+      async (token) => {
+        selectedToken = token;
+        const key = `${token}:${url}`;
+        const previous = this.recentlyUpdatedIssuesByTokenAndUrl.get(key);
+        const result = await fetch(url, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/vnd.github+json',
+            ...(previous?.etag ? { 'If-None-Match': previous.etag } : {}),
+          },
+        });
+        if (result.status === 304 && previous !== undefined) return result;
+        if (!result.ok) {
+          throw new Error(
+            `GitHub REST issue update request returned ${result.status} for ${repositoryNameWithOwner}`,
+          );
+        }
+        const payload: unknown = await result.json();
+        if (!Array.isArray(payload)) {
+          throw new Error(
+            `GitHub REST issue update response was invalid for ${repositoryNameWithOwner}`,
+          );
+        }
+        const updates = payload.flatMap((item): IssueUpdate[] => {
+          if (!isRecord(item)) return [];
+          const issueUrl = readString(item.html_url);
+          const updatedAt = readString(item.updated_at);
+          const commentCount = item.comments;
+          if (
+            issueUrl === null ||
+            updatedAt === null ||
+            typeof commentCount !== 'number'
+          ) {
+            return [];
+          }
+          return [
+            { url: issueUrl, updatedAt: new Date(updatedAt), commentCount },
+          ];
+        });
+        this.recentlyUpdatedIssuesByTokenAndUrl.set(key, {
+          etag: result.headers.get('etag'),
+          updates,
+        });
+        return result;
+      },
+      { method: 'GET', path: `/repos/${repositoryNameWithOwner}/issues` },
+    );
+    const stored = this.recentlyUpdatedIssuesByTokenAndUrl.get(
+      `${selectedToken}:${url}`,
+    );
+    if (response.status === 304 && stored !== undefined) return stored.updates;
+    return stored?.updates ?? [];
+  };
 
   getProjectItemById = (projectItemId: string) =>
     this.graphqlProjectItemRepository.getProjectItemById(projectItemId);

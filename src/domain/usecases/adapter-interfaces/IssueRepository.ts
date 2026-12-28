@@ -5,6 +5,7 @@ import { Member } from '../../entities/Member';
 import { SearchedIssue } from '../../entities/SearchedIssue';
 import { StoryObjectMap } from '../../entities/StoryObjectMap';
 import { ProjectFieldWriteOutcome } from '../../entities/ProjectFieldWriteOutcome';
+import { IssueUpdate } from '../../entities/IssueUpdate';
 
 export const createActionMarkerLine = (actionId: string): string =>
   `<!-- tdpm-create-action-id: ${actionId} -->`;
@@ -109,6 +110,9 @@ export type PullRequestReviewInlineLocation = {
 };
 
 export interface IssueRepository {
+  listRecentlyUpdatedIssues?: (
+    repositoryNameWithOwner: string,
+  ) => Promise<IssueUpdate[]>;
   getProjectItemById: (
     projectItemId: string,
   ) => Promise<ProjectItemReference | null>;

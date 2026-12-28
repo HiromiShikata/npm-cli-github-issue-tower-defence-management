@@ -87,6 +87,93 @@ const readItemIdsFromTabList = (listPath: string): string[] => {
   return ids;
 };
 
+const readTabListJson = (listPath: string): Record<string, unknown> | null => {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(listPath, 'utf-8'));
+    return isRecord(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+};
+
+const preserveNewerIssueUpdates = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  lists: ConsoleLists,
+): ConsoleLists => {
+  const existingUpdates = new Map<
+    string,
+    { updatedAt: string; commentCount?: number }
+  >();
+  const collect = (value: unknown): void => {
+    if (!Array.isArray(value)) return;
+    for (const item of value) {
+      if (!isRecord(item) || typeof item.url !== 'string') continue;
+      if (typeof item.updatedAt !== 'string') continue;
+      existingUpdates.set(item.url, {
+        updatedAt: item.updatedAt,
+        commentCount:
+          typeof item.commentCount === 'number' ? item.commentCount : undefined,
+      });
+    }
+  };
+  for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+    const existing = readTabListJson(
+      path.join(consoleDataOutputDir, pjcode, tabName, 'list.json'),
+    );
+    if (existing === null) continue;
+    collect(existing.items);
+    if (Array.isArray(existing.stories)) {
+      for (const story of existing.stories) {
+        if (isRecord(story)) collect(story.items);
+      }
+    }
+  }
+  const patch = (value: unknown): unknown => {
+    if (!Array.isArray(value)) return value;
+    return value.map((item) => {
+      if (!isRecord(item) || typeof item.url !== 'string') return item;
+      const existing = existingUpdates.get(item.url);
+      if (
+        existing === undefined ||
+        typeof item.updatedAt !== 'string' ||
+        new Date(existing.updatedAt).getTime() <=
+          new Date(item.updatedAt).getTime()
+      ) {
+        return item;
+      }
+      return {
+        ...item,
+        updatedAt: existing.updatedAt,
+        ...(existing.commentCount === undefined
+          ? {}
+          : { commentCount: existing.commentCount }),
+      };
+    });
+  };
+  return Object.fromEntries(
+    Object.entries(lists).map(([tabName, list]) => {
+      const rawList = list as unknown as Record<string, unknown>;
+      return [
+        tabName,
+        {
+          ...rawList,
+          items: patch(rawList.items),
+          stories: Array.isArray(rawList.stories)
+            ? rawList.stories.map((story) => {
+                const rawStory = isRecord(story) ? story : {};
+                return {
+                  ...rawStory,
+                  items: patch(rawStory.items),
+                };
+              })
+            : rawList.stories,
+        },
+      ];
+    }),
+  ) as unknown as ConsoleLists;
+};
+
 const recordNewlyClosedItems = (
   consoleDataOutputDir: string,
   pjcode: string,
@@ -173,11 +260,16 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
     defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
     summarizeLastComments: summarizeLastCommentBodies,
   });
+  const listsWithPreservedUpdates = preserveNewerIssueUpdates(
+    consoleDataOutputDir,
+    pjcode,
+    lists,
+  );
 
   for (const tab of CONSOLE_LIST_TAB_NAMES) {
     writeJsonAtomic(
       path.join(consoleDataOutputDir, pjcode, tab, 'list.json'),
-      lists[tab],
+      listsWithPreservedUpdates[tab],
     );
   }
 

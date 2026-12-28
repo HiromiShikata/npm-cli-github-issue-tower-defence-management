@@ -5,6 +5,7 @@ import type {
   ConsoleTabName,
 } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
 import type { ConsoleTabsRepository } from '../../../domain/usecases/adapter-interfaces/ConsoleTabsRepository';
+import type { IssueUpdate } from '../../../domain/entities/IssueUpdate';
 import {
   CONSOLE_LIST_TAB_NAMES,
   sortByStoryOrder,
@@ -89,6 +90,80 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
     private readonly consoleDataOutputDir: string,
     private readonly pjcode: string,
   ) {}
+
+  listRepositoryNamesWithOwner = (): string[] => {
+    const repositories = new Set<string>();
+    for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+      const filePath = path.join(
+        this.consoleDataOutputDir,
+        this.pjcode,
+        tabName,
+        'list.json',
+      );
+      const existing = readTabListJson(filePath);
+      if (existing === null) continue;
+      const collect = (value: unknown): void => {
+        if (!Array.isArray(value)) return;
+        for (const item of value) {
+          if (!isRecord(item)) continue;
+          if (typeof item.repo === 'string') repositories.add(item.repo);
+        }
+      };
+      collect(existing.items);
+      if (Array.isArray(existing.stories)) {
+        for (const story of existing.stories) {
+          if (isRecord(story)) collect(story.items);
+        }
+      }
+    }
+    return [...repositories];
+  };
+
+  patchIssueUpdates = (updates: IssueUpdate[]): void => {
+    const updatesByUrl = new Map(updates.map((update) => [update.url, update]));
+    for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+      const filePath = path.join(
+        this.consoleDataOutputDir,
+        this.pjcode,
+        tabName,
+        'list.json',
+      );
+      const existing = readTabListJson(filePath);
+      if (existing === null) continue;
+      let changed = false;
+      const patch = (value: unknown): unknown => {
+        if (!Array.isArray(value)) return value;
+        return value.map((item) => {
+          if (!isRecord(item) || typeof item.url !== 'string') return item;
+          const update = updatesByUrl.get(item.url);
+          const current =
+            typeof item.updatedAt === 'string'
+              ? new Date(item.updatedAt)
+              : null;
+          if (
+            update === undefined ||
+            (current !== null &&
+              current.getTime() >= update.updatedAt.getTime())
+          ) {
+            return item;
+          }
+          changed = true;
+          return {
+            ...item,
+            updatedAt: update.updatedAt.toISOString(),
+            commentCount: update.commentCount,
+          };
+        });
+      };
+      const items = patch(existing.items);
+      const stories = Array.isArray(existing.stories)
+        ? existing.stories.map((story) =>
+            isRecord(story) ? { ...story, items: patch(story.items) } : story,
+          )
+        : existing.stories;
+      if (changed) writeJsonAtomic(filePath, { ...existing, items, stories });
+    }
+  };
 
   moveItemToQueuedTab(
     projectItemId: string,
