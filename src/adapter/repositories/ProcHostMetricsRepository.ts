@@ -200,20 +200,17 @@ export const cycleMinutesFromFetchTimestamps = (
 };
 
 export class ProcHostMetricsRepository {
-  private readonly procDirectory: string;
-  private readonly sleep: (milliseconds: number) => Promise<void>;
-  private readonly readDiskBlocks: (rootPath: string) => DiskBlocks;
-  private readonly rootPath: string;
-  private readonly runqueueStateFilePath: string;
-  private readonly readHostnameFn: () => string;
-
   constructor(
-    procDirectory: string = DEFAULT_PROC_DIRECTORY,
-    sleep: (milliseconds: number) => Promise<void> = (milliseconds) =>
+    private readonly procDirectory: string = DEFAULT_PROC_DIRECTORY,
+    private readonly sleep: (milliseconds: number) => Promise<void> = (
+      milliseconds,
+    ) =>
       new Promise((resolve) => {
         setTimeout(resolve, milliseconds);
       }),
-    readDiskBlocks: (rootPath: string) => DiskBlocks = (rootPath) => {
+    private readonly readDiskBlocks: (rootPath: string) => DiskBlocks = (
+      rootPath,
+    ) => {
       const stats = fs.statfsSync(rootPath);
       return {
         blocks: Number(stats.blocks),
@@ -221,22 +218,15 @@ export class ProcHostMetricsRepository {
         bavail: Number(stats.bavail),
       };
     },
-    rootPath: string = DEFAULT_ROOT_PATH,
-    runqueueStateFilePath: string = path.join(
+    private readonly rootPath: string = DEFAULT_ROOT_PATH,
+    private readonly runqueueStateFilePath: string = path.join(
       process.env.XDG_RUNTIME_DIR && process.env.XDG_RUNTIME_DIR !== ''
         ? process.env.XDG_RUNTIME_DIR
         : `/run/user/${process.getuid ? process.getuid() : 0}`,
       'cpu-runqueue.state',
     ),
-    readHostnameFn: () => string = os.hostname,
-  ) {
-    this.procDirectory = procDirectory;
-    this.sleep = sleep;
-    this.readDiskBlocks = readDiskBlocks;
-    this.rootPath = rootPath;
-    this.runqueueStateFilePath = runqueueStateFilePath;
-    this.readHostnameFn = readHostnameFn;
-  }
+    private readonly readHostnameFn: () => string = os.hostname,
+  ) {}
 
   readMemoryUsedPercent = (): number =>
     parseMemoryUsedPercent(

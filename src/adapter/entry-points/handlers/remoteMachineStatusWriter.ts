@@ -202,7 +202,7 @@ for my $name (grep { /\A[0-9]/ } visible_names($proc)) {
 }
 `;
 export const REMOTE_SUBAGENT_FACTS_COMMAND = `if command -v perl >/dev/null 2>&1; then exec perl -e '${REMOTE_SUBAGENT_FACTS_PERL_PROGRAM}'; else echo ${REMOTE_SUBAGENT_FACTS_PERL_MISSING_MARKER}; fi`;
-export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/loadavg; echo '${REMOTE_METRICS_SEPARATOR}'; stat -f -c '%b %f %a' /; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^procs_blocked ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat "\${XDG_RUNTIME_DIR:-/run/user/\$(id -u)}/cpu-runqueue.state" 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/pressure/io 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; hostname`;
+export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/loadavg; echo '${REMOTE_METRICS_SEPARATOR}'; stat -f -c '%b %f %a' /; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^procs_blocked ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat "\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cpu-runqueue.state" 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/pressure/io 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; hostname`;
 
 export type RemoteMachineMetrics = {
   memPct: number;

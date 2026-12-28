@@ -144,6 +144,17 @@ const TOKEN_COLOR_DOT: Record<TokenStatusColor, string> = {
   R: '🔴',
 };
 
+const MACHINE_MEMORY_INDEX = 0;
+const MACHINE_DISK_INDEX = 1;
+const MACHINE_SYSTEM_DISK_INDEX = 2;
+const MACHINE_RUNQUEUE_AVERAGE_INDEX = 7;
+const RUNQUEUE_BASE_SLICE_MS = 2.8;
+const RUNQUEUE_YELLOW_DRAIN_MS = 5000;
+const RUNQUEUE_RED_DRAIN_MS = 10000;
+const PERCENT_YELLOW_LIMIT = 80;
+const PERCENT_RED_LIMIT = 90;
+const RUNQUEUE_STALENESS_LIMIT_MS = 5000;
+
 const padEnd = (value: string, width: number, fill: string): string => {
   let result = value;
   while (result.length < width) {
@@ -268,39 +279,43 @@ export const formatMachineStatusLines = (
     value: number | null,
     width: number,
     rounded: boolean,
-  ): string =>
-    value === null
-      ? '?'
-      : padStart(
-          String(
-            Math.min(
-              value > 0 ? (width === 3 ? 999 : 99) : 0,
-              rounded ? roundHalfToEven(value) : value,
-            ),
-          ),
-          width,
-        );
+  ): string => {
+    if (value === null) return padStart('?', width);
+    const displayValue = rounded ? roundHalfToEven(value) : value;
+    const maximum = width === 3 ? 999 : 99;
+    return padStart(
+      String(Math.min(Math.max(displayValue, 0), maximum)),
+      width,
+    );
+  };
   const formatRow = (
     name: string,
     values: Array<number | string | null>,
     forcedRed: boolean,
   ): string => {
-    const numericValues = values
-      .map((value, index) => ({ value, index }))
-      .filter(
-        (entry): entry is { value: number; index: number } =>
-          typeof entry.value === 'number',
+    const percentValues = [
+      values[MACHINE_MEMORY_INDEX],
+      values[MACHINE_DISK_INDEX],
+      values[MACHINE_SYSTEM_DISK_INDEX],
+    ];
+    const hasPercentAtLeast = (limit: number): boolean =>
+      percentValues.some(
+        (value) => typeof value === 'number' && value >= limit,
       );
+    const runqueueAverage = values[MACHINE_RUNQUEUE_AVERAGE_INDEX];
+    const queueDrainTimeMs =
+      typeof runqueueAverage === 'number'
+        ? runqueueAverage * RUNQUEUE_BASE_SLICE_MS
+        : null;
     const red =
       forcedRed ||
-      numericValues.some(({ value, index }) => index < 3 && value >= 90) ||
-      (numericValues.find(({ index }) => index === 7)?.value ?? 0) * 2.8 >=
-        10000;
+      hasPercentAtLeast(PERCENT_RED_LIMIT) ||
+      (queueDrainTimeMs !== null && queueDrainTimeMs >= RUNQUEUE_RED_DRAIN_MS);
     const yellow =
-      (!red &&
-        numericValues.some(({ value, index }) => index < 3 && value >= 80)) ||
-      (numericValues.find(({ index }) => index === 7)?.value ?? 0) * 2.8 >=
-        5000;
+      !red &&
+      (hasPercentAtLeast(PERCENT_YELLOW_LIMIT) ||
+        (queueDrainTimeMs !== null &&
+          queueDrainTimeMs >= RUNQUEUE_YELLOW_DRAIN_MS));
     const statusDot = red ? '🔴' : yellow ? '🟡' : '🟢';
     const paddedName = padEndByCodePoint(name, nameWidth);
     const formattedValues = values
@@ -323,13 +338,16 @@ export const formatMachineStatusLines = (
     const runqueue: ComposeDashboardRunqueue | null = status.runqueue ?? null;
     const capturedAtMs: number | null = status.capturedAtMs ?? null;
     if (runqueue === null || capturedAtMs === null) return null;
-    return capturedAtMs - runqueue.epochSeconds * 1000 > 5000 ? null : runqueue;
+    return capturedAtMs - runqueue.epochSeconds * 1000 >
+      RUNQUEUE_STALENESS_LIMIT_MS
+      ? null
+      : runqueue;
   };
   const mainRunqueue =
     machineStatus === null ? null : freshRunqueue(machineStatus);
   const mainValues =
     machineStatus === null
-      ? Array<number | null>(9).fill(null)
+      ? [null, null, null, null, null, null, '-', '-', '-']
       : [
           machineStatus.memPct,
           machineStatus.diskPct,
@@ -337,16 +355,16 @@ export const formatMachineStatusLines = (
           ...(machineStatus.load ?? [null, null, null]),
           mainRunqueue?.minPerCpu ?? '-',
           mainRunqueue?.avgPerCpu ?? '-',
-          machineStatus.ioPressureSome60 ?? null,
+          machineStatus.ioPressureSome60 ?? '-',
         ];
   const lines = [
     header,
     formatRow(rowNames[0], mainValues, machineStatus === null),
   ];
-  for (const remote of remoteRows) {
+  for (const [index, remote] of remoteRows.entries()) {
     lines.push(
       formatRow(
-        rowNames[remoteRows.indexOf(remote) + 1],
+        rowNames[index + 1],
         remote.reachable
           ? [
               remote.memPct,
@@ -355,7 +373,7 @@ export const formatMachineStatusLines = (
               ...(remote.load ?? [null, null, null]),
               freshRunqueue(remote)?.minPerCpu ?? '-',
               freshRunqueue(remote)?.avgPerCpu ?? '-',
-              remote.ioPressureSome60 ?? null,
+              remote.ioPressureSome60 ?? '-',
             ]
           : [null, null, null, null, null, null, '-', '-', '-'],
         !remote.reachable,
