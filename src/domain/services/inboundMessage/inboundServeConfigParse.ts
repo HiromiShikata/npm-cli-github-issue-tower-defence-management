@@ -29,6 +29,16 @@ export type InboundServeConfig = {
     chatServiceAccountKeyFilePath?: string;
     chatDelegatedUserEmail?: string;
   };
+  calendarDecline?: {
+    calendarId: string;
+    delegatedUserEmail: string;
+    serviceAccountKeyFilePath: string;
+    ownerAddress: string;
+    internalDomains: string[];
+    lookAheadDays: number;
+    pollIntervalMinutes: number;
+    stateFilePath: string;
+  };
 };
 const record = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -79,6 +89,42 @@ const pos = (r: Record<string, unknown>, k: string, p: string): number => {
   if (typeof r[k] !== 'number' || !Number.isInteger(r[k]) || r[k] <= 0)
     throw new Error(`${p}.${k} must be a positive integer`);
   return r[k];
+};
+const calendarDecline = (
+  value: unknown,
+): InboundServeConfig['calendarDecline'] => {
+  if (value === undefined) return undefined;
+  if (!record(value)) throw new Error('calendarDecline must be an object');
+  if (
+    !Array.isArray(value.internalDomains) ||
+    value.internalDomains.length === 0 ||
+    value.internalDomains.some(
+      (entry) => typeof entry !== 'string' || entry.trim() === '',
+    )
+  )
+    throw new Error(
+      'calendarDecline.internalDomains must be a non-empty string array',
+    );
+  const positiveDefault = (key: string, defaultValue: number): number =>
+    value[key] === undefined
+      ? defaultValue
+      : pos(value, key, 'calendarDecline');
+  return {
+    calendarId: str(value, 'calendarId', 'calendarDecline'),
+    delegatedUserEmail: str(value, 'delegatedUserEmail', 'calendarDecline'),
+    serviceAccountKeyFilePath: str(
+      value,
+      'serviceAccountKeyFilePath',
+      'calendarDecline',
+    ),
+    ownerAddress: str(value, 'ownerAddress', 'calendarDecline'),
+    internalDomains: value.internalDomains.filter(
+      (entry): entry is string => typeof entry === 'string',
+    ),
+    lookAheadDays: positiveDefault('lookAheadDays', 30),
+    pollIntervalMinutes: positiveDefault('pollIntervalMinutes', 5),
+    stateFilePath: str(value, 'stateFilePath', 'calendarDecline'),
+  };
 };
 export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
   if (!record(raw))
@@ -151,5 +197,8 @@ export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
             chatDelegatedUserEmail: str(chat, 'chatDelegatedUserEmail', 'chat'),
           }),
     },
+    ...(calendarDecline(raw.calendarDecline) === undefined
+      ? {}
+      : { calendarDecline: calendarDecline(raw.calendarDecline) }),
   };
 };
