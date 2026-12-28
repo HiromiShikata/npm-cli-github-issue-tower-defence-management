@@ -679,7 +679,7 @@ export class StartPreparationUseCase {
     return { type: 'refused', refusals: lastRefusals };
   };
 
-  private runAwOnAdmittedHosts = async (params: {
+  private runAwOnAdmittedHosts = (params: {
     localOnly: boolean;
     awArgs: string[];
     spawnEnv: Record<string, string> | undefined;
@@ -692,6 +692,17 @@ export class StartPreparationUseCase {
         params.spawnEnv ? { env: params.spawnEnv } : undefined,
       );
     }
+    return this.runAwOnAdmittedHostsWithAdmission(ports, params);
+  };
+
+  private runAwOnAdmittedHostsWithAdmission = async (
+    ports: WorkerLaunchHostPorts,
+    params: {
+      localOnly: boolean;
+      awArgs: string[];
+      spawnEnv: Record<string, string> | undefined;
+    },
+  ): Promise<{ stdout: string; stderr: string; exitCode: number }> => {
     const excludedHostNames: string[] = [];
     let lastFailure: {
       stdout: string;
