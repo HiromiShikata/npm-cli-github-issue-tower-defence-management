@@ -161,10 +161,6 @@ export type ConsoleNotificationClickWindowClient = {
   focus: () => Promise<unknown>;
 };
 
-// Tapping the console push notification focuses an open window of the same
-// origin without navigating it, and otherwise opens the console root. The
-// service worker scope is the console root, and a signed-in device reaches it
-// through its cookie, so no access token is put in the URL.
 export const handleConsoleNotificationClick = async (input: {
   notification: { close: () => void };
   scope: string;
@@ -190,7 +186,7 @@ export const handleConsoleNotificationClick = async (input: {
       await openWindowOfSameOrigin.focus();
       return;
     } catch {
-      // A window that cannot be focused is replaced by opening the console.
+      /* fall through to opening the console */
     }
   }
   await input.openWindow(input.scope);
