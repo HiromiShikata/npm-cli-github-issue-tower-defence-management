@@ -617,24 +617,48 @@ export const isInboundTaskTextMentioningCounterparty = (
   });
 };
 
+const counterpartyRecordMessageKeysOf = (
+  message: InboundMessage,
+  ownDomains: readonly string[],
+): CounterpartyKey[] => {
+  const keys = counterpartyKeysOfInboundMessage(message, ownDomains);
+  if (
+    message.channel !== 'gmail' ||
+    message.isSentByMailbox ||
+    isRoleSenderAddress(message.senderAddress) ||
+    isBulkSenderMessage(message)
+  )
+    return keys;
+  const senderMatch = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/);
+  if (
+    senderMatch !== null &&
+    !ownDomains.some(
+      (domain) => domain.toLowerCase() === senderMatch[1].toLowerCase(),
+    )
+  )
+    addKey(keys, {
+      kind: 'emailAddress',
+      value: message.senderAddress.toLowerCase(),
+    });
+  return keys;
+};
+
 export const counterpartyRecordOwnerIssueUrls = (
   message: InboundMessage,
   tasks: readonly CounterpartyRecordTask[],
   ownDomains: readonly string[],
 ): string[] => {
   const messageKeys = new Set(
-    counterpartyKeysOfInboundMessage(message, ownDomains).map(
+    counterpartyRecordMessageKeysOf(message, ownDomains).map(
       (key) => `${key.kind}:${key.value}`,
     ),
   );
   const receipt = Date.parse(message.sentAtIso);
-  const allMentions = counterpartyRecordMentionsOf(message, tasks, ownDomains);
-  const hasDealCodeKey = [...messageKeys].some((key) =>
-    key.startsWith('dealCode:'),
+  const mentions = counterpartyRecordMentionsSelectedByMessage(
+    message,
+    tasks,
+    ownDomains,
   );
-  const mentions = hasDealCodeKey
-    ? allMentions.filter((mention) => mention.key.startsWith('dealCode:'))
-    : allMentions;
   const latestMentionTimeByUrl = new Map<string, number>();
   for (const mention of mentions) {
     if (
@@ -692,7 +716,7 @@ const counterpartyRecordMentionsOf = (
   ownDomains: readonly string[],
 ): CounterpartyRecordMention[] => {
   const messageKeys = new Set(
-    counterpartyKeysOfInboundMessage(message, ownDomains).map(
+    counterpartyRecordMessageKeysOf(message, ownDomains).map(
       (key) => `${key.kind}:${key.value}`,
     ),
   );
@@ -721,6 +745,24 @@ const counterpartyRecordMentionsOf = (
   );
 };
 
+const counterpartyRecordMentionsSelectedByMessage = (
+  message: InboundMessage,
+  tasks: readonly CounterpartyRecordTask[],
+  ownDomains: readonly string[],
+): CounterpartyRecordMention[] => {
+  const mentions = counterpartyRecordMentionsOf(message, tasks, ownDomains);
+  const hasDealCodeKey = counterpartyRecordMessageKeysOf(
+    message,
+    ownDomains,
+  ).some((key) => key.kind === 'dealCode');
+  const hasRecordedDealCode = mentions.some((mention) =>
+    mention.key.startsWith('dealCode:'),
+  );
+  return hasDealCodeKey && hasRecordedDealCode
+    ? mentions.filter((mention) => mention.key.startsWith('dealCode:'))
+    : mentions;
+};
+
 export const counterpartyRecordCandidatesOf = (
   message: InboundMessage,
   tasks: readonly CounterpartyRecordTask[],
@@ -728,11 +770,12 @@ export const counterpartyRecordCandidatesOf = (
 ): CounterpartyRecordCandidate[] => {
   if (counterpartyRecordOwnerIssueUrls(message, tasks, ownDomains).length === 1)
     return [];
-  const allMentions = counterpartyRecordMentionsOf(message, tasks, ownDomains);
-  const messageKeys = counterpartyKeysOfInboundMessage(message, ownDomains);
-  const mentions = messageKeys.some((key) => key.kind === 'dealCode')
-    ? allMentions.filter((mention) => mention.key.startsWith('dealCode:'))
-    : allMentions;
+  const messageKeys = counterpartyRecordMessageKeysOf(message, ownDomains);
+  const mentions = counterpartyRecordMentionsSelectedByMessage(
+    message,
+    tasks,
+    ownDomains,
+  );
   const senderDomain = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
   const senderDomainKey =
     senderDomain === undefined ? null : domainKey(senderDomain, ownDomains);
