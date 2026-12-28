@@ -120,7 +120,17 @@ export const mergeCandidateTasks = (
   const byUrl = new Map<string, CandidateTask>();
   for (const taskList of taskLists) {
     for (const task of taskList) {
-      byUrl.set(task.issueUrl, task);
+      const existing = byUrl.get(task.issueUrl);
+      const matchedKeys = [
+        ...new Set([
+          ...(existing?.matchedKeys ?? []),
+          ...(task.matchedKeys ?? []),
+        ]),
+      ];
+      byUrl.set(
+        task.issueUrl,
+        matchedKeys.length === 0 ? task : { ...task, matchedKeys },
+      );
     }
   }
   return [...byUrl.values()];

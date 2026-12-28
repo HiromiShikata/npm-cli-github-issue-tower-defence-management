@@ -138,6 +138,16 @@ describe('mergeCandidateTasks', () => {
       taskB,
     ]);
   });
+
+  it('unions the matched keys of one issue URL found by several searches', () => {
+    expect(
+      mergeCandidateTasks(
+        [{ ...taskA, matchedKeys: ['first-key'] }],
+        [{ ...taskA, matchedKeys: ['second-key', 'first-key'] }],
+        [taskB],
+      ),
+    ).toEqual([{ ...taskA, matchedKeys: ['first-key', 'second-key'] }, taskB]);
+  });
 });
 
 describe('eligibleCandidatesOf', () => {

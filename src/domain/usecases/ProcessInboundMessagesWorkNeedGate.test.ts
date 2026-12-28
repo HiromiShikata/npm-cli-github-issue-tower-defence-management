@@ -722,20 +722,42 @@ describe('work-need gate: no-work message recorded on the counterparty open task
     },
   );
 
-  it('ignores a no-work message when two open tasks match its counterparty, since the record target is ambiguous', async () => {
+  it('sends a no-work message to triage with every matching open task when two match, and records it only on the task triage picks', async () => {
     const fakes = fakesWith(noWorkReply);
     const otherTask = {
       ...task,
       issueUrl: 'https://github.com/example-owner/example-tasks/issues/999',
     };
     fakes.recordingSender.mockResolvedValue([task, otherTask]);
+    fakes.triage.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'm1',
+            category: 'record',
+            candidateIssueUrl: otherTask.issueUrl,
+          },
+        ],
+      }),
+      inputTokens: 10,
+      outputTokens: 2,
+    });
     const result = await run(fakes, true, [
       counterpartyMessage({ senderAddress: 'staff@example-partner.test' }),
     ]);
-    expect(fakes.comment).not.toHaveBeenCalled();
-    expect(fakes.skippedRecords).toHaveLength(1);
+    expect(fakes.skippedRecords).toHaveLength(0);
+    expect(fakes.triage).toHaveBeenCalledTimes(1);
+    const prompt = fakes.triage.mock.calls[0]?.[0];
+    expect(JSON.stringify(prompt)).toContain(task.issueUrl);
+    expect(JSON.stringify(prompt)).toContain(otherTask.issueUrl);
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment.mock.calls[0]?.[0]).toBe(otherTask.issueUrl);
     expect(result.outcomes).toEqual([
-      { messageKey: 'gmail:m1', outcome: 'ignored' },
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'recorded',
+        issueUrl: otherTask.issueUrl,
+      },
     ]);
   });
 

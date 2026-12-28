@@ -27,6 +27,7 @@ export type CandidateTask = {
   commentBodies?: string[];
   summary?: string;
   sharedNames?: string[];
+  matchedKeys?: string[];
   waitsForSenderFollowUp?: boolean;
   waitsForCounterpartyFollowUp?: boolean;
   mentionExcerpts?: string[];
