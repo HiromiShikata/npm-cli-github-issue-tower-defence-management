@@ -63,6 +63,7 @@ const storiesPayload = (names: string[] = storyNames) => ({
 type DeferredResponse = {
   resolve: (response: Response) => void;
   reject: (error: Error) => void;
+  applySuccess: () => void;
 };
 
 const setup = (): {
@@ -71,6 +72,7 @@ const setup = (): {
   renderStories: () => Promise<ReturnType<typeof render>>;
 } => {
   const postResponses: DeferredResponse[] = [];
+  let serverStoryNames = [...storyNames];
   const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
     const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
     if (listMatch !== null) {
@@ -79,7 +81,7 @@ const setup = (): {
         status: 200,
         json: async () =>
           listMatch[1] === 'stories'
-            ? storiesPayload()
+            ? storiesPayload(serverStoryNames)
             : { pjcode: 'demo', stories: [] },
       } as Response;
     }
@@ -91,8 +93,42 @@ const setup = (): {
       } as Response;
     }
     if (init.method === 'POST') {
+      const requestBody = JSON.parse(String(init.body)) as Record<
+        string,
+        unknown
+      >;
       return new Promise<Response>((resolve, reject) => {
-        postResponses.push({ resolve, reject });
+        postResponses.push({
+          resolve,
+          reject,
+          applySuccess: () => {
+            if (url === '/api/reorderstory') {
+              const storyOptionId = String(requestBody.storyOptionId);
+              const targetStoryOptionId = String(
+                requestBody.targetStoryOptionId,
+              );
+              const storyIndex = serverStoryNames.findIndex(
+                (name) => storyIdForName(name) === storyOptionId,
+              );
+              const targetIndex = serverStoryNames.findIndex(
+                (name) => storyIdForName(name) === targetStoryOptionId,
+              );
+              if (storyIndex >= 0 && targetIndex >= 0) {
+                [serverStoryNames[storyIndex], serverStoryNames[targetIndex]] =
+                  [serverStoryNames[targetIndex], serverStoryNames[storyIndex]];
+              }
+            }
+            if (url === '/api/renamestory') {
+              const storyIndex = serverStoryNames.findIndex(
+                (name) =>
+                  storyIdForName(name) === String(requestBody.storyOptionId),
+              );
+              if (storyIndex >= 0) {
+                serverStoryNames[storyIndex] = String(requestBody.newName);
+              }
+            }
+          },
+        });
       });
     }
     return { ok: true, status: 200, json: async () => ({}) } as Response;
@@ -228,6 +264,7 @@ const resolveSuccess = async (
   response: DeferredResponse,
   names: string[] | null,
 ): Promise<void> => {
+  response.applySuccess();
   response.resolve({
     ok: true,
     status: 200,
@@ -250,6 +287,21 @@ const resolveSuccess = async (
     jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
     await Promise.resolve();
   });
+};
+
+const waitForPostCount = async (
+  fetchMock: jest.Mock,
+  expectedCount: number,
+): Promise<void> => {
+  for (let second = 0; second < 120; second += 1) {
+    if (postCount(fetchMock) >= expectedCount) return;
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    await settlePersistence();
+  }
+  throw new Error(`Expected ${expectedCount} POST requests`);
 };
 
 const resolveFailure = async (response: DeferredResponse): Promise<void> => {
@@ -313,12 +365,12 @@ describe('ConsolePage pending story write responses', () => {
       'Story Alpha',
       'Story Gamma',
     ]);
+    await waitForPostCount(fetchMock, 2);
     expect(visibleStoryNames(view.container)).toEqual([
       'Story Beta',
       'Story Gamma',
       'Story Alpha',
     ]);
-    await waitFor(() => expect(postResponses).toHaveLength(2));
     await resolveSuccess(postResponses[1], [
       'Story Beta',
       'Story Gamma',
@@ -356,12 +408,12 @@ describe('ConsolePage pending story write responses', () => {
       'Story Alpha',
       'Story Gamma',
     ]);
+    await waitForPostCount(fetchMock, 2);
     expect(visibleStoryNames(view.container)).toEqual([
       'Story Beta',
       'Story Renamed',
       'Story Gamma',
     ]);
-    await waitFor(() => expect(postResponses).toHaveLength(2));
     await resolveSuccess(postResponses[1], [
       'Story Beta',
       'Story Renamed',
@@ -396,8 +448,7 @@ describe('ConsolePage pending story write responses', () => {
       'Story Alpha',
       'Story Gamma',
     ]);
-    await advanceNextQueuedWriteWindow();
-    await waitFor(() => expect(postResponses).toHaveLength(2));
+    await waitForPostCount(fetchMock, 2);
     await resolveFailure(postResponses[1]);
     await waitFor(() =>
       expect(view.getByText(/^Operation failed:/)).toBeInTheDocument(),
@@ -427,11 +478,10 @@ describe('ConsolePage pending story write responses', () => {
     await advanceNextQueuedWriteWindow();
     await advanceNextQueuedWriteWindow();
     await resolveFailure(postResponses[0]);
-    await advanceNextQueuedWriteWindow();
+    await waitForPostCount(fetchMock, 2);
     await waitFor(() =>
       expect(view.getByText(/^Operation failed:/)).toBeInTheDocument(),
     );
-    await waitFor(() => expect(postResponses).toHaveLength(2));
     await resolveSuccess(postResponses[1], [
       'Story Alpha',
       'Story Gamma',
@@ -463,12 +513,12 @@ describe('ConsolePage pending story write responses', () => {
 
     await startQueuedWrites(fetchMock);
     await resolveSuccess(postResponses[0], null);
+    await waitForPostCount(fetchMock, 2);
     expect(visibleStoryNames(view.container)).toEqual([
       'Story Beta',
       'Story Gamma',
       'Story Alpha',
     ]);
-    await waitFor(() => expect(postResponses).toHaveLength(2));
     await resolveSuccess(postResponses[1], [
       'Story Beta',
       'Story Gamma',
