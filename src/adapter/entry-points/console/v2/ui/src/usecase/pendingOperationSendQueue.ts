@@ -2,9 +2,10 @@ import type { PendingOperationValue } from '../domain/PendingOperation';
 import { transitionPendingOperation } from '../domain/PendingOperationTransition';
 import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
-import type {
-  ServerGateway,
-  ServerOperationSubmitResult,
+import {
+  type ServerGateway,
+  type ServerOperationSubmitResult,
+  ServerOperationUnsupportedKindError,
 } from './adapter-interface/serverGateway';
 
 export type PendingOperationSendQueueDependencies = {
@@ -86,6 +87,17 @@ export const pendingOperationSendQueue =
           } as PendingOperationValue,
         });
       } catch (error) {
+        if (error instanceof ServerOperationUnsupportedKindError) {
+          const rejected = requireTransitioned(
+            transitionPendingOperation(sending, {
+              type: 'ServerRejected',
+              reason: 'unsupportedKind',
+            }),
+          );
+          await localStore.pendingOperationRepository.save(pjcode, rejected);
+          rejectedOperationIds.push(rejected.operationId);
+          continue;
+        }
         const queued = requireTransitioned(
           transitionPendingOperation(sending, { type: 'ServerUnreached' }),
         );

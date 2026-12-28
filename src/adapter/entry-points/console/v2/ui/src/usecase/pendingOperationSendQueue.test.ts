@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { consoleOperationCreate } from '../../../server/domain/consoleOperation';
 import type { PendingOperationValue } from '../domain/PendingOperation';
 import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
+import { ServerOperationUnsupportedKindError } from './adapter-interface/serverGateway';
 import { createInMemoryLocalStore } from './inMemoryLocalStore';
 import { createInMemoryServerGateway } from './inMemoryServerGateway';
 import { pendingOperationSendQueue } from './pendingOperationSendQueue';
@@ -235,6 +236,41 @@ describe('pendingOperationSendQueue', () => {
     expect(
       await localStore.pendingOperationRepository.find('p', 'a'),
     ).toMatchObject({ state: 'Rejected', rejectionReason: 'cannot apply' });
+    expect(
+      await localStore.pendingOperationRepository.find('p', 'b'),
+    ).toBeUndefined();
+  });
+  it('marks an operation the server does not apply as rejected and sends every later operation', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.pendingOperationRepository.save('p', operation('a'));
+    await localStore.pendingOperationRepository.save('p', operation('b'));
+    const gateway = createInMemoryServerGateway({
+      submissions: [{ kind: 'applied' }, { kind: 'applied' }],
+    });
+    let submitCount = 0;
+    const serverGateway = {
+      ...gateway,
+      submitOperation: async (
+        pjcode: string,
+        sent: Parameters<typeof gateway.submitOperation>[1],
+      ) => {
+        submitCount += 1;
+        if (submitCount === 1) throw new ServerOperationUnsupportedKindError();
+        return gateway.submitOperation(pjcode, sent);
+      },
+    };
+
+    await expect(
+      pendingOperationSendQueue({ localStore, serverGateway })('p'),
+    ).resolves.toEqual({
+      kind: 'sent',
+      appliedOperationIds: ['b'],
+      rejectedOperationIds: ['a'],
+      unreachedOperationId: null,
+    });
+    expect(
+      await localStore.pendingOperationRepository.find('p', 'a'),
+    ).toMatchObject({ state: 'Rejected', rejectionReason: 'unsupportedKind' });
     expect(
       await localStore.pendingOperationRepository.find('p', 'b'),
     ).toBeUndefined();

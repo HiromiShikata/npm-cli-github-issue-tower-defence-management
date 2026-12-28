@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { consoleV2SnapshotBodyOf } from '../../../../server/adapter/http/consoleV2HttpDto';
+import { ServerOperationUnsupportedKindError } from '../../usecase/adapter-interface/serverGateway';
 import {
   createHttpServerGateway,
   ServerGatewayContractError,
@@ -350,25 +351,28 @@ describe('createHttpServerGateway submitOperation', () => {
     },
   );
 
-  it.each([
-    [
-      'a server that does not apply the operation kind (flag OFF)',
+  it('rejects a 501 operation response as a gateway contract error', async () => {
+    const { gateway } = createGateway([
+      response(501, { kind: 'unsupportedKind' }),
+    ]);
+    await expect(
+      gateway.submitOperation('P', {
+        operationId: 'op-1',
+        projectItemId: 'item-1',
+        value: { kind: 'Close', isClosed: true },
+      }),
+    ).rejects.toBeInstanceOf(ServerGatewayContractError);
+  });
+
+  it('maps a 501 unsupportedKind operation response to the unsupported-kind error', async () => {
+    const { gateway } = createGateway([
       response(501, {
         kind: 'unsupportedKind',
         operationKind: 'ReviewComment',
       }),
-      { kind: 'rejected', reason: 'unsupportedKind' },
-    ],
-    [
-      'an unexpected 501 body',
-      response(501, { kind: 'somethingElse' }),
-      ServerGatewayContractError,
-    ],
-  ])(
-    'maps a 501 operation response for %s',
-    async (_name, serverResponse, expected) => {
-      const { gateway } = createGateway([serverResponse]);
-      const submission = gateway.submitOperation('P', {
+    ]);
+    await expect(
+      gateway.submitOperation('P', {
         operationId: 'op-1',
         projectItemId: 'item-1',
         value: {
@@ -378,12 +382,9 @@ describe('createHttpServerGateway submitOperation', () => {
           side: 'RIGHT',
           body: 'x',
         },
-      });
-      if (expected === ServerGatewayContractError)
-        await expect(submission).rejects.toBeInstanceOf(expected);
-      else await expect(submission).resolves.toEqual(expected);
-    },
-  );
+      }),
+    ).rejects.toBeInstanceOf(ServerOperationUnsupportedKindError);
+  });
 
   it('sends the operation id as the body value and idempotency key', async () => {
     const { gateway, requests } = createGateway([
