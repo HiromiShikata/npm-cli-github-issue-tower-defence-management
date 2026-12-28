@@ -72,19 +72,17 @@ describe('useConsoleTabData story item prefetch', () => {
 
   it('prefetches a story row whose updatedAt changed in a newer revision', async () => {
     await writeStoredConsoleLists(lists(1, '2026-12-27T00:00:00Z'));
-    global.fetch = jest
-      .fn()
-      .mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            revision: 1,
-            mode: 'delta',
-            tabs: {},
-            removedTabs: [],
-          }),
-          { status: 200 },
-        ),
-      ) as unknown as typeof fetch;
+    global.fetch = jest.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          revision: 1,
+          mode: 'delta',
+          tabs: {},
+          removedTabs: [],
+        }),
+        { status: 200 },
+      ),
+    ) as unknown as typeof fetch;
     const { result } = renderHook(() => useConsoleTabData('acme'));
     await waitFor(() => expect(result.current.snapshots.prs).not.toBeNull());
     await writeStoredConsoleLists(lists(2, '2026-12-28T00:00:00Z'));
