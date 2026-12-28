@@ -274,7 +274,6 @@ test('shows a cached production-size detail video within 200 ms on direct naviga
       body: fs.readFileSync(fixture),
       contentType: 'video/mp4',
     },
-    mediaResponseDelayMs: 2_000,
     openedItemPriorityLoad: {
       itemCount: 24,
       backgroundTabItemCount: 0,
@@ -329,6 +328,7 @@ test('shows a cached production-size detail video within 200 ms on direct naviga
     expect(storedOpenedItemUrl).toMatch(/^https:\/\/github\.com\//);
     console.log(`production-opened-item-url: ${storedOpenedItemUrl}`);
 
+    harness.setMediaResponseDelayMs(2_000);
     const directDetailUrl = page.url();
     expect(new URL(directDetailUrl).hash).toMatch(/^#item\/.+/);
     console.log(`production-opened-detail-url: ${directDetailUrl}`);
@@ -353,7 +353,6 @@ test('shows every cached production-size list video within 200 ms', async ({
   page,
 }) => {
   const harness = await startConsoleE2eHarness({
-    mediaResponseDelayMs: 2_000,
     mediaResponse: {
       body: fs.readFileSync(fixture),
       contentType: 'video/mp4',
@@ -402,16 +401,21 @@ test('shows every cached production-size list video within 200 ms', async ({
     await expect
       .poll(() => page.locator('.console-detail-body video').count())
       .toBe(8);
-    await expect
-      .poll(() =>
-        page.evaluate(async (urls) => {
-          const cache = await caches.open('console-image-v1');
-          return (await cache.keys()).filter((entry) =>
-            urls.includes(new URL(entry.url).searchParams.get('url') ?? ''),
-          ).length;
-        }, mediaSources),
-      )
-      .toBe(8);
+    await Promise.all(
+      mediaSources.map((source) =>
+        expect
+          .poll(() =>
+            page.evaluate(async (expectedSource) => {
+              const cache = await caches.open('console-image-v1');
+              return (await cache.keys()).some(
+                (entry) =>
+                  new URL(entry.url).searchParams.get('url') === expectedSource,
+              );
+            }, source),
+          )
+          .toBe(true),
+      ),
+    );
     await expect
       .poll(() =>
         page.evaluate(async (sources) => {
@@ -425,6 +429,7 @@ test('shows every cached production-size list video within 200 ms', async ({
         }, imageSources),
       )
       .toBe(true);
+    harness.setMediaResponseDelayMs(2_000);
     await page.goto(harness.appRootUrl);
     await page.getByText('Awaiting Owner', { exact: true }).click();
     await expect(row).toBeVisible();
@@ -538,7 +543,6 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
   );
   const harness = await startConsoleE2eHarness({
     mediaResponse: { body: imageFixture, contentType: 'image/png' },
-    mediaResponseDelayMs: 2_000,
     openedItemPriorityLoad: {
       itemCount: 24,
       backgroundTabItemCount: 0,
@@ -621,6 +625,7 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
         }, imageSource),
       )
       .toBe(true);
+    harness.setMediaResponseDelayMs(2_000);
     const directDetailUrl = page.url();
     await page.goto('about:blank');
     await page.goto(directDetailUrl, { waitUntil: 'commit' });

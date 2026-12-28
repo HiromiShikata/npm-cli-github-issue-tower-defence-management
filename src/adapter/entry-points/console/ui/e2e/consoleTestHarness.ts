@@ -1736,6 +1736,7 @@ export type ConsoleE2eHarness = {
   droppedRequests: { method: string; url: string }[];
   cutNetwork: () => void;
   restoreNetwork: () => void;
+  setMediaResponseDelayMs: (mediaResponseDelayMs: number) => void;
   restart: (options: { downMs: number }) => Promise<number>;
   setProjectTimer: (durationSeconds: number) => void;
   expireProjectTimer: () => void;
@@ -2049,6 +2050,7 @@ export const startConsoleE2eHarness = async (options?: {
     directory: path.join(consoleDataOutputDir, 'attachment-outbox'),
     now: () => Date.now() + outboxOffsetMs,
   });
+  let mediaResponseDelayMs = options?.mediaResponseDelayMs ?? 0;
 
   const load = createConsoleE2eLoadCounter();
   const server = await startWebServer({
@@ -2094,7 +2096,7 @@ export const startConsoleE2eHarness = async (options?: {
           try {
             if (options?.mediaResponse !== undefined) {
               await new Promise<void>((resolve) =>
-                setTimeout(resolve, options.mediaResponseDelayMs ?? 0),
+                setTimeout(resolve, mediaResponseDelayMs),
               );
               return {
                 status: 200,
@@ -2309,6 +2311,9 @@ export const startConsoleE2eHarness = async (options?: {
     },
     restoreNetwork: (): void => {
       networkCut = false;
+    },
+    setMediaResponseDelayMs: (delayMs: number): void => {
+      mediaResponseDelayMs = delayMs;
     },
     restart: async ({ downMs }): Promise<number> => {
       const currentAddress = server.address();
