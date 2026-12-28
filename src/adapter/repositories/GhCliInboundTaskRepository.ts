@@ -44,9 +44,27 @@ import {
   type CounterpartyRecordTask,
   type RecordedCounterpartyKey,
 } from '../../domain/services/inboundMessage/inboundCounterpartyKey';
+import type { InboundTaskText } from '../../domain/entities/inboundMessage/InboundTaskText';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
 const GITHUB_SEARCH_MAX_PAGES = 10;
+const receivedNoticeWords =
+  /(?:受信|受け取|届い|届く|送り主|差出人|件名|留守電)/;
+
+const isReceivedNoticeLine = (line: string): boolean => {
+  if (receivedNoticeWords.test(line)) return true;
+  const withoutTimestamp = line.replace(
+    /^\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s*/,
+    '',
+  );
+  const withoutQuote = withoutTimestamp.replace(/^\s*[>＞]\s*/, '');
+  return (
+    /^\s*[>＞]/.test(withoutTimestamp) ||
+    /^(?:from|sender|reply-to|return-path)\s*:/i.test(withoutQuote) ||
+    /^received\b/i.test(withoutQuote) ||
+    /^送信元\s*[:：]/.test(withoutQuote)
+  );
+};
 
 const SEARCH_QUERY_MAX_TERMS = 6;
 const SEARCH_QUERY_MAX_LENGTH = 256;
@@ -517,6 +535,48 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
 
   endSearchCycle(): void {}
 
+  async findTaskTextByIssueUrl(
+    issueUrl: string,
+  ): Promise<InboundTaskText | null> {
+    try {
+      const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
+      const issueResult = await this.commandRunner.runCommand('gh', [
+        'api',
+        `repos/${repository}/issues/${number}`,
+      ]);
+      if (issueResult.exitCode !== 0)
+        throw new Error(failureMessageOf('gh issue lookup', issueResult));
+      const issue: unknown = JSON.parse(issueResult.stdout);
+      if (
+        typeof issue !== 'object' ||
+        issue === null ||
+        !('title' in issue) ||
+        !('body' in issue) ||
+        typeof issue.title !== 'string' ||
+        (typeof issue.body !== 'string' && issue.body !== null)
+      )
+        throw new Error('gh issue lookup returned an unexpected shape');
+      const comments = await this.issueCommentsOf(issueUrl);
+      return {
+        issueUrl,
+        title: issue.title,
+        body: issue.body ?? '',
+        inboundWrittenComments: comments
+          .filter((comment) => isInboundTaskCommentBody(comment.body))
+          .map((comment) => comment.body),
+        otherComments: comments
+          .filter((comment) => !isInboundTaskCommentBody(comment.body))
+          .map((comment) => comment.body),
+      };
+    } catch (error) {
+      console.error(
+        `GhCliInboundTaskRepository: could not read task text ${issueUrl}`,
+        error,
+      );
+      return null;
+    }
+  }
+
   async searchOpenTasksMentioning(
     taskRepository: string,
     searchText: string,
@@ -666,10 +726,21 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       for (const piece of pieces) {
         const sendTimeIso = sendTimeIsoOf(piece.text, piece.createdAtIso);
         if (sendTimeIso === null) continue;
-        for (const key of sendRecordCounterpartyKeysOf(
-          piece.text,
-          ownDomains,
-        )) {
+        const sendRecordKeys = [
+          ...sendRecordCounterpartyKeysOf(piece.text, ownDomains),
+          ...(sendRecordCounterpartyKeysOf(piece.text, ownDomains).length === 0
+            ? keys.filter((key) =>
+                piece.text.toLowerCase().includes(key.value.toLowerCase()),
+              )
+            : []),
+        ].filter(
+          (key, index, allKeys) =>
+            allKeys.findIndex(
+              (candidate) =>
+                candidate.kind === key.kind && candidate.value === key.value,
+            ) === index,
+        );
+        for (const key of sendRecordKeys) {
           if (
             keys.some(
               (requested) =>
@@ -711,7 +782,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
                 .filter(
                   (line) =>
                     !/(送信元|差出人)/.test(line) &&
-                    !/^\s*(from|sender|差出人)\s*:/i.test(line),
+                    !/^\s*(from|sender|差出人)\s*:/i.test(line) &&
+                    !isReceivedNoticeLine(line),
                 )
                 .map((line) => line.match(emailAddressPattern)?.[0])
                 .find((address) => address !== undefined);
@@ -740,6 +812,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           .flatMap((comment) =>
             counterpartyKeysInRecordText(
               comment.body
+                .replace(/^(Sender|From):/gm, '宛先:')
                 .split('\n')
                 .filter((line) => !line.startsWith('Conversation id: '))
                 .join('\n'),

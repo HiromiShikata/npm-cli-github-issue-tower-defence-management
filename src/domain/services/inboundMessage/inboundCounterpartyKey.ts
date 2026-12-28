@@ -1,4 +1,5 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import type { InboundTaskText } from '../../entities/inboundMessage/InboundTaskText';
 import type { CounterpartySendRecordRank } from '../../entities/inboundMessage/InboundMessage';
 import {
   firstPhoneNumberOf,
@@ -111,6 +112,35 @@ const addKey = (keys: CounterpartyKey[], key: CounterpartyKey | null): void => {
     keys.push(key);
 };
 
+const roleSenderPrefixes = [
+  'info',
+  'noreply',
+  'no-reply',
+  'no_reply',
+  'donotreply',
+  'marketing',
+  'newsletter',
+  'notification',
+  'notice',
+  'contact',
+  'system',
+  'token',
+  'accounting',
+  'support',
+];
+
+const isRoleSenderAddress = (address: string): boolean => {
+  const localPart = address.match(/^([^@\s]+)@/)?.[1]?.toLowerCase() ?? '';
+  return roleSenderPrefixes.some(
+    (prefix) =>
+      localPart === prefix ||
+      new RegExp(`^${prefix.replace('-', '\\-')}[-_.+]`).test(localPart),
+  );
+};
+
+const isBulkSenderMessage = (message: InboundMessage): boolean =>
+  /^List-Unsubscribe:/m.test(message.originalHeaderText ?? '');
+
 export const counterpartyKeysOfInboundMessage = (
   message: InboundMessage,
   ownDomains: readonly string[],
@@ -119,28 +149,8 @@ export const counterpartyKeysOfInboundMessage = (
   const keys: CounterpartyKey[] = [];
   if (!message.isSentByMailbox) {
     const domain = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
-    const localPart = message.senderAddress.match(/^([^@\s]+)@/)?.[1] ?? '';
-    const rolePrefixes = [
-      'info',
-      'noreply',
-      'no-reply',
-      'donotreply',
-      'marketing',
-      'newsletter',
-      'notification',
-      'notice',
-      'contact',
-      'system',
-      'token',
-      'accounting',
-      'support',
-    ];
-    const isRoleSender = rolePrefixes.some(
-      (prefix) => localPart === prefix || localPart.startsWith(`${prefix}-`),
-    );
-    const isBulkSender = /^List-Unsubscribe:/m.test(
-      message.originalHeaderText ?? '',
-    );
+    const isRoleSender = isRoleSenderAddress(message.senderAddress);
+    const isBulkSender = isBulkSenderMessage(message);
     if (domain !== undefined && !isRoleSender && !isBulkSender)
       addKey(keys, domainKey(domain, ownDomains));
     if (
@@ -154,6 +164,13 @@ export const counterpartyKeysOfInboundMessage = (
   );
   if (deal !== null)
     addKey(keys, { kind: 'platformDealNumber', value: deal[1] });
+  if (deal === null) {
+    const dealNumber = message.subject.match(
+      /(?:^|\s)案件\s*No\.?\s*(\d{4,10})/,
+    );
+    if (dealNumber !== null)
+      addKey(keys, { kind: 'platformDealNumber', value: dealNumber[1] });
+  }
   if (
     /^【TRANBI】.*交渉ルームに新着メッセージがあります$/.test(message.subject)
   ) {
@@ -170,6 +187,12 @@ export const counterpartyKeysOfInboundMessage = (
     if (companyName !== null)
       addKey(keys, { kind: 'companyName', value: companyName });
   }
+  for (const pattern of [COMPANY_NAME_PATTERN, BARE_COMPANY_NAME_PATTERN])
+    for (const match of message.subject.matchAll(pattern)) {
+      const companyName = normalizedCompanyName(match[1]);
+      if (companyName !== null)
+        addKey(keys, { kind: 'companyName', value: companyName });
+    }
   return keys;
 };
 
@@ -227,17 +250,32 @@ const isReceivedMailDescriptionLine = (
 ): boolean => {
   const lineStart = text.lastIndexOf('\n', index) + 1;
   const lineEnd = text.indexOf('\n', index);
-  return receivedMailDescriptionPattern.test(
-    text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd),
+  const line = text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd);
+  if (receivedMailDescriptionPattern.test(line)) return true;
+  const withoutTimestamp = line.replace(
+    /^\s*\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s*/,
+    '',
+  );
+  const withoutQuote = withoutTimestamp.replace(/^\s*[>＞]\s*/, '');
+  return (
+    /^\s*[>＞]/.test(withoutTimestamp) ||
+    /^(?:from|sender|reply-to|return-path)\s*:/i.test(withoutQuote) ||
+    /^received\b/i.test(withoutQuote) ||
+    /^送信元\s*[:：]/.test(withoutQuote)
   );
 };
+const occurrenceHasReceivedSuffix = (text: string, matchEnd: number): boolean =>
+  /^\s*(?:(?:（[^）]*）|\([^)]*\))\s*)?(?:から|より|の返事|の返信)/.test(
+    text.slice(matchEnd),
+  );
 const normalizedPhoneKeys = (text: string): CounterpartyKey[] =>
   [...text.matchAll(phonePattern)].flatMap((match) => {
     const digits = match[0].replace(/\D/g, '');
     const value = digits.startsWith('81') ? `0${digits.slice(2)}` : digits;
     return /^0\d{9,10}$/.test(value) &&
       match.index !== undefined &&
-      !isReceivedMailDescriptionLine(text, match.index)
+      !isReceivedMailDescriptionLine(text, match.index) &&
+      !occurrenceHasReceivedSuffix(text, match.index + match[0].length)
       ? [{ kind: 'callerPhoneNumber' as const, value }]
       : [];
   });
@@ -254,7 +292,8 @@ export const counterpartyKeysInRecordText = (
     if (
       key !== null &&
       match.index !== undefined &&
-      !isReceivedMailDescriptionLine(text, match.index)
+      !isReceivedMailDescriptionLine(text, match.index) &&
+      !occurrenceHasReceivedSuffix(text, match.index + match[0].length)
     )
       found.push({ index: match.index, key });
   }
@@ -265,7 +304,8 @@ export const counterpartyKeysInRecordText = (
     if (
       key !== null &&
       match.index !== undefined &&
-      !isReceivedMailDescriptionLine(text, match.index)
+      !isReceivedMailDescriptionLine(text, match.index) &&
+      !occurrenceHasReceivedSuffix(text, match.index + match[0].length)
     )
       found.push({ index: match.index, key });
   }
@@ -276,7 +316,8 @@ export const counterpartyKeysInRecordText = (
     if (
       key !== null &&
       match.index !== undefined &&
-      !isReceivedMailDescriptionLine(text, match.index)
+      !isReceivedMailDescriptionLine(text, match.index) &&
+      !occurrenceHasReceivedSuffix(text, match.index + match[0].length)
     )
       found.push({ index: match.index, key });
   }
@@ -305,6 +346,7 @@ export const counterpartyKeysInRecordText = (
     if (
       name !== null &&
       match.index !== undefined &&
+      !isReceivedMailDescriptionLine(text, match.index) &&
       !companyNameDescribesReceivedMessage(text, match.index + match[0].length)
     )
       found.push({
@@ -317,6 +359,7 @@ export const counterpartyKeysInRecordText = (
     if (
       name !== null &&
       match.index !== undefined &&
+      !isReceivedMailDescriptionLine(text, match.index) &&
       !companyNameDescribesReceivedMessage(text, match.index + match[0].length)
     )
       found.push({
@@ -328,6 +371,72 @@ export const counterpartyKeysInRecordText = (
   const keys: CounterpartyKey[] = [];
   for (const item of found) addKey(keys, item.key);
   return keys;
+};
+
+const counterpartyKeyMatchesText = (
+  key: CounterpartyKey,
+  text: string,
+): boolean => {
+  if (key.kind === 'callerPhoneNumber')
+    return text.replace(/[\s\-()]/g, '').includes(key.value);
+  if (key.kind === 'emailDomain')
+    return new RegExp(
+      `(?<![a-z0-9-])${key.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![a-z0-9-])`,
+      'i',
+    ).test(text);
+  if (key.kind === 'emailAddress')
+    return text.toLowerCase().includes(key.value);
+  return text.includes(key.value);
+};
+
+export const isInboundTaskTextMentioningCounterparty = (
+  message: InboundMessage,
+  taskText: InboundTaskText,
+  ownDomains: readonly string[],
+): boolean => {
+  const keys = counterpartyKeysOfInboundMessage(message, ownDomains);
+  if (
+    message.channel === 'gmail' &&
+    !message.isSentByMailbox &&
+    !isRoleSenderAddress(message.senderAddress) &&
+    !isBulkSenderMessage(message)
+  ) {
+    const senderMatch = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/);
+    if (
+      senderMatch !== null &&
+      !ownDomains.some(
+        (domain) => domain.toLowerCase() === senderMatch[1].toLowerCase(),
+      )
+    )
+      addKey(keys, {
+        kind: 'emailAddress',
+        value: message.senderAddress.toLowerCase(),
+      });
+  }
+  if (keys.length === 0) return false;
+  const ownText = [
+    taskText.title,
+    taskText.body,
+    ...taskText.inboundWrittenComments,
+  ];
+  if (
+    keys.some((key) =>
+      ownText.some((text) => counterpartyKeyMatchesText(key, text)),
+    )
+  )
+    return true;
+  return taskText.otherComments.some((comment) => {
+    const commentKeys = counterpartyKeysInRecordText(comment, ownDomains);
+    return keys.some((key) =>
+      commentKeys.some(
+        (commentKey) =>
+          (commentKey.kind === key.kind && commentKey.value === key.value) ||
+          (key.kind === 'emailAddress' &&
+            commentKey.kind === 'emailDomain' &&
+            comment.toLowerCase().includes(key.value)),
+      ),
+    );
+  });
 };
 
 export const counterpartyRecordOwnerIssueUrls = (

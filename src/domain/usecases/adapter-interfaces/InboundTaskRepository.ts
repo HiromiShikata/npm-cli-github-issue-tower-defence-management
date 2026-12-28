@@ -7,6 +7,7 @@ import type {
   CounterpartyKey,
   CounterpartyRecordTask,
 } from '../../services/inboundMessage/inboundCounterpartyKey';
+import type { InboundTaskText } from '../../entities/inboundMessage/InboundTaskText';
 
 export type InboundTaskSearchOptions = {
   limit?: number;
@@ -17,6 +18,7 @@ export type InboundTaskSearchOptions = {
 };
 
 export interface InboundTaskRepository {
+  findTaskTextByIssueUrl?(issueUrl: string): Promise<InboundTaskText | null>;
   beginSearchCycle?(): void;
   endSearchCycle?(): void;
   searchOpenTasksMentioning(

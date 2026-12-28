@@ -105,6 +105,7 @@ import {
 import {
   counterpartyKeysOfInboundMessage,
   counterpartyKeysInRecordText,
+  isInboundTaskTextMentioningCounterparty,
   counterpartyRecordCandidatesOf,
   counterpartyRecordOwnerIssueUrls,
   type CounterpartyRecordTask,
@@ -1877,6 +1878,46 @@ export class ProcessInboundMessagesUseCase {
           ),
         ),
     ];
+    const gatedSearchGroupCandidates = async (
+      tasks: CandidateTask[],
+    ): Promise<CandidateTask[]> => {
+      if (message.channel !== 'gmail') return tasks;
+      const taskRepository = this.dependencies.taskRepository;
+      const gatedTasks: CandidateTask[] = [];
+      for (const task of tasks) {
+        const candidateTaskText = {
+          issueUrl: task.issueUrl,
+          title: task.title,
+          body: task.body ?? '',
+          inboundWrittenComments: [],
+          otherComments: [],
+        } as const;
+        if (
+          isInboundTaskTextMentioningCounterparty(
+            message,
+            candidateTaskText,
+            ownMailboxDomains,
+          )
+        ) {
+          gatedTasks.push(task);
+          continue;
+        }
+        if (taskRepository.findTaskTextByIssueUrl === undefined) continue;
+        const taskText = await taskRepository.findTaskTextByIssueUrl(
+          task.issueUrl,
+        );
+        if (
+          taskText !== null &&
+          isInboundTaskTextMentioningCounterparty(
+            message,
+            taskText,
+            ownMailboxDomains,
+          )
+        )
+          gatedTasks.push(task);
+      }
+      return gatedTasks;
+    };
     const groupIndexes = searchGroups.map(() => 0);
     const loadedGroups: (CandidateTask[] | null)[] = searchGroups.map(
       () => null,
@@ -1884,7 +1925,10 @@ export class ProcessInboundMessagesUseCase {
     while (candidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE) {
       let added = false;
       for (const [groupIndex, loadGroup] of searchGroups.entries()) {
-        loadedGroups[groupIndex] ??= await loadGroup();
+        if (loadedGroups[groupIndex] === null)
+          loadedGroups[groupIndex] = await gatedSearchGroupCandidates(
+            await loadGroup(),
+          );
         const group = loadedGroups[groupIndex] ?? [];
         while (
           groupIndexes[groupIndex] < group.length &&
