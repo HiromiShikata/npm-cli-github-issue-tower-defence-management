@@ -394,7 +394,7 @@ export class ProcessInboundMessagesUseCase {
     };
   }
 
-  private readonly digestIssueUrlByDate = new Map<string, string>();
+  private readonly digestIssueUrlByDate = new Map<string, Promise<string>>();
 
   private async withDirectMessageSpace(
     message: InboundMessage,
@@ -3042,28 +3042,24 @@ export class ProcessInboundMessagesUseCase {
       .toISOString()
       .slice(0, 10);
     const cacheKey = `${project.taskRepository}\n${dateKey}`;
-    let issueUrl = this.digestIssueUrlByDate.get(cacheKey);
-    if (issueUrl === undefined) {
-      const title = inboundDigestIssueTitleOf(dateKey);
-      const existing =
-        await this.dependencies.taskRepository.findTaskByExactTitleUpdatedSince(
-          {
-            taskRepository: project.taskRepository,
-            title,
-            updatedSinceIso: `${dateKey}T00:00:00Z`,
-          },
-        );
-      if (existing === null) {
-        const created = await this.dependencies.taskRepository.createTask({
-          taskRepository: project.taskRepository,
-          title,
-          body: inboundDigestIssueBody,
-          labelNames: newTaskLabelNamesOf({ title, project }),
-        });
-        onGithubWritten?.(messageKey);
-        issueUrl = created.issueUrl;
-      } else issueUrl = existing.issueUrl;
-      this.digestIssueUrlByDate.set(cacheKey, issueUrl);
+    const cachedDigestIssueUrl = this.digestIssueUrlByDate.get(cacheKey);
+    const digestIssueUrl =
+      cachedDigestIssueUrl ??
+      this.findOrCreateDigestIssueUrl(
+        project,
+        dateKey,
+        messageKey,
+        onGithubWritten,
+      );
+    if (cachedDigestIssueUrl === undefined)
+      this.digestIssueUrlByDate.set(cacheKey, digestIssueUrl);
+    let issueUrl: string;
+    try {
+      issueUrl = await digestIssueUrl;
+    } catch (error) {
+      if (this.digestIssueUrlByDate.get(cacheKey) === digestIssueUrl)
+        this.digestIssueUrlByDate.delete(cacheKey);
+      throw error;
     }
     await this.dependencies.taskRepository.commentOnTask(
       issueUrl,
@@ -3071,6 +3067,30 @@ export class ProcessInboundMessagesUseCase {
     );
     onGithubWritten?.(messageKey);
     return { messageKey, outcome: 'recordedToDigest', issueUrl };
+  }
+
+  private async findOrCreateDigestIssueUrl(
+    project: InboundIngestProjectConfig,
+    dateKey: string,
+    messageKey: string,
+    onGithubWritten?: (messageKey: string) => void,
+  ): Promise<string> {
+    const title = inboundDigestIssueTitleOf(dateKey);
+    const existing =
+      await this.dependencies.taskRepository.findTaskByExactTitleUpdatedSince({
+        taskRepository: project.taskRepository,
+        title,
+        updatedSinceIso: `${dateKey}T00:00:00Z`,
+      });
+    if (existing !== null) return existing.issueUrl;
+    const created = await this.dependencies.taskRepository.createTask({
+      taskRepository: project.taskRepository,
+      title,
+      body: inboundDigestIssueBody,
+      labelNames: newTaskLabelNamesOf({ title, project }),
+    });
+    onGithubWritten?.(messageKey);
+    return created.issueUrl;
   }
 
   private async commentOnAlreadyCreatedTask(
