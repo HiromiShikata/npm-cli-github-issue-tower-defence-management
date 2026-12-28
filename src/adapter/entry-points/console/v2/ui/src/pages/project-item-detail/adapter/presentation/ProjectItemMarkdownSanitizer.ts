@@ -49,7 +49,8 @@ export const sanitizeProjectItemSvg = (svg: string): string => {
   installHooks();
   return DOMPurify.sanitize(svg, {
     USE_PROFILES: { svg: true, svgFilters: true },
-    FORBID_TAGS: ['script', 'foreignObject', 'style', 'a'],
-    FORBID_ATTR: ['style'],
+    ADD_TAGS: ['style'],
+    ADD_ATTR: ['style'],
+    FORBID_TAGS: ['script', 'foreignObject', 'a'],
   });
 };

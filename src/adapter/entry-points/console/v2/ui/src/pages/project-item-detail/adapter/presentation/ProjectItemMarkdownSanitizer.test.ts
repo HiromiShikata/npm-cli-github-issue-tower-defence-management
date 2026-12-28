@@ -122,6 +122,26 @@ describe('sanitizeProjectItemSvg', () => {
     expect(sanitized.innerHTML).not.toContain('javascript:');
   });
 
+  it.each([
+    {
+      name: 'style element',
+      svg: '<svg><style>.node rect{fill:#ffdd00}</style><rect class="node" width="1" height="1"/></svg>',
+      selector: 'svg > style',
+    },
+    {
+      name: 'style attribute',
+      svg: '<svg><rect width="1" height="1" style="fill:#ffdd00"/></svg>',
+      selector: 'rect[style*="fill"]',
+    },
+  ])(
+    'keeps the $name that Mermaid uses for diagram colours',
+    ({ svg, selector }) => {
+      expect(
+        parse(sanitizeProjectItemSvg(svg)).querySelectorAll(selector),
+      ).toHaveLength(1);
+    },
+  );
+
   it('keeps the drawing elements of a Mermaid SVG', () => {
     const sanitized = parse(
       sanitizeProjectItemSvg('<svg><rect width="10" height="5"/></svg>'),
