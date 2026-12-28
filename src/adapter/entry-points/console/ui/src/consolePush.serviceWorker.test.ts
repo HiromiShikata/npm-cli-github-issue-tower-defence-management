@@ -43,7 +43,8 @@ it('registers a push listener that shows one silent replacement notification', a
   const listeners: Array<(event: PushEvent) => void> = [];
   const serviceWorker: ServiceWorkerHarness = {
     addEventListener: (type, listener) => {
-      if (type === 'push') listeners.push(listener as (event: PushEvent) => void);
+      if (type === 'push')
+        listeners.push(listener as (event: PushEvent) => void);
     },
     fetch: fetchLists,
     registration: { scope: 'https://console.example.test/', showNotification },

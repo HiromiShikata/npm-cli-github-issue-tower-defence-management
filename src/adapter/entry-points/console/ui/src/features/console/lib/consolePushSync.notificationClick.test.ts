@@ -83,7 +83,9 @@ describe('handleConsoleNotificationClick', () => {
     unfocusable.focus.mockRejectedValueOnce(new Error('focus refused'));
     const { input, openWindow } = createInput([unfocusable]);
 
-    await expect(handleConsoleNotificationClick(input)).resolves.toBeUndefined();
+    await expect(
+      handleConsoleNotificationClick(input),
+    ).resolves.toBeUndefined();
 
     expect(unfocusable.focus).toHaveBeenCalledTimes(1);
     expect(unfocusable.navigate).not.toHaveBeenCalled();
