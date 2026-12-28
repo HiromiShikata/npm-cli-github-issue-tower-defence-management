@@ -43,6 +43,7 @@ import {
   loadPreparationWorkerSettings,
   loadSilentNotificationEnabled,
   loadStartPreparationFleetSettings,
+  loadWorkerLaunchDispatchRepeatIntervalSeconds,
   loadWorkflowImprovementIssueUrl,
   resolveFleetConfigFilePath,
 } from '../cli/fleetConfig';
@@ -507,6 +508,12 @@ export class HandleScheduledEventUseCaseHandler {
             preparationProcessCheckCommand:
               input.startPreparation.preparationProcessCheckCommand,
             codexHomeCandidates: input.startPreparation.codexHomeCandidates,
+            dispatchRepeatIntervalSeconds:
+              fleetConfigFilePath === null
+                ? undefined
+                : loadWorkerLaunchDispatchRepeatIntervalSeconds(
+                    fleetConfigFilePath,
+                  ),
           }
         : input.startPreparation,
     };
