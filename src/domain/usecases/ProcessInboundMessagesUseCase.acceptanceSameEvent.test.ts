@@ -918,4 +918,255 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
       expect.stringContaining(followUp.body),
     );
   });
+
+  const itemUrl = 'https://example.test/items/2002';
+  const sameEventCases: Array<{
+    name: string;
+    referencedMessage: InboundMessage;
+    referencingMessage: InboundMessage;
+    judgements: unknown[];
+    linkedTasks?: CandidateTask[];
+    expectedCreateCount: number;
+    expectedReferencingOutcome?: 'taskCreated';
+  }> = [
+    {
+      name: 'same conversation with referenced judgement first',
+      referencedMessage: message({
+        messageId: 'same-conversation-referenced-first',
+        conversationId: 'same-conversation',
+        sentAtIso: '2026-12-25T06:00:00Z',
+        body: 'Sign-in notice.',
+      }),
+      referencingMessage: message({
+        messageId: 'same-conversation-referencing-first',
+        conversationId: 'same-conversation',
+        sentAtIso: '2026-12-25T06:01:00Z',
+        body: 'One-time token notice.',
+      }),
+      judgements: [
+        {
+          messageId: 'same-conversation-referenced-first',
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+        {
+          messageId: 'same-conversation-referencing-first',
+          category: 'action',
+          candidateIssueUrl: 'new',
+          sameEventMessageId: 'same-conversation-referenced-first',
+        },
+      ],
+      expectedCreateCount: 1,
+    },
+    {
+      name: 'same conversation with referencing judgement first',
+      referencedMessage: message({
+        messageId: 'same-conversation-referenced-second',
+        conversationId: 'same-conversation-reversed',
+        sentAtIso: '2026-12-25T06:00:00Z',
+        body: 'Sign-in notice.',
+      }),
+      referencingMessage: message({
+        messageId: 'same-conversation-referencing-second',
+        conversationId: 'same-conversation-reversed',
+        sentAtIso: '2026-12-25T06:01:00Z',
+        body: 'One-time token notice.',
+      }),
+      judgements: [
+        {
+          messageId: 'same-conversation-referencing-second',
+          category: 'action',
+          candidateIssueUrl: 'new',
+          sameEventMessageId: 'same-conversation-referenced-second',
+        },
+        {
+          messageId: 'same-conversation-referenced-second',
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+      ],
+      expectedCreateCount: 1,
+    },
+    {
+      name: 'same item with transaction number',
+      referencedMessage: message({
+        messageId: 'same-item-referenced',
+        conversationId: 'item-conversation-a',
+        sentAtIso: '2026-12-25T06:00:00Z',
+        body: `Payment received for ${itemUrl}; transaction TX-2002.`,
+      }),
+      referencingMessage: message({
+        messageId: 'same-item-referencing',
+        conversationId: 'item-conversation-b',
+        sentAtIso: '2026-12-25T06:01:00Z',
+        body: `Payment confirmed for ${itemUrl}; transaction TX-2002.`,
+      }),
+      judgements: [
+        {
+          messageId: 'same-item-referencing',
+          category: 'action',
+          candidateIssueUrl: 'new',
+          sameEventMessageId: 'same-item-referenced',
+        },
+        {
+          messageId: 'same-item-referenced',
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+      ],
+      expectedCreateCount: 1,
+    },
+    {
+      name: 'same item with transaction number and reversed judgements',
+      referencedMessage: message({
+        messageId: 'same-item-referenced-reversed',
+        conversationId: 'item-conversation-c',
+        sentAtIso: '2026-12-25T06:00:00Z',
+        body: `Payment received for ${itemUrl}; transaction TX-2002.`,
+      }),
+      referencingMessage: message({
+        messageId: 'same-item-referencing-reversed',
+        conversationId: 'item-conversation-d',
+        sentAtIso: '2026-12-25T06:01:00Z',
+        body: `Payment confirmed for ${itemUrl}; transaction TX-2002.`,
+      }),
+      judgements: [
+        {
+          messageId: 'same-item-referencing-reversed',
+          category: 'action',
+          candidateIssueUrl: 'new',
+          sameEventMessageId: 'same-item-referenced-reversed',
+        },
+        {
+          messageId: 'same-item-referenced-reversed',
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+      ],
+      expectedCreateCount: 1,
+    },
+    {
+      name: 'no conversation or item link',
+      referencedMessage: message({
+        messageId: 'unlinked-referenced',
+        conversationId: 'unlinked-conversation-a',
+        sentAtIso: '2026-12-25T06:00:00Z',
+        body: 'A notice without a conversation or item link.',
+      }),
+      referencingMessage: message({
+        messageId: 'unlinked-referencing',
+        conversationId: 'unlinked-conversation-b',
+        sentAtIso: '2026-12-25T06:01:00Z',
+        body: 'A separate notice naming the same event.',
+      }),
+      judgements: [
+        {
+          messageId: 'unlinked-referenced',
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+        {
+          messageId: 'unlinked-referencing',
+          category: 'action',
+          candidateIssueUrl: 'new',
+          sameEventMessageId: 'unlinked-referenced',
+        },
+      ],
+      expectedCreateCount: 1,
+    },
+    {
+      name: 'no conversation or item link with reversed judgements',
+      referencedMessage: message({
+        messageId: 'unlinked-referenced-reversed',
+        conversationId: 'unlinked-conversation-c',
+        sentAtIso: '2026-12-25T06:00:00Z',
+        body: 'A notice without a conversation or item link.',
+      }),
+      referencingMessage: message({
+        messageId: 'unlinked-referencing-reversed',
+        conversationId: 'unlinked-conversation-d',
+        sentAtIso: '2026-12-25T06:01:00Z',
+        body: 'A separate notice naming the same event.',
+      }),
+      judgements: [
+        {
+          messageId: 'unlinked-referencing-reversed',
+          category: 'action',
+          candidateIssueUrl: 'new',
+          sameEventMessageId: 'unlinked-referenced-reversed',
+        },
+        {
+          messageId: 'unlinked-referenced-reversed',
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+      ],
+      expectedCreateCount: 1,
+    },
+    {
+      name: 'action without same event keeps its linked conversation separate',
+      referencedMessage: message({
+        messageId: 'linked-conversation-existing',
+        conversationId: 'linked-conversation',
+        body: 'Earlier notice.',
+      }),
+      referencingMessage: message({
+        messageId: 'linked-conversation-action',
+        conversationId: 'linked-conversation',
+        body: 'New action notice.',
+      }),
+      judgements: [
+        {
+          messageId: 'linked-conversation-action',
+          category: 'action',
+          candidateIssueUrl: 'new',
+        },
+      ],
+      linkedTasks: [
+        task(
+          inboundNewTaskBodyOf(
+            message({
+              messageId: 'linked-conversation-existing',
+              conversationId: 'linked-conversation',
+              body: 'Earlier notice.',
+            }),
+          ),
+          taskUrl,
+        ),
+      ],
+      expectedCreateCount: 1,
+      expectedReferencingOutcome: 'taskCreated',
+    },
+  ];
+
+  it.each(sameEventCases)(
+    'routes action judgements naming a same-event message to the referenced task: $name',
+    async (testCase) => {
+      const result = await runWith({
+        messages: [testCase.referencedMessage, testCase.referencingMessage],
+        judgements: testCase.judgements,
+        linkedTasks: testCase.linkedTasks,
+      });
+
+      expect(result.createTask).toHaveBeenCalledTimes(
+        testCase.expectedCreateCount,
+      );
+      if (testCase.expectedReferencingOutcome === undefined)
+        expect(result.commentOnTask).toHaveBeenCalledWith(
+          createdTaskUrl,
+          expect.stringContaining(testCase.referencingMessage.body),
+        );
+      expect(result.execution.outcomes).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            messageKey: `gmail:${testCase.referencingMessage.messageId}`,
+            issueUrl: createdTaskUrl,
+            ...(testCase.expectedReferencingOutcome === undefined
+              ? {}
+              : { outcome: testCase.expectedReferencingOutcome }),
+          }),
+        ]),
+      );
+    },
+  );
 });
