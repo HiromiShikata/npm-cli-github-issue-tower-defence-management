@@ -87,7 +87,7 @@ describe('parseUnifiedDiff', () => {
     expect(rows).toHaveLength(4);
     expect(rows[2]).toMatchObject({
       kind: 'add',
-      text: "+const sep = ['a', 'b'].join('\\n');",
+      text: "const sep = ['a', 'b'].join('\\n');",
       newLineNumber: 2,
     });
     expect(reviewCommentTargetOf(rows[2])).toEqual({ line: 2, side: 'RIGHT' });
