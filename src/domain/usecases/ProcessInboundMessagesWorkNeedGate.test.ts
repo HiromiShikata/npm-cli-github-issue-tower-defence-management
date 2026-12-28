@@ -807,13 +807,17 @@ describe('work-need gate: no-work message recorded on the counterparty open task
 
   it('sends two tasks sharing a case number to triage with the matched key and comments only on the picked task', async () => {
     const fakes = fakesWith(noWorkReply);
+    const matchingTask = {
+      ...task,
+      title: '案件No. 54321 の確認',
+    };
     const otherTask = {
       ...task,
       issueUrl: 'https://github.com/example-owner/example-tasks/issues/999',
       body: '案件No. 54321 の別件',
     };
     fakes.mention.mockImplementation(async (_scope, searchText) =>
-      searchText === '54321' ? [task, otherTask] : [],
+      searchText === '54321' ? [matchingTask, otherTask] : [],
     );
     fakes.triage.mockResolvedValue({
       rawText: JSON.stringify({
@@ -837,7 +841,7 @@ describe('work-need gate: no-work message recorded on the counterparty open task
     expect(JSON.stringify(fakes.triage.mock.calls[0]?.[0])).toContain('54321');
     expect(fakes.comment).toHaveBeenCalledTimes(1);
     expect(fakes.comment.mock.calls[0]?.[0]).toBe(otherTask.issueUrl);
-    expect(fakes.comment.mock.calls[0]?.[0]).not.toBe(task.issueUrl);
+    expect(fakes.comment.mock.calls[0]?.[0]).not.toBe(matchingTask.issueUrl);
     expect(result.outcomes).toEqual([
       {
         messageKey: 'gmail:m1',
