@@ -29,6 +29,7 @@ export type ServerFullSnapshotResult =
   | {
       kind: 'snapshot';
       latestRevision: number;
+      generatedAt?: string;
       project: Project;
       stories: Story[];
       projectItems: ProjectItem[];

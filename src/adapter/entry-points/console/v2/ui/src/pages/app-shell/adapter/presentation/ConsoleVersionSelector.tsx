@@ -16,7 +16,7 @@ export const ConsoleVersionSelector = ({
     <span className="sr-only">Console version</span>
     <select
       aria-label="Console version"
-      className="h-[16.1875px] rounded border border-[#30363d] bg-[#161b22] px-[4px] py-0 text-[0.8125rem] leading-none text-[#e6edf3]"
+      className="h-[33px] rounded border border-[#30363d] bg-[#161b22] px-[4px] py-0 text-[0.8125rem] leading-[1.2] text-[#e6edf3]"
       value={selectedVersion}
       onChange={(event) =>
         onSelectVersion(event.target.value as ConsoleVersion)

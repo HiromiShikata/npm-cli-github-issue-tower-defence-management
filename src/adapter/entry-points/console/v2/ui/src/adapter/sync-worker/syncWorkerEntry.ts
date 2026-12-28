@@ -63,11 +63,16 @@ const startProjectSync = async (
     timer,
     reportError: (error) => console.error(error),
     runProjectSync: async (pjcode) => {
-      await projectSyncRun({
+      const result = await projectSyncRun({
         localStore: localStore.repositories,
         serverGateway,
         clock,
       })(pjcode);
+      if (result.fullSync.kind === 'synced' && result.fullSync.generatedAt)
+        globalThis.postMessage({
+          kind: 'snapshotGeneratedAt',
+          generatedAt: result.fullSync.generatedAt,
+        });
     },
   });
 };

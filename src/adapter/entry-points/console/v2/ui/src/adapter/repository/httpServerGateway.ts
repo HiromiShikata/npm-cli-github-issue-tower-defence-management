@@ -11,9 +11,12 @@ import {
 } from './httpServerGatewayDto';
 
 export class ServerGatewayContractError extends Error {
-  public constructor(message: string) {
+  public readonly responseKind: string | null;
+
+  public constructor(message: string, responseKind: string | null = null) {
     super(message);
     this.name = 'ServerGatewayContractError';
+    this.responseKind = responseKind;
   }
 }
 
@@ -180,6 +183,9 @@ export const createHttpServerGateway = ({
     return {
       kind: 'snapshot',
       latestRevision: snapshot.latestRevision,
+      ...(snapshot.generatedAt === undefined
+        ? {}
+        : { generatedAt: snapshot.generatedAt }),
       project: mapHttpServerProjectDto(snapshot.project),
       stories: snapshot.stories.map(mapHttpServerStoryDto),
       projectItems: snapshot.projectItems.map(mapHttpServerProjectItemDto),
@@ -204,6 +210,17 @@ export const createHttpServerGateway = ({
       return { kind: 'notReached' };
     }
     if (response.status === 503) return { kind: 'notReached' };
+    if (response.status === 501) {
+      const body = await readJsonContract(response);
+      if (isRecord(body) && body.kind === 'unsupportedKind')
+        throw new ServerGatewayContractError(
+          'Unsupported operation kind',
+          body.kind,
+        );
+      throw new ServerGatewayContractError(
+        'Invalid unsupported operation response',
+      );
+    }
     if ([400, 404, 409].includes(response.status)) {
       const body = await readJsonContract(response);
       if (isRecord(body)) {

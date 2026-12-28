@@ -24,6 +24,13 @@ const requireTransitioned = (
     return result.operation as PendingOperationValueOperation;
   throw new Error('Pending operation transition invariant violated');
 };
+const isUnsupportedKindError = (
+  error: unknown,
+): error is Error & { responseKind: 'unsupportedKind' } =>
+  error instanceof Error &&
+  error.name === 'ServerGatewayContractError' &&
+  'responseKind' in error &&
+  error.responseKind === 'unsupportedKind';
 
 export const pendingOperationSendQueue =
   ({ localStore, serverGateway }: PendingOperationSendQueueDependencies) =>
@@ -86,6 +93,17 @@ export const pendingOperationSendQueue =
           } as PendingOperationValue,
         });
       } catch (error) {
+        if (isUnsupportedKindError(error)) {
+          const rejected = requireTransitioned(
+            transitionPendingOperation(sending, {
+              type: 'ServerRejected',
+              reason: error.responseKind,
+            }),
+          );
+          await localStore.pendingOperationRepository.save(pjcode, rejected);
+          rejectedOperationIds.push(rejected.operationId);
+          continue;
+        }
         const queued = requireTransitioned(
           transitionPendingOperation(sending, { type: 'ServerUnreached' }),
         );
