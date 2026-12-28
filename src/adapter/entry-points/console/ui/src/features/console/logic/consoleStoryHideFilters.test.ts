@@ -538,3 +538,136 @@ describe('buildConsoleStoryRenderEntries with a story that has no items', () => 
     },
   );
 });
+
+describe('buildConsoleStoryRenderEntries derivation reuse', () => {
+  const makeCountedStory = () => {
+    let isClosedReads = 0;
+    let statusReads = 0;
+    let dependedIssueUrlsReads = 0;
+    const item = makeItem(20, {
+      status: 'Preparation',
+      dependedIssueUrls: ['https://github.com/demo/repo/issues/200'],
+    });
+    Object.defineProperties(item, {
+      isClosed: {
+        configurable: true,
+        get: () => {
+          isClosedReads += 1;
+          return undefined;
+        },
+      },
+      status: {
+        configurable: true,
+        get: () => {
+          statusReads += 1;
+          return 'Preparation';
+        },
+      },
+      dependedIssueUrls: {
+        configurable: true,
+        get: () => {
+          dependedIssueUrlsReads += 1;
+          return ['https://github.com/demo/repo/issues/200'];
+        },
+      },
+    });
+    return {
+      story: makeStory('Counted story', 1, [item]),
+      reads: () => ({
+        isClosed: isClosedReads,
+        status: statusReads,
+        dependedIssueUrls: dependedIssueUrlsReads,
+      }),
+    };
+  };
+
+  it('reuses item derivation when stories are reordered', () => {
+    const countedFirst = makeCountedStory();
+    const countedSecond = makeCountedStory();
+    const input = {
+      effectiveStatusSelection: [] as string[],
+      showDone: false,
+      hideTriggered: true,
+      hideEmptyStories: false,
+    };
+
+    const firstResult = buildConsoleStoryRenderEntries({
+      stories: [countedFirst.story, countedSecond.story],
+      ...input,
+    });
+    const firstReads = countedFirst.reads();
+    const secondReads = countedSecond.reads();
+    const reorderedResult = buildConsoleStoryRenderEntries({
+      stories: [countedSecond.story, countedFirst.story],
+      ...input,
+    });
+
+    expect(firstReads.isClosed).toBeGreaterThan(0);
+    expect(firstReads.status).toBeGreaterThan(0);
+    expect(firstReads.dependedIssueUrls).toBeGreaterThan(0);
+    expect(secondReads.isClosed).toBeGreaterThan(0);
+    expect(secondReads.status).toBeGreaterThan(0);
+    expect(secondReads.dependedIssueUrls).toBeGreaterThan(0);
+    expect(countedFirst.reads()).toEqual(firstReads);
+    expect(countedSecond.reads()).toEqual(secondReads);
+    expect(reorderedResult[1].visibleItems).toBe(firstResult[0].visibleItems);
+    expect(reorderedResult[0].visibleItems).toBe(firstResult[1].visibleItems);
+  });
+
+  it.each([
+    {
+      label: 'showDone changes',
+      change: { showDone: true },
+    },
+    {
+      label: 'hideTriggered changes',
+      change: { hideTriggered: false },
+    },
+    {
+      label: 'effectiveStatusSelection changes',
+      change: { effectiveStatusSelection: ['Preparation'] },
+    },
+  ])('re-evaluates items when $label', ({ change }) => {
+    const counted = makeCountedStory();
+    const input = {
+      effectiveStatusSelection: [] as string[],
+      showDone: false,
+      hideTriggered: true,
+      hideEmptyStories: false,
+    };
+    buildConsoleStoryRenderEntries({ stories: [counted.story], ...input });
+    const beforeChange = counted.reads();
+    buildConsoleStoryRenderEntries({
+      stories: [counted.story],
+      ...input,
+      ...change,
+    });
+
+    const afterChange = counted.reads();
+    expect(
+      afterChange.isClosed + afterChange.status + afterChange.dependedIssueUrls,
+    ).toBeGreaterThan(
+      beforeChange.isClosed +
+        beforeChange.status +
+        beforeChange.dependedIssueUrls,
+    );
+  });
+
+  it('re-evaluates a new entry object with the same options', () => {
+    const first = makeCountedStory();
+    const replacement = makeCountedStory();
+    const input = {
+      effectiveStatusSelection: [] as string[],
+      showDone: false,
+      hideTriggered: true,
+      hideEmptyStories: false,
+    };
+    buildConsoleStoryRenderEntries({ stories: [first.story], ...input });
+    buildConsoleStoryRenderEntries({ stories: [replacement.story], ...input });
+
+    const replacementReads = replacement.reads();
+    expect(replacementReads.isClosed).toBeGreaterThan(0);
+    expect(replacementReads.status).toBeGreaterThan(0);
+    expect(replacementReads.dependedIssueUrls).toBeGreaterThan(0);
+  });
+});

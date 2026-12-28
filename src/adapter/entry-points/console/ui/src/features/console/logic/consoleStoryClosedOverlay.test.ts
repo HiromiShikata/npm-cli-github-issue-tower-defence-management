@@ -284,4 +284,33 @@ describe('consoleStoryEntriesWithClosedOverlay', () => {
     expect(stories[0].items[0]).not.toHaveProperty('isClosed');
     expect(stories[0].openItemCount).toBe(1);
   });
+
+  it('does not copy an already processed entry when its position changes', () => {
+    let titleReads = 0;
+    const firstStory = makeStories()[0];
+    const secondStory = makeStories({ number: 67890 })[0];
+    Object.defineProperty(firstStory.items[0], 'title', {
+      enumerable: true,
+      get: () => {
+        titleReads += 1;
+        return 'Example task for closed-state behavior';
+      },
+    });
+    const overlay = {} as ConsoleOverlay;
+
+    const firstResult = consoleStoryEntriesWithClosedOverlay(
+      [firstStory, secondStory],
+      overlay,
+      null,
+    );
+    titleReads = 0;
+    const reorderedResult = consoleStoryEntriesWithClosedOverlay(
+      [secondStory, firstStory],
+      overlay,
+      null,
+    );
+
+    expect(titleReads).toBe(0);
+    expect(reorderedResult[1]).toBe(firstResult[0]);
+  });
 });
