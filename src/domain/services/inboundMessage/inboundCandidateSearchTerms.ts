@@ -92,6 +92,21 @@ const platformIdentifierTermsInTextOf = (text: string): string[] => {
 export const platformIdentifierTermsOf = (message: InboundMessage): string[] =>
   platformIdentifierTermsInTextOf(`${message.subject}\n${message.body}`);
 
+const CASE_NUMBER_PATTERN =
+  /(?<!\d)(?:案件|交渉)\s*(?:No\.?|番号)\s*[:：#_-]*\s*(\d{5,16})(?!\d)/gi;
+const NEGOTIATION_ID_PATTERN = /[?&]negotiationId=(\d{5,16})(?!\d)/g;
+
+export const caseNumberSearchTermsOf = (message: InboundMessage): string[] => {
+  const text = `${message.subject}\n${message.body}`;
+  return [
+    ...new Set([
+      ...platformIdentifierTermsOf(message),
+      ...[...text.matchAll(CASE_NUMBER_PATTERN)].map((match) => match[1]),
+      ...[...text.matchAll(NEGOTIATION_ID_PATTERN)].map((match) => match[1]),
+    ]),
+  ];
+};
+
 export const subjectPlatformIdentifierTermsOf = (
   message: InboundMessage,
 ): string[] => platformIdentifierTermsInTextOf(message.subject);

@@ -41,6 +41,7 @@ import {
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
   callerPhoneNumberSearchTermOf,
+  caseNumberSearchTermsOf,
   isNotificationPlatformSenderOf,
   isOwnDomainSenderOf,
   candidateSearchTermsOf,
@@ -1418,11 +1419,22 @@ export class ProcessInboundMessagesUseCase {
     const tasksMentioningTermInTitleOrBody = (
       tasks: CandidateTask[],
       term: string,
-    ): CandidateTask[] =>
-      tasks.filter(
-        (task) =>
-          task.title.includes(term) || task.body?.includes(term) === true,
-      );
+    ): CandidateTask[] => {
+      const matches = (text: string): boolean =>
+        /^\d+$/.test(term)
+          ? new RegExp(`(?<!\\d)${term}(?!\\d)`).test(text)
+          : text.includes(term);
+      return tasks.filter((task) => {
+        if (
+          matches(task.title) ||
+          (task.body !== undefined && matches(task.body))
+        )
+          return true;
+        if (!/^\d+$/.test(term)) return false;
+        if (task.mentionExcerpts !== undefined) return false;
+        return ![task.title, task.body ?? ''].some((text) => /\d/.test(text));
+      });
+    };
     const nameTermTasks = await Promise.all(
       nameTerms.map(async (term) => ({
         term,
@@ -1435,6 +1447,20 @@ export class ProcessInboundMessagesUseCase {
     );
     groups.push(
       ...nameTermTasks.map(({ term, tasks }) =>
+        withMatchedKey(tasksMentioningTermInTitleOrBody(tasks, term), term),
+      ),
+    );
+    const caseNumberTasks = await Promise.all(
+      caseNumberSearchTermsOf(message).map(async (term) => ({
+        term,
+        tasks: await taskRepository.searchOpenTasksMentioning(project, term, {
+          includeTitle: true,
+          includeComments: true,
+        }),
+      })),
+    );
+    groups.push(
+      ...caseNumberTasks.map(({ term, tasks }) =>
         withMatchedKey(tasksMentioningTermInTitleOrBody(tasks, term), term),
       ),
     );
