@@ -6,7 +6,7 @@ const storyClosedOverlayCache = new WeakMap<
   {
     overlay: ConsoleOverlay;
     storiesGeneratedAt: string | null;
-    closedItemKeys: string;
+    closedItemIndexes: string;
     result: ConsoleStoryEntry;
   }
 >();
@@ -27,10 +27,9 @@ export const consoleStoryEntriesWithClosedOverlay = (
       return cached.result;
     }
     const items = story.items ?? [];
-    const closedItemKeys = new Set<string>();
-    items.forEach((item) => {
-      const itemKey = overlayKeyForItem(item);
-      const entry = overlay[itemKey];
+    const closedItemIndexes = new Set<number>();
+    items.forEach((item, itemIndex) => {
+      const entry = overlay[overlayKeyForItem(item)];
       const closedAtMs = entry?.closedAtMs;
       const hasCloseTime =
         typeof closedAtMs === 'number' && Number.isFinite(closedAtMs);
@@ -42,21 +41,21 @@ export const consoleStoryEntriesWithClosedOverlay = (
       if (!shouldApply || item.isClosed === true) {
         return;
       }
-      closedItemKeys.add(itemKey);
+      closedItemIndexes.add(itemIndex);
     });
-    const closedItemsSignature = JSON.stringify([...closedItemKeys].sort());
-    if (cached?.closedItemKeys === closedItemsSignature) {
+    const closedItemsSignature = [...closedItemIndexes].join(',');
+    if (cached?.closedItemIndexes === closedItemsSignature) {
       storyClosedOverlayCache.set(story, {
         overlay,
         storiesGeneratedAt,
-        closedItemKeys: closedItemsSignature,
+        closedItemIndexes: closedItemsSignature,
         result: cached.result,
       });
       return cached.result;
     }
     let openItemCount = story.openItemCount;
-    const processedItems = items.map((item) => {
-      if (!closedItemKeys.has(overlayKeyForItem(item))) {
+    const processedItems = items.map((item, itemIndex) => {
+      if (!closedItemIndexes.has(itemIndex)) {
         return { ...item, isClosed: item.isClosed };
       }
       openItemCount = Math.max(0, openItemCount - 1);
@@ -66,7 +65,7 @@ export const consoleStoryEntriesWithClosedOverlay = (
     storyClosedOverlayCache.set(story, {
       overlay,
       storiesGeneratedAt,
-      closedItemKeys: closedItemsSignature,
+      closedItemIndexes: closedItemsSignature,
       result,
     });
     return result;
