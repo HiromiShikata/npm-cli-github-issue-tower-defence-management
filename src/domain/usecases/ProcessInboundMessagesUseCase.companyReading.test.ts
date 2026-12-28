@@ -180,7 +180,7 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
     const boardTasks = [sameCompanyTask, duplicateSameCompanyTask];
     for (let index = 0; index < 50; index += 1)
       boardTasks.push({
-        issueUrl: `https://github.com/example-owner/example-tasks/issues/${200 + index}`,
+        issueUrl: `https://github.com/example-owner/example-tasks/issues/${300 + index}`,
         title: `株式会社架空会社${index} 依頼の件`,
       });
     const fakes = await run(

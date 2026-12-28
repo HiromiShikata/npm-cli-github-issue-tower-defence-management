@@ -408,6 +408,27 @@ type InboundCandidateResult = {
 
 const INBOUND_COMPANY_READING_BATCH_SIZE = 50;
 
+const withCompanyNameMatches = (
+  baseCandidates: CandidateTask[],
+  boardTasks: CandidateTask[],
+  coresByIssueUrl: ReadonlyMap<string, string[]>,
+  isMatchedName: (core: string) => boolean,
+): CandidateTask[] => {
+  const takenIssueUrls = new Set(
+    baseCandidates.map((candidate) => candidate.issueUrl),
+  );
+  return [
+    ...baseCandidates,
+    ...boardTasks.flatMap((task) => {
+      if (takenIssueUrls.has(task.issueUrl)) return [];
+      const sharedNames = (coresByIssueUrl.get(task.issueUrl) ?? []).filter(
+        isMatchedName,
+      );
+      return sharedNames.length === 0 ? [] : [{ ...task, sharedNames }];
+    }),
+  ].slice(0, INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE);
+};
+
 const usageOfRun = (run: InboundTriageRunResult): InboundTriageUsage => ({
   inputTokens: run.inputTokens,
   outputTokens: run.outputTokens,
@@ -1396,6 +1417,7 @@ export class ProcessInboundMessagesUseCase {
     );
     const unmatchedTranscriptNames: string[] = [];
     const transcriptNameTasks: CandidateTask[] = [];
+    const transcriptSharedNamesByUrl = new Map<string, string[]>();
     for (const name of transcriptNames) {
       const characterMatches = await taskRepository.searchOpenTasksMentioning(
         project,
@@ -1407,21 +1429,30 @@ export class ProcessInboundMessagesUseCase {
         },
       );
       transcriptNameTasks.push(...characterMatches);
-      if (characterMatches.length === 0)
-        unmatchedTranscriptNames.push(corporateNameCoreOf(name));
+      const core = corporateNameCoreOf(name);
+      for (const task of characterMatches) {
+        const sharedNames = transcriptSharedNamesByUrl.get(task.issueUrl) ?? [];
+        if (!sharedNames.includes(core)) sharedNames.push(core);
+        transcriptSharedNamesByUrl.set(task.issueUrl, sharedNames);
+      }
+      if (characterMatches.length === 0) unmatchedTranscriptNames.push(core);
     }
+    const transcriptCandidates = transcriptNameTasks.map((task) => ({
+      ...task,
+      sharedNames: transcriptSharedNamesByUrl.get(task.issueUrl),
+    }));
+    const baseCandidates = mergeCandidateTasks(
+      item.candidates,
+      transcriptCandidates,
+    );
     if (unmatchedTranscriptNames.length === 0)
       return {
         item: {
           message: item.message,
-          candidates: [
-            ...item.candidates,
-            ...mergeCandidateTasks(transcriptNameTasks).slice(
-              0,
-              INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE -
-                item.candidates.length,
-            ),
-          ],
+          candidates: baseCandidates.slice(
+            0,
+            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
+          ),
         },
         usage: null,
       };
@@ -1442,7 +1473,6 @@ export class ProcessInboundMessagesUseCase {
     const boardCompanyNames = [
       ...new Set([...coresByIssueUrl.values()].flat()),
     ];
-    let namesForReading = boardCompanyNames;
     if (boardCompanyNames.length > INBOUND_COMPANY_READING_BATCH_SIZE) {
       const shortlistedNames: string[] = [];
       for (let start = 0; start < boardCompanyNames.length; start += 2000) {
@@ -1459,10 +1489,22 @@ export class ProcessInboundMessagesUseCase {
           ...parseInboundCompanyNameShortlist(extraction.rawText, batch),
         );
       }
-      namesForReading = [...new Set(shortlistedNames)];
+      const shortlistedNameSet = new Set(shortlistedNames);
+      return {
+        item: {
+          message: item.message,
+          candidates: withCompanyNameMatches(
+            baseCandidates,
+            boardCorporateTasks,
+            coresByIssueUrl,
+            (core) => shortlistedNameSet.has(core),
+          ),
+        },
+        usage: sumTriageUsages(usages),
+      };
     }
     const readings = await this.companyReadingsOf(
-      [...new Set([...unmatchedTranscriptNames, ...namesForReading])],
+      [...new Set([...unmatchedTranscriptNames, ...boardCompanyNames])],
       model,
       usages,
     );
@@ -1474,31 +1516,22 @@ export class ProcessInboundMessagesUseCase {
           : [companyReadingKeyOf(reading)];
       }),
     );
-    const takenIssueUrls = new Set(
-      item.candidates.map((candidate) => candidate.issueUrl),
-    );
-    const readingMatchedTasks = boardCorporateTasks.filter(
-      (task) =>
-        !takenIssueUrls.has(task.issueUrl) &&
-        (coresByIssueUrl.get(task.issueUrl) ?? []).some((core) => {
-          const reading = readings.get(core);
-          return (
-            reading !== null &&
-            reading !== undefined &&
-            transcriptKeys.has(companyReadingKeyOf(reading))
-          );
-        }),
-    );
     return {
       item: {
         message: item.message,
-        candidates: [
-          ...item.candidates,
-          ...readingMatchedTasks.slice(
-            0,
-            INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE - item.candidates.length,
-          ),
-        ],
+        candidates: withCompanyNameMatches(
+          baseCandidates,
+          boardCorporateTasks,
+          coresByIssueUrl,
+          (core) => {
+            const reading = readings.get(core);
+            return (
+              reading !== null &&
+              reading !== undefined &&
+              transcriptKeys.has(companyReadingKeyOf(reading))
+            );
+          },
+        ),
       },
       usage: sumTriageUsages(usages),
     };
