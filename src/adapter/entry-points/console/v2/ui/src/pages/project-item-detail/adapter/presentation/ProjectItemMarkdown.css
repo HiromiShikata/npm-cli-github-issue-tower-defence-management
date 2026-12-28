@@ -24,9 +24,8 @@
   overflow-x: auto;
 }
 .console-copy-code-button {
-  position: absolute;
-  top: 6px;
-  right: 6px;
+  display: block;
+  margin: 0 0 4px auto;
   padding: 2px 8px;
   border: 1px solid #30363d;
   border-radius: 6px;
