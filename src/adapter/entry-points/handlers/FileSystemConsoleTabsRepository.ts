@@ -56,6 +56,29 @@ export const readConsoleTabListJson = (
 const isMissingFileError = (error: unknown): boolean =>
   isRecord(error) && error.code === 'ENOENT';
 
+const issueUpdateWatermarksFileName = '.issue-update-watermarks.json';
+
+const readIssueUpdateWatermarks = (
+  filePath: string,
+): Record<string, string> | null => {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    if (!isRecord(parsed)) throw new Error('Expected an object');
+    const watermarks: Record<string, string> = {};
+    for (const [repositoryNameWithOwner, value] of Object.entries(parsed)) {
+      if (typeof value === 'string') {
+        watermarks[repositoryNameWithOwner] = value;
+      }
+    }
+    return watermarks;
+  } catch (error) {
+    if (!isMissingFileError(error)) {
+      console.error(`Failed to read ${filePath}`, error);
+    }
+    return null;
+  }
+};
+
 const clearProjectItemIdFromDoneJson = (
   doneFilePath: string,
   projectItemId: string,
@@ -187,6 +210,36 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
         : existing.stories;
       if (changed) writeJsonAtomic(filePath, { ...existing, items, stories });
     }
+  };
+
+  readIssueUpdateWatermark = (repositoryNameWithOwner: string): Date | null => {
+    const filePath = path.join(
+      this.consoleDataOutputDir,
+      this.pjcode,
+      issueUpdateWatermarksFileName,
+    );
+    const watermarks = readIssueUpdateWatermarks(filePath);
+    if (watermarks === null) return null;
+    const value = watermarks[repositoryNameWithOwner];
+    if (value === undefined) return null;
+    const watermark = new Date(value);
+    return Number.isNaN(watermark.getTime()) ? null : watermark;
+  };
+
+  writeIssueUpdateWatermark = (
+    repositoryNameWithOwner: string,
+    watermark: Date,
+  ): void => {
+    const filePath = path.join(
+      this.consoleDataOutputDir,
+      this.pjcode,
+      issueUpdateWatermarksFileName,
+    );
+    const existing = readIssueUpdateWatermarks(filePath) ?? {};
+    writeJsonAtomic(filePath, {
+      ...existing,
+      [repositoryNameWithOwner]: watermark.toISOString(),
+    });
   };
 
   moveItemToQueuedTab(
