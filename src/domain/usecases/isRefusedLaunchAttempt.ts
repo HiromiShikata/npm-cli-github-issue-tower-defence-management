@@ -3,8 +3,6 @@ import { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
 
 const REFUSED_LAUNCH_LAST_LINE_PATTERN = /; exiting without starting a worker$/;
 
-// True when the newest aw launch log of the issue ends with a spawn-gate refusal, so the launch
-// ended without starting a worker and its issue is not an orphan.
 export const isRefusedLaunchAttempt = async (
   issue: Pick<Issue, 'org' | 'repo' | 'number'>,
   localCommandRunner: LocalCommandRunner,

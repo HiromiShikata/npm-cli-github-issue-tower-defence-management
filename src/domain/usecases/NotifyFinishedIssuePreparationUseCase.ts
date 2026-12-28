@@ -751,8 +751,6 @@ export class NotifyFinishedIssuePreparationUseCase {
 
     if (repetition.type === 'sessionInterruptedBeforeCompletion') {
       if (workflowError === null && !needOwnerConfirmationOrApproval) {
-        // The session never completed its turn and its report asks for nothing from the owner: leaving the
-        // issue in Preparation makes it an orphan that is then counted toward Failed Preparation, so return it.
         issue.status = AWAITING_WORKSPACE_STATUS_NAME;
         await this.issueRepository.update(issue, project);
         await this.issueRepository.updateStatus(
