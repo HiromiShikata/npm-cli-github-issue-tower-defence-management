@@ -1,7 +1,7 @@
 import {
   formatMachineStatusLines,
   ComposeDashboardMachineStatus,
-} from '../../../../domain/usecases/dashboard/ComposeDashboardUseCase';
+} from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
 import { parseMachineStatusFile } from './dashboardComposeService';
 
 describe('parseMachineStatusFile', () => {
