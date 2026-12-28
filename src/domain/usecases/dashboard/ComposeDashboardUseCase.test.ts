@@ -190,7 +190,7 @@ describe('formatMachineStatusLines', () => {
   it('falls back to placeholders when the machine status is absent', () => {
     expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
       '13:17   M  D  S  LA         rn ra io',
-      '🔴-    ? ? ? ? ? ? ? ? ?',
+      '🔴-     ?  ?  ?   ?   ?   ?  -  -  -',
     ]);
   });
 
@@ -1071,7 +1071,7 @@ describe('ComposeDashboardUseCase', () => {
     });
     expect(
       output.startsWith(
-        '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io</tt><br>\n<tt>🔴-&nbsp;&nbsp;&nbsp;&nbsp;?&nbsp;?&nbsp;?&nbsp;?&nbsp;?&nbsp;?&nbsp;?&nbsp;?&nbsp;?</tt><br>\n',
+        '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io</tt><br>\n<tt>🔴-&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;-&nbsp;&nbsp;-&nbsp;&nbsp;-</tt><br>\n',
       ),
     ).toBe(true);
   });

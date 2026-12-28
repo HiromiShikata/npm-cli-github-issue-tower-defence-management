@@ -1,6 +1,4 @@
-import {
-  formatMachineStatusLines,
-} from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
+import { formatMachineStatusLines } from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
 import { parseMachineStatusFile } from './dashboardComposeService';
 
 describe('parseMachineStatusFile', () => {
@@ -23,13 +21,6 @@ describe('parseMachineStatusFile', () => {
       runqueue: null,
       ioPressureSome60: null,
     });
-    expect(() =>
-      formatMachineStatusLines(
-        parsed ?? null,
-        null,
-        Date.parse('2026-12-28T08:38:00.000Z'),
-      ),
-    ).not.toThrow();
     expect(
       formatMachineStatusLines(
         parsed ?? null,
@@ -38,7 +29,7 @@ describe('parseMachineStatusFile', () => {
       ),
     ).toEqual([
       '08:38   M  D  S  LA         rn ra io',
-      '🟡-    66 86 90 181 151 144  -  -  -',
+      '🔴-     66 86 90 181 151 144  -  -  -',
     ]);
   });
 

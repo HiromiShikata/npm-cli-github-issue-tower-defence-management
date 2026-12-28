@@ -70,8 +70,61 @@ describe('formatMachineStatusLines composed-at header', () => {
   it('keeps the fixed stamp when machine status is absent', () => {
     expect(formatMachineStatusLines(null, null, composedAt)).toEqual([
       '13:17   M  D  S  LA         rn ra io',
-      '🔴-    ? ? ? ? ? ? ? ? ?',
+      '🔴-     ?  ?  ?   ?   ?   ?  -  -  -',
     ]);
+  });
+
+  it('keeps M on the column of the last digit of the first main value', () => {
+    const cases: Array<{
+      name: string;
+      machineStatus: ComposeDashboardMachineStatus | null;
+      remoteMachines: ComposeDashboardRemoteMachine[] | null;
+      firstValue: string;
+    }> = [
+      {
+        name: 'machine status with disks',
+        machineStatus: mainStatus,
+        remoteMachines: null,
+        firstValue: '43',
+      },
+      {
+        name: 'machine status without disks',
+        machineStatus: { ...mainStatus, disks: [] },
+        remoteMachines: null,
+        firstValue: '43',
+      },
+      {
+        name: 'null status',
+        machineStatus: null,
+        remoteMachines: null,
+        firstValue: '?',
+      },
+      {
+        name: 'null status with remotes',
+        machineStatus: null,
+        remoteMachines: [remoteWorker],
+        firstValue: '?',
+      },
+      {
+        name: 'machine status with remotes',
+        machineStatus: mainStatus,
+        remoteMachines: [remoteWorker],
+        firstValue: '43',
+      },
+    ];
+    for (const testCase of cases) {
+      const [header, mainRow] = formatMachineStatusLines(
+        testCase.machineStatus,
+        testCase.remoteMachines,
+        composedAt,
+      );
+      const valueLastColumn =
+        mainRow.indexOf(testCase.firstValue) + testCase.firstValue.length - 1;
+      expect({ case: testCase.name, mColumn: header.indexOf('M') }).toEqual({
+        case: testCase.name,
+        mColumn: valueLastColumn,
+      });
+    }
   });
 });
 

@@ -60,7 +60,7 @@ describe('formatMachineStatusLines remote machine table', () => {
   it('renders a missing local status with the approved placeholders', () => {
     expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
       '13:17   M  D  S  LA         rn ra io',
-      '🔴-    ? ? ? ? ? ? ? ? ?',
+      '🔴-     ?  ?  ?   ?   ?   ?  -  -  -',
     ]);
   });
 
@@ -86,7 +86,7 @@ describe('formatMachineStatusLines remote machine table', () => {
     ).toEqual([
       '13:17   M  D  S  LA         rn ra io',
       '🟢2603 43 78 53   5  16  29  0  1  1',
-      '🔴work ? ? ? ? ? ?  -  -  -',
+      '🔴work  ?  ?  ?   ?   ?   ?  -  -  -',
     ]);
   });
 

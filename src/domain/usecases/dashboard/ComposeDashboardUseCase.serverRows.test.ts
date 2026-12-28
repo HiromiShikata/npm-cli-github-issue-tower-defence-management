@@ -115,7 +115,9 @@ describe('server row layout', () => {
       row: projectRow({ pr: 123 }),
       closeEventCounts: { h1: 0, h3: 0, h5: 0 },
     };
-    expect(formatProjectHeaderLine()).toBe('  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h');
+    expect(formatProjectHeaderLine()).toBe(
+      '  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
+    );
     expect(formatProjectRowLine(project)).toBe(
       '🟢example  0  0  0 123  0  0  0  0  0  0  0',
     );
@@ -140,12 +142,29 @@ describe('server row layout', () => {
       closeEventCounts: { h1: 9, h3: 9, h5: 9 },
     };
 
-    expect(formatProjectHeaderLine()).toBe('  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h');
+    expect(formatProjectHeaderLine()).toBe(
+      '  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
+    );
     expect(formatProjectRowLine(project)).toBe(
       '🟠um 29 99 12  43  1 53 94 89  9  9  9',
     );
     expect(formatProjectTotalLine([project])).toBe(
       '    29 99 12  43  1 53 94 89  9  9  9',
+    );
+  });
+
+  it('caps pp at 999 in project rows and totals', () => {
+    const project: ComposeDashboardProject = {
+      code: 'um',
+      row: projectRow({ pr: 1000 }),
+      closeEventCounts: { h1: 0, h3: 0, h5: 0 },
+    };
+
+    expect(formatProjectRowLine(project)).toBe(
+      '🟢um  0  0  0 999  0  0  0  0  0  0  0',
+    );
+    expect(formatProjectTotalLine([project])).toBe(
+      '    0  0  0 999  0  0  0  0  0  0  0',
     );
   });
 });
@@ -233,6 +252,61 @@ describe('server row colours and freshness', () => {
     expect(redRow).toBe('🔴2603 10 10 10 999 999 999 99 99 99');
   });
 
+  it('rounds LA half to even and never colours a high LA', () => {
+    expect(
+      formatMachineStatusLines(
+        machineStatus({ load: [4.5, 5.5, 6.5] }),
+        null,
+        composedAtMs,
+      )[1],
+    ).toBe('🟢2603 10 10 10   4   6   6  0  1  1');
+    expect(
+      formatMachineStatusLines(
+        machineStatus({
+          load: [999, 999, 999],
+          runqueue: {
+            epochSeconds: composedAtMs / 1000,
+            minPerCpu: 0,
+            avgPerCpu: 0,
+          },
+          ioPressureSome60: 0,
+        }),
+        null,
+        composedAtMs,
+      )[1],
+    ).toBe('🟢2603 10 10 10 999 999 999  0  0  0');
+  });
+
+  it('keeps high rn and io green and colours only an uncapped high average queue', () => {
+    expect(
+      formatMachineStatusLines(
+        machineStatus({
+          runqueue: {
+            epochSeconds: composedAtMs / 1000,
+            minPerCpu: 99,
+            avgPerCpu: 1,
+          },
+          ioPressureSome60: 99,
+        }),
+        null,
+        composedAtMs,
+      )[1],
+    ).toBe('🟢2603 10 10 10   1   1   1 99  1 99');
+    expect(
+      formatMachineStatusLines(
+        machineStatus({
+          runqueue: {
+            epochSeconds: composedAtMs / 1000,
+            minPerCpu: 0,
+            avgPerCpu: 2000,
+          },
+        }),
+        null,
+        composedAtMs,
+      )[1],
+    ).toBe('🟡2603 10 10 10   1   1   1  0 99  1');
+  });
+
   it.each([
     ['missing', null, '-'],
     ['malformed', null, '-'],
@@ -288,7 +362,7 @@ describe('server row colours and freshness', () => {
       ],
       composedAtMs,
     ).slice(2);
-    expect(row).toBe('🔴work ? ? ? ? ? ?  -  -  -');
+    expect(row).toBe('🔴work  ?  ?  ?   ?   ?   ?  -  -  -');
   });
 
   it('renders missing io pressure as a dash for reachable and absent status', () => {
@@ -304,7 +378,7 @@ describe('server row colours and freshness', () => {
     ]);
     expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
       '08:38   M  D  S  LA         rn ra io',
-      '🔴-    ? ? ? ? ? ? ? ? ?',
+      '🔴-     ?  ?  ?   ?   ?   ?  -  -  -',
     ]);
   });
 });
