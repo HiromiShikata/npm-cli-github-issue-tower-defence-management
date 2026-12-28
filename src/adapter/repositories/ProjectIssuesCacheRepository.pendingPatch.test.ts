@@ -1,25 +1,19 @@
-import { ProjectIssuesCacheRepository } from './ProjectIssuesCacheRepository';
+import { mock } from 'jest-mock-extended';
+import {
+  ProjectIssuesCacheRepository,
+  ProjectIssuesCacheSession,
+  isUnknownArray,
+} from './ProjectIssuesCacheRepository';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
 
-type PendingProjectRepository = ProjectIssuesCacheRepository & {
-  patchIssueFields(
-    projectId: string,
-    itemId: string,
-    patch: Record<string, unknown>,
-  ): Promise<void>;
-};
-
-type ProjectIssuesCacheSession = {
-  readRaw(): Promise<object | null>;
-  read(): Promise<unknown | null>;
-  write(cached: object): Promise<void>;
-};
-
-type LockedPendingProjectRepository = PendingProjectRepository & {
-  withLock<T>(
-    projectId: string,
-    fn: (session: ProjectIssuesCacheSession) => Promise<T>,
-  ): Promise<T>;
+const readIssues = (raw: object | null): Array<Record<string, unknown>> => {
+  const candidate: unknown =
+    raw !== null && 'issues' in raw ? raw.issues : null;
+  if (!isUnknownArray(candidate)) throw new Error('cache has no issues array');
+  return candidate.filter(
+    (item): item is Record<string, unknown> =>
+      typeof item === 'object' && item !== null,
+  );
 };
 
 const buildRepository = (options?: {
@@ -34,39 +28,34 @@ const buildRepository = (options?: {
     raw: options?.raw ?? null,
     pending: options?.pending ?? [],
   };
-  const cache = {
-    getSingle: jest.fn(async () => state.raw),
-    setSingle: jest.fn(async (_key: string, value: unknown) => {
-      state.raw = value;
-    }),
-    withLock: jest.fn(async (_key: string, fn: () => Promise<unknown>) => fn()),
-    tryWithLock: jest.fn(
-      async (_key: string, fn: () => Promise<unknown>) =>
-        options?.acquired === false
-          ? { acquired: false }
-          : { acquired: true, value: await fn() },
-    ),
-    appendPendingPatch: jest.fn(async (_key: string, payload: unknown) => {
-      state.pending.push({ fileName: `pending-${state.pending.length}`, payload });
-    }),
-    listPendingPatches: jest.fn(async () => [...state.pending]),
-    removePendingPatches: jest.fn(async (_key: string, fileNames: string[]) => {
-      state.pending = state.pending.filter(
-        (patch) => !fileNames.includes(patch.fileName),
-      );
-    }),
-  } as unknown as jest.Mocked<LocalStorageCacheRepository> & {
-    tryWithLock: jest.Mock;
-    appendPendingPatch: jest.Mock;
-    listPendingPatches: jest.Mock;
-    removePendingPatches: jest.Mock;
-  };
-  const repository = new ProjectIssuesCacheRepository(
-    cache as unknown as Pick<
-      LocalStorageCacheRepository,
-      'getSingle' | 'setSingle' | 'withLock'
-    >,
-  ) as PendingProjectRepository;
+  const cache = mock<LocalStorageCacheRepository>();
+  cache.getSingle.mockImplementation(async () => state.raw);
+  cache.setSingle.mockImplementation(async (_key, value) => {
+    state.raw = value;
+  });
+  cache.withLock.mockImplementation(async (_key, fn) => fn());
+  cache.tryWithLock.mockImplementation(
+    async (
+      _key,
+      fn,
+    ): Promise<{ acquired: false } | { acquired: true; value: unknown }> =>
+      options?.acquired === false
+        ? { acquired: false }
+        : { acquired: true, value: await fn() },
+  );
+  cache.appendPendingPatch.mockImplementation(async (_key, payload) => {
+    state.pending.push({
+      fileName: `pending-${state.pending.length}`,
+      payload,
+    });
+  });
+  cache.listPendingPatches.mockImplementation(async () => [...state.pending]);
+  cache.removePendingPatches.mockImplementation(async (_key, fileNames) => {
+    state.pending = state.pending.filter(
+      (patch) => !fileNames.includes(patch.fileName),
+    );
+  });
+  const repository = new ProjectIssuesCacheRepository(cache);
   return { repository, cache, state };
 };
 
@@ -80,7 +69,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
         status: 'In Progress',
         dependedIssueUrls: ['https://github.com/o/r/issues/1'],
         nextActionDate,
-        nextActionHour: '13',
+        nextActionHour: 13,
         agent: 'agent-name',
         agentOptionId: 'agent-option',
       }),
@@ -95,7 +84,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
           status: 'In Progress',
           dependedIssueUrls: ['https://github.com/o/r/issues/1'],
           nextActionDate: nextActionDate.toISOString(),
-          nextActionHour: '13',
+          nextActionHour: 13,
           agent: 'agent-name',
           agentOptionId: 'agent-option',
         },
@@ -122,14 +111,24 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
           payload: {
             kind: 'issueFields',
             itemId: 'item-1',
-            patch: { status: 'Done', nextActionDate: '2026-12-28T00:00:00.000Z' },
+            patch: {
+              status: 'Done',
+              nextActionDate: '2026-12-28T00:00:00.000Z',
+            },
           },
         },
       ],
     });
 
     await expect(repository.readRaw('PVT_project')).resolves.toEqual({
-      issues: [{ itemId: 'item-1', status: 'Done', nextActionHour: null, nextActionDate: '2026-12-28T00:00:00.000Z' }],
+      issues: [
+        {
+          itemId: 'item-1',
+          status: 'Done',
+          nextActionHour: null,
+          nextActionDate: '2026-12-28T00:00:00.000Z',
+        },
+      ],
     });
   });
 
@@ -148,11 +147,16 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
       ],
     });
     cache.listPendingPatches.mockImplementationOnce(async () => {
+      const snapshot = [...state.pending];
       state.pending.push({
         fileName: '0002.json',
-        payload: { kind: 'issueFields', itemId: 'item-1', patch: { status: 'Later' } },
+        payload: {
+          kind: 'issueFields',
+          itemId: 'item-1',
+          patch: { status: 'Later' },
+        },
       });
-      return [state.pending[0]];
+      return snapshot;
     });
 
     await repository.patchIssueFields('PVT_project', 'item-1', {
@@ -161,7 +165,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
 
     expect(cache.removePendingPatches).toHaveBeenCalledWith(
       'allIssues-PVT_project',
-      ['0001.json'],
+      expect.arrayContaining(['0001.json']),
     );
     expect(state.pending).toEqual([
       expect.objectContaining({ fileName: '0002.json' }),
@@ -218,6 +222,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
           {
             itemId: 'item-1',
             nameWithOwner: 'o/r',
+            labels: [],
             number: 1,
             title: 'Issue',
             url: 'https://github.com/o/r/issues/1',
@@ -228,31 +233,20 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
       },
       acquired: false,
     });
-    const lockedRepository = repository as LockedPendingProjectRepository;
 
     await repository.patchIssueFields('PVT_project', 'item-1', {
       status: 'Awaiting Workspace',
     });
 
-    await lockedRepository.withLock(
+    await repository.withLock(
       'PVT_project',
       async (session: ProjectIssuesCacheSession) => {
         const raw = await session.readRaw();
         const refreshed = {
-          ...(raw as Record<string, unknown>),
-          issues: [
-            {
-              ...(
-                (raw as Record<string, unknown>).issues as Array<{
-                  itemId: string;
-                  [key: string]: unknown;
-                }>
-              )[0],
-              status: 'Preparation',
-            },
-          ],
+          ...raw,
+          issues: [{ ...readIssues(raw)[0], status: 'Preparation' }],
         };
-        await session.write(refreshed);
+        await session.writeRaw(refreshed);
       },
     );
 
@@ -268,6 +262,74 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
       expect.objectContaining({
         issues: [
           expect.objectContaining({ itemId: 'item-1', status: 'Preparation' }),
+        ],
+      }),
+    );
+  });
+
+  test('a throw between the read and the write inside a locked writer keeps the pending patch and applies it once on the next fold', async () => {
+    const rawBefore = {
+      lastFetchedAt: '2026-12-28T00:00:00.000Z',
+      lastFullFetchAt: '2026-12-28T00:00:00.000Z',
+      project: {
+        id: 'PVT_project',
+        url: 'https://github.com/o/r/projects/1',
+        databaseId: 1,
+        name: 'Project',
+        status: { fieldId: 'status', statuses: [] },
+      },
+      issues: [
+        {
+          itemId: 'item-1',
+          nameWithOwner: 'o/r',
+          labels: [],
+          number: 1,
+          title: 'Issue',
+          url: 'https://github.com/o/r/issues/1',
+          status: 'Preparation',
+          createdAt: '2026-12-28T00:00:00.000Z',
+        },
+      ],
+    };
+    const { repository, state } = buildRepository({
+      raw: rawBefore,
+      acquired: false,
+    });
+    await repository.patchIssueFields('PVT_project', 'item-1', {
+      status: 'Awaiting Workspace',
+    });
+    expect(state.pending).toHaveLength(1);
+
+    await expect(
+      repository.withLock(
+        'PVT_project',
+        async (session: ProjectIssuesCacheSession) => {
+          await session.read();
+          throw new Error('writer failed between read and write');
+        },
+      ),
+    ).rejects.toThrow('writer failed between read and write');
+
+    expect(state.raw).toBe(rawBefore);
+    expect(state.pending).toHaveLength(1);
+
+    await repository.withLock(
+      'PVT_project',
+      async (session: ProjectIssuesCacheSession) => {
+        const cached = await session.read();
+        if (cached === null) throw new Error('expected a cached project');
+        await session.write(cached);
+      },
+    );
+
+    expect(state.pending).toEqual([]);
+    expect(state.raw).toEqual(
+      expect.objectContaining({
+        issues: [
+          expect.objectContaining({
+            itemId: 'item-1',
+            status: 'Awaiting Workspace',
+          }),
         ],
       }),
     );
@@ -289,6 +351,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
           {
             itemId: 'item-1',
             nameWithOwner: 'o/r',
+            labels: [],
             number: 1,
             title: 'Issue',
             url: 'https://github.com/o/r/issues/1',
@@ -308,7 +371,6 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
         },
       ],
     });
-    const lockedRepository = repository as LockedPendingProjectRepository;
     let signalWriterRead: () => void = () => undefined;
     const writerRead = new Promise<void>((resolve) => {
       signalWriterRead = resolve;
@@ -318,25 +380,15 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
       releaseWriter = resolve;
     });
 
-    const writer = lockedRepository.withLock(
+    const writer = repository.withLock(
       'PVT_project',
       async (session: ProjectIssuesCacheSession) => {
         const raw = await session.readRaw();
         signalWriterRead();
         await writerRelease;
-        await session.write({
-          ...(raw as Record<string, unknown>),
-          issues: [
-            {
-              ...(
-                (raw as Record<string, unknown>).issues as Array<{
-                  itemId: string;
-                  [key: string]: unknown;
-                }>
-              )[0],
-              status: 'Preparation',
-            },
-          ],
+        await session.writeRaw({
+          ...raw,
+          issues: [{ ...readIssues(raw)[0], status: 'Preparation' }],
         });
       },
     );

@@ -1,11 +1,10 @@
-import { mock } from 'jest-mock-extended';
+import { MockProxy, mock } from 'jest-mock-extended';
 import dotenv from 'dotenv';
 import type { Issue } from '../../../domain/entities/Issue';
 import { GenerateConsoleListsUseCase } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
 import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { DateRepository } from '../../../domain/usecases/adapter-interfaces/DateRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
-import type { LocalStorageCacheRepository } from '../LocalStorageCacheRepository';
 import type { LocalStorageRepository } from '../LocalStorageRepository';
 import {
   ApiV3CheerioRestIssueRepository,
@@ -13,7 +12,28 @@ import {
   REQUIRED_CHECKS_CACHE_TTL_MS,
 } from './ApiV3CheerioRestIssueRepository';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
-import { ProjectIssuesCacheRepository } from '../ProjectIssuesCacheRepository';
+import type { LocalStorageCacheRepository } from '../LocalStorageCacheRepository';
+import {
+  ProjectIssuesCacheDependencies,
+  ProjectIssuesCacheRepository,
+} from '../ProjectIssuesCacheRepository';
+import {
+  createInMemoryPendingPatchStore,
+  withInMemoryPendingPatches,
+} from '../projectIssuesCacheTestHelper';
+
+const stubInMemoryPendingPatches = (
+  cache: MockProxy<LocalStorageCacheRepository>,
+): void => {
+  const store = createInMemoryPendingPatchStore();
+  cache.appendPendingPatch.mockImplementation(store.appendPendingPatch);
+  cache.listPendingPatches.mockImplementation(store.listPendingPatches);
+  cache.removePendingPatches.mockImplementation(store.removePendingPatches);
+  cache.tryWithLock.mockImplementation(async (_key, fn) => ({
+    acquired: true,
+    value: await fn(),
+  }));
+};
 import {
   ClearDependedIssueURLUseCase,
   GitHubConfirmedNotFoundError,
@@ -16958,38 +16978,36 @@ describe('ApiV3CheerioRestIssueRepository', () => {
   const wait = (milliseconds: number): Promise<void> =>
     new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-  const buildRacyLocalStorageCacheRepository = (): Pick<
-    LocalStorageCacheRepository,
-    'getSingle' | 'setSingle' | 'withLock'
-  > => {
-    const store = new Map<string, string>();
-    const lockTailByKey = new Map<string, Promise<unknown>>();
-    return {
-      getSingle: async (key: string) => {
-        await wait(20);
-        const stored = store.get(key);
-        if (stored === undefined) return null;
-        const parsed: unknown = JSON.parse(stored);
-        return parsed;
-      },
-      setSingle: async (key: string, value: unknown) => {
-        await wait(20);
-        store.set(key, JSON.stringify(value));
-      },
-      withLock: <T>(key: string, fn: () => Promise<T>): Promise<T> => {
-        const previousTail = lockTailByKey.get(key) ?? Promise.resolve();
-        const runResult = previousTail.then(fn, fn);
-        lockTailByKey.set(
-          key,
-          runResult.then(
-            () => undefined,
-            () => undefined,
-          ),
-        );
-        return runResult;
-      },
+  const buildRacyLocalStorageCacheRepository =
+    (): ProjectIssuesCacheDependencies => {
+      const store = new Map<string, string>();
+      const lockTailByKey = new Map<string, Promise<unknown>>();
+      return withInMemoryPendingPatches({
+        getSingle: async (key: string) => {
+          await wait(20);
+          const stored = store.get(key);
+          if (stored === undefined) return null;
+          const parsed: unknown = JSON.parse(stored);
+          return parsed;
+        },
+        setSingle: async (key: string, value: unknown) => {
+          await wait(20);
+          store.set(key, JSON.stringify(value));
+        },
+        withLock: <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+          const previousTail = lockTailByKey.get(key) ?? Promise.resolve();
+          const runResult = previousTail.then(fn, fn);
+          lockTailByKey.set(
+            key,
+            runResult.then(
+              () => undefined,
+              () => undefined,
+            ),
+          );
+          return runResult;
+        },
+      });
     };
-  };
 
   const buildIssueArgument = (
     itemId: string,
@@ -17127,45 +17145,38 @@ describe('ApiV3CheerioRestIssueRepository', () => {
     const wait = (milliseconds: number): Promise<void> =>
       new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-    const buildRacyLocalStorageCacheRepository = (): Pick<
-      LocalStorageCacheRepository,
-      'getSingle' | 'setSingle' | 'withLock'
-    > => {
-      const store = new Map<string, string>();
-      const lockTailByKey = new Map<string, Promise<unknown>>();
-      return {
-        getSingle: async (key: string) => {
-          await wait(20);
-          const stored = store.get(key);
-          if (stored === undefined) return null;
-          const parsed: unknown = JSON.parse(stored);
-          return parsed;
-        },
-        setSingle: async (key: string, value: unknown) => {
-          await wait(20);
-          store.set(key, JSON.stringify(value));
-        },
-        withLock: <T>(key: string, fn: () => Promise<T>): Promise<T> => {
-          const previousTail = lockTailByKey.get(key) ?? Promise.resolve();
-          const runResult = previousTail.then(fn, fn);
-          lockTailByKey.set(
-            key,
-            runResult.then(
-              () => undefined,
-              () => undefined,
-            ),
-          );
-          return runResult;
-        },
+    const buildRacyLocalStorageCacheRepository =
+      (): ProjectIssuesCacheDependencies => {
+        const store = new Map<string, string>();
+        const lockTailByKey = new Map<string, Promise<unknown>>();
+        return withInMemoryPendingPatches({
+          getSingle: async (key: string) => {
+            await wait(20);
+            const stored = store.get(key);
+            if (stored === undefined) return null;
+            const parsed: unknown = JSON.parse(stored);
+            return parsed;
+          },
+          setSingle: async (key: string, value: unknown) => {
+            await wait(20);
+            store.set(key, JSON.stringify(value));
+          },
+          withLock: <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+            const previousTail = lockTailByKey.get(key) ?? Promise.resolve();
+            const runResult = previousTail.then(fn, fn);
+            lockTailByKey.set(
+              key,
+              runResult.then(
+                () => undefined,
+                () => undefined,
+              ),
+            );
+            return runResult;
+          },
+        });
       };
-    };
 
-    const buildProcessRepository = (
-      cache: Pick<
-        LocalStorageCacheRepository,
-        'getSingle' | 'setSingle' | 'withLock'
-      >,
-    ) => {
+    const buildProcessRepository = (cache: ProjectIssuesCacheDependencies) => {
       const apiV3IssueRepository = mock<ApiV3IssueRepository>();
       const restIssueRepository = mock<RestIssueRepository>();
       const graphqlProjectItemRepository = mock<GraphqlProjectItemRepository>();
@@ -17346,12 +17357,8 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       const project = buildTestProject(projectId);
       const callOrder: string[] = [];
       const racyCache = buildRacyLocalStorageCacheRepository();
-      const instrumentedCache: Pick<
-        LocalStorageCacheRepository,
-        'getSingle' | 'setSingle' | 'withLock'
-      > = {
-        getSingle: racyCache.getSingle,
-        setSingle: racyCache.setSingle,
+      const instrumentedCache: ProjectIssuesCacheDependencies = {
+        ...racyCache,
         withLock: <T>(key: string, fn: () => Promise<T>): Promise<T> => {
           callOrder.push('withLock');
           return racyCache.withLock(key, fn);
@@ -17377,12 +17384,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
     });
   });
 
-  const buildProcessRepository = (
-    cache: Pick<
-      LocalStorageCacheRepository,
-      'getSingle' | 'setSingle' | 'withLock'
-    >,
-  ) => {
+  const buildProcessRepository = (cache: ProjectIssuesCacheDependencies) => {
     const apiV3IssueRepository = mock<ApiV3IssueRepository>();
     const restIssueRepository = mock<RestIssueRepository>();
     const graphqlProjectItemRepository = mock<GraphqlProjectItemRepository>();
@@ -18426,10 +18428,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
     const seedProjectIssuesCache = async (
       projectId: Project['id'],
     ): Promise<{
-      cache: Pick<
-        LocalStorageCacheRepository,
-        'getSingle' | 'setSingle' | 'withLock'
-      >;
+      cache: ProjectIssuesCacheDependencies;
       project: Project;
     }> => {
       const project = buildTestProject(projectId);
@@ -18455,10 +18454,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
     };
 
     const buildRepositoryReadingOnlyTheCache = (
-      cache: Pick<
-        LocalStorageCacheRepository,
-        'getSingle' | 'setSingle' | 'withLock'
-      >,
+      cache: ProjectIssuesCacheDependencies,
       project: Project,
     ) => {
       const processRepository = buildProcessRepository(cache);
@@ -21338,6 +21334,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
     const restIssueRepository = mock<RestIssueRepository>();
     const graphqlProjectItemRepository = mock<GraphqlProjectItemRepository>();
     const localStorageCacheRepository = mock<LocalStorageCacheRepository>();
+    stubInMemoryPendingPatches(localStorageCacheRepository);
     localStorageCacheRepository.withLock.mockImplementation((_key, fn) => fn());
     const projectRepository = mock<ProjectRepository>();
     const dateRepository = mock<DateRepository>();
@@ -21533,6 +21530,7 @@ describeWhenCredentials(
     );
     const graphqlProjectItemRepository = mock<GraphqlProjectItemRepository>();
     const localStorageCacheRepository = mock<LocalStorageCacheRepository>();
+    stubInMemoryPendingPatches(localStorageCacheRepository);
     localStorageCacheRepository.withLock.mockImplementation((_key, fn) => fn());
     const projectRepository = mock<ProjectRepository>();
     const dateRepository = mock<DateRepository>();
