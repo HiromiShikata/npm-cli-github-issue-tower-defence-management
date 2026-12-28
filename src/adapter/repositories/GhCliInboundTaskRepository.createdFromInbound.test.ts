@@ -188,27 +188,27 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
       'example-org/example-tasks',
       '2026-12-24T00:00:00Z',
     );
-    expect(candidates).toEqual({
-      tasks: [
-        {
-          issueUrl: items[0].html_url,
-          title: items[0].title,
-          body: `${items[0].body}\n\nFirst comment`,
-        },
-      ],
-      commentLookupFailures: [
-        {
-          task: {
-            issueUrl: items[1].html_url,
-            title: items[1].title,
-            body: items[1].body,
-          },
-          reason: expect.stringMatching(
-            /^https:\/\/github\.com\/example-org\/example-tasks\/issues\/2: [\s\S]*comment lookup failed$/,
-          ),
-        },
-      ],
-    });
+    expect(candidates.tasks).toEqual([
+      {
+        issueUrl: items[0].html_url,
+        title: items[0].title,
+        body: `${items[0].body}\n\nFirst comment`,
+      },
+    ]);
+    expect(candidates.commentLookupFailures.map(({ task }) => task)).toEqual([
+      {
+        issueUrl: items[1].html_url,
+        title: items[1].title,
+        body: items[1].body,
+      },
+    ]);
+    expect(
+      candidates.commentLookupFailures.map(({ reason }) => reason),
+    ).toEqual([
+      expect.stringMatching(
+        /^https:\/\/github\.com\/example-org\/example-tasks\/issues\/2: [\s\S]*comment lookup failed$/,
+      ),
+    ]);
     expect(runCommand).toHaveBeenCalledWith(
       'gh',
       expect.arrayContaining([
