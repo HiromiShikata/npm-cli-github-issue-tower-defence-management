@@ -3,6 +3,7 @@ import { mock } from 'jest-mock-extended';
 import type { MockProxy } from 'jest-mock-extended';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { IssueSummary } from '../../../domain/entities/IssueSummary';
+import type { IssueUpdate } from '../../../domain/entities/IssueUpdate';
 import type { Project } from '../../../domain/entities/Project';
 import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
 import type {
@@ -1693,6 +1694,31 @@ describe('createReadOnlyTokenRotatingIssueRepository', () => {
           ownTokenCalls: [],
         })),
       );
+    });
+
+    it('serves listRecentlyUpdatedIssues from a read repository, not the write repository', async () => {
+      const readRepo = mock<IssueRepository>();
+      const writeRepo = mock<IssueRepository>();
+      const updates: IssueUpdate[] = [
+        {
+          url: 'https://github.com/acme/widgets/issues/1',
+          updatedAt: new Date('2026-12-28T00:00:00Z'),
+          commentCount: 3,
+        },
+      ];
+      readRepo.listRecentlyUpdatedIssues.mockResolvedValue(updates);
+      const rotating = createReadOnlyTokenRotatingIssueRepository(
+        [readRepo],
+        writeRepo,
+      );
+
+      await expect(
+        rotating.listRecentlyUpdatedIssues('acme/widgets'),
+      ).resolves.toBe(updates);
+      expect(readRepo.listRecentlyUpdatedIssues).toHaveBeenCalledWith(
+        'acme/widgets',
+      );
+      expect(writeRepo.listRecentlyUpdatedIssues).not.toHaveBeenCalled();
     });
 
     it('reads with the write repository holding the owner token when every read repository is rate-limited', async () => {
