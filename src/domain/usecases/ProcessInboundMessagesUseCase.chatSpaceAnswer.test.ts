@@ -5,6 +5,7 @@ import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepo
 import type { InboundThreadAnswerRepository } from './adapter-interfaces/InboundThreadAnswerRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundThreadAnswer } from '../entities/inboundMessage/InboundThreadAnswer';
+import type { InboundMessageOutcome } from './ProcessInboundMessagesUseCase';
 
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
@@ -42,6 +43,13 @@ const harness = (args: {
   spaceLookup?: (spaceName: string) => Promise<boolean>;
   withChatSpaceRepository?: boolean;
   recordAnswerError?: Error;
+  trustedCounterpartyOwnerUrl?: string;
+  commentOnTaskError?: Error;
+  onCommentOnTask?: () => void;
+  onBeforeProcessedMark?: (
+    messageKey: string,
+    outcomes: readonly InboundMessageOutcome[],
+  ) => void | Promise<void>;
   candidateFailureSearchText?: string;
   triageCategory?: 'ignore' | 'action';
   reserveNewTask?: () => boolean;
@@ -74,11 +82,15 @@ const harness = (args: {
     },
   );
   const searchOpenTasksRecordingConversation = jest.fn(async () => []);
+  const commentOnTask = jest.fn(async () => {
+    args.onCommentOnTask?.();
+    if (args.commentOnTaskError) throw args.commentOnTaskError;
+  });
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning,
     searchOpenTasksRecordingConversation,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
-    commentOnTask: jest.fn(async () => undefined),
+    commentOnTask,
     createTask: jest.fn(async () => ({
       issueUrl: 'https://github.com/o/r/issues/9',
       title: 'new',
@@ -104,12 +116,36 @@ const harness = (args: {
   const isDirectMessageSpace = jest.fn(
     args.spaceLookup ?? (async (_spaceName: string) => false),
   );
+  const trustedUrl = args.trustedCounterpartyOwnerUrl;
   const dependencies = {
     triageRepository,
     taskRepository,
     processedStateRepository,
     threadIdOfRfcMessageId: jest.fn(async () => null),
     threadAnswerRepository,
+    ...(trustedUrl === undefined
+      ? {}
+      : {
+          taskRepository: {
+            ...taskRepository,
+            searchOpenTasksRecordingCounterpartyKeys: jest.fn(async () => [
+              {
+                issueUrl: trustedUrl,
+                title: 'Example counterparty task',
+                recordedCounterpartyKeys: [
+                  {
+                    key: {
+                      kind: 'emailDomain' as const,
+                      value: 'company.example',
+                    },
+                    recordedAtIso: '2026-12-18T09:00:00Z',
+                  },
+                ],
+                replies: [],
+              },
+            ]),
+          },
+        }),
     ...(args.withChatSpaceRepository === false
       ? {}
       : { chatSpaceRepository: { isDirectMessageSpace } }),
@@ -124,6 +160,7 @@ const harness = (args: {
         messages: args.messages,
         reserveNewTask: args.reserveNewTask ?? (() => true),
         ownerSenderIds: args.ownerSenderIds ?? ['users/123'],
+        onBeforeProcessedMark: args.onBeforeProcessedMark,
       }),
     triage,
     recordAnswer,
@@ -131,6 +168,7 @@ const harness = (args: {
     searchOpenTasksMentioning,
     searchOpenTasksRecordingConversation,
     taskRepository,
+    commentOnTask,
     processed,
   };
 };
@@ -397,82 +435,85 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     });
   });
 
-  it('does not record a thread answer again after a run is cut off after recording it', async () => {
-    const threadAnswerMessage = chatMessage({
+  it('saves a trusted-counterparty message after its comment and before the next comment', async () => {
+    const first = chatMessage({
+      messageId: 'spaces/A/messages/FIRST',
+      senderAddress: 'person@company.example',
+    });
+    const second = chatMessage({
+      messageId: 'spaces/A/messages/SECOND',
+      senderAddress: 'person@company.example',
+    });
+    const events: string[] = [];
+    const h = harness({
+      messages: [first, second],
+      trustedCounterpartyOwnerUrl: 'https://github.com/example/tasks/issues/7',
+      onCommentOnTask: () => events.push('comment'),
+      onBeforeProcessedMark: async (messageKey) => {
+        events.push(`mark:${messageKey}`);
+      },
+    });
+
+    await h.execute();
+
+    expect(h.commentOnTask).toHaveBeenCalledTimes(2);
+    expect(events).toEqual([
+      'mark:chat:spaces/A/messages/FIRST',
+      'mark:chat:spaces/A/messages/SECOND',
+    ]);
+    expect(h.processed.has('chat:spaces/A/messages/FIRST')).toBe(true);
+    expect(h.processed.has('chat:spaces/A/messages/SECOND')).toBe(true);
+  });
+
+  it('saves a deferred thread-answer trusted-counterparty message before a later cutoff', async () => {
+    const answer = chatMessage({
       messageId: 'spaces/A/messages/ANSWER',
-      senderAddress: 'users/owner',
+      senderAddress: 'person@company.example',
       chatSpaceName: 'spaces/A',
     });
-    const processed = new Set<string>();
-    const markProcessed = jest.fn(async (keys: string[]) => {
-      keys.forEach((key) => processed.add(key));
-    });
-    const recordAnswer = jest.fn(async () => undefined);
-    const runTriage = jest.fn(async () => ({
-      rawText: JSON.stringify({
-        judgements: [
-          { messageId: threadAnswerMessage.messageId, category: 'ignore' },
-        ],
-      }),
-      inputTokens: 1,
-      outputTokens: 1,
-    }));
-    let cutOff = true;
-    const useCase = new ProcessInboundMessagesUseCase({
-      triageRepository: { runTriage: withDistinctiveNameExtraction(runTriage) },
-      taskRepository: {
-        searchOpenTasksMentioning: jest.fn(async () => []),
-        searchOpenTasksRecordingConversation: jest.fn(async () => []),
-        searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
-        findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
-        commentOnTask: jest.fn(async () => undefined),
-        createTask: jest.fn(async () => ({
-          issueUrl: 'https://github.com/o/r/issues/9',
-          title: 'Task',
-        })),
-      },
-      processedStateRepository: {
-        isProcessed: async (key) => processed.has(key),
-        markProcessed,
-      },
-      threadIdOfRfcMessageId: jest.fn(async () => null),
-      threadAnswerRepository: {
-        readAnswers: async () => [],
-        recordAnswer,
-      },
-      chatSpaceRepository: {
-        isDirectMessageSpace: jest.fn(async () => {
-          throw Object.assign(new Error('HTTP 403'), {
-            retryable: false,
-            status: 403,
-            spaceName: 'spaces/A',
-          });
+    const h = harness({
+      messages: [
+        answer,
+        chatMessage({
+          messageId: 'spaces/A/messages/LATER',
+          senderAddress: 'person@other.example',
         }),
+      ],
+      ownerSenderIds: ['person@company.example'],
+      trustedCounterpartyOwnerUrl: 'https://github.com/example/tasks/issues/8',
+      spaceLookup: async () => {
+        throw Object.assign(new Error('HTTP 403'), {
+          retryable: false,
+          status: 403,
+          spaceName: 'spaces/A',
+        });
       },
-    });
-
-    const input = {
-      project,
-      triageModel: 'claude-haiku-5-5',
-      criteriaText: 'criteria',
-      messages: [threadAnswerMessage],
-      ownerSenderIds: ['users/owner'],
-      reserveNewTask: () => true,
-      onTriageEnded: () => {
-        if (cutOff) {
-          cutOff = false;
-          throw new Error('simulated cutoff');
+      onBeforeProcessedMark: async (messageKey) => {
+        if (messageKey.endsWith('/LATER')) {
+          throw new Error('simulated later cutoff');
         }
       },
-    };
+    });
 
-    await expect(useCase.execute(input)).rejects.toThrow('simulated cutoff');
-    await useCase.execute(input);
+    await expect(h.execute()).rejects.toThrow('simulated later cutoff');
+    await expect(h.execute()).rejects.toThrow('simulated later cutoff');
 
-    expect(recordAnswer).toHaveBeenCalledTimes(1);
-    expect(markProcessed).toHaveBeenCalledWith([
-      'chat:spaces/A/messages/ANSWER',
-    ]);
+    expect(h.commentOnTask).toHaveBeenCalledTimes(1);
+    expect(h.recordAnswer).toHaveBeenCalledTimes(1);
+    expect(h.processed.has('chat:spaces/A/messages/ANSWER')).toBe(true);
+  });
+
+  it('does not save a trusted-counterparty message when its comment fails', async () => {
+    const h = harness({
+      messages: [chatMessage({ senderAddress: 'person@company.example' })],
+      trustedCounterpartyOwnerUrl: 'https://github.com/example/tasks/issues/9',
+      commentOnTaskError: new Error('comment failed'),
+    });
+
+    await h.execute();
+
+    expect(h.commentOnTask).toHaveBeenCalledTimes(1);
+    expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(false);
   });
 
   it('leaves a failed thread-answer record unprocessed', async () => {

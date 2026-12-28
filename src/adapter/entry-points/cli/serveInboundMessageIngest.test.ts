@@ -13,6 +13,7 @@ import type { InboundCounterpartyKeyRules } from '../../../domain/entities/inbou
 import { InboundSearchRateLimitError } from '../../../domain/services/inboundMessage/inboundSearchRateLimit';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { SentMessage } from '../../../domain/services/inboundMessage/inboundSentMessageOwner';
+import type { CounterpartyRecordTask } from '../../../domain/services/inboundMessage/inboundCounterpartyKey';
 import {
   serveInboundMessageIngest,
   type ServeInboundMessageAdapterFactory,
@@ -189,6 +190,9 @@ const fakes = (
   messageOverrides: Partial<typeof gmailMessage> = {},
   processedKeys: Set<string> = new Set<string>(),
   chatSpaceLookup?: (spaceName: string) => Promise<boolean>,
+  searchOpenTasksRecordingCounterpartyKeys: () => Promise<
+    CounterpartyRecordTask[]
+  > = async () => [],
 ) => {
   const message = { ...gmailMessage, ...messageOverrides };
   const logs: string[] = [];
@@ -219,6 +223,7 @@ const fakes = (
   };
   const sleepCalls: number[] = [];
   const recordIngestResult = jest.fn().mockResolvedValue(undefined);
+  const commentOnTask = jest.fn(async () => undefined);
   const createTask = jest.fn(async (task: { title: string }) => ({
     issueUrl: 'https://github.com/example/tasks/issues/9',
     title: task.title,
@@ -294,7 +299,7 @@ const fakes = (
         searchOpenTasksMentioningSentMessages,
         searchOpenTasksRecordingCounterpartyKeys,
         findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
-        commentOnTask: async () => undefined,
+        commentOnTask,
         createTask,
       },
       processedStateRepository: {
@@ -309,6 +314,7 @@ const fakes = (
       clock: { nowIso: () => '2026-12-13T00:01:00Z' },
       logWriter: { write: (line) => logs.push(line) },
       recordIngestResult,
+      commentOnTask,
       pendingIngestRecordRepository,
       ownerSenderIds: ['users/1'],
       threadAnswerRepository: new NodeFileInboundThreadAnswerRepository(
@@ -327,6 +333,7 @@ const fakes = (
     labels,
     triageRun,
     recordIngestResult,
+    commentOnTask,
     createTask,
     sleepCalls,
     state: () => serveState,
@@ -470,7 +477,7 @@ describe('serveInboundMessageIngest', () => {
     expect(gmailPulls).toBeLessThanOrEqual(7);
   });
 
-  it('does not post the same thread-answer message again after the serve loop restarts', async () => {
+  it('does not post the same trusted-counterparty delivery again after the serve loop restarts', async () => {
     const persistedProcessedKeys = new Set<string>();
     const tokenListJsonPath = path.join(directory, 'thread-answer-tokens.json');
     fs.writeFileSync(tokenListJsonPath, '[]');
@@ -482,7 +489,7 @@ describe('serveInboundMessageIngest', () => {
         JSON.stringify({
           message: {
             name: 'spaces/A/messages/ANSWER',
-            sender: { name: 'users/1' },
+            sender: { name: 'person@company.example' },
             thread: { name: 'spaces/A/threads/T1' },
             space: { name: 'spaces/A', type: 'ROOM' },
             createTime: '2026-12-13T00:00:00Z',
@@ -490,6 +497,17 @@ describe('serveInboundMessageIngest', () => {
           },
         }),
       ).toString('base64'),
+    };
+    const trustedTask: CounterpartyRecordTask = {
+      issueUrl: 'https://github.com/example/tasks/issues/7',
+      title: 'Example counterparty task',
+      recordedCounterpartyKeys: [
+        {
+          key: { kind: 'emailDomain', value: 'company.example' },
+          recordedAtIso: '2026-12-12T00:00:00Z',
+        },
+      ],
+      replies: [],
     };
     let firstChatPulls = 0;
     const first = fakes(
@@ -516,6 +534,7 @@ describe('serveInboundMessageIngest', () => {
           spaceName: 'spaces/A',
         });
       },
+      async () => [trustedTask],
     );
     await expect(
       serveInboundMessageIngest(
@@ -529,6 +548,7 @@ describe('serveInboundMessageIngest', () => {
       ),
     ).rejects.toThrow(/consecutive authentication failures/);
     expect(first.triageRun).toHaveBeenCalledTimes(1);
+    expect(first.commentOnTask).toHaveBeenCalledTimes(1);
 
     let secondChatPulls = 0;
     const second = fakes(
@@ -555,6 +575,7 @@ describe('serveInboundMessageIngest', () => {
           spaceName: 'spaces/A',
         });
       },
+      async () => [trustedTask],
     );
     await expect(
       serveInboundMessageIngest(
@@ -568,6 +589,7 @@ describe('serveInboundMessageIngest', () => {
       ),
     ).rejects.toThrow(/consecutive authentication failures/);
     expect(second.triageRun).not.toHaveBeenCalled();
+    expect(second.commentOnTask).not.toHaveBeenCalled();
   }, 120000);
 
   it('waits for the rate-limit window when Gmail batch handling is rate limited', async () => {
