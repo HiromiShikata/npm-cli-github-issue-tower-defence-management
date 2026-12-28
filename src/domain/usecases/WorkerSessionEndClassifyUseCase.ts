@@ -2,7 +2,7 @@ import { WorkerSessionFailureStreak } from '../entities/WorkerSessionFailureStre
 import { WorkerSessionFailureStreakRepository } from './adapter-interfaces/WorkerSessionFailureStreakRepository';
 import { WorkerSessionLogRepository } from './adapter-interfaces/WorkerSessionLogRepository';
 import { isRecord } from './isRecord';
-import { isSignalTerminatedSessionLine } from './isSignalTerminatedSession';
+import { isSignalTerminatedSessionLog } from './isSignalTerminatedSession';
 
 export const WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD = 3;
 
@@ -286,7 +286,7 @@ export class WorkerSessionEndClassifyUseCase {
         !rateLimitRejection.rateLimitRejected,
       terminatedBySignal:
         logReadResult.outcome === 'read' &&
-        logReadResult.lines.slice(-20).some(isSignalTerminatedSessionLine),
+        isSignalTerminatedSessionLog(logReadResult.lines),
       sessionErrorLine: failureStreakOutcome.sessionErrorLine,
       diagnosticLines: [
         ...logReadDiagnosticLines,
