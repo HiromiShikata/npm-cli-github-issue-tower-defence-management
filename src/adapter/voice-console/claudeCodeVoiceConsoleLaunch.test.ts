@@ -3,7 +3,7 @@ import { buildClaudeCodeVoiceConsoleLaunch } from './claudeCodeVoiceConsoleLaunc
 const BACKEND_NOTE = 'backend note';
 const OAUTH_TOKEN = 'oauth-token-for-test';
 const PROXY_BASE_URL = 'http://127.0.0.1:8787';
-const CLAUDE_CODE_MODEL_ID = 'claude-opus-5-5';
+const CLAUDE_CODE_MODEL_ID = 'claude-opus-5-6';
 
 const FIXED_ARGS_BEFORE_EFFORT = [
   '--agent',

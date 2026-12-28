@@ -29,10 +29,10 @@ inboundMessageIngest:
   triage:
     model: claude-haiku-5-5
   workNeedGate:
-    model: claude-opus-5-5
+    model: claude-opus-5-6
     skillsDirectoryPath: /path/to/skills
   opusCheck:
-    model: claude-opus-5-5
+    model: claude-opus-5-6
     rulesFilePath: /path/to/rules.md
   slack:
     botTokenFilePath: /path/to/slack-bot-token
