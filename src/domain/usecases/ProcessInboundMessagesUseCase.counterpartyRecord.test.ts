@@ -13,6 +13,10 @@ import type { SentMessage } from '../services/inboundMessage/inboundSentMessageO
 import type { CounterpartyRecordTask } from '../services/inboundMessage/inboundCounterpartyKey';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
+type CounterpartyRecordTaskFixture = CounterpartyRecordTask & {
+  labels?: string[];
+};
+
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
@@ -46,7 +50,7 @@ const makeProcessedStateRepository = (): InboundProcessedStateRepository => ({
 
 const executeWith = async (options: {
   counterpartyOwners: CandidateTask[];
-  counterpartyRecordTasks?: CounterpartyRecordTask[];
+  counterpartyRecordTasks?: CounterpartyRecordTaskFixture[];
   message?: InboundMessage;
   recipientOwners?: CandidateTask[];
   sentMessages?: SentMessage[];
@@ -174,6 +178,91 @@ describe('counterparty-record use case routing', () => {
       expect.objectContaining({
         outcome: 'threadMatchedWoken',
         issueUrl: taskA.issueUrl,
+      }),
+    ]);
+  });
+
+  it('routes away from a Story issue when another task recorded the same send', async () => {
+    const storyTask = owner('38763');
+    const regularTask = owner('38764');
+    const recordedCounterpartyKeys = [
+      {
+        key: { kind: 'emailDomain' as const, value: 'client.example' },
+        recordedAtIso: '2026-12-24T07:00:00Z',
+      },
+    ];
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...storyTask,
+          labels: ['story'],
+          recordedCounterpartyKeys,
+          replies: [],
+        },
+        {
+          ...regularTask,
+          recordedCounterpartyKeys,
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person1@client.example',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: storyTask.issueUrl,
+    });
+
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      regularTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      storyTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: regularTask.issueUrl,
+      }),
+    ]);
+  });
+
+  it('keeps routing to a Story issue when it is the only task recording the send', async () => {
+    const storyTask = owner('38763');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...storyTask,
+          labels: ['story'],
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailDomain', value: 'client.example' },
+              recordedAtIso: '2026-12-24T07:00:00Z',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person1@client.example',
+        sentAtIso: '2026-12-24T08:00:00Z',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      storyTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: storyTask.issueUrl,
       }),
     ]);
   });
