@@ -235,7 +235,6 @@
   background: #161b22;
 }
 .console-file-diff-table {
-  grid-column: 1 / -1;
   width: 100%;
   border-collapse: collapse;
   background: #161b22;
@@ -332,9 +331,7 @@
   padding: 8px 16px;
 }
 .console-file-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 22px 42px 42px;
-  gap: 8px;
+  display: block;
   align-items: center;
   padding: 7px 0;
   border-bottom: 1px solid #21262d;
