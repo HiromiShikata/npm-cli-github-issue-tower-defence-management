@@ -9,10 +9,10 @@ import {
 } from '../lib/clientDiagnostics';
 import {
   announceServerReachable,
+  CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   ConsoleAttachmentPermanentFailureError,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
-  CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   CREATE_ISSUE_OPERATION_PATH,
   notifyElapsedCommentFailure,
 } from '../lib/consoleApi';

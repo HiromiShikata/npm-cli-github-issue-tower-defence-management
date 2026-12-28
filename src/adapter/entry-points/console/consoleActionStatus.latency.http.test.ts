@@ -333,9 +333,7 @@ describe('console action status latency HTTP contract', () => {
           async () => pendingWrite,
         );
       } else {
-        issueRepository[method].mockImplementation(
-          async () => pendingWrite,
-        );
+        issueRepository[method].mockImplementation(async () => pendingWrite);
       }
       const server = await startWebServer(
         options(dataDir, issueRepository, projectRepository),
@@ -343,13 +341,13 @@ describe('console action status latency HTTP contract', () => {
       servers.add(server);
       const startedAt = Date.now();
       const result = await Promise.race([
-          request(server, route, {
-            ...body,
-            actionId,
-            acceptsInProgress: true,
-          }),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2100)),
-        ]);
+        request(server, route, {
+          ...body,
+          actionId,
+          acceptsInProgress: true,
+        }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2100)),
+      ]);
       expect(result).not.toBeNull();
       if (result !== null) {
         expect(Date.now() - startedAt).toBeLessThanOrEqual(2000);
@@ -694,9 +692,7 @@ describe('console action status latency HTTP contract', () => {
     const failedWrite = new Promise<void>((_resolve, reject) => {
       rejectWrite = reject;
     });
-    issueRepository.closeIssueByUrl.mockImplementation(
-      async () => failedWrite,
-    );
+    issueRepository.closeIssueByUrl.mockImplementation(async () => failedWrite);
     const server = await startWebServer(
       options(dataDir, issueRepository, projectRepository),
     );

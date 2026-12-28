@@ -246,10 +246,12 @@ describe('console action queue latency contract', () => {
       });
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
       expect(
-        (JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as Record<
-          string,
-          unknown
-        >).actionId,
+        (
+          JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as Record<
+            string,
+            unknown
+          >
+        ).actionId,
       ).toBe('item-b-immediate');
       expect(result.current.writeState.status).not.toBe('offline');
     } finally {
