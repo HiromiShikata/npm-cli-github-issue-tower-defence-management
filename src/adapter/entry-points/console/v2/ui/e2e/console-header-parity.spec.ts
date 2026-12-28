@@ -346,7 +346,7 @@ test.describe('V2 header parity acceptance criteria', () => {
       ]);
   });
 
-  test('AC-501 rejects unsupported header writes and restores server values', async ({
+  test('AC-501 rejects unsupported header writes with the correct display rules', async ({
     page,
   }) => {
     await page.route(
@@ -376,9 +376,22 @@ test.describe('V2 header parity acceptance criteria', () => {
           }),
         ]),
       );
-    await expect
-      .poll(() => page.evaluate(() => localStorage.getItem('tdpm-timer-settings')))
-      .toBe(JSON.stringify({ timerMode: true, projectMinutes: { acme: 30 } }));
+    await page.getByRole('button', { name: 'Timer', exact: true }).click();
+    await expect(
+      page.getByRole('dialog', { name: 'Timer' }).getByLabel('Timer Mode'),
+    ).not.toBeChecked();
+    await expect(
+      page
+        .getByRole('dialog', { name: 'Timer' })
+        .getByLabel('Minutes for acme'),
+    ).toHaveValue('10');
+    await expect(page.getByTestId('rejected-operation-count')).toContainText(
+      '1',
+    );
+    await page
+      .getByRole('dialog', { name: 'Timer' })
+      .getByRole('button', { name: 'Cancel' })
+      .click();
 
     await seedPreparationLimitList(page, [
       {
@@ -411,12 +424,13 @@ test.describe('V2 header parity acceptance criteria', () => {
         .getByRole('dialog', { name: 'Max settings' })
         .getByLabel('Maximum preparing issues count for acme'),
     ).toHaveValue('5');
-    await expect(page.getByTestId('rejected-operation-count')).toContainText('2');
+    await expect(page.getByTestId('rejected-operation-count')).toContainText(
+      '2',
+    );
     await expect
       .poll(async () =>
         (await readPendingOperationRows(page)).filter(
-          (operation) =>
-            (operation as { state?: string }).state === 'Queued',
+          (operation) => (operation as { state?: string }).state === 'Queued',
         ),
       )
       .toEqual([]);

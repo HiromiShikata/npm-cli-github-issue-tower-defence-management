@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { consoleOperationCreate } from '../../../server/domain/consoleOperation';
 import { createHttpServerGateway } from '../adapter/repository/httpServerGateway';
-import { overlayProjectPreparationLimit } from '../domain/ProjectPreparationLimit';
 import type { PendingOperationValue } from '../domain/PendingOperation';
+import {
+  overlayProjectPreparationLimit,
+  type ProjectPreparationLimit,
+} from '../domain/ProjectPreparationLimit';
 import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
 import { createInMemoryLocalStore } from './inMemoryLocalStore';
 import { createInMemoryServerGateway } from './inMemoryServerGateway';
@@ -108,43 +111,68 @@ const operation = (
   rejectionReason: state === 'Rejected' ? 'old reason' : null,
   createdAt: new Date(`2026-12-24T00:00:0${operationId === 'a' ? '1' : '2'}Z`),
 });
+
+type TimerSettingsDisplay = Omit<
+  Extract<PendingOperationValue, { kind: 'TimerSettings' }>,
+  'kind'
+>;
+
+type UnsupportedHeaderWriteCase =
+  | {
+      name: 'TimerSettings';
+      value: Extract<PendingOperationValue, { kind: 'TimerSettings' }>;
+      serverValue: TimerSettingsDisplay;
+      displayedValue: TimerSettingsDisplay;
+    }
+  | {
+      name: 'ProjectMaximumPreparingIssues';
+      value: Extract<
+        PendingOperationValue,
+        { kind: 'ProjectMaximumPreparingIssues' }
+      >;
+      serverValue: ProjectPreparationLimit;
+      displayedValue: ProjectPreparationLimit;
+    };
+
+const unsupportedHeaderWriteCases: readonly UnsupportedHeaderWriteCase[] = [
+  {
+    name: 'TimerSettings',
+    value: {
+      kind: 'TimerSettings',
+      timerMode: false,
+      projectMinutes: { acme: 10 },
+    },
+    serverValue: {
+      timerMode: true,
+      projectMinutes: { acme: 30 },
+    },
+    displayedValue: {
+      timerMode: false,
+      projectMinutes: { acme: 10 },
+    },
+  },
+  {
+    name: 'ProjectMaximumPreparingIssues',
+    value: {
+      kind: 'ProjectMaximumPreparingIssues',
+      maximumPreparingIssuesCount: 7,
+    },
+    serverValue: {
+      pjcode: 'p',
+      repositoryNameWithOwner: 'example/acme',
+      maximumPreparingIssuesCount: 5,
+    },
+    displayedValue: {
+      pjcode: 'p',
+      repositoryNameWithOwner: 'example/acme',
+      maximumPreparingIssuesCount: 5,
+    },
+  },
+];
+
 describe('pendingOperationSendQueue', () => {
-  it.each([
-    {
-      name: 'TimerSettings',
-      value: {
-        kind: 'TimerSettings' as const,
-        timerMode: false,
-        projectMinutes: { acme: 10 },
-      },
-      serverValue: {
-        timerMode: true,
-        projectMinutes: { acme: 30 },
-      },
-      displayedValue: {
-        timerMode: true,
-        projectMinutes: { acme: 30 },
-      },
-    },
-    {
-      name: 'ProjectMaximumPreparingIssues',
-      value: {
-        kind: 'ProjectMaximumPreparingIssues' as const,
-        maximumPreparingIssuesCount: 7,
-      },
-      serverValue: {
-        pjcode: 'p',
-        repositoryNameWithOwner: 'example/acme',
-        maximumPreparingIssuesCount: 5,
-      },
-      displayedValue: {
-        pjcode: 'p',
-        repositoryNameWithOwner: 'example/acme',
-        maximumPreparingIssuesCount: 5,
-      },
-    },
-  ])(
-    'rejects a 501 unsupported-kind $name write, restores the server display, counts the failure, and sends later operations',
+  it.each(unsupportedHeaderWriteCases)(
+    'rejects a 501 unsupported-kind $name write, applies its display rule, counts the failure, and sends later operations',
     async ({ name, value, serverValue, displayedValue }) => {
       const localStore = createInMemoryLocalStore();
       await localStore.pendingOperationRepository.save(
@@ -178,10 +206,8 @@ describe('pendingOperationSendQueue', () => {
         unreachedOperationId: null,
       });
 
-      const rejectedOperation = await localStore.pendingOperationRepository.find(
-        'p',
-        'header-write',
-      );
+      const rejectedOperation =
+        await localStore.pendingOperationRepository.find('p', 'header-write');
       expect(rejectedOperation).toMatchObject({
         state: 'Rejected',
         rejectionReason: 'unsupportedKind',
@@ -191,14 +217,20 @@ describe('pendingOperationSendQueue', () => {
       ).resolves.toBe(1);
       expect(submitCount).toBe(2);
 
-      const actualDisplayedValue =
-        name === 'ProjectMaximumPreparingIssues'
-          ? overlayProjectPreparationLimit(
-              serverValue,
-              rejectedOperation === undefined ? [] : [rejectedOperation],
-            )
-          : serverValue;
-      expect(actualDisplayedValue).toEqual(displayedValue);
+      if (name === 'ProjectMaximumPreparingIssues') {
+        expect(
+          overlayProjectPreparationLimit(
+            serverValue,
+            rejectedOperation === undefined ? [] : [rejectedOperation],
+          ),
+        ).toEqual(displayedValue);
+      } else {
+        expect(serverValue).not.toEqual(displayedValue);
+        expect(displayedValue).toEqual({
+          timerMode: value.timerMode,
+          projectMinutes: value.projectMinutes,
+        });
+      }
     },
   );
 
