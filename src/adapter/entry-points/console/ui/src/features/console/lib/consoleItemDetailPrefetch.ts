@@ -19,10 +19,10 @@ import {
 } from './consoleApi';
 import {
   extractProxyableImageUrlsFromMarkdown,
-  hasStoredImageCopy,
   sharedConsoleImagePrefetcher,
 } from './consoleImagePrefetch';
 import {
+  readConsoleItemDetailMemory,
   seedConsoleItemDetailBodyMemory,
   seedConsoleItemDetailMemory,
 } from './consoleItemDetailMemory';
@@ -34,6 +34,7 @@ import {
 } from './consoleRequestPriorityGate';
 import {
   prefetchAttachmentVideos,
+  RETAINED_STORED_VIDEO_LIMIT,
   retainStoredVideo,
 } from './consoleVideoPrefetch';
 import { buildImageProxyUrl } from './imageProxy';
@@ -711,6 +712,7 @@ export const createItemDetailPrefetcher = (options: {
     try {
       const markdownSources = await readLocalMarkdownSources(target);
       if (markdownSources !== null) {
+        rememberStoredItemMarkdownSources(target.url, markdownSources);
         const body = markdownSources[0];
         if (body !== undefined) {
           seedConsoleItemDetailBodyMemory(target.url, body);
@@ -852,6 +854,21 @@ export const setItemDetailPrefetchNetworkFailureHandler = (
   networkFailureHandler = handler;
 };
 
+const storedItemMarkdownSources = new Map<string, string[]>();
+const STORED_ITEM_MARKDOWN_SOURCE_LIMIT = 200;
+const rememberStoredItemMarkdownSources = (
+  itemUrl: string,
+  markdownSources: string[],
+): void => {
+  storedItemMarkdownSources.delete(itemUrl);
+  storedItemMarkdownSources.set(itemUrl, markdownSources);
+  while (storedItemMarkdownSources.size > STORED_ITEM_MARKDOWN_SOURCE_LIMIT) {
+    const oldestItemUrl = storedItemMarkdownSources.keys().next().value;
+    if (oldestItemUrl === undefined) return;
+    storedItemMarkdownSources.delete(oldestItemUrl);
+  }
+};
+
 const sharedPrefetcher = createItemDetailPrefetcher({
   client: createConsoleApiClient({ localCopyFallback: false }),
   signatureStore: localStorageSignatureStore,
@@ -864,6 +881,7 @@ const sharedPrefetcher = createItemDetailPrefetcher({
     networkFailureHandler?.();
   },
   onMarkdownFetched: (itemUrl, markdownSources) => {
+    rememberStoredItemMarkdownSources(itemUrl, markdownSources);
     sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
     const attachmentUrls = markdownSources.flatMap((source) =>
       collectBareAttachmentUrls(source),
@@ -894,7 +912,6 @@ const retainStoredItemImagesForImmediateDisplay = async (
   )) {
     const proxyUrl = buildImageProxyUrl(source, itemUrl);
     if (retainedImageUrls.has(proxyUrl)) continue;
-    if (!(await hasStoredImageCopy(proxyUrl))) continue;
     if (retainedImages.length >= RETAINED_IMAGE_LIMIT) return;
     const image = new Image();
     image.src = proxyUrl;
@@ -943,22 +960,94 @@ export const warmStoredConsoleItemDetails = async (
   );
 };
 
+const readStoredItemMarkdownSources = async (
+  itemUrl: string,
+): Promise<string[] | null> => {
+  let markdownSources = storedItemMarkdownSources.get(itemUrl) ?? null;
+  if (markdownSources === null) {
+    const memory = readConsoleItemDetailMemory(itemUrl);
+    if (memory?.body !== undefined) {
+      markdownSources = [
+        memory.body,
+        ...(memory.comments?.map((comment) => comment.body) ?? []),
+      ];
+      if (memory.comments !== undefined) {
+        rememberStoredItemMarkdownSources(itemUrl, markdownSources);
+      }
+    }
+  }
+  if (markdownSources === null) {
+    const storedCopies = await readLocalItemDetailCopies(itemUrl);
+    if (storedCopies !== null) {
+      seedConsoleItemDetailMemory(
+        itemUrl,
+        storedCopies.body,
+        storedCopies.comments,
+      );
+      markdownSources = [
+        storedCopies.body,
+        ...storedCopies.comments.map((comment) => comment.body),
+      ];
+      rememberStoredItemMarkdownSources(itemUrl, markdownSources);
+    }
+  }
+  return markdownSources;
+};
+
+const readStoredVideoProxyUrls = async (
+  itemUrl: string,
+  markdownSources: string[],
+): Promise<string[]> => {
+  const sources = markdownSources.flatMap(collectBareAttachmentUrls);
+  const kinds = await Promise.all(
+    sources.map((source) => readStoredVideoAttachmentKind(source, itemUrl)),
+  );
+  return sources
+    .filter((_, index) => kinds[index] === 'video')
+    .map((source) => buildAttachmentMediaUrl(source, itemUrl));
+};
+
+let pendingVideoWarmupGeneration = 0;
+
+export const warmStoredPendingConsoleItemVideos = async (
+  itemUrls: readonly string[],
+): Promise<void> => {
+  pendingVideoWarmupGeneration += 1;
+  const generation = pendingVideoWarmupGeneration;
+  let retainedCount = 0;
+  for (const itemUrl of itemUrls) {
+    if (
+      retainedCount >= RETAINED_STORED_VIDEO_LIMIT ||
+      generation !== pendingVideoWarmupGeneration
+    )
+      return;
+    const markdownSources = await readStoredItemMarkdownSources(itemUrl);
+    if (markdownSources === null) continue;
+    const proxyUrls = await readStoredVideoProxyUrls(itemUrl, markdownSources);
+    await waitForConsoleForegroundIdle();
+    if (generation !== pendingVideoWarmupGeneration) return;
+    for (const proxyUrl of proxyUrls.slice(
+      0,
+      RETAINED_STORED_VIDEO_LIMIT - retainedCount,
+    )) {
+      retainStoredVideo(proxyUrl);
+      retainedCount += 1;
+    }
+  }
+};
+
 export const warmStoredConsoleItemVideos = async (
   itemUrl: string,
 ): Promise<void> => {
-  const markdownSources = await readLocalItemMarkdownSources(itemUrl);
-  if (markdownSources === null) return;
-  const proxyUrls: string[] = [];
-  for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {
-    const proxyUrl = buildAttachmentMediaUrl(source, itemUrl);
-    if ((await readStoredVideoAttachmentKind(source, itemUrl)) !== 'video') {
-      continue;
+  const markdownSources = await readStoredItemMarkdownSources(itemUrl);
+  if (markdownSources !== null) {
+    void retainStoredItemImagesForImmediateDisplay(itemUrl, markdownSources);
+    for (const proxyUrl of await readStoredVideoProxyUrls(
+      itemUrl,
+      markdownSources,
+    )) {
+      retainStoredVideo(proxyUrl);
     }
-    proxyUrls.push(proxyUrl);
-  }
-  await waitForConsoleForegroundIdle();
-  for (const proxyUrl of proxyUrls) {
-    retainStoredVideo(proxyUrl);
   }
 };
 

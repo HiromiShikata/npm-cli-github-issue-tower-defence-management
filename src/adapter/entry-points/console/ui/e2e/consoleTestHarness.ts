@@ -1163,6 +1163,7 @@ const createStubIssueRepository = (
   renameIssueCalls: ConsoleE2eRenameIssueCall[],
   updateIssueBodyCalls: ConsoleE2eUpdateIssueBodyCall[],
   updateIssueCommentBodyCalls: ConsoleE2eUpdateIssueCommentBodyCall[],
+  openedItemBodyDelayMs: { value: number },
   itemBody?: string,
   commentBody?: string,
   openedItemPriorityLoad?: {
@@ -1425,7 +1426,7 @@ const createStubIssueRepository = (
   getIssueOrPullRequestBody: async (url: string): Promise<string> => {
     if (openedItemPriorityLoad !== undefined) {
       await new Promise<void>((resolve) =>
-        setTimeout(resolve, openedItemPriorityLoad?.bodyDelayMs ?? 0),
+        setTimeout(resolve, openedItemBodyDelayMs.value),
       );
     }
     const images = Array.from(
@@ -1736,6 +1737,8 @@ export type ConsoleE2eHarness = {
   droppedRequests: { method: string; url: string }[];
   cutNetwork: () => void;
   restoreNetwork: () => void;
+  setMediaResponseDelayMs: (mediaResponseDelayMs: number) => void;
+  setOpenedItemBodyDelayMs: (bodyDelayMs: number) => void;
   restart: (options: { downMs: number }) => Promise<number>;
   setProjectTimer: (durationSeconds: number) => void;
   expireProjectTimer: () => void;
@@ -1813,6 +1816,9 @@ export const startConsoleE2eHarness = async (options?: {
           imageBytes: productionScale.imageBytes,
           compactBody: true,
         });
+  const openedItemBodyDelayMs = {
+    value: openedItemPriorityLoad?.bodyDelayMs ?? 0,
+  };
   if (openedItemPriorityLoad !== undefined) {
     const priorityItems = Array.from(
       { length: openedItemPriorityLoad.itemCount },
@@ -2049,6 +2055,7 @@ export const startConsoleE2eHarness = async (options?: {
     directory: path.join(consoleDataOutputDir, 'attachment-outbox'),
     now: () => Date.now() + outboxOffsetMs,
   });
+  let mediaResponseDelayMs = options?.mediaResponseDelayMs ?? 0;
 
   const load = createConsoleE2eLoadCounter();
   const server = await startWebServer({
@@ -2094,7 +2101,7 @@ export const startConsoleE2eHarness = async (options?: {
           try {
             if (options?.mediaResponse !== undefined) {
               await new Promise<void>((resolve) =>
-                setTimeout(resolve, options.mediaResponseDelayMs ?? 0),
+                setTimeout(resolve, mediaResponseDelayMs),
               );
               return {
                 status: 200,
@@ -2146,6 +2153,7 @@ export const startConsoleE2eHarness = async (options?: {
         renameIssueCalls,
         updateIssueBodyCalls,
         updateIssueCommentBodyCalls,
+        openedItemBodyDelayMs,
         options?.itemBody,
         options?.commentBody,
         openedItemPriorityLoad,
@@ -2309,6 +2317,12 @@ export const startConsoleE2eHarness = async (options?: {
     },
     restoreNetwork: (): void => {
       networkCut = false;
+    },
+    setMediaResponseDelayMs: (delayMs: number): void => {
+      mediaResponseDelayMs = delayMs;
+    },
+    setOpenedItemBodyDelayMs: (delayMs: number): void => {
+      openedItemBodyDelayMs.value = delayMs;
     },
     restart: async ({ downMs }): Promise<number> => {
       const currentAddress = server.address();

@@ -9,6 +9,7 @@ import {
 import { createPortal } from 'react-dom';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import type { AttachmentKind } from '../../lib/attachmentMedia';
+import { removeConsoleOpenedItemMediaPreviewSources } from '../../lib/consoleOpenedItemMediaPreview';
 import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import {
   lookupRetainedStoredVideo,
@@ -295,26 +296,40 @@ const ConsoleMarkdownHtmlBlock = ({
     mountMediaReleaseRef.current?.();
     mountMediaReleaseRef.current =
       sharedConsoleRequestPriorityGate.beginForegroundMedia();
-    container.innerHTML = html;
-    const foregroundMediaReleases: Array<() => void> = [];
-    container.querySelectorAll('video').forEach((video) => {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const retainedVideoSlots = new Map<Element, HTMLVideoElement>();
+    template.content.querySelectorAll('video').forEach((video) => {
       const proxyUrl = video.getAttribute('src');
       const retainedVideo =
         proxyUrl === null ? null : lookupRetainedStoredVideo(proxyUrl);
       if (retainedVideo !== null) {
-        for (const attribute of Array.from(retainedVideo.attributes)) {
-          if (attribute.name !== 'src') {
-            retainedVideo.removeAttribute(attribute.name);
-          }
-        }
         for (const attribute of video.attributes) {
-          if (attribute.name !== 'src') {
+          if (
+            attribute.name !== 'src' &&
+            retainedVideo.getAttribute(attribute.name) !== attribute.value
+          ) {
             retainedVideo.setAttribute(attribute.name, attribute.value);
           }
         }
-        video.replaceWith(retainedVideo);
+        for (const attribute of Array.from(retainedVideo.attributes)) {
+          if (attribute.name !== 'src' && !video.hasAttribute(attribute.name)) {
+            retainedVideo.removeAttribute(attribute.name);
+          }
+        }
+        const slot = document.createElement('span');
+        video.replaceWith(slot);
+        retainedVideoSlots.set(slot, retainedVideo);
       }
-      const displayedVideo = retainedVideo ?? video;
+    });
+    container.replaceChildren(template.content);
+    retainedVideoSlots.forEach((retainedVideo, slot) => {
+      slot.replaceWith(retainedVideo);
+      const source = retainedVideo.getAttribute('src');
+      if (source !== null) removeConsoleOpenedItemMediaPreviewSources([source]);
+    });
+    const foregroundMediaReleases: Array<() => void> = [];
+    container.querySelectorAll('video').forEach((displayedVideo) => {
       recordVideoShownWhenLoaded(displayedVideo);
       const releaseForegroundMedia =
         sharedConsoleRequestPriorityGate.beginForegroundMedia();
@@ -389,6 +404,9 @@ const ConsoleMarkdownHtmlBlock = ({
             alt={mount.alt}
             width={mount.width}
             height={mount.height}
+            onLoaded={() =>
+              removeConsoleOpenedItemMediaPreviewSources([mount.src])
+            }
           />,
           mount.host,
           mount.key,

@@ -413,7 +413,7 @@ const prefetchChangedTabs = (
   );
 };
 
-const prefetchUpdatedItems = (
+export const prefetchUpdatedItems = (
   stored: ConsoleStoredLists,
   previousSnapshots:
     Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
@@ -421,13 +421,14 @@ const prefetchUpdatedItems = (
   for (const tab of CONSOLE_TABS) {
     const storedTab = stored.tabs[tab.name];
     if (storedTab === undefined) continue;
+    const previousSnapshot = previousSnapshots?.[tab.name];
+    if (previousSnapshot === undefined || previousSnapshot === null) continue;
     const payload = buildConsoleTabPayload(storedTab);
     const previousItems = new Map<string, ConsoleListItem>();
-    const previousSnapshot = previousSnapshots?.[tab.name];
-    for (const item of previousSnapshot?.items ?? []) {
+    for (const item of previousSnapshot.items) {
       previousItems.set(item.projectItemId, item);
     }
-    for (const story of previousSnapshot?.stories ?? []) {
+    for (const story of previousSnapshot.stories) {
       for (const item of story.items) {
         previousItems.set(item.projectItemId, item);
       }
