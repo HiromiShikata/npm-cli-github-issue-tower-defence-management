@@ -4,7 +4,8 @@ import type { ConsoleOverlay, ConsoleStoryEntry } from './types';
 const storyClosedOverlayCache = new WeakMap<
   ConsoleStoryEntry,
   {
-    closedItemIndexes: string;
+    overlay: ConsoleOverlay;
+    storiesGeneratedAt: string | null;
     result: ConsoleStoryEntry;
   }
 >();
@@ -17,6 +18,13 @@ export const consoleStoryEntriesWithClosedOverlay = (
   const storiesGeneratedAtMs =
     storiesGeneratedAt === null ? null : Date.parse(storiesGeneratedAt);
   return stories.map((story) => {
+    const cached = storyClosedOverlayCache.get(story);
+    if (
+      cached?.overlay === overlay &&
+      cached.storiesGeneratedAt === storiesGeneratedAt
+    ) {
+      return cached.result;
+    }
     const items = story.items ?? [];
     const closedItemIndexes = new Set<number>();
     items.forEach((item, itemIndex) => {
@@ -34,11 +42,6 @@ export const consoleStoryEntriesWithClosedOverlay = (
       }
       closedItemIndexes.add(itemIndex);
     });
-    const closedItemsSignature = Array.from(closedItemIndexes).join(',');
-    const cached = storyClosedOverlayCache.get(story);
-    if (cached?.closedItemIndexes === closedItemsSignature) {
-      return cached.result;
-    }
     let openItemCount = story.openItemCount;
     const processedItems = items.map((item, itemIndex) => {
       if (!closedItemIndexes.has(itemIndex)) {
@@ -49,7 +52,8 @@ export const consoleStoryEntriesWithClosedOverlay = (
     });
     const result = { ...story, items: processedItems, openItemCount };
     storyClosedOverlayCache.set(story, {
-      closedItemIndexes: closedItemsSignature,
+      overlay,
+      storiesGeneratedAt,
       result,
     });
     return result;
