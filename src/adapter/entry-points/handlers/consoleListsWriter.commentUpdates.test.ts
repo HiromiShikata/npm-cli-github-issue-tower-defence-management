@@ -17,6 +17,53 @@ const readJsonRecord = (filePath: string): Record<string, unknown> => {
 };
 
 describe('writeConsoleLists comment update watermark', () => {
+  it('holds the write lock while each list is atomically written', () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-writer-lock-'),
+    );
+    const lockPath = path.join(directory, 'board', '.console-list-write.lock');
+    const renameLockStates: boolean[] = [];
+    const renameSync = fs.renameSync;
+    const renameSpy = jest
+      .spyOn(fs, 'renameSync')
+      .mockImplementation((source, destination) => {
+        renameLockStates.push(fs.existsSync(lockPath));
+        return renameSync(source, destination);
+      });
+
+    const project: Project = {
+      id: 'project-1',
+      url: 'https://github.com/acme/projects/1',
+      databaseId: 1,
+      name: 'Project',
+      status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+      nextActionDate: null,
+      nextActionHour: null,
+      story: null,
+      remainingEstimationMinutes: null,
+      dependedIssueUrlSeparatedByComma: null,
+      completionDate50PercentConfidence: null,
+      agent: null,
+    };
+
+    try {
+      writeConsoleLists({
+        consoleDataOutputDir: directory,
+        pjcode: 'board',
+        assigneeLogin: 'owner',
+        project,
+        issues: [],
+      });
+    } finally {
+      renameSpy.mockRestore();
+      expect(fs.existsSync(lockPath)).toBe(false);
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+
+    expect(renameLockStates.length).toBeGreaterThan(0);
+    expect(renameLockStates.every((lockExists) => lockExists)).toBe(true);
+  });
+
   it('does not move an existing row backward when the daemon has an older issue timestamp', () => {
     const directory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-writer-updates-'),

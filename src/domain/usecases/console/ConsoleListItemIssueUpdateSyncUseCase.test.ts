@@ -126,6 +126,30 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
+  it('does not save a watermark when a console project cannot patch updates', async () => {
+    const patch = jest.fn().mockReturnValue(false);
+    const saveWatermark = jest.fn();
+    const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+      () => ({
+        listRecentlyUpdatedIssues: jest
+          .fn()
+          .mockResolvedValue([update('acme/one', 1)]),
+      }),
+      () => [
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one'],
+          patchIssueUpdates: patch,
+          writeIssueUpdateWatermark: saveWatermark,
+        },
+      ],
+    );
+
+    await useCase.syncRepository('acme/one');
+
+    expect(patch).toHaveBeenCalledWith([update('acme/one', 1)]);
+    expect(saveWatermark).not.toHaveBeenCalled();
+  });
+
   it('reuses the fallback watermark after an empty poll when the clock advances', async () => {
     let currentTime = new Date('2026-12-28T02:00:00Z');
     const list = jest.fn().mockResolvedValue([]);
