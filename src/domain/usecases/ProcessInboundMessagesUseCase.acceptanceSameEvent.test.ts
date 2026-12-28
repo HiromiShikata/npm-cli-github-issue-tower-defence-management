@@ -1169,4 +1169,171 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
       );
     },
   );
+
+  const recordSameEventWithoutTaskCases: Array<{
+    name: string;
+    referencedMessage: InboundMessage;
+    referencingMessage: InboundMessage;
+    linkedTasks: CandidateTask[];
+    mentionedTasks?: CandidateTask[];
+    candidateIssueUrl: string | null;
+    expectedCommentUrl: string | null;
+    expectedIssueUrl: string | null;
+    expectedCreateCount: number;
+  }> = [
+    {
+      name: 'conversation-linked task receives a record without a candidate URL',
+      referencedMessage: message({
+        messageId: 'record-conversation-referenced',
+        conversationId: 'record-conversation',
+        body: 'Sign-in notice for the conversation-linked task.',
+      }),
+      referencingMessage: message({
+        messageId: 'record-conversation-referencing',
+        conversationId: 'record-conversation',
+        body: 'Follow-up notice for the conversation-linked task.',
+      }),
+      linkedTasks: [
+        task(
+          inboundNewTaskBodyOf(
+            message({
+              messageId: 'record-conversation-referenced',
+              conversationId: 'record-conversation',
+              body: 'Sign-in notice for the conversation-linked task.',
+            }),
+          ),
+        ),
+      ],
+      candidateIssueUrl: null,
+      expectedCommentUrl: taskUrl,
+      expectedIssueUrl: taskUrl,
+      expectedCreateCount: 0,
+    },
+    {
+      name: 'item-linked task receives a record without a candidate URL',
+      referencedMessage: message({
+        messageId: 'record-item-referenced',
+        conversationId: 'record-item-conversation-a',
+        body: `Payment received for ${itemUrl}; transaction TX-2002.`,
+      }),
+      referencingMessage: message({
+        messageId: 'record-item-referencing',
+        conversationId: 'record-item-conversation-b',
+        body: `Payment confirmed for ${itemUrl}; transaction TX-2002.`,
+      }),
+      linkedTasks: [],
+      mentionedTasks: [
+        task(
+          inboundNewTaskBodyOf(
+            message({
+              messageId: 'record-item-referenced',
+              conversationId: 'record-item-conversation-a',
+              body: `Payment received for ${itemUrl}; transaction TX-2002.`,
+            }),
+          ),
+        ),
+      ],
+      candidateIssueUrl: null,
+      expectedCommentUrl: taskUrl,
+      expectedIssueUrl: taskUrl,
+      expectedCreateCount: 0,
+    },
+    {
+      name: 'candidate task receives a record instead of the linked task',
+      referencedMessage: message({
+        messageId: 'record-candidate-referenced',
+        conversationId: 'record-candidate-conversation',
+        body: 'Sign-in notice for the candidate routing case.',
+      }),
+      referencingMessage: message({
+        messageId: 'record-candidate-referencing',
+        conversationId: 'record-candidate-conversation',
+        subject: '[Example Company] Notice',
+        body: 'Follow-up notice for the candidate routing case.',
+      }),
+      linkedTasks: [
+        task(
+          inboundNewTaskBodyOf(
+            message({
+              messageId: 'record-candidate-referenced',
+              conversationId: 'record-candidate-conversation',
+              body: 'Sign-in notice for the candidate routing case.',
+            }),
+          ),
+        ),
+      ],
+      mentionedTasks: [
+        task(
+          'Open candidate task for bank-sender@example.test and Example Company.',
+          otherTaskUrl,
+        ),
+      ],
+      candidateIssueUrl: otherTaskUrl,
+      expectedCommentUrl: otherTaskUrl,
+      expectedIssueUrl: otherTaskUrl,
+      expectedCreateCount: 0,
+    },
+    {
+      name: 'unlinked record creates no task and records nowhere',
+      referencedMessage: message({
+        messageId: 'record-unlinked-referenced',
+        conversationId: 'record-unlinked-conversation-a',
+        body: 'Notice without a linked task.',
+      }),
+      referencingMessage: message({
+        messageId: 'record-unlinked-referencing',
+        conversationId: 'record-unlinked-conversation-b',
+        body: 'Same-event notice without a linked task.',
+      }),
+      linkedTasks: [],
+      candidateIssueUrl: null,
+      expectedCommentUrl: createdTaskUrl,
+      expectedIssueUrl: createdTaskUrl,
+      expectedCreateCount: 1,
+    },
+  ];
+
+  it.each(recordSameEventWithoutTaskCases)(
+    'keeps a linked task for a record naming an unresolved same-event message: $name',
+    async (testCase) => {
+      const result = await runWith({
+        messages: [testCase.referencedMessage, testCase.referencingMessage],
+        linkedTasks: testCase.linkedTasks,
+        mentionedTasks: testCase.mentionedTasks,
+        judgements: [
+          {
+            messageId: testCase.referencedMessage.messageId,
+            category: 'ignore',
+          },
+          {
+            messageId: testCase.referencingMessage.messageId,
+            category: 'record',
+            candidateIssueUrl: testCase.candidateIssueUrl,
+            sameEventMessageId: testCase.referencedMessage.messageId,
+          },
+        ],
+      });
+
+      expect(result.createTask).toHaveBeenCalledTimes(
+        testCase.expectedCreateCount,
+      );
+      if (testCase.expectedCommentUrl === null)
+        expect(result.commentOnTask).not.toHaveBeenCalled();
+      else
+        expect(result.commentOnTask).toHaveBeenCalledWith(
+          testCase.expectedCommentUrl,
+          expect.stringContaining(testCase.referencingMessage.body),
+        );
+      expect(result.execution.outcomes).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            messageKey: `gmail:${testCase.referencingMessage.messageId}`,
+            ...(testCase.expectedIssueUrl === null
+              ? {}
+              : { issueUrl: testCase.expectedIssueUrl }),
+          }),
+        ]),
+      );
+    },
+  );
 });
