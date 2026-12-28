@@ -15,12 +15,14 @@ const task = {
   body: 'Open task body',
 };
 
-const searchRunner = (comments: unknown[]) =>
+const searchRunner = (comments: { body: string }[], body: string) =>
   jest.fn(async (_program: string, args: string[]) => {
     if (args.includes('graphql')) {
       return {
         stdout: JSON.stringify({
-          data: { repository: { issue: { userContentEdits: { totalCount: 0 } } } },
+          data: {
+            repository: { issue: { userContentEdits: { totalCount: 0 } } },
+          },
         }),
         stderr: '',
         exitCode: 0,
@@ -28,21 +30,30 @@ const searchRunner = (comments: unknown[]) =>
     }
     if (args.includes('search/issues')) {
       return {
-        stdout: JSON.stringify({ total_count: 1, items: [task] }),
+        stdout: JSON.stringify({ total_count: 1, items: [{ ...task, body }] }),
         stderr: '',
         exitCode: 0,
       };
     }
-    if (args.includes('comments')) {
-      return { stdout: JSON.stringify(comments), stderr: '', exitCode: 0 };
+    if (args.some((arg) => arg.endsWith('/comments'))) {
+      return {
+        stdout: JSON.stringify(
+          comments.map((comment) => ({
+            created_at: '2026-12-25T00:00:00Z',
+            ...comment,
+          })),
+        ),
+        stderr: '',
+        exitCode: 0,
+      };
     }
     return { stdout: '[]', stderr: '', exitCode: 0 };
   });
 
-const repository = (comments: unknown[]) =>
+const repository = (comments: { body: string }[], body: string) =>
   new GhCliInboundTaskRepository(
     {
-      runCommand: searchRunner(comments),
+      runCommand: searchRunner(comments, body),
       spawnInteractive: () => undefined,
     } satisfies LocalCommandRunner,
     'hs-test-login',
@@ -79,7 +90,13 @@ describe('GhCliInboundTaskRepository sent recipient records', () => {
       body: 'Open task body',
       comments: [
         {
-          body: 'Inbound message from recipient@example.com at 2026-12-24T07:18:51Z',
+          body: [
+            'Sender: recipient@example.com',
+            'Sent at (UTC): 2026-12-24T07:18:51Z',
+            'Channel: email',
+            'Conversation id: thread-1',
+            'Subject: Re: Inquiry',
+          ].join('\n'),
         },
       ],
       expected: false,
@@ -91,10 +108,10 @@ describe('GhCliInboundTaskRepository sent recipient records', () => {
       expected: true,
     },
   ])('$name', async ({ body, comments, expected }) => {
-    const result = await repository(comments).searchOpenTasksMentioningSentMessages(
-      'example/tasks',
-      [sentMessage],
-    );
+    const result = await repository(
+      comments,
+      body,
+    ).searchOpenTasksMentioningSentMessages('example/tasks', [sentMessage]);
 
     expect(result).toEqual(
       expected
@@ -103,7 +120,6 @@ describe('GhCliInboundTaskRepository sent recipient records', () => {
               issueUrl: task.html_url,
               title: task.title,
               body,
-              summary: body,
             },
           ]
         : [],
