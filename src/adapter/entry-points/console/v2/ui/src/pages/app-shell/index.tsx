@@ -7,6 +7,7 @@ import {
 import { dexieOpenLocalStore } from '../../adapter/repository/dexieLocalStore';
 import { DexieLocalStoreDatabase } from '../../adapter/repository/dexieLocalStoreDatabase';
 import { createDexieProjectPreparationLimitRepository } from '../../adapter/repository/dexieProjectPreparationLimitRepository';
+import { createHttpServerGateway } from '../../adapter/repository/httpServerGateway';
 import { useRejectedOperationCount } from '../../adapter/repository/useRejectedOperationCount';
 import { parseConsoleVersionPreference } from '../../domain/ConsoleVersion';
 import type { Project } from '../../domain/Project';
@@ -24,8 +25,10 @@ import {
 } from '../../usecase/consoleProjectTimerStart';
 import { decideConsoleVersionStartupRedirect } from '../../usecase/consoleVersionStartupRedirect';
 import { pendingOperationCreate } from '../../usecase/pendingOperationCreate';
+import { pendingOperationSendQueue } from '../../usecase/pendingOperationSendQueue';
 import { projectPreparationLimitListRead } from '../../usecase/projectPreparationLimitListRead';
 import { projectPreparationLimitUpdate } from '../../usecase/projectPreparationLimitUpdate';
+import { screenSnapshotReload } from '../../usecase/screenSnapshotReload';
 import { switchConsoleVersion } from '../../usecase/switchConsoleVersion';
 import { ConsoleHeader } from './adapter/presentation/ConsoleHeader';
 import {
@@ -111,6 +114,25 @@ export const AppShell = () => {
   const [createTaskNameWithOwner, setCreateTaskNameWithOwner] = useState<
     string | null
   >(null);
+  const sendPendingOperations = async () => {
+    if (!localStore || pjcode === '') return null;
+    try {
+      const result = await pendingOperationSendQueue({
+        localStore: localStore.repositories,
+        serverGateway: createHttpServerGateway({
+          baseUrl: window.location.origin,
+          fetch: window.fetch.bind(window),
+        }),
+      })(pjcode);
+      await screenSnapshotReload({
+        localStore: localStore.repositories,
+        clock: { now: () => new Date() },
+      })({ pjcode, screenUrl });
+      return result;
+    } catch {
+      return null;
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -219,12 +241,9 @@ export const AppShell = () => {
   }, [timerStart]);
 
   const saveTimerSettings = async (settings: TimerSettings) => {
-    window.localStorage.setItem(
-      'tdpm-timer-settings',
-      JSON.stringify(settings),
-    );
     setTimerSettings(settings);
     if (localStore && pjcode !== '') {
+      const operationId = crypto.randomUUID();
       await pendingOperationCreate({
         localStore: localStore.repositories,
         clock: { now: () => new Date() },
@@ -232,12 +251,18 @@ export const AppShell = () => {
         pjcode,
         screenUrl,
         draft: {
-          operationId: crypto.randomUUID(),
+          operationId,
           projectItemId: null,
           kind: 'TimerSettings',
           value: settings,
         },
       });
+      const sendResult = await sendPendingOperations();
+      if (sendResult?.appliedOperationIds.includes(operationId))
+        window.localStorage.setItem(
+          'tdpm-timer-settings',
+          JSON.stringify(settings),
+        );
     }
   };
 
@@ -266,18 +291,23 @@ export const AppShell = () => {
     const result = validatePreparingLimitInput(raw);
     if (!result.ok) return result;
     if (!localStore || pjcode === '') return { ok: true as const };
+    const previousPreparingLimit = preparingLimit;
+    const operationId = crypto.randomUUID();
     await projectPreparationLimitUpdate({
       pendingOperationRepository:
         localStore.repositories.pendingOperationRepository,
       clock: { now: () => new Date() },
     })([
       {
-        operationId: crypto.randomUUID(),
+        operationId,
         pjcode,
         maximumPreparingIssuesCount: result.value,
       },
     ]);
     setPreparingLimit(result.value);
+    const sendResult = await sendPendingOperations();
+    if (sendResult?.rejectedOperationIds.includes(operationId))
+      setPreparingLimit(previousPreparingLimit);
     return { ok: true as const };
   };
 
@@ -291,6 +321,7 @@ export const AppShell = () => {
     if (!localStore || createTaskNameWithOwner === null || pjcode === '') {
       return { ok: false as const, reason: 'Project data is not available.' };
     }
+    const operationId = crypto.randomUUID();
     await pendingOperationCreate({
       localStore: localStore.repositories,
       clock: { now: () => new Date() },
@@ -298,7 +329,7 @@ export const AppShell = () => {
       pjcode,
       screenUrl,
       draft: {
-        operationId: crypto.randomUUID(),
+        operationId,
         projectItemId: null,
         kind: 'CreateIssue',
         value: {
@@ -311,6 +342,7 @@ export const AppShell = () => {
         },
       },
     });
+    await sendPendingOperations();
     return { ok: true as const };
   };
 
