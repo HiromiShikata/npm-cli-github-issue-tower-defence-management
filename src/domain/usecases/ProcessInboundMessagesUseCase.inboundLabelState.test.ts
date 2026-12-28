@@ -62,7 +62,7 @@ describe('ProcessInboundMessagesUseCase no-reply label persistence', () => {
     };
     const triageRepository: InboundTriageRepository = {
       runTriage: async () => ({
-        rawText: '{"judgements":[]}',
+        rawText: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
         inputTokens: 1,
         outputTokens: 1,
       }),
@@ -70,7 +70,7 @@ describe('ProcessInboundMessagesUseCase no-reply label persistence', () => {
     const workNeedGate: ProcessInboundMessagesDependencies['workNeedGate'] = {
       repository: {
         judge: (async () => ({
-          text: '{"workNeeded":false,"duty":null,"reason":"not needed"}',
+          text: '{"workNeeded":true,"duty":"inbound","reason":"needs triage"}',
           inputTokens: 1,
           outputTokens: 1,
           latencyMs: 0,
