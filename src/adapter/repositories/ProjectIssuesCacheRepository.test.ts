@@ -16,10 +16,12 @@ jest.mock('ky', () => ({
 
 import { mock } from 'jest-mock-extended';
 import {
+  ProjectIssuesCacheDependencies,
   ProjectIssuesCacheRepository,
   deserializeItemUpdatedAtByItemId,
   deserializeStoryOptions,
 } from './ProjectIssuesCacheRepository';
+import { withInMemoryPendingPatches } from './projectIssuesCacheTestHelper';
 import { Issue } from '../../domain/entities/Issue';
 import { GraphqlProjectRepository } from './GraphqlProjectRepository';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
@@ -76,30 +78,30 @@ const savedStoryOptions: FieldOption[] = [
 
 const buildSharedCache = (): Pick<
   LocalStorageCacheRepository,
-  'getLatest' | 'set' | 'getSingle' | 'setSingle' | 'withLock'
-> => {
+  'getLatest' | 'set'
+> &
+  ProjectIssuesCacheDependencies => {
   const store = new Map<string, unknown>();
   return {
     getLatest: async () => null,
     set: async () => undefined,
-    getSingle: async (key: string) => store.get(key) ?? null,
-    setSingle: async (key: string, value: unknown) => {
-      store.set(key, value);
-    },
-    withLock: async (_key, fn) => fn(),
+    ...withInMemoryPendingPatches({
+      getSingle: async (key: string) => store.get(key) ?? null,
+      setSingle: async (key: string, value: unknown) => {
+        store.set(key, value);
+      },
+      withLock: async (_key, fn) => fn(),
+    }),
   };
 };
 
 const wait = (milliseconds: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-const buildRacyCacheWithRealLock = (): Pick<
-  LocalStorageCacheRepository,
-  'getSingle' | 'setSingle' | 'withLock'
-> => {
+const buildRacyCacheWithRealLock = (): ProjectIssuesCacheDependencies => {
   const store = new Map<string, string>();
   const lockTailByKey = new Map<string, Promise<unknown>>();
-  return {
+  return withInMemoryPendingPatches({
     getSingle: async (key: string) => {
       await wait(20);
       const stored = store.get(key);
@@ -123,14 +125,11 @@ const buildRacyCacheWithRealLock = (): Pick<
       );
       return runResult;
     },
-  };
+  });
 };
 
 const buildIssueRepository = (
-  cache: Pick<
-    LocalStorageCacheRepository,
-    'getSingle' | 'setSingle' | 'withLock'
-  >,
+  cache: ProjectIssuesCacheDependencies,
   localStorageRepository: LocalStorageRepository,
 ): ApiV3CheerioRestIssueRepository =>
   new ApiV3CheerioRestIssueRepository(
@@ -145,10 +144,7 @@ const buildIssueRepository = (
   );
 
 const seedCache = async (
-  cache: Pick<
-    LocalStorageCacheRepository,
-    'getSingle' | 'setSingle' | 'withLock'
-  >,
+  cache: ProjectIssuesCacheDependencies,
 ): Promise<void> => {
   await new ProjectIssuesCacheRepository(cache).write(projectId, {
     lastFetchedAt: '2026-01-01T00:00:00.000Z',
@@ -313,7 +309,9 @@ describe('ProjectIssuesCacheRepository storyIssueUrlByOptionName', () => {
       },
       withLock: async (_key, fn) => fn(),
     };
-    const repo = new ProjectIssuesCacheRepository(legacyCache);
+    const repo = new ProjectIssuesCacheRepository(
+      withInMemoryPendingPatches(legacyCache),
+    );
 
     const result = await repo.read(projectId);
 
@@ -365,7 +363,9 @@ describe('ProjectIssuesCacheRepository itemUpdatedAtByItemId', () => {
       },
       withLock: async (_key, fn) => fn(),
     };
-    const repo = new ProjectIssuesCacheRepository(legacyCache);
+    const repo = new ProjectIssuesCacheRepository(
+      withInMemoryPendingPatches(legacyCache),
+    );
 
     const result = await repo.read(projectId);
 
@@ -480,7 +480,9 @@ describe('ProjectIssuesCacheRepository storyOptions', () => {
       },
       withLock: async (_key, fn) => fn(),
     };
-    const repo = new ProjectIssuesCacheRepository(legacyCache);
+    const repo = new ProjectIssuesCacheRepository(
+      withInMemoryPendingPatches(legacyCache),
+    );
 
     const result = await repo.read(projectId);
 
