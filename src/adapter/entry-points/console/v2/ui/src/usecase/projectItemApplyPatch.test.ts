@@ -615,7 +615,10 @@ describe('projectItemApplyPatch', () => {
       [...expectedStoryOptionIds].sort(),
     );
     expect(stories).toContainEqual(
-      expect.objectContaining({ storyOptionId: 'story-real', name: 'New story' }),
+      expect.objectContaining({
+        storyOptionId: 'story-real',
+        name: 'New story',
+      }),
     );
   });
 

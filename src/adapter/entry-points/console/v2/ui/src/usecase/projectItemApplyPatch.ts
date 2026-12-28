@@ -1,5 +1,8 @@
 import type { Project } from '../domain/Project';
-import { reconcileProjectItemsWithServer } from '../domain/SyncReconciliation';
+import {
+  offlineStoryOptionIdsNoLongerPending,
+  reconcileProjectItemsWithServer,
+} from '../domain/SyncReconciliation';
 import type { Clock } from './adapter-interface/clock';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import type { ServerGateway } from './adapter-interface/serverGateway';
@@ -103,6 +106,11 @@ export const projectItemApplyPatch =
     );
     const pendingOperations =
       await localStore.pendingOperationRepository.listByProject(pjcode);
+    const localStories = await localStore.storyRepository.listByProject(pjcode);
+    const offlineStoryOptionIdsToDelete = offlineStoryOptionIdsNoLongerPending(
+      localStories,
+      pendingOperations,
+    );
     const reconciledUpsertedItems = reconcileProjectItemsWithServer(
       upsertedItems,
       pendingOperations,
@@ -118,7 +126,10 @@ export const projectItemApplyPatch =
       upserts: reconciledUpsertedItems,
       deletedProjectItemIds,
       storyUpserts,
-      deletedStoryOptionIds,
+      deletedStoryOptionIds: [
+        ...deletedStoryOptionIds,
+        ...offlineStoryOptionIdsToDelete,
+      ],
       cursor: {
         pjcode,
         revision: result.latestRevision,

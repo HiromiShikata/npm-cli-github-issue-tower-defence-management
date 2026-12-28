@@ -1,5 +1,6 @@
 import { PROJECT_TARGETED_PENDING_OPERATION_KINDS } from '../../../../../domain/PendingOperation';
 import type { ProjectItem } from '../../../../../domain/ProjectItem';
+import { OFFLINE_STORY_OPTION_ID_PREFIX } from '../../../../../domain/SyncReconciliation';
 import type { Clock } from '../../../../../usecase/adapter-interface/clock';
 import type { LocalStoreRepositories } from '../../../../../usecase/adapter-interface/localStoreRepositories';
 import type { PendingOperationDraft } from '../../../../../usecase/pendingOperationCreate';
@@ -33,7 +34,7 @@ const applyLocalStoryChange = async (
     await localStore.storyRepository.replaceAll(pjcode, [
       ...stories,
       {
-        storyOptionId: `pending-story-${draft.operationId}`,
+        storyOptionId: `${OFFLINE_STORY_OPTION_ID_PREFIX}${draft.operationId}`,
         name: draft.value.storyName,
         color: draft.value.color,
         description: '',
