@@ -1746,6 +1746,113 @@ describe('company name of a callback voicemail', () => {
     ]);
   });
 
+  it('uses an exact sender address when no task recorded the subject code', () => {
+    const input = message({
+      senderAddress: 'person@sample.example',
+      subject: 'Invoice INV20261201',
+    });
+    expect(
+      counterpartyRecordOwnerIssueUrls(
+        input,
+        [
+          {
+            ...task('206', '2026-12-24T07:00:00Z', {
+              kind: 'emailAddress',
+              value: 'person@sample.example',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: {
+                  kind: 'emailAddress',
+                  value: 'person@sample.example',
+                },
+                recordedAtIso: '2026-12-24T07:00:00Z',
+                recipientAddress: 'person@sample.example',
+              },
+            ],
+          },
+        ],
+        ownDomains,
+      ),
+    ).toEqual(['https://github.com/example/tasks/issues/206']);
+  });
+
+  it('ranks a domain record with another address when no task recorded the subject code', () => {
+    const input = message({
+      senderAddress: 'person@sample.example',
+      subject: 'Invoice INV20261201',
+    });
+    expect(
+      counterpartyRecordCandidatesOf(
+        input,
+        [
+          {
+            ...task('207', '2026-12-24T07:00:00Z', {
+              kind: 'emailDomain',
+              value: 'sample.example',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'emailDomain', value: 'sample.example' },
+                recordedAtIso: '2026-12-24T07:00:00Z',
+                recipientAddress: 'other@sample.example',
+              },
+            ],
+          },
+        ],
+        ownDomains,
+      ),
+    ).toEqual([
+      {
+        issueUrl: 'https://github.com/example/tasks/issues/207',
+        sendRecordRank: 'latestBeforeReceipt',
+      },
+    ]);
+  });
+
+  it('ignores a subject code recorded after receipt', () => {
+    const input = message({
+      senderAddress: 'person@sample.example',
+      subject: 'Invoice INV20261201',
+    });
+    expect(
+      counterpartyRecordOwnerIssueUrls(
+        input,
+        [
+          {
+            ...task('208', '2026-12-24T07:00:00Z', {
+              kind: 'emailAddress',
+              value: 'person@sample.example',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: {
+                  kind: 'emailAddress',
+                  value: 'person@sample.example',
+                },
+                recordedAtIso: '2026-12-24T07:00:00Z',
+                recipientAddress: 'person@sample.example',
+              },
+            ],
+          },
+          {
+            ...task('209', '2026-12-24T08:00:01Z', {
+              kind: 'dealCode',
+              value: 'INV20261201',
+            }),
+            recordedCounterpartyKeys: [
+              {
+                key: { kind: 'dealCode', value: 'INV20261201' },
+                recordedAtIso: '2026-12-24T08:00:01Z',
+              },
+            ],
+          },
+        ],
+        ownDomains,
+      ),
+    ).toEqual(['https://github.com/example/tasks/issues/208']);
+  });
+
   it('keeps an exact-domain record without an address as a ranked candidate', () => {
     expect(
       counterpartyRecordCandidatesOf(
