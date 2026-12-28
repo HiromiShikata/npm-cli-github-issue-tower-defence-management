@@ -299,6 +299,36 @@ describe('HandleScheduledEventUseCaseHandler', () => {
     mockLoadWorkflowImprovementIssueUrl.mockReturnValue(null);
   });
 
+  it('passes the configured excluded repositories to the scheduled-event use case', async () => {
+    jest.mocked(fs.readFileSync).mockReturnValue(
+      YAML.stringify({
+        ...validConfig,
+        queryToAddProjectExcludedRepositories: ['Example-Org/excluded-repo'],
+      }),
+    );
+
+    await new HandleScheduledEventUseCaseHandler().handle('config.yml', false);
+
+    expect(capturedRunInputs[0][0]).toMatchObject({
+      queryToAddProjectExcludedRepositories: ['Example-Org/excluded-repo'],
+    });
+  });
+
+  it('rejects an invalid excluded repository value before running the use case', async () => {
+    const invalidValue = 'Example Org/excluded-repo';
+    jest.mocked(fs.readFileSync).mockReturnValue(
+      YAML.stringify({
+        ...validConfig,
+        queryToAddProjectExcludedRepositories: [invalidValue],
+      }),
+    );
+
+    await expect(
+      new HandleScheduledEventUseCaseHandler().handle('config.yml', false),
+    ).rejects.toThrow(invalidValue);
+    expect(mockRun).not.toHaveBeenCalled();
+  });
+
   it('should throw when required credential fields are missing from config', async () => {
     jest.mocked(fs.readFileSync).mockReturnValue(YAML.stringify({}));
     const handler = new HandleScheduledEventUseCaseHandler();

@@ -30,6 +30,7 @@ import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskR
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
 import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
+import { readInboundOwnMailboxDomains } from './inboundOperations';
 
 export type IngestInboundMessagesOptions = {
   configFilePath: string;
@@ -268,6 +269,7 @@ export const ingestInboundMessages = async (
     releaseNewTaskReservation,
     onBeforeProcessedMark: recordOwedGmailLabels,
     ownDomains: mailboxDomain === null ? [] : [mailboxDomain],
+    ownMailboxDomains: readInboundOwnMailboxDomains(options.configFilePath),
   });
   return {
     ...result,

@@ -8,6 +8,7 @@ import { createNodeFsConsoleChangeLogRepository } from './v2/server/adapter/repo
 import { createNodeFsConsoleDurableFileSystem } from './v2/server/adapter/repository/nodeFsConsoleDurableFileSystem';
 import { createNodeFsConsoleProjectItemRecordRepository } from './v2/server/adapter/repository/nodeFsConsoleProjectItemRecordRepository';
 import { createNodeFsConsoleStoryRecordRepository } from './v2/server/adapter/repository/nodeFsConsoleStoryRecordRepository';
+import { createNodeFsConsoleProjectRecordRepository } from './v2/server/adapter/repository/nodeFsConsoleProjectRecordRepository';
 import { createLocalStorageCacheConsoleProjectItemSource } from './v2/server/adapter/repository/localStorageCacheConsoleProjectItemSource';
 import { consoleChangeLogReadChangesAfter } from './v2/server/usecase/consoleChangeLogReadChangesAfter';
 import { consoleChangeLogReadFullSnapshot } from './v2/server/usecase/consoleChangeLogReadFullSnapshot';
@@ -207,6 +208,10 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
               fileSystem: createNodeFsConsoleDurableFileSystem(),
             }),
           storyRecordRepository: createNodeFsConsoleStoryRecordRepository({
+            baseDirectory: input.v2.changeLogBaseDirectory,
+            fileSystem: createNodeFsConsoleDurableFileSystem(),
+          }),
+          projectRecordRepository: createNodeFsConsoleProjectRecordRepository({
             baseDirectory: input.v2.changeLogBaseDirectory,
             fileSystem: createNodeFsConsoleDurableFileSystem(),
           }),

@@ -12,6 +12,7 @@ export type InboundMessage = {
   subject: string;
   body: string;
   autoSubmitted?: string;
+  hasSenderUnsubscribeHeader?: boolean;
   originalHeaderText?: string;
   labelIds: string[];
   isSentByMailbox: boolean;
@@ -19,6 +20,9 @@ export type InboundMessage = {
   directMessageSpaceName?: string;
   chatSpaceName?: string;
 };
+
+export type CounterpartySendRecordRank =
+  'latestBeforeReceipt' | 'earlierBeforeReceipt';
 
 export type CandidateTask = {
   issueUrl: string;
@@ -31,7 +35,10 @@ export type CandidateTask = {
   matchedKeys?: string[];
   waitsForSenderFollowUp?: boolean;
   waitsForCounterpartyFollowUp?: boolean;
+  recipientRecordedSentMessageIds?: string[];
   mentionExcerpts?: string[];
+  labels?: string[];
+  counterpartySendRecordRank?: CounterpartySendRecordRank;
 };
 
 export type InboundTaskCommentLookupFailure = {

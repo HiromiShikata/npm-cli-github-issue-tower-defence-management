@@ -384,6 +384,27 @@ export const runWakeInboundRecordedIssues = async (
     dryRun: options.dryRun,
   });
 };
+const readInboundMailboxAddress = (
+  configFilePath: string,
+): string | undefined => {
+  const document: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf8'));
+  if (!isRecord(document) || !isRecord(document.inboundMessageIngest))
+    return undefined;
+  const serve = document.inboundMessageIngest.serve;
+  if (!isRecord(serve) || !isRecord(serve.gmail)) return undefined;
+  return typeof serve.gmail.mailboxAddress === 'string'
+    ? serve.gmail.mailboxAddress
+    : undefined;
+};
+
+export const readInboundOwnMailboxDomains = (
+  configFilePath: string,
+): string[] => {
+  const mailboxAddress = readInboundMailboxAddress(configFilePath);
+  return mailboxAddress === undefined
+    ? []
+    : [mailboxAddress.split('@').at(-1) ?? ''];
+};
 export const runInboundTriageCheck = async (
   options: {
     configFilePath: string;

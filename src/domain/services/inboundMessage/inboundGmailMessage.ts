@@ -143,6 +143,11 @@ export const gmailMessageToInboundMessage = (
   const autoSubmittedHeader = h.find(
     (headerValue) => headerValue.name.toLowerCase() === 'auto-submitted',
   );
+  const hasSenderUnsubscribeHeader = h.some(
+    (headerValue) =>
+      headerValue.name.toLowerCase() === 'list-unsubscribe' &&
+      !headerValue.value.toLowerCase().includes('googlegroups'),
+  );
   return {
     messageId: m.id,
     channel: 'gmail',
@@ -158,6 +163,9 @@ export const gmailMessageToInboundMessage = (
       ? {}
       : { autoSubmitted: autoSubmittedHeader.value.trim() }),
     ...(originalHeaderText === undefined ? {} : { originalHeaderText }),
+    ...(hasSenderUnsubscribeHeader
+      ? { hasSenderUnsubscribeHeader: true as const }
+      : {}),
     ...(chatSpaceName === undefined ? {} : { chatSpaceName }),
   };
 };

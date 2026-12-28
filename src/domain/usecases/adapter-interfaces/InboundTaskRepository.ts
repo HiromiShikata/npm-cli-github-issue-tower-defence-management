@@ -4,6 +4,11 @@ import type {
   RecentInboundTaskSearchResult,
 } from '../../entities/inboundMessage/InboundMessage';
 import type { SentMessage } from '../../services/inboundMessage/inboundSentMessageOwner';
+import type {
+  CounterpartyKey,
+  CounterpartyRecordTask,
+} from '../../services/inboundMessage/inboundCounterpartyKey';
+import type { InboundTaskText } from '../../entities/inboundMessage/InboundTaskText';
 
 export type InboundTaskSearchScope = {
   taskRepository: string;
@@ -20,6 +25,7 @@ export type InboundTaskSearchOptions = {
 };
 
 export interface InboundTaskRepository {
+  findTaskTextByIssueUrl?(issueUrl: string): Promise<InboundTaskText | null>;
   beginSearchCycle?(): void;
   endSearchCycle?(): void;
   searchOpenTasksMentioning(
@@ -47,6 +53,11 @@ export interface InboundTaskRepository {
     searchScope: InboundTaskSearchScope,
     senderAddress: string,
   ): Promise<CandidateTask[]>;
+  searchOpenTasksRecordingCounterpartyKeys?(
+    taskRepository: string,
+    keys: readonly CounterpartyKey[],
+    ownDomains: readonly string[],
+  ): Promise<CounterpartyRecordTask[]>;
   searchOpenTasksMentioningSentMessages?(
     searchScope: InboundTaskSearchScope,
     sentMessages: SentMessage[],

@@ -4,6 +4,7 @@ import { SearchedIssue } from '../entities/SearchedIssue';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { Member } from '../entities/Member';
 import {
+  isExcludedFromQueryToAddProject,
   issueAddableByProjectScope,
   ProjectRepositoryScope,
 } from '../services/projectRepositoryScope';
@@ -27,6 +28,8 @@ export class AssignNoAssigneeIssueToManagerUseCase {
     projectToAddSearchedIssues?: Project | null;
     queryToAddProjectEnabled?: boolean | null;
     queryToAddProject?: string | null;
+    queryToAddProjectExcludedRepositories?: string[] | null;
+    queryToAddProjectExcludedAuthors?: string[] | null;
     queryToAddManagerAssignedIssues?: string | null;
     addManagerAssignedIssuesFromAnyAuthor?: boolean | null;
     projectScope?: ProjectRepositoryScope | null;
@@ -75,9 +78,14 @@ export class AssignNoAssigneeIssueToManagerUseCase {
       return;
     }
     const searchedIssues = await this.searchIssues(query);
+    const excluded = {
+      repositories: input.queryToAddProjectExcludedRepositories ?? [],
+      authors: input.queryToAddProjectExcludedAuthors ?? [],
+    };
     for (const searchedIssue of searchedIssues) {
       if (
         projectItemUrls.has(searchedIssue.url) ||
+        isExcludedFromQueryToAddProject(searchedIssue, excluded) ||
         !isAssignable(searchedIssue)
       ) {
         continue;

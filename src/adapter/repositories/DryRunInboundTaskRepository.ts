@@ -9,6 +9,11 @@ import type {
   InboundTaskSearchScope,
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
+import type {
+  CounterpartyKey,
+  CounterpartyRecordTask,
+} from '../../domain/services/inboundMessage/inboundCounterpartyKey';
+import type { InboundTaskText } from '../../domain/entities/inboundMessage/InboundTaskText';
 export class DryRunInboundTaskRepository implements InboundTaskRepository {
   private readonly reader: InboundTaskRepository;
   private readonly intendedActions: string[];
@@ -18,6 +23,11 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
   }) {
     this.reader = input.reader;
     this.intendedActions = input.intendedActions;
+  }
+  findTaskTextByIssueUrl(issueUrl: string): Promise<InboundTaskText | null> {
+    if (this.reader.findTaskTextByIssueUrl === undefined)
+      return Promise.resolve(null);
+    return this.reader.findTaskTextByIssueUrl(issueUrl);
   }
   searchOpenTasksMentioning(
     searchScope: InboundTaskSearchScope,
@@ -79,6 +89,19 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     return this.reader.searchOpenTasksRecordingSender(
       searchScope,
       senderAddress,
+    );
+  }
+  searchOpenTasksRecordingCounterpartyKeys(
+    taskRepository: string,
+    keys: readonly CounterpartyKey[],
+    ownDomains: readonly string[],
+  ): Promise<CounterpartyRecordTask[]> {
+    if (this.reader.searchOpenTasksRecordingCounterpartyKeys === undefined)
+      return Promise.resolve([]);
+    return this.reader.searchOpenTasksRecordingCounterpartyKeys(
+      taskRepository,
+      keys,
+      ownDomains,
     );
   }
   searchOpenTasksMentioningSentMessages(
