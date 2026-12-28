@@ -201,6 +201,26 @@ describe('inbound work-need gate prompt builders', () => {
         .replace('{body}', 'あ'.repeat(2000)),
     );
   });
+
+  it('asks for a category of record or ignore in the JSON reply when workNeeded is false', () => {
+    const prompt = buildInboundWorkNeedGateUserPrompt({
+      sender: 'sender@example.com',
+      subject: 'Sample subject',
+      body: 'Sample body',
+    });
+    const jsonLine = prompt
+      .split('\n')
+      .find((line) => line.startsWith('JSON だけを返してください:'));
+
+    expect(prompt).toContain('"category"');
+    expect(prompt).toContain('"record"');
+    expect(prompt).toContain('"ignore"');
+    expect(jsonLine).toBeDefined();
+    expect(jsonLine).toContain('"category"');
+    expect(jsonLine).toContain('"record"');
+    expect(jsonLine).toContain('"ignore"');
+    expect(jsonLine).toContain('false');
+  });
 });
 
 describe('parseInboundWorkNeedGateReply', () => {
