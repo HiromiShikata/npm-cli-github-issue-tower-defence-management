@@ -55,6 +55,41 @@ export class LocalStorageRepository {
       throw err;
     }
   };
+  tryHardLinkExclusive?: (sourcePath: string, targetPath: string) => boolean = (
+    sourcePath: string,
+    targetPath: string,
+  ): boolean => {
+    try {
+      fs.linkSync(sourcePath, targetPath);
+      return true;
+    } catch (err) {
+      if (isErrorWithCode(err, 'EEXIST')) return false;
+      throw err;
+    }
+  };
+  isProcessAlive?: (pid: number) => boolean = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (err) {
+      if (isErrorWithCode(err, 'EPERM')) return true;
+      if (isErrorWithCode(err, 'ESRCH')) return false;
+      throw err;
+    }
+  };
+  readProcessStartTime?: (pid: number) => string | null = (
+    pid: number,
+  ): string | null => {
+    try {
+      const stat = readFileUtf8(`/proc/${pid}/stat`);
+      const closingParenthesis = stat.lastIndexOf(')');
+      if (closingParenthesis < 0) return null;
+      const fields = stat.slice(closingParenthesis + 2).split(' ');
+      return fields[19] ?? null;
+    } catch {
+      return null;
+    }
+  };
   statMtimeMs = (path: string): number | null => {
     try {
       return fs.statSync(path).mtimeMs;

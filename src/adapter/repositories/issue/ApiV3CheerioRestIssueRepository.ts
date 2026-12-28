@@ -1232,7 +1232,16 @@ export class ApiV3CheerioRestIssueRepository
     readonly localStorageCacheRepository: Pick<
       LocalStorageCacheRepository,
       'getSingle' | 'setSingle' | 'withLock'
-    >,
+    > &
+      Partial<
+        Pick<
+          LocalStorageCacheRepository,
+          | 'tryWithLock'
+          | 'appendPendingPatch'
+          | 'listPendingPatches'
+          | 'removePendingPatches'
+        >
+      >,
     readonly projectRepository: Pick<ProjectRepository, 'getProject'>,
     readonly dateRepository: DateRepository,
     readonly localStorageRepository: LocalStorageRepository,
@@ -2887,6 +2896,21 @@ export class ApiV3CheerioRestIssueRepository
     });
   };
 
+  private findPreviousStatus = async (
+    projectId: string,
+    itemId: string,
+  ): Promise<Pick<Issue, 'status'> | undefined> => {
+    const cached = await this.projectIssuesCacheRepository.read(projectId);
+    const cachedIssue = cached?.issues.find((i) => i.itemId === itemId);
+    const storedStatus = this.getAllIssuesRefreshMemo
+      .get(projectId)
+      ?.statusByItemId.get(itemId);
+    return (
+      cachedIssue ??
+      (storedStatus === undefined ? undefined : { status: storedStatus })
+    );
+  };
+
   // Mirrors a successful single-item field write into the in-process memo and
   // the on-disk project issues cache, so later reads see the written value
   // instead of the value fetched before the write.
@@ -2897,35 +2921,30 @@ export class ApiV3CheerioRestIssueRepository
       | IssueFieldsPatch
       | ((previous: Pick<Issue, 'status'> | undefined) => IssueFieldsPatch),
   ): Promise<void> => {
-    await this.projectIssuesCacheRepository.withLock(projectId, async () => {
-      const cached = await this.projectIssuesCacheRepository.read(projectId);
-      const cachedIssue = cached?.issues.find((i) => i.itemId === itemId);
-      const memoized = this.getAllIssuesRefreshMemo.get(projectId);
-      const storedStatus = memoized?.statusByItemId.get(itemId);
-      const previous: Pick<Issue, 'status'> | undefined =
-        cachedIssue ??
-        (storedStatus === undefined ? undefined : { status: storedStatus });
-      const resolvedPatch =
-        typeof patch === 'function' ? patch(previous) : patch;
-      if (memoized && resolvedPatch.status !== undefined) {
+    const previous: Pick<Issue, 'status'> | undefined =
+      typeof patch === 'function'
+        ? await this.findPreviousStatus(projectId, itemId)
+        : undefined;
+    const resolvedPatch = typeof patch === 'function' ? patch(previous) : patch;
+    const memoized = this.getAllIssuesRefreshMemo.get(projectId);
+    if (memoized) {
+      if (resolvedPatch.status !== undefined) {
         memoized.statusByItemId.set(itemId, resolvedPatch.status);
       }
-      if (memoized) {
-        this.getAllIssuesRefreshMemo.set(projectId, {
-          ...memoized,
-          issues: memoized.issues.map((memoizedIssue) =>
-            memoizedIssue.itemId === itemId
-              ? { ...memoizedIssue, ...resolvedPatch }
-              : memoizedIssue,
-          ),
-        });
-      }
-      if (cached === null || cachedIssue === undefined) {
-        return;
-      }
-      Object.assign(cachedIssue, resolvedPatch);
-      await this.projectIssuesCacheRepository.write(projectId, cached);
-    });
+      this.getAllIssuesRefreshMemo.set(projectId, {
+        ...memoized,
+        issues: memoized.issues.map((memoizedIssue) =>
+          memoizedIssue.itemId === itemId
+            ? { ...memoizedIssue, ...resolvedPatch }
+            : memoizedIssue,
+        ),
+      });
+    }
+    await this.projectIssuesCacheRepository.patchIssueFields(
+      projectId,
+      itemId,
+      resolvedPatch,
+    );
   };
 
   updateLabels = (issue: Issue, labels: Issue['labels']): Promise<void> => {
