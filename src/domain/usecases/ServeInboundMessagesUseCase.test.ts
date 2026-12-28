@@ -4586,6 +4586,121 @@ describe('ServeInboundMessagesUseCase', () => {
     expect(processed.size).toBe(1);
   });
 
+  describe('overlapping delivery cycles that list the same message', () => {
+    const settleAsyncWork = async (): Promise<void> => {
+      for (let index = 0; index < 20; index += 1)
+        await new Promise<void>((resolve) => setImmediate(resolve));
+    };
+    const deferredValue = <T>(): {
+      promise: Promise<T>;
+      resolve: (value: T) => void;
+    } => {
+      let resolve: (value: T) => void = () => undefined;
+      const promise = new Promise<T>((done) => {
+        resolve = done;
+      });
+      return { promise, resolve };
+    };
+
+    it.each([
+      { source: 'gmail' as const, failFirstProcessing: false },
+      { source: 'gmail' as const, failFirstProcessing: true },
+      { source: 'chat' as const, failFirstProcessing: false },
+      { source: 'chat' as const, failFirstProcessing: true },
+    ])(
+      'processes the message once and acknowledges both deliveries only after success ($source, failFirstProcessing=$failFirstProcessing)',
+      async ({ source, failFirstProcessing }) => {
+        const notification = (
+          historyId: string,
+          ackId: string,
+        ): InboundPushDelivery => ({
+          ...delivery({ emailAddress: 'u', historyId }),
+          ackId,
+        });
+        const chatNotification = (ackId: string): InboundPushDelivery => ({
+          ...delivery({
+            message: {
+              name: 'm1',
+              sender: { name: 'users/2' },
+              createTime: '2026-12-13T00:00:00Z',
+              text: 'message',
+            },
+          }),
+          ackId,
+        });
+        const deliveryFor = (ackId: string): InboundPushDelivery =>
+          source === 'gmail'
+            ? notification(ackId === 'ack-d1' ? '5' : '6', ackId)
+            : chatNotification(ackId);
+        const processed: string[] = [];
+        const processStarted = deferredValue<void>();
+        const releaseProcessing = deferredValue<void>();
+        let executeCalls = 0;
+        const execute = jest.fn(
+          async ({ messages }: { messages: InboundMessage[] }) => {
+            executeCalls += 1;
+            const callNumber = executeCalls;
+            processStarted.resolve();
+            await releaseProcessing.promise;
+            if (failFirstProcessing && callNumber === 1)
+              throw new Error('triage crashed');
+            processed.push(...messages.map((m) => m.messageId));
+            return {
+              outcomes: messages.map((m) => ({
+                messageKey: `${m.channel}:${m.messageId}`,
+                outcome: 'ignored',
+              })),
+              triageUsages: [],
+            };
+          },
+        );
+        const { deps, acked } = dependencies({
+          processMessages: { execute },
+          gmailApi: {
+            ...dependencies().deps.gmailApi,
+            getMessage: jest.fn(async (messageId: string) =>
+              gmailResource({ id: messageId }),
+            ),
+          },
+        });
+        const useCase = new ServeInboundMessagesUseCase(deps);
+        const runDelivery = (d: InboundPushDelivery): Promise<void> =>
+          source === 'gmail'
+            ? useCase.handleGmailDeliveries([d])
+            : useCase.handleChatDeliveries([d]);
+
+        const first = runDelivery(deliveryFor('ack-d1'));
+        await processStarted.promise;
+        const second = runDelivery(deliveryFor('ack-d2'));
+        await settleAsyncWork();
+        expect(executeCalls).toBe(1);
+        expect(acked).toEqual([]);
+
+        releaseProcessing.resolve();
+        if (failFirstProcessing) {
+          await expect(first).rejects.toThrow('triage crashed');
+          await second;
+          expect(acked).toEqual([]);
+          expect(processed).toEqual([]);
+
+          const laterDelivery =
+            source === 'gmail'
+              ? notification('7', 'ack-later')
+              : chatNotification('ack-later');
+          await runDelivery(laterDelivery);
+          expect(processed).toHaveLength(1);
+          expect(acked).toEqual(['ack-later']);
+          expect(executeCalls).toBe(2);
+        } else {
+          await Promise.all([first, second]);
+          expect(processed).toHaveLength(1);
+          expect(acked.slice().sort()).toEqual(['ack-d1', 'ack-d2']);
+          expect(executeCalls).toBe(1);
+        }
+      },
+    );
+  });
+
   it('does not deadlock a waiting sweep with a later delivery cycle', async () => {
     let releaseFirstCycle: () => void = () => undefined;
     const firstCycleBlocked = new Promise<void>((resolve) => {
@@ -5181,7 +5296,7 @@ describe('ServeInboundMessagesUseCase', () => {
     releaseCandidateSearch();
     await Promise.all([firstCycle, secondCycle]);
     expect(fakes.state.state.gmailHistoryId).not.toBe('h2');
-    expect(fakes.deps.pushSubscription.acknowledge).toHaveBeenCalledWith(
+    expect(fakes.deps.pushSubscription.acknowledge).not.toHaveBeenCalledWith(
       expect.any(String),
       ['ack-h2'],
     );
