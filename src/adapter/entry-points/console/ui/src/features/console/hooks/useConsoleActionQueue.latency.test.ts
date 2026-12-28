@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 
 import {
   deliverPersistedConsoleAction,
@@ -64,10 +64,12 @@ describe('console action queue latency contract', () => {
       if (url !== '/api/triage')
         return Promise.reject(new Error(`unexpected request: ${url}`));
       sendTimes.push(Date.now());
-      const actionId = (JSON.parse(String(init?.body)) as { actionId: string }).actionId;
+      const actionId = (JSON.parse(String(init?.body)) as { actionId: string })
+        .actionId;
       if (actionId === earlier.id) {
         return new Promise<Response>((resolve) => {
-          releaseEarlier = () => resolve(response({ ok: true, state: 'completed' }));
+          releaseEarlier = () =>
+            resolve(response({ ok: true, state: 'completed' }));
         });
       }
       return Promise.resolve(response({ ok: true, state: 'completed' }));
@@ -107,8 +109,18 @@ describe('console action queue latency contract', () => {
   it('surfaces a failed server action and does not classify it as offline retry', async () => {
     const queued = action('failed-server-action');
     global.fetch = jest.fn((url: string) => {
-      if (url === '/api/triage') return Promise.resolve(response({ ok: true, state: 'in_progress', actionId: queued.id }));
-      if (url === '/api/actionstatus') return Promise.resolve(response({ ok: true, state: 'failed', error: 'GitHub write rejected' }));
+      if (url === '/api/triage')
+        return Promise.resolve(
+          response({ ok: true, state: 'in_progress', actionId: queued.id }),
+        );
+      if (url === '/api/actionstatus')
+        return Promise.resolve(
+          response({
+            ok: true,
+            state: 'failed',
+            error: 'GitHub write rejected',
+          }),
+        );
       return Promise.reject(new Error(`unexpected request: ${url}`));
     }) as unknown as typeof fetch;
 
@@ -123,5 +135,60 @@ describe('console action queue latency contract', () => {
       }),
     ]);
     removePersistedConsoleAction(queued.id, 'discarded');
+  });
+
+  it('keeps an accepted action visible until status settles and then shows its failure', async () => {
+    const queued = action('visible-in-progress-action');
+    let releaseStatus: () => void = () => undefined;
+    const pendingStatus = new Promise<void>((resolve) => {
+      releaseStatus = resolve;
+    });
+    global.fetch = jest.fn((url: string) => {
+      if (url === '/api/triage') {
+        return Promise.resolve(
+          response({ ok: true, state: 'in_progress', actionId: queued.id }),
+        );
+      }
+      if (url === '/api/actionstatus') {
+        return pendingStatus.then(() =>
+          response({
+            ok: true,
+            state: 'failed',
+            error: 'GitHub write rejected',
+          }),
+        );
+      }
+      return Promise.reject(new Error(`unexpected request: ${url}`));
+    }) as unknown as typeof fetch;
+
+    await persistConsoleActionAndWait(queued);
+    const { result, unmount } = renderHook(() => useConsoleActionQueue());
+    try {
+      await waitFor(() => {
+        expect(global.fetch).toHaveBeenCalledWith(
+          '/api/actionstatus',
+          expect.any(Object),
+        );
+      });
+      expect(result.current.consoleQueuedSubmits).toEqual([
+        expect.objectContaining({ id: queued.id }),
+      ]);
+      expect(result.current.consoleFailedSubmits).toEqual([]);
+
+      releaseStatus();
+      await waitFor(() => {
+        expect(result.current.consoleQueuedSubmits).toEqual([]);
+        expect(result.current.consoleFailedSubmits).toEqual([
+          expect.objectContaining({
+            id: queued.id,
+            failedReason: 'GitHub write rejected',
+          }),
+        ]);
+      });
+    } finally {
+      releaseStatus();
+      unmount();
+      removePersistedConsoleAction(queued.id, 'discarded');
+    }
   });
 });

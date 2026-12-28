@@ -90,6 +90,35 @@ describe('persistent submit queue concurrency', () => {
     await expect(flushing).resolves.toBe('drained');
   });
 
+  it('starts an item enqueued after flushing begins while an earlier item is pending', async () => {
+    const store = createStore();
+    const started: string[] = [];
+    let releaseFirst: () => void = () => undefined;
+    const queue = createPersistentSubmitQueue<TestEntry>({
+      store,
+      deliver: async (next) => {
+        started.push(next.id);
+        if (next.id === 'item-a') {
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+        }
+      },
+      isNetworkFailure: () => false,
+      describeFailure: (cause) => String(cause),
+    });
+
+    queue.enqueue(entry('item-a', 'item-a'));
+    const flushing = queue.flush();
+    await flushMicrotasks();
+    queue.enqueue(entry('item-b', 'item-b'));
+    await flushMicrotasks();
+
+    expect(started).toEqual(['item-a', 'item-b']);
+    releaseFirst();
+    await expect(flushing).resolves.toBe('drained');
+  });
+
   it('delivers story operations one after another in press order', async () => {
     const store = createStore();
     const started: string[] = [];

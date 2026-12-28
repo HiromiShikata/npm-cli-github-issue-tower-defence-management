@@ -601,6 +601,76 @@ describe('postConsoleOperation', () => {
     ).resolves.toEqual({ ok: true, closedAtMs: 1767225640000 });
   });
 
+  it('resolves a triage in_progress response with the final actionstatus result', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'in_progress',
+            actionId: 'triage-final',
+          }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'completed',
+            result: { ok: true, closedAtMs: 1767225640000 },
+          }),
+      }) as unknown as typeof fetch;
+
+    await expect(
+      postConsoleOperation('/api/triage', {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/o/r/issues/1',
+        projectItemId: 'PVTI_1',
+        actionId: 'triage-final',
+      }),
+    ).resolves.toEqual({ ok: true, closedAtMs: 1767225640000 });
+  });
+
+  it('rejects a triage in_progress response when actionstatus answers failed', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'in_progress',
+            actionId: 'triage-failed',
+          }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'failed',
+            error: 'GitHub write rejected',
+          }),
+      }) as unknown as typeof fetch;
+
+    await expect(
+      postConsoleOperation('/api/triage', {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/o/r/issues/1',
+        projectItemId: 'PVTI_1',
+        actionId: 'triage-failed',
+      }),
+    ).rejects.toThrow('GitHub write rejected');
+  });
+
   it('rejects when the successful response body cannot be parsed', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,

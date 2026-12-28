@@ -459,4 +459,114 @@ describe('console action status latency HTTP contract', () => {
       releaseWrite();
     }
   });
+
+  it('reports a queued second action as in_progress and does not repeat its write', async () => {
+    let releaseFirst: () => void = () => undefined;
+    const firstWrite = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const writes: string[] = [];
+    issueRepository.closeIssueByUrl.mockImplementation(async (issueUrl) => {
+      writes.push(issueUrl);
+      if (writes.length === 1) await firstWrite;
+    });
+    const server = await startWebServer(options(dataDir, issueRepository));
+    servers.add(server);
+    try {
+      const first = request(server, '/api/triage', {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        projectItemId: 'item-1',
+        actionId: 'status-first',
+        acceptsInProgress: true,
+      });
+      const second = request(server, '/api/triage', {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        projectItemId: 'item-1',
+        actionId: 'status-second',
+        acceptsInProgress: true,
+      });
+      await Promise.all([first, second]);
+      await expect(
+        request(server, '/api/actionstatus', { actionId: 'status-second' }),
+      ).resolves.toEqual({
+        statusCode: 200,
+        body: { ok: true, state: 'in_progress' },
+      });
+      expect(writes).toEqual(['https://github.com/acme/repo/issues/1']);
+      const repeated = await request(server, '/api/triage', {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        projectItemId: 'item-1',
+        actionId: 'status-second',
+        acceptsInProgress: true,
+      });
+      expect(repeated.body).toEqual({
+        ok: true,
+        state: 'in_progress',
+        actionId: 'status-second',
+      });
+      expect(writes).toEqual(['https://github.com/acme/repo/issues/1']);
+      releaseFirst();
+      await request(server, '/api/actionstatus', { actionId: 'status-first' });
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const status = await request(server, '/api/actionstatus', {
+          actionId: 'status-second',
+        });
+        if (status.body.state === 'completed') break;
+        await new Promise<void>((resolve) => setTimeout(resolve, 10));
+      }
+      expect(writes).toHaveLength(2);
+    } finally {
+      releaseFirst();
+    }
+  }, 15000);
+
+  it('marks an early triage failure and then runs the next item operation', async () => {
+    let rejectWrite: (cause: Error) => void = () => undefined;
+    const failedWrite = new Promise<void>((_resolve, reject) => {
+      rejectWrite = reject;
+    });
+    issueRepository.closeIssueByUrl.mockImplementation(
+      async () => failedWrite as never,
+    );
+    const server = await startWebServer(options(dataDir, issueRepository));
+    servers.add(server);
+    try {
+      await request(server, '/api/triage', {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        projectItemId: 'item-1',
+        actionId: 'throwing-triage',
+        acceptsInProgress: true,
+      });
+      const comment = request(server, '/api/comment', {
+        pjcode: 'acme',
+        url: 'https://github.com/acme/repo/issues/1',
+        body: 'After failed triage',
+        projectItemId: 'item-1',
+      });
+      await new Promise<void>((resolve) => setTimeout(resolve, 20));
+      expect(issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      rejectWrite(new Error('GitHub write rejected'));
+      await expect(comment).resolves.toMatchObject({ statusCode: 200 });
+      await expect(
+        request(server, '/api/actionstatus', { actionId: 'throwing-triage' }),
+      ).resolves.toEqual({
+        statusCode: 200,
+        body: { ok: true, state: 'failed', error: 'GitHub write rejected' },
+      });
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+        'https://github.com/acme/repo/issues/1',
+        'After failed triage',
+      );
+    } finally {
+      rejectWrite(new Error('GitHub write rejected'));
+    }
+  }, 15000);
 });
