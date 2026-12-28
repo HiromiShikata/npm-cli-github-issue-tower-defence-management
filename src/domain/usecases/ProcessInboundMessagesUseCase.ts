@@ -1553,7 +1553,13 @@ export class ProcessInboundMessagesUseCase {
         return true;
       if (platformIdentifierTermsOf(message).includes(term)) return true;
       if (term.toLowerCase() === message.senderAddress.toLowerCase())
-        return isKeySenderAddress;
+        return (
+          isKeySenderAddress ||
+          (isRoleSenderAddress(message.senderAddress) &&
+            !isBulkSenderMessage(message) &&
+            !isAutomaticSenderAddress(message.senderAddress) &&
+            !isRelayedSenderMessage(message))
+        );
       if (isCorporateName(term)) return true;
       if (displayNameSenderTerms.has(term)) return false;
       if (

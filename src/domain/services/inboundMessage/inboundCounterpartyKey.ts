@@ -215,12 +215,15 @@ export const counterpartyKeysOfInboundMessage = (
         (freeMailDomain) => freeMailDomain === domain.toLowerCase(),
       );
       if (!isOwnDomain && !isServiceDomain && !isPortalRelayDomain) {
-        if (isRoleSender || isFreeMailDomain)
+        if (
+          (!isRoleSender || message.threadHeaders === 'replyHeader') &&
+          (isRoleSender || isFreeMailDomain)
+        )
           addKey(keys, {
             kind: 'emailAddress',
             value: message.senderAddress.toLowerCase(),
           });
-        else addKey(keys, domainKey(domain, ownDomains));
+        else if (!isRoleSender) addKey(keys, domainKey(domain, ownDomains));
       }
     }
     if (
@@ -320,9 +323,12 @@ const salutationCompanyNamesOf = (body: string): Set<string> => {
   )
     return new Set();
   const names = new Set<string>();
-  for (const match of salutationLines
-    .join('\n')
-    .matchAll(SALUTATION_COMPANY_NAME_PATTERN)) {
+  const salutation = salutationLines.join('\n');
+  for (const match of salutation.matchAll(SALUTATION_COMPANY_NAME_PATTERN)) {
+    const name = normalizedCompanyName(match[1]);
+    if (name !== null) names.add(name);
+  }
+  for (const match of salutation.matchAll(COMPANY_NAME_PATTERN)) {
     const name = normalizedCompanyName(match[1]);
     if (name !== null) names.add(name);
   }
@@ -703,6 +709,24 @@ const counterpartyKeyMatchesText = (
   return text.includes(key.value);
 };
 
+const inboundWrittenCommentKeysOf = (
+  text: string,
+  ownDomains: readonly string[],
+): CounterpartyKey[] => {
+  const keys = counterpartyKeysInRecordText(text, ownDomains).filter(
+    (key) => key.kind !== 'emailAddress' && key.kind !== 'emailDomain',
+  );
+  for (const line of text.split(/\r?\n/)) {
+    const senderMatch = line.match(/^Sender:\s*([^\s]+@[^\s]+)\s*$/);
+    if (senderMatch === null) continue;
+    const address = senderMatch[1].toLowerCase();
+    addKey(keys, { kind: 'emailAddress', value: address });
+    const domain = address.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
+    if (domain !== undefined) addKey(keys, domainKey(domain, ownDomains));
+  }
+  return keys;
+};
+
 export const isInboundTaskTextMentioningCounterparty = (
   message: InboundMessage,
   taskText: InboundTaskText,
@@ -728,14 +752,22 @@ export const isInboundTaskTextMentioningCounterparty = (
       });
   }
   if (keys.length === 0) return false;
-  const ownText = [
-    taskText.title,
-    taskText.body,
-    ...taskText.inboundWrittenComments,
-  ];
+  const ownText = [taskText.title, taskText.body];
   if (
     keys.some((key) =>
       ownText.some((text) => counterpartyKeyMatchesText(key, text)),
+    )
+  )
+    return true;
+  const inboundCommentKeys = taskText.inboundWrittenComments.flatMap((text) =>
+    inboundWrittenCommentKeysOf(text, ownDomains),
+  );
+  if (
+    keys.some((key) =>
+      inboundCommentKeys.some(
+        (commentKey) =>
+          commentKey.kind === key.kind && commentKey.value === key.value,
+      ),
     )
   )
     return true;
