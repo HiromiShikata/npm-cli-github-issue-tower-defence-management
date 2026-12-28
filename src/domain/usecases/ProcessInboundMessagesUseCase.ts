@@ -1101,6 +1101,8 @@ export class ProcessInboundMessagesUseCase {
           name,
           {
             includeTitle: true,
+            includeComments: true,
+            includeCommentBodies: true,
             ...(meetingNameOfInboundMessage(message) !== null
               ? { limit: 1000 }
               : {}),
