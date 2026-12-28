@@ -10,6 +10,7 @@ import {
 } from '../../domain/services/inboundMessage/inboundTaskComment';
 import {
   BOARD_RECENT_ITEMS_MAX_PAGES,
+  BOARD_OPEN_ITEMS_MAX_PAGES,
   GhCliInboundTaskRepository,
   RECENT_OPEN_ISSUE_WINDOW_MS,
   searchTermOf,
@@ -40,6 +41,14 @@ const isBoardRecentItemsCall = (args: string[]): boolean =>
   args.some(
     (arg) =>
       arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const isBoardOpenItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') &&
+      arg.includes('is:issue is:open') &&
+      !arg.includes('InboundBoardRecentItems'),
   );
 
 const boardEmptyResult = {
@@ -2184,6 +2193,154 @@ describe('GhCliInboundTaskRepository', () => {
         'thread-1',
       ),
     ).rejects.toThrow('project board response has an unexpected shape at user');
+  });
+
+  describe('listOpenBoardTasks', () => {
+    const openBoardPageResult = (
+      nodes: unknown[],
+      pageInfo: { hasNextPage: boolean; endCursor: string | null } = {
+        hasNextPage: false,
+        endCursor: null,
+      },
+      ownerField: 'user' | 'organization' = 'user',
+    ) => ({
+      stdout: JSON.stringify({
+        data: {
+          [ownerField]: {
+            projectV2: { items: { pageInfo, nodes } },
+          },
+        },
+      }),
+      stderr: '',
+      exitCode: 0,
+    });
+
+    const openBoardIssueNode = (issue: {
+      url: string;
+      title: string;
+      body: string | null;
+      comments: { totalCount: number; nodes: { body: string }[] };
+    }) => ({
+      content: {
+        __typename: 'Issue',
+        url: issue.url,
+        title: issue.title,
+        body: issue.body,
+        state: 'OPEN',
+        updatedAt: '2026-12-19T14:59:00Z',
+        comments: issue.comments,
+      },
+    });
+
+    it('paginates every open board issue and returns non-inbound comment bodies', async () => {
+      const boardCalls: string[][] = [];
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardOpenItemsCall(args)) {
+          boardCalls.push(args);
+          return args.includes('after=cursor-1')
+            ? openBoardPageResult([
+                openBoardIssueNode({
+                  url: 'https://github.com/example-org/other-repo/issues/52',
+                  title: 'Second board task',
+                  body: 'body two',
+                  comments: {
+                    totalCount: 1,
+                    nodes: [{ body: 'ordinary comment' }],
+                  },
+                }),
+              ])
+            : openBoardPageResult(
+                [
+                  openBoardIssueNode({
+                    url: 'https://github.com/example-org/other-repo/issues/51',
+                    title: 'First board task',
+                    body: 'body one',
+                    comments: {
+                      totalCount: 2,
+                      nodes: [
+                        { body: 'ordinary comment' },
+                        {
+                          body: 'From: :robot: inbound\nInbound message body',
+                        },
+                      ],
+                    },
+                  }),
+                ],
+                { hasNextPage: true, endCursor: 'cursor-1' },
+              );
+        }
+        if (args.some((arg) => arg.endsWith('/comments')))
+          return {
+            stdout: JSON.stringify([
+              { body: 'ordinary comment', created_at: '2026-12-19T00:00:00Z' },
+              {
+                body: 'From: :robot: inbound\nInbound message body',
+                created_at: '2026-12-19T00:01:00Z',
+              },
+              { body: 'overflow comment', created_at: '2026-12-19T00:02:00Z' },
+            ]),
+            stderr: '',
+            exitCode: 0,
+          };
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+          undefined,
+          noWaitGitHubSearchPacer,
+        ).listOpenBoardTasks({
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        }),
+      ).resolves.toEqual([
+        {
+          issueUrl: 'https://github.com/example-org/other-repo/issues/51',
+          title: 'First board task',
+          body: 'body one',
+          commentBodies: ['ordinary comment', 'overflow comment'],
+        },
+        {
+          issueUrl: 'https://github.com/example-org/other-repo/issues/52',
+          title: 'Second board task',
+          body: 'body two',
+          commentBodies: ['ordinary comment'],
+        },
+      ]);
+      expect(boardCalls).toHaveLength(2);
+      expect(boardCalls[1]).toContain('after=cursor-1');
+    });
+
+    it('fails instead of truncating when the open board has too many pages', async () => {
+      const boardCalls: string[][] = [];
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardOpenItemsCall(args)) {
+          boardCalls.push(args);
+          return openBoardPageResult([], {
+            hasNextPage: true,
+            endCursor: 'next',
+          });
+        }
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+          undefined,
+          noWaitGitHubSearchPacer,
+        ).listOpenBoardTasks({
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        }),
+      ).rejects.toThrow(
+        `more than ${BOARD_OPEN_ITEMS_MAX_PAGES} pages of items`,
+      );
+      expect(boardCalls).toHaveLength(BOARD_OPEN_ITEMS_MAX_PAGES);
+    });
   });
 
   it('returns null when the exact-title issue is closed', async () => {

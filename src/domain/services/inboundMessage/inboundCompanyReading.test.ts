@@ -1,10 +1,12 @@
 import {
   buildInboundCompanyReadingPrompt,
+  buildInboundCompanyNameShortlistPrompt,
   companyReadingKeyOf,
   corporateNameCoreOf,
   corporateNameCoresInTextOf,
   corporateNamesInTextOf,
   parseInboundCompanyReadings,
+  parseInboundCompanyNameShortlist,
 } from './inboundCompanyReading';
 
 describe('companyReadingKeyOf', () => {
@@ -96,5 +98,33 @@ describe('buildInboundCompanyReadingPrompt and parseInboundCompanyReadings', () 
     expect(() => parseInboundCompanyReadings('not json', ['見本鉄工'])).toThrow(
       'Company reading returned invalid JSON',
     );
+  });
+});
+
+describe('buildInboundCompanyNameShortlistPrompt and parseInboundCompanyNameShortlist', () => {
+  it('asks which candidate names can sound like one of the transcript names', () => {
+    const prompt = buildInboundCompanyNameShortlistPrompt(
+      ['株式会社ミホンテッコー'],
+      ['見本鉄工', '架空商事'],
+    );
+    expect(prompt).toContain('株式会社ミホンテッコー');
+    expect(prompt).toContain('見本鉄工');
+    expect(prompt).toContain('架空商事');
+    expect(prompt).toContain('{"names": ["..."]}');
+  });
+
+  it('extracts only requested candidate names from JSON surrounded by text', () => {
+    expect(
+      parseInboundCompanyNameShortlist(
+        'Result:\n{"names":["見本鉄工","別の名前"]}\nEnd',
+        ['見本鉄工', '架空商事'],
+      ),
+    ).toEqual(['見本鉄工']);
+  });
+
+  it('throws when the shortlist answer is not parseable JSON', () => {
+    expect(() =>
+      parseInboundCompanyNameShortlist('not json', ['見本鉄工']),
+    ).toThrow();
   });
 });

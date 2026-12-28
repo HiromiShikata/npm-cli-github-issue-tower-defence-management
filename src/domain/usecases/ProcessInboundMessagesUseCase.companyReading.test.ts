@@ -69,6 +69,12 @@ const run = async (
         outputTokens: 1,
       };
     }
+    if (prompt.includes('shortlist'))
+      return {
+        rawText: JSON.stringify({ names: ['見本鉄工'] }),
+        inputTokens: 1,
+        outputTokens: 1,
+      };
     return {
       rawText: JSON.stringify({
         judgements: [{ messageId: voicemail.messageId, ...judgement }],
@@ -81,11 +87,13 @@ const run = async (
   const searchOpenTasksMentioning = jest.fn(
     async (
       _repository: { taskRepository: string; projectUrl: string },
-      searchText: string,
+      _searchText: string,
     ): Promise<CandidateTask[]> => {
-      if (searchText === '株式会社') return boardTasks;
       return [];
     },
+  );
+  const listOpenBoardTasks = jest.fn(
+    async (): Promise<CandidateTask[]> => boardTasks,
   );
   const createTask = jest.fn(async () => ({
     issueUrl: 'https://github.com/example-owner/example-tasks/issues/99',
@@ -94,6 +102,7 @@ const run = async (
   const commentOnTask = jest.fn(async () => undefined);
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning,
+    listOpenBoardTasks,
     searchOpenTasksRecordingConversation: jest.fn(async () => []),
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask,
@@ -121,7 +130,13 @@ const run = async (
     reserveNewTask: () => true,
   });
 
-  return { runTriage, searchOpenTasksMentioning, createTask, commentOnTask };
+  return {
+    runTriage,
+    searchOpenTasksMentioning,
+    listOpenBoardTasks,
+    createTask,
+    commentOnTask,
+  };
 };
 
 describe('ProcessInboundMessagesUseCase company name reading match', () => {
@@ -131,11 +146,7 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
       candidateIssueUrl: sameCompanyTask.issueUrl,
     });
 
-    expect(fakes.searchOpenTasksMentioning).toHaveBeenCalledWith(
-      project,
-      transcriptCompany,
-      expect.objectContaining({ matchAsCounterpartyName: true }),
-    );
+    expect(fakes.listOpenBoardTasks).toHaveBeenCalledWith(project);
     expect(fakes.commentOnTask).toHaveBeenCalledWith(
       sameCompanyTask.issueUrl,
       expect.any(String),
@@ -154,6 +165,29 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
       expect.any(String),
     );
     expect(fakes.createTask).toHaveBeenCalled();
+  });
+
+  it('shortlists a large board name set before requesting individual readings', async () => {
+    const boardTasks = [sameCompanyTask];
+    for (let index = 0; index < 50; index += 1)
+      boardTasks.push({
+        issueUrl: `https://github.com/example-owner/example-tasks/issues/${200 + index}`,
+        title: `株式会社架空会社${index} 依頼の件`,
+      });
+    const fakes = await run(
+      { category: 'record', candidateIssueUrl: sameCompanyTask.issueUrl },
+      boardTasks,
+    );
+
+    expect(
+      fakes.runTriage.mock.calls.some(([call]) =>
+        call.prompt.includes('shortlist'),
+      ),
+    ).toBe(true);
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      sameCompanyTask.issueUrl,
+      expect.any(String),
+    );
   });
 
   const soundAlikeTask: CandidateTask = {
@@ -199,10 +233,12 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
     const searchOpenTasksMentioning = jest.fn(
       async (
         _repository: { taskRepository: string; projectUrl: string },
-        searchText: string,
-      ): Promise<CandidateTask[]> =>
-        searchText === '株式会社サクラダ' ? [soundAlikeTask] : [],
+        _searchText: string,
+      ): Promise<CandidateTask[]> => [],
     );
+    const listOpenBoardTasks = jest.fn(async (): Promise<CandidateTask[]> => [
+      soundAlikeTask,
+    ]);
     const commentOnTask = jest.fn(async () => undefined);
     const createTask = jest.fn(async () => ({
       issueUrl: 'https://github.com/example-owner/example-tasks/issues/100',
@@ -210,6 +246,7 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
     }));
     const taskRepository: InboundTaskRepository = {
       searchOpenTasksMentioning,
+      listOpenBoardTasks,
       searchOpenTasksRecordingConversation: jest.fn(async () => []),
       findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
       commentOnTask,
@@ -237,7 +274,12 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
       reserveNewTask: () => true,
     });
 
-    return { searchOpenTasksMentioning, createTask, commentOnTask };
+    return {
+      searchOpenTasksMentioning,
+      listOpenBoardTasks,
+      createTask,
+      commentOnTask,
+    };
   };
 
   it('records a voicemail on the open task whose company name has the same reading', async () => {

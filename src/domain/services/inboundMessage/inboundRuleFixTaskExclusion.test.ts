@@ -25,6 +25,10 @@ class FakeTaskRepository implements InboundTaskRepository {
     this.calls.push('searchOpenTasksMentioning');
     return this.results;
   }
+  async listOpenBoardTasks(): Promise<CandidateTask[]> {
+    this.calls.push('listOpenBoardTasks');
+    return this.results;
+  }
   async searchOpenTasksMentioningAny(): Promise<CandidateTask[]> {
     this.calls.push('searchOpenTasksMentioningAny');
     return this.results;
@@ -66,6 +70,10 @@ const searchCalls: {
     repository: InboundTaskRepository,
   ) => Promise<CandidateTask[]> | undefined;
 }[] = [
+  {
+    name: 'listOpenBoardTasks',
+    search: (repository) => repository.listOpenBoardTasks(searchScope),
+  },
   {
     name: 'searchOpenTasksMentioning',
     search: (repository) =>
