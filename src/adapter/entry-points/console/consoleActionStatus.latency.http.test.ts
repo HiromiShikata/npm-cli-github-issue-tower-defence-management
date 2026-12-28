@@ -390,8 +390,12 @@ describe('console action status latency HTTP contract', () => {
         body: {
           ok: true,
           state: 'failed',
-          statusCode: 500,
+          statusCode: 502,
           error: 'GitHub write rejected',
+          result: expect.objectContaining({
+            commentPosted: true,
+            error: 'GitHub write rejected',
+          }),
         },
       });
       expect(result?.body.result).toEqual(
@@ -720,7 +724,15 @@ describe('console action status latency HTTP contract', () => {
         request(server, '/api/actionstatus', { actionId: 'throwing-triage' }),
       ).resolves.toEqual({
         statusCode: 200,
-        body: { ok: true, state: 'failed', error: 'GitHub write rejected' },
+        body: {
+          ok: true,
+          state: 'failed',
+          statusCode: 500,
+          error: 'GitHub write rejected',
+          result: expect.objectContaining({
+            error: 'GitHub write rejected',
+          }),
+        },
       });
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
         'https://github.com/acme/repo/issues/1',

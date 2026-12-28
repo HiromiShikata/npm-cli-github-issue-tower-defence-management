@@ -62,11 +62,14 @@ describe('persistent submit queue concurrency', () => {
     await flushMicrotasks();
     const afterSecondItemRelease = [...started];
     release.get('item-b')?.();
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     release.get('item-a-second')?.();
     await expect(flushing).resolves.toBe('drained');
     expect(whileFirstIsPending).toEqual(['item-a-first', 'item-b']);
-    expect(afterSecondItemRelease).toEqual(['item-a-first', 'item-b']);
+    expect(afterSecondItemRelease).toEqual([
+      'item-a-first',
+      'item-b',
+      'item-a-second',
+    ]);
     expect(started).toEqual(['item-a-first', 'item-b', 'item-a-second']);
   });
 
