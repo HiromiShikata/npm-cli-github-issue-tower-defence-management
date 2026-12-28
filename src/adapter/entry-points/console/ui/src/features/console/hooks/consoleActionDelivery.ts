@@ -1207,17 +1207,21 @@ export const hasPendingPersistedConsoleActionsAhead = (
       .map((action) => deliveryKeyOf(action)),
   );
   if (ownKeys.size === 0) return false;
+  const ownIndex = persisted.findIndex((action) => ids.includes(action.id));
+  if (ownIndex <= 0) return false;
   const nowEpochMs = Date.now();
-  return persisted.some(
-    (action) =>
-      action.failedReason === undefined &&
-      ownKeys.has(deliveryKeyOf(action)) &&
-      !isBlockedByHeldUploadWait(
-        heldAttachmentIdsInRequestBody(action.requestBody),
-        loadHeldAttachmentRetryTime,
-        nowEpochMs,
-      ),
-  );
+  return persisted
+    .slice(0, ownIndex)
+    .some(
+      (action) =>
+        action.failedReason === undefined &&
+        ownKeys.has(deliveryKeyOf(action)) &&
+        !isBlockedByHeldUploadWait(
+          heldAttachmentIdsInRequestBody(action.requestBody),
+          loadHeldAttachmentRetryTime,
+          nowEpochMs,
+        ),
+    );
 };
 
 export const retryFailedPersistedConsoleAction = (id: string): void => {

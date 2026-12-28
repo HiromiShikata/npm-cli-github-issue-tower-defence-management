@@ -622,23 +622,10 @@ export const useConsoleActionQueue = (
         releasePersistedConsoleActions(
           offlinePayloads.map((payload) => String(payload.id)),
         );
-        void flushPersistedConsoleActions({
-          onFailed: reportSubmitFailure,
-        }).then((outcome) => {
-          syncPersistedSubmits();
-          if (outcome === 'drained') {
-            runCommitRef.current(action, sentStepCount, errorId, true);
-            return;
-          }
-          void connectivity.reportNetworkFailure().then((reachable) => {
-            if (reachable) {
-              scheduleNetworkRetry();
-              setWriteState({ status: 'unconfirmed', attempt });
-              return;
-            }
-            setWriteState({ status: 'offline', attempt });
-          });
-        });
+        diagnoseOfflinePayloadsHeld(offlinePayloads);
+        action.onUncommitted?.({ status: 'held_offline' });
+        setWriteState({ status: 'offline', attempt });
+        replayRef.current();
         return;
       }
       if (
