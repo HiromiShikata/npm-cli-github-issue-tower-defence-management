@@ -15,6 +15,7 @@ import {
 import { storyTabStoryOperation } from './adapter/repository/storyTabStoryOperation';
 import { storyTabTaskChange } from './adapter/repository/storyTabTaskChange';
 import { useStoryTabScreen } from './adapter/repository/useStoryTabScreen';
+import { storyTabAgentOptions } from './domain/storyTabAgentOptions';
 import {
   buildStoryTabRows,
   buildStoryTabSummary,
@@ -212,12 +213,7 @@ export const StoryTabPage = ({
       filter={filter}
       shownRowFields={viewState.shownRowFields}
       statusOptionNames={statusOptionNames}
-      agentOptions={
-        state.project.agentOptions?.filter(
-          (option): option is typeof option & { agentOptionId: string } =>
-            option.agentOptionId !== undefined,
-        ) ?? []
-      }
+      agentOptions={storyTabAgentOptions(state.project.agentOptions)}
       storyOptions={(displayState?.pjcode === pjcode
         ? displayState.stories
         : state.stories
