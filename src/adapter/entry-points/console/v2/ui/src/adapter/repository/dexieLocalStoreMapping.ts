@@ -30,15 +30,7 @@ import type { SyncCursor } from '../../domain/SyncCursor';
 import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
 import type { ScreenData } from '../../usecase/screenData';
 
-export type ProjectAgentOptionRow = Omit<
-  ProjectAgentOption,
-  'agentOptionId'
-> & {
-  agentOptionId?: string | null;
-};
-export type ProjectRow = Omit<Project, 'agentOptions'> & {
-  agentOptions?: ProjectAgentOptionRow[];
-};
+export type ProjectRow = Project;
 export type StoryRow = { pjcode: string; [key: string]: unknown };
 export type ProjectItemRow = Omit<
   ProjectItem,
@@ -132,19 +124,14 @@ const options = (value: unknown): { name: string; color: string }[] => {
   });
 };
 const projectAgentOptions = (
-  pjcode: string,
   value: unknown,
 ): ProjectAgentOption[] | undefined => {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new Error('Malformed row');
   return value.map((entry) => {
     const option = record(entry);
-    if (typeof option.agentOptionId !== 'string')
-      throw new Error(
-        `Stored agent option of project ${pjcode} has no agentOptionId`,
-      );
     return {
-      agentOptionId: option.agentOptionId,
+      agentOptionId: optionalString(option.agentOptionId),
       name: string(option.name),
       color: string(option.color),
     };
@@ -221,7 +208,7 @@ export const fromProjectRow = (row: ProjectRow): Project => {
       value.statusOptions === undefined
         ? undefined
         : options(value.statusOptions),
-    agentOptions: projectAgentOptions(string(value.pjcode), value.agentOptions),
+    agentOptions: projectAgentOptions(value.agentOptions),
     nameWithOwner: optionalString(value.nameWithOwner),
   };
 };
