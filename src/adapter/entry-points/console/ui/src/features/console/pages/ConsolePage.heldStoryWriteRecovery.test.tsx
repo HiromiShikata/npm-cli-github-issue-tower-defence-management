@@ -187,7 +187,9 @@ const installFetch = (state: FetchState): jest.Mock => {
               story.storyOptionId === body.storyOptionId
                 ? {
                     ...story,
-                    storyName: state.serverListNameAfterAccepted?.storyName ?? story.storyName,
+                    storyName:
+                      state.serverListNameAfterAccepted?.storyName ??
+                      story.storyName,
                   }
                 : story,
             );
@@ -203,7 +205,8 @@ const installFetch = (state: FetchState): jest.Mock => {
       if (url.endsWith('/list.json')) {
         if (state.failNextStoryListFetch && url.includes('/stories/')) {
           state.failNextStoryListFetch = false;
-          state.storyListFetchRequests = (state.storyListFetchRequests ?? 0) + 1;
+          state.storyListFetchRequests =
+            (state.storyListFetchRequests ?? 0) + 1;
           state.failedStoryListFetchRequests =
             (state.failedStoryListFetchRequests ?? 0) + 1;
           throw new TypeError('story list unavailable');
@@ -553,10 +556,14 @@ describe('ConsolePage story write recovery', () => {
     await act(async () => mockConnectivityControls.setOnline?.(true));
     await deliverQueuedWrites();
     await waitFor(() =>
-      expect(state.requests.filter(({ url }) => url === '/api/addstory')).toHaveLength(1),
+      expect(
+        state.requests.filter(({ url }) => url === '/api/addstory'),
+      ).toHaveLength(1),
     );
     await waitFor(() =>
-      expect(state.requests.filter(({ url }) => url === '/api/renamestory')).toHaveLength(1),
+      expect(
+        state.requests.filter(({ url }) => url === '/api/renamestory'),
+      ).toHaveLength(1),
     );
     await waitFor(() =>
       expect(secondView.getByText('Offline renamed story')).toBeInTheDocument(),
@@ -571,7 +578,9 @@ describe('ConsolePage story write recovery', () => {
     state.serverRevision = (state.serverRevision ?? 1) + 1;
     const refreshedView = await renderStories(state);
     await waitFor(() =>
-      expect(refreshedView.getByText('Server changed name')).toBeInTheDocument(),
+      expect(
+        refreshedView.getByText('Server changed name'),
+      ).toBeInTheDocument(),
     );
     expect(refreshedView.queryByText('Offline renamed story')).toBeNull();
     expect(refreshedView.getAllByText('Offline added story')).toHaveLength(1);
@@ -579,7 +588,9 @@ describe('ConsolePage story write recovery', () => {
     fireEvent.click(
       within(addedRow).getByRole('button', { name: 'More options' }),
     );
-    expect(refreshedView.getByRole('menuitem', { name: 'Rename' })).toBeEnabled();
+    expect(
+      refreshedView.getByRole('menuitem', { name: 'Rename' }),
+    ).toBeEnabled();
   });
 
   it('restores the old server name after an offline reload and definitive rejection', async () => {
@@ -637,12 +648,15 @@ describe('ConsolePage story write recovery', () => {
     await act(async () => mockConnectivityControls.setOnline?.(true));
     await deliverQueuedWrites();
     await waitFor(() =>
-      expect(state.requests.filter(({ url }) => url === '/api/renamestory')).toHaveLength(1),
+      expect(
+        state.requests.filter(({ url }) => url === '/api/renamestory'),
+      ).toHaveLength(1),
     );
     await waitFor(() =>
       expect(
-        state.attemptedRequests.filter(({ url, body }) =>
-          url === '/api/renamestory' && body.storyOptionId === 'second-story',
+        state.attemptedRequests.filter(
+          ({ url, body }) =>
+            url === '/api/renamestory' && body.storyOptionId === 'second-story',
         ),
       ).toHaveLength(1),
     );
@@ -669,13 +683,15 @@ describe('ConsolePage story write recovery', () => {
     await act(async () => mockConnectivityControls.setOnline?.(true));
     await deliverQueuedWrites();
     await waitFor(() =>
-      expect(state.requests.filter(({ url }) => url === '/api/renamestory')).toHaveLength(1),
+      expect(
+        state.requests.filter(({ url }) => url === '/api/renamestory'),
+      ).toHaveLength(1),
     );
     state.failStoryListFetchAfterRenameAccepted = true;
     const listFetchMock = installFetch(state);
-    await expect(
-      listFetchMock('/projects/demo/lists?since=1'),
-    ).rejects.toThrow('story list unavailable');
+    await expect(listFetchMock('/projects/demo/lists?since=1')).rejects.toThrow(
+      'story list unavailable',
+    );
     await waitFor(() =>
       expect(state.failedStoryListFetchRequests ?? 0).toBeGreaterThan(0),
     );
