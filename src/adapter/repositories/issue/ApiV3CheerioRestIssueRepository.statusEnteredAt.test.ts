@@ -107,9 +107,6 @@ const createRepository = () => {
   };
 };
 
-// Reads the status and statusEnteredAt of the issue record written back to the
-// project issue cache. A Date written in this run stays a Date; one carried
-// over from the seed is an ISO string, so both are normalised to Date.
 const writtenIssueOf = (
   value: unknown,
 ): { status: string | null; statusEnteredAt: Date | null } => {
@@ -132,8 +129,6 @@ const writtenIssueOf = (
   return { status, statusEnteredAt };
 };
 
-// Seeds the on-disk project issue cache with one issue, runs updateStatus, and
-// returns the issue record written back to that cache.
 const writeStatusAndReadCachedIssue = async (params: {
   outcome: ProjectFieldWriteOutcome;
   currentStatus: string | null;
@@ -154,8 +149,6 @@ const writeStatusAndReadCachedIssue = async (params: {
   graphqlProjectItemRepository.updateProjectField.mockResolvedValue(
     params.outcome,
   );
-  // The cache holds the serialized form, so the seed goes through JSON as the
-  // on-disk record does; Dates in it become ISO strings.
   const seeded: unknown = JSON.parse(
     JSON.stringify({
       lastFetchedAt: '2026-12-28T06:00:00.000Z',
