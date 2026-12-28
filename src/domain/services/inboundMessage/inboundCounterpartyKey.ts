@@ -119,7 +119,30 @@ export const counterpartyKeysOfInboundMessage = (
   const keys: CounterpartyKey[] = [];
   if (!message.isSentByMailbox) {
     const domain = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
-    if (domain !== undefined) addKey(keys, domainKey(domain, ownDomains));
+    const localPart = message.senderAddress.match(/^([^@\s]+)@/)?.[1] ?? '';
+    const rolePrefixes = [
+      'info',
+      'noreply',
+      'no-reply',
+      'donotreply',
+      'marketing',
+      'newsletter',
+      'notification',
+      'notice',
+      'contact',
+      'system',
+      'token',
+      'accounting',
+      'support',
+    ];
+    const isRoleSender = rolePrefixes.some(
+      (prefix) => localPart === prefix || localPart.startsWith(`${prefix}-`),
+    );
+    const isBulkSender = /^List-Unsubscribe:/m.test(
+      message.originalHeaderText ?? '',
+    );
+    if (domain !== undefined && !isRoleSender && !isBulkSender)
+      addKey(keys, domainKey(domain, ownDomains));
     if (
       domain !== undefined &&
       PORTAL_RELAY_DOMAINS.includes(domain.toLowerCase())
@@ -127,7 +150,7 @@ export const counterpartyKeysOfInboundMessage = (
       addKey(keys, portalRelayCompanyNameOf(message.subject));
   }
   const deal = message.subject.match(
-    /^(?:売り案件\s*No\.?|案件\s*No\.?)\s*(\d+)の交渉に新着メッセージがあります$/,
+    /^(?:売り案件\s*No\.?|案件\s*No\.?)\s*(\d+)(?:の交渉に新着メッセージがあります|への実名開示依頼を受け付けました)$/,
   );
   if (deal !== null)
     addKey(keys, { kind: 'platformDealNumber', value: deal[1] });
@@ -196,14 +219,18 @@ const callNoticeCompanyNameOf = (transcript: string): string | null => {
 
 const phonePattern =
   /(?<!\d)(?:\+81[\s()-]*[1-9](?:[\s()-]*\d){9}|0(?:[\s()-]*\d){9,10})(?!\d)/g;
-const normalizedPhoneKeys = (text: string): CounterpartyKey[] =>
-  [...text.matchAll(phonePattern)].flatMap((match) => {
-    const digits = match[0].replace(/\D/g, '');
-    const value = digits.startsWith('81') ? `0${digits.slice(2)}` : digits;
-    return /^0\d{9,10}$/.test(value)
-      ? [{ kind: 'callerPhoneNumber' as const, value }]
-      : [];
-  });
+const receivedMailDescriptionPattern =
+  /(?:受信|受け取|届い|届く|送り主|差出人|件名|留守電)/;
+const isReceivedMailDescriptionLine = (
+  text: string,
+  index: number,
+): boolean => {
+  const lineStart = text.lastIndexOf('\n', index) + 1;
+  const lineEnd = text.indexOf('\n', index);
+  return receivedMailDescriptionPattern.test(
+    text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd),
+  );
+};
 
 export const counterpartyKeysInRecordText = (
   text: string,
@@ -214,25 +241,37 @@ export const counterpartyKeysInRecordText = (
     /[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g,
   )) {
     const key = domainKey(match[1], ownDomains);
-    if (key !== null && match.index !== undefined)
+    if (
+      key !== null &&
+      match.index !== undefined &&
+      !isReceivedMailDescriptionLine(text, match.index)
+    )
       found.push({ index: match.index, key });
   }
   for (const match of text.matchAll(
     /https?:\/\/(?:www\.)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/gi,
   )) {
     const key = domainKey(match[1], ownDomains);
-    if (key !== null && match.index !== undefined)
+    if (
+      key !== null &&
+      match.index !== undefined &&
+      !isReceivedMailDescriptionLine(text, match.index)
+    )
       found.push({ index: match.index, key });
   }
   for (const match of text.matchAll(
     /(?:ドメイン|domain)\s*[:：=]?\s*([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/gi,
   )) {
     const key = domainKey(match[1], ownDomains);
-    if (key !== null && match.index !== undefined)
+    if (
+      key !== null &&
+      match.index !== undefined &&
+      !isReceivedMailDescriptionLine(text, match.index)
+    )
       found.push({ index: match.index, key });
   }
   for (const match of text.matchAll(
-    /(?:(?:売り)?案件\s*No\.?|交渉\s*(?:No\.?\s*)?)(\d{4,10})(?!\d)/g,
+    /(?:(?:売り)?案件\s*No\.?\s*|交渉\s*(?:No\.?\s*)?)(\d{4,10})(?!\d)/g,
   ))
     if (match.index !== undefined)
       found.push({
@@ -247,9 +286,18 @@ export const counterpartyKeysInRecordText = (
         index: match.index,
         key: { kind: 'platformRoomId', value: match[1] ?? match[2] },
       });
-  for (const key of normalizedPhoneKeys(text)) {
-    const index = text.indexOf(key.value);
-    found.push({ index: index < 0 ? text.length : index, key });
+  for (const match of text.matchAll(phonePattern)) {
+    const digits = match[0].replace(/\D/g, '');
+    const value = digits.startsWith('81') ? `0${digits.slice(2)}` : digits;
+    if (
+      /^0\d{9,10}$/.test(value) &&
+      match.index !== undefined &&
+      !isReceivedMailDescriptionLine(text, match.index)
+    )
+      found.push({
+        index: match.index,
+        key: { kind: 'callerPhoneNumber', value },
+      });
   }
   for (const match of text.matchAll(COMPANY_NAME_PATTERN)) {
     const name = normalizedCompanyName(match[1]);

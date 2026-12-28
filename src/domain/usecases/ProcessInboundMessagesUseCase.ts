@@ -104,6 +104,7 @@ import {
 } from '../services/inboundMessage/inboundOwnerReplyTask';
 import {
   counterpartyKeysOfInboundMessage,
+  counterpartyKeysInRecordText,
   counterpartyRecordCandidatesOf,
   counterpartyRecordOwnerIssueUrls,
   type CounterpartyRecordTask,
@@ -397,6 +398,7 @@ type InboundCandidateResult = {
 
 export class ProcessInboundMessagesUseCase {
   private readonly dependencies: ProcessInboundMessagesDependencies;
+  private readonly keylessCounterpartyMessageKeys = new Set<string>();
 
   constructor(dependencies: ProcessInboundMessagesDependencies) {
     this.dependencies = {
@@ -1051,6 +1053,7 @@ export class ProcessInboundMessagesUseCase {
   async execute(
     input: ProcessInboundMessagesInput,
   ): Promise<ProcessInboundMessagesResult> {
+    this.keylessCounterpartyMessageKeys.clear();
     const messageKeys = [
       ...new Set(input.messages.map(inboundMessageKeyOf)),
     ].sort();
@@ -1275,11 +1278,27 @@ export class ProcessInboundMessagesUseCase {
             ownMailboxDomains,
           )
         : [];
+    if (
+      counterpartyTasks.some(
+        (task) =>
+          (task.recordedCounterpartyKeys?.length ?? 0) === 0 &&
+          task.body !== undefined &&
+          counterpartyKeysInRecordText(task.body, ownMailboxDomains).length ===
+            0,
+      )
+    )
+      this.keylessCounterpartyMessageKeys.add(inboundMessageKeyOf(message));
     const recordedCounterpartyTasks = counterpartyTasks.filter(
-      (task) => task.recordedCounterpartyKeys !== undefined,
+      (task) => (task.recordedCounterpartyKeys?.length ?? 0) > 0,
     );
     const unrecordedCounterpartyUrls = counterpartyTasks
-      .filter((task) => task.recordedCounterpartyKeys === undefined)
+      .filter(
+        (task) =>
+          task.recordedCounterpartyKeys === undefined &&
+          (task.body === undefined ||
+            counterpartyKeysInRecordText(task.body, ownMailboxDomains).length >
+              0),
+      )
       .map((task) => task.issueUrl);
     const hasRegularRecordedCounterpartyTask = recordedCounterpartyTasks.some(
       (task) => !task.labels?.includes('story'),
@@ -2262,10 +2281,20 @@ export class ProcessInboundMessagesUseCase {
       if (message === undefined) continue;
       if (failedContinuationMessageIds.has(judgement.messageId)) continue;
       const messageKey = inboundMessageKeyOf(message);
+      const effectiveJudgement =
+        this.keylessCounterpartyMessageKeys.has(messageKey) &&
+        judgement.category === 'record' &&
+        judgement.destination.kind === 'withoutDestination'
+          ? {
+              messageId: judgement.messageId,
+              category: 'action' as const,
+              destination: { kind: 'newTask' as const },
+            }
+          : judgement;
       try {
         const body = await this.act(
           message,
-          judgement,
+          effectiveJudgement,
           input.project,
           createdBySameMatter,
           createdByIdenticalMessage,
