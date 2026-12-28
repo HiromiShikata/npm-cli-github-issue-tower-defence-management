@@ -163,7 +163,9 @@ type PreparationDispatchCycle = {
   startWithFirstLaunch: (
     onlyIssueUrls: ReadonlySet<string>,
     blockedUrls: ReadonlySet<string>,
+    pendingRestoreUrls: ReadonlySet<string> | null,
   ) => Promise<void>;
+  markDependedIssueRestoreFinished: () => void;
   spawnedIssueUrls: () => Set<string>;
   prependFailure: (failure: Error) => void;
   stop: () => Promise<void>;
@@ -753,6 +755,7 @@ ${JSON.stringify(error)}
     };
     const failures: Error[] = [];
     let blockedIssueUrls: ReadonlySet<string> = new Set<string>();
+    let pendingRestoreUrls: ReadonlySet<string> | null = null;
     let launchedWorkerCount: number | undefined;
     let stopRepeats: () => void = () => undefined;
     const stopSignal = new Promise<void>((resolve) => {
@@ -772,6 +775,10 @@ ${JSON.stringify(error)}
         issueUrls: [],
         countByToken: {},
       };
+      const launchBlockedIssueUrls =
+        pendingRestoreUrls === null
+          ? blockedIssueUrls
+          : new Set([...blockedIssueUrls, ...pendingRestoreUrls]);
       try {
         const result = await this.startPreparationUseCase.run({
           projectUrl: input.projectUrl,
@@ -798,7 +805,9 @@ ${JSON.stringify(error)}
               }
             : {}),
           spawnRecord,
-          ...(blockedIssueUrls.size > 0 ? { blockedIssueUrls } : {}),
+          ...(launchBlockedIssueUrls.size > 0
+            ? { blockedIssueUrls: launchBlockedIssueUrls }
+            : {}),
         });
         if (result.launchedWorkerCount !== undefined) {
           launchedWorkerCount =
@@ -875,14 +884,17 @@ ${JSON.stringify(error)}
     const startWithFirstLaunch = async (
       onlyIssueUrls: ReadonlySet<string>,
       blockedUrls: ReadonlySet<string>,
+      pendingUrls: ReadonlySet<string> | null,
     ): Promise<void> => {
       blockedIssueUrls = blockedUrls;
+      pendingRestoreUrls = pendingUrls;
       const firstLaunchStartedAtMs = (
         await this.dateRepository.now()
       ).getTime();
-      await launch('first', onlyIssueUrls);
-      repeatLoop = runRepeats(firstLaunchStartedAtMs).catch(
-        (error: unknown) => {
+      const firstLaunch = launch('first', onlyIssueUrls);
+      repeatLoop = firstLaunch
+        .then(() => runRepeats(firstLaunchStartedAtMs))
+        .catch((error: unknown) => {
           const failure =
             error instanceof Error
               ? error
@@ -893,8 +905,7 @@ ${JSON.stringify(error)}
           );
           failures.push(failure);
           return null;
-        },
-      );
+        });
     };
 
     const stop = async (): Promise<void> => {
@@ -938,6 +949,9 @@ ${JSON.stringify(error)}
 
     return {
       startWithFirstLaunch,
+      markDependedIssueRestoreFinished: () => {
+        pendingRestoreUrls = null;
+      },
       spawnedIssueUrls: () => new Set(spawned.issueUrls),
       prependFailure: (failure: Error) => {
         failures.unshift(failure);
@@ -1014,6 +1028,13 @@ ${JSON.stringify(error)}
         await dispatchCycle.startWithFirstLaunch(
           earlyDispatchIssueUrls,
           blockedIssueUrls,
+          runSlowSweep
+            ? new Set(
+                issues
+                  .filter((issue) => issue.dependedIssueUrls.length > 0)
+                  .map((issue) => issue.url),
+              )
+            : null,
         );
       }
       await this.runOperationIsolated(
@@ -1037,6 +1058,7 @@ ${JSON.stringify(error)}
             now,
             blockedIssueUrls,
             statusLabelUpdatedIssueUrls,
+            () => dispatchCycle?.markDependedIssueRestoreFinished(),
           );
         } catch (error) {
           if (!(error instanceof Error)) {
@@ -1329,6 +1351,7 @@ ${JSON.stringify(error)}
     now: Date,
     blockedIssueUrls: Set<string> = new Set<string>(),
     statusLabelUpdatedIssueUrls: Set<string> = new Set<string>(),
+    onDependedIssueRestoreFinished: () => void = () => undefined,
   ): Promise<void> => {
     const failures: OperationFailure[] = [];
     const allowedIssueAuthors = resolveAllowedIssueAuthors({
@@ -1422,6 +1445,7 @@ ${JSON.stringify(error)}
         }),
       failures,
     );
+    onDependedIssueRestoreFinished();
     await this.runOperationIsolatedWithErrors(
       `assign no-assignee issue to manager for project ${project.url}`,
       () =>
