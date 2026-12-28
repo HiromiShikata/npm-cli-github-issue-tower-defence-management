@@ -57,23 +57,24 @@ export const ProjectItemChangedFileDiff = ({
                 className={`console-file-diff-line console-file-diff-line-${row.kind}`}
                 key={`${rowKey}:line`}
               >
-                <td>{row.oldLineNumber ?? ''}</td>
-                <td>{row.newLineNumber ?? ''}</td>
-                <td>{row.text}</td>
-                <td>
+                <td className="console-file-diff-comment-cell">
                   {target ? (
                     <button
                       type="button"
+                      className="console-file-diff-comment-button"
                       aria-label={`Comment on line ${target.line} (${target.side})`}
                       onClick={() => {
                         setComposer(target);
                         setBody('');
                       }}
                     >
-                      Comment
+                      +
                     </button>
                   ) : null}
                 </td>
+                <td>{row.oldLineNumber ?? ''}</td>
+                <td>{row.newLineNumber ?? ''}</td>
+                <td>{row.text}</td>
               </tr>
               {pending.map((comment) => (
                 <tr

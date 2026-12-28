@@ -115,4 +115,19 @@ describe('ProjectItemChangedFileDiff', () => {
     expect(container.textContent).toContain('pending review');
     root.unmount();
   });
+
+  it('renders the line comment control as a plus glyph in a leading cell, as V1 does', async () => {
+    const { container, root } = renderDiff();
+    await act(async () => undefined);
+    const button = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Comment on line 2 (RIGHT)"]',
+    );
+    expect(button).not.toBeNull();
+    expect(button?.textContent).toBe('+');
+    expect(button?.className).toBe('console-file-diff-comment-button');
+    expect(button?.closest('tr')?.firstElementChild?.className).toBe(
+      'console-file-diff-comment-cell',
+    );
+    root.unmount();
+  });
 });
