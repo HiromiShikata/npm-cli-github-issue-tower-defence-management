@@ -102,11 +102,11 @@ const seedV2FromHarnessSnapshot = async (page: Page, baseUrl: string) => {
       visibleAssigneeLogins: ['human-owner'],
       workflowBlockerStoryName: 'regular / WORKFLOW BLOCKER',
       statusOptions: [
-        { name: 'Todo by human', color: 'PINK' },
-        { name: 'Awaiting Workspace', color: 'GREEN' },
+        { name: 'Awaiting Workspace', color: 'BLUE' },
+        { name: 'Preparation', color: 'YELLOW' },
         { name: 'Failed Preparation', color: 'RED' },
-        { name: 'Awaiting Owner', color: 'YELLOW' },
-        { name: 'In Review', color: 'PURPLE' },
+        { name: 'Todo by human', color: 'PINK' },
+        { name: 'In Tmux by human', color: 'RED' },
       ],
       agentOptions: [
         { name: 'developer', color: 'BLUE' },

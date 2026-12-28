@@ -58,6 +58,7 @@ const PALETTE: Record<string, Palette> = {
 const palette = (name: string): Palette => PALETTE[name] ?? PALETTE.GRAY;
 const ItemIcon = ({ kind }: { kind: 'Issue' | 'PullRequest' }) => (
   <svg
+    className="console-item-icon"
     viewBox="0 0 16 16"
     width="12"
     height="12"

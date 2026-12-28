@@ -48,7 +48,7 @@ button {
 }
 .console-story-list-container {
   padding: 0;
-  margin-top: -1rem;
+  margin-top: calc(-1rem - 1px);
   margin-left: -1rem;
   margin-right: -1rem;
 }
@@ -186,10 +186,7 @@ button {
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
-  margin-bottom: 10px;
-  border: 1px solid #30363d;
-  border-radius: 8px;
-  background: #161b22;
+  border-bottom: 1px solid #21262d;
 }
 .console-queued-item-title {
   flex: 1 1 0;
