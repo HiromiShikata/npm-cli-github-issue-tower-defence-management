@@ -182,7 +182,7 @@ describe('console action queue latency contract', () => {
     }
   });
 
-  it('surfaces a failed server action and does not classify it as offline retry', async () => {
+  it('removes an accepted action from the persisted queue before its write fails', async () => {
     const queued = action('failed-server-action');
     global.fetch = jest.fn((url: string) => {
       if (url === '/api/triage')
@@ -204,12 +204,7 @@ describe('console action queue latency contract', () => {
     const outcome = await flushPersistedConsoleActions();
 
     expect(outcome).toBe('drained');
-    expect(loadPersistedConsoleActions()).toEqual([
-      expect.objectContaining({
-        id: queued.id,
-        failedReason: 'GitHub write rejected',
-      }),
-    ]);
+    expect(loadPersistedConsoleActions()).toEqual([]);
     removePersistedConsoleAction(queued.id, 'discarded');
   });
 
@@ -296,7 +291,7 @@ describe('console action queue latency contract', () => {
     }
   });
 
-  it('keeps an accepted action visible until status settles and then shows its failure', async () => {
+  it('removes an accepted action at acceptance and shows a failed background write', async () => {
     const queued = action('visible-in-progress-action');
     let releaseStatus: () => void = () => undefined;
     const pendingStatus = new Promise<void>((resolve) => {
@@ -329,25 +324,108 @@ describe('console action queue latency contract', () => {
           expect.any(Object),
         );
       });
-      expect(result.current.consoleQueuedSubmits).toEqual([
-        expect.objectContaining({ id: queued.id }),
-      ]);
+      expect(result.current.consoleQueuedSubmits).toEqual([]);
       expect(result.current.consoleFailedSubmits).toEqual([]);
 
       releaseStatus();
       await waitFor(() => {
-        expect(result.current.consoleQueuedSubmits).toEqual([]);
         expect(result.current.consoleFailedSubmits).toEqual([
-          expect.objectContaining({
+          {
             id: queued.id,
+            actionId: queued.actionId,
+            message: queued.message,
+            color: queued.color,
+            enqueuedAt: queued.enqueuedAt,
+            itemUrl: queued.itemUrl,
+            projectItemId: queued.projectItemId,
+            itemNumber: queued.itemNumber,
+            repo: queued.repo,
+            nameWithOwner: queued.nameWithOwner,
+            isPr: queued.isPr,
+            apiPath: queued.apiPath,
+            requestBody: queued.requestBody,
             failedReason: 'GitHub write rejected',
-          }),
+          },
         ]);
       });
     } finally {
       releaseStatus();
       unmount();
       removePersistedConsoleAction(queued.id, 'discarded');
+    }
+  });
+
+  it('sends a second same-item action after first acceptance without waiting for the first write', async () => {
+    let releaseStatus: () => void = () => undefined;
+    const pendingStatus = new Promise<void>((resolve) => {
+      releaseStatus = resolve;
+    });
+    const sentActionIds: string[] = [];
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as {
+        actionId: string;
+      };
+      if (url === '/api/triage') {
+        sentActionIds.push(body.actionId);
+        return Promise.resolve(
+          response({ ok: true, state: 'in_progress', actionId: body.actionId }),
+        );
+      }
+      if (url === '/api/actionstatus') {
+        return pendingStatus.then(() =>
+          response({
+            ok: true,
+            state: 'completed',
+            statusCode: 200,
+            result: { ok: true },
+          }),
+        );
+      }
+      return Promise.reject(new Error(`unexpected request: ${url}`));
+    }) as unknown as typeof fetch;
+    const { result, unmount } = renderHook(() => useConsoleActionQueue());
+    try {
+      await act(async () => {
+        result.current.enqueue(
+          liveAction(
+            'same-item-first-accepted',
+            'https://github.com/acme/repo/issues/4',
+            'item-d',
+          ),
+        );
+        result.current.enqueue(
+          liveAction(
+            'same-item-second-after-acceptance',
+            'https://github.com/acme/repo/issues/4',
+            'item-d',
+          ),
+        );
+        await Promise.resolve();
+      });
+      await waitFor(() => expect(result.current.pending).toHaveLength(2));
+      const firstPendingId = result.current.pending[0].id;
+      const secondPendingId = result.current.pending[1].id;
+      await act(async () => {
+        result.current.dismiss(firstPendingId);
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(sentActionIds).toEqual(['same-item-first-accepted']),
+      );
+      await act(async () => {
+        result.current.dismiss(secondPendingId);
+        await Promise.resolve();
+      });
+      await waitFor(() =>
+        expect(sentActionIds).toEqual([
+          'same-item-first-accepted',
+          'same-item-second-after-acceptance',
+        ]),
+      );
+    } finally {
+      releaseStatus();
+      for (const entry of result.current.pending) result.current.undo(entry.id);
+      unmount();
     }
   });
 });

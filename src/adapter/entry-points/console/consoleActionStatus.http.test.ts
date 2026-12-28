@@ -192,12 +192,18 @@ describe('console action status endpoint', () => {
       const writesBeforeStatus =
         issueRepository.closeIssueByUrl.mock.calls.length;
       releaseWrite();
-      await expect(triage).resolves.toMatchObject({ statusCode: 200 });
+      const completedTriage = await triage;
+      expect(completedTriage.statusCode).toBe(200);
       await expect(
         request(server, '/api/actionstatus', { actionId }),
       ).resolves.toEqual({
         statusCode: 200,
-        body: { ok: true, state: 'completed' },
+        body: {
+          ok: true,
+          state: 'completed',
+          statusCode: 200,
+          result: completedTriage.body,
+        },
       });
       expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(
         writesBeforeStatus,
