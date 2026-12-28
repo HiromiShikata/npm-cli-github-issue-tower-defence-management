@@ -185,8 +185,11 @@ export const handleConsoleNotificationClick = async (input: {
     try {
       await openWindowOfSameOrigin.focus();
       return;
-    } catch {
-      /* fall through to opening the console */
+    } catch (error) {
+      console.warn(
+        'Console push notification could not focus the open console window:',
+        error,
+      );
     }
   }
   await input.openWindow(input.scope);

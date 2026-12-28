@@ -82,14 +82,23 @@ describe('handleConsoleNotificationClick', () => {
     const unfocusable = createWindowClient(`${scope}`);
     unfocusable.focus.mockRejectedValueOnce(new Error('focus refused'));
     const { input, openWindow } = createInput([unfocusable]);
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await expect(
-      handleConsoleNotificationClick(input),
-    ).resolves.toBeUndefined();
+    try {
+      await expect(
+        handleConsoleNotificationClick(input),
+      ).resolves.toBeUndefined();
 
-    expect(unfocusable.focus).toHaveBeenCalledTimes(1);
-    expect(unfocusable.navigate).not.toHaveBeenCalled();
-    expect(openWindow).toHaveBeenCalledWith(scope);
+      expect(unfocusable.focus).toHaveBeenCalledTimes(1);
+      expect(unfocusable.navigate).not.toHaveBeenCalled();
+      expect(warnSpy).toHaveBeenCalledWith(
+        'Console push notification could not focus the open console window:',
+        new Error('focus refused'),
+      );
+      expect(openWindow).toHaveBeenCalledWith(scope);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it('rejects when opening the console window is rejected, after closing the notification', async () => {
