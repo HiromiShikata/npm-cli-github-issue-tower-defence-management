@@ -2325,9 +2325,16 @@ export class ProcessInboundMessagesUseCase {
                 return {
                   messageId: judgement.messageId,
                   category: 'record' as const,
-                  destination: judgement.destination.fallbackDestination ?? {
-                    kind: 'withoutDestination',
-                  },
+                  destination:
+                    judgement.destination.fallbackDestination?.kind ===
+                    'existingTask'
+                      ? judgement.destination.fallbackDestination
+                      : linkedTaskIssueUrl !== undefined
+                        ? {
+                            kind: 'existingTask',
+                            issueUrl: linkedTaskIssueUrl,
+                          }
+                        : { kind: 'withoutDestination' },
                 };
               })()
             : linkedTaskIssueUrl !== undefined &&
