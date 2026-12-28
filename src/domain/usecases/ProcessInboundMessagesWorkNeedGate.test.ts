@@ -357,6 +357,37 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
     expect(fakes.skippedRecords).toHaveLength(0);
   });
 
+  it('retries the digest issue lookup on the next record after a failed lookup', async () => {
+    const fakes = fakesWith({
+      text: '{"workNeeded":false,"duty":"Duty","reason":"Keep a record","category":"record"}',
+      inputTokens: 7,
+      outputTokens: 4,
+    });
+    fakes.findDigest.mockRejectedValueOnce(new Error('digest lookup failed'));
+    fakes.findDigest.mockResolvedValue(task);
+
+    const useCase = useCaseWith(fakes, true);
+    const executeWith = (messages: InboundMessage[]) =>
+      useCase.execute({
+        project,
+        triageModel: 'claude-haiku-5-5',
+        criteriaText: 'criteria',
+        messages,
+        reserveNewTask: () => true,
+      });
+
+    await expect(executeWith([message('m1')])).rejects.toThrow(
+      'digest lookup failed',
+    );
+    expect(fakes.comment).not.toHaveBeenCalled();
+
+    const result = await executeWith([message('m2')]);
+
+    expect(result.outcomes[0]?.outcome).toBe('recordedToDigest');
+    expect(fakes.findDigest).toHaveBeenCalledTimes(2);
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+  });
+
   it('holds the matter lock until a triage record digest write settles', async () => {
     const fakes = fakesWith();
     fakes.triage.mockResolvedValue({
