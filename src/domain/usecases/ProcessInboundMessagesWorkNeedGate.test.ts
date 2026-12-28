@@ -763,6 +763,147 @@ describe('work-need gate: no-work message recorded on the counterparty open task
 
   it.each([
     {
+      name: 'a case number in the subject',
+      inboundMessage: counterpartyMessage({
+        subject: '案件No. 12345 の返信通知',
+        body: 'https://platform.example/deals/one',
+      }),
+      matchingTerm: '12345',
+      matchingTask: { ...task, body: '案件No. 12345 の確認' },
+    },
+    {
+      name: 'a negotiationId in a URL in the body',
+      inboundMessage: counterpartyMessage({
+        subject: '返信通知',
+        body: 'https://platform.example/deals?negotiationId=67890',
+      }),
+      matchingTerm: '67890',
+      matchingTask: { ...task, body: '交渉番号 67890 の確認' },
+    },
+  ])(
+    'records a no-work message on the single task sharing $name',
+    async ({ inboundMessage, matchingTerm, matchingTask }) => {
+      const fakes = fakesWith(noWorkReply);
+      fakes.mention.mockImplementation(async (_scope, searchText) =>
+        searchText === matchingTerm ? [matchingTask] : [],
+      );
+
+      const result = await run(fakes, true, [inboundMessage]);
+
+      expect(fakes.comment).toHaveBeenCalledTimes(1);
+      expect(fakes.comment.mock.calls[0]?.[0]).toBe(matchingTask.issueUrl);
+      expect(fakes.triage).not.toHaveBeenCalled();
+      expect(fakes.createTask).not.toHaveBeenCalled();
+      expect(result.outcomes).toEqual([
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'threadMatchedNotWoken',
+          issueUrl: matchingTask.issueUrl,
+          category: 'record',
+        },
+      ]);
+    },
+  );
+
+  it('sends two tasks sharing a case number to triage with the matched key and comments only on the picked task', async () => {
+    const fakes = fakesWith(noWorkReply);
+    const otherTask = {
+      ...task,
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/999',
+      body: '案件No. 54321 の別件',
+    };
+    fakes.mention.mockImplementation(async (_scope, searchText) =>
+      searchText === '54321' ? [task, otherTask] : [],
+    );
+    fakes.triage.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'm1',
+            category: 'record',
+            candidateIssueUrl: otherTask.issueUrl,
+          },
+        ],
+      }),
+      inputTokens: 10,
+      outputTokens: 2,
+    });
+
+    const result = await run(fakes, true, [
+      counterpartyMessage({ subject: '案件番号: 54321', body: '返信' }),
+    ]);
+
+    expect(fakes.triage).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(fakes.triage.mock.calls[0]?.[0])).toContain('54321');
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment.mock.calls[0]?.[0]).toBe(otherTask.issueUrl);
+    expect(fakes.comment.mock.calls[0]?.[0]).not.toBe(task.issueUrl);
+    expect(result.outcomes).toEqual([
+      {
+        messageKey: 'gmail:m1',
+        outcome: 'recorded',
+        issueUrl: otherTask.issueUrl,
+      },
+    ]);
+  });
+
+  it.each([
+    {
+      name: 'the number appears only in a task comment',
+      matchingTask: {
+        ...task,
+        title: '案件の確認',
+        body: '案件の本文',
+        mentionExcerpts: ['案件No. 24680'],
+      },
+    },
+    {
+      name: 'the number is part of a longer number',
+      matchingTask: {
+        ...task,
+        title: '案件の確認',
+        body: '案件番号: 124680',
+      },
+    },
+  ])('does not record when $name', async ({ matchingTask }) => {
+    const fakes = fakesWith(noWorkReply);
+    fakes.mention.mockImplementation(async (_scope, searchText) =>
+      searchText === '24680' ? [matchingTask] : [],
+    );
+
+    const result = await run(fakes, true, [
+      counterpartyMessage({ subject: '案件No. 24680', body: '通知' }),
+    ]);
+
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.skippedRecords).toHaveLength(1);
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]);
+  });
+
+  it('records a no-work message when only the counterparty non-free non-platform domain is in the task body', async () => {
+    const fakes = fakesWith(noWorkReply);
+    const matchingTask = {
+      ...task,
+      body: '連絡先: example-partner.test',
+    };
+    fakes.mention.mockImplementation(async (_scope, searchText) =>
+      searchText === 'example-partner.test' ? [matchingTask] : [],
+    );
+
+    const result = await run(fakes, true, [
+      counterpartyMessage({ senderAddress: 'staff@example-partner.test' }),
+    ]);
+
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment.mock.calls[0]?.[0]).toBe(matchingTask.issueUrl);
+    expect(result.outcomes[0]?.outcome).toBe('threadMatchedNotWoken');
+  });
+
+  it.each([
+    {
       name: 'free-mail sender domain is not a counterparty key',
       senderAddress: 'person@gmail.com',
       matchingTerm: 'gmail.com',

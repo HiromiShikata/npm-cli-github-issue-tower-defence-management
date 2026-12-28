@@ -1,6 +1,7 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import {
   candidateSearchTermsOf,
+  caseNumberSearchTermsOf,
   counterpartyDomainSearchTermOf,
   isNotificationPlatformSenderOf,
   labeledPlatformIdentifiersOf,
@@ -405,6 +406,42 @@ describe('platformIdentifierTermsOf', () => {
     },
   ])('$name', ({ overrides, expected }) => {
     expect(platformIdentifierTermsOf(messageWith(overrides))).toEqual(expected);
+  });
+});
+
+describe('caseNumberSearchTermsOf', () => {
+  it.each([
+    {
+      name: 'extracts a case number from the subject',
+      overrides: { subject: '案件No. 12345', body: '' },
+      expected: ['12345'],
+    },
+    {
+      name: 'extracts case and negotiation numbers from both fields without duplicates',
+      overrides: {
+        subject: '案件番号: 12345',
+        body: '交渉No.12345 交渉番号 67890',
+      },
+      expected: ['12345', '67890'],
+    },
+    {
+      name: 'extracts a negotiationId query parameter from a URL',
+      overrides: {
+        subject: 'Reply received',
+        body: 'https://platform.example/deals?source=mail&negotiationId=987654',
+      },
+      expected: ['987654'],
+    },
+    {
+      name: 'ignores numbers outside the supported length',
+      overrides: {
+        subject: '案件No. 1234',
+        body: '案件番号: 12345678901234567',
+      },
+      expected: [],
+    },
+  ])('$name', ({ overrides, expected }) => {
+    expect(caseNumberSearchTermsOf(messageWith(overrides))).toEqual(expected);
   });
 });
 
