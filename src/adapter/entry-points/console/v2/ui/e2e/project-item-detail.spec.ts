@@ -26,7 +26,10 @@ const waitForLocalDatabase = async (page: Page) => {
   });
 };
 
-const seedLocalDatabase = async (page: Page) => {
+const seedLocalDatabase = async (
+  page: Page,
+  seededBody = '**Stored body text**',
+) => {
   await page.goto('/v2/icon.svg');
   await page.evaluate(() => {
     localStorage.setItem('tdpm-console-version', 'v2');
@@ -39,7 +42,7 @@ const seedLocalDatabase = async (page: Page) => {
   await page.goto('./');
   await waitForLocalDatabase(page);
   await page.evaluate(
-    async ({ seededProjectCode, seededProjectItemId }) => {
+    async ({ seededProjectCode, seededProjectItemId, seededBody }) => {
       await new Promise<void>((resolve, reject) => {
         const request = indexedDB.open('tdpm-console-v2');
         request.onerror = () => reject(request.error);
@@ -124,7 +127,7 @@ const seedLocalDatabase = async (page: Page) => {
           transaction.objectStore('projectItemDetails').put({
             projectItemId: seededProjectItemId,
             title: 'Fictional pull request',
-            body: '**Stored body text**',
+            body: seededBody,
             updatedAt: '2026-12-25T00:00:00.000Z',
             url: 'https://github.com/example/fictitious/pull/42',
             labels: ['fictional-label'],
@@ -200,7 +203,11 @@ const seedLocalDatabase = async (page: Page) => {
         };
       });
     },
-    { seededProjectCode: projectCode, seededProjectItemId: projectItemId },
+    {
+      seededProjectCode: projectCode,
+      seededProjectItemId: projectItemId,
+      seededBody,
+    },
   );
 };
 
@@ -1031,6 +1038,36 @@ test('shows a line review comment as rejected when the server does not apply it 
   await expect(page.getByText('fictional review', { exact: true })).toHaveCount(
     0,
   );
+test('renders a Mermaid diagram with visible labels and no script', async ({
+  page,
+}) => {
+  const mermaidBody = [
+    '```mermaid',
+    'flowchart LR',
+    '  A["Start label"] --> B["Finish label"]',
+    '```',
+    '',
+    '<img src="https://example.com/fictional.png" onerror="window.projectItemPayloadRan = true">',
+    '<script>window.projectItemPayloadRan = true</script>',
+  ].join('\n');
+  await seedLocalDatabase(page, mermaidBody);
+  await page.goto(detailUrl);
+  await page
+    .getByRole('button', { name: '▸ Description', exact: true })
+    .click();
+  const diagram = page.locator('svg g.label text', { hasText: 'Start label' });
+  await expect(diagram).toBeVisible();
+  await expect(
+    page.locator('svg g.label text', { hasText: 'Finish label' }),
+  ).toBeVisible();
+  await expect(page.locator('svg script')).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { projectItemPayloadRan?: boolean })
+          .projectItemPayloadRan,
+    ),
+  ).toBeUndefined();
 });
 
 const diffCommentBody = [
