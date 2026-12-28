@@ -38,7 +38,7 @@ const isInternalAddress = (
   const domain = email.toLowerCase().split('@').at(-1) ?? '';
   return internalDomains.some((internalDomain) => {
     const normalized = internalDomain.toLowerCase().replace(/^@/, '');
-    return domain === normalized || domain.endsWith(`.${normalized}`);
+    return domain === normalized;
   });
 };
 
