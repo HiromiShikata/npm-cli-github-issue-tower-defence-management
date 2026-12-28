@@ -719,7 +719,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     });
 
     expect(result.woken).toHaveLength(1);
-    expect(issueCommentRepository.getCommentsFromIssue).not.toHaveBeenCalled();
+    expect(issueCommentRepository.getCommentsFromIssue).toHaveBeenCalled();
     expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
       remove: [plainEntry],
       replace: [],
@@ -1084,7 +1084,8 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       sentAtIso: '2026-12-28T02:37:19Z',
       recordCommentSentAtIso: '2026-12-28T02:37:19Z',
       reportCreatedAt: citingReportAt,
-      reportContent: 'From: :robot: worker\n> reply sent at 2026-12-28T02:37:19Z',
+      reportContent:
+        'From: :robot: worker\n> reply sent at 2026-12-28T02:37:19Z',
       expectedWake: true,
     },
     {
