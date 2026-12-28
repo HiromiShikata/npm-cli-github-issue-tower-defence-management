@@ -1,5 +1,8 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
-import { isDeliveryFailureInboundMessage } from './inboundDeliveryFailure';
+import {
+  isDeliveryFailureInboundMessage,
+  isForwardingDeliveryFailureInboundMessage,
+} from './inboundDeliveryFailure';
 import * as inboundDeliveryFailure from './inboundDeliveryFailure';
 
 const hasOriginalMessageIdOfDeliveryFailure = (
@@ -66,6 +69,59 @@ describe('isDeliveryFailureInboundMessage', () => {
     },
   ])('$name returns $expected', ({ message, expected }) => {
     expect(isDeliveryFailureInboundMessage(message)).toBe(expected);
+  });
+});
+
+describe('isForwardingDeliveryFailureInboundMessage', () => {
+  it.each([
+    {
+      name: 'matches a Gmail bounce addressed to a forwarding address',
+      message: message({
+        senderAddress: 'mailer-daemon@example.com',
+        toAddresses: ['forward+caf_=synthetic@example.com'],
+      }),
+      expected: true,
+    },
+    {
+      name: 'does not match a Gmail bounce addressed to an external recipient',
+      message: message({
+        senderAddress: 'postmaster@example.com',
+        toAddresses: ['recipient@example.org'],
+      }),
+      expected: false,
+    },
+    {
+      name: 'does not match a non-bounce sender to a forwarding address',
+      message: message({
+        senderAddress: 'sender@example.com',
+        toAddresses: ['forward+caf_=synthetic@example.com'],
+      }),
+      expected: false,
+    },
+    {
+      name: 'does not match a bounce without To addresses',
+      message: message({ senderAddress: 'mailer-daemon@example.com' }),
+      expected: false,
+    },
+    {
+      name: 'does not match the marker only in the domain part',
+      message: message({
+        senderAddress: 'mailer-daemon@example.com',
+        toAddresses: ['forward@example+caf_=synthetic.com'],
+      }),
+      expected: false,
+    },
+    {
+      name: 'does not match a non-Gmail bounce',
+      message: message({
+        channel: 'slack',
+        senderAddress: 'mailer-daemon@example.com',
+        toAddresses: ['forward+caf_=synthetic@example.com'],
+      }),
+      expected: false,
+    },
+  ])('$name', ({ message, expected }) => {
+    expect(isForwardingDeliveryFailureInboundMessage(message)).toBe(expected);
   });
 });
 

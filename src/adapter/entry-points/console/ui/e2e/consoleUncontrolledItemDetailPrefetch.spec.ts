@@ -53,6 +53,11 @@ test('loads opened images while uncontrolled background details prefetch', async
       .first();
     const openedImagesStart = Date.now();
     await openedRow.click();
+    await expect(
+      page
+        .locator('.console-detail')
+        .getByRole('button', { name: /^▸ Description$/ }),
+    ).toBeVisible();
     await page
       .locator('.console-detail')
       .getByText('Description', { exact: true })

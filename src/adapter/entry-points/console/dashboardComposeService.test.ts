@@ -243,6 +243,8 @@ describe('buildComposeDashboardInput', () => {
           memPct: 55,
           cpuPct: 62,
           diskPct: 89,
+          diskWaitProcessCount: 7,
+          swapUsedPercent: 63,
           load: [16, 23, 40],
           cycleMinutes: 14,
           capturedAt: 'x',
@@ -259,6 +261,8 @@ describe('buildComposeDashboardInput', () => {
         disks: null,
         load: [16, 23, 40],
         cycleMinutes: 14,
+        diskWaitProcessCount: 7,
+        swapUsedPercent: 63,
       });
     } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });
@@ -280,6 +284,8 @@ describe('buildComposeDashboardInput', () => {
           ],
           load: [16, 23, 40],
           cycleMinutes: 14,
+          diskWaitProcessCount: 7,
+          swapUsedPercent: 63,
           capturedAt: 'x',
         }),
       );
@@ -315,6 +321,8 @@ describe('buildComposeDashboardInput', () => {
         projectNames: [],
       });
       expect(input.machineStatus?.cycleMinutes).toBeNull();
+      expect(input.machineStatus?.diskWaitProcessCount).toBeNull();
+      expect(input.machineStatus?.swapUsedPercent).toBeNull();
     } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });
     }

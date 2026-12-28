@@ -190,25 +190,29 @@ export interface IssueRepository {
     project: Project,
     date: Date,
     projectItemId?: string,
-  ) => Promise<void>;
+    cacheRefusedWrite?: boolean,
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   updateNextActionHour: (
     project: Project & {
       nextActionHour: NonNullable<Project['nextActionHour']>;
     },
     issue: Issue,
     hour: number,
-  ) => Promise<void>;
+    cacheRefusedWrite?: boolean,
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   updateProjectTextField: (
     project: Project,
     fieldId: string,
     issue: Issue,
     text: string,
-  ) => Promise<void>;
+    cacheRefusedWrite?: boolean,
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   updateStory: (
     project: Project & { story: NonNullable<Project['story']> },
     issue: Issue,
     storyId: FieldOption['id'],
-  ) => Promise<void>;
+    cacheRefusedWrite?: boolean,
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   updateStoryOptionColor: (
     project: Project & { story: NonNullable<Project['story']> },
     storyOptionId: string,
@@ -218,12 +222,14 @@ export interface IssueRepository {
     project: Project,
     issue: Issue,
     statusId: string,
-  ) => Promise<void>;
+    cacheRefusedWrite?: boolean,
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   clearProjectField: (
     project: Project,
     fieldId: string,
     issue: Issue,
-  ) => Promise<void>;
+    cacheRefusedWrite?: boolean,
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   createComment: (issue: Issue, commentBody: string) => Promise<void>;
   updateLabels: (issue: Issue, labels: Issue['labels']) => Promise<void>;
   removeLabel: (issue: Issue, label: Label) => Promise<void>;
@@ -318,7 +324,8 @@ export interface IssueRepository {
     project: Project,
     issue: Issue,
     dependedIssueUrl: string | null,
-  ) => Promise<void>;
+    cacheRefusedWrite?: boolean,
+  ) => Promise<ProjectFieldWriteOutcome | void>;
   setIssueAgentField: (
     issueUrl: string,
     project: Project,

@@ -179,6 +179,64 @@ describe('DryRunInboundTaskRepository', () => {
     });
   });
 
+  it('delegates inbound-created task search to the reader', async () => {
+    const candidates = [
+      {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/8',
+        title: 'Inbound task',
+        body: 'Created from an inbound message by the inbound message ingest.',
+      },
+    ];
+    const searchOpenTasksCreatedFromInboundSince = jest.fn(async () => ({
+      tasks: candidates,
+      commentLookupFailures: [],
+    }));
+    const reader = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      searchOpenTasksCreatedFromInboundSince,
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const repository = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+
+    await expect(
+      repository.searchOpenTasksCreatedFromInboundSince(
+        'example-org/example-tasks',
+        '2026-12-24T00:00:00Z',
+      ),
+    ).resolves.toEqual({ tasks: candidates, commentLookupFailures: [] });
+    expect(searchOpenTasksCreatedFromInboundSince).toHaveBeenCalledWith(
+      'example-org/example-tasks',
+      '2026-12-24T00:00:00Z',
+    );
+  });
+
+  it('returns no inbound-created tasks when the reader lacks the optional search', async () => {
+    const reader: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const repository = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+
+    await expect(
+      repository.searchOpenTasksCreatedFromInboundSince(
+        'example-org/example-tasks',
+        '2026-12-24T00:00:00Z',
+      ),
+    ).resolves.toEqual({ tasks: [], commentLookupFailures: [] });
+  });
+
   it('forwards search options to the reader', async () => {
     const reader = {
       searchOpenTasksMentioning: jest.fn(async () => []),
@@ -247,6 +305,33 @@ describe('DryRunInboundTaskRepository duplicate checks', () => {
     isSentByMailbox: false,
   };
   const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+
+  it.each([true, false])(
+    'delegates the created-task lookup and returns %s',
+    async (readerResult) => {
+      const issueCreatedFromInboundMessage = jest.fn(async () => readerResult);
+      const reader: InboundTaskRepository = {
+        searchOpenTasksMentioning: jest.fn(async () => []),
+        searchOpenTasksRecordingConversation: jest.fn(async () => []),
+        findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+        commentOnTask: jest.fn(),
+        createTask: jest.fn(),
+        issueCreatedFromInboundMessage,
+      };
+      const repository = new DryRunInboundTaskRepository({
+        reader,
+        intendedActions: [],
+      });
+
+      await expect(
+        repository.issueCreatedFromInboundMessage?.(issueUrl, message),
+      ).resolves.toBe(readerResult);
+      expect(issueCreatedFromInboundMessage).toHaveBeenCalledWith(
+        issueUrl,
+        message,
+      );
+    },
+  );
 
   it.each([
     {

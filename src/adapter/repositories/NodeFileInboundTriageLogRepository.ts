@@ -1,5 +1,6 @@
 import type { InboundTriageRecord } from '../../domain/entities/inboundMessage/InboundTriageRecord';
 import type { InboundTriageLogRepository } from '../../domain/usecases/adapter-interfaces/InboundTriageLogRepository';
+import { inboundMessageKeyOf } from '../../domain/services/inboundMessage/inboundTaskComment';
 import {
   readJsonFileOrNull,
   writeJsonFileAtomically,
@@ -27,8 +28,18 @@ export class NodeFileInboundTriageLogRepository implements InboundTriageLogRepos
     await withInboundStateFileLock(
       this.filePath,
       async () => {
+        const existingRecords = await this.readAll();
+        const existingKeys = new Set(
+          existingRecords.map(({ message }) => inboundMessageKeyOf(message)),
+        );
+        const recordsToAppend = records.filter((record) => {
+          const messageKey = inboundMessageKeyOf(record.message);
+          if (existingKeys.has(messageKey)) return false;
+          existingKeys.add(messageKey);
+          return true;
+        });
         await writeJsonFileAtomically(this.filePath, {
-          records: [...(await this.readAll()), ...records],
+          records: [...existingRecords, ...recordsToAppend],
         });
       },
       'inbound triage log lock',

@@ -23,6 +23,18 @@ export const inboundTaskCommentHeaderOf = (message: InboundMessage): string =>
 export const inboundTaskCommentBodyOf = (message: InboundMessage): string =>
   `${inboundTaskCommentHeaderOf(message)}\n\n${message.body}`;
 
+export const INBOUND_NEW_TASK_BODY_PREFIX =
+  'Created from an inbound message by the inbound message ingest.';
+
+export const isInboundNewTaskBodyOf = (
+  body: string,
+  message: InboundMessage,
+): boolean =>
+  body
+    .split('\n')
+    .some((line) => line.trimEnd() === INBOUND_NEW_TASK_BODY_PREFIX) &&
+  body.includes(inboundTaskCommentHeaderOf(message));
+
 const inboundTaskHeaderOf = (body: string): string | null => {
   const lines = body.split('\n');
   for (let lineIndex = 0; lineIndex <= lines.length - 5; lineIndex += 1) {
@@ -93,6 +105,4 @@ export const inboundNewTaskTitleOf = (message: InboundMessage): string => {
 };
 
 export const inboundNewTaskBodyOf = (message: InboundMessage): string =>
-  `Created from an inbound message by the inbound message ingest.\n\n${inboundTaskCommentBodyOf(
-    message,
-  )}`;
+  `${INBOUND_NEW_TASK_BODY_PREFIX}\n\n${inboundTaskCommentBodyOf(message)}`;

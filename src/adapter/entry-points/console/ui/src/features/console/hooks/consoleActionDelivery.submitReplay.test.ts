@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 
 import { ConsoleOperationRejectedError } from '../lib/consoleApi';
-import { CLIENT_DIAGNOSTICS_STORAGE_KEY } from '../logic/clientDiagnosticsRecorder';
+import { CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX } from '../logic/clientDiagnosticsRecorder';
 import type {
   ConsoleOfflinePayload,
   ConsoleOfflineQueuedAction,
@@ -11,10 +11,13 @@ type DiagnosticEvent = Record<string, unknown>;
 
 const loadDelivery = async () => import('./consoleActionDelivery');
 
-const events = (): DiagnosticEvent[] => {
-  const raw = localStorage.getItem(CLIENT_DIAGNOSTICS_STORAGE_KEY);
-  return raw === null ? [] : (JSON.parse(raw) as DiagnosticEvent[]);
-};
+const events = (): DiagnosticEvent[] =>
+  Object.keys(localStorage)
+    .filter((key) => key.startsWith(CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX))
+    .flatMap(
+      (key) =>
+        JSON.parse(localStorage.getItem(key) ?? '[]') as DiagnosticEvent[],
+    );
 
 const action = (
   id: string,

@@ -1,7 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hydrateConsoleActionQueue } from '@/features/console/hooks/consoleActionDelivery';
-import { loadOpenedItemStoredCopy } from '@/features/console/lib/consoleOpenedItemMedia';
+import { warmConsoleOpenedItemMedia } from '@/features/console/lib/consoleOpenedItemMediaRecord';
 import { consoleReloadGate } from '@/features/console/lib/consoleReloadGate';
 import { startConsoleStoredListsPreload } from '@/features/console/lib/consoleStoredListsPreload';
 import { wrapFetchWithVersionObserver } from '@/features/console/lib/consoleVersionSkew';
@@ -10,6 +10,10 @@ import { removeRetiredAirplaneModeFlag } from '@/features/console/lib/retiredAir
 import { ConsolePage } from '@/features/console/pages/ConsolePage';
 import './index.css';
 
+warmConsoleOpenedItemMedia(
+  window.localStorage,
+  window.location.pathname + window.location.hash,
+);
 startConsoleStoredListsPreload(window.location.pathname);
 removeRetiredAirplaneModeFlag(window.localStorage);
 
@@ -25,8 +29,6 @@ if ('serviceWorker' in navigator) {
     console.warn('Service worker registration failed:', e);
   });
 }
-
-const openedItemCopy = loadOpenedItemStoredCopy(window.location.hash);
 
 const container = document.getElementById('root');
 if (container === null) {
@@ -56,18 +58,7 @@ if (document.readyState === 'complete') {
   window.addEventListener('load', startMermaidFramePreload);
 }
 
-const renderAfterOpenedItemCopy = (): void => {
-  if (openedItemCopy === null) {
-    renderConsolePage();
-    return;
-  }
-  void openedItemCopy.detail.then(renderConsolePage);
-};
-
-void hydrateConsoleActionQueue().then(
-  renderAfterOpenedItemCopy,
-  (cause: unknown) => {
-    console.error('Failed to load the saved submits:', cause);
-    renderAfterOpenedItemCopy();
-  },
-);
+void hydrateConsoleActionQueue().then(renderConsolePage, (cause: unknown) => {
+  console.error('Failed to load the saved submits:', cause);
+  renderConsolePage();
+});

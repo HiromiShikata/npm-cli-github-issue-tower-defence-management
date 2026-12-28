@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
 import {
   isConsoleServerSideFailure,
@@ -245,6 +245,27 @@ export const useConsoleItemDetailData = (
     false,
   );
 
+  const previousItemVersion = useRef<{
+    key: string | null;
+    updatedAt: string | null | undefined;
+  }>({ key, updatedAt: item?.updatedAt });
+  useEffect(() => {
+    const previous = previousItemVersion.current;
+    previousItemVersion.current = { key, updatedAt: item?.updatedAt };
+    if (
+      key === null ||
+      url === null ||
+      previous.key !== key ||
+      previous.updatedAt === item?.updatedAt
+    ) {
+      return;
+    }
+    void Promise.allSettled([
+      caches.body.refresh(key, url),
+      caches.comments.refresh(key, url),
+    ]);
+  }, [caches, item?.updatedAt, key, url]);
+
   const crossReferences = useConsoleResource(
     caches.crossReferences,
     resourceKey,
@@ -439,7 +460,10 @@ export const useConsoleItemDetailData = (
       section: 'pull request status',
       isUnconfirmed: isPr && prStatus.isUnconfirmedCopy,
     },
-    { section: 'description', isUnconfirmed: body.isUnconfirmedCopy },
+    {
+      section: isPr ? 'description' : 'body',
+      isUnconfirmed: body.isUnconfirmedCopy,
+    },
     { section: 'comments', isUnconfirmed: comments.isUnconfirmedCopy },
     {
       section: 'cross references',

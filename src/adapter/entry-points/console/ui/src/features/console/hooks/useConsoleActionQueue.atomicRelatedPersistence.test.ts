@@ -47,7 +47,13 @@ describe('useConsoleActionQueue related persistence failure', () => {
         await Promise.resolve();
       });
       expect(onPersistenceFailed).toHaveBeenCalled();
-      expect(removeAction).toHaveBeenCalledWith('related-comment');
+      expect(removeAction).toHaveBeenCalledWith(
+        'related-comment',
+        expect.objectContaining({
+          actionId: 'related-comment',
+          reason: 'unspecified',
+        }),
+      );
     } finally {
       putAction.mockRestore();
       removeAction.mockRestore();

@@ -1,12 +1,18 @@
 import type {
   CandidateTask,
   InboundMessage,
+  RecentInboundTaskSearchResult,
 } from '../../domain/entities/inboundMessage/InboundMessage';
 import type {
   InboundTaskRepository,
   InboundTaskSearchOptions,
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
+import type {
+  CounterpartyKey,
+  CounterpartyRecordTask,
+} from '../../domain/services/inboundMessage/inboundCounterpartyKey';
+import type { InboundTaskText } from '../../domain/entities/inboundMessage/InboundTaskText';
 export class DryRunInboundTaskRepository implements InboundTaskRepository {
   private readonly reader: InboundTaskRepository;
   private readonly intendedActions: string[];
@@ -16,6 +22,11 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
   }) {
     this.reader = input.reader;
     this.intendedActions = input.intendedActions;
+  }
+  findTaskTextByIssueUrl(issueUrl: string): Promise<InboundTaskText | null> {
+    if (this.reader.findTaskTextByIssueUrl === undefined)
+      return Promise.resolve(null);
+    return this.reader.findTaskTextByIssueUrl(issueUrl);
   }
   searchOpenTasksMentioning(
     taskRepository: string,
@@ -50,6 +61,17 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
       conversationId,
     );
   }
+  searchOpenTasksCreatedFromInboundSince(
+    taskRepository: string,
+    createdSinceIso: string,
+  ): Promise<RecentInboundTaskSearchResult> {
+    if (this.reader.searchOpenTasksCreatedFromInboundSince === undefined)
+      return Promise.resolve({ tasks: [], commentLookupFailures: [] });
+    return this.reader.searchOpenTasksCreatedFromInboundSince(
+      taskRepository,
+      createdSinceIso,
+    );
+  }
   searchOpenTasksRecordingSender(
     taskRepository: string,
     senderAddress: string,
@@ -59,6 +81,19 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     return this.reader.searchOpenTasksRecordingSender(
       taskRepository,
       senderAddress,
+    );
+  }
+  searchOpenTasksRecordingCounterpartyKeys(
+    taskRepository: string,
+    keys: readonly CounterpartyKey[],
+    ownDomains: readonly string[],
+  ): Promise<CounterpartyRecordTask[]> {
+    if (this.reader.searchOpenTasksRecordingCounterpartyKeys === undefined)
+      return Promise.resolve([]);
+    return this.reader.searchOpenTasksRecordingCounterpartyKeys(
+      taskRepository,
+      keys,
+      ownDomains,
     );
   }
   searchOpenTasksMentioningSentMessages(
@@ -111,6 +146,15 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     if (this.reader.inboundMessageRecordedOn === undefined)
       return Promise.resolve(false);
     return this.reader.inboundMessageRecordedOn(issueUrl, message);
+  }
+
+  issueCreatedFromInboundMessage(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<boolean> {
+    if (this.reader.issueCreatedFromInboundMessage === undefined)
+      return Promise.resolve(false);
+    return this.reader.issueCreatedFromInboundMessage(issueUrl, message);
   }
 
   findTaskCreatedFromInboundMessage(input: {

@@ -21,6 +21,10 @@ import {
 } from '../lib/durableSubmitQueueStore';
 import { loadHeldAttachmentRetryTime } from '../lib/heldAttachmentRetryStorage';
 import { assertNoUnfinishedUploadPlaceholderInRequest } from '../lib/pendingUploads';
+import {
+  createSubmitRemovalAuditRecord,
+  flushSubmitRemovalAudits,
+} from '../lib/submitRemovalAudit';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
 import {
   failedSubmitAutoRetryDelayMs,
@@ -122,6 +126,24 @@ const inFlightPersistedWrites = new Set<Promise<void>>();
 let hydration: Promise<void> | null = null;
 let queueVersion = 0;
 const heldSubmitIds = new Set<string>();
+const persistedSubmitFailureListeners = new Set<
+  (action: ConsoleOfflineQueuedAction, cause: unknown) => void
+>();
+
+export const subscribeConsolePersistedSubmitFailure = (
+  listener: (action: ConsoleOfflineQueuedAction, cause: unknown) => void,
+): (() => void) => {
+  persistedSubmitFailureListeners.add(listener);
+  return () => persistedSubmitFailureListeners.delete(listener);
+};
+
+export const notifyConsolePersistedSubmitFailure = (
+  action: ConsoleOfflineQueuedAction,
+  cause: unknown,
+): void => {
+  for (const listener of persistedSubmitFailureListeners)
+    listener(action, cause);
+};
 
 export type PersistedSubmitFailureHandler = (
   action: ConsoleOfflineQueuedAction,
@@ -385,7 +407,9 @@ export const replacePersistedConsoleActionsForStory = async (
   );
   if (stale.length === 0) return;
   await Promise.all(
-    stale.map((action) => durableSubmitQueueStore.removeAction(action.id)),
+    stale.map((action) =>
+      removeSubmitRowWithAudit(action.id, 'storybook_replaced'),
+    ),
   );
   await refreshPersistedConsoleActions();
 };
@@ -496,6 +520,19 @@ export const updatePersistedRequestBody = (
 export type PersistedSubmitRemovalReason =
   'delivered' | 'undone' | 'discarded' | 'handed_back' | 'unspecified';
 
+const removeSubmitRowWithAudit = (
+  id: string,
+  reason: PersistedSubmitRemovalReason | 'storybook_replaced',
+): Promise<void> => {
+  const audit = createSubmitRemovalAuditRecord(id, reason);
+  const removal = durableSubmitQueueStore.removeAction(id, audit);
+  removal.then(
+    () => void flushSubmitRemovalAudits(),
+    () => undefined,
+  );
+  return removal;
+};
+
 export const removePersistedConsoleAction = (
   id: string,
   reason: PersistedSubmitRemovalReason = 'unspecified',
@@ -504,7 +541,7 @@ export const removePersistedConsoleAction = (
   const removed = existing.find((action) => action.id === id);
   const next = existing.filter((action) => action.id !== id);
   savePersistedConsoleActions(next);
-  const removal = durableSubmitQueueStore.removeAction(id);
+  const removal = removeSubmitRowWithAudit(id, reason);
   if (removed === undefined) trackPersistedRemoval(id, removal);
   else trackPersistedWrite(removed, removal, 'remove');
   recordClientDiagnostic({

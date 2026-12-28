@@ -384,6 +384,27 @@ export const runWakeInboundRecordedIssues = async (
     dryRun: options.dryRun,
   });
 };
+const readInboundMailboxAddress = (
+  configFilePath: string,
+): string | undefined => {
+  const document: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf8'));
+  if (!isRecord(document) || !isRecord(document.inboundMessageIngest))
+    return undefined;
+  const serve = document.inboundMessageIngest.serve;
+  if (!isRecord(serve) || !isRecord(serve.gmail)) return undefined;
+  return typeof serve.gmail.mailboxAddress === 'string'
+    ? serve.gmail.mailboxAddress
+    : undefined;
+};
+
+export const readInboundOwnMailboxDomains = (
+  configFilePath: string,
+): string[] => {
+  const mailboxAddress = readInboundMailboxAddress(configFilePath);
+  return mailboxAddress === undefined
+    ? []
+    : [mailboxAddress.split('@').at(-1) ?? ''];
+};
 export const runInboundTriageCheck = async (
   options: {
     configFilePath: string;
@@ -778,7 +799,6 @@ export const runIngestSlackInboundMessages = async (
     ownerSenderIds: config.ownerSenderIds,
   });
   if (!options.dryRun) {
-    await deferredProcessedStateRepository.flush();
     await persistInboundRecords({
       stateDirectoryPath: config.operations.stateDirectoryPath,
       outcomes: result.outcomes,
@@ -787,6 +807,7 @@ export const runIngestSlackInboundMessages = async (
       ),
       nowIso: options.nowIso,
     });
+    await deferredProcessedStateRepository.flush();
     const outcomeKindByKey = new Map(
       result.outcomes.map((outcome) => [outcome.messageKey, outcome.outcome]),
     );

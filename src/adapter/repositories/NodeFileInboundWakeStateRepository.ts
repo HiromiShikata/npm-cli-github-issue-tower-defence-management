@@ -30,8 +30,25 @@ export class NodeFileInboundWakeStateRepository implements InboundWakeStateRepos
   }
   async appendPending(entries: InboundWakePending[]): Promise<void> {
     await withInboundStateFileLock(this.filePath, async () => {
+      const existingEntries = await this.readPending();
+      const existingKeys = new Set(
+        existingEntries.flatMap((entry) =>
+          entry.messageSource === undefined
+            ? []
+            : [
+                `${entry.messageSource.channel}:${entry.messageSource.messageId}`,
+              ],
+        ),
+      );
+      const entriesToAppend = entries.filter((entry) => {
+        if (entry.messageSource === undefined) return true;
+        const messageKey = `${entry.messageSource.channel}:${entry.messageSource.messageId}`;
+        if (existingKeys.has(messageKey)) return false;
+        existingKeys.add(messageKey);
+        return true;
+      });
       await writeJsonFileAtomically(this.filePath, {
-        pending: [...(await this.readPending()), ...entries],
+        pending: [...existingEntries, ...entriesToAppend],
       });
     });
   }

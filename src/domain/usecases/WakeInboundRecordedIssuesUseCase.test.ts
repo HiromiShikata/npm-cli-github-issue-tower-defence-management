@@ -427,7 +427,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       expectedWake: false,
     },
     {
-      name: 'wakes an unheld reservation despite a report later than its record',
+      name: 'wakes an unheld reservation when a later report does not quote the send time',
       pending: [
         {
           issueUrl,
@@ -677,7 +677,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     });
   });
 
-  it('wakes a plain reservation when comment lookup fails', async () => {
+  it('wakes a plain reservation without a comment lookup, so a lookup failure does not affect it', async () => {
     const issueUrl = 'https://github.com/example-org/example-tasks/issues/3';
     const plainEntry: InboundWakePending = {
       issueUrl,
@@ -752,7 +752,7 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     expect(wakeStateRepository.updatePending).not.toHaveBeenCalled();
   });
 
-  it('wakes the plain reservations of an issue whose held comment lookup fails', async () => {
+  it('keeps every reservation of an issue pending without waking it when its comment lookup fails', async () => {
     const heldEntry: InboundWakePending = {
       issueUrl,
       recordedAtIso: recordTime,
@@ -774,15 +774,12 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
       dryRun: false,
     });
 
-    expect(result.woken).toHaveLength(1);
+    expect(result.woken).toEqual([]);
     expect(result.failed).toEqual([
       { issueUrl, reason: 'comment lookup unavailable' },
     ]);
-    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
-    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
-      remove: [plainEntry],
-      replace: [],
-    });
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(wakeStateRepository.updatePending).not.toHaveBeenCalled();
   });
 
   it('keeps a Preparation reservation without consulting issue comments', async () => {
@@ -990,6 +987,239 @@ describe('WakeInboundRecordedIssuesUseCase', () => {
     expect(result.skipped).toEqual(
       expectedWake ? [] : [{ issueUrl, reason: 'agentReportAfterRecord' }],
     );
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(
+      expectedWake ? 1 : 0,
+    );
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: pending,
+      replace: [],
+    });
+  });
+
+  const citingRecordedAtIso = '2026-12-28T02:39:17.000Z';
+  const citingRecordCommentAt = '2026-12-28T02:39:17Z';
+  const citingReportAt = '2026-12-28T02:44:13Z';
+  const citingCheckNowIso = '2026-12-28T03:01:35.000Z';
+  const reportQuoting = (quoted: string) =>
+    'From: :robot: worker\n```json\n{"status":"done"}\n```\n> reply sent at ' +
+    quoted;
+
+  it.each<{
+    name: string;
+    sentAtIso: string;
+    recordCommentSentAtIso: string;
+    reportCreatedAt: string;
+    reportContent: string;
+    expectedWake: boolean;
+  }>([
+    {
+      name: 'drops an unheld reservation when a later JSON report quotes the verbatim send time',
+      sentAtIso: '2026-12-28T02:37:19Z',
+      recordCommentSentAtIso: '2026-12-28T02:37:19Z',
+      reportCreatedAt: citingReportAt,
+      reportContent: reportQuoting('2026-12-28T02:37:19Z'),
+      expectedWake: false,
+    },
+    {
+      name: 'drops when the report quotes a millisecond send time verbatim',
+      sentAtIso: '2026-12-28T02:37:19.000Z',
+      recordCommentSentAtIso: '2026-12-28T02:37:19.000Z',
+      reportCreatedAt: citingReportAt,
+      reportContent: reportQuoting('2026-12-28T02:37:19.000Z'),
+      expectedWake: false,
+    },
+    {
+      name: 'drops when the report quotes a millisecond send time truncated to seconds',
+      sentAtIso: '2026-12-28T02:37:19.509Z',
+      recordCommentSentAtIso: '2026-12-28T02:37:19.509Z',
+      reportCreatedAt: citingReportAt,
+      reportContent: reportQuoting('2026-12-28T02:37:19Z'),
+      expectedWake: false,
+    },
+    {
+      name: 'wakes when the later report does not quote the send time',
+      sentAtIso: '2026-12-28T02:37:19Z',
+      recordCommentSentAtIso: '2026-12-28T02:37:19Z',
+      reportCreatedAt: citingReportAt,
+      reportContent: 'From: :robot: worker\n```json\n{"status":"done"}\n```',
+      expectedWake: true,
+    },
+    {
+      name: 'wakes when the report quotes a time one second after the send time',
+      sentAtIso: '2026-12-28T02:37:19Z',
+      recordCommentSentAtIso: '2026-12-28T02:37:19Z',
+      reportCreatedAt: citingReportAt,
+      reportContent: reportQuoting('2026-12-28T02:37:20Z'),
+      expectedWake: true,
+    },
+    {
+      name: 'wakes when the report quotes a time one second before the send time',
+      sentAtIso: '2026-12-28T02:37:19Z',
+      recordCommentSentAtIso: '2026-12-28T02:37:19Z',
+      reportCreatedAt: citingReportAt,
+      reportContent: reportQuoting('2026-12-28T02:37:18Z'),
+      expectedWake: true,
+    },
+    {
+      name: 'wakes when the report quotes a millisecond send time with a different millisecond part',
+      sentAtIso: '2026-12-28T02:37:19.509Z',
+      recordCommentSentAtIso: '2026-12-28T02:37:19.509Z',
+      reportCreatedAt: citingReportAt,
+      reportContent: reportQuoting('2026-12-28T02:37:19.100Z'),
+      expectedWake: true,
+    },
+    {
+      name: 'wakes when the citing report is posted before the record comment',
+      sentAtIso: '2026-12-28T02:37:19Z',
+      recordCommentSentAtIso: '2026-12-28T02:37:19Z',
+      reportCreatedAt: '2026-12-28T02:38:00Z',
+      reportContent: reportQuoting('2026-12-28T02:37:19Z'),
+      expectedWake: true,
+    },
+    {
+      name: 'wakes when the quoting report has no result JSON',
+      sentAtIso: '2026-12-28T02:37:19Z',
+      recordCommentSentAtIso: '2026-12-28T02:37:19Z',
+      reportCreatedAt: citingReportAt,
+      reportContent:
+        'From: :robot: worker\n> reply sent at 2026-12-28T02:37:19Z',
+      expectedWake: true,
+    },
+    {
+      name: 'wakes when no record comment matches the reservation',
+      sentAtIso: '2026-12-28T02:37:19Z',
+      recordCommentSentAtIso: '2026-12-28T02:10:00Z',
+      reportCreatedAt: citingReportAt,
+      reportContent: reportQuoting('2026-12-28T02:37:19Z'),
+      expectedWake: true,
+    },
+  ])('$name', async (testCase) => {
+    const pending: InboundWakePending[] = [
+      {
+        issueUrl,
+        recordedAtIso: citingRecordedAtIso,
+        messageSource: {
+          channel: 'slack',
+          messageId: 'record-1',
+          sentAtIso: testCase.sentAtIso,
+        },
+      },
+    ];
+    const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
+      pending,
+      comments: [
+        recordComment(citingRecordCommentAt, {
+          channel: 'slack',
+          messageId: 'record-1',
+          sentAtIso: testCase.recordCommentSentAtIso,
+        }),
+        agentReport(testCase.reportCreatedAt, testCase.reportContent),
+      ],
+    });
+    const result = await useCase.execute({
+      projectUrl,
+      nowIso: citingCheckNowIso,
+      dryRun: false,
+    });
+    expect(result.woken).toHaveLength(testCase.expectedWake ? 1 : 0);
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(
+      testCase.expectedWake ? 1 : 0,
+    );
+    expect(wakeStateRepository.updatePending).toHaveBeenCalledWith({
+      remove: pending,
+      replace: [],
+    });
+  });
+
+  it('keeps an unheld reservation pending without waking it when its comment lookup fails', async () => {
+    const entry: InboundWakePending = {
+      issueUrl,
+      recordedAtIso: citingRecordedAtIso,
+      messageSource: {
+        channel: 'slack',
+        messageId: 'record-1',
+        sentAtIso: '2026-12-28T02:37:19Z',
+      },
+    };
+    const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
+      pending: [entry],
+      commentError: new Error('comment lookup unavailable'),
+    });
+    const result = await useCase.execute({
+      projectUrl,
+      nowIso: citingCheckNowIso,
+      dryRun: false,
+    });
+    expect(result.woken).toEqual([]);
+    expect(result.failed).toEqual([
+      { issueUrl, reason: 'comment lookup unavailable' },
+    ]);
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(wakeStateRepository.updatePending).not.toHaveBeenCalled();
+  });
+
+  it.each<{
+    name: string;
+    quotedSentAtIsos: string[];
+    expectedWake: boolean;
+  }>([
+    {
+      name: 'wakes both reservations of a task when only one of them is quoted',
+      quotedSentAtIsos: ['2026-12-28T02:37:19Z'],
+      expectedWake: true,
+    },
+    {
+      name: 'drops both reservations of a task when every one of them is quoted',
+      quotedSentAtIsos: ['2026-12-28T02:37:19Z', '2026-12-28T02:18:05Z'],
+      expectedWake: false,
+    },
+  ])('$name', async ({ quotedSentAtIsos, expectedWake }) => {
+    const pending: InboundWakePending[] = [
+      {
+        issueUrl,
+        recordedAtIso: citingRecordedAtIso,
+        messageSource: {
+          channel: 'slack',
+          messageId: 'record-1',
+          sentAtIso: '2026-12-28T02:37:19Z',
+        },
+      },
+      {
+        issueUrl,
+        recordedAtIso: '2026-12-28T02:20:00.000Z',
+        messageSource: {
+          channel: 'slack',
+          messageId: 'record-2',
+          sentAtIso: '2026-12-28T02:18:05Z',
+        },
+      },
+    ];
+    const { useCase, wakeStateRepository, issueRepository } = makeWakeUseCase({
+      pending,
+      comments: [
+        recordComment('2026-12-28T02:20:00Z', {
+          channel: 'slack',
+          messageId: 'record-2',
+          sentAtIso: '2026-12-28T02:18:05Z',
+        }),
+        recordComment(citingRecordCommentAt, {
+          channel: 'slack',
+          messageId: 'record-1',
+          sentAtIso: '2026-12-28T02:37:19Z',
+        }),
+        agentReport(
+          citingReportAt,
+          'From: :robot: worker\n```json\n{"status":"done"}\n```\n' +
+            quotedSentAtIsos.map((at) => '> reply sent at ' + at).join('\n'),
+        ),
+      ],
+    });
+    const result = await useCase.execute({
+      projectUrl,
+      nowIso: citingCheckNowIso,
+      dryRun: false,
+    });
+    expect(result.woken).toHaveLength(expectedWake ? 1 : 0);
     expect(issueRepository.updateStatus).toHaveBeenCalledTimes(
       expectedWake ? 1 : 0,
     );

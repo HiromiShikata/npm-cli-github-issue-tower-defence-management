@@ -5,6 +5,7 @@ import {
   inboundNewTaskTitleOf,
   inboundTaskBodyPartsOf,
   inboundTaskCommentBodyOf,
+  isInboundNewTaskBodyOf,
 } from './inboundTaskComment';
 
 const message: InboundMessage = {
@@ -158,4 +159,57 @@ describe('inboundNewTaskTitleOf', () => {
       expect(result).not.toContain('[truncated');
     },
   );
+});
+
+describe('isInboundNewTaskBodyOf', () => {
+  const creationLine = inboundNewTaskBodyOf(message).split('\n', 1)[0];
+
+  it.each([
+    {
+      name: 'accepts a created task body for this message',
+      body: inboundNewTaskBodyOf(message),
+      expected: true,
+    },
+    {
+      name: 'accepts a creation line after other content',
+      body: `Goal: preserve the owner-written goal\n\n${creationLine}  \n\n${inboundTaskCommentBodyOf(message)}`,
+      expected: true,
+    },
+    {
+      name: 'rejects a creation line that is part of a longer line',
+      body: inboundNewTaskBodyOf(message).replace(
+        creationLine,
+        `${creationLine} with extra fictional words`,
+      ),
+      expected: false,
+    },
+    {
+      name: 'rejects a creation line paired with a different message header',
+      body: `${creationLine}\n\n${inboundTaskCommentBodyOf({
+        ...message,
+        conversationId: 'spaces/other/threads/other',
+      })}`,
+      expected: false,
+    },
+    {
+      name: 'rejects a comment-style body that includes this message header',
+      body: inboundTaskCommentBodyOf(message),
+      expected: false,
+    },
+    {
+      name: 'rejects a created task body for a different message',
+      body: inboundNewTaskBodyOf({
+        ...message,
+        conversationId: 'spaces/other/threads/other',
+      }),
+      expected: false,
+    },
+    {
+      name: 'rejects a prefixed body without this message header',
+      body: 'Created from an inbound message by the inbound message ingest.\n\nunrelated fictional body',
+      expected: false,
+    },
+  ])('$name', ({ body, expected }) => {
+    expect(isInboundNewTaskBodyOf(body, message)).toBe(expected);
+  });
 });

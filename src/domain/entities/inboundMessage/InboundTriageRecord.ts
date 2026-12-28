@@ -4,6 +4,7 @@ export type InboundTriageRecord = {
   recordedAtIso: string;
   category: InboundTriageCategory;
   issueUrl: string | null;
+  issueCreatedByTriage?: true;
   message: InboundMessage;
 };
 export type InboundWakeReason =

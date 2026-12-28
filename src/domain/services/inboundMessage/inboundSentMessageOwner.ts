@@ -1,6 +1,7 @@
 export type SentMessage = {
   sentMessageId: string;
   sentAtIso: string;
+  recipientAddresses?: string[];
 };
 
 export type SentMessageMention = {
@@ -14,6 +15,41 @@ export const mentionsSentMessageId = (
   sentMessageId: string,
 ): boolean =>
   new RegExp(`(?<![0-9a-z])${sentMessageId}(?![0-9a-z])`).test(text);
+
+const escapeRegExp = (text: string): string =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export const isSentMessageRecordedByRecipientAndTime = (
+  text: string,
+  sentMessage: SentMessage,
+): boolean => {
+  const recipientAddresses = sentMessage.recipientAddresses ?? [];
+  if (recipientAddresses.length === 0) return false;
+  const sentAt = new Date(sentMessage.sentAtIso);
+  if (Number.isNaN(sentAt.getTime())) return false;
+  const sentAtPattern = `${sentAt.getUTCFullYear().toString().padStart(4, '0')}-${(
+    sentAt.getUTCMonth() + 1
+  )
+    .toString()
+    .padStart(2, '0')}-${sentAt
+    .getUTCDate()
+    .toString()
+    .padStart(2, '0')}T${sentAt
+    .getUTCHours()
+    .toString()
+    .padStart(2, '0')}:${sentAt
+    .getUTCMinutes()
+    .toString()
+    .padStart(2, '0')}:${sentAt.getUTCSeconds().toString().padStart(2, '0')}Z`;
+  return (
+    new RegExp(
+      `(?<![A-Za-z0-9._%+-])(?:${recipientAddresses
+        .map((address) => escapeRegExp(address))
+        .join('|')})(?![A-Za-z0-9._%+-])`,
+      'i',
+    ).test(text) && new RegExp(`(?<![0-9])${sentAtPattern}(?![0-9])`).test(text)
+  );
+};
 
 export const sentMessageOwnersOf = (
   sentMessages: readonly SentMessage[],
@@ -43,4 +79,27 @@ export const sentMessageOwnersOf = (
     if (earliest !== undefined) owners.add(earliest.issueUrl);
   }
   return [...owners].sort();
+};
+
+export type RecipientRecordCandidate = {
+  issueUrl: string;
+  recordCompletedAtIso: string;
+};
+
+export const recipientRecordOwnerOf = (
+  candidates: readonly RecipientRecordCandidate[],
+): string | null => {
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0].issueUrl;
+  const times = candidates.map((candidate) =>
+    Date.parse(candidate.recordCompletedAtIso),
+  );
+  if (times.some((time) => Number.isNaN(time))) return null;
+  const earliest = Math.min(...times);
+  const earliestCandidates = candidates.filter(
+    (_candidate, index) => times[index] === earliest,
+  );
+  return earliestCandidates.length === 1
+    ? earliestCandidates[0].issueUrl
+    : null;
 };

@@ -20,6 +20,7 @@ export type ConsoleMarkdownImageProps = {
   alt: string;
   width: string | null;
   height: string | null;
+  onLoaded?: () => void;
 };
 
 type ConsoleMarkdownImageStatus = 'loading' | 'loaded' | 'failed';
@@ -29,6 +30,7 @@ export const ConsoleMarkdownImage = ({
   alt,
   width,
   height,
+  onLoaded,
 }: ConsoleMarkdownImageProps) => {
   const imageRef = useRef<HTMLImageElement>(null);
   const anchorRef = useRef<HTMLAnchorElement>(null);
@@ -39,6 +41,7 @@ export const ConsoleMarkdownImage = ({
   const [insideLink, setInsideLink] = useState(false);
   const [isPlaceholderDue, setIsPlaceholderDue] = useState(false);
   const foregroundMediaReleaseRef = useRef<(() => void) | null>(null);
+  const onLoadedRef = useRef(onLoaded);
   const [hasStoredCopy, setHasStoredCopy] = useState<boolean | null>(() =>
     hasStoredImageCopySynchronously(src) ? true : null,
   );
@@ -46,6 +49,7 @@ export const ConsoleMarkdownImage = ({
   const cacheHitRef = useRef<Promise<boolean> | null>(null);
   const isShownRecordedRef = useRef(false);
   statusRef.current = status;
+  onLoadedRef.current = onLoaded;
 
   useEffect(() => {
     let isCurrent = true;
@@ -126,6 +130,7 @@ export const ConsoleMarkdownImage = ({
       sharedConsoleRequestPriorityGate.beginForegroundMedia();
     const image = imageRef.current;
     if (image?.complete === true && image.naturalWidth > 0) {
+      onLoadedRef.current?.();
       foregroundMediaReleaseRef.current?.();
       foregroundMediaReleaseRef.current = null;
       setStatus('loaded');
@@ -177,6 +182,7 @@ export const ConsoleMarkdownImage = ({
           loading="eager"
           hidden={status !== 'loaded'}
           onLoad={() => {
+            onLoaded?.();
             releaseForegroundMedia();
             setStatus('loaded');
           }}

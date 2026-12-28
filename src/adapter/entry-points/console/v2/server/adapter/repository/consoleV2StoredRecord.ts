@@ -5,6 +5,7 @@ import type {
 import {
   consoleOperationKindTargetsProject,
   consoleOperationKinds,
+  consoleOperationRejectionReasons,
   consoleOperationValueParse,
   type ConsoleOperationLedger,
 } from '../../domain/consoleOperation';
@@ -76,7 +77,7 @@ const isStory = (value: unknown): value is ConsoleStory =>
   typeof value.order === 'number' &&
   Number.isInteger(value.order);
 
-const isProject = (value: unknown): value is ConsoleProject => {
+export const isConsoleProject = (value: unknown): value is ConsoleProject => {
   if (!isRecord(value)) return false;
   return (
     isNonEmptyString(value.pjcode) &&
@@ -122,7 +123,7 @@ const isConsoleChange = (value: unknown): boolean => {
   if (!isRecord(value) || typeof value.kind !== 'string') return false;
   if (value.kind === 'delete') return isNonEmptyString(value.projectItemId);
   if (value.kind === 'upsert') return isProjectItem(value.projectItem);
-  if (value.kind === 'upsertProject') return isProject(value.project);
+  if (value.kind === 'upsertProject') return isConsoleProject(value.project);
   if (value.kind === 'upsertStory') return isStory(value.story);
   return value.kind === 'deleteStory' && isNonEmptyString(value.storyOptionId);
 };
@@ -181,8 +182,9 @@ export const isConsoleOperationLedger = (
       (outcome.kind === 'applying' ||
         outcome.kind === 'applied' ||
         (outcome.kind === 'rejected' &&
-          (outcome.reason === 'projectItemClosedElsewhere' ||
-            outcome.reason === 'projectItemNotFound')))
+          consoleOperationRejectionReasons.some(
+            (reason) => reason === outcome.reason,
+          )))
     );
   });
 };

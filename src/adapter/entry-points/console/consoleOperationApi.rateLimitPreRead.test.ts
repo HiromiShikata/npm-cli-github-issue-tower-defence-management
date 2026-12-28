@@ -387,6 +387,85 @@ describe('console write pre-reads use the App read-token path', () => {
   );
 });
 
+test('does not reuse a rate-limited pre-read marker in a later request', async () => {
+  const scopedIssueUrl = 'https://github.com/acme/portal/issues/77';
+  const repository = mock<WritePreReadIssueRepository>();
+  const normalIssue = { ...issue, url: scopedIssueUrl };
+  const projectWithAwaitingWorkspace = {
+    ...project,
+    status: {
+      ...project.status,
+      statuses: [
+        ...project.status.statuses,
+        {
+          id: 'awaiting-workspace',
+          name: 'Awaiting workspace',
+          color: 'GRAY' as const,
+          description: '',
+        },
+      ],
+    },
+  };
+  repository.getIssueByUrlForWritePreRead
+    .mockRejectedValueOnce(
+      new GitHubRateLimitError('all read tokens are rate limited'),
+    )
+    .mockRejectedValueOnce(
+      new GitHubRateLimitError('all read tokens are rate limited'),
+    )
+    .mockResolvedValue(normalIssue);
+  repository.getIssueByUrl
+    .mockRejectedValueOnce(
+      new GitHubRateLimitError('all read tokens are rate limited'),
+    )
+    .mockRejectedValueOnce(
+      new GitHubRateLimitError('all read tokens are rate limited'),
+    )
+    .mockResolvedValue(normalIssue);
+  repository.getProjectItemById.mockResolvedValue({
+    projectId: project.id,
+    itemId: issue.itemId,
+    url: 'https://github.com/acme/portal/issues/999',
+    isPr: false,
+  });
+  await handleReview(
+    contextWithProject(repository, projectWithAwaitingWorkspace),
+    {
+      action: 'unnecessary',
+      pjcode: 'acme',
+      nameWithOwner: 'acme/portal',
+      prUrl: scopedIssueUrl,
+      issueUrl: scopedIssueUrl,
+      projectItemId: issue.itemId,
+    },
+  );
+
+  repository.updateLabels.mockClear();
+  repository.updateStatus.mockClear();
+
+  const response = await handleReview(
+    contextWithProject(repository, projectWithAwaitingWorkspace),
+    {
+      action: 'unnecessary',
+      pjcode: 'acme',
+      nameWithOwner: 'acme/portal',
+      prUrl: scopedIssueUrl,
+      issueUrl: scopedIssueUrl,
+      projectItemId: issue.itemId,
+    },
+  );
+
+  expect(response).toEqual({
+    statusCode: 403,
+    body: {
+      error: `url "${scopedIssueUrl}" is not the url of project item "${issue.itemId}"`,
+    },
+  });
+  expect(repository.getProjectItemById).toHaveBeenCalledWith(issue.itemId);
+  expect(repository.updateLabels).not.toHaveBeenCalled();
+  expect(repository.updateStatus).not.toHaveBeenCalled();
+});
+
 describe('console writes with both pre-read repositories rate limited', () => {
   it.each([
     {

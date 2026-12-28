@@ -62,6 +62,10 @@ import {
   handleClientDiagnosticsPost,
 } from './clientDiagnostics';
 import {
+  actionIdOfRequestBody,
+  startConsoleActionReceipt,
+} from './consoleActionReceiptLog';
+import {
   CONSOLE_VERSION_HEADER,
   resolveConsoleBundleVersion,
 } from './consoleBundleVersion';
@@ -178,6 +182,7 @@ import {
   selectCertificateAcquisitionMode,
   shouldScheduleCertificateRenewal,
 } from './dockerLegoCertificate';
+import { readConsoleIndexScriptHashSources } from './consoleIndexScriptHash';
 import { readMermaidFrameScriptHashSource } from './mermaidFrameScriptHash';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
@@ -627,6 +632,7 @@ export type LiveSessionCloser = {
 export type WebServerOptions = {
   accessToken: string;
   requestBodyMaxBytes?: number;
+  enableConsoleV2IssueOperations?: boolean;
   listenHost?: string;
   previousAccessToken?: PreviousConsoleAccessToken | null;
   previousAccessTokens?: PreviousConsoleAccessToken[];
@@ -2346,17 +2352,32 @@ const handleTokenedRequest = async (
         sendJson(response, 400, { error: 'invalid JSON body' });
         return;
       }
-      const operationResult = await handleOperationApi(
-        options,
-        requestPath,
-        parsedBody,
-      );
-      if (operationResult === null) {
-        sendNotFound(response);
+      const actionId = actionIdOfRequestBody(parsedBody);
+      const receipt =
+        actionId === null
+          ? null
+          : startConsoleActionReceipt({
+              actionId,
+              route: requestPath,
+              response,
+              write: (line) => console.log(line),
+              now: () => new Date(),
+            });
+      try {
+        const operationResult = await handleOperationApi(
+          options,
+          requestPath,
+          parsedBody,
+        );
+        if (operationResult === null) {
+          sendNotFound(response);
+          return;
+        }
+        sendJson(response, operationResult.statusCode, operationResult.body);
         return;
+      } finally {
+        receipt?.finish();
       }
-      sendJson(response, operationResult.statusCode, operationResult.body);
-      return;
     }
     sendNotFound(response);
     return;
@@ -2777,12 +2798,14 @@ const CONSOLE_SCRIPT_SOURCES = "script-src 'self' https://cdn.jsdelivr.net";
 
 const buildConsoleContentSecurityPolicy = (uiDistDir: string): string => {
   const mermaidFrameScriptSource = readMermaidFrameScriptHashSource(uiDistDir);
-  return mermaidFrameScriptSource === null
-    ? CONSOLE_CONTENT_SECURITY_POLICY
-    : CONSOLE_CONTENT_SECURITY_POLICY.replace(
-        CONSOLE_SCRIPT_SOURCES,
-        `${CONSOLE_SCRIPT_SOURCES} ${mermaidFrameScriptSource}`,
-      );
+  const scriptHashSources = [
+    ...(mermaidFrameScriptSource === null ? [] : [mermaidFrameScriptSource]),
+    ...readConsoleIndexScriptHashSources(uiDistDir),
+  ];
+  return CONSOLE_CONTENT_SECURITY_POLICY.replace(
+    CONSOLE_SCRIPT_SOURCES,
+    [CONSOLE_SCRIPT_SOURCES, ...scriptHashSources].join(' '),
+  );
 };
 
 const applyConsoleSecurityHeaders = (
@@ -3075,6 +3098,16 @@ const createRequestHandler = (
       resolveUnqueuedContentRepository:
         options.resolveUnqueuedIssueRepository ?? undefined,
       issueRepository: options.issueRepository ?? undefined,
+      attachmentRepository:
+        options.enableConsoleV2IssueOperations === true
+          ? (options.issueAttachmentRepository ?? undefined)
+          : undefined,
+      isRepositoryConfigured:
+        options.enableConsoleV2IssueOperations === true
+          ? (options.isRepositoryConfigured ?? undefined)
+          : undefined,
+      writeLogLine: (line) => console.log(line),
+      now: () => new Date(),
     },
   });
   return createConsoleRequestLogHandler(requestHandler);

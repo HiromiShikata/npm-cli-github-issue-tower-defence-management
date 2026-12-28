@@ -83,6 +83,141 @@ const makeScreen = (options?: {
 
 describe('ProjectItemDetailView', () => {
   it.each([
+    {
+      name: 'emphasis containing an underscore',
+      body: '*_*',
+      paragraphText: '_',
+      emphasis: ['_'],
+    },
+    {
+      name: 'triple emphasis and strong delimiters',
+      body: '***x***',
+      paragraphText: 'x',
+      emphasis: ['', ''],
+      strong: ['x'],
+    },
+    {
+      name: 'unclosed strong followed by emphasis',
+      body: '**a*',
+      paragraphText: 'a',
+      emphasis: ['', 'a'],
+    },
+    {
+      name: 'strong containing an underscore delimiter',
+      body: '__a_b__',
+      paragraphText: 'ab__',
+      emphasis: ['', 'a'],
+    },
+    {
+      name: 'underscore inside a word',
+      body: 'a_b_c',
+      paragraphText: 'abc',
+      emphasis: ['b'],
+    },
+    {
+      name: 'adjacent code spans',
+      body: '`a``b`',
+      paragraphText: 'ab',
+      code: ['a', 'b'],
+    },
+    {
+      name: 'link label containing an opening bracket',
+      body: '[a [b](https://example.com)',
+      paragraphText: 'a [b',
+      links: [{ text: 'a [b', href: 'https://example.com' }],
+    },
+    {
+      name: 'two https images',
+      body: '![a](https://example.com/a.png) and ![b](https://example.com/b.png)',
+      paragraphText: ' and ',
+      images: [
+        { alt: 'a', src: 'https://example.com/a.png' },
+        { alt: 'b', src: 'https://example.com/b.png' },
+      ],
+    },
+    {
+      name: 'adjacent links',
+      body: '[a](https://example.com)[b](mailto:user@example.com)',
+      paragraphText: 'ab',
+      links: [
+        { text: 'a', href: 'https://example.com' },
+        { text: 'b', href: 'mailto:user@example.com' },
+      ],
+    },
+    {
+      name: 'mixed inline markdown',
+      body: '*a* **b** `c`',
+      paragraphText: 'a b c',
+      emphasis: ['a'],
+      strong: ['b'],
+      code: ['c'],
+    },
+    {
+      name: 'link target stops at the first closing parenthesis',
+      body: '[x](https://example.com/a)b)',
+      paragraphText: 'xb)',
+      links: [{ text: 'x', href: 'https://example.com/a' }],
+    },
+  ])(
+    'pins current inline markdown rendering for $name',
+    ({
+      body,
+      paragraphText,
+      emphasis = [],
+      strong = [],
+      code = [],
+      links = [],
+      images = [],
+    }) => {
+      const markup = renderToStaticMarkup(
+        <ProjectItemDetailView
+          screen={makeScreen({ body })}
+          projectItemId="item"
+          foldSettings={{ oldestCount: 2, latestCount: 2 }}
+          onSubmit={async () => true}
+          notice={null}
+        />,
+      );
+      const renderedBody = document.createElement('div');
+      renderedBody.innerHTML = markup;
+      const markdown = renderedBody.querySelector('.console-markdown');
+      expect(markdown?.querySelector('p')?.textContent).toBe(paragraphText);
+      expect(markdown?.querySelectorAll('em')).toHaveLength(emphasis.length);
+      expect(markdown?.querySelectorAll('strong')).toHaveLength(strong.length);
+      expect(markdown?.querySelectorAll('code')).toHaveLength(code.length);
+      expect(markdown?.querySelectorAll('a')).toHaveLength(links.length);
+      expect(markdown?.querySelectorAll('img')).toHaveLength(images.length);
+      expect(
+        Array.from(markdown?.querySelectorAll('em') ?? []).map(
+          (element) => element.textContent,
+        ),
+      ).toEqual(emphasis);
+      expect(
+        Array.from(markdown?.querySelectorAll('strong') ?? []).map(
+          (element) => element.textContent,
+        ),
+      ).toEqual(strong);
+      expect(
+        Array.from(markdown?.querySelectorAll('code') ?? []).map(
+          (element) => element.textContent,
+        ),
+      ).toEqual(code);
+      expect(
+        Array.from(markdown?.querySelectorAll('a') ?? []).map((element) => ({
+          text: element.textContent,
+          href: element.getAttribute('href'),
+        })),
+      ).toEqual(links);
+      expect(
+        Array.from(markdown?.querySelectorAll('img') ?? []).map((element) => ({
+          alt: element.getAttribute('alt'),
+          src: element.getAttribute('src'),
+        })),
+      ).toEqual(images);
+    },
+  );
+
+  it.each([
     { date: '2026-13-45', shouldSubmit: false },
     { date: '2026-02-30', shouldSubmit: false },
     { date: 'not-a-date', shouldSubmit: false },
@@ -236,4 +371,238 @@ describe('ProjectItemDetailView', () => {
       expect(markup).not.toContain('No conflict');
     }
   });
+
+  it('renders adversarial markdown bodies within the linear-time budget', () => {
+    const size = 2500;
+    const cases = [
+      {
+        name: 'repeated image opener',
+        makeInput: (length: number) =>
+          '!['.repeat(Math.ceil(length / 2)).slice(0, length),
+      },
+      {
+        name: 'repeated link opener',
+        makeInput: (length: number) => '['.repeat(length),
+      },
+      {
+        name: 'repeated link destination opener',
+        makeInput: (length: number) =>
+          '[ ]('.repeat(Math.ceil(length / 4)).slice(0, length),
+      },
+      {
+        name: 'repeated bold delimiter',
+        makeInput: (length: number) =>
+          '**'.repeat(Math.ceil(length / 2)).slice(0, length),
+      },
+      {
+        name: 'repeated code delimiter',
+        makeInput: (length: number) => `a${'`'.repeat(length - 1)}`,
+      },
+      {
+        name: 'repeated emphasis delimiters',
+        makeInput: (length: number) =>
+          '_*'.repeat(Math.ceil(length / 2)).slice(0, length),
+      },
+    ];
+
+    const failures: string[] = [];
+    for (const { name, makeInput } of cases) {
+      try {
+        const renderMinimum = (input: string) => {
+          let minimumMilliseconds = Number.POSITIVE_INFINITY;
+          let markup = '';
+          for (let run = 0; run < 5; run += 1) {
+            const startedAt = performance.now();
+            markup = renderToStaticMarkup(
+              <ProjectItemDetailView
+                screen={makeScreen({ body: input })}
+                projectItemId="item"
+                foldSettings={{ oldestCount: 2, latestCount: 2 }}
+                onSubmit={async () => true}
+                notice={null}
+              />,
+            );
+            minimumMilliseconds = Math.min(
+              minimumMilliseconds,
+              performance.now() - startedAt,
+            );
+          }
+          return { markup, minimumMilliseconds };
+        };
+
+        const n = renderMinimum(makeInput(size));
+        const fourN = renderMinimum(makeInput(size * 4));
+        const renderedBody = document.createElement('div');
+        renderedBody.innerHTML = fourN.markup;
+
+        expect(
+          fourN.minimumMilliseconds,
+          `${name}: 4N=${fourN.minimumMilliseconds.toFixed(1)} ms, N=${n.minimumMilliseconds.toFixed(1)} ms`,
+        ).toBeLessThan(5000);
+        expect(
+          fourN.minimumMilliseconds,
+          `${name}: 4N=${fourN.minimumMilliseconds.toFixed(1)} ms, N=${n.minimumMilliseconds.toFixed(1)} ms`,
+        ).toBeLessThan(8 * n.minimumMilliseconds + 200);
+        expect(
+          renderedBody.textContent?.length ?? 0,
+          `${name} rendered no text`,
+        ).toBeGreaterThan(0);
+      } catch (error) {
+        failures.push(`${name}: ${error}`);
+      }
+    }
+    expect(failures).toEqual([]);
+  }, 60000);
+
+  it.each([
+    {
+      name: 'https link',
+      body: '[link](https://example.com)',
+      expected: { kind: 'link', label: 'link', href: 'https://example.com' },
+    },
+    {
+      name: 'https image',
+      body: '![alt](https://example.com/image.png)',
+      expected: {
+        kind: 'image',
+        alt: 'alt',
+        src: 'https://example.com/image.png',
+      },
+    },
+    {
+      name: 'bold',
+      body: '**bold**',
+      expected: { html: '<strong>bold</strong>' },
+    },
+    { name: 'italic', body: '*italic*', expected: { html: '<em>italic</em>' } },
+    {
+      name: 'underscore italic',
+      body: '_italic_',
+      expected: { html: '<em>italic</em>' },
+    },
+    {
+      name: 'underscore bold',
+      body: '__bold__',
+      expected: { html: '<strong>bold</strong>' },
+    },
+    { name: 'code', body: '`code`', expected: { html: '<code>code</code>' } },
+    {
+      name: 'mailto link',
+      body: '[mail](mailto:user@example.com)',
+      expected: {
+        kind: 'link',
+        label: 'mail',
+        href: 'mailto:user@example.com',
+      },
+    },
+    {
+      name: 'plain text',
+      body: 'plain text',
+      expected: { html: 'plain text' },
+    },
+    {
+      name: 'unsupported scheme link label',
+      body: '[label](javascript:alert(1))',
+      expected: { html: 'label', noLinkLabel: 'label' },
+    },
+    {
+      name: 'heading',
+      body: '# Heading',
+      expected: { html: '<h1>Heading</h1>' },
+    },
+    {
+      name: 'table cell inline markup',
+      body: '| **Cell** |\n| --- |\n| *value* |',
+      expected: { html: '<em>value</em>' },
+    },
+  ])('keeps ordinary markdown output for $name', ({ body, expected }) => {
+    const markup = renderToStaticMarkup(
+      <ProjectItemDetailView
+        screen={makeScreen({ body })}
+        projectItemId="item"
+        foldSettings={{ oldestCount: 2, latestCount: 2 }}
+        onSubmit={async () => true}
+        notice={null}
+      />,
+    );
+
+    const renderedBody = document.createElement('div');
+    renderedBody.innerHTML = markup;
+    if ('html' in expected) expect(markup).toContain(expected.html);
+    if ('kind' in expected && expected.kind === 'link') {
+      const link = Array.from(renderedBody.querySelectorAll('a')).find(
+        (element) => element.textContent === expected.label,
+      );
+      expect(link?.getAttribute('href')).toBe(expected.href);
+      expect(link?.getAttribute('target')).toBe('_blank');
+      expect(link?.getAttribute('rel')).toBe('noreferrer');
+    }
+    if ('kind' in expected && expected.kind === 'image') {
+      const image = renderedBody.querySelector('img');
+      expect(image?.getAttribute('src')).toBe(expected.src);
+      expect(image?.getAttribute('alt')).toBe(expected.alt);
+    }
+    if ('noLinkLabel' in expected) {
+      expect(
+        Array.from(renderedBody.querySelectorAll('a')).some(
+          (element) => element.textContent === expected.noLinkLabel,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it.each([
+    {
+      name: 'https image source',
+      source: 'https://example.com/image.png',
+      hasImage: true,
+    },
+    {
+      name: 'javascript image source',
+      source: 'javascript:alert(1)',
+      hasImage: false,
+    },
+    {
+      name: 'data image source',
+      source: 'data:image/png;base64,evil',
+      hasImage: false,
+    },
+    {
+      name: 'http image source',
+      source: 'http://example.com/image.png',
+      hasImage: false,
+    },
+    {
+      name: 'obfuscated javascript image source',
+      source: 'java\tscript:alert(1)',
+      hasImage: false,
+    },
+  ])(
+    'renders only https image sources as images: $name',
+    ({ source, hasImage }) => {
+      const markup = renderToStaticMarkup(
+        <ProjectItemDetailView
+          screen={makeScreen({ body: `![alt](${source})` })}
+          projectItemId="item"
+          foldSettings={{ oldestCount: 2, latestCount: 2 }}
+          onSubmit={async () => true}
+          notice={null}
+        />,
+      );
+      const renderedBody = document.createElement('div');
+      renderedBody.innerHTML = markup;
+
+      expect(renderedBody.querySelector('img') !== null).toBe(hasImage);
+      if (hasImage) {
+        expect(renderedBody.querySelector('img')?.getAttribute('alt')).toBe(
+          'alt',
+        );
+        expect(renderedBody.querySelector('img')?.getAttribute('src')).toBe(
+          source,
+        );
+      } else {
+        expect(renderedBody.textContent).toContain('alt');
+      }
+    },
+  );
 });

@@ -2,6 +2,7 @@ import type {
   ConsoleChangeLog,
   ConsoleLogChange,
 } from '../domain/consoleChangeLog';
+import type { ConsoleProject } from '../domain/consoleProject';
 import type { ConsoleProjectItem } from '../domain/consoleProjectItem';
 import type { ConsoleStory } from '../domain/consoleStory';
 import type { ConsoleStoryRecordRepository } from './adapter-interface/consoleStoryRecordRepository';
@@ -764,5 +765,247 @@ describe('consoleChangeLogAppendProjectItemChanges', () => {
       ).rejects.toBe(failure.error);
       expect(fakes.savedRecords).toEqual([]);
     }
+  });
+});
+
+type RecordedProjectStorage = {
+  log?: ConsoleChangeLog<ConsoleLogChange>;
+  items?: ConsoleProjectItem[];
+  stories?: ConsoleStory[];
+  project?: ConsoleProject;
+};
+
+const createRecordedProjectDependencies = (input: {
+  storage: RecordedProjectStorage;
+  source: { current: ConsoleProjectItemSourceResult };
+  loadProject?: () => Promise<ConsoleProject | undefined>;
+  saveProject?: (projectCode: string, project: ConsoleProject) => Promise<void>;
+}) => {
+  const { storage, source } = input;
+  return {
+    changeLogRepository: {
+      load: async () => storage.log,
+      save: async (log: ConsoleChangeLog<ConsoleLogChange>) => {
+        storage.log = log;
+      },
+    },
+    projectItemRecordRepository: {
+      load: async () => storage.items,
+      save: async (
+        _projectCode: string,
+        projectItems: ConsoleProjectItem[],
+      ) => {
+        storage.items = projectItems;
+      },
+    },
+    storyRecordRepository: {
+      load: async () => storage.stories,
+      save: async (_projectCode: string, currentStories: ConsoleStory[]) => {
+        storage.stories = currentStories;
+      },
+    },
+    projectRecordRepository: {
+      load: input.loadProject ?? (async () => storage.project),
+      save:
+        input.saveProject ??
+        (async (_projectCode: string, currentProject: ConsoleProject) => {
+          storage.project = currentProject;
+        }),
+    },
+    projectItemSource: {
+      readCurrent: async () => source.current,
+    },
+  };
+};
+
+const foundSource = (
+  currentProject: ConsoleProject,
+  projectItems: ConsoleProjectItem[],
+): ConsoleProjectItemSourceResult => ({
+  kind: 'found',
+  project: currentProject,
+  stories,
+  projectItems,
+});
+
+const entryKinds = (storage: RecordedProjectStorage): string[] =>
+  storage.log?.entries.map((entry) => entry.change.kind) ?? [];
+
+describe('consoleChangeLogAppendProjectItemChanges with a recorded project', () => {
+  it('does not re-emit the project after its upsertProject entry was pruned', async () => {
+    const storage: RecordedProjectStorage = {};
+    const source = {
+      current: foundSource(project, [projectItem('item-1', 'Before')]),
+    };
+    const run = () =>
+      consoleChangeLogAppendProjectItemChanges(
+        createRecordedProjectDependencies({ storage, source }),
+        2,
+      )('project');
+
+    await run();
+    expect(entryKinds(storage)).toEqual(['upsertProject', 'upsert']);
+
+    source.current = foundSource(project, [projectItem('item-1', 'After')]);
+    await run();
+    expect(entryKinds(storage)).toEqual(['upsert', 'upsert']);
+
+    await expect(run()).resolves.toMatchObject({
+      kind: 'unchanged',
+      latestRevision: 3,
+    });
+    expect(entryKinds(storage)).toEqual(['upsert', 'upsert']);
+    expect(storage.project).toEqual(project);
+  });
+
+  it('keeps the recorded project across a restart between appends', async () => {
+    const storage: RecordedProjectStorage = {};
+    const source = {
+      current: foundSource(project, [projectItem('item-1', 'Before')]),
+    };
+    const run = () =>
+      consoleChangeLogAppendProjectItemChanges(
+        createRecordedProjectDependencies({ storage, source }),
+        2,
+      )('project');
+
+    await run();
+    source.current = foundSource(project, [projectItem('item-1', 'After')]);
+    await run();
+    await expect(run()).resolves.toMatchObject({
+      kind: 'unchanged',
+      latestRevision: 3,
+    });
+
+    const renamed = { ...project, name: 'Renamed' };
+    source.current = foundSource(renamed, [projectItem('item-1', 'After')]);
+    await expect(run()).resolves.toMatchObject({
+      kind: 'appended',
+      latestRevision: 4,
+      appendedChangeCount: 1,
+    });
+    expect(storage.log?.entries.at(-1)).toEqual({
+      revision: 4,
+      change: { kind: 'upsertProject', project: renamed },
+    });
+    expect(storage.project).toEqual(renamed);
+  });
+
+  it('falls back to the retained log when the record file is missing', async () => {
+    const item = projectItem('item-1');
+    const storage: RecordedProjectStorage = {
+      log: {
+        projectCode: 'project',
+        retainedEntryLimit: 2,
+        latestRevision: 2,
+        entries: [
+          { revision: 1, change: { kind: 'upsertProject', project } },
+          { revision: 2, change: { kind: 'upsert', projectItem: item } },
+        ],
+      },
+      items: [item],
+      stories: [],
+    };
+    const source = { current: foundSource(project, [item]) };
+
+    await expect(
+      consoleChangeLogAppendProjectItemChanges(
+        createRecordedProjectDependencies({ storage, source }),
+        2,
+      )('project'),
+    ).resolves.toMatchObject({ kind: 'unchanged', latestRevision: 2 });
+    expect(storage.project).toEqual(project);
+  });
+
+  it('emits the project once and records it when the record file is missing after pruning', async () => {
+    const storage: RecordedProjectStorage = {
+      log: {
+        projectCode: 'project',
+        retainedEntryLimit: 2,
+        latestRevision: 3,
+        entries: [
+          {
+            revision: 2,
+            change: { kind: 'upsert', projectItem: projectItem('item-1', 'A') },
+          },
+          {
+            revision: 3,
+            change: { kind: 'upsert', projectItem: projectItem('item-1', 'B') },
+          },
+        ],
+      },
+      items: [projectItem('item-1', 'B')],
+      stories: [],
+    };
+    const source = {
+      current: foundSource(project, [projectItem('item-1', 'B')]),
+    };
+    const run = () =>
+      consoleChangeLogAppendProjectItemChanges(
+        createRecordedProjectDependencies({ storage, source }),
+        2,
+      )('project');
+
+    await expect(run()).resolves.toMatchObject({
+      kind: 'appended',
+      latestRevision: 4,
+      appendedChangeCount: 1,
+    });
+    expect(storage.project).toEqual(project);
+    await expect(run()).resolves.toMatchObject({
+      kind: 'unchanged',
+      latestRevision: 4,
+    });
+  });
+
+  it('propagates a project record read failure before any write', async () => {
+    const error = new Error('project record unreadable');
+    const storage: RecordedProjectStorage = {
+      log: {
+        projectCode: 'project',
+        retainedEntryLimit: 2,
+        latestRevision: 0,
+        entries: [],
+      },
+      items: [],
+      stories: [],
+    };
+    const logBefore = storage.log;
+    const source = { current: foundSource(project, [projectItem('item-1')]) };
+
+    await expect(
+      consoleChangeLogAppendProjectItemChanges(
+        createRecordedProjectDependencies({
+          storage,
+          source,
+          loadProject: async () => {
+            throw error;
+          },
+        }),
+        2,
+      )('project'),
+    ).rejects.toBe(error);
+    expect(storage.log).toBe(logBefore);
+    expect(storage.items).toEqual([]);
+    expect(storage.project).toBeUndefined();
+  });
+
+  it('propagates a project record save failure', async () => {
+    const error = new Error('project record save');
+    const storage: RecordedProjectStorage = {};
+    const source = { current: foundSource(project, []) };
+
+    await expect(
+      consoleChangeLogAppendProjectItemChanges(
+        createRecordedProjectDependencies({
+          storage,
+          source,
+          saveProject: async () => {
+            throw error;
+          },
+        }),
+        2,
+      )('project'),
+    ).rejects.toBe(error);
   });
 });

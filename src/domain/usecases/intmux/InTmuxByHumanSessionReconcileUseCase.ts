@@ -64,7 +64,8 @@ export class InTmuxByHumanSessionReconcileUseCase {
           liveIssue === null ||
           liveIssue.isClosed ||
           liveIssue.state.toLowerCase() !== 'open' ||
-          issueSessionIsOnHold(liveIssue)
+          issueSessionIsOnHold(liveIssue) ||
+          liveIssue.status !== IN_TMUX_STATUS_NAME
         ) {
           continue;
         }

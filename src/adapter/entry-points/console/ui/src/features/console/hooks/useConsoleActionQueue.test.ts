@@ -976,7 +976,13 @@ describe('useConsoleActionQueue', () => {
         'Failed to save a submit in IndexedDB:',
         persistenceFailure,
       );
-      expect(removeAction).toHaveBeenCalledWith('persist-after-submit');
+      expect(removeAction).toHaveBeenCalledWith(
+        'persist-after-submit',
+        expect.objectContaining({
+          actionId: 'persist-after-submit',
+          reason: 'delivered',
+        }),
+      );
     } finally {
       jest.restoreAllMocks();
     }
@@ -1010,7 +1016,9 @@ describe('useConsoleActionQueue', () => {
         await flushMicrotasks();
       });
 
-      expect(removeAction).not.toHaveBeenCalledWith('persist-until-resolved');
+      expect(removeAction.mock.calls.map(([id]) => id)).not.toContain(
+        'persist-until-resolved',
+      );
       expect(
         (await durableSubmitQueueStore.listActions()).map(
           (action) => action.id,
@@ -1021,7 +1029,13 @@ describe('useConsoleActionQueue', () => {
         resolveSubmit?.();
         await flushMicrotasks();
       });
-      expect(removeAction).toHaveBeenCalledWith('persist-until-resolved');
+      expect(removeAction).toHaveBeenCalledWith(
+        'persist-until-resolved',
+        expect.objectContaining({
+          actionId: 'persist-until-resolved',
+          reason: 'delivered',
+        }),
+      );
     } finally {
       removeAction.mockRestore();
     }
