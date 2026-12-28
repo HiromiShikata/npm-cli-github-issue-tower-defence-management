@@ -4,6 +4,9 @@ import type { Issue } from '../../../domain/entities/Issue';
 import type { Project } from '../../../domain/entities/Project';
 import {
   ConsoleLists,
+  ConsoleListItem,
+  ConsoleQueuedTab,
+  ConsoleStatusTab,
   GenerateConsoleListsUseCase,
 } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
 import { appendCloseEventCount } from '../console/consoleCloseEventStore';
@@ -14,8 +17,11 @@ import {
   resetDoneProjectItemIdsAcrossTabs,
 } from '../console/consoleDoneStore';
 import { CONSOLE_LIST_TAB_NAMES, isRecord } from '../console/consoleTabNames';
+import { readConsoleTabListJson } from './FileSystemConsoleTabsRepository';
 
 export const CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS = 30 * 1000;
+const CONSOLE_WRITE_LOCK_WAIT_TIMEOUT_MS = 2 * 1000;
+const CONSOLE_WRITE_LOCK_WAIT_INTERVAL_MS = 10;
 
 export type ConsoleListsWriterParams = {
   consoleDataOutputDir: string | null | undefined;
@@ -54,6 +60,30 @@ const tryCreateLock = (lockPath: string): boolean => {
   }
 };
 
+const acquireLock = (lockPath: string): boolean => {
+  const deadline = Date.now() + CONSOLE_WRITE_LOCK_WAIT_TIMEOUT_MS;
+  while (Date.now() <= deadline) {
+    if (tryCreateLock(lockPath)) return true;
+    try {
+      const stat = fs.statSync(lockPath);
+      if (Date.now() - stat.mtimeMs >= CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS) {
+        fs.unlinkSync(lockPath);
+        continue;
+      }
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') continue;
+      throw error;
+    }
+    Atomics.wait(
+      new Int32Array(new SharedArrayBuffer(4)),
+      0,
+      0,
+      CONSOLE_WRITE_LOCK_WAIT_INTERVAL_MS,
+    );
+  }
+  return false;
+};
+
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
@@ -63,19 +93,8 @@ const writeJsonAtomic = (filePath: string, data: unknown): void => {
 };
 
 const readItemIdsFromTabList = (listPath: string): string[] => {
-  let raw: string;
-  try {
-    raw = fs.readFileSync(listPath, 'utf-8');
-  } catch {
-    return [];
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return [];
-  }
-  if (!isRecord(parsed) || !Array.isArray(parsed.items)) {
+  const parsed = readConsoleTabListJson(listPath);
+  if (parsed === null || !Array.isArray(parsed.items)) {
     return [];
   }
   const ids: string[] = [];
@@ -85,6 +104,86 @@ const readItemIdsFromTabList = (listPath: string): string[] => {
     }
   }
   return ids;
+};
+
+const readTabListJson = (listPath: string): Record<string, unknown> | null => {
+  return readConsoleTabListJson(listPath);
+};
+
+const preserveNewerIssueUpdates = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  lists: ConsoleLists,
+): ConsoleLists => {
+  const existingUpdates = new Map<
+    string,
+    { updatedAt: string; commentCount?: number }
+  >();
+  const collect = (value: unknown): void => {
+    if (!Array.isArray(value)) return;
+    for (const item of value) {
+      if (!isRecord(item) || typeof item.url !== 'string') continue;
+      if (typeof item.updatedAt !== 'string') continue;
+      existingUpdates.set(item.url, {
+        updatedAt: item.updatedAt,
+        commentCount:
+          typeof item.commentCount === 'number' ? item.commentCount : undefined,
+      });
+    }
+  };
+  for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+    const existing = readTabListJson(
+      path.join(consoleDataOutputDir, pjcode, tabName, 'list.json'),
+    );
+    if (existing === null) continue;
+    collect(existing.items);
+    if (Array.isArray(existing.stories)) {
+      for (const story of existing.stories) {
+        if (isRecord(story)) collect(story.items);
+      }
+    }
+  }
+  const preserveItems = (items: ConsoleListItem[]): ConsoleListItem[] =>
+    items.map((item) => {
+      const existing = existingUpdates.get(item.url);
+      if (
+        existing === undefined ||
+        item.updatedAt === null ||
+        new Date(existing.updatedAt).getTime() <=
+          new Date(item.updatedAt).getTime()
+      ) {
+        return item;
+      }
+      return {
+        ...item,
+        updatedAt: existing.updatedAt,
+        ...(existing.commentCount === undefined
+          ? {}
+          : { commentCount: existing.commentCount }),
+      };
+    });
+  const preserveStatusTab = (tab: ConsoleStatusTab): ConsoleStatusTab => ({
+    ...tab,
+    items: preserveItems(tab.items),
+  });
+  const preserveQueuedTab = (tab: ConsoleQueuedTab): ConsoleQueuedTab => ({
+    ...tab,
+    items: preserveItems(tab.items),
+  });
+  return {
+    'workflow-blocker': preserveStatusTab(lists['workflow-blocker']),
+    prs: preserveStatusTab(lists.prs),
+    'failed-preparation': preserveStatusTab(lists['failed-preparation']),
+    'todo-by-human': preserveStatusTab(lists['todo-by-human']),
+    queued: preserveQueuedTab(lists.queued),
+    stories: {
+      ...lists.stories,
+      stories: lists.stories.stories.map((story) => ({
+        ...story,
+        items: preserveItems(story.items),
+      })),
+    },
+  };
 };
 
 const recordNewlyClosedItems = (
@@ -122,6 +221,27 @@ const recordNewlyClosedItems = (
   appendCloseEventCount(consoleDataOutputDir, pjcode, newlyClosedCount, nowMs);
 };
 
+const writeLists = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  lists: ConsoleLists,
+): void => {
+  const listsWithPreservedUpdates = preserveNewerIssueUpdates(
+    consoleDataOutputDir,
+    pjcode,
+    lists,
+  );
+
+  for (const tab of CONSOLE_LIST_TAB_NAMES) {
+    writeJsonAtomic(
+      path.join(consoleDataOutputDir, pjcode, tab, 'list.json'),
+      listsWithPreservedUpdates[tab],
+    );
+  }
+
+  resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
+};
+
 export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
   const { consoleDataOutputDir, pjcode, assigneeLogin } = params;
   if (!consoleDataOutputDir || !pjcode || !assigneeLogin) {
@@ -133,30 +253,6 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
   const lockDir = path.join(consoleDataOutputDir, pjcode);
   fs.mkdirSync(lockDir, { recursive: true });
   const lockPath = path.join(lockDir, '.console-list-write.lock');
-
-  let lockAcquired = tryCreateLock(lockPath);
-  if (!lockAcquired) {
-    try {
-      const stat = fs.statSync(lockPath);
-      if (Date.now() - stat.mtimeMs >= CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS) {
-        fs.unlinkSync(lockPath);
-        lockAcquired = tryCreateLock(lockPath);
-      }
-    } catch {}
-  }
-
-  if (lockAcquired) {
-    try {
-      recordNewlyClosedItems(
-        consoleDataOutputDir,
-        pjcode,
-        params.issues,
-        nowMs,
-      );
-    } finally {
-      fs.unlinkSync(lockPath);
-    }
-  }
 
   const generatedAt =
     params.generatedAt ?? formatConsoleGeneratedAt(new Date());
@@ -173,13 +269,16 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
     defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
     summarizeLastComments: summarizeLastCommentBodies,
   });
-
-  for (const tab of CONSOLE_LIST_TAB_NAMES) {
-    writeJsonAtomic(
-      path.join(consoleDataOutputDir, pjcode, tab, 'list.json'),
-      lists[tab],
-    );
+  const lockAcquired = acquireLock(lockPath);
+  if (!lockAcquired) {
+    writeLists(consoleDataOutputDir, pjcode, lists);
+    return;
   }
 
-  resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
+  try {
+    recordNewlyClosedItems(consoleDataOutputDir, pjcode, params.issues, nowMs);
+    writeLists(consoleDataOutputDir, pjcode, lists);
+  } finally {
+    fs.unlinkSync(lockPath);
+  }
 };

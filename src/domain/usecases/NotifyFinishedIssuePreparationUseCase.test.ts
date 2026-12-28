@@ -4184,6 +4184,8 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
         void,
         [{ item: { updatedAt: string | null } }]
       >;
+      listRepositoryNamesWithOwner: jest.Mock;
+      patchIssueUpdates: jest.Mock;
     };
 
     beforeEach(() => {
@@ -4192,6 +4194,8 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
           void,
           [{ item: { updatedAt: string | null } }]
         >(),
+        listRepositoryNamesWithOwner: jest.fn(),
+        patchIssueUpdates: jest.fn(),
       };
       useCase = new NotifyFinishedIssuePreparationUseCase(
         mockProjectRepository,

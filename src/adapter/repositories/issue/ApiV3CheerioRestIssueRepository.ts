@@ -15,6 +15,7 @@ import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenc
 import { isStoryUnset } from '../../../domain/usecases/storyGate/storyValueClassify';
 import { FieldOption, Project } from '../../../domain/entities/Project';
 import { Issue } from '../../../domain/entities/Issue';
+import type { IssueUpdate } from '../../../domain/entities/IssueUpdate';
 import { ProjectFieldWriteOutcome } from '../../../domain/entities/ProjectFieldWriteOutcome';
 import { SearchedIssue } from '../../../domain/entities/SearchedIssue';
 import { isPullRequestRelatedToIssue } from '../../../domain/services/pullRequestIssueRelation';
@@ -1246,6 +1247,101 @@ export class ApiV3CheerioRestIssueRepository
   }
 
   private readonly projectIssuesCacheRepository: ProjectIssuesCacheRepository;
+
+  private readonly recentlyUpdatedIssuesByUrl = new Map<
+    string,
+    Map<string, { etag: string | null; updates: IssueUpdate[] }>
+  >();
+
+  listRecentlyUpdatedIssues = async (
+    repositoryNameWithOwner: string,
+    since: Date | null = null,
+  ): Promise<IssueUpdate[]> => {
+    const baseUrl =
+      'https://api.github.com/repos/' +
+      `${repositoryNameWithOwner}/issues?state=all&sort=updated&direction=desc&per_page=100`;
+    const updates: IssueUpdate[] = [];
+    let page = 1;
+    while (true) {
+      const pageUrl =
+        since === null
+          ? baseUrl
+          : `${baseUrl}&since=${encodeURIComponent(since.toISOString())}${
+              page > 1 ? `&page=${page}` : ''
+            }`;
+      let selectedToken = this.ghToken;
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) => {
+          selectedToken = token;
+          const entries = this.recentlyUpdatedIssuesByUrl.get(pageUrl);
+          const previous = entries?.get(token);
+          return fetch(pageUrl, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/vnd.github+json',
+              ...(previous?.etag ? { 'If-None-Match': previous.etag } : {}),
+            },
+          });
+        },
+        { method: 'GET', path: `/repos/${repositoryNameWithOwner}/issues` },
+      );
+      const entries = this.recentlyUpdatedIssuesByUrl.get(pageUrl);
+      const previous = entries?.get(selectedToken);
+      if (response.status === 304 && previous !== undefined) {
+        updates.push(...previous.updates);
+        if (since === null || previous.updates.length < 100) return updates;
+        page += 1;
+        continue;
+      }
+      if (!response.ok) {
+        await this.throwGitHubError(
+          `GitHub REST issue update request for ${repositoryNameWithOwner}`,
+          response,
+        );
+      }
+      const payload: unknown = await response.json();
+      if (!Array.isArray(payload)) {
+        throw new Error(
+          `GitHub REST issue update response was invalid for ${repositoryNameWithOwner}`,
+        );
+      }
+      const pageUpdates = payload.flatMap((item): IssueUpdate[] => {
+        if (!isRecord(item)) return [];
+        const issueUrl = readString(item.html_url);
+        const updatedAt = readString(item.updated_at);
+        const commentCount = item.comments;
+        if (
+          issueUrl === null ||
+          updatedAt === null ||
+          typeof commentCount !== 'number'
+        ) {
+          return [];
+        }
+        return [
+          { url: issueUrl, updatedAt: new Date(updatedAt), commentCount },
+        ];
+      });
+      updates.push(...pageUpdates);
+      const updatedEntries =
+        entries ??
+        new Map<string, { etag: string | null; updates: IssueUpdate[] }>();
+      updatedEntries.delete(selectedToken);
+      updatedEntries.set(selectedToken, {
+        etag: response.headers.get('etag'),
+        updates: pageUpdates,
+      });
+      this.recentlyUpdatedIssuesByUrl.delete(pageUrl);
+      this.recentlyUpdatedIssuesByUrl.set(pageUrl, updatedEntries);
+      while (this.recentlyUpdatedIssuesByUrl.size > 100) {
+        const oldestUrl = this.recentlyUpdatedIssuesByUrl.keys().next().value;
+        if (typeof oldestUrl !== 'string') break;
+        this.recentlyUpdatedIssuesByUrl.delete(oldestUrl);
+      }
+      if (since === null || pageUpdates.length < 100) return updates;
+      page += 1;
+    }
+  };
 
   getProjectItemById = (projectItemId: string) =>
     this.graphqlProjectItemRepository.getProjectItemById(projectItemId);
