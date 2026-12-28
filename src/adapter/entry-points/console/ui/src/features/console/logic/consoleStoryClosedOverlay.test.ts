@@ -337,12 +337,7 @@ describe('consoleStoryEntriesWithClosedOverlay', () => {
     },
   ])(
     'reuses an entry when $label does not change its closed items',
-    ({
-      firstOverlay,
-      secondOverlay,
-      firstGeneratedAt,
-      secondGeneratedAt,
-    }) => {
+    ({ firstOverlay, secondOverlay, firstGeneratedAt, secondGeneratedAt }) => {
       const story = makeStories()[0];
       const firstResult = consoleStoryEntriesWithClosedOverlay(
         [story],
