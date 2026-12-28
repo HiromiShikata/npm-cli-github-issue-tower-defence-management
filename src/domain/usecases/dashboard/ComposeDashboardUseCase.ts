@@ -255,10 +255,7 @@ export const formatMachineStatusLines = (
 ): string[] => {
   const remoteRows = remoteMachines ?? [];
   const rowNames = [
-    deriveServerRowLabel(
-      machineStatus?.hostname ?? null,
-      machineStatus?.hostname ?? '',
-    ),
+    deriveServerRowLabel(machineStatus?.hostname ?? null, ''),
     ...remoteRows.map((remote) =>
       deriveServerRowLabel(remote.hostname ?? null, remote.name),
     ),
