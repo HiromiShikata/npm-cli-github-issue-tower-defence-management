@@ -438,9 +438,9 @@ export type RemoteMachineStatusEntry = {
   swapUsedPercent: number | null;
   load: [number, number, number] | null;
   capturedAt: string;
-  hostname: string | null;
-  runqueue: ReturnType<typeof parseCpuRunqueueStateLine>;
-  ioPressureSome60: number | null;
+  hostname?: string | null;
+  runqueue?: ReturnType<typeof parseCpuRunqueueStateLine>;
+  ioPressureSome60?: number | null;
   subagentCounts?: {
     claudeByIssueUrl: Record<string, number>;
     codexByIssueUrl: Record<string, number>;

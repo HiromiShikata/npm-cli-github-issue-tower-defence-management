@@ -40,10 +40,10 @@ export type ComposeDashboardMachineStatus = {
   cycleMinutes: number | null;
   diskWaitProcessCount: number | null;
   swapUsedPercent: number | null;
-  hostname: string | null;
-  capturedAtMs: number | null;
-  runqueue: ComposeDashboardRunqueue | null;
-  ioPressureSome60: number | null;
+  hostname?: string | null;
+  capturedAtMs?: number | null;
+  runqueue?: ComposeDashboardRunqueue | null;
+  ioPressureSome60?: number | null;
 };
 
 export type ComposeDashboardRunqueue = {
@@ -61,10 +61,10 @@ export type ComposeDashboardRemoteMachine = {
   load: [number, number, number] | null;
   diskWaitProcessCount: number | null;
   swapUsedPercent: number | null;
-  hostname: string | null;
-  capturedAtMs: number | null;
-  runqueue: ComposeDashboardRunqueue | null;
-  ioPressureSome60: number | null;
+  hostname?: string | null;
+  capturedAtMs?: number | null;
+  runqueue?: ComposeDashboardRunqueue | null;
+  ioPressureSome60?: number | null;
 };
 
 export type ComposeDashboardInput = {
@@ -318,10 +318,12 @@ export const formatMachineStatusLines = (
   const freshRunqueue = (
     status: ComposeDashboardMachineStatus | ComposeDashboardRemoteMachine,
   ): ComposeDashboardRunqueue | null => {
-    if (status.runqueue === null || status.capturedAtMs === null) return null;
-    return composedAtMs - status.runqueue.epochSeconds * 1000 > 5000
+    const runqueue = status.runqueue ?? null;
+    const capturedAtMs = status.capturedAtMs ?? null;
+    if (runqueue === null || capturedAtMs === null) return null;
+    return composedAtMs - runqueue.epochSeconds * 1000 > 5000
       ? null
-      : status.runqueue;
+      : runqueue;
   };
   const mainRunqueue =
     machineStatus === null ? null : freshRunqueue(machineStatus);
@@ -335,7 +337,7 @@ export const formatMachineStatusLines = (
           ...(machineStatus.load ?? [null, null, null]),
           mainRunqueue?.minPerCpu ?? '-',
           mainRunqueue?.avgPerCpu ?? '-',
-          machineStatus.ioPressureSome60,
+          machineStatus.ioPressureSome60 ?? null,
         ];
   const lines = [
     header,
@@ -353,7 +355,7 @@ export const formatMachineStatusLines = (
               ...(remote.load ?? [null, null, null]),
               freshRunqueue(remote)?.minPerCpu ?? '-',
               freshRunqueue(remote)?.avgPerCpu ?? '-',
-              remote.ioPressureSome60,
+              remote.ioPressureSome60 ?? null,
             ]
           : Array<number | null>(9).fill(null),
         !remote.reachable,

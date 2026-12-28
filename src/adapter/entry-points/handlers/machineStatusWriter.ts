@@ -32,9 +32,9 @@ export type MachineStatusFile = {
   swapUsedPercent: number | null;
   lastFetchedAt: string | null;
   capturedAt: string;
-  hostname: string | null;
-  runqueue: ReturnType<typeof parseCpuRunqueueStateLine>;
-  ioPressureSome60: number | null;
+  hostname?: string | null;
+  runqueue?: ReturnType<typeof parseCpuRunqueueStateLine>;
+  ioPressureSome60?: number | null;
 };
 
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
