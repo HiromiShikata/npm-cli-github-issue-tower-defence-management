@@ -75,19 +75,33 @@ describe('useConsoleTabData device copy and delta sync', () => {
       fullPrsResponse(11, 'Updated'),
     ) as unknown as typeof fetch;
 
-    const { unmount } = renderHook(() => useConsoleTabData('acme'));
+    const { result, unmount } = renderHook(() => useConsoleTabData('acme'));
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(0);
     });
-    const initialCallCount = calls.length;
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    const initialListCallCount = calls.filter(({ url }) =>
+      url.includes('/lists'),
+    ).length;
 
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(45_000);
+      await jest.advanceTimersByTimeAsync(44_000);
+    });
+    expect(calls.filter(({ url }) => url.includes('/lists'))).toHaveLength(
+      initialListCallCount,
+    );
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(1_000);
+      await jest.advanceTimersByTimeAsync(0);
     });
 
     expect(CONSOLE_TAB_REFRESH_INTERVAL_MS).toBe(45_000);
-    expect(calls.length).toBeGreaterThan(initialCallCount);
+    expect(
+      calls.filter(({ url }) => url.includes('/lists')).length,
+    ).toBeGreaterThan(initialListCallCount);
     unmount();
     jest.useRealTimers();
   });

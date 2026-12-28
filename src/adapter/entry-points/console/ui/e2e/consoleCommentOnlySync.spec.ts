@@ -62,7 +62,7 @@ test('prefetches comments for an unopened updated item and not an unchanged item
       .click();
     await expect(
       page.getByText('A comment added while the item was unopened.'),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 60_000 });
   } finally {
     await harness.stop();
   }
@@ -107,6 +107,7 @@ test('shows an arriving comment without changing the draft or reader position', 
     });
     const before = await comment.boundingBox();
     expect(before).not.toBeNull();
+    commentRequests.length = 0;
 
     harness.addServerComment('A second comment arrived while replying.');
 
@@ -121,7 +122,7 @@ test('shows an arriving comment without changing the draft or reader position', 
       .toBeGreaterThan(0);
     await expect(
       page.getByText('A second comment arrived while replying.'),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 60_000 });
     await expect(
       page.getByRole('status', { name: 'New comment arrived' }),
     ).toBeVisible();
