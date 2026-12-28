@@ -84,6 +84,13 @@ export const buildInboundTriagePrompt = (input: {
       inboundBodyExcerptOf(item.message.body),
       'candidate tasks:',
       candidateLines,
+      ...(item.candidates.some(
+        (candidate) => candidate.counterpartySendRecordRank !== undefined,
+      )
+        ? [
+            'A new task must not be created for this message; choose the destination from the listed candidates.',
+          ]
+        : []),
     ].join('\n');
   });
   const promptLines = [
@@ -104,16 +111,6 @@ export const buildInboundTriagePrompt = (input: {
     '## Messages',
     itemLines.join('\n\n'),
   ];
-  if (
-    input.items.some((item) =>
-      item.candidates.some(
-        (candidate) => candidate.counterpartySendRecordRank !== undefined,
-      ),
-    )
-  )
-    promptLines.push(
-      'A new task must not be created for this message; choose the destination from the listed candidates.',
-    );
   if (
     input.items.some(
       (item) => meetingNameOfInboundMessage(item.message) !== null,
