@@ -195,6 +195,29 @@ describe('counterparty-record use case routing', () => {
     ]);
   });
 
+  it('does not offer a keyless task as a counterparty record candidate', async () => {
+    const keylessTask = owner('72');
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [
+        {
+          ...keylessTask,
+          body: 'This task has no counterparty identifier.',
+        },
+      ],
+      message: {
+        ...inboundMessage,
+        senderAddress: 'person@client.example',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(actual.commentOnTask).not.toHaveBeenCalled();
+    expect(actual.triageRun).toHaveBeenCalledTimes(1);
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).not.toContain(keylessTask.issueUrl);
+  });
+
   it('keeps ten-or-more counterparty candidates ahead of the per-message limit', async () => {
     const counterpartyRecordTasks = Array.from({ length: 2 }, (_, index) => {
       const issueTask = owner(`${100 + index}`);

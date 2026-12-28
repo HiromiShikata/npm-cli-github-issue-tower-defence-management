@@ -141,6 +141,65 @@ describe('counterparty keys of inbound messages', () => {
     ).not.toContainEqual({ kind: 'emailDomain', value: 'e-uchina.net' });
   });
 
+  it('does not use bulk or role sender addresses as counterparty keys', () => {
+    const cases = [
+      'info-hnavi@ml.itmedia.co.jp',
+      'contact@7sea.world',
+      'token@bank.gmo-aozora.com',
+      'notification@smarusu.com',
+    ];
+    for (const senderAddress of cases) {
+      expect(
+        counterpartyKeysOfInboundMessage(
+          message({ senderAddress }),
+          ownDomains,
+        ).filter(
+          (key) => key.kind === 'emailAddress' || key.kind === 'emailDomain',
+        ),
+      ).toEqual([]);
+    }
+    expect(
+      counterpartyKeysOfInboundMessage(
+        message({
+          senderAddress: 'person@yjs.ne.jp',
+          originalHeaderText:
+            'List-Unsubscribe: <https://example.com/unsubscribe>',
+        }),
+        ownDomains,
+      ).filter(
+        (key) => key.kind === 'emailAddress' || key.kind === 'emailDomain',
+      ),
+    ).toEqual([]);
+    expect(
+      counterpartyKeysOfInboundMessage(
+        message({ senderAddress: 'kijima@yjs.ne.jp' }),
+        ownDomains,
+      ),
+    ).toEqual([{ kind: 'emailDomain', value: 'yjs.ne.jp' }]);
+  });
+
+  it('extracts deal numbers with a space after 案件No in records and subjects', () => {
+    for (const text of [
+      '案件No 104220',
+      '案件No.104220',
+      '売り案件 No 104220',
+      '売り案件No.104220',
+    ])
+      expect(counterpartyKeysInRecordText(text, ownDomains)).toContainEqual({
+        kind: 'platformDealNumber',
+        value: '104220',
+      });
+
+    expect(
+      counterpartyKeysOfInboundMessage(
+        message({
+          subject: '売り案件No.104220への実名開示依頼を受け付けました',
+        }),
+        ownDomains,
+      ),
+    ).toContainEqual({ kind: 'platformDealNumber', value: '104220' });
+  });
+
   it('matches a portal relay reply to the company in its subject', () => {
     const portalReply = message({
       senderAddress: 'reply@e-uchina.net',
@@ -279,6 +338,24 @@ describe('counterparty keys in record text', () => {
       expect(counterpartyKeysInRecordText(testCase.text, ownDomains)).toEqual(
         testCase.expected,
       );
+  });
+
+  it('ignores addresses URLs domains and phone numbers on received-mail description lines', () => {
+    expect(
+      counterpartyKeysInRecordText(
+        '届いた受信メールの送り主 person@client.example URL https://client.example/form 電話 090-1234-5678',
+        ownDomains,
+      ),
+    ).toEqual([]);
+    expect(
+      counterpartyKeysInRecordText(
+        '送信先 person@client.example URL https://client.example/form 電話 090-1234-5678',
+        ownDomains,
+      ),
+    ).toEqual([
+      { kind: 'emailDomain', value: 'client.example' },
+      { kind: 'callerPhoneNumber', value: '09012345678' },
+    ]);
   });
 });
 
