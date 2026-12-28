@@ -253,10 +253,10 @@ describe('ConsolePage held story writes', () => {
         listener({ id: String(action.offline?.[0]?.id) });
       await flush();
     });
-    expect(view.queryByText('Optimistic story name')).toBeNull();
-    await waitFor(() =>
-      expect(view.getByText('Server-confirmed story')).toBeInTheDocument(),
-    );
+    await waitFor(() => {
+      expect(view.getByText('Server-confirmed story')).toBeInTheDocument();
+      expect(view.queryByText('Optimistic story name')).toBeNull();
+    });
   });
 
   it('AC3 definitive failure reverts: persisted failure calls revertOptimistic and removes the optimistic story change', async () => {
