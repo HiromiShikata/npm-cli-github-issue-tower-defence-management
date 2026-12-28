@@ -87,6 +87,30 @@ describe('CommandWorkerHostStateRepository', () => {
     expect(reading.rootAvailableKib).toBe(6000000);
   });
 
+  it('reuses one ssh connection per host and allows a slow banner exchange', async () => {
+    const runner = runnerWith(() => ({
+      stdout: STATE_OUTPUT,
+      stderr: '',
+      exitCode: 0,
+    }));
+    await new CommandWorkerHostStateRepository(runner).readWorkerHostState({
+      kind: 'remote',
+      name: 'remote-a',
+      address: 'remote-a.example.invalid',
+      port: 2222,
+      user: 'worker',
+    });
+    const [, args] = runner.calls[0] ?? [];
+    expect(args).toEqual(
+      expect.arrayContaining([
+        'ControlMaster=auto',
+        'ControlPersist=600',
+        'ConnectTimeout=120',
+      ]),
+    );
+    expect(args?.some((arg) => arg.startsWith('ControlPath='))).toBe(true);
+  });
+
   it.each([
     {
       name: 'ssh exits non-zero',

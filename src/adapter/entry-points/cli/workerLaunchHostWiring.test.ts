@@ -2,7 +2,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { DEFAULT_WORKER_LAUNCH_SETTINGS } from '../../../domain/usecases/workerLaunchHostSelection';
+import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import {
+  createWorkerLaunchHostSelection,
   defaultWorkerLaunchFleetConfig,
   loadWorkerLaunchFleetConfig,
 } from './workerLaunchHostWiring';
@@ -60,5 +62,23 @@ describe('loadWorkerLaunchFleetConfig', () => {
     expect(() => loadWorkerLaunchFleetConfig(file)).toThrow(
       /workerLaunch.minimumAvailableMemoryMib/,
     );
+  });
+});
+
+describe('createWorkerLaunchHostSelection', () => {
+  it('returns the selector, the host lock, and the pause store used by a launch', () => {
+    const localCommandRunner = {
+      runCommand: jest.fn(),
+    } as unknown as LocalCommandRunner;
+    const ports = createWorkerLaunchHostSelection({
+      fleetConfigFilePath: null,
+      localCommandRunner,
+      priorityDispatch: false,
+    });
+
+    expect(ports.selector.select).toEqual(expect.any(Function));
+    expect(ports.lock.acquire).toEqual(expect.any(Function));
+    expect(ports.pauseStore.pausedHostNames).toEqual(expect.any(Function));
+    expect(ports.pauseStore.pause).toEqual(expect.any(Function));
   });
 });

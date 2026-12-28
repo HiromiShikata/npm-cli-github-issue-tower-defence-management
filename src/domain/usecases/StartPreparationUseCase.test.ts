@@ -10733,6 +10733,10 @@ describe('StartPreparationUseCase', () => {
       const workerLaunchHostAdmission = {
         selector: { select },
         lock: { acquire: jest.fn().mockResolvedValue(() => undefined) },
+        pauseStore: {
+          pausedHostNames: jest.fn().mockReturnValue([]),
+          pause: jest.fn(),
+        },
       };
       useCase = new StartPreparationUseCase(
         mockProjectRepository,

@@ -1,3 +1,5 @@
+import * as os from 'os';
+import * as path from 'path';
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type {
   LocalWorkerLaunchHostTarget,
@@ -7,15 +9,16 @@ import type {
 } from '../../domain/usecases/adapter-interfaces/WorkerHostStateRepository';
 import type { WorkerHostStateReading } from '../../domain/usecases/workerLaunchHostSelection';
 
-const HOST_STATE_COMMAND_TIMEOUT_MS = 60000;
-const SSH_CONNECT_TIMEOUT_SECONDS = 10;
+const HOST_STATE_COMMAND_TIMEOUT_MS = 150000;
+const SSH_CONNECT_TIMEOUT_SECONDS = 120;
+const SSH_CONTROL_PERSIST_SECONDS = 600;
+const SSH_CONTROL_PATH = path.join(os.tmpdir(), 'tdpm-worker-host-ssh-%C');
 const DEFAULT_RUN_QUEUE_STATE_PATH_EXPRESSION =
   '"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cpu-runqueue.state"';
 
 const shellSingleQuoted = (value: string): string =>
   `'${value.replace(/'/g, `'\\''`)}'`;
 
-// One POSIX shell script that prints every host fact in one connection.
 export const buildWorkerHostStateScript = (
   runQueueStateFilePath: string | null,
 ): string =>
@@ -124,6 +127,12 @@ export class CommandWorkerHostStateRepository implements WorkerHostStateReposito
         'BatchMode=yes',
         '-o',
         `ConnectTimeout=${SSH_CONNECT_TIMEOUT_SECONDS}`,
+        '-o',
+        'ControlMaster=auto',
+        '-o',
+        `ControlPersist=${SSH_CONTROL_PERSIST_SECONDS}`,
+        '-o',
+        `ControlPath=${SSH_CONTROL_PATH}`,
         '-p',
         String(target.port),
         `${target.user}@${target.address}`,

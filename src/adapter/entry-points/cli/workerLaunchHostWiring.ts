@@ -3,8 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
-import type { WorkerLaunchHostLock } from '../../../domain/usecases/adapter-interfaces/WorkerLaunchHostLock';
-import type { WorkerLaunchHostSelector } from '../../../domain/usecases/adapter-interfaces/WorkerLaunchHostSelector';
+import type { WorkerLaunchHostPorts } from '../../../domain/usecases/StartPreparationUseCase';
 import type {
   LocalWorkerLaunchHostTarget,
   RemoteWorkerLaunchHostTarget,
@@ -16,6 +15,7 @@ import {
 import { SelectWorkerLaunchHostUseCase } from '../../../domain/usecases/SelectWorkerLaunchHostUseCase';
 import { CommandWorkerHostStateRepository } from '../../repositories/CommandWorkerHostStateRepository';
 import { FileSystemWorkerLaunchHostLock } from '../../repositories/FileSystemWorkerLaunchHostLock';
+import { FileSystemWorkerLaunchHostPauseStore } from '../../repositories/FileSystemWorkerLaunchHostPauseStore';
 import { parseWorkerHostsYaml } from '../handlers/remoteMachineStatusWriter';
 
 export const WORKER_LAUNCH_SECTION_KEY = 'workerLaunch';
@@ -75,7 +75,6 @@ export const defaultWorkerLaunchFleetConfig = (): WorkerLaunchFleetConfig => ({
   },
 });
 
-// Absent section: only the local host is a candidate, with the built-in numeric values.
 export const loadWorkerLaunchFleetConfig = (
   fleetConfigFilePath: string | null,
 ): WorkerLaunchFleetConfig => {
@@ -164,7 +163,7 @@ export const createWorkerLaunchHostSelection = (params: {
   fleetConfigFilePath: string | null;
   localCommandRunner: LocalCommandRunner;
   priorityDispatch: boolean;
-}): { selector: WorkerLaunchHostSelector; lock: WorkerLaunchHostLock } => {
+}): WorkerLaunchHostPorts => {
   const config = loadWorkerLaunchFleetConfig(params.fleetConfigFilePath);
   return {
     selector: new SelectWorkerLaunchHostUseCase({
@@ -178,6 +177,9 @@ export const createWorkerLaunchHostSelection = (params: {
       priorityDispatch: params.priorityDispatch,
     }),
     lock: new FileSystemWorkerLaunchHostLock(
+      WORKER_LAUNCH_HOST_LOCK_DIRECTORY_PATH,
+    ),
+    pauseStore: new FileSystemWorkerLaunchHostPauseStore(
       WORKER_LAUNCH_HOST_LOCK_DIRECTORY_PATH,
     ),
   };

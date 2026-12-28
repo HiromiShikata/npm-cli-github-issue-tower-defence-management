@@ -34,6 +34,7 @@ import type {
 } from './adapter-interfaces/IssueRepository';
 import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
 import type { WorkerLaunchHostLock } from './adapter-interfaces/WorkerLaunchHostLock';
+import type { WorkerLaunchHostPauseStore } from './adapter-interfaces/WorkerLaunchHostPauseStore';
 import type {
   WorkerLaunchHostRefusal,
   WorkerLaunchHostSelector,
@@ -76,9 +77,21 @@ const WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN =
 export const SPAWN_CANDIDATE_BRANCH_SOURCE_CONCURRENCY = 8;
 export const DEFAULT_MINIMUM_ISSUE_AGE_MS = 5 * 60 * 1000;
 
-export type WorkerLaunchHostAdmission =
+export type WorkerLaunchHostPorts = {
+  selector: WorkerLaunchHostSelector;
+  lock: WorkerLaunchHostLock;
+  pauseStore: WorkerLaunchHostPauseStore;
+};
+
+export type WorkerLaunchHostPreview =
   | { type: 'admitted'; launchHost: string | null }
   | { type: 'refused'; refusals: WorkerLaunchHostRefusal[] };
+
+export type WorkerLaunchHostAdmission =
+  | { type: 'admitted'; launchHost: string; release: () => void }
+  | { type: 'refused'; refusals: WorkerLaunchHostRefusal[] };
+
+export const WORKER_LAUNCH_HOST_PAUSE_MILLISECONDS = 60 * 1000;
 
 const AW_EXIT_CODE_NOT_STARTED = 75;
 const MAX_LAUNCH_HOST_ADMISSION_ATTEMPTS = 3;
@@ -165,10 +178,7 @@ export class StartPreparationUseCase {
       writeSelectedTokenFingerprint: () => null,
     },
     private readonly workerHostName: string = 'unknown host',
-    private readonly workerLaunchHostAdmission: {
-      selector: WorkerLaunchHostSelector;
-      lock: WorkerLaunchHostLock;
-    } | null = null,
+    private readonly workerLaunchHostAdmission: WorkerLaunchHostPorts | null = null,
   ) {}
 
   private createCommentByUrlWithDedup = async (
@@ -606,49 +616,76 @@ export class StartPreparationUseCase {
     issue.status = ICEBOX_STATUS_NAME;
   };
 
-  private admitWorkerLaunchHost = async (params: {
+  private previewWorkerLaunchHost = async (params: {
     localOnly: boolean;
-    excludedHostNames: string[];
-  }): Promise<WorkerLaunchHostAdmission> => {
+  }): Promise<WorkerLaunchHostPreview> => {
     if (this.workerLaunchHostAdmission === null) {
       return { type: 'admitted', launchHost: null };
     }
-    const { selector, lock } = this.workerLaunchHostAdmission;
+    const { selector, pauseStore } = this.workerLaunchHostAdmission;
+    const preview = await selector.select({
+      localOnly: params.localOnly,
+      excludedHostNames: pauseStore.pausedHostNames(Date.now()),
+    });
+    if (preview.launchHost === null) {
+      return { type: 'refused', refusals: preview.refusals };
+    }
+    return { type: 'admitted', launchHost: preview.launchHost };
+  };
+
+  private admitWorkerLaunchHost = async (
+    ports: WorkerLaunchHostPorts,
+    params: { localOnly: boolean; excludedHostNames: string[] },
+  ): Promise<WorkerLaunchHostAdmission> => {
+    const { selector, lock, pauseStore } = ports;
     let lastRefusals: WorkerLaunchHostRefusal[] = [];
     for (
       let attempt = 0;
       attempt < MAX_LAUNCH_HOST_ADMISSION_ATTEMPTS;
       attempt++
     ) {
-      const preview = await selector.select(params);
+      const excludedHostNames = [
+        ...params.excludedHostNames,
+        ...pauseStore.pausedHostNames(Date.now()),
+      ];
+      const preview = await selector.select({
+        localOnly: params.localOnly,
+        excludedHostNames,
+      });
       if (preview.launchHost === null) {
         return { type: 'refused', refusals: preview.refusals };
       }
-      const releaseLock = await lock.acquire(preview.launchHost);
-      try {
-        const confirmed = await selector.select(params);
-        if (confirmed.launchHost === preview.launchHost) {
-          return { type: 'admitted', launchHost: confirmed.launchHost };
-        }
-        lastRefusals = confirmed.refusals;
-        if (confirmed.launchHost === null) {
-          return { type: 'refused', refusals: confirmed.refusals };
-        }
-      } finally {
-        releaseLock();
+      const release = await lock.acquire(preview.launchHost);
+      const confirmed = await selector.select({
+        localOnly: params.localOnly,
+        excludedHostNames: [
+          ...params.excludedHostNames,
+          ...pauseStore.pausedHostNames(Date.now()),
+        ],
+      });
+      if (confirmed.launchHost === preview.launchHost) {
+        return {
+          type: 'admitted',
+          launchHost: preview.launchHost,
+          release,
+        };
+      }
+      release();
+      lastRefusals = confirmed.refusals;
+      if (confirmed.launchHost === null) {
+        return { type: 'refused', refusals: confirmed.refusals };
       }
     }
     return { type: 'refused', refusals: lastRefusals };
   };
 
   private runAwOnAdmittedHosts = async (params: {
-    issueUrl: string;
     localOnly: boolean;
     awArgs: string[];
     spawnEnv: Record<string, string> | undefined;
-    launchHost: string | null;
   }): Promise<{ stdout: string; stderr: string; exitCode: number }> => {
-    if (this.workerLaunchHostAdmission === null) {
+    const ports = this.workerLaunchHostAdmission;
+    if (ports === null) {
       return this.localCommandRunner.runCommand(
         'aw',
         params.awArgs,
@@ -656,39 +693,53 @@ export class StartPreparationUseCase {
       );
     }
     const excludedHostNames: string[] = [];
-    let launchHost = params.launchHost;
+    let lastFailure: {
+      stdout: string;
+      stderr: string;
+      exitCode: number;
+    } | null = null;
     for (;;) {
-      const result = await this.localCommandRunner.runCommand(
-        'aw',
-        params.awArgs,
-        {
+      const admitted = await this.admitWorkerLaunchHost(ports, {
+        localOnly: params.localOnly,
+        excludedHostNames,
+      });
+      if (admitted.type === 'refused') {
+        return (
+          lastFailure ?? {
+            stdout: '',
+            stderr: `no worker host is eligible: ${admitted.refusals.map(({ host, reasons }) => `${host}: ${reasons.join(',')}`).join('; ')}`,
+            exitCode: AW_EXIT_CODE_NOT_STARTED,
+          }
+        );
+      }
+      let result: { stdout: string; stderr: string; exitCode: number };
+      try {
+        result = await this.localCommandRunner.runCommand('aw', params.awArgs, {
           env: {
             ...(params.spawnEnv ?? {}),
             AW_LAUNCH_ID: globalThis.crypto.randomUUID(),
-            ...(launchHost === null ? {} : { AW_LAUNCH_HOST: launchHost }),
+            AW_LAUNCH_HOST: admitted.launchHost,
           },
-        },
-      );
+        });
+      } finally {
+        admitted.release();
+      }
       if (
-        launchHost === null ||
         result.exitCode === 0 ||
         result.exitCode === AW_EXIT_CODE_NOT_STARTED ||
         result.exitCode === AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED
       ) {
         return result;
       }
-      excludedHostNames.push(launchHost);
-      console.error(
-        `aw exited with ${result.exitCode} on ${launchHost} for ${params.issueUrl}; trying the next eligible host.`,
+      ports.pauseStore.pause(
+        admitted.launchHost,
+        Date.now() + WORKER_LAUNCH_HOST_PAUSE_MILLISECONDS,
       );
-      const next = await this.admitWorkerLaunchHost({
-        localOnly: params.localOnly,
-        excludedHostNames,
-      });
-      if (next.type === 'refused' || next.launchHost === null) {
-        return result;
-      }
-      launchHost = next.launchHost;
+      excludedHostNames.push(admitted.launchHost);
+      lastFailure = result;
+      console.error(
+        `aw exited with ${result.exitCode} on ${admitted.launchHost} for ${params.awArgs[0]}; trying the next eligible host.`,
+      );
     }
   };
 
@@ -1474,10 +1525,7 @@ export class StartPreparationUseCase {
       if (refusedDispatchTargets.has(dispatchTarget)) {
         continue;
       }
-      const admission = await this.admitWorkerLaunchHost({
-        localOnly,
-        excludedHostNames: [],
-      });
+      const admission = await this.previewWorkerLaunchHost({ localOnly });
       if (admission.type === 'refused') {
         refusedDispatchTargets.add(dispatchTarget);
         console.log(
@@ -1755,11 +1803,9 @@ export class StartPreparationUseCase {
         let spawnResult;
         try {
           spawnResult = await this.runAwOnAdmittedHosts({
-            issueUrl: issue.url,
             localOnly,
             awArgs,
             spawnEnv,
-            launchHost: admission.launchHost,
           });
         } catch (error) {
           this.recordIssueStepFailure(
@@ -1792,7 +1838,7 @@ export class StartPreparationUseCase {
               stdoutLines.find((line) => line.trim() !== '') ??
               stderrLines.find((line) => line.trim() !== '') ??
               '';
-            workerHostCredentialRejectionHolder.value =
+            workerHostCredentialRejectionHolder.value ??=
               new WorkerHostCredentialRejectedError({
                 hostName: this.workerHostName,
                 exitCode: spawnResult.exitCode,

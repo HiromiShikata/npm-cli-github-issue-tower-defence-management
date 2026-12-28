@@ -1,11 +1,15 @@
 import type { ClaudeTokenUsageRepository } from './adapter-interfaces/ClaudeTokenUsageRepository';
 import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
 import type { WorkerLaunchHostLock } from './adapter-interfaces/WorkerLaunchHostLock';
+import type { WorkerLaunchHostPauseStore } from './adapter-interfaces/WorkerLaunchHostPauseStore';
 import type {
   WorkerLaunchHostSelection,
   WorkerLaunchHostSelector,
 } from './adapter-interfaces/WorkerLaunchHostSelector';
-import { StartPreparationUseCase } from './StartPreparationUseCase';
+import {
+  StartPreparationUseCase,
+  WORKER_LAUNCH_HOST_PAUSE_MILLISECONDS,
+} from './StartPreparationUseCase';
 import {
   createHarness,
   parameters,
@@ -51,8 +55,14 @@ const createWorkerLaunchHarness = (params: {
   const acquire = jest.fn<Promise<() => void>, [string]>(
     async () => releaseLock,
   );
+  const pause = jest.fn<void, [string, number]>();
+  const pausedHostNames = jest.fn<string[], [number]>(() => []);
   const selector: WorkerLaunchHostSelector = { select };
   const lock: WorkerLaunchHostLock = { acquire };
+  const pauseStore: WorkerLaunchHostPauseStore = {
+    pausedHostNames,
+    pause,
+  };
   const useCase = new StartPreparationUseCase(
     base.projectRepository,
     base.issueRepository,
@@ -65,13 +75,15 @@ const createWorkerLaunchHarness = (params: {
     undefined,
     undefined,
     undefined,
-    params.withAdmission === false ? null : { selector, lock },
+    params.withAdmission === false ? null : { selector, lock, pauseStore },
   );
   return {
     ...base,
     runCommand,
     select,
     acquire,
+    pause,
+    pausedHostNames,
     releaseLock,
     useCase,
   };
@@ -181,6 +193,66 @@ describe('StartPreparationUseCase worker launch host selection', () => {
     expect(harness.issueRepository.updateStatus).toHaveBeenCalledTimes(1);
   });
 
+  it('pauses the host whose aw failed, for the pause length, before it moves the task on', async () => {
+    const harness = createWorkerLaunchHarness({
+      selectFor: ({ excludedHostNames }) =>
+        admitted(excludedHostNames.includes('remote-a') ? 'local' : 'remote-a'),
+      awExitCodes: [1, 0],
+    });
+    const before = Date.now();
+
+    await harness.useCase.run({
+      ...parameters,
+      onlyIssueUrls: new Set([ISSUE_URL]),
+    });
+
+    expect(harness.pause).toHaveBeenCalledTimes(1);
+    const [pausedHost, untilEpochMilliseconds] =
+      harness.pause.mock.calls[0] ?? [];
+    expect(pausedHost).toBe('remote-a');
+    expect(untilEpochMilliseconds).toBeGreaterThanOrEqual(
+      before + WORKER_LAUNCH_HOST_PAUSE_MILLISECONDS,
+    );
+    expect(harness.releaseLock).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits for the preferred host lock instead of falling through to a later host while the preferred host is eligible', async () => {
+    const harness = createWorkerLaunchHarness({
+      selectFor: () => admitted('remote-a'),
+      awExitCodes: [0],
+    });
+
+    await harness.useCase.run({
+      ...parameters,
+      onlyIssueUrls: new Set([ISSUE_URL]),
+    });
+
+    expect(harness.acquire.mock.calls).toEqual([['remote-a']]);
+    const launches = awCallsOf(harness.runCommand.mock.calls);
+    expect(launches).toHaveLength(1);
+    expect(launches[0]?.[2]?.env).toMatchObject({ AW_LAUNCH_HOST: 'remote-a' });
+  });
+
+  it('leaves out a host that is paused by another schedule process before selecting', async () => {
+    const harness = createWorkerLaunchHarness({
+      selectFor: ({ excludedHostNames }) =>
+        admitted(excludedHostNames.includes('remote-a') ? 'local' : 'remote-a'),
+      awExitCodes: [0],
+    });
+    harness.pausedHostNames.mockReturnValue(['remote-a']);
+
+    await harness.useCase.run({
+      ...parameters,
+      onlyIssueUrls: new Set([ISSUE_URL]),
+    });
+
+    expect(harness.select.mock.calls[0]?.[0]).toMatchObject({
+      excludedHostNames: ['remote-a'],
+    });
+    const launches = awCallsOf(harness.runCommand.mock.calls);
+    expect(launches[0]?.[2]?.env).toMatchObject({ AW_LAUNCH_HOST: 'local' });
+  });
+
   it('returns the task to Awaiting Workspace without retrying when aw reports not started (exit 75)', async () => {
     const harness = createWorkerLaunchHarness({
       selectFor: () => admitted('remote-a'),
@@ -193,8 +265,7 @@ describe('StartPreparationUseCase worker launch host selection', () => {
     });
 
     expect(awCallsOf(harness.runCommand.mock.calls)).toHaveLength(1);
-    // One read before the lock and one read under it.
-    expect(harness.select).toHaveBeenCalledTimes(2);
+    expect(harness.select).toHaveBeenCalledTimes(3);
     expect(harness.issueRepository.updateStatus).toHaveBeenLastCalledWith(
       expect.anything(),
       expect.objectContaining({ url: ISSUE_URL }),
