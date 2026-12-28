@@ -6,6 +6,7 @@ import { mock } from 'jest-mock-extended';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import { startWebServer, stopWebServer } from './webServer';
 
 const token = 'console-action-status-latency-test-token';
@@ -27,6 +28,7 @@ const project = (): Project => ({
     databaseId: 1,
     stories: [
       { id: 'story-one', name: 'Story one', color: 'BLUE', description: '' },
+      { id: 'story-two', name: 'Story two', color: 'RED', description: '' },
     ],
     workflowManagementStory: { id: 'workflow', name: 'Workflow' },
   },
@@ -48,6 +50,10 @@ const request = (
     statusCode: number;
     body: Record<string, unknown>;
   }>((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      clientRequest.destroy(new Error('request timed out'));
+      reject(new Error('request timed out'));
+    }, 2200);
     const clientRequest = http.request(
       {
         host: '127.0.0.1',
@@ -64,13 +70,15 @@ const request = (
         const chunks: Uint8Array[] = [];
         response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
         response.on('end', () =>
-          resolve({
-            statusCode: response.statusCode ?? 0,
-            body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<
-              string,
-              unknown
-            >,
-          }),
+          (() => {
+            clearTimeout(timeout);
+            resolve({
+              statusCode: response.statusCode ?? 0,
+              body: JSON.parse(
+                Buffer.concat(chunks).toString('utf8'),
+              ) as Record<string, unknown>,
+            });
+          })(),
         );
       },
     );
@@ -93,6 +101,7 @@ const pendingRequests = new Set<Promise<unknown>>();
 const options = (
   dataDir: string,
   issueRepository: ReturnType<typeof mock<IssueRepository>>,
+  projectRepository: ReturnType<typeof mock<ProjectRepository>>,
 ) => ({
   accessToken: token,
   uiDistDir: path.join(dataDir, 'ui-dist'),
@@ -102,6 +111,7 @@ const options = (
   dashboardDataDir: null,
   dashboardProjectNames: [],
   issueRepository,
+  resolveProjectRepository: () => projectRepository,
   resolveProject: async (pjcode: string) =>
     pjcode === 'acme' ? { pjcode, project: project() } : null,
   isPjcodeConfigured: (pjcode: string) => pjcode === 'acme',
@@ -113,11 +123,17 @@ const options = (
 describe('console action status latency HTTP contract', () => {
   let dataDir: string;
   let issueRepository: ReturnType<typeof mock<IssueRepository>>;
+  let projectRepository: ReturnType<typeof mock<ProjectRepository>>;
   const servers = new Set<http.Server>();
 
   beforeEach(() => {
     dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-action-latency-'));
     issueRepository = mock<IssueRepository>();
+    projectRepository = mock<ProjectRepository>();
+    projectRepository.getProject.mockResolvedValue(project());
+    projectRepository.updateStoryList.mockImplementation(
+      async () => new Promise(() => undefined),
+    );
     issueRepository.get.mockResolvedValue({
       ...mock<Issue>(),
       url: 'https://github.com/acme/repo/issues/1',
@@ -153,9 +169,6 @@ describe('console action status latency HTTP contract', () => {
   });
 
   afterEach(async () => {
-    while (pendingRequests.size > 0) {
-      await Promise.allSettled([...pendingRequests]);
-    }
     await Promise.all([...servers].map((server) => stopWebServer(server)));
     servers.clear();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -174,6 +187,39 @@ describe('console action status latency HTTP contract', () => {
       method: 'closeIssueByUrl' as const,
     },
     {
+      route: '/api/review',
+      actionId: 'review-prompt',
+      body: {
+        pjcode: 'acme',
+        action: 'close',
+        prUrl: 'https://github.com/acme/repo/pull/1',
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        projectItemId: 'item-1',
+      },
+      method: 'closePullRequest' as const,
+    },
+    {
+      route: '/api/intmux',
+      actionId: 'intmux-prompt',
+      body: {
+        pjcode: 'acme',
+        action: 'set_intmux',
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        projectItemId: 'item-1',
+      },
+      method: 'updateStatusByName' as const,
+    },
+    {
+      route: '/api/comment',
+      actionId: 'comment-prompt',
+      body: {
+        pjcode: 'acme',
+        url: 'https://github.com/acme/repo/issues/1',
+        body: 'Pending comment',
+      },
+      method: 'createCommentByUrl' as const,
+    },
+    {
       route: '/api/createissue',
       actionId: 'create-prompt',
       body: {
@@ -184,6 +230,82 @@ describe('console action status latency HTTP contract', () => {
       },
       method: 'createNewIssue' as const,
     },
+    {
+      route: '/api/renameissue',
+      actionId: 'renameissue-prompt',
+      body: {
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        newTitle: 'Renamed issue',
+      },
+      method: 'updateIssueTitle' as const,
+    },
+    {
+      route: '/api/deleteallcomments',
+      actionId: 'deleteallcomments-prompt',
+      body: { issueUrl: 'https://github.com/acme/repo/issues/1' },
+      method: 'deleteAllCommentsByUrl' as const,
+    },
+    {
+      route: '/api/setdependedissueurl',
+      actionId: 'setdependedissueurl-prompt',
+      body: {
+        pjcode: 'acme',
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        dependedIssueUrl: 'https://github.com/acme/repo/issues/2',
+        projectItemId: 'item-1',
+      },
+      method: 'setDependedIssueUrl' as const,
+    },
+    {
+      route: '/api/addstory',
+      actionId: 'addstory-prompt',
+      body: { pjcode: 'acme', storyName: 'Added story', color: 'BLUE' },
+      method: 'updateStoryList' as const,
+    },
+    {
+      route: '/api/deletestory',
+      actionId: 'deletestory-prompt',
+      body: { pjcode: 'acme', storyOptionId: 'story-two' },
+      method: 'updateStoryList' as const,
+    },
+    {
+      route: '/api/renamestory',
+      actionId: 'renamestory-prompt',
+      body: {
+        pjcode: 'acme',
+        storyOptionId: 'story-one',
+        newName: 'Renamed story',
+      },
+      method: 'updateStoryList' as const,
+    },
+    {
+      route: '/api/reorderstory',
+      actionId: 'reorderstory-prompt',
+      body: { pjcode: 'acme', storyOptionId: 'story-two', direction: 'up' },
+      method: 'updateStoryList' as const,
+    },
+    {
+      route: '/api/sortstoriesbycolor',
+      actionId: 'sortstoriesbycolor-prompt',
+      body: { pjcode: 'acme' },
+      method: 'updateStoryList' as const,
+    },
+    {
+      route: '/api/storycolor',
+      actionId: 'storycolor-prompt',
+      body: { pjcode: 'acme', storyOptionId: 'story-one', newColor: 'GREEN' },
+      method: 'updateStoryList' as const,
+    },
+    {
+      route: '/api/storydescription',
+      actionId: 'storydescription-prompt',
+      body: {
+        pjcode: 'acme',
+        storyOptionId: 'story-one',
+        description: 'Description',
+      },
+      method: 'updateStoryList' as const,
+    },
   ])(
     'responds in_progress within two seconds for $route while the GitHub write is pending',
     async ({ route, actionId, body, method }) => {
@@ -191,10 +313,18 @@ describe('console action status latency HTTP contract', () => {
       const pendingWrite = new Promise<void>((resolve) => {
         releaseWrite = resolve;
       });
-      issueRepository[method].mockImplementation(
-        async () => pendingWrite as never,
+      if (method === 'updateStoryList') {
+        projectRepository.updateStoryList.mockImplementation(
+          async () => pendingWrite as never,
+        );
+      } else {
+        issueRepository[method].mockImplementation(
+          async () => pendingWrite as never,
+        );
+      }
+      const server = await startWebServer(
+        options(dataDir, issueRepository, projectRepository),
       );
-      const server = await startWebServer(options(dataDir, issueRepository));
       servers.add(server);
       try {
         const startedAt = Date.now();
@@ -216,7 +346,6 @@ describe('console action status latency HTTP contract', () => {
         }
       } finally {
         releaseWrite();
-        await request(server, '/api/actionstatus', { actionId });
       }
     },
     15000,
@@ -226,7 +355,9 @@ describe('console action status latency HTTP contract', () => {
     issueRepository.closeIssueByUrl.mockRejectedValue(
       new Error('GitHub write rejected'),
     );
-    const server = await startWebServer(options(dataDir, issueRepository));
+    const server = await startWebServer(
+      options(dataDir, issueRepository, projectRepository),
+    );
     servers.add(server);
     try {
       const actionId = 'triage-failed';
@@ -235,6 +366,7 @@ describe('console action status latency HTTP contract', () => {
         action: 'close',
         issueUrl: 'https://github.com/acme/repo/issues/1',
         projectItemId: 'item-1',
+        commentBody: 'Recorded before the write failed',
         actionId,
         acceptsInProgress: true,
       });
@@ -246,7 +378,13 @@ describe('console action status latency HTTP contract', () => {
       }
       expect(result).toEqual({
         statusCode: 200,
-        body: { ok: true, state: 'failed', error: 'GitHub write rejected' },
+        body: {
+          ok: true,
+          state: 'failed',
+          statusCode: 500,
+          error: 'GitHub write rejected',
+          result: expect.objectContaining({ commentPosted: true }),
+        },
       });
     } finally {
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
@@ -255,7 +393,9 @@ describe('console action status latency HTTP contract', () => {
 
   it('returns the completed route result through actionstatus', async () => {
     issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
-    const server = await startWebServer(options(dataDir, issueRepository));
+    const server = await startWebServer(
+      options(dataDir, issueRepository, projectRepository),
+    );
     servers.add(server);
     const actionId = 'triage-completed-result';
     try {
@@ -279,6 +419,7 @@ describe('console action status latency HTTP contract', () => {
         expect.objectContaining({
           ok: true,
           state: 'completed',
+          statusCode: 200,
           result: expect.any(Object),
         }),
       );
@@ -297,7 +438,9 @@ describe('console action status latency HTTP contract', () => {
       writes.push(issueUrl);
       if (writes.length === 1) await firstWrite;
     });
-    const server = await startWebServer(options(dataDir, issueRepository));
+    const server = await startWebServer(
+      options(dataDir, issueRepository, projectRepository),
+    );
     servers.add(server);
     try {
       const first = request(server, '/api/triage', {
@@ -334,7 +477,9 @@ describe('console action status latency HTTP contract', () => {
     issueRepository.closeIssueByUrl.mockImplementation(
       async () => pendingWrite as never,
     );
-    const server = await startWebServer(options(dataDir, issueRepository));
+    const server = await startWebServer(
+      options(dataDir, issueRepository, projectRepository),
+    );
     servers.add(server);
     try {
       let settled = false;
@@ -364,7 +509,9 @@ describe('console action status latency HTTP contract', () => {
     issueRepository.closeIssueByUrl
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error('GitHub write rejected'));
-    const server = await startWebServer(options(dataDir, issueRepository));
+    const server = await startWebServer(
+      options(dataDir, issueRepository, projectRepository),
+    );
     servers.add(server);
     try {
       await request(server, '/api/triage', {
@@ -430,7 +577,9 @@ describe('console action status latency HTTP contract', () => {
     issueRepository.closeIssueByUrl.mockImplementation(
       async () => pendingWrite as never,
     );
-    const server = await startWebServer(options(dataDir, issueRepository));
+    const server = await startWebServer(
+      options(dataDir, issueRepository, projectRepository),
+    );
     servers.add(server);
     try {
       await request(server, '/api/triage', {
@@ -470,7 +619,9 @@ describe('console action status latency HTTP contract', () => {
       writes.push(issueUrl);
       if (writes.length === 1) await firstWrite;
     });
-    const server = await startWebServer(options(dataDir, issueRepository));
+    const server = await startWebServer(
+      options(dataDir, issueRepository, projectRepository),
+    );
     servers.add(server);
     try {
       const first = request(server, '/api/triage', {
@@ -534,7 +685,9 @@ describe('console action status latency HTTP contract', () => {
     issueRepository.closeIssueByUrl.mockImplementation(
       async () => failedWrite as never,
     );
-    const server = await startWebServer(options(dataDir, issueRepository));
+    const server = await startWebServer(
+      options(dataDir, issueRepository, projectRepository),
+    );
     servers.add(server);
     try {
       await request(server, '/api/triage', {
