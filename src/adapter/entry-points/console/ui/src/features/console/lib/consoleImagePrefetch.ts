@@ -3,8 +3,8 @@ import type { ConsoleTabName } from '../logic/types';
 import { CONSOLE_IMAGE_CACHE_NAME as IMAGE_CACHE_NAME } from './attachmentMedia';
 import { CONSOLE_SERVER_REACHABLE_EVENT } from './consoleApi';
 import {
-  sendConsoleImageProtectionAdditionToServiceWorker,
-  sendConsoleImageProtectionToServiceWorker,
+  protectAddedConsoleImagesAndAwaitConfirmation,
+  protectConsoleImagesAndAwaitConfirmation,
 } from './consoleImageProtection';
 import { fetchConsolePrefetch } from './consolePrefetchAbort';
 import {
@@ -707,11 +707,11 @@ export const createImagePrefetcher = (options: {
   protectImages?: (
     proxyUrls: string[],
     boardGroups?: BoardImageProtectionGroup[],
-  ) => void;
+  ) => void | Promise<void>;
   protectAddedImages?: (
     addedProxyUrls: string[],
     boardGroups?: BoardImageProtectionGroup[],
-  ) => void;
+  ) => void | Promise<void>;
 }): {
   enqueue: (itemUrl: string, markdownSources: string[]) => void;
   prioritize: (itemUrl: string) => void;
@@ -782,6 +782,16 @@ export const createImagePrefetcher = (options: {
   const maxAttempts = options.maxAttempts ?? 1;
   let serviceWorkerControlReady =
     options.awaitServiceWorkerControl === undefined;
+  let pendingProtectionNotices = 0;
+  const trackProtectionNotice = (notice: unknown): void => {
+    if (!(notice instanceof Promise)) return;
+    pendingProtectionNotices += 1;
+    const confirmed = (): void => {
+      pendingProtectionNotices -= 1;
+      pump();
+    };
+    notice.then(confirmed, confirmed);
+  };
   let retryFailedItems: (
     onlyNetworkFailures: boolean,
     resetAttempts?: boolean,
@@ -806,6 +816,7 @@ export const createImagePrefetcher = (options: {
   const pump = (): void => {
     while (inFlight < options.concurrency && queue.length > 0) {
       if (!serviceWorkerControlReady) return;
+      if (pendingProtectionNotices > 0) return;
       const release =
         gate === undefined
           ? () => undefined
@@ -1061,7 +1072,7 @@ export const createImagePrefetcher = (options: {
     }
     if (options.protectImages === undefined) return;
     if (nextProxyUrlsByBoardKey === undefined) {
-      options.protectImages(proxyUrls);
+      trackProtectionNotice(options.protectImages(proxyUrls));
       lastPostedProxyUrls = proxyUrlSet;
       lastPostedBoardGroups = undefined;
       return;
@@ -1084,7 +1095,7 @@ export const createImagePrefetcher = (options: {
         };
       },
     );
-    options.protectImages(proxyUrls, payload);
+    trackProtectionNotice(options.protectImages(proxyUrls, payload));
     lastPostedProxyUrls = proxyUrlSet;
     lastPostedBoardGroups = nextProxyUrlsByBoardKey;
   };
@@ -1103,7 +1114,9 @@ export const createImagePrefetcher = (options: {
               imageProxyUrls: Array.from(proxyUrls),
               releasedImageProxyUrls: [],
             }));
-    options.protectAddedImages?.(Array.from(proxyUrls), boardGroupsForAddition);
+    trackProtectionNotice(
+      options.protectAddedImages?.(Array.from(proxyUrls), boardGroupsForAddition),
+    );
     lastPostedProxyUrls = new Set([
       ...(lastPostedProxyUrls ?? []),
       ...proxyUrls,
@@ -1392,8 +1405,8 @@ export const sharedConsoleImagePrefetcher = createImagePrefetcher({
     typeof navigator !== 'undefined' && navigator.serviceWorker !== undefined
       ? awaitServiceWorkerControl
       : undefined,
-  protectImages: sendConsoleImageProtectionToServiceWorker,
-  protectAddedImages: sendConsoleImageProtectionAdditionToServiceWorker,
+  protectImages: protectConsoleImagesAndAwaitConfirmation,
+  protectAddedImages: protectAddedConsoleImagesAndAwaitConfirmation,
   fetchImage: async (proxyUrl, signal) => {
     let response: Response;
     try {

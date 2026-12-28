@@ -11,6 +11,7 @@ const MAX_UNPROTECTED_IMAGE_ENTRIES = 300;
 const IMAGE_CACHE_SNAPSHOT_REFRESH_PUTS = 100;
 const ANONYMOUS_CLIENT_ID = 'anonymous-client';
 const IMAGE_PROTECT_MESSAGE_TYPE = 'console-image-protect';
+const IMAGE_PROTECT_CONFIRMED_MESSAGE_TYPE = 'console-image-protect-confirmed';
 const CONSOLE_PREFETCH_ID_HEADER = 'x-console-prefetch-id';
 const CONSOLE_PREFETCH_ABORT_MESSAGE_TYPE = 'abort-console-prefetch';
 const PRESERVED_CACHES = [
@@ -781,11 +782,19 @@ const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys, event) => {
   );
   protectedKeysByClient.set(pinGroupId, next);
   protectedKeysVersion += 1;
-  event.waitUntil(
-    enqueuePinsWrite(() =>
-      writeBoardImagePins(pinGroupId, addKeys, releaseKeys),
-    ),
+  const written = enqueuePinsWrite(() =>
+    writeBoardImagePins(pinGroupId, addKeys, releaseKeys),
   );
+  event.waitUntil(written);
+  return written;
+};
+
+const confirmImageProtection = (event, writes) => {
+  const port = event.ports?.[0];
+  if (port === undefined) return;
+  Promise.allSettled(writes).then(() => {
+    port.postMessage({ type: IMAGE_PROTECT_CONFIRMED_MESSAGE_TYPE });
+  });
 };
 
 self.addEventListener('message', (event) => {
@@ -810,6 +819,7 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (Array.isArray(data.boardGroups)) {
+    const boardWrites = [];
     for (const group of data.boardGroups) {
       if (
         !group ||
@@ -819,13 +829,16 @@ self.addEventListener('message', (event) => {
       ) {
         continue;
       }
-      applyBoardImagePins(
-        `${BOARD_PIN_GROUP_PREFIX}${group.boardKey}`,
-        keysFromProxyUrls(group.imageProxyUrls),
-        keysFromProxyUrls(group.releasedImageProxyUrls),
-        event,
+      boardWrites.push(
+        applyBoardImagePins(
+          `${BOARD_PIN_GROUP_PREFIX}${group.boardKey}`,
+          keysFromProxyUrls(group.imageProxyUrls),
+          keysFromProxyUrls(group.releasedImageProxyUrls),
+          event,
+        ),
       );
     }
+    confirmImageProtection(event, boardWrites);
     return;
   }
   if (!Array.isArray(data.imageProxyUrls)) {
@@ -841,9 +854,11 @@ self.addEventListener('message', (event) => {
     ]);
     protectedKeysByClient.set(clientId, keys);
     protectedKeysVersion += 1;
-    event.waitUntil(
-      enqueuePinsWrite(() => replaceClientImagePins(clientId, keys)),
+    const written = enqueuePinsWrite(() =>
+      replaceClientImagePins(clientId, keys),
     );
+    event.waitUntil(written);
+    confirmImageProtection(event, [written]);
     return;
   }
   const clientId =
@@ -853,9 +868,11 @@ self.addEventListener('message', (event) => {
   const keys = keysFromProxyUrls(data.imageProxyUrls);
   protectedKeysByClient.set(clientId, keys);
   protectedKeysVersion += 1;
-  event.waitUntil(
-    enqueuePinsWrite(() => replaceClientImagePins(clientId, keys)),
+  const written = enqueuePinsWrite(() =>
+    replaceClientImagePins(clientId, keys),
   );
+  event.waitUntil(written);
+  confirmImageProtection(event, [written]);
 });
 
 const consolePrefetchControllers = new Map();
