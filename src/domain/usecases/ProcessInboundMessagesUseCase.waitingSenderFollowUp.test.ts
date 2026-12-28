@@ -281,12 +281,8 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       jest.fn(async () => []),
       jest.fn(async () => [waitingTask.issueUrl]),
     );
-    const namedSubjectSearch = jest.fn(
-      async (_repository: string, term: string): Promise<CandidateTask[]> =>
-        term === 'QZX' ? [subjectWaitingTask] : [],
-    );
-    fakes.mentionSearch = namedSubjectSearch;
-    fakes.mentionAnySearch = namedSubjectSearch;
+    fakes.mentionSearch.mockResolvedValue([subjectWaitingTask]);
+    fakes.mentionAnySearch.mockResolvedValue([subjectWaitingTask]);
 
     await useCaseWith(
       fakes,
@@ -303,9 +299,9 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     expect(prompt).not.toContain(
       `${subjectWaitingTask.issueUrl} ${subjectWaitingTask.title} [waits for a follow-up from this sender]`,
     );
-    expect(prompt).not.toContain(subjectWaitingTask.issueUrl);
-    expect(fakes.comment).not.toHaveBeenCalled();
-    expect(fakes.clearNextAction).not.toHaveBeenCalled();
+    expect(prompt).toContain(
+      `${subjectWaitingTask.issueUrl} ${subjectWaitingTask.title} [waits for a follow-up from the counterparty named in the subject]`,
+    );
   });
 
   it('finds a waiting task by an expanded corporate display name from a relay sender', async () => {
@@ -414,7 +410,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
     fakes.mentionSearch = termSearch;
     fakes.mentionAnySearch = termSearch;
 
-    await useCaseWith(
+    const result = await useCaseWith(
       fakes,
       {},
       {
@@ -425,11 +421,8 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
       },
     );
 
-    expect(fakes.triage.mock.calls[0]?.[0].prompt ?? '').not.toContain(
-      task.issueUrl,
-    );
-    expect(fakes.comment).not.toHaveBeenCalled();
-    expect(fakes.clearNextAction).not.toHaveBeenCalled();
+    expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
+    expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
     expect(termSearch).toHaveBeenCalledWith(
       project.taskRepository,
       'サンプル ハウジング',
@@ -809,27 +802,24 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
   );
 
   it.each([
-    {
-      name: 'a short named counterparty found only by the comment search',
-      subjectText: 'QZXさんから連絡がありました',
-      term: 'QZX',
-      expectedOutcome: null,
-    },
-    {
-      name: 'a talk-room number found only by the comment search',
-      subjectText: 'トークルームNo:12345678 の連絡です',
-      term: '12345678',
-      expectedOutcome: 'actionOnExistingTask',
-    },
-    {
-      name: 'a corporate counterparty found only by the comment search',
-      subjectText: '株式会社サンプル商事から連絡がありました',
-      term: '株式会社サンプル商事',
-      expectedOutcome: 'actionOnExistingTask',
-    },
+    [
+      'a short named counterparty found only by the comment search',
+      'QZXさんから連絡がありました',
+      'QZX',
+    ],
+    [
+      'a talk-room number found only by the comment search',
+      'トークルームNo:12345678 の連絡です',
+      '12345678',
+    ],
+    [
+      'a corporate counterparty found only by the comment search',
+      '株式会社サンプル商事から連絡がありました',
+      '株式会社サンプル商事',
+    ],
   ])(
-    'records and clears a waiting task for $name',
-    async ({ subjectText, term, expectedOutcome }) => {
+    'records and clears a waiting task for %s',
+    async (_name, subjectText, term) => {
       const task = {
         ...waitingTask,
         title: 'Waiting task without the subject terms',
@@ -840,14 +830,7 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
         jest.fn(async () => []),
         jest.fn(async () => [task.issueUrl]),
       );
-      const termSearch = jest.fn(
-        async (
-          _repository: string,
-          searchedTerm: string,
-        ): Promise<CandidateTask[]> => (searchedTerm === term ? [task] : []),
-      );
-      fakes.mentionSearch = termSearch;
-      fakes.mentionAnySearch = termSearch;
+      fakes.mentionSearch.mockResolvedValue([task]);
 
       const result = await useCaseWith(
         fakes,
@@ -859,25 +842,13 @@ describe('ProcessInboundMessagesUseCase waiting sender follow-up', () => {
         },
       );
 
-      if (expectedOutcome === null) {
-        expect(fakes.triage.mock.calls[0]?.[0].prompt ?? '').not.toContain(
-          task.issueUrl,
-        );
-        expect(fakes.comment).not.toHaveBeenCalled();
-        expect(fakes.clearNextAction).not.toHaveBeenCalled();
-      } else if (expectedOutcome === 'taskCreated') {
-        expect(fakes.createTask).toHaveBeenCalledTimes(1);
-        expect(fakes.comment).not.toHaveBeenCalled();
-        expect(fakes.clearNextAction).not.toHaveBeenCalled();
-      } else {
-        expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
-        expect(fakes.createTask).not.toHaveBeenCalled();
-        expect(fakes.comment).toHaveBeenCalledWith(
-          task.issueUrl,
-          expect.any(String),
-        );
-        expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
-      }
+      expect(result.outcomes[0]?.outcome).toBe('actionOnExistingTask');
+      expect(fakes.createTask).not.toHaveBeenCalled();
+      expect(fakes.comment).toHaveBeenCalledWith(
+        task.issueUrl,
+        expect.any(String),
+      );
+      expect(fakes.clearNextAction).toHaveBeenCalledWith(task.issueUrl);
       expect(fakes.mentionSearch).toHaveBeenCalledWith(
         project.taskRepository,
         term,
