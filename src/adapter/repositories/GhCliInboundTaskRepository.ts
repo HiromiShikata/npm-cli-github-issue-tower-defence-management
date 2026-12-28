@@ -713,8 +713,14 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           piece.text,
           ownDomains,
         );
+        const exactAddressKeys = keys.filter(
+          (key) =>
+            key.kind === 'emailAddress' &&
+            recipientAddressesInSendRecordText(piece.text, key).length > 0,
+        );
         const sendRecordKeys = [
           ...extractedSendRecordKeys,
+          ...exactAddressKeys,
           ...(extractedSendRecordKeys.length === 0
             ? keys.filter(
                 (key) =>
@@ -781,19 +787,38 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         recordedCounterpartyKeys,
         replies: comments
           .filter((comment) => isInboundTaskCommentBody(comment.body))
-          .flatMap((comment) =>
-            counterpartyKeysInRecordText(
-              comment.body
-                .replace(/^(Sender|From):/gm, '宛先:')
-                .split('\n')
-                .filter((line) => !line.startsWith('Conversation id: '))
-                .join('\n'),
-              ownDomains,
-            ).map((key) => ({
+          .flatMap((comment) => {
+            const replyText = comment.body
+              .replace(/^(Sender|From):/gm, '宛先:')
+              .split('\n')
+              .filter((line) => !line.startsWith('Conversation id: '))
+              .join('\n');
+            let replyKeys = counterpartyKeysInRecordText(replyText, ownDomains);
+            const senderAddress = comment.body
+              .match(/^(?:Sender|From):\s*([^\s]+@[^\s]+)$/m)?.[1]
+              ?.toLowerCase();
+            if (senderAddress !== undefined) {
+              const exactSenderKey = keys.some(
+                (key) =>
+                  key.kind === 'emailAddress' &&
+                  key.value.toLowerCase() === senderAddress,
+              );
+              if (exactSenderKey)
+                replyKeys = replyKeys.filter(
+                  (key) => key.kind !== 'emailDomain',
+                );
+              for (const key of keys)
+                if (
+                  key.kind === 'emailAddress' &&
+                  key.value.toLowerCase() === senderAddress
+                )
+                  replyKeys.push(key);
+            }
+            return replyKeys.map((key) => ({
               key,
               repliedAtIso: inboundReplySentAtIsoOf(comment),
-            })),
-          ),
+            }));
+          }),
       });
     }
     return result;

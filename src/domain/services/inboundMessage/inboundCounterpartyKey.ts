@@ -151,8 +151,28 @@ export const counterpartyKeysOfInboundMessage = (
     const domain = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
     const isRoleSender = isRoleSenderAddress(message.senderAddress);
     const isBulkSender = isBulkSenderMessage(message);
-    if (domain !== undefined && !isRoleSender && !isBulkSender)
-      addKey(keys, domainKey(domain, ownDomains));
+    if (domain !== undefined && !isBulkSender) {
+      const isOwnDomain = ownDomains.some(
+        (ownDomain) => ownDomain.toLowerCase() === domain.toLowerCase(),
+      );
+      const isServiceDomain = SERVICE_DOMAINS.some(
+        (serviceDomain) => serviceDomain === domain.toLowerCase(),
+      );
+      const isPortalRelayDomain = PORTAL_RELAY_DOMAINS.some(
+        (portalDomain) => portalDomain === domain.toLowerCase(),
+      );
+      const isFreeMailDomain = PUBLIC_WEBMAIL_DOMAINS.some(
+        (freeMailDomain) => freeMailDomain === domain.toLowerCase(),
+      );
+      if (!isOwnDomain && !isServiceDomain && !isPortalRelayDomain) {
+        if (isRoleSender || isFreeMailDomain)
+          addKey(keys, {
+            kind: 'emailAddress',
+            value: message.senderAddress.toLowerCase(),
+          });
+        else addKey(keys, domainKey(domain, ownDomains));
+      }
+    }
     if (
       domain !== undefined &&
       PORTAL_RELAY_DOMAINS.includes(domain.toLowerCase())
@@ -284,7 +304,7 @@ const isRecipientLabelBeforeOccurrence = (
 ): boolean => {
   const lineStart = text.lastIndexOf('\n', startIndex) + 1;
   const beforeOccurrence = text.slice(lineStart, startIndex);
-  return /(?:^|[\s、。|｜\-*・])(?:宛先|送信先|送り先|To|Recipient)(?:は|[:：=]|\s)+$/i.test(
+  return /(?:^|[\s、。|｜\-*・])(?:宛先|送信先|送り先|To|Recipient)(?:は|[:：=]|\s)+[\s|｜「『【（(<`"]*$/i.test(
     beforeOccurrence,
   );
 };
@@ -296,7 +316,7 @@ const isSendDestinationOccurrence = (
   if (isQuotedLine(text, startIndex)) return false;
   if (isRecipientLabelBeforeOccurrence(text, startIndex)) return true;
   const afterOccurrence = text.slice(endIndex);
-  return /^\s*[」』】）》）\]）)>'"`]*\s*(?:へ|に|宛てに|宛て|宛)\s*[」』】）》）\]）)>'"`]*\s*(?:送信|送っ|送り(?!主|元)|送付|返信)/.test(
+  return /^\s*[」』】）》）\]）)>'"`]*\s*(?:へ|に|宛てに|宛て|宛)\s*[」』】）》）\]）)>'"`、,，。:：;；\s]*[^。！？\n]{0,80}?(?:送信|送っ|送り(?!主|元)|送付|返信)/.test(
     afterOccurrence,
   );
 };
@@ -339,11 +359,19 @@ const occurrenceHasReceivedSuffix = (text: string, matchEnd: number): boolean =>
   /^\s*(?:(?:（[^）]*）|\([^)]*\))\s*)?(?:から|より|の返事|の返信)/.test(
     text.slice(matchEnd),
   );
+const occurrenceIsMailSearchOperator = (
+  text: string,
+  startIndex: number,
+): boolean =>
+  /(?:^|\s)to:\s*$/.test(
+    text.slice(text.lastIndexOf('\n', startIndex) + 1, startIndex),
+  );
 const isCounterpartyOccurrenceAllowed = (
   text: string,
   startIndex: number,
   endIndex: number,
 ): boolean =>
+  !occurrenceIsMailSearchOperator(text, startIndex) &&
   (isSendDestinationOccurrence(text, startIndex, endIndex) ||
     !isReceivedMailDescriptionOccurrence(text, startIndex)) &&
   !occurrenceHasReceivedSuffix(text, endIndex);
