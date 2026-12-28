@@ -262,6 +262,122 @@ describe('LocalStorageRepository', () => {
     });
   });
 
+  describe('new process and hard-link primitives', () => {
+    test('creates a hard link and returns true', () => {
+      const mockLinkSync = jest
+        .spyOn(fs, 'linkSync')
+        .mockImplementation(() => undefined);
+
+      const result = (
+        repository as unknown as {
+          tryHardLinkExclusive: (sourcePath: string, targetPath: string) => boolean;
+        }
+      ).tryHardLinkExclusive('/tmp/source', '/tmp/target');
+
+      expect(result).toBe(true);
+      expect(mockLinkSync).toHaveBeenCalledWith('/tmp/source', '/tmp/target');
+    });
+
+    test('returns false when the hard-link target already exists', () => {
+      const eexistError = Object.assign(new Error('file already exists'), {
+        code: 'EEXIST',
+      });
+      jest.spyOn(fs, 'linkSync').mockImplementation(() => {
+        throw eexistError;
+      });
+
+      const result = (
+        repository as unknown as {
+          tryHardLinkExclusive: (sourcePath: string, targetPath: string) => boolean;
+        }
+      ).tryHardLinkExclusive('/tmp/source', '/tmp/target');
+
+      expect(result).toBe(false);
+    });
+
+    test('rethrows hard-link errors other than EEXIST', () => {
+      const permissionError = Object.assign(new Error('permission denied'), {
+        code: 'EACCES',
+      });
+      jest.spyOn(fs, 'linkSync').mockImplementation(() => {
+        throw permissionError;
+      });
+
+      expect(() =>
+        (
+          repository as unknown as {
+            tryHardLinkExclusive: (
+              sourcePath: string,
+              targetPath: string,
+            ) => boolean;
+          }
+        ).tryHardLinkExclusive('/tmp/source', '/tmp/target'),
+      ).toThrow(permissionError);
+    });
+
+    test.each([
+      { name: 'returns true for EPERM', code: 'EPERM', expected: true },
+      { name: 'returns false for ESRCH', code: 'ESRCH', expected: false },
+    ])('$name when process.kill reports the error', ({ code, expected }) => {
+      const processKill = jest
+        .spyOn(process, 'kill')
+        .mockImplementation(() => {
+          throw Object.assign(new Error(code), { code });
+        });
+
+      const result = (
+        repository as unknown as {
+          isProcessAlive: (pid: number) => boolean;
+        }
+      ).isProcessAlive(4242);
+
+      expect(result).toBe(expected);
+      expect(processKill).toHaveBeenCalledWith(4242, 0);
+    });
+
+    test('rethrows an unexpected process liveness error', () => {
+      const error = Object.assign(new Error('unexpected'), { code: 'EIO' });
+      jest.spyOn(process, 'kill').mockImplementation(() => {
+        throw error;
+      });
+
+      expect(() =>
+        (
+          repository as unknown as { isProcessAlive: (pid: number) => boolean }
+        ).isProcessAlive(4242),
+      ).toThrow(error);
+    });
+
+    test('reads Linux process starttime field 22 from proc stat', () => {
+      mockReadFileSync.mockReturnValue(
+        '4242 (node process) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 424242 23',
+      );
+
+      const result = (
+        repository as unknown as {
+          readProcessStartTime: (pid: number) => string | null;
+        }
+      ).readProcessStartTime(4242);
+
+      expect(result).toBe('424242');
+      expect(mockReadFileSync).toHaveBeenCalledWith('/proc/4242/stat', 'utf8');
+    });
+
+    test('returns null when proc stat cannot be read', () => {
+      mockReadFileSync.mockImplementation(() => {
+        throw Object.assign(new Error('missing process'), { code: 'ENOENT' });
+      });
+
+      const result = (
+        repository as unknown as {
+          readProcessStartTime: (pid: number) => string | null;
+        }
+      ).readProcessStartTime(4242);
+
+      expect(result).toBeNull();
+    });
+  });
+
   describe('statMtimeMs', () => {
     test('returns the last-modified time in milliseconds for an existing path', () => {
       mockStatSync.mockReturnValue({ mtimeMs: 1735689600000 });

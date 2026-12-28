@@ -1,6 +1,7 @@
 import {
   LocalStorageCacheRepository,
   PROJECT_CACHE_LOCK_ACQUIRE_TIMEOUT_MS,
+  PROJECT_CACHE_LOCK_RETRY_DELAY_MS,
   PROJECT_CACHE_LOCK_STALE_TIMEOUT_MS,
   Sleep,
 } from './LocalStorageCacheRepository';
@@ -42,6 +43,12 @@ describe('LocalStorageCacheRepository', () => {
     const defaulted = new LocalStorageCacheRepository(localStorageRepository);
 
     expect(defaulted.cachePath).toBe(localStorageCacheBaseDirectory());
+  });
+
+  test('keeps the lock timeout and retry constants unchanged', () => {
+    expect(PROJECT_CACHE_LOCK_STALE_TIMEOUT_MS).toBe(30_000);
+    expect(PROJECT_CACHE_LOCK_ACQUIRE_TIMEOUT_MS).toBe(30_000);
+    expect(PROJECT_CACHE_LOCK_RETRY_DELAY_MS).toBe(50);
   });
 
   describe('getLatest', () => {
@@ -268,6 +275,103 @@ describe('LocalStorageCacheRepository', () => {
       await repository.setSingle('ordering-key', { ordered: true });
 
       expect(callOrder).toEqual(['write', 'rename']);
+    });
+  });
+
+  describe('pending patches', () => {
+    const buildPendingRepository = () => {
+      const files = new Map<string, string>();
+      const localStorageRepository = {
+        listFiles: jest.fn((path: string) =>
+          [...files.keys()]
+            .filter((filePath) => filePath.startsWith(`${path}/`))
+            .map((filePath) => filePath.slice(path.length + 1)),
+        ),
+        read: jest.fn((path: string) => files.get(path) ?? null),
+        write: jest.fn((path: string, value: string) => files.set(path, value)),
+        rename: jest.fn((from: string, to: string) => {
+          const value = files.get(from);
+          files.delete(from);
+          if (value !== undefined) files.set(to, value);
+        }),
+        mkdir: jest.fn(),
+        remove: jest.fn((path: string) => files.delete(path)),
+      } as unknown as jest.Mocked<LocalStorageRepository>;
+      const pendingRepository = repository as unknown as LocalStorageCacheRepository & {
+        appendPendingPatch(key: string, payload: unknown): Promise<void>;
+        listPendingPatches(
+          key: string,
+        ): Promise<Array<{ fileName: string; payload: unknown }>>;
+        removePendingPatches(key: string, fileNames: string[]): Promise<void>;
+      };
+      return { pendingRepository, localStorageRepository, files };
+    };
+
+    test('writes a pending payload through a temp file and rename', async () => {
+      const { pendingRepository, localStorageRepository, files } =
+        buildPendingRepository();
+
+      await pendingRepository.appendPendingPatch('allIssues-project', {
+        kind: 'removeIssue',
+        itemId: 'item-1',
+      });
+
+      expect(localStorageRepository.mkdir).toHaveBeenCalledWith(
+        './tmp/cache/allIssues-project.pending',
+      );
+      const [temporaryPath, finalPath] = localStorageRepository.rename.mock
+        .calls[0] as [string, string];
+      expect(temporaryPath).toMatch(
+        /^\.\/tmp\/cache\/allIssues-project\.pending\/.*\.tmp$/,
+      );
+      expect(finalPath).toMatch(
+        /^\.\/tmp\/cache\/allIssues-project\.pending\/[^/]+\.json$/,
+      );
+      expect(files.get(finalPath)).toBe(
+        '{"kind":"removeIssue","itemId":"item-1"}',
+      );
+    });
+
+    test('lists pending files in filename order and ignores temporary files', async () => {
+      const { pendingRepository, files } = buildPendingRepository();
+      const directory = './tmp/cache/key.pending';
+      files.set(`${directory}/000000000002.json`, '{"order":2}');
+      files.set(`${directory}/000000000001.json`, '{"order":1}');
+      files.set(`${directory}/000000000003.json.tmp`, '{"order":3}');
+
+      await expect(pendingRepository.listPendingPatches('key')).resolves.toEqual([
+        { fileName: '000000000001.json', payload: { order: 1 } },
+        { fileName: '000000000002.json', payload: { order: 2 } },
+      ]);
+    });
+
+    test('logs and retains a corrupt pending file without returning it', async () => {
+      const { pendingRepository, files } = buildPendingRepository();
+      const error = jest.spyOn(console, 'error').mockImplementation();
+      files.set('./tmp/cache/key.pending/corrupt.json', '{not-json');
+
+      await expect(pendingRepository.listPendingPatches('key')).resolves.toEqual(
+        [],
+      );
+
+      expect(error).toHaveBeenCalled();
+      expect(files.has('./tmp/cache/key.pending/corrupt.json')).toBe(true);
+      error.mockRestore();
+    });
+
+    test('removes exactly the requested pending file names', async () => {
+      const { pendingRepository, localStorageRepository, files } =
+        buildPendingRepository();
+      files.set('./tmp/cache/key.pending/keep.json', '{}');
+      files.set('./tmp/cache/key.pending/remove.json', '{}');
+
+      await pendingRepository.removePendingPatches('key', ['remove.json']);
+
+      expect(localStorageRepository.remove).toHaveBeenCalledWith(
+        './tmp/cache/key.pending/remove.json',
+      );
+      expect(files.has('./tmp/cache/key.pending/keep.json')).toBe(true);
+      expect(files.has('./tmp/cache/key.pending/remove.json')).toBe(false);
     });
   });
 
