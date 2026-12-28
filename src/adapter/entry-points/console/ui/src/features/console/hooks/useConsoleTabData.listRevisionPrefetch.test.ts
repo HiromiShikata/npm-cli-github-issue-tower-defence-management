@@ -141,9 +141,6 @@ describe('prefetchUpdatedItems on a page with no earlier snapshot of the tab', (
     prefetchModule.enqueueConsoleItemDetailPrefetch.mockClear();
   });
 
-  // A reload starts with no in-memory snapshot. The stored lists already match
-  // the server then, so no item changed and none may be prefetched: the device
-  // copy's media was stored when the item was first seen.
   it.each([
     { name: 'no snapshot map', previousSnapshots: undefined },
     { name: 'a null snapshot for the tab', previousSnapshots: { prs: null } },

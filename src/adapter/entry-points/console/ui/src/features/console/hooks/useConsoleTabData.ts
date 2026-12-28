@@ -422,10 +422,6 @@ export const prefetchUpdatedItems = (
     const storedTab = stored.tabs[tab.name];
     if (storedTab === undefined) continue;
     const previousSnapshot = previousSnapshots?.[tab.name];
-    // Without an earlier snapshot of this tab there is no baseline, so every
-    // item would count as changed. A reload hits this case on every tab, and
-    // it would re-prefetch the whole board's media on the main thread while
-    // the owner is already opening an item.
     if (previousSnapshot === undefined || previousSnapshot === null) continue;
     const payload = buildConsoleTabPayload(storedTab);
     const previousItems = new Map<string, ConsoleListItem>();
