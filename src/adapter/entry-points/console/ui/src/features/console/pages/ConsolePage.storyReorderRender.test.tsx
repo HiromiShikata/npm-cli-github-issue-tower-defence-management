@@ -205,11 +205,21 @@ const startQueuedWrite = async (fetchMock: jest.Mock): Promise<void> => {
   );
 };
 
-const resolveWrite = async (response: DeferredResponse): Promise<void> => {
+const resolveWrite = async (
+  response: DeferredResponse,
+  writtenNames: string[],
+): Promise<void> => {
   response.resolve({
     ok: true,
     status: 200,
-    json: async () => ({ stories: storyNames.map(storyEntry) }),
+    json: async () => ({
+      ok: true,
+      stories: writtenNames.map((name) => ({
+        id: storyIdForName(name),
+        name,
+        color: 'BLUE',
+      })),
+    }),
   } as Response);
   await act(async () => {
     jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
@@ -274,7 +284,7 @@ describe('ConsolePage story reorder rendering', () => {
       colorFromEnumSpy.mockClear();
       await startQueuedWrite(fetchMock);
       expect(postResponses).toHaveLength(1);
-      await resolveWrite(postResponses[0]);
+      await resolveWrite(postResponses[0], expectedOrderAfter(direction));
       expect(colorFromEnumSpy.mock.calls.length).toBeLessThanOrEqual(4);
       expect(visibleStoryNames(view.container)).toEqual(
         expectedOrderAfter(direction),
