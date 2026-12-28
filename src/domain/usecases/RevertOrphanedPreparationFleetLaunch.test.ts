@@ -155,17 +155,18 @@ const unreachable: WorkerHostLivenessReading = {
 };
 
 const record = (
-  overrides: Partial<WorkerLaunchRecord> = {},
-): WorkerLaunchRecord => ({
-  launchId: 'launch-1',
-  issueUrl: ISSUE_URL,
-  hostName: RUNNING_HOST.name,
-  hostBootId: null,
-  launchedAt: new Date(NOW * 1000 - 3600 * 1000).toISOString(),
-  oauthTokenName: 'token-a',
-  settlement: null,
-  ...overrides,
-});
+  overrides: Partial<WorkerLaunchRecord> & { hostName?: string | null } = {},
+): WorkerLaunchRecord =>
+  ({
+    launchId: 'launch-1',
+    issueUrl: ISSUE_URL,
+    hostName: RUNNING_HOST.name,
+    hostBootId: null,
+    launchedAt: new Date(NOW * 1000 - 3600 * 1000).toISOString(),
+    oauthTokenName: 'token-a',
+    settlement: null,
+    ...overrides,
+  }) as WorkerLaunchRecord;
 
 type Harness = {
   useCase: RevertOrphanedPreparationUseCase;
@@ -175,6 +176,8 @@ type Harness = {
   hostStates: Map<string, WorkerHostLivenessReading>;
   hostReadCount: { value: number };
   commandRunnerCalls: { value: number };
+  localProcessIsAlive: { value: boolean };
+  throwOnStatusUpdate: { value: boolean };
   setPriorComments: (comments: string[]) => void;
 };
 
@@ -191,6 +194,8 @@ const createHarness = (initialRecords: WorkerLaunchRecord[]): Harness => {
   const hostStates = new Map<string, WorkerHostLivenessReading>();
   const hostReadCount = { value: 0 };
   const commandRunnerCalls = { value: 0 };
+  const localProcessIsAlive = { value: false };
+  const throwOnStatusUpdate = { value: false };
   let priorComments: string[] = [];
   const issue = createIssue();
   const projectRepository: ProjectRepositoryParam = {
@@ -204,6 +209,9 @@ const createHarness = (initialRecords: WorkerLaunchRecord[]): Harness => {
       cacheUsed: false,
     }),
     updateStatus: async (_project, updated, statusId) => {
+      if (throwOnStatusUpdate.value) {
+        throw new Error('status update failed');
+      }
       statusWrites.push({ issueUrl: updated.url, statusId });
     },
     findRelatedOpenPRs: async () => [],
@@ -234,7 +242,11 @@ const createHarness = (initialRecords: WorkerLaunchRecord[]): Harness => {
   const localCommandRunner: LocalCommandRunnerParam = {
     runCommand: async () => {
       commandRunnerCalls.value++;
-      return { stdout: '', stderr: '', exitCode: 1 };
+      return {
+        stdout: '',
+        stderr: '',
+        exitCode: localProcessIsAlive.value ? 0 : 1,
+      };
     },
     spawnInteractive: () => undefined,
   };
@@ -276,6 +288,8 @@ const createHarness = (initialRecords: WorkerLaunchRecord[]): Harness => {
     hostStates,
     hostReadCount,
     commandRunnerCalls,
+    localProcessIsAlive,
+    throwOnStatusUpdate,
     setPriorComments: (next) => {
       priorComments = next;
     },
@@ -364,6 +378,19 @@ describe('RevertOrphanedPreparationUseCase with fleet launch records', () => {
     expect(harness.records.get('launch-1')?.settlement).toBeNull();
   });
 
+  it('keeps a records-less issue in Preparation when the local worker process is alive', async () => {
+    const harness = createHarness([]);
+    harness.localProcessIsAlive.value = true;
+    harness.hostStates.set(RUNNING_HOST.name, reachable());
+    harness.hostStates.set(OTHER_HOST.name, reachable());
+
+    await runRevert(harness);
+
+    expect(harness.statusWrites).toEqual([]);
+    expect(harness.comments).toEqual([]);
+    expect(harness.commandRunnerCalls.value).toBe(1);
+  });
+
   it('changes no status and restarts nothing when the host cannot be reached over ssh', async () => {
     const harness = createHarness([record()]);
     harness.hostStates.set(RUNNING_HOST.name, unreachable);
@@ -439,6 +466,34 @@ describe('RevertOrphanedPreparationUseCase with fleet launch records', () => {
 
     expect(harness.statusWrites).toEqual([
       { issueUrl: ISSUE_URL, statusId: FAILED_PREPARATION_ID },
+    ]);
+    expect(harness.records.get('launch-1')?.settlement).toBe('failedCounted');
+  });
+
+  it('keeps a failed worker record open when the status update throws, so the next run judges it again', async () => {
+    const harness = createHarness([record()]);
+    harness.throwOnStatusUpdate.value = true;
+    harness.hostStates.set(
+      RUNNING_HOST.name,
+      reachable({
+        launches: [
+          awLaunch({
+            endedAt: '2027-01-15T07:55:00Z',
+            endReason: 'workerExited',
+            exitCode: 1,
+          }),
+        ],
+      }),
+    );
+
+    await expect(runRevert(harness)).rejects.toThrow('status update failed');
+    expect(harness.records.get('launch-1')?.settlement).toBeNull();
+
+    harness.throwOnStatusUpdate.value = false;
+    await runRevert(harness);
+
+    expect(harness.statusWrites).toEqual([
+      { issueUrl: ISSUE_URL, statusId: AWAITING_WORKSPACE_ID },
     ]);
     expect(harness.records.get('launch-1')?.settlement).toBe('failedCounted');
   });

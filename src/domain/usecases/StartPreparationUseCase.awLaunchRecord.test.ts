@@ -215,7 +215,7 @@ describe('StartPreparationUseCase aw launch records', () => {
     expect(created[0]).toEqual(
       expect.objectContaining({
         issueUrl: 'https://github.com/user/repo/issues/1',
-        hostName: 'test-host',
+        hostName: null,
         hostBootId: null,
         settlement: null,
       }),

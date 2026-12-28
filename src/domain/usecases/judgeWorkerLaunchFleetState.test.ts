@@ -1,7 +1,6 @@
 import {
   judgeWorkerLaunchFleetState,
   FleetLaunchJudgement,
-  LAUNCH_RECORD_GRACE_SECONDS,
 } from './judgeWorkerLaunchFleetState';
 import { WorkerLaunchRecord } from '../entities/WorkerLaunchRecord';
 import {
@@ -19,17 +18,18 @@ const LAUNCH_ID = 'launch-0001';
 const STALE_THRESHOLD_SECONDS = 30 * 60;
 
 const record = (
-  overrides: Partial<WorkerLaunchRecord> = {},
-): WorkerLaunchRecord => ({
-  launchId: LAUNCH_ID,
-  issueUrl: ISSUE_URL,
-  hostName: HOST,
-  hostBootId: null,
-  launchedAt: LAUNCHED_AT,
-  oauthTokenName: 'token-a',
-  settlement: null,
-  ...overrides,
-});
+  overrides: Partial<WorkerLaunchRecord> & { hostName?: string | null } = {},
+): WorkerLaunchRecord =>
+  ({
+    launchId: LAUNCH_ID,
+    issueUrl: ISSUE_URL,
+    hostName: HOST,
+    hostBootId: null,
+    launchedAt: LAUNCHED_AT,
+    oauthTokenName: 'token-a',
+    settlement: null,
+    ...overrides,
+  }) as WorkerLaunchRecord;
 
 const awLaunch = (
   overrides: Partial<WorkerHostAwLaunch> = {},
@@ -89,7 +89,7 @@ describe('judgeWorkerLaunchFleetState', () => {
     const cases: Array<{
       name: string;
       input: Parameters<typeof judge>[0];
-      expected: FleetLaunchJudgement;
+      expected: unknown;
     }> = [
       {
         name: 'no record, every host answered, nothing running: legacy orphan path',
@@ -177,23 +177,60 @@ describe('judgeWorkerLaunchFleetState', () => {
         name: 'no aw record yet and still inside the grace period: no action',
         input: {
           latestRecord: record({
+            hostName: null,
             launchedAt: new Date((NOW - 60) * 1000).toISOString(),
           }),
-          hostStates: { [HOST]: reachable() },
+          hostStates: { [HOST]: reachable(), [OTHER_HOST]: reachable() },
+        },
+        expected: { kind: 'legacyOrphan' },
+      },
+      {
+        name: 'no aw record at any age and nothing running: legacy orphan',
+        input: {
+          latestRecord: record({
+            hostName: null,
+            launchedAt: new Date((NOW - 60) * 1000).toISOString(),
+          }),
+          hostStates: { [HOST]: reachable(), [OTHER_HOST]: reachable() },
+        },
+        expected: { kind: 'legacyOrphan' },
+      },
+      {
+        name: 'configured host is unknown and launch was not found: no action',
+        input: {
+          latestRecord: record({ hostName: null }),
+          hostStates: {
+            [HOST]: reachable(),
+            [OTHER_HOST]: unknown,
+          },
         },
         expected: { kind: 'noAction' },
       },
       {
-        name: 'no aw record after the grace period and nothing running: never started',
+        name: 'launch is found on another reachable host: returns that host and boot ID',
         input: {
-          latestRecord: record({
-            launchedAt: new Date(
-              (NOW - LAUNCH_RECORD_GRACE_SECONDS - 1) * 1000,
-            ).toISOString(),
-          }),
-          hostStates: { [HOST]: reachable() },
+          latestRecord: record({ hostName: null }),
+          hostStates: {
+            [HOST]: reachable(),
+            [OTHER_HOST]: reachable({ launches: [awLaunch()] }),
+          },
         },
-        expected: { kind: 'notStarted', launchId: LAUNCH_ID },
+        expected: {
+          kind: 'noAction',
+          hostName: OTHER_HOST,
+          hostBootId: BOOT,
+        },
+      },
+      {
+        name: 'launch is not found but the issue runs on a reachable host: no action',
+        input: {
+          latestRecord: record({ hostName: null }),
+          hostStates: {
+            [HOST]: reachable(),
+            [OTHER_HOST]: reachable({ runningIssueUrls: [ISSUE_URL] }),
+          },
+        },
+        expected: { kind: 'noAction' },
       },
       {
         name: 'host boot ID changed since the launch: fleet interruption',
