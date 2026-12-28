@@ -59,9 +59,12 @@ import { GoogleChatSpaceApi } from '../../repositories/GoogleChatSpaceApi';
 import { googleServiceAccountClient } from './googleServiceAccountClient';
 import { GoogleCalendarDeclineSource } from './googleCalendarDeclineSource';
 import {
+  calendarDeclineConversationIdPrefix,
+  calendarDeclineKeyOf,
   calendarDeclineToInboundMessage,
   detectNewCalendarDeclines,
 } from '../../../domain/services/inboundMessage/inboundCalendarDecline';
+import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePubSubInboundPushSubscription';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
@@ -129,6 +132,25 @@ export type ServeInboundMessageAdapterFactory = (input: {
   tokenConfigFilePath?: string;
   tokenListJsonPath: string | null;
 }) => Promise<ServeAdapters>;
+const retryableMessageOutcomeNames: ReadonlyArray<
+  InboundMessageOutcome['outcome']
+> = ['failed', 'rateLimited', 'searchRateLimited', 'unjudged'];
+
+const isMessagePersistable = (
+  messageKey: string,
+  outcomes: readonly InboundMessageOutcome[],
+): boolean => {
+  const ownOutcomes = outcomes.filter(
+    (outcome) => outcome.messageKey === messageKey,
+  );
+  return (
+    ownOutcomes.length > 0 &&
+    ownOutcomes.every(
+      (outcome) => !retryableMessageOutcomeNames.includes(outcome.outcome),
+    )
+  );
+};
+
 const dryTaskRepository = (
   logWriter: InboundLogWriter,
 ): InboundTaskRepository => ({
@@ -404,10 +426,12 @@ export const serveInboundMessageIngest = async (
     processedStateRepository: options.dryRun
       ? dryProcessedStateRepository()
       : adapters.processedStateRepository,
-    sentMessagesOfThread: async (threadId) =>
-      adapters.gmailApi.listSentMessagesInThread === undefined
+    sentMessagesOfThread: async (threadId) => {
+      if (threadId.startsWith(calendarDeclineConversationIdPrefix)) return [];
+      return adapters.gmailApi.listSentMessagesInThread === undefined
         ? []
-        : adapters.gmailApi.listSentMessagesInThread(threadId),
+        : adapters.gmailApi.listSentMessagesInThread(threadId);
+    },
     threadIdOfRfcMessageId: (id) =>
       adapters.gmailApi.findThreadIdByRfcMessageId(id),
     ...(adapters.issueStatusRepository === undefined
@@ -683,10 +707,13 @@ export const serveInboundMessageIngest = async (
       writeState(detected.keys);
       return;
     }
+    const unsettledKeys = new Set<string>();
     if (detected.declines.length > 0) {
-      const messages = detected.declines.map((decline) =>
-        calendarDeclineToInboundMessage(decline, nowIso),
-      );
+      const declines = detected.declines.map((decline) => ({
+        stateKey: calendarDeclineKeyOf(decline.eventId, decline.attendeeEmail),
+        message: calendarDeclineToInboundMessage(decline, nowIso),
+      }));
+      const messages = declines.map((entry) => entry.message);
       const result = await processMessages.execute({
         project,
         triageModel: ingest.triageModel,
@@ -699,8 +726,18 @@ export const serveInboundMessageIngest = async (
         messages,
         nowIso,
       });
+      for (const { stateKey, message } of declines) {
+        if (
+          !isMessagePersistable(inboundMessageKeyOf(message), result.outcomes)
+        )
+          unsettledKeys.add(stateKey);
+      }
     }
-    writeState([...new Set([...seenKeys, ...detected.keys])]);
+    writeState(
+      [...new Set([...seenKeys, ...detected.keys])].filter(
+        (key) => !unsettledKeys.has(key),
+      ),
+    );
   };
   void createPullLoop(
     'Gmail pull',

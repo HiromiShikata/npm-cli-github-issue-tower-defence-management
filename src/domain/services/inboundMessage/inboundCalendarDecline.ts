@@ -26,6 +26,8 @@ export type CalendarDecline = {
   attendeeComment: string | null;
 };
 
+export const calendarDeclineConversationIdPrefix = 'calendar-decline:';
+
 export const calendarDeclineKeyOf = (
   eventId: string,
   attendeeEmail: string,
@@ -95,8 +97,8 @@ export const calendarDeclineToInboundMessage = (
   observedAtIso: string,
 ): InboundMessage => ({
   channel: 'gmail',
-  messageId: `calendar-decline:${decline.eventId}:${decline.attendeeEmail}`,
-  conversationId: `calendar-decline:${decline.eventId}`,
+  messageId: `${calendarDeclineConversationIdPrefix}${decline.eventId}:${decline.attendeeEmail}`,
+  conversationId: `${calendarDeclineConversationIdPrefix}${decline.eventId}`,
   senderAddress: decline.attendeeEmail,
   senderDisplayName: decline.attendeeDisplayName,
   sentAtIso: observedAtIso,
