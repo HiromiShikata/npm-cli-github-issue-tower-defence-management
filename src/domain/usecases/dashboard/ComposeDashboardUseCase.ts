@@ -357,7 +357,7 @@ export const formatMachineStatusLines = (
               freshRunqueue(remote)?.avgPerCpu ?? '-',
               remote.ioPressureSome60 ?? null,
             ]
-          : Array<number | null>(9).fill(null),
+          : [null, null, null, null, null, null, '-', '-', '-'],
         !remote.reachable,
       ),
     );
