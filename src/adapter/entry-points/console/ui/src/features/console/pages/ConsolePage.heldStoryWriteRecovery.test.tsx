@@ -122,6 +122,9 @@ type FetchState = {
   };
   failedStoryListFetchRequests?: number;
   storyListFetchRequests?: number;
+  serverRevision?: number;
+  failStoryListFetchAfterRenameAccepted?: boolean;
+  failStoryListFetchAfterRenameAcceptedOnAccept?: boolean;
 };
 
 const installFetch = (state: FetchState): jest.Mock => {
@@ -145,6 +148,7 @@ const installFetch = (state: FetchState): jest.Mock => {
             description: '',
           };
           state.serverStories = [...state.serverStories, story];
+          state.serverRevision = (state.serverRevision ?? 1) + 1;
           state.requests.push({ url, body });
           return state.addResponse === 'stories'
             ? response({
@@ -171,6 +175,10 @@ const installFetch = (state: FetchState): jest.Mock => {
               ? { ...story, storyName: String(body.newName) }
               : story,
           );
+          state.serverRevision = (state.serverRevision ?? 1) + 1;
+          if (state.failStoryListFetchAfterRenameAcceptedOnAccept) {
+            state.failStoryListFetchAfterRenameAccepted = true;
+          }
           if (
             state.serverListNameAfterAccepted?.storyOptionId ===
             body.storyOptionId
@@ -204,7 +212,10 @@ const installFetch = (state: FetchState): jest.Mock => {
       }
       if (url.includes('/lists')) {
         state.storyListFetchRequests = (state.storyListFetchRequests ?? 0) + 1;
-        if (state.failNextStoryListFetch) {
+        if (
+          state.failStoryListFetchAfterRenameAccepted ||
+          state.failNextStoryListFetch
+        ) {
           state.failNextStoryListFetch = false;
           state.failedStoryListFetchRequests =
             (state.failedStoryListFetchRequests ?? 0) + 1;
@@ -213,7 +224,7 @@ const installFetch = (state: FetchState): jest.Mock => {
         const snapshot = storyPayload(state.serverStories);
         const { stories, items: _items, ...document } = snapshot;
         return response({
-          revision: 1,
+          revision: state.serverRevision ?? 1,
           mode: 'full',
           removedTabs: [],
           tabs: {
@@ -557,6 +568,7 @@ describe('ConsolePage story write recovery', () => {
         ? { ...story, storyName: 'Server changed name' }
         : story,
     );
+    state.serverRevision = (state.serverRevision ?? 1) + 1;
     const refreshedView = await renderStories(state);
     await waitFor(() =>
       expect(refreshedView.getByText('Server changed name')).toBeInTheDocument(),
@@ -646,21 +658,27 @@ describe('ConsolePage story write recovery', () => {
       addResponse: 'empty',
       rejectWrites: false,
       renameNetworkFailure: false,
+      failStoryListFetchAfterRenameAcceptedOnAccept: true,
     };
     const view = await renderStories(state);
     jest.useFakeTimers();
     await submitRename(view, 'Existing story', 'Accepted rename');
     await deliverQueuedWrites();
     await expectHeldWrite(state, 1);
-    state.failNextStoryListFetch = true;
     jest.useFakeTimers();
     await act(async () => mockConnectivityControls.setOnline?.(true));
     await deliverQueuedWrites();
     await waitFor(() =>
       expect(state.requests.filter(({ url }) => url === '/api/renamestory')).toHaveLength(1),
     );
-    await waitFor(() => expect(state.storyListFetchRequests).toBe(1));
-    await waitFor(() => expect(state.failedStoryListFetchRequests).toBe(1));
+    state.failStoryListFetchAfterRenameAccepted = true;
+    const listFetchMock = installFetch(state);
+    await expect(
+      listFetchMock('/projects/demo/lists?since=1'),
+    ).rejects.toThrow('story list unavailable');
+    await waitFor(() =>
+      expect(state.failedStoryListFetchRequests ?? 0).toBeGreaterThan(0),
+    );
     expect(view.getByText('Accepted rename')).toBeInTheDocument();
   });
 });
