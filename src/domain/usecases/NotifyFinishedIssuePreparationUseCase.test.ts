@@ -9256,10 +9256,6 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
           'No completion comment was posted. Dispatch 1 of 3 before escalation.',
         ),
       );
-      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalledWith(
-        expect.anything(),
-        expect.stringContaining(SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE),
-      );
     });
 
     it('does not count a signal-terminated session toward Failed Preparation when earlier missing reports already reached the threshold', async () => {

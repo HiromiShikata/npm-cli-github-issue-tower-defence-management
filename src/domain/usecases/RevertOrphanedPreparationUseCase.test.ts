@@ -2322,6 +2322,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
       async (program: string, args: string[]) => {
         if (program === 'sh' && args[1]?.includes('pgrep'))
           return { stdout: '', stderr: '', exitCode: 1 };
+        if (program === 'grep') return { stdout: '', stderr: '', exitCode: 1 };
         if (program === 'tail')
           return {
             stdout: 'Worker scope unit ended with exit code 143\n',
@@ -4853,6 +4854,19 @@ describe('RevertOrphanedPreparationUseCase', () => {
               stdout: params.processTable,
               stderr: '',
               exitCode: 0,
+            });
+          }
+          if (program === 'grep') {
+            const pattern = new RegExp(args[1]);
+            const path = args[2];
+            const matchingLines = params.logs[path]
+              .split('\n')
+              .filter((line) => line !== '' && pattern.test(line));
+            return Promise.resolve({
+              stdout:
+                matchingLines.length > 0 ? `${matchingLines.join('\n')}\n` : '',
+              stderr: '',
+              exitCode: matchingLines.length > 0 ? 0 : 1,
             });
           }
           if (program === 'tail') {
