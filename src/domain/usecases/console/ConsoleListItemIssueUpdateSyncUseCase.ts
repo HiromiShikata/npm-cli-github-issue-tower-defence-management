@@ -53,10 +53,10 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
     const updates = await this.resolveIssueRepository(
       repositoryNameWithOwner,
     ).listRecentlyUpdatedIssues(repositoryNameWithOwner, since);
+    if (updates.length === 0) return;
     for (const repository of repositories) {
       repository.patchIssueUpdates(updates);
     }
-    if (updates.length === 0) return;
     const newestUpdatedAt = updates.reduce(
       (newest, update) =>
         update.updatedAt > newest ? update.updatedAt : newest,

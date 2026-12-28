@@ -14,6 +14,48 @@ import {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+type ConsoleTabListFileMetadata = {
+  inode: string;
+  size: string;
+  modifiedAtNanoseconds: string;
+};
+
+type CachedConsoleTabList = {
+  metadata: ConsoleTabListFileMetadata;
+  value: Record<string, unknown>;
+};
+
+const consoleTabListCache = new Map<string, CachedConsoleTabList>();
+
+const cloneJsonValue = <Value>(value: Value): Value =>
+  structuredClone(value);
+
+const getConsoleTabListFileMetadata = (
+  filePath: string,
+): ConsoleTabListFileMetadata | null => {
+  try {
+    const stats = fs.statSync(filePath, { bigint: true });
+    return {
+      inode: stats.ino.toString(),
+      size: stats.size.toString(),
+      modifiedAtNanoseconds: stats.mtimeNs.toString(),
+    };
+  } catch (error) {
+    if (!isMissingFileError(error)) {
+      console.error(`Failed to read ${filePath}`, error);
+    }
+    return null;
+  }
+};
+
+const hasSameConsoleTabListFileMetadata = (
+  left: ConsoleTabListFileMetadata,
+  right: ConsoleTabListFileMetadata,
+): boolean =>
+  left.inode === right.inode &&
+  left.size === right.size &&
+  left.modifiedAtNanoseconds === right.modifiedAtNanoseconds;
+
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmpPath = `${filePath}.tmp.${process.pid}`;
@@ -39,18 +81,70 @@ const readTabListJson = (filePath: string): Record<string, unknown> | null => {
 export const readConsoleTabListJson = (
   filePath: string,
 ): Record<string, unknown> | null => {
+  const metadata = getConsoleTabListFileMetadata(filePath);
+  const cached = consoleTabListCache.get(filePath);
+  if (
+    metadata !== null &&
+    cached !== undefined &&
+    hasSameConsoleTabListFileMetadata(cached.metadata, metadata)
+  ) {
+    return cloneJsonValue(cached.value);
+  }
+  if (metadata === null) {
+    consoleTabListCache.delete(filePath);
+    return null;
+  }
   try {
     const raw = fs.readFileSync(filePath, 'utf-8');
     const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return null;
-    return Array.isArray(parsed.items) || Array.isArray(parsed.stories)
-      ? parsed
-      : null;
+    if (
+      !isRecord(parsed) ||
+      (!Array.isArray(parsed.items) && !Array.isArray(parsed.stories))
+    ) {
+      throw new Error('Expected a console tab list');
+    }
+    consoleTabListCache.set(filePath, {
+      metadata,
+      value: cloneJsonValue(parsed),
+    });
+    return cloneJsonValue(parsed);
   } catch (error) {
     if (!isMissingFileError(error))
       console.error(`Failed to read ${filePath}`, error);
+    consoleTabListCache.delete(filePath);
     return null;
   }
+};
+
+const cacheConsoleTabListJson = (
+  filePath: string,
+  value: Record<string, unknown>,
+): void => {
+  const metadata = getConsoleTabListFileMetadata(filePath);
+  if (metadata !== null) {
+    consoleTabListCache.set(filePath, {
+      metadata,
+      value: cloneJsonValue(value),
+    });
+  }
+};
+
+const consoleTabListContainsUrl = (
+  value: Record<string, unknown>,
+  urls: Set<string>,
+): boolean => {
+  const containsUrl = (items: unknown): boolean =>
+    Array.isArray(items) &&
+    items.some(
+      (item) => isRecord(item) && typeof item.url === 'string' && urls.has(item.url),
+    );
+  if (containsUrl(value.items)) return true;
+  return (
+    Array.isArray(value.stories) &&
+    value.stories.some(
+      (story) => isRecord(story) && containsUrl(story.items),
+    )
+  );
 };
 
 const isMissingFileError = (error: unknown): boolean =>
@@ -168,6 +262,7 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
 
   patchIssueUpdates = (updates: IssueUpdate[]): void => {
     const updatesByUrl = new Map(updates.map((update) => [update.url, update]));
+    const updateUrls = new Set(updates.map((update) => update.url));
     for (const tabName of CONSOLE_LIST_TAB_NAMES) {
       const filePath = path.join(
         this.consoleDataOutputDir,
@@ -177,6 +272,12 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
       );
       const existing = readConsoleTabListJson(filePath);
       if (existing === null) continue;
+      if (
+        updates.length === 0 ||
+        !consoleTabListContainsUrl(existing, updateUrls)
+      ) {
+        continue;
+      }
       let changed = false;
       const patch = (value: unknown): unknown => {
         if (!Array.isArray(value)) return value;
@@ -208,7 +309,11 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
             isRecord(story) ? { ...story, items: patch(story.items) } : story,
           )
         : existing.stories;
-      if (changed) writeJsonAtomic(filePath, { ...existing, items, stories });
+      if (changed) {
+        const patched = { ...existing, items, stories };
+        writeJsonAtomic(filePath, patched);
+        cacheConsoleTabListJson(filePath, patched);
+      }
     }
   };
 
