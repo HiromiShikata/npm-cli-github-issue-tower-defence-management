@@ -106,6 +106,8 @@ import {
 import {
   counterpartyKeysOfInboundMessage,
   counterpartyKeysInRecordText,
+  isAutomaticSenderAddress,
+  isRelayedSenderMessage,
   isInboundTaskTextMentioningCounterparty,
   counterpartyRecordCandidatesOf,
   counterpartyRecordOwnerIssueUrls,
@@ -1414,6 +1416,8 @@ export class ProcessInboundMessagesUseCase {
       message.senderAddress.trim() !== '' &&
       !isRoleSenderAddress(message.senderAddress) &&
       !isBulkSenderMessage(message) &&
+      !isAutomaticSenderAddress(message.senderAddress) &&
+      !isRelayedSenderMessage(message) &&
       !ownMailboxDomains.some(
         (domain) =>
           domain.toLowerCase() ===
@@ -1421,16 +1425,16 @@ export class ProcessInboundMessagesUseCase {
       );
     const isCorporateName = (term: string): boolean =>
       /(?:株式会社|有限会社|合同会社)/.test(term);
-    const corporateSenderTerms =
-      senderFollowUpSearchTermsOf(message).filter(isCorporateName);
-    const corporateSubjectTerms =
-      namedSubjectCounterpartyTermsOf(message).filter(isCorporateName);
-    const spacedSenderTerms =
-      message.senderDisplayName?.includes(' ') === true
-        ? senderFollowUpSearchTermsOf(message).filter(
-            (term) => term !== message.senderAddress,
-          )
-        : [];
+    const displayNameSenderTerms = new Set(
+      senderFollowUpSearchTermsOf(message).filter(
+        (term) => term !== message.senderAddress && !isCorporateName(term),
+      ),
+    );
+    const displayNameSenderIssueUrls = new Set<string>();
+    const displayNameSenderSearchEnabled =
+      !isBulkSenderMessage(message) &&
+      !isAutomaticSenderAddress(message.senderAddress) &&
+      !isRelayedSenderMessage(message);
     const leadingSubjectOrganisation = message.subject.match(
       /^(?:【([^】]*)】|\[([^\]]*)\])/,
     );
@@ -1441,12 +1445,7 @@ export class ProcessInboundMessagesUseCase {
       if (term.toLowerCase() === message.senderAddress.toLowerCase())
         return isKeySenderAddress;
       if (isCorporateName(term)) return true;
-      if (
-        corporateSenderTerms.includes(term) ||
-        corporateSubjectTerms.includes(term) ||
-        spacedSenderTerms.includes(term)
-      )
-        return true;
+      if (displayNameSenderTerms.has(term)) return false;
       if (
         leadingSubjectOrganisation !== null &&
         term ===
@@ -1459,7 +1458,11 @@ export class ProcessInboundMessagesUseCase {
       tasks: readonly CandidateTask[],
       term: string,
     ): CandidateTask[] => {
-      if (keySearchTerm(term))
+      if (displayNameSenderTerms.has(term)) {
+        if (displayNameSenderSearchEnabled)
+          for (const task of tasks)
+            displayNameSenderIssueUrls.add(task.issueUrl);
+      } else if (keySearchTerm(term))
         for (const task of tasks) keyTermIssueUrls.add(task.issueUrl);
       return [...tasks];
     };
@@ -1690,6 +1693,9 @@ export class ProcessInboundMessagesUseCase {
         const waitingSenderTasks = followUpTasks.filter((task) =>
           waitingIssueUrlsSet.has(task.issueUrl),
         );
+        for (const task of waitingSenderTasks)
+          if (displayNameSenderIssueUrls.has(task.issueUrl))
+            keyTermIssueUrls.add(task.issueUrl);
         const eligibleWaitingSenderTasks = eligibleCandidatesOf(
           trackerKey,
           waitingSenderTasks,

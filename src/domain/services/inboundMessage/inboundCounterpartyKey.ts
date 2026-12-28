@@ -158,7 +158,7 @@ const automaticSenderLocalParts = [
   'token',
 ];
 
-const isAutomaticSenderAddress = (address: string): boolean => {
+export const isAutomaticSenderAddress = (address: string): boolean => {
   const localPart = address.match(/^([^@\s]+)@/)?.[1]?.toLowerCase() ?? '';
   return automaticSenderLocalParts.some(
     (part) =>
@@ -167,7 +167,7 @@ const isAutomaticSenderAddress = (address: string): boolean => {
   );
 };
 
-const isRelayedSenderMessage = (message: InboundMessage): boolean =>
+export const isRelayedSenderMessage = (message: InboundMessage): boolean =>
   /\s+via\s+.+/i.test(message.senderDisplayName ?? '');
 
 const isExcludedSenderDomain = (
@@ -319,13 +319,15 @@ const companyNameIsPersonSuffix = (
   startIndex: number,
   matchEnd: number,
 ): boolean =>
-  /^\s*(?:[^\s、。,，()（）「」『』【】[\]/:：]+)?との/.test(
-    text.slice(matchEnd),
-  ) &&
   startIndex > 0 &&
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u.test(
+  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Latin}]$/u.test(
     text.slice(0, startIndex),
-  );
+  ) &&
+  (/^\s*(?:[^\s、。,，()（）「」『』【】[\]/:：]+)?との/.test(
+    text.slice(matchEnd),
+  ) ||
+    (/^(?:株式会社|有限会社|合同会社)\s/.test(text.slice(startIndex)) &&
+      !/(?:から|より|は)$/.test(text.slice(0, startIndex))));
 
 const callNoticeCompanyNameOf = (transcript: string): string | null => {
   for (const pattern of [COMPANY_NAME_PATTERN, BARE_COMPANY_NAME_PATTERN])
