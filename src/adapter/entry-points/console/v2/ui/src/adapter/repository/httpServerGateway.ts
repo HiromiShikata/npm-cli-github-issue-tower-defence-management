@@ -216,6 +216,14 @@ export const createHttpServerGateway = ({
         'Invalid operation rejection response',
       );
     }
+    if (response.status === 501) {
+      const body = await readJsonContract(response);
+      if (isRecord(body) && body.kind === 'unsupportedKind')
+        return { kind: 'rejected', reason: 'unsupportedKind' };
+      throw new ServerGatewayContractError(
+        'Invalid unsupported operation response',
+      );
+    }
     if (response.status === 200) {
       const body = await readJsonContract(response);
       if (

@@ -350,18 +350,40 @@ describe('createHttpServerGateway submitOperation', () => {
     },
   );
 
-  it('rejects a 501 operation response as a gateway contract error', async () => {
-    const { gateway } = createGateway([
-      response(501, { kind: 'unsupportedKind' }),
-    ]);
-    await expect(
-      gateway.submitOperation('P', {
+  it.each([
+    [
+      'a server that does not apply the operation kind (flag OFF)',
+      response(501, {
+        kind: 'unsupportedKind',
+        operationKind: 'ReviewComment',
+      }),
+      { kind: 'rejected', reason: 'unsupportedKind' },
+    ],
+    [
+      'an unexpected 501 body',
+      response(501, { kind: 'somethingElse' }),
+      ServerGatewayContractError,
+    ],
+  ])(
+    'maps a 501 operation response for %s',
+    async (_name, serverResponse, expected) => {
+      const { gateway } = createGateway([serverResponse]);
+      const submission = gateway.submitOperation('P', {
         operationId: 'op-1',
         projectItemId: 'item-1',
-        value: { kind: 'Close', isClosed: true },
-      }),
-    ).rejects.toBeInstanceOf(ServerGatewayContractError);
-  });
+        value: {
+          kind: 'ReviewComment',
+          path: 'src/a.ts',
+          line: 1,
+          side: 'RIGHT',
+          body: 'x',
+        },
+      });
+      if (expected === ServerGatewayContractError)
+        await expect(submission).rejects.toBeInstanceOf(expected);
+      else await expect(submission).resolves.toEqual(expected);
+    },
+  );
 
   it('sends the operation id as the body value and idempotency key', async () => {
     const { gateway, requests } = createGateway([
