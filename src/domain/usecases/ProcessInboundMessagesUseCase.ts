@@ -1281,12 +1281,26 @@ export class ProcessInboundMessagesUseCase {
     const unrecordedCounterpartyUrls = counterpartyTasks
       .filter((task) => task.recordedCounterpartyKeys === undefined)
       .map((task) => task.issueUrl);
+    const hasRegularRecordedCounterpartyTask = recordedCounterpartyTasks.some(
+      (task) => !task.labels?.includes('story'),
+    );
+    const storyCounterpartyUrlsToExclude = new Set(
+      hasRegularRecordedCounterpartyTask
+        ? recordedCounterpartyTasks
+            .filter((task) => task.labels?.includes('story'))
+            .map((task) => task.issueUrl)
+        : [],
+    );
+    const ownerSelectableRecordedCounterpartyTasks =
+      recordedCounterpartyTasks.filter(
+        (task) => !storyCounterpartyUrlsToExclude.has(task.issueUrl),
+      );
     const counterpartyOwnerUrls = [
       ...new Set([
         ...unrecordedCounterpartyUrls,
         ...counterpartyRecordOwnerIssueUrls(
           message,
-          recordedCounterpartyTasks,
+          ownerSelectableRecordedCounterpartyTasks,
           ownMailboxDomains,
         ),
       ]),
@@ -1345,16 +1359,6 @@ export class ProcessInboundMessagesUseCase {
         title: task.title ?? '',
         ...(task.labels === undefined ? {} : { labels: task.labels }),
       }));
-    const hasRegularRecordedCounterpartyTask = recordedCounterpartyTasks.some(
-      (task) => !task.labels?.includes('story'),
-    );
-    const storyCounterpartyUrlsToExclude = new Set(
-      hasRegularRecordedCounterpartyTask
-        ? recordedCounterpartyTasks
-            .filter((task) => task.labels?.includes('story'))
-            .map((task) => task.issueUrl)
-        : [],
-    );
     const filteredCounterpartyCandidates = counterpartyCandidates.filter(
       (candidate) => !storyCounterpartyUrlsToExclude.has(candidate.issueUrl),
     );
