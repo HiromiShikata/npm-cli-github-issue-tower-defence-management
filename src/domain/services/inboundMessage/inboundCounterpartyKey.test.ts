@@ -39,6 +39,70 @@ const task = (
 });
 
 describe('counterparty keys of inbound messages', () => {
+  it.each(['様', '御中', 'さま', '殿', 'さん', '氏', 'ご担当者'])(
+    'does not treat an honorific or addressee word as a company: %s',
+    (word) => {
+      expect(
+        counterpartyKeysOfInboundMessage(
+          message({ subject: word }),
+          ownDomains,
+        ),
+      ).not.toContainEqual({ kind: 'companyName', value: word });
+    },
+  );
+
+  it.each(['様', '御中', 'さま', '殿', 'さん', '氏', 'ご担当者'])(
+    'does not treat an honorific or addressee word as a company in records: %s',
+    (word) => {
+      expect(counterpartyKeysInRecordText(word, ownDomains)).not.toContainEqual(
+        {
+          kind: 'companyName',
+          value: word,
+        },
+      );
+    },
+  );
+
+  it.each([
+    {
+      name: 'drops a subject company addressed by the body salutation',
+      subject:
+        'Re: 【見本ダイレクト 担当】お問い合わせありがとうございます（見本工房株式会社様）',
+      body: '見本工房株式会社 山田花子 様\nお問い合わせの件です',
+      expected: [],
+    },
+    {
+      name: 'keeps a subject company not named by the body salutation',
+      subject: 'Re: 【見本商事株式会社様】ご提案',
+      body: '見本工房株式会社 山田花子 様\nご提案をお送りします',
+      expected: ['見本商事'],
+    },
+    {
+      name: 'keeps a subject company without a body salutation',
+      subject: 'Re: 【見本工房株式会社様】ご提案',
+      body: '本文のみです\n見本工房株式会社について',
+      expected: ['見本工房'],
+    },
+    {
+      name: 'ignores a quoted salutation',
+      subject: 'Re: 【見本工房株式会社様】ご提案',
+      body: '> 見本工房株式会社 山田花子 様\n本文のみです',
+      expected: ['見本工房'],
+    },
+    {
+      name: 'recognizes a salutation split over two lines',
+      subject: 'Re: 【見本工房株式会社様】ご提案',
+      body: '見本工房株式会社\n山田花子 様\n本文です',
+      expected: [],
+    },
+  ])('$name', ({ subject, body, expected }) => {
+    expect(
+      counterpartyKeysOfInboundMessage(message({ subject, body }), ownDomains)
+        .filter((key) => key.kind === 'companyName')
+        .map((key) => key.value),
+    ).toEqual(expected);
+  });
+
   it.each([
     '見本製作株式会社 山田様からご連絡',
     '見本製作株式会社 山田 予約確認',
