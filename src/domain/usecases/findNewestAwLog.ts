@@ -15,7 +15,6 @@ export const findNewestAwLog = async (
     awLogDirectoryPath,
     logPattern,
   ]);
-  if (!commandResult) return null;
   const { stdout, stderr, exitCode } = commandResult;
   if (exitCode !== 0) {
     throw new Error(

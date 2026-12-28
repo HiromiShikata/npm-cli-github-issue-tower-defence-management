@@ -193,7 +193,7 @@ export class RevertOrphanedPreparationUseCase {
             resolveLabelsNotRequiringPullRequest(params),
             params.labelsNotRequiringPullRequest ?? [],
             params.labelsAsLlmAgentName ?? [],
-            params.allowedIssueAuthors ?? null,
+            params.allowedIssueAuthors,
             params.developerAgentNames,
           );
         if (outcome === 'skip') {
@@ -481,7 +481,7 @@ export class RevertOrphanedPreparationUseCase {
     labelsNotRequiringPullRequest: string[],
     explicitLabelsNotRequiringPullRequest: string[],
     explicitLabelsAsLlmAgentName: string[],
-    allowedIssueAuthors: string[] | null,
+    allowedIssueAuthors: string[] | null | undefined,
     developerAgentNames?: string[] | null,
   ): Promise<{
     outcome: OrphanedPreparationOutcome;
