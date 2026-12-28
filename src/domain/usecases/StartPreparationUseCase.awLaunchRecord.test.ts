@@ -169,6 +169,7 @@ export const createHarness = (
     listRecords: jest.fn().mockResolvedValue([]),
     createRecord: jest.fn().mockResolvedValue(undefined),
     settleRecord: jest.fn().mockResolvedValue(undefined),
+    recordLaunchHost: jest.fn().mockResolvedValue(undefined),
   };
   return {
     workerLaunchRecordRepository,

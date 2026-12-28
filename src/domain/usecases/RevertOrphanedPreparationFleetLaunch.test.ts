@@ -264,6 +264,7 @@ const createHarness = (initialRecords: WorkerLaunchRecord[]): Harness => {
         if (current === undefined) throw new Error(`no record ${launchId}`);
         records.set(launchId, { ...current, settlement });
       },
+      recordLaunchHost: async () => undefined,
     },
     workerLaunchLivenessRepository: {
       readLaunchLiveness: async (host: WorkerHost) => {

@@ -182,14 +182,16 @@ describe('judgeWorkerLaunchFleetState', () => {
           }),
           hostStates: { [HOST]: reachable(), [OTHER_HOST]: reachable() },
         },
-        expected: { kind: 'legacyOrphan' },
+        expected: { kind: 'noAction' },
       },
       {
-        name: 'no aw record at any age and nothing running: legacy orphan',
+        name: 'no aw record past the grace period and nothing running: legacy orphan',
         input: {
           latestRecord: record({
             hostName: null,
-            launchedAt: new Date((NOW - 60) * 1000).toISOString(),
+            launchedAt: new Date(
+              (NOW - STALE_THRESHOLD_SECONDS) * 1000,
+            ).toISOString(),
           }),
           hostStates: { [HOST]: reachable(), [OTHER_HOST]: reachable() },
         },
