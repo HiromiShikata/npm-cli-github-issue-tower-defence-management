@@ -1,4 +1,7 @@
-import type { CandidateTask } from '../../entities/inboundMessage/InboundMessage';
+import type {
+  CandidateTask,
+  RecentInboundTaskSearchResult,
+} from '../../entities/inboundMessage/InboundMessage';
 import type { InboundTaskRepository } from '../../usecases/adapter-interfaces/InboundTaskRepository';
 import { inboundRuleFixTaskTitleOf } from './inboundOpusCheck';
 import { excludingRuleFixTasks } from './inboundRuleFixTaskExclusion';
@@ -43,9 +46,9 @@ class FakeTaskRepository implements InboundTaskRepository {
     this.calls.push('searchOpenTasksMentioningConversationAfterSentMessages');
     return this.results;
   }
-  async searchOpenTasksCreatedFromInboundSince(): Promise<CandidateTask[]> {
+  async searchOpenTasksCreatedFromInboundSince(): Promise<RecentInboundTaskSearchResult> {
     this.calls.push('searchOpenTasksCreatedFromInboundSince');
-    return this.results;
+    return { tasks: this.results, commentLookupFailures: [] };
   }
   async findTaskByExactTitleUpdatedSince(): Promise<CandidateTask | null> {
     this.calls.push('findTaskByExactTitleUpdatedSince');

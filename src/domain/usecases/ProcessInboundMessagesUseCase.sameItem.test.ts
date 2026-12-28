@@ -43,7 +43,10 @@ const repositoryOf = (input: {
   findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
   commentOnTask: input.commentOnTask,
   createTask: input.createTask,
-  searchOpenTasksCreatedFromInboundSince: jest.fn(async () => []),
+  searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+    tasks: [],
+    commentLookupFailures: [],
+  })),
 });
 
 const processedStateRepository = (): InboundProcessedStateRepository => ({

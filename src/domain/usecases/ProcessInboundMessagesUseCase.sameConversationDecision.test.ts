@@ -74,7 +74,8 @@ const repositoryOf = (input: {
   commentOnTask: input.commentOnTask,
   createTask: input.createTask,
   searchOpenTasksCreatedFromInboundSince:
-    input.searchOpenTasksCreatedFromInboundSince ?? jest.fn(async () => []),
+    input.searchOpenTasksCreatedFromInboundSince ??
+    jest.fn(async () => ({ tasks: [], commentLookupFailures: [] })),
 });
 
 const processedStateRepository = (): InboundProcessedStateRepository => ({
@@ -129,9 +130,10 @@ const runWithOpenTask = async (input: {
     taskRepository: repositoryOf({
       createTask,
       commentOnTask,
-      searchOpenTasksCreatedFromInboundSince: jest.fn(async () =>
-        input.task ? [input.task] : [],
-      ),
+      searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+        tasks: input.task ? [input.task] : [],
+        commentLookupFailures: [],
+      })),
     }),
   });
   return { createTask, commentOnTask, runTriage, execution };
@@ -211,10 +213,10 @@ describe('ProcessInboundMessagesUseCase same-conversation decision', () => {
       taskRepository: repositoryOf({
         createTask,
         commentOnTask,
-        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => [
-          linkedTask,
-          otherTask,
-        ]),
+        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+          tasks: [linkedTask, otherTask],
+          commentLookupFailures: [],
+        })),
       }),
     });
 
@@ -255,9 +257,10 @@ describe('ProcessInboundMessagesUseCase same-conversation decision', () => {
       taskRepository: repositoryOf({
         createTask,
         commentOnTask,
-        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => [
-          linkedTask,
-        ]),
+        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+          tasks: [linkedTask],
+          commentLookupFailures: [],
+        })),
       }),
     });
 
@@ -303,7 +306,7 @@ describe('ProcessInboundMessagesUseCase same-conversation decision', () => {
       });
 
       const prompt = result.runTriage.mock.calls[0]?.[0].prompt ?? '';
-      expect(prompt.includes(issueUrl)).toBe(expectedListed);
+      expect(prompt.split(/\s+/).includes(issueUrl)).toBe(expectedListed);
     },
   );
 

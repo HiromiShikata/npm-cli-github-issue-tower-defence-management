@@ -54,14 +54,14 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
       'example-org/example-tasks',
       '2026-12-24T00:00:00Z',
     );
-
-    expect(candidates).toEqual(
-      Array.from({ length: 11 }, (_, index) => ({
+    expect(candidates).toEqual({
+      tasks: Array.from({ length: 11 }, (_, index) => ({
         issueUrl: `https://github.com/example-org/example-tasks/issues/${index + 1}`,
         title: `Inbound task ${index + 1}`,
         body: `${marker}\n\nMessage ${index + 1}`,
       })),
-    );
+      commentLookupFailures: [],
+    });
     const argumentsPassed = runCommand.mock.calls[0][1];
     const queryArguments = argumentsPassed.filter((argument) =>
       argument.startsWith('q='),
@@ -116,25 +116,28 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
       'example-org/example-tasks',
       '2026-12-24T00:00:00Z',
     );
-    expect(candidates).toEqual([
-      {
-        issueUrl: items[0].html_url,
-        title: items[0].title,
-        body: `${items[0].body}\n\nFirst comment\n\nSecond comment`,
-      },
-      {
-        issueUrl: items[1].html_url,
-        title: items[1].title,
-        body: items[1].body,
-      },
-    ]);
+    expect(candidates).toEqual({
+      tasks: [
+        {
+          issueUrl: items[0].html_url,
+          title: items[0].title,
+          body: `${items[0].body}\n\nFirst comment\n\nSecond comment`,
+        },
+        {
+          issueUrl: items[1].html_url,
+          title: items[1].title,
+          body: items[1].body,
+        },
+      ],
+      commentLookupFailures: [],
+    });
     expect(runCommand).toHaveBeenCalledTimes(2);
     expect(runCommand.mock.calls[1][1]).toContain(
       'repos/example-org/example-tasks/issues/1/comments',
     );
   });
 
-  it('rejects after every comment lookup settles when one lookup fails', async () => {
+  it('returns a non-rate-limit comment lookup failure separately from successful tasks', async () => {
     const items = [
       {
         html_url: 'https://github.com/example-org/example-tasks/issues/1',
@@ -181,12 +184,30 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
       new GitHubSearchPacer({ now: () => 0, sleep: async () => undefined }),
     );
 
-    await expect(
-      repository.searchOpenTasksCreatedFromInboundSince(
-        'example-org/example-tasks',
-        '2026-12-24T00:00:00Z',
-      ),
-    ).rejects.toThrow(/issues\/2[\s\S]*comment lookup failed/);
+    const candidates = await repository.searchOpenTasksCreatedFromInboundSince(
+      'example-org/example-tasks',
+      '2026-12-24T00:00:00Z',
+    );
+    expect(candidates).toEqual({
+      tasks: [
+        {
+          issueUrl: items[0].html_url,
+          title: items[0].title,
+          body: `${items[0].body}\n\nFirst comment`,
+        },
+      ],
+      commentLookupFailures: [
+        {
+          task: {
+            issueUrl: items[1].html_url,
+            title: items[1].title,
+            body: items[1].body,
+          },
+          reason:
+            'https://github.com/example-org/example-tasks/issues/2: comment lookup failed',
+        },
+      ],
+    });
     expect(runCommand).toHaveBeenCalledWith(
       'gh',
       expect.arrayContaining([
@@ -320,13 +341,14 @@ describe('GhCliInboundTaskRepository inbound-created task search', () => {
 
     const candidates = await candidatesPromise;
     expect(maximumPendingCommentCalls).toBeLessThanOrEqual(4);
-    expect(candidates).toHaveLength(items.length);
-    expect(candidates).toEqual(
+    expect(candidates.tasks).toHaveLength(items.length);
+    expect(candidates.tasks).toEqual(
       items.map((item, index) => ({
         issueUrl: item.html_url,
         title: item.title,
         body: `${item.body}\n\nComment ${index + 1}`,
       })),
     );
+    expect(candidates.commentLookupFailures).toEqual([]);
   });
 });

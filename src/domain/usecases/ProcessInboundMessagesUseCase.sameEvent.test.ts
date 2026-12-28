@@ -184,7 +184,10 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
     const createTask = jest.fn(async () => recentTask);
     const commentOnTask = jest.fn(async () => undefined);
     const searchOpenTasksCreatedFromInboundSince = jest.fn(
-      async (_repositoryUrl: string, _createdSinceIso: string) => [recentTask],
+      async (_repositoryUrl: string, _createdSinceIso: string) => ({
+        tasks: [recentTask],
+        commentLookupFailures: [],
+      }),
     );
     const runTriage = jest.fn(async (_input: { prompt: string }) => ({
       rawText: JSON.stringify({
@@ -279,7 +282,10 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
     const taskRepository = repositoryOf({
       createTask,
       commentOnTask,
-      searchOpenTasksCreatedFromInboundSince: jest.fn(async () => [candidate]),
+      searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+        tasks: [candidate],
+        commentLookupFailures: [],
+      })),
     });
 
     await executeWith({
@@ -296,7 +302,10 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
   });
 
   it('does not search previous inbound tasks for an empty run', async () => {
-    const searchOpenTasksCreatedFromInboundSince = jest.fn(async () => []);
+    const searchOpenTasksCreatedFromInboundSince = jest.fn(async () => ({
+      tasks: [],
+      commentLookupFailures: [],
+    }));
     await executeWith({
       messages: [],
       runTriage: jest.fn(),
@@ -341,5 +350,121 @@ describe('ProcessInboundMessagesUseCase same-event grouping', () => {
     expect(markProcessed).not.toHaveBeenCalled();
     expect(createTask).not.toHaveBeenCalled();
     expect(commentOnTask).not.toHaveBeenCalled();
+  });
+
+  it('fails only the message linked to a failed recent task and triages unrelated messages', async () => {
+    const failedTask = {
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/72',
+      title: 'Failed recent task',
+      body: [
+        'Created from an inbound message by the inbound message ingest.',
+        'Channel: gmail',
+        'Conversation id: conversation-linked',
+        '',
+        'Issue body only.',
+      ].join('\n'),
+    };
+    const linkedMessage = {
+      ...message('linked'),
+      conversationId: 'conversation-linked',
+    };
+    const unrelatedMessage = message('unrelated');
+    const createTask = jest.fn();
+    const commentOnTask = jest.fn();
+    const prompts: string[] = [];
+    const runTriage = jest.fn(async ({ prompt }: { prompt: string }) => {
+      prompts.push(prompt);
+      return {
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: 'unrelated',
+              category: 'record',
+              candidateIssueUrl: 'new',
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    });
+    const searchOpenTasksCreatedFromInboundSince = jest.fn(async () => ({
+      tasks: [],
+      commentLookupFailures: [
+        { task: failedTask, reason: 'comment lookup failed' },
+      ],
+    }));
+
+    const result = await executeWith({
+      messages: [linkedMessage, unrelatedMessage],
+      runTriage,
+      taskRepository: repositoryOf({
+        createTask,
+        commentOnTask,
+        searchOpenTasksCreatedFromInboundSince,
+      }),
+    });
+
+    const linkedOutcome = result.outcomes.find((outcome) =>
+      outcome.messageKey.includes('linked'),
+    );
+    expect(linkedOutcome?.outcome).toBe('failed');
+    if (linkedOutcome?.outcome === 'failed') {
+      expect(linkedOutcome.reason).toContain(failedTask.issueUrl);
+      expect(linkedOutcome.reason).toContain('comment lookup failed');
+    }
+    const unrelatedOutcome = result.outcomes.find((outcome) =>
+      outcome.messageKey.includes('unrelated'),
+    );
+    expect(unrelatedOutcome?.outcome).toBe('recordedWithoutDestination');
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain(failedTask.issueUrl);
+    expect(prompts[0]).toContain('Issue body only.');
+    expect(createTask).not.toHaveBeenCalled();
+    expect(commentOnTask).not.toHaveBeenCalled();
+  });
+
+  it('ignores invalid sent times when computing the recent-task search window', async () => {
+    const invalidMessage = { ...message('invalid'), sentAtIso: 'not-a-date' };
+    const validMessage = {
+      ...message('valid'),
+      sentAtIso: '2026-12-25T03:00:00Z',
+    };
+    const searchOpenTasksCreatedFromInboundSince = jest.fn(async () => ({
+      tasks: [],
+      commentLookupFailures: [],
+    }));
+    const runTriage = jest.fn(async () => ({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'valid',
+            category: 'ignore',
+          },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    }));
+
+    const result = await executeWith({
+      messages: [invalidMessage, validMessage],
+      runTriage,
+      taskRepository: repositoryOf({
+        createTask: jest.fn(),
+        commentOnTask: jest.fn(),
+        searchOpenTasksCreatedFromInboundSince,
+      }),
+    });
+
+    const validOutcome = result.outcomes.find((outcome) =>
+      outcome.messageKey.includes('valid'),
+    );
+    expect(validOutcome?.outcome).toBe('ignored');
+    expect(searchOpenTasksCreatedFromInboundSince).toHaveBeenCalledWith(
+      project.taskRepository,
+      '2026-12-24T03:00:00.000Z',
+    );
+    expect(runTriage).toHaveBeenCalledTimes(1);
   });
 });

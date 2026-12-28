@@ -67,7 +67,8 @@ const repositoryOf = (input: {
   commentOnTask: input.commentOnTask,
   createTask: input.createTask,
   searchOpenTasksCreatedFromInboundSince:
-    input.searchOpenTasksCreatedFromInboundSince ?? jest.fn(async () => []),
+    input.searchOpenTasksCreatedFromInboundSince ??
+    jest.fn(async () => ({ tasks: [], commentLookupFailures: [] })),
 });
 
 const processedStateRepository = (
@@ -123,9 +124,10 @@ const runWith = async (input: {
     taskRepository: repositoryOf({
       createTask,
       commentOnTask,
-      searchOpenTasksCreatedFromInboundSince: jest.fn(
-        async () => input.linkedTasks ?? [],
-      ),
+      searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+        tasks: input.linkedTasks ?? [],
+        commentLookupFailures: [],
+      })),
       searchOpenTasksMentioning: jest.fn(
         async () => input.mentionedTasks ?? [],
       ),
@@ -240,7 +242,10 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
       taskRepository: repositoryOf({
         createTask,
         commentOnTask,
-        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => []),
+        searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+          tasks: [],
+          commentLookupFailures: [],
+        })),
         searchOpenTasksRecordingConversation: jest.fn(async () => [olderTask]),
       }),
     });
@@ -372,9 +377,10 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
     const repository = repositoryOf({
       createTask,
       commentOnTask,
-      searchOpenTasksCreatedFromInboundSince: jest.fn(async () =>
-        taskA === undefined ? [] : [taskA],
-      ),
+      searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+        tasks: taskA === undefined ? [] : [taskA],
+        commentLookupFailures: [],
+      })),
     });
     const firstRun = await executeWith({
       messages: [
@@ -469,13 +475,16 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
     });
     const searchOpenTasksCreatedFromInboundSince = jest
       .fn()
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        task(
-          `${inboundNewTaskBodyOf(signIn)}\n\n${inboundTaskCommentBodyOf(earlierToken)}`,
-          taskUrl,
-        ),
-      ]);
+      .mockResolvedValueOnce({ tasks: [], commentLookupFailures: [] })
+      .mockResolvedValueOnce({
+        tasks: [
+          task(
+            `${inboundNewTaskBodyOf(signIn)}\n\n${inboundTaskCommentBodyOf(earlierToken)}`,
+            taskUrl,
+          ),
+        ],
+        commentLookupFailures: [],
+      });
     const createTask = jest.fn(async () =>
       task(inboundNewTaskBodyOf(signIn), taskUrl),
     );
@@ -643,9 +652,10 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
     const repository = repositoryOf({
       createTask,
       commentOnTask,
-      searchOpenTasksCreatedFromInboundSince: jest.fn(async () =>
-        createdTask === undefined ? [] : [createdTask],
-      ),
+      searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+        tasks: createdTask === undefined ? [] : [createdTask],
+        commentLookupFailures: [],
+      })),
     });
     const firstMessage = message({
       messageId: 'cross-conversation-login',
@@ -708,9 +718,10 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
     const repository = repositoryOf({
       createTask,
       commentOnTask,
-      searchOpenTasksCreatedFromInboundSince: jest.fn(async () =>
-        createdTask === undefined ? [] : [createdTask],
-      ),
+      searchOpenTasksCreatedFromInboundSince: jest.fn(async () => ({
+        tasks: createdTask === undefined ? [] : [createdTask],
+        commentLookupFailures: [],
+      })),
     });
     const signInMessage = message({
       messageId: 'cross-run-login',
