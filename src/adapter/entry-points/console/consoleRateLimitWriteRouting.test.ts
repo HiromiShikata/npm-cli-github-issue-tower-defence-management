@@ -104,6 +104,32 @@ describe('routeQueuedWriteTokenKey', () => {
 });
 
 describe('createLiveIssueReplayGuard', () => {
+  it.each([
+    { liveTitle: 'T2', expected: false, expectedCommentCalls: 1 },
+    { liveTitle: 'T1', expected: true, expectedCommentCalls: 0 },
+  ])(
+    'guards updateIssue replay against the title seen by the console when the live title is $liveTitle',
+    async ({ liveTitle, expected, expectedCommentCalls }) => {
+      const createCommentByUrl = jest
+        .fn<Promise<unknown>, unknown[]>()
+        .mockResolvedValue(undefined);
+      const item = queuedWrite({
+        method: 'updateIssue',
+        tokenKey: 'https://github.com/acme/portal/issues/1',
+        ownerSeen: { title: 'T1' },
+        args: [{}, { title: 'T2' }],
+      });
+      const guard = createLiveIssueReplayGuardTyped({
+        readLiveIssue: jest.fn().mockResolvedValue(liveIssue({ title: liveTitle })),
+        resolveTarget: () => ({ createCommentByUrl }),
+        log: () => undefined,
+      });
+
+      await expect(guard(item)).resolves.toBe(expected);
+      expect(createCommentByUrl).toHaveBeenCalledTimes(expectedCommentCalls);
+    },
+  );
+
   it.each(['approvePullRequest', 'mergePullRequest'])(
     'does not replay %s when the pull request head changed and records an unsent operation comment',
     async (method) => {
