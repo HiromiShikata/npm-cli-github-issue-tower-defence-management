@@ -146,7 +146,7 @@ export const inboundStatusWakeDecisionOf = (params: {
   personToUs: PersonToUsJudgement;
   commentedAt: Date;
 }): InboundStatusWakeDecision => {
-  const { issue, targetStatusNames, message } = params;
+  const { issue, targetStatusNames } = params;
   const skip = (
     reason: InboundStatusWakeSkipReason,
   ): InboundStatusWakeDecision => ({ kind: 'skip', reason });
