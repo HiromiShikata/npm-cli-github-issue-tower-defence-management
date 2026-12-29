@@ -12,6 +12,7 @@ const videoSource = 'https://github.com/user-attachments/assets/clip-1';
 const openImageSource = 'https://github.com/user-attachments/assets/open-image';
 const otherImageSource =
   'https://github.com/user-attachments/assets/other-image';
+const imageNetworkRetryBaseMs = 1000;
 
 const flushMicrotasks = async (): Promise<void> => {
   for (let step = 0; step < 50; step += 1) await Promise.resolve();
@@ -147,6 +148,65 @@ describe('prefetchAttachmentVideos and the open item image gate', () => {
     expect(mediaRequests).toHaveLength(0);
     expect(images.isIdle()).toBe(false);
     void prefetchPromise;
+  });
+
+  it('keeps an open item video gated by a shared in-flight image', async () => {
+    let releaseImage: (() => void) | undefined;
+    const images = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src) => src,
+      fetchImage: () =>
+        new Promise<void>((resolve) => {
+          releaseImage = resolve;
+        }),
+    });
+    const contract = images as unknown as Required<OpenItemImageContract>;
+    contract.setOpenItemUrl(openItemUrl);
+    images.enqueue(otherItemUrl, [`![image](${openImageSource})`]);
+    await flushMicrotasks();
+    images.enqueue(openItemUrl, [`![image](${openImageSource})`]);
+
+    expect(contract.mayStartVideoPrefetch(openItemUrl)).toBe(false);
+
+    releaseImage?.();
+    await flushMicrotasks();
+    expect(contract.mayStartVideoPrefetch(openItemUrl)).toBe(true);
+  });
+
+  it('keeps an open item video gated while its image waits for network retry', async () => {
+    const originalFetch = global.fetch;
+    jest.useFakeTimers();
+    try {
+      jest.resetModules();
+      const { sharedConsoleImagePrefetcher } =
+        require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
+      const contract =
+        sharedConsoleImagePrefetcher as unknown as Required<OpenItemImageContract>;
+      const fetchMock = jest
+        .fn()
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce({ ok: true, blob: async () => new Blob() });
+      global.fetch = fetchMock;
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      contract.setOpenItemUrl(openItemUrl);
+      sharedConsoleImagePrefetcher.enqueue(openItemUrl, [
+        `![image](${openImageSource})`,
+      ]);
+
+      await jest.advanceTimersByTimeAsync(0);
+      await flushMicrotasks();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(contract.mayStartVideoPrefetch(openItemUrl)).toBe(false);
+
+      await jest.advanceTimersByTimeAsync(imageNetworkRetryBaseMs);
+      await flushMicrotasks();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(contract.mayStartVideoPrefetch(openItemUrl)).toBe(true);
+    } finally {
+      global.fetch = originalFetch;
+      jest.useRealTimers();
+    }
   });
 
   it('keeps a running video download after moving away, then waits for images after interruption', async () => {

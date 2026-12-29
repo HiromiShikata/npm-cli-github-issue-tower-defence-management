@@ -3,8 +3,10 @@ jest.mock('./consoleImagePrefetch', () => ({
   sharedConsoleImagePrefetcher: {
     enqueue: jest.fn(),
     isIdle: jest.fn(() => true),
+    mayStartVideoPrefetch: jest.fn(() => false),
     retryNetworkFailed: jest.fn(),
     whenIdle: jest.fn(() => Promise.resolve()),
+    whenVideoPrefetchMayStart: jest.fn(() => Promise.resolve()),
   },
 }));
 
@@ -36,6 +38,7 @@ jest.mock('./consoleApi', () => ({
   storeLocalItemDetailCopies: jest.fn(async () => undefined),
 }));
 
+import { sharedConsoleImagePrefetcher } from './consoleImagePrefetch';
 import { prefetchAttachmentVideos } from './consoleVideoPrefetch';
 import { enqueueConsoleItemDetailPrefetch } from './consoleItemDetailPrefetch';
 
@@ -52,17 +55,25 @@ describe('shared item detail prefetch video gate wiring', () => {
     );
     await flushMicrotasks();
 
-    expect(prefetchAttachmentVideos).toHaveBeenCalledWith(
-      itemUrl,
-      expect.any(Array),
-      undefined,
-      expect.anything(),
-      expect.objectContaining({
-        whenImagesIdle: expect.any(Function),
-        isImagesIdle: expect.any(Function),
-        whenVideoPrefetchMayStart: expect.any(Function),
-        mayStartVideoPrefetch: expect.any(Function),
-      }),
-    );
+    const dependencies = (prefetchAttachmentVideos as jest.Mock).mock
+      .calls[0][4] as {
+      whenImagesIdle: () => Promise<void>;
+      isImagesIdle: () => boolean;
+    };
+    const imagePrefetcher =
+      sharedConsoleImagePrefetcher as typeof sharedConsoleImagePrefetcher & {
+        whenVideoPrefetchMayStart: jest.Mock;
+        mayStartVideoPrefetch: jest.Mock;
+      };
+    const whenVideoPrefetchMayStart = imagePrefetcher.whenVideoPrefetchMayStart;
+    const mayStartVideoPrefetch = imagePrefetcher.mayStartVideoPrefetch;
+    const expectedWhenResult = Promise.resolve();
+    whenVideoPrefetchMayStart.mockReturnValueOnce(expectedWhenResult);
+    mayStartVideoPrefetch.mockReturnValueOnce(true);
+
+    expect(dependencies.whenImagesIdle()).toBe(expectedWhenResult);
+    expect(dependencies.isImagesIdle()).toBe(true);
+    expect(whenVideoPrefetchMayStart).toHaveBeenCalledWith(itemUrl);
+    expect(mayStartVideoPrefetch).toHaveBeenCalledWith(itemUrl);
   });
 });
