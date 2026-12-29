@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { forgetInFlightConsoleListRequests } from '../hooks/useConsoleTabData';
+import { forgetStoredConsoleListsMemory } from '../lib/consoleStoredListsMemory';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { ConsolePage } from './ConsolePage';
 
@@ -32,6 +33,7 @@ jest.mock('../lib/navigation', () => ({
   navigateReplaceState: jest.fn(),
 }));
 
+let revisionBase = 0;
 const storyNames = ['Story Alpha', 'Story Beta', 'Story Gamma'];
 const storyIds = ['story-alpha', 'story-beta', 'story-gamma'];
 const storyIdForName = (name: string): string =>
@@ -49,7 +51,10 @@ const storyEntry = (name: string) => ({
 const listDocument = (names: string[]) => ({
   pjcode: 'demo',
   generatedAt: '2026-12-29T00:00:00.000Z',
-  statusOptions: [{ id: 'status-todo', name: 'Todo by human', color: 'BLUE' }],
+  statusOptions: [
+    { id: 'status-todo', name: 'Todo by human', color: 'BLUE' },
+    { id: 'status-tmux', name: 'In Tmux by human', color: 'BLUE' },
+  ],
   agentOptions: [],
   storyOptions: storyNames.map((name) => ({
     id: storyIdForName(name),
@@ -63,8 +68,57 @@ const listDocument = (names: string[]) => ({
   timerTotalSeconds: null,
 });
 
+const todoItem = (number: number, title: string) => ({
+  number,
+  title,
+  url: `https://github.com/example/repo/issues/${number}`,
+  repo: 'example/repo',
+  nameWithOwner: 'example/repo',
+  projectItemId: `item-${number}`,
+  itemId: `item-${number}`,
+  isPr: false,
+  relatedOpenPullRequestUrls: [],
+  story: 'Story Alpha',
+  status: 'Todo by human',
+  agent: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  dependedIssueUrls: [],
+  labels: [],
+  createdAt: '2026-12-29T00:00:00.000Z',
+});
+
+const todoListDocument = (items: ReturnType<typeof todoItem>[]) => ({
+  ...listDocument([]),
+  items,
+  stories: [],
+});
+
+const todoPatchFrame = (
+  items: ReturnType<typeof todoItem>[],
+  revision: number,
+): string =>
+  `id: ${revisionBase + revision}\nevent: patch\ndata: ${JSON.stringify({
+    revision: revisionBase + revision,
+    mode: 'delta',
+    removedTabs: [],
+    tabs: {
+      'todo-by-human': {
+        document: {
+          ...todoListDocument([]),
+          generatedAt: '2026-12-29T00:00:05.000Z',
+        },
+        order: items.map((item) => item.projectItemId),
+        upserts: items.map((item) => ({
+          id: item.projectItemId,
+          row: item,
+        })),
+      },
+    },
+  })}\n\n`;
+
 const storiesTabFull = (names: string[], revision: number) => ({
-  revision,
+  revision: revisionBase + revision,
   mode: 'full',
   removedTabs: [],
   tabs: {
@@ -83,8 +137,8 @@ const storiesPatchFrame = (
   revision: number,
   stories: Array<ReturnType<typeof storyEntry>>,
 ): string =>
-  `id: ${revision}\nevent: patch\ndata: ${JSON.stringify({
-    revision,
+  `id: ${revisionBase + revision}\nevent: patch\ndata: ${JSON.stringify({
+    revision: revisionBase + revision,
     mode: 'delta',
     removedTabs: [],
     tabs: {
@@ -94,6 +148,26 @@ const storiesPatchFrame = (
       },
     },
   })}\n\n`;
+
+const listsFull = () => ({
+  revision: revisionBase + 1,
+  mode: 'full',
+  removedTabs: [],
+  tabs: {
+    stories: storiesTabFull(storyNames, 1).tabs.stories,
+    'todo-by-human': {
+      document: todoListDocument([
+        todoItem(101, 'Queued reply item'),
+        todoItem(102, 'Existing second item'),
+      ]),
+      order: ['item-101', 'item-102'],
+      upserts: [
+        todoItem(101, 'Queued reply item'),
+        todoItem(102, 'Existing second item'),
+      ].map((item) => ({ id: item.projectItemId, row: item })),
+    },
+  },
+});
 
 /** A stream the test controls: frames pushed by the test are read by the page as they arrive. */
 const createStream = () => {
@@ -157,6 +231,7 @@ const setup = () => {
     }
     if (url.endsWith('/list.json')) {
       const isStories = url.includes('/stories/');
+      const isTodoByHuman = url.includes('/todo-by-human/');
       return {
         ok: true,
         status: 200,
@@ -168,14 +243,19 @@ const setup = () => {
                 items: [],
                 stories: storyNames.map((name) => storyEntry(name)),
               }
-            : { pjcode: 'demo', stories: [] },
+            : isTodoByHuman
+              ? todoListDocument([
+                  todoItem(101, 'Queued reply item'),
+                  todoItem(102, 'Existing second item'),
+                ])
+              : { pjcode: 'demo', stories: [] },
       } as Response;
     }
     if (url.startsWith('/projects/demo/lists')) {
       return {
         ok: true,
         status: 200,
-        json: async () => storiesTabFull(storyNames, 1),
+        json: async () => listsFull(),
       } as Response;
     }
     if (init.method === 'POST') {
@@ -238,12 +318,29 @@ const renderStories = async (): Promise<ReturnType<typeof render>> => {
   return view;
 };
 
+const renderTodoByHuman = async (): Promise<ReturnType<typeof render>> => {
+  window.history.replaceState({}, '', '/projects/demo/todo-by-human?k=token');
+  const view = render(<ConsolePage />);
+  await waitFor(() => {
+    expect(view.getByText('Queued reply item')).toBeInTheDocument();
+  });
+  await flushTimers();
+  return view;
+};
+
+const todoTabCount = (container: HTMLElement): string | undefined =>
+  Array.from(container.querySelectorAll('.console-tab'))
+    .find((tab) => tab.textContent?.includes('Todo'))
+    ?.textContent?.match(/\d+/)?.[0];
+
 describe('ConsolePage stream patch frames and a pending story move', () => {
   beforeEach(() => {
     jest.useFakeTimers();
+    revisionBase += 100;
     localStorage.clear();
     globalThis.indexedDB = new IDBFactory();
     forgetInFlightConsoleListRequests();
+    forgetStoredConsoleListsMemory();
   });
 
   afterEach(() => {
@@ -270,7 +367,7 @@ describe('ConsolePage stream patch frames and a pending story move', () => {
     ]);
 
     await act(async () => {
-      streams[0].push(
+      streams.at(-1)?.push(
         storiesPatchFrame(storyNames, 2, [
           storyEntry('Story Alpha'),
           storyEntry('Story Beta'),
@@ -291,5 +388,80 @@ describe('ConsolePage stream patch frames and a pending story move', () => {
         'Story Gamma Renamed',
       ]),
     );
+  });
+
+  it('keeps a typed reply when a stream patch adds another item', async () => {
+    const { streams } = setup();
+    const view = await renderTodoByHuman();
+    await waitFor(() => expect(streams.length).toBeGreaterThan(0));
+    expect(streams).toHaveLength(1);
+
+    await waitFor(() =>
+      expect(view.getByText('Queued reply item')).toBeInTheDocument(),
+    );
+    fireEvent.click(view.getByText('Queued reply item'));
+    const commentBox = await view.findByPlaceholderText('Leave a comment…');
+    fireEvent.change(commentBox, {
+      target: { value: 'Reply still in progress' },
+    });
+
+    await act(async () => {
+      streams
+        .at(-1)
+        ?.push(
+          todoPatchFrame(
+            [
+              todoItem(101, 'Queued reply item'),
+              todoItem(102, 'Existing second item'),
+              todoItem(103, 'Patch-added item'),
+            ],
+            2,
+          ),
+        );
+      await Promise.resolve();
+    });
+    await flushTimers();
+
+    await waitFor(() => expect(todoTabCount(view.container)).toBe('3'));
+    expect(view.getByPlaceholderText('Leave a comment…')).toHaveValue(
+      'Reply still in progress',
+    );
+  });
+
+  it('keeps a queued status change when a stream patch carries the old item state', async () => {
+    const { fetchMock, streams } = setup();
+    const view = await renderTodoByHuman();
+    await waitFor(() => expect(streams.length).toBeGreaterThan(0));
+    expect(streams).toHaveLength(1);
+
+    await waitFor(() =>
+      expect(view.getByText('Queued reply item')).toBeInTheDocument(),
+    );
+    fireEvent.click(view.getByText('Queued reply item'));
+    await view.findByPlaceholderText('Leave a comment…');
+    fireEvent.click(
+      await view.findByRole('button', { name: 'In Tmux by human' }),
+    );
+    await flushTimers();
+    await waitFor(() => expect(postCount(fetchMock)).toBe(1));
+    expect(view.queryByText('Queued reply item')).toBeNull();
+
+    await act(async () => {
+      streams[0].push(
+        todoPatchFrame(
+          [
+            todoItem(101, 'Queued reply item'),
+            todoItem(102, 'Existing second item'),
+            todoItem(103, 'Visible patch item'),
+          ],
+          2,
+        ),
+      );
+      await Promise.resolve();
+    });
+    await flushTimers();
+
+    await waitFor(() => expect(todoTabCount(view.container)).toBe('2'));
+    expect(view.queryByText('Queued reply item')).toBeNull();
   });
 });
