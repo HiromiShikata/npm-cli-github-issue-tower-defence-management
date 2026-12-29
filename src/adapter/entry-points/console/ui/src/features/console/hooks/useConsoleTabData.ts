@@ -487,7 +487,10 @@ export const prefetchUpdatedItems = (
 ): void => {
   const updatedTabs = updatedTabItemsSince(stored, previousSnapshots);
   for (const { tabName, payload, changedItems } of updatedTabs) {
-    enqueueConsoleItemDetailPrefetch({ ...payload, items: changedItems }, tabName);
+    enqueueConsoleItemDetailPrefetch(
+      { ...payload, items: changedItems },
+      tabName,
+    );
   }
   sharedConsoleImagePrefetcher.setPreferredItemUrls(
     Array.from(

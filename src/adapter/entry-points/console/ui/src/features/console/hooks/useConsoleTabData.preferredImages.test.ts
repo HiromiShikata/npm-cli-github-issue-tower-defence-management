@@ -119,7 +119,10 @@ const tabsListsResponse = (
       {
         document: { statusOptions: [] },
         order: items.map(({ projectItemId }) => projectItemId),
-        upserts: items.map((value) => ({ id: value.projectItemId, row: value })),
+        upserts: items.map((value) => ({
+          id: value.projectItemId,
+          row: value,
+        })),
       },
     ]),
   ),
