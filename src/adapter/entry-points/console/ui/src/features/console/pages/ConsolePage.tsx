@@ -2827,15 +2827,19 @@ export const ConsolePage = () => {
       optimisticStory?: ConsoleStoryEntry,
       prepareWriteWithActionId?: (actionId: string) => {
         start: () => Promise<unknown>;
+        promise: Promise<unknown>;
       },
-    ): string => {
+    ): string | Promise<unknown> => {
       const pendingWriteId = `${Date.now()}-${Math.random()}`;
       const actionId = generateActionId();
       const preparedWrite =
         write?.type === 'reorder'
           ? prepareWriteWithActionId?.(actionId)
           : undefined;
-      if (write !== null || optimisticStory !== undefined) {
+      const tracksPendingStoryWrite =
+        (write !== null && write.type !== 'reorder') ||
+        optimisticStory !== undefined;
+      if (tracksPendingStoryWrite) {
         pendingStoryWritesRef.current = [
           ...pendingStoryWritesRef.current,
           { id: pendingWriteId, actionId, write, optimisticStory },
@@ -2950,7 +2954,7 @@ export const ConsolePage = () => {
         },
       });
       if (write?.type !== 'reorder') storyMoveBatch.close();
-      return pendingWriteId;
+      return preparedWrite?.promise ?? pendingWriteId;
     },
     [
       actionQueue,
@@ -2972,7 +2976,7 @@ export const ConsolePage = () => {
       const storyName =
         storyEntries.find((entry) => entry.storyOptionId === storyOptionId)
           ?.storyName ?? storyOptionId;
-      enqueueStoryWrite(
+      const preparedWritePromise = enqueueStoryWrite(
         { type: 'reorder', storyOptionId, direction, targetStoryOptionId },
         `Story moved ${direction === 'up' ? 'up' : 'down'} — ${storyName}`,
         () => Promise.resolve(null),
@@ -2992,7 +2996,9 @@ export const ConsolePage = () => {
             targetStoryOptionId,
           }),
       );
-      return Promise.resolve();
+      return typeof preparedWritePromise === 'string'
+        ? Promise.resolve()
+        : preparedWritePromise.then(() => undefined);
     },
     [
       pjcode,

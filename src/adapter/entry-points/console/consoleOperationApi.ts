@@ -4231,6 +4231,11 @@ let openStoryReorderGroup: {
   entries: StoryReorderEntry[];
 } | null = null;
 
+const storyReorderSnapshots = new WeakMap<
+  Pick<ProjectRepository, 'getProject' | 'updateStoryList'>,
+  { project: Project; stories: FieldOption[] }
+>();
+
 const queueStoryWrite = <T>(task: () => Promise<T>): Promise<T> => {
   const run = storyWriteQueue.then(task, task);
   storyWriteQueue = run.catch(() => undefined);
@@ -4557,21 +4562,45 @@ const runStoryReorderGroup = async (
   if (openStoryReorderGroup === group) openStoryReorderGroup = null;
   try {
     if (context.resolveProjectRepository === null) {
-      throw new Error('project repository is not configured');
+      const response = badGateway('project repository is not configured');
+      for (const entry of group.entries) entry.resolve(response);
+      if (openStoryReorderGroup === group) openStoryReorderGroup = null;
+      return;
     }
     const binding = await context.resolveProject(group.pjcode);
     if (binding === null) {
-      throw new Error(`no project configured for pjcode "${group.pjcode}"`);
+      const response = badRequest(
+        `no project configured for pjcode "${group.pjcode}"`,
+      );
+      for (const entry of group.entries) entry.resolve(response);
+      if (openStoryReorderGroup === group) openStoryReorderGroup = null;
+      return;
     }
     const projectRepository = context.resolveProjectRepository(
       binding.project.url,
     );
-    const freshProject = requireFreshProjectWithStory(
-      await projectRepository.getProject(binding.project.id),
-    );
-    if (isOperationResponse(freshProject))
-      throw new Error(String(freshProject.body));
-    let stories = freshProject.story.stories;
+    const snapshot = storyReorderSnapshots.get(projectRepository);
+    const freshProject =
+      snapshot?.project.id === binding.project.id
+        ? snapshot.project
+        : requireFreshProjectWithStory(
+            await projectRepository.getProject(binding.project.id),
+          );
+    if (isOperationResponse(freshProject)) {
+      for (const entry of group.entries) entry.resolve(freshProject);
+      if (openStoryReorderGroup === group) openStoryReorderGroup = null;
+      return;
+    }
+    if (freshProject.story === null) {
+      const response = badRequest('project does not have a story field');
+      for (const entry of group.entries) entry.resolve(response);
+      if (openStoryReorderGroup === group) openStoryReorderGroup = null;
+      return;
+    }
+    let stories =
+      snapshot?.project.id === binding.project.id
+        ? snapshot.stories
+        : freshProject.story.stories;
     const results = new Map<
       StoryReorderEntry,
       { actionId: string; ok: boolean; error?: string }
@@ -4595,16 +4624,32 @@ const runStoryReorderGroup = async (
     let responseStories = stories;
     if (changed) {
       await projectRepository.updateStoryList(freshProject, stories);
-      const finished = await finishStoryWrite(
-        context,
-        group.pjcode,
-        binding.project,
+      storyReorderSnapshots.set(projectRepository, {
+        project: freshProject,
         stories,
-      );
-      responseStories =
-        isRecord(finished.body) && Array.isArray(finished.body.stories)
-          ? (finished.body.stories as FieldOption[])
-          : stories;
+      });
+      await finishStoryWrite(context, group.pjcode, binding.project, stories);
+      responseStories = stories;
+      for (const entry of group.entries) {
+        const result = results.get(entry);
+        if (result === undefined) continue;
+        if (!entry.listForm && !result.ok) {
+          entry.resolve(
+            badRequest(result.error ?? 'cannot move in that direction'),
+          );
+        } else {
+          entry.resolve({
+            statusCode: 200,
+            body: {
+              ok: true,
+              stories: responseStories,
+              ...(entry.listForm ? { moveResults: [result] } : {}),
+            },
+          });
+        }
+      }
+      if (openStoryReorderGroup === group) openStoryReorderGroup = null;
+      return;
     }
     for (const entry of group.entries) {
       const result = results.get(entry);
@@ -4624,7 +4669,9 @@ const runStoryReorderGroup = async (
         });
       }
     }
+    if (openStoryReorderGroup === group) openStoryReorderGroup = null;
   } catch (error) {
+    if (openStoryReorderGroup === group) openStoryReorderGroup = null;
     for (const entry of group.entries) entry.reject(error);
   }
 };
@@ -4674,14 +4721,23 @@ const handleReorderStoryList = async (
     return badGateway('operation failed');
   const moveResults = responses.map((response, index) => {
     const body = response && isRecord(response.body) ? response.body : {};
-    const result = Array.isArray(body.moveResults) ? body.moveResults[0] : null;
+    const result =
+      Array.isArray(body.moveResults) &&
+      isRecord(body.moveResults[0]) &&
+      typeof body.moveResults[0].actionId === 'string' &&
+      typeof body.moveResults[0].ok === 'boolean'
+        ? body.moveResults[0]
+        : null;
+    const error = body.error;
     return (
       result ?? {
         actionId: request.moves[index].actionId,
         ok: response?.statusCode === 200,
         ...(response?.statusCode === 200
           ? {}
-          : { error: String(body.error ?? 'story write failed') }),
+          : {
+              error: typeof error === 'string' ? error : 'story write failed',
+            }),
       }
     );
   });

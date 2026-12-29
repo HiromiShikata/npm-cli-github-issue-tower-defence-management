@@ -40,12 +40,15 @@ export const createConsoleStoryMoveBatch = (chain: StoryWriteChain) => {
   const prepare = (
     pjcode: string,
     move: ConsoleStoryMove,
-  ): { start: () => Promise<WrittenStory[] | null> } => {
+  ): {
+    start: () => Promise<WrittenStory[] | null>;
+    promise: Promise<WrittenStory[] | null>;
+  } => {
     const { promise, outcome } = storyMoveOutcome();
     if (openBatch !== null) {
       openBatch.moves.push(move);
       openBatch.outcomes.push(outcome);
-      return { start: () => promise };
+      return { start: () => promise, promise };
     }
     const batch: StoryMoveBatch = {
       pjcode,
@@ -100,7 +103,7 @@ export const createConsoleStoryMoveBatch = (chain: StoryWriteChain) => {
       chain.current = run.catch(() => undefined);
       return promise;
     };
-    return { start };
+    return { start, promise };
   };
 
   return {
