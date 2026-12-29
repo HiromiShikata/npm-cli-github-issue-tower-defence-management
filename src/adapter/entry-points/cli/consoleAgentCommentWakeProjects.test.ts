@@ -265,13 +265,11 @@ describe('consoleAgentCommentWakeProjectsBuild', () => {
     await jest.advanceTimersByTimeAsync(30_000);
     await stop();
 
-    expect(logErrors).toHaveLength(2);
-    expect(logErrors).toEqual(
-      expect.arrayContaining([
-        `[acme] agent comment wake check failed: project not found: ${projectUrlOf(404)}`,
-        `[globex] agent comment wake check waits for the board cache of ${projectUrlOf(2)}`,
-      ]),
-    );
+    expect(logErrors).toEqual([
+      `[acme] agent comment wake check failed: project not found: ${projectUrlOf(404)}`,
+      `[globex] agent comment wake check waits for the board cache of ${projectUrlOf(2)}`,
+      `[acme] agent comment wake check failed: project not found: ${projectUrlOf(404)}`,
+    ]);
   });
 
   it('wakes nothing and logs once while the board cache is missing', async () => {
