@@ -107,6 +107,7 @@ type ServeInboundMessagesDependencies = {
     outcomes: InboundMessageOutcome[];
     messages: InboundMessage[];
     nowIso: string;
+    mayAlreadyBeRecorded?: boolean;
   }) => Promise<void>;
   pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
   stageTimingWriter?: InboundStageTimingWriter;
@@ -498,6 +499,8 @@ export class ServeInboundMessagesUseCase {
         cycleMessageIds,
         cycleFinishedMessageIds,
         cycleAlreadyProcessedMessageIds,
+        new Set<string>(),
+        new Set<string>(),
         cycleProcessingFailed,
         cyclePersistedIngestFailure,
         cycleSuccessTime,
@@ -593,6 +596,8 @@ export class ServeInboundMessagesUseCase {
     cycleMessageIds: Set<string> = new Set(),
     cycleFinishedMessageIds: Set<string> = new Set(),
     cycleAlreadyProcessedMessageIds: Set<string> = new Set(),
+    pendingRetryMessageIds: Set<string> = new Set(),
+    drainedMarkedMessageKeys: Set<string> = new Set(),
     cycleProcessingFailed: { value: boolean } = { value: false },
     cyclePersistedIngestFailure: { value: boolean } = { value: false },
     cycleSuccessTime: { value: string | null } = { value: null },
@@ -662,6 +667,9 @@ export class ServeInboundMessagesUseCase {
         return;
       }
       const s = this.namedState.load();
+      if (source === 'gmail')
+        for (const retry of s.gmailPendingRetries ?? [])
+          pendingRetryMessageIds.add(retry.messageId);
       let chatBaseline = s.chatBaselineAtIso;
       if (
         source === 'chat' &&
@@ -927,7 +935,14 @@ export class ServeInboundMessagesUseCase {
             continue;
           }
           try {
-            await this.persistIngestRecord(record);
+            await this.persistIngestRecord(
+              record,
+              record.markedMessageKey === undefined
+                ? {}
+                : { mayAlreadyBeRecorded: true },
+            );
+            if (record.markedMessageKey !== undefined)
+              drainedMarkedMessageKeys.add(record.markedMessageKey);
           } catch (error) {
             this.pendingIngestRecords.push(...pending.slice(index));
             await this.savePendingIngestRecords();
@@ -1067,13 +1082,27 @@ export class ServeInboundMessagesUseCase {
                 )
               : batch.outcomes;
           if (!this.d.dryRun && unitOutcomes.length > 0) {
+            const markedMessageKey =
+              source === 'gmail'
+                ? unitOutcomes.find((outcome) =>
+                    this.pendingIngestRecords.some(
+                      (record) =>
+                        record.markedMessageKey === outcome.messageKey,
+                    ),
+                  )?.messageKey
+                : undefined;
             const ingestRecord = {
               outcomes: unitOutcomes,
               messages: batch.messages,
               nowIso: this.d.clock.nowIso(),
+              ...(markedMessageKey === undefined ? {} : { markedMessageKey }),
             };
             try {
-              await this.persistIngestRecord(ingestRecord);
+              await this.persistIngestRecord({
+                outcomes: ingestRecord.outcomes,
+                messages: ingestRecord.messages,
+                nowIso: ingestRecord.nowIso,
+              });
             } catch (error) {
               cyclePersistedIngestFailure.value = true;
               await this.removePendingIngestRecordsForMarkedMessageKeys(
@@ -1303,6 +1332,13 @@ export class ServeInboundMessagesUseCase {
                 if (!messageKey.startsWith('gmail:')) return;
                 const messageId = messageKey.slice('gmail:'.length);
                 cycleAlreadyProcessedMessageIds.add(messageId);
+                if (
+                  pendingRetryMessageIds.has(messageId) &&
+                  !drainedMarkedMessageKeys.has(messageKey)
+                )
+                  this.d.logWriter.write(
+                    `Gmail pending retry skipped after processing; ingest record unavailable for ${messageId}`,
+                  );
                 if (!this.d.dryRun)
                   this.namedState.update((current) => ({
                     gmailPendingRetries: (
@@ -1680,13 +1716,16 @@ export class ServeInboundMessagesUseCase {
       inboundThreadAnswerOf(message, ownerSenderIds) !== null
     );
   }
-  private persistIngestRecord(input: {
-    outcomes: InboundMessageOutcome[];
-    messages: InboundMessage[];
-    nowIso: string;
-  }): Promise<void> {
+  private persistIngestRecord(
+    input: {
+      outcomes: InboundMessageOutcome[];
+      messages: InboundMessage[];
+      nowIso: string;
+    },
+    options: { mayAlreadyBeRecorded?: boolean } = {},
+  ): Promise<void> {
     return withInboundOperation('Ingest record persistence', null, () =>
-      this.d.recordIngestResult(input),
+      this.d.recordIngestResult({ ...input, ...options }),
     );
   }
   private async recheckConsumedCodeHolds(

@@ -520,6 +520,7 @@ export const persistInboundIngestRecords = async (options: {
   messagesFilePath: string;
   outcomes: InboundMessageOutcome[];
   nowIso: string;
+  mayAlreadyBeRecorded?: boolean;
 }): Promise<void> => {
   const config = readInboundOperationsConfig(options.configFilePath);
   projectOf(config, options.projectCode);
@@ -531,6 +532,7 @@ export const persistInboundIngestRecords = async (options: {
     messages,
     outcomes: options.outcomes,
     nowIso: options.nowIso,
+    mayAlreadyBeRecorded: options.mayAlreadyBeRecorded,
   });
 };
 export const persistInboundRecords = async (input: {
@@ -538,26 +540,50 @@ export const persistInboundRecords = async (input: {
   messages: InboundMessage[];
   outcomes: InboundMessageOutcome[];
   nowIso: string;
+  mayAlreadyBeRecorded?: boolean;
 }): Promise<void> => {
   await withInboundStateDirectoryLock(input.stateDirectoryPath, async () => {
-    await new NodeFileInboundTriageLogRepository(
+    const triageLogRepository = new NodeFileInboundTriageLogRepository(
       path.join(input.stateDirectoryPath, 'triage-log.json'),
-    ).append(
-      inboundTriageRecordsOf({
-        outcomes: input.outcomes,
-        messages: input.messages,
-        recordedAtIso: input.nowIso,
-      }),
     );
-    await new NodeFileInboundWakeStateRepository(
+    const wakeStateRepository = new NodeFileInboundWakeStateRepository(
       path.join(input.stateDirectoryPath, 'wake-pending.json'),
-    ).appendPending(
-      inboundWakePendingOf({
-        outcomes: input.outcomes,
-        messages: input.messages,
-        recordedAtIso: input.nowIso,
-      }),
     );
+    let messages = input.messages;
+    let outcomes = input.outcomes;
+    if (input.mayAlreadyBeRecorded) {
+      const existingMessageKeys = new Set(
+        (await triageLogRepository.readAll()).map((record) =>
+          inboundMessageKeyOf(record.message),
+        ),
+      );
+      outcomes = outcomes.filter(
+        (outcome) => !existingMessageKeys.has(outcome.messageKey),
+      );
+      const outcomeMessageKeys = new Set(
+        outcomes.map((outcome) => outcome.messageKey),
+      );
+      messages = messages.filter((message) =>
+        outcomeMessageKeys.has(inboundMessageKeyOf(message)),
+      );
+    }
+    const triageRecords = inboundTriageRecordsOf({
+      outcomes,
+      messages,
+      recordedAtIso: input.nowIso,
+    });
+    const wakeEntries = inboundWakePendingOf({
+      outcomes,
+      messages,
+      recordedAtIso: input.nowIso,
+    });
+    if (input.mayAlreadyBeRecorded) {
+      await wakeStateRepository.appendPending(wakeEntries);
+      await triageLogRepository.append(triageRecords);
+    } else {
+      await triageLogRepository.append(triageRecords);
+      await wakeStateRepository.appendPending(wakeEntries);
+    }
   });
 };
 const inboundStateDirectoryLocks = new Map<string, Promise<void>>();
@@ -586,6 +612,7 @@ export const createServeIngestRecorder =
     outcomes: InboundMessageOutcome[];
     messages: InboundMessage[];
     nowIso: string;
+    mayAlreadyBeRecorded?: boolean;
   }): Promise<void> => {
     const stateDirectoryPath =
       readInboundOperationsConfig(configFilePath).operations.stateDirectoryPath;
