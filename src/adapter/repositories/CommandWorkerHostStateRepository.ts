@@ -30,7 +30,9 @@ export const buildWorkerHostStateScript = (
     `printf 'homeAvailableKib=%s\\n' "$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2{print $4}')"`,
     `printf 'runQueueStateLine=%s\\n' "$(head -n 1 "$rq" 2>/dev/null)"`,
     `printf 'bootId=%s\\n' "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"`,
-    `printf 'tdpmVersion=%s\\n' "$(basename "$(readlink -f "${tdpmBin?.split('/node_modules/.bin/')[0] ?? '$HOME/.local/share/tdpm'}/current" 2>/dev/null)" 2>/dev/null)"`,
+    `tdpm_current="${tdpmBin?.split('/node_modules/.bin/')[0] ?? '$HOME/.local/share/tdpm'}/current"`,
+    `tdpm_target=$(readlink "$tdpm_current" 2>/dev/null || true)`,
+    `printf 'tdpmVersion=%s\\n' "$([ -n "$tdpm_target" ] && basename "$tdpm_target" 2>/dev/null || true)"`,
   ].join('\n');
 
 const parseKeyValueLines = (stdout: string): Map<string, string> => {
@@ -95,7 +97,7 @@ export class CommandWorkerHostStateRepository implements WorkerHostStateReposito
   private readLocal = async (
     target: LocalWorkerLaunchHostTarget,
   ): Promise<WorkerHostStateReading> => {
-    const script = buildWorkerHostStateScript(target.runQueueStateFilePath, target.tdpmBin);
+    const script = buildWorkerHostStateScript(target.runQueueStateFilePath);
     const state = await this.localCommandRunner.runCommand(
       'sh',
       ['-c', script],

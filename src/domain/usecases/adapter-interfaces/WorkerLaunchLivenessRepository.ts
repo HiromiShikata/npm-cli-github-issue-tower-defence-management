@@ -3,7 +3,7 @@ export type WorkerHost = {
   address: string;
   port: number;
   user: string;
-  tdpmBin: string;
+  tdpmBin?: string;
 };
 
 /** One `aw` launch record as written on the launch host, plus what the host reports now. */

@@ -16,6 +16,7 @@ import { SelectWorkerLaunchHostUseCase } from '../../../domain/usecases/SelectWo
 import { CommandWorkerHostStateRepository } from '../../repositories/CommandWorkerHostStateRepository';
 import { FileSystemWorkerLaunchHostLock } from '../../repositories/FileSystemWorkerLaunchHostLock';
 import { FileSystemWorkerLaunchHostPauseStore } from '../../repositories/FileSystemWorkerLaunchHostPauseStore';
+import { FileSystemAwRemoteWorkerLaunchHostPauseStore } from '../../repositories/FileSystemAwRemoteWorkerLaunchHostPauseStore';
 import { defaultWorkerLaunchRecordDirectoryPath } from '../../repositories/FileSystemWorkerLaunchRecordRepository';
 import { parseWorkerHostsYaml } from '../handlers/remoteMachineStatusWriter';
 
@@ -128,7 +129,9 @@ export const loadWorkerLaunchFleetConfig = (
       fleetConfigFilePath,
     ),
   };
-  const workerLaunchRecordDirectoryPath = stringFrom(section, 'launchRecordDirectoryPath', fleetConfigFilePath) ?? defaultWorkerLaunchRecordDirectoryPath();
+  const workerLaunchRecordDirectoryPath =
+    stringFrom(section, 'launchRecordDirectoryPath', fleetConfigFilePath) ??
+    defaultWorkerLaunchRecordDirectoryPath();
   const hostsFilePath = stringFrom(
     section,
     'workerHostsFilePath',
@@ -180,8 +183,15 @@ export const createWorkerLaunchHostSelection = (params: {
       ),
       nowEpochSeconds: () => Math.floor(Date.now() / 1000),
       priorityDispatch: params.priorityDispatch,
-      tdpmVersion: path.basename(fs.realpathSync(path.join(process.env.TDPM_INSTALL_ROOT ?? path.join(os.homedir(), '.local', 'share', 'tdpm'), 'current'), { encoding: 'utf8' })),
-      pauseStore: new FileSystemWorkerLaunchHostPauseStore(path.join(process.env.AW_REMOTE_STATE_DIR ?? path.join(process.env.XDG_STATE_HOME ?? path.join(os.homedir(), '.local', 'state'), 'aw-remote'))),
+      tdpmVersion: readTdpmVersion(),
+      pauseStore: new FileSystemAwRemoteWorkerLaunchHostPauseStore(
+        process.env.AW_REMOTE_STATE_DIR ??
+          path.join(
+            process.env.XDG_STATE_HOME ??
+              path.join(os.homedir(), '.local', 'state'),
+            'aw-remote',
+          ),
+      ),
     }),
     lock: new FileSystemWorkerLaunchHostLock(
       WORKER_LAUNCH_HOST_LOCK_DIRECTORY_PATH,
@@ -190,4 +200,17 @@ export const createWorkerLaunchHostSelection = (params: {
       WORKER_LAUNCH_HOST_LOCK_DIRECTORY_PATH,
     ),
   };
+};
+
+const readTdpmVersion = (): string => {
+  const currentPath = path.join(
+    process.env.TDPM_INSTALL_ROOT ??
+      path.join(os.homedir(), '.local', 'share', 'tdpm'),
+    'current',
+  );
+  try {
+    return path.basename(fs.readlinkSync(currentPath));
+  } catch {
+    return '';
+  }
 };

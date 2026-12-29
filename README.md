@@ -233,16 +233,32 @@ Before an issue moves to Preparation, TDPM chooses the host that will run its wo
 - `memory`: `MemAvailable` is below `minimumAvailableMemoryMib` (36864 MiB). On the main machine the limit rises by `reservedMemoryMibPerLiveSession` (5120 MiB) for each live session, up to `maximumReservedMemoryMib` (10240 MiB).
 - `disk`: the root filesystem has less than `minimumRootAvailableBytes` (5 GiB) free. A remote host also needs `minimumRemoteHomeAvailableBytes` (1 GiB) free in its home directory.
 - `unreachable`: the host cannot be read.
+- `paused`: a remote host's launcher pause marker is newer than `AW_REMOTE_PAUSE_SECONDS` (default 60 seconds).
+- `tdpmVersion`: the remote host's TDPM `current` link does not have the same basename as this machine's link.
 
 Remote hosts are tried first, in the order of the host list. The main machine is used only when no remote host is eligible. Waiting counts never change the order. A task labelled `run-on:main-machine` considers only the main machine. `AW_PRIORITY_DISPATCH=1` skips the CPU condition only.
 
 The fleet config file holds the `workerLaunch` section. When the file or the section is absent, only the main machine is a candidate and the built-in values above apply.
 
+| Key                                         | Type    | Default                                                      |
+| ------------------------------------------- | ------- | ------------------------------------------------------------ |
+| `workerHostsFilePath`                       | string  | unset                                                        |
+| `runQueueStateFilePath`                     | string  | `${XDG_RUNTIME_DIR:-/run/user/<uid>}/cpu-runqueue.state`     |
+| `launchRecordDirectoryPath`                 | string  | `${XDG_STATE_HOME:-$HOME/.local/state}/tdpm/worker-launches` |
+| `maximumMeanWaitingTasksPerCpu`             | number  | `600`                                                        |
+| `minimumAvailableMemoryMib`                 | number  | `36864`                                                      |
+| `minimumRootAvailableBytes`                 | number  | `5368709120`                                                 |
+| `minimumRemoteHomeAvailableBytes`           | number  | `1073741824`                                                 |
+| `localHost.liveSessionCountCommand`         | string  | unset                                                        |
+| `localHost.reservedMemoryMibPerLiveSession` | number  | `5120`                                                       |
+| `localHost.maximumReservedMemoryMib`        | number  | `10240`                                                      |
+| `dispatchRepeatIntervalSeconds`             | integer | `60`                                                         |
 
-`workerLaunch` keys are: `workerHostsFilePath` (string, default unset), `runQueueStateFilePath` (string, default `${XDG_RUNTIME_DIR:-/run/user/<uid>}/cpu-runqueue.state`), `launchRecordDirectoryPath` (string, default `${XDG_STATE_HOME:-$HOME/.local/state}/tdpm/worker-launches`), `maximumMeanWaitingTasksPerCpu` (number, default `600`), `minimumAvailableMemoryMib` (number, default `36864`), `minimumRootAvailableBytes` (number, default `5368709120`), `minimumRemoteHomeAvailableBytes` (number, default `1073741824`), and `localHost.liveSessionCountCommand` (string, default unset), `localHost.reservedMemoryMibPerLiveSession` (number, default `5120`), and `localHost.maximumReservedMemoryMib` (number, default `10240`).
+Each `worker-hosts.yaml` row may also include `tdpmBin` (optional string). Its value identifies the TDPM installation root before `/node_modules/.bin/`; the host's `current` link basename must match this machine's version. A remote host with a fresh `<hostName>.paused` marker in `${AW_REMOTE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/aw-remote}` is refused without a state read.
+
 ```yaml
 workerLaunch:
-  workerHostsFilePath: ./worker-hosts.yaml # hosts[]: name, address, port, user
+  workerHostsFilePath: ./worker-hosts.yaml # hosts[]: name, address, port, user, tdpmBin?
   runQueueStateFilePath: /run/user/1000/cpu-runqueue.state # optional, main machine only
   maximumMeanWaitingTasksPerCpu: 600
   minimumAvailableMemoryMib: 36864

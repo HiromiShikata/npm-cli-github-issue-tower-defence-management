@@ -8,11 +8,13 @@ import { SshWorkerLaunchLivenessRepository } from './SshWorkerLaunchLivenessRepo
 
 export const createFleetLaunchDependencies = (
   localCommandRunner: LocalCommandRunner,
+  launchRecordDirectoryPath?: string,
 ): FleetLaunchDependencies => ({
   workerLaunchRecordRepository: new FileSystemWorkerLaunchRecordRepository(
-    defaultWorkerLaunchRecordDirectoryPath(),
+    launchRecordDirectoryPath ?? defaultWorkerLaunchRecordDirectoryPath(),
   ),
   workerLaunchLivenessRepository: new SshWorkerLaunchLivenessRepository(
     localCommandRunner,
+    launchRecordDirectoryPath ?? defaultWorkerLaunchRecordDirectoryPath(),
   ),
 });

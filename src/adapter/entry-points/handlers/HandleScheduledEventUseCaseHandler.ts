@@ -47,7 +47,10 @@ import {
   loadWorkflowImprovementIssueUrl,
   resolveFleetConfigFilePath,
 } from '../cli/fleetConfig';
-import { createWorkerLaunchHostSelection } from '../cli/workerLaunchHostWiring';
+import {
+  createWorkerLaunchHostSelection,
+  loadWorkerLaunchFleetConfig,
+} from '../cli/workerLaunchHostWiring';
 import { resolveScheduleMaxConcurrentWorkers } from '../cli/scheduleMaxConcurrentWorkers';
 import { SystemDateRepository } from '../../repositories/SystemDateRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
@@ -713,7 +716,8 @@ export class HandleScheduledEventUseCaseHandler {
         priorityDispatch: process.env.AW_PRIORITY_DISPATCH === '1',
       }),
       new FileSystemWorkerLaunchRecordRepository(
-        defaultWorkerLaunchRecordDirectoryPath(),
+        loadWorkerLaunchFleetConfig(fleetConfigFilePath)
+          .workerLaunchRecordDirectoryPath,
       ),
     );
     const proxyRateLimitCacheRepository = new ProxyRateLimitCacheRepository(
@@ -729,7 +733,11 @@ export class HandleScheduledEventUseCaseHandler {
         issueCommentRepository,
         nodeLocalCommandRunner,
         undefined,
-        createFleetLaunchDependencies(nodeLocalCommandRunner),
+        createFleetLaunchDependencies(
+          nodeLocalCommandRunner,
+          loadWorkerLaunchFleetConfig(fleetConfigFilePath)
+            .workerLaunchRecordDirectoryPath,
+        ),
       );
     const nonPreparationWorkerScopeStopUseCase =
       new NonPreparationWorkerScopeStopUseCase(
@@ -823,6 +831,10 @@ export class HandleScheduledEventUseCaseHandler {
       cycleWaitSleep,
       statusTransitionRecorder,
       statusTransitionSyncStateRepository,
+      [
+        { name: 'local', address: '', port: 0, user: '', tdpmBin: '' },
+        ...loadWorkerLaunchFleetConfig(fleetConfigFilePath).remoteTargets,
+      ],
     );
 
     const dashboardDataDir =

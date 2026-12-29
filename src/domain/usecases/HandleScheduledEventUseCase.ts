@@ -32,6 +32,7 @@ import {
 } from './StartPreparationUseCase';
 import { AgentDesignationLabelAdoptUseCase } from './AgentDesignationLabelAdoptUseCase';
 import { RevertOrphanedPreparationUseCase } from './RevertOrphanedPreparationUseCase';
+import type { WorkerHost } from './adapter-interfaces/WorkerLaunchLivenessRepository';
 import { NonPreparationWorkerScopeStopUseCase } from './NonPreparationWorkerScopeStopUseCase';
 import { RevertNotReadyReviewQueueIssueUseCase } from './RevertNotReadyReviewQueueIssueUseCase';
 import { isRecord } from './isRecord';
@@ -214,6 +215,7 @@ export class HandleScheduledEventUseCase {
     private readonly sleep: Sleep = realSleep,
     readonly statusTransitionRecorder: ChangedIssueStatusTransitionRecorder | null = null,
     readonly statusTransitionSyncStateRepository: StatusTransitionSyncStateRepository | null = null,
+    readonly workerHosts: WorkerHost[] = [],
   ) {}
 
   private async recordStatusTransitionsOfIssues(
@@ -1232,6 +1234,7 @@ ${JSON.stringify(error)}
                 allowedIssueAuthors,
                 agents: input.agents ?? null,
                 developerAgentNames: input.developerAgentNames ?? null,
+                workerHosts: this.workerHosts,
               }),
             failures,
           );

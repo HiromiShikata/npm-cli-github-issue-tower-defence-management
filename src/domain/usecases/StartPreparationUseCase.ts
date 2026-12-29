@@ -90,7 +90,12 @@ export type WorkerLaunchHostPreview =
   | { type: 'refused'; refusals: WorkerLaunchHostRefusal[] };
 
 export type WorkerLaunchHostAdmission =
-  | { type: 'admitted'; launchHost: string; launchHostBootId: string | null; release: () => void }
+  | {
+      type: 'admitted';
+      launchHost: string;
+      launchHostBootId: string | null;
+      release: () => void;
+    }
   | { type: 'refused'; refusals: WorkerLaunchHostRefusal[] };
 
 export const WORKER_LAUNCH_HOST_PAUSE_MILLISECONDS = 60 * 1000;
@@ -714,6 +719,8 @@ export class StartPreparationUseCase {
     localOnly: boolean;
     awArgs: string[];
     spawnEnv: Record<string, string> | undefined;
+    issueUrl: string;
+    oauthTokenName: string | null;
   }): Promise<{ stdout: string; stderr: string; exitCode: number }> => {
     const ports = this.workerLaunchHostAdmission;
     if (ports === null) {
@@ -732,6 +739,8 @@ export class StartPreparationUseCase {
       localOnly: boolean;
       awArgs: string[];
       spawnEnv: Record<string, string> | undefined;
+      issueUrl: string;
+      oauthTokenName: string | null;
     },
   ): Promise<{ stdout: string; stderr: string; exitCode: number }> => {
     const excludedHostNames: string[] = [];
@@ -755,14 +764,38 @@ export class StartPreparationUseCase {
         );
       }
       let result: { stdout: string; stderr: string; exitCode: number };
+      const launchId =
+        this.workerLaunchRecordRepository === null &&
+        this.workerLaunchHostAdmission === null
+          ? null
+          : randomUUID();
+      let launchRecordCreated = false;
       try {
+        if (launchId !== null) {
+          await this.createWorkerLaunchRecord({
+            launchId,
+            issueUrl: params.issueUrl,
+            oauthTokenName: params.oauthTokenName,
+            hostName: admitted.launchHost,
+            hostBootId: admitted.launchHostBootId ?? null,
+          });
+          launchRecordCreated = true;
+        }
         result = await this.localCommandRunner.runCommand('aw', params.awArgs, {
           env: {
             ...(params.spawnEnv ?? {}),
-            ...(params.spawnEnv?.AW_LAUNCH_ID ? {} : {}),
+            ...(launchId === null ? {} : { AW_LAUNCH_ID: launchId }),
             AW_LAUNCH_HOST: admitted.launchHost,
           },
         });
+        if (launchRecordCreated && launchId !== null && result.exitCode !== 0) {
+          await this.settleWorkerLaunchRecord(launchId, 'notStarted');
+        }
+      } catch (error) {
+        if (launchRecordCreated && launchId !== null) {
+          await this.settleWorkerLaunchRecord(launchId, 'notStarted');
+        }
+        throw error;
       } finally {
         admitted.release();
       }
@@ -1836,12 +1869,6 @@ export class StartPreparationUseCase {
       if (issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)) {
         spawnEnv = { ...spawnEnv, AW_RUN_LOCAL_ONLY: '1' };
       }
-      const awLaunchId =
-        this.workerLaunchRecordRepository !== null ||
-        this.workerLaunchHostAdmission !== null
-          ? randomUUID()
-          : null;
-      if (awLaunchId !== null) spawnEnv = { ...spawnEnv, AW_LAUNCH_ID: awLaunchId };
       startedInThisRunCount++;
       if (selectedTokenName !== null) {
         reservedInThisRunByToken[selectedTokenName] =
@@ -1849,28 +1876,30 @@ export class StartPreparationUseCase {
       }
       const launch = (async (): Promise<void> => {
         let spawnResult;
-        let workerLaunchRecordCreated = false;
+        const awLaunchId =
+          this.workerLaunchRecordRepository === null ||
+          this.workerLaunchHostAdmission !== null
+            ? null
+            : randomUUID();
         try {
-          if (this.workerLaunchRecordRepository !== null) {
-            const selectedLaunchHost = this.workerLaunchHostAdmission === null
-              ? null
-              : await this.workerLaunchHostAdmission.selector.select({
-                  localOnly,
-                  excludedHostNames: [],
-                });
+          if (awLaunchId !== null) {
             await this.createWorkerLaunchRecord({
-              launchId: awLaunchId ?? randomUUID(),
+              launchId: awLaunchId,
               issueUrl: issue.url,
               oauthTokenName: selectedTokenName,
-              hostName: selectedLaunchHost?.launchHost ?? null,
-              hostBootId: selectedLaunchHost?.launchHostBootId ?? null,
+              hostName: null,
+              hostBootId: null,
             });
-            workerLaunchRecordCreated = true;
           }
           spawnResult = await this.runAwOnAdmittedHosts({
             localOnly,
             awArgs,
-            spawnEnv,
+            spawnEnv:
+              awLaunchId === null
+                ? spawnEnv
+                : { ...spawnEnv, AW_LAUNCH_ID: awLaunchId },
+            issueUrl: issue.url,
+            oauthTokenName: selectedTokenName,
           });
         } catch (error) {
           this.recordIssueStepFailure(
@@ -1883,14 +1912,17 @@ export class StartPreparationUseCase {
             reservedInThisRunByToken[selectedTokenName]--;
           }
           startedInThisRunCount--;
-          if (workerLaunchRecordCreated && awLaunchId !== null) {
+          if (awLaunchId !== null) {
             await this.settleWorkerLaunchRecord(awLaunchId, 'notStarted');
           }
           await revertToAwaitingWorkspace(`aw failed: ${String(error)}`);
           return;
         }
         if (spawnResult.exitCode !== 0) {
-          if (this.workerLaunchRecordRepository !== null && awLaunchId !== null) {
+          if (
+            this.workerLaunchRecordRepository !== null &&
+            awLaunchId !== null
+          ) {
             await this.settleWorkerLaunchRecord(awLaunchId, 'notStarted');
           }
           if (

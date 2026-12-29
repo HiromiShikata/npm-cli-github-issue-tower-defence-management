@@ -530,11 +530,7 @@ export class RevertOrphanedPreparationUseCase {
   private readFleetJudgementContext = async (params: {
     workerHosts?: WorkerHost[] | null;
   }): Promise<FleetJudgementContext | null> => {
-    if (
-      this.fleetLaunch === null ||
-      !params.workerHosts ||
-      params.workerHosts.length === 0
-    ) {
+    if (this.fleetLaunch === null || !params.workerHosts) {
       return null;
     }
     const hostStates = new Map<string, WorkerHostLivenessReading>();
@@ -566,7 +562,9 @@ export class RevertOrphanedPreparationUseCase {
       }
     }
     return {
-      configuredHostNames: params.workerHosts.map((host) => host.name),
+      configuredHostNames: params.workerHosts
+        .filter((host) => host.name !== 'local')
+        .map((host) => host.name),
       hostStates,
       latestRecordByIssueUrl,
       workerLaunchRecordRepository:

@@ -24,7 +24,7 @@ const SSH_TIMEOUT_MILLISECONDS = 60_000;
 export const WORKER_HOST_STATE_SCRIPT = [
   'printf "BOOT\\t%s\\n" "$(cat /proc/sys/kernel/random/boot_id)" || exit 3',
   'printf "NOW\\t%s\\n" "$(date +%s)"',
-  'D="${XDG_STATE_HOME:-$HOME/.local/state}/aw-launches"',
+  'D="${TDPM_LAUNCH_RECORD_DIRECTORY:-${XDG_STATE_HOME:-$HOME/.local/state}/aw-launches}"',
   'for f in "$D"/*.json; do',
   '  [ -f "$f" ] || continue',
   '  rec=$(tr -d \'\\n\\t\' < "$f")',
@@ -40,28 +40,34 @@ export const WORKER_HOST_STATE_SCRIPT = [
 ].join('\n');
 
 export class SshWorkerLaunchLivenessRepository implements WorkerLaunchLivenessRepository {
-  constructor(private readonly localCommandRunner: LocalCommandRunner) {}
+  constructor(
+    private readonly localCommandRunner: LocalCommandRunner,
+    private readonly launchRecordDirectoryPath: string = '${XDG_STATE_HOME:-$HOME/.local/state}/tdpm/worker-launches',
+  ) {}
 
   readLaunchLiveness = async (
     host: WorkerHost,
   ): Promise<WorkerHostLivenessReading> => {
-    const encodedScript = Buffer.from(WORKER_HOST_STATE_SCRIPT).toString(
-      'base64',
-    );
     let result: { stdout: string; stderr: string; exitCode: number };
     try {
+      const encodedScript = Buffer.from(WORKER_HOST_STATE_SCRIPT).toString(
+        'base64',
+      );
+      const command = `TDPM_LAUNCH_RECORD_DIRECTORY=${shellSingleQuoted(this.launchRecordDirectoryPath)}; echo ${encodedScript} | base64 -d | sh`;
       result = await this.localCommandRunner.runCommand(
-        'ssh',
-        [
-          '-o',
-          'BatchMode=yes',
-          '-o',
-          'ConnectTimeout=10',
-          '-p',
-          String(host.port),
-          `${host.user}@${host.address}`,
-          `echo ${encodedScript} | base64 -d | sh`,
-        ],
+        host.name === 'local' ? 'sh' : 'ssh',
+        host.name === 'local'
+          ? ['-c', command]
+          : [
+              '-o',
+              'BatchMode=yes',
+              '-o',
+              'ConnectTimeout=10',
+              '-p',
+              String(host.port),
+              `${host.user}@${host.address}`,
+              command,
+            ],
         { timeout: SSH_TIMEOUT_MILLISECONDS },
       );
     } catch (error) {
@@ -76,6 +82,9 @@ export class SshWorkerLaunchLivenessRepository implements WorkerLaunchLivenessRe
     return parseLaunchLivenessOutput(result.stdout);
   };
 }
+
+const shellSingleQuoted = (value: string): string =>
+  `'${value.replace(/'/g, `'\\''`)}'`;
 
 export const parseLaunchLivenessOutput = (
   stdout: string,

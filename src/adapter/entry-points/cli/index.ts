@@ -210,7 +210,10 @@ import {
   loadWorkflowImprovementIssueUrl,
   resolveFleetConfigFilePath,
 } from './fleetConfig';
-import { createWorkerLaunchHostSelection } from './workerLaunchHostWiring';
+import {
+  createWorkerLaunchHostSelection,
+  loadWorkerLaunchFleetConfig,
+} from './workerLaunchHostWiring';
 import {
   type ConfigFile,
   fetchProjectReadme,
@@ -888,8 +891,13 @@ program
         revertIssueCommentRepository,
         localCommandRunner,
         undefined,
-        createFleetLaunchDependencies(localCommandRunner),
+        createFleetLaunchDependencies(
+          localCommandRunner,
+          loadWorkerLaunchFleetConfig(fleetConfigFilePath)
+            .workerLaunchRecordDirectoryPath,
+        ),
       );
+      const fleetConfig = loadWorkerLaunchFleetConfig(fleetConfigFilePath);
       await revertUseCase.run({
         projectUrl,
         preparationProcessCheckCommand,
@@ -900,6 +908,10 @@ program
         labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
         labelsNotRequiringPullRequest:
           config.labelsNotRequiringPullRequest ?? null,
+        workerHosts: [
+          { name: 'local', address: '', port: 0, user: '', tdpmBin: '' },
+          ...fleetConfig.remoteTargets,
+        ],
       });
 
       const revertOrphanedWaitConditionUseCase =
@@ -946,7 +958,8 @@ program
         priorityDispatch: process.env.AW_PRIORITY_DISPATCH === '1',
       }),
       new FileSystemWorkerLaunchRecordRepository(
-        defaultWorkerLaunchRecordDirectoryPath(),
+        loadWorkerLaunchFleetConfig(fleetConfigFilePath)
+          .workerLaunchRecordDirectoryPath,
       ),
     );
 
