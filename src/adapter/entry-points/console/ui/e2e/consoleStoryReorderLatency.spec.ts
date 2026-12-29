@@ -284,6 +284,81 @@ const readStoryOrderSamples = async (
         .storyOrderSamples,
   );
 
+const seedStoryLayoutFixture = (consoleDataOutputDir: string): void => {
+  const filePath = path.join(
+    consoleDataOutputDir,
+    'acme',
+    'stories',
+    'list.json',
+  );
+  const snapshot = JSON.parse(fs.readFileSync(filePath, 'utf8')) as {
+    stories: Array<{ storyName: string; description?: string; color: string }>;
+    storyColors: Record<string, { color: string }>;
+  };
+  const descriptions = snapshot.stories.map((_, index) =>
+    index % 3 === 0
+      ? `Short fictional story ${index + 1}.`
+      : index % 3 === 1
+        ? `Medium fictional story ${index + 1} describes a review checkpoint and its next action for the team.`
+        : `Long fictional story ${index + 1} describes the observed behavior, the collected evidence, the operational context, the dependency decision, the rollout checkpoint, and the next action for the team. `.repeat(
+            5,
+          ),
+  );
+  const archivedStoryNames = new Set(
+    snapshot.stories
+      .filter((_, index) => index % 13 === 0)
+      .map((story) => story.storyName),
+  );
+  const stories = snapshot.stories.map((story, index) => ({
+    ...story,
+    color: archivedStoryNames.has(story.storyName) ? 'GRAY' : story.color,
+    description: descriptions[index],
+  }));
+  const storyColors = Object.fromEntries(
+    Object.entries(snapshot.storyColors).map(([storyName, storyColor]) => [
+      storyName,
+      {
+        ...storyColor,
+        color: archivedStoryNames.has(storyName) ? 'GRAY' : storyColor.color,
+      },
+    ]),
+  );
+  fs.writeFileSync(
+    filePath,
+    JSON.stringify({ ...snapshot, stories, storyColors }),
+  );
+};
+
+const readStoryScrollHeight = (
+  page: import('@playwright/test').Page,
+  forceVisible: boolean,
+): Promise<number> =>
+  page.evaluate((shouldForceVisible) => {
+    const rows = Array.from(
+      document.querySelectorAll<HTMLElement>('.console-story-list-row'),
+    );
+    shouldForceVisible
+      ? rows.forEach((row) => {
+          row.style.setProperty('content-visibility', 'visible');
+        })
+      : undefined;
+    return document.documentElement.scrollHeight;
+  }, forceVisible);
+
+const readOffscreenStoryContentVisibilities = (
+  page: import('@playwright/test').Page,
+): Promise<string[]> =>
+  page.evaluate(() =>
+    Array.from(
+      document.querySelectorAll<HTMLElement>('.console-story-list-row'),
+    )
+      .filter((row) => {
+        const bounds = row.getBoundingClientRect();
+        return bounds.top >= window.innerHeight || bounds.bottom <= 0;
+      })
+      .map((row) => getComputedStyle(row).contentVisibility),
+  );
+
 test('plain presses stay under the phone CPU budget', async ({
   page,
   context,
@@ -523,7 +598,7 @@ test('presses during post-reload prefetch stay under the phone CPU budget', asyn
         ),
       );
     }
-    const scanWindow = await page.evaluate(() => {
+    const scanData = await page.evaluate(() => {
       const state = window as unknown as {
         scanClicks: number[];
         reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
@@ -532,16 +607,70 @@ test('presses during post-reload prefetch stay under the phone CPU budget', asyn
         ({ url }) =>
           url.includes('/api/itembody') || url.includes('/api/comments'),
       );
-      expect(scanCacheReads.length).toBeGreaterThan(0);
-      const scanStart = Math.min(...scanCacheReads.map(({ time }) => time));
-      const scanEnd = Math.max(...scanCacheReads.map(({ time }) => time));
-      return state.scanClicks.filter(
-        (time) => time >= scanStart && time <= scanEnd,
-      ).length;
+      return { scanCacheReads, scanClicks: state.scanClicks };
     });
+    expect(scanData.scanCacheReads.length).toBeGreaterThan(0);
+    const scanStart = Math.min(
+      ...scanData.scanCacheReads.map(({ time }) => time),
+    );
+    const scanEnd = Math.max(
+      ...scanData.scanCacheReads.map(({ time }) => time),
+    );
+    const scanWindow = scanData.scanClicks.filter(
+      (time) => time >= scanStart && time <= scanEnd,
+    ).length;
     logSummaries('C2', measurements);
     expect(scanWindow).toBeGreaterThan(0);
     expectAllMeasurementsUnder100Ms(measurements);
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('keeps the story document height stable while skipping off-screen rows', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness({
+    productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
+  });
+  seedStoryLayoutFixture(harness.consoleDataOutputDir);
+  try {
+    for (const viewport of [
+      { width: 412, height: 915 },
+      { width: 1280, height: 800 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
+      await page.locator('.console-tab', { hasText: 'Stories' }).click();
+      await expect(page.locator('.console-story-list-row')).toHaveCount(60);
+
+      const storyHeight = await readStoryScrollHeight(page, false);
+      const visibleStoryHeight = await readStoryScrollHeight(page, true);
+      expect(Math.abs(storyHeight - visibleStoryHeight)).toBeLessThanOrEqual(2);
+      const offscreenContentVisibilities =
+        await readOffscreenStoryContentVisibilities(page);
+      expect(offscreenContentVisibilities.length).toBeGreaterThan(0);
+      expect(
+        offscreenContentVisibilities.every((value) => value === 'auto'),
+      ).toBe(true);
+
+      await page.getByRole('switch', { name: 'Hide archived' }).click();
+      await expect(page.locator('.console-story-list-row')).toHaveCount(65);
+      const unhiddenStoryHeight = await readStoryScrollHeight(page, false);
+      const unhiddenVisibleStoryHeight = await readStoryScrollHeight(
+        page,
+        true,
+      );
+      expect(
+        Math.abs(unhiddenStoryHeight - unhiddenVisibleStoryHeight),
+      ).toBeLessThanOrEqual(2);
+      const unhiddenOffscreenContentVisibilities =
+        await readOffscreenStoryContentVisibilities(page);
+      expect(unhiddenOffscreenContentVisibilities.length).toBeGreaterThan(0);
+      expect(
+        unhiddenOffscreenContentVisibilities.every((value) => value === 'auto'),
+      ).toBe(true);
+    }
   } finally {
     await harness.stop();
   }

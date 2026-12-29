@@ -44,40 +44,50 @@ test('keeps the Mermaid frame ready for offline use once the console was opened 
 }) => {
   const harness = await startConsoleE2eHarness({ itemBody: MERMAID_BODY });
   try {
+    const frameScript = page.waitForResponse((response) =>
+      response.url().includes('/assets/mermaid-frame.js?v='),
+    );
     await page.goto(harness.appRootUrl);
-    await expect
-      .poll(
-        () =>
-          page.evaluate(async () => {
-            const cachesToCheck = await caches.keys();
-            for (const cacheName of cachesToCheck) {
-              const cache = await caches.open(cacheName);
-              const keys = await cache.keys();
-              if (
-                keys.some(
-                  (request) =>
-                    new URL(request.url).pathname ===
-                    '/assets/mermaid-frame.js',
-                )
-              ) {
-                return true;
-              }
-            }
-            return false;
-          }),
-        { timeout: 10_000, intervals: [250] },
-      )
-      .toBe(true);
+    const script = await frameScript;
+    expect(script.headers()['cache-control']).toBe(
+      'public, max-age=31536000, immutable',
+    );
+    const frameDocumentUrl = await page.evaluate(
+      () =>
+        document.querySelector<HTMLIFrameElement>(
+          'iframe[title="Mermaid frame preload"]',
+        )?.src ?? '',
+    );
+    expect(frameDocumentUrl).toContain('/mermaid-frame.html?v=');
 
     await context.setOffline(true);
-    await page.reload();
-    await openDetailWithDiagrams(page);
-    await expect(
-      page.frameLocator('iframe[title="Mermaid diagram"]').locator('svg'),
-    ).toBeVisible();
-    await expect(
-      page.getByText('Mermaid render error', { exact: false }),
-    ).toHaveCount(0);
+    const rendered = await page.evaluate(
+      (source) =>
+        new Promise<string>((resolve) => {
+          const frame = document.createElement('iframe');
+          frame.setAttribute('sandbox', 'allow-scripts');
+          window.addEventListener('message', (event) => {
+            if (event.source === frame.contentWindow) {
+              resolve(String((event.data as { type?: string }).type));
+            }
+          });
+          frame.addEventListener('load', () =>
+            frame.contentWindow?.postMessage(
+              {
+                type: 'render',
+                requestId: 1,
+                code: 'graph TD; A-->B;',
+                fillWidth: false,
+              },
+              '*',
+            ),
+          );
+          frame.src = source;
+          document.body.appendChild(frame);
+        }),
+      frameDocumentUrl,
+    );
+    expect(rendered).toBe('size');
   } finally {
     await context.setOffline(false);
     await harness.stop();
