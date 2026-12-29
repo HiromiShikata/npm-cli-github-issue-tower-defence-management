@@ -220,6 +220,213 @@ describe('RevertOrphanedPreparationUseCase', () => {
     );
   });
 
+  it('uses one local process listing for 100 listed Preparation workers', async () => {
+    const issues = Array.from({ length: 100 }, (_, index) =>
+      createMockIssue({
+        url: `https://github.com/example-org/example-repo/issues/${index + 1}`,
+        org: 'example-org',
+        repo: 'example-repo',
+        number: index + 1,
+        status: 'Preparation',
+      }),
+    );
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues,
+      cacheUsed: false,
+    });
+    const processTable = issues
+      .map((issue) => `claude-agent ${issue.url}`)
+      .join('\n');
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) => ({
+        stdout: program === 'ps' ? processTable : '',
+        stderr: '',
+        exitCode: 0,
+      }),
+    );
+
+    await useCase.run({
+      projectUrl: 'https://github.com/example-org/example-repo',
+      preparationProcessCheckCommand: 'pgrep -fa "[c]laude-agent.*{URL}"',
+      thresholdForAutoReject: 3,
+    });
+
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
+    expect(mockLocalCommandRunner.runCommand.mock.calls[0]).toEqual([
+      'ps',
+      ['-ww', '-eo', 'args='],
+    ]);
+    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('uses one local and one remote process listing for 100 shape D workers', async () => {
+    const issues = Array.from({ length: 100 }, (_, index) =>
+      createMockIssue({
+        url: `https://github.com/example-org/example-repo/issues/${index + 1}`,
+        org: 'example-org',
+        repo: 'example-repo',
+        number: index + 1,
+        status: 'Preparation',
+      }),
+    );
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues,
+      cacheUsed: false,
+    });
+    const processTable = issues
+      .map((issue) => `Take ownership of ${issue.url}`)
+      .join('\n');
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) => ({
+        stdout: program === 'ssh' ? processTable : '',
+        stderr: '',
+        exitCode: 0,
+      }),
+    );
+    const template = String.raw`u="{URL}"; pgrep -fa "Take ownership of $u" || ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -p 9922 worker@worker-host.example "pgrep -fa \"[T]ake ownership of $u([^0-9]|\\$)\""`;
+
+    await useCase.run({
+      projectUrl: 'https://github.com/example-org/example-repo',
+      preparationProcessCheckCommand: template,
+      thresholdForAutoReject: 3,
+    });
+
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(2);
+    expect(mockLocalCommandRunner.runCommand.mock.calls[0]).toEqual([
+      'ps',
+      ['-ww', '-eo', 'args='],
+    ]);
+    expect(mockLocalCommandRunner.runCommand.mock.calls[1]).toEqual([
+      'ssh',
+      [
+        '-o',
+        'BatchMode=yes',
+        '-o',
+        'ConnectTimeout=30',
+        '-o',
+        'ServerAliveInterval=5',
+        '-o',
+        'ServerAliveCountMax=2',
+        '-p',
+        '9922',
+        'worker@worker-host.example',
+        'ps -ww -eo args=',
+      ],
+    ]);
+    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('rechecks an unlisted worker with the configured command before reverting it', async () => {
+    const issue = createMockIssue({
+      url: 'https://github.com/example-org/example-repo/issues/101',
+      org: 'example-org',
+      repo: 'example-repo',
+      number: 101,
+      status: 'Preparation',
+    });
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [issue],
+      cacheUsed: false,
+    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) => ({
+        stdout: '',
+        stderr: '',
+        exitCode: program === 'ps' ? 0 : 1,
+      }),
+    );
+
+    await useCase.run({
+      projectUrl: 'https://github.com/example-org/example-repo',
+      preparationProcessCheckCommand: 'pgrep -fa "[c]laude-agent.*{URL}"',
+      thresholdForAutoReject: 3,
+    });
+
+    expect(
+      mockLocalCommandRunner.runCommand.mock.calls.map(([program]) => program),
+    ).toEqual(['ps', 'sh', 'ps']);
+    expect(mockIssueRepository.updateStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not revert a worker found by the recheck after it was absent from the listing', async () => {
+    const issue = createMockIssue({
+      url: 'https://github.com/example-org/example-repo/issues/102',
+      org: 'example-org',
+      repo: 'example-repo',
+      number: 102,
+      status: 'Preparation',
+    });
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [issue],
+      cacheUsed: false,
+    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) => ({
+        stdout: program === 'sh' ? '' : '',
+        stderr: '',
+        exitCode: program === 'sh' ? 0 : 0,
+      }),
+    );
+
+    await useCase.run({
+      projectUrl: 'https://github.com/example-org/example-repo',
+      preparationProcessCheckCommand: 'pgrep -fa "[c]laude-agent.*{URL}"',
+      thresholdForAutoReject: 3,
+    });
+
+    expect(
+      mockLocalCommandRunner.runCommand.mock.calls.map(([program]) => program),
+    ).toEqual(['ps', 'sh']);
+    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('runs an unrecognized custom command once per Preparation issue', async () => {
+    const issues = [
+      createMockIssue({
+        url: 'https://github.com/example-org/example-repo/issues/103',
+        org: 'example-org',
+        repo: 'example-repo',
+        number: 103,
+        status: 'Preparation',
+      }),
+      createMockIssue({
+        url: 'https://github.com/example-org/example-repo/issues/104',
+        org: 'example-org',
+        repo: 'example-repo',
+        number: 104,
+        status: 'Preparation',
+      }),
+    ];
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues,
+      cacheUsed: false,
+    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) => ({
+        stdout: '',
+        stderr: '',
+        exitCode: program === 'sh' ? 1 : 0,
+      }),
+    );
+
+    await useCase.run({
+      projectUrl: 'https://github.com/example-org/example-repo',
+      preparationProcessCheckCommand: 'custom-check --url {URL}',
+      thresholdForAutoReject: 3,
+    });
+
+    expect(
+      mockLocalCommandRunner.runCommand.mock.calls.filter(
+        ([program]) => program === 'sh',
+      ),
+    ).toHaveLength(2);
+  });
+
   it('should revert stuck-Preparation issue to Awaiting Workspace when check command exits non-zero and no agent report present', async () => {
     const stuckIssue = createMockIssue({
       url: 'https://github.com/user/repo/issues/10',
