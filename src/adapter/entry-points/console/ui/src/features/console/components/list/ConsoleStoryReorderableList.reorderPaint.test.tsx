@@ -176,11 +176,11 @@ describe('ConsoleStoryReorderableList reorder paint contract', () => {
       }),
     );
 
-    await waitFor(() =>
+    await waitFor(() => {
+      expect(rowNames(container)).toEqual(['Alpha', 'Bravo', 'Charlie']);
       expect(
         within(rowNamed(container, 'Alpha')).getByText('write failed'),
-      ).toBeInTheDocument(),
-    );
-    expect(rowNames(container)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+      ).toBeInTheDocument();
+    });
   });
 });
