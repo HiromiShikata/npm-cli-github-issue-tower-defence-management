@@ -1,10 +1,7 @@
 import { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
 
 export type WorkerProcessListingResult =
-  | 'checkCommandMatched'
-  | 'awLauncherListed'
-  | 'notListed'
-  | 'notEmulated';
+  'checkCommandMatched' | 'awLauncherListed' | 'notListed' | 'notEmulated';
 
 export type WorkerProcessSnapshot = {
   findWorker: (issueUrl: string) => Promise<WorkerProcessListingResult>;
@@ -227,7 +224,8 @@ export const createWorkerProcessSnapshot = (
           return null;
         }
       });
-      if (compiledPatterns.some((entry) => entry === null)) return 'notEmulated';
+      if (compiledPatterns.some((entry) => entry === null))
+        return 'notEmulated';
       const usablePatterns = compiledPatterns.filter(
         (entry): entry is CompiledPattern => entry !== null,
       );
