@@ -19,45 +19,63 @@ export type ConsoleStatusChangeProcessorDeps = {
 export const createConsoleStatusChangeProcessor = (
   deps: ConsoleStatusChangeProcessorDeps,
 ) => {
-  const pending = new Map<string, Promise<void>>();
+  const pending = new Map<
+    string,
+    { operation: Promise<void>; repeat: boolean }
+  >();
   const process = async (
     url: string,
     trigger: ConsoleStatusChangeTrigger,
   ): Promise<void> => {
-    const previous = pending.get(url);
-    if (previous !== undefined) await previous;
+    const existing = pending.get(url);
+    if (existing !== undefined) {
+      existing.repeat = true;
+      await existing.operation;
+      return;
+    }
+    const entry: { operation: Promise<void>; repeat: boolean } = {
+      operation: Promise.resolve(),
+      repeat: false,
+    };
     const operation = (async () => {
-      const started = deps.now();
-      const pjcode = await deps.resolvePjcodeOfUrl(url);
-      if (pjcode === null) {
-        deps.log(`status change dropped: unconfigured url ${url}`);
-        return;
-      }
-      if (deps.rateLimitPause.isPaused(pjcode)) return;
-      try {
-        const issue = await deps.readIssue(pjcode, url);
-        if (issue === null) await deps.writeIssue(pjcode, url, null);
-        else await deps.writeIssue(pjcode, url, issue);
-        const result = await deps.rewriteLists(pjcode);
-        deps.log(
-          `status change project=${pjcode} trigger=${trigger} durationMs=${deps.now() - started} ${result} requests=1`,
-        );
-      } catch (error) {
-        deps.rateLimitPause.recordFailure(pjcode, error);
-        const message =
-          error instanceof Error
-            ? error.message.replace(/token\s*[=:]\s*\S+/gi, 'token=[redacted]')
-            : 'unknown error';
-        deps.log(
-          `status change project=${pjcode} trigger=${trigger} failed ${message}`,
-        );
-      }
+      do {
+        entry.repeat = false;
+        const started = deps.now();
+        const pjcode = await deps.resolvePjcodeOfUrl(url);
+        if (pjcode === null) {
+          deps.log(`status change dropped: unconfigured url ${url}`);
+          return;
+        }
+        if (deps.rateLimitPause.isPaused(pjcode)) return;
+        try {
+          const issue = await deps.readIssue(pjcode, url);
+          if (issue === null) await deps.writeIssue(pjcode, url, null);
+          else await deps.writeIssue(pjcode, url, issue);
+          const result = await deps.rewriteLists(pjcode);
+          deps.log(
+            `status change project=${pjcode} trigger=${trigger} durationMs=${deps.now() - started} ${result} requests=1`,
+          );
+        } catch (error) {
+          deps.rateLimitPause.recordFailure(pjcode, error);
+          const message =
+            error instanceof Error
+              ? error.message.replace(
+                  /token\s*[=:]\s*\S+/gi,
+                  'token=[redacted]',
+                )
+              : 'unknown error';
+          deps.log(
+            `status change project=${pjcode} trigger=${trigger} durationMs=${deps.now() - started} skipped requests=1 failed ${message}`,
+          );
+        }
+      } while (entry.repeat);
     })();
-    pending.set(url, operation);
+    entry.operation = operation;
+    pending.set(url, entry);
     try {
       await operation;
     } finally {
-      if (pending.get(url) === operation) pending.delete(url);
+      if (pending.get(url) === entry) pending.delete(url);
     }
   };
   return {

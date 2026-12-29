@@ -59,11 +59,6 @@ import {
 import type { ConsoleTimeTrackingSelectionConfig } from '../cli/projectConfig';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import {
-  formatConsoleGeneratedAt,
-  writeConsoleLists,
-} from '../handlers/consoleListsWriter';
-import { readConsoleListsProjectSettings } from '../cli/consoleListsProjectSettings';
-import {
   resolveCacheDirectory,
   resolveTokenListJsonPath,
 } from '../handlers/OauthTokenSelectHandler';
@@ -184,8 +179,7 @@ import {
   CONSOLE_STATUS_CHANGE_PATH,
   parseStatusChangeUrls,
 } from './consoleStatusChangeApi';
-import { createConsoleStatusChangeProcessor } from './consoleStatusChangeProcessor';
-import { createConsoleGithubRateLimitPause } from './consoleGithubRateLimitPause';
+import { createConsoleStatusChangeWiring } from './consoleStatusChangeWiring';
 import {
   startConsoleStatusLabelSync,
   startConsoleStatusLabelSyncForProjects,
@@ -669,7 +663,14 @@ export type WebServerOptions = {
   projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
   projectIssuesCacheRepositoryResolver?: (
     pjcode: string,
-  ) => Pick<ProjectIssuesCacheRepository, 'read'>;
+  ) => Pick<
+    ProjectIssuesCacheRepository,
+    | 'read'
+    | 'readProject'
+    | 'replaceIssue'
+    | 'removeIssueByItemId'
+    | 'patchIssueFields'
+  >;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   consoleWebPush?: ConsoleWebPushOptions | null;
   consoleActionStoreDir?: string | null;
@@ -725,6 +726,7 @@ export type WebServerOptions = {
   ) => Promise<{ exitCode: number; output: string }>;
   hasOpenListStream?: (pjcode: string) => boolean;
   statusWatchFetch?: typeof fetch;
+  recordConsoleListRequest?: (pjcode: string) => void;
   statusChangeProcessor?: {
     submit: (urls: string[], trigger: 'api' | 'watch') => Promise<void>;
   };
@@ -2823,6 +2825,7 @@ const handleTokenedRequest = async (
         return;
       }
       const pjcode = consoleSyncSegments[1];
+      options.recordConsoleListRequest?.(pjcode);
       const sinceParameter = searchParams.get('since');
       const since = sinceParameter === null ? null : Number(sinceParameter);
       try {
@@ -3578,6 +3581,7 @@ export const createWebServer = (
     stopConsoleTimeTrackingSelectionSync: null,
     stopConsoleStatusLabelSync: null,
     stopConsoleListItemUpdateSync: null,
+    stopConsoleStatusWatch: null,
     consoleSyncService: options.consoleSyncService,
     consoleWebPushTimer: null,
   });
@@ -3595,6 +3599,7 @@ type WebServerResources = {
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
   stopConsoleStatusLabelSync: (() => void) | null;
   stopConsoleListItemUpdateSync: (() => void) | null;
+  stopConsoleStatusWatch: (() => void) | null;
   consoleSyncService: ConsoleSyncService;
   consoleWebPushTimer: NodeJS.Timeout | null;
 };
@@ -3840,108 +3845,20 @@ const startConsoleListItemUpdateSyncForWebServer = (
 export const startWebServer = async (
   options: StartWebServerOptions,
 ): Promise<http.Server> => {
-  if (
-    options.statusChangeProcessor === undefined &&
-    options.consoleDataOutputDir !== null
-  ) {
-    const cacheResolver = options.projectIssuesCacheRepositoryResolver as
-      ((pjcode: string) => ProjectIssuesCacheRepository) | undefined;
-    const issueResolver = options.resolveIssueRepository;
-    const processor = createConsoleStatusChangeProcessor({
-      resolvePjcodeOfUrl: async (url) => {
-        for (const pjcode of options.dashboardProjectNames) {
-          const cache = cacheResolver?.(pjcode);
-          const binding = await options.resolveProject?.(pjcode);
-          const cached =
-            binding === null || binding === undefined
-              ? null
-              : await cache?.read(binding.project.id);
-          if (cached?.issues.some((issue) => issue.url === url)) return pjcode;
-        }
-        const reference = extractRepositoryReference(url);
-        if (
-          reference !== null &&
-          options.dashboardProjectUrls !== null &&
-          options.dashboardProjectUrls !== undefined
-        ) {
-          const matched = Object.entries(options.dashboardProjectUrls).find(
-            ([, projectUrl]) =>
-              projectUrl.includes(`/orgs/${reference.owner}/`) ||
-              projectUrl.includes(`/users/${reference.owner}/`),
-          );
-          if (
-            matched !== undefined &&
-            (options.isPjcodeConfigured?.(matched[0]) ?? true)
-          )
-            return matched[0];
-        }
-        return null;
-      },
-      readIssue: async (pjcode, url) =>
-        issueResolver?.(url).getIssueByUrl(url, { bypassCache: true }) ?? null,
-      writeIssue: async (pjcode, url, issue) => {
-        const binding = await options.resolveProject?.(pjcode);
-        const cache = cacheResolver?.(pjcode);
-        if (binding === null || binding === undefined || cache === undefined)
-          return;
-        await cache.withLock(binding.project.id, async (session) => {
-          const current = await session.read();
-          if (current === null) return;
-          const issues = current.issues.filter(
-            (cachedIssue) => cachedIssue.url !== url,
-          );
-          if (issue !== null) {
-            const old = current.issues.find(
-              (cachedIssue) => cachedIssue.url === url,
-            );
-            issues.push(old === undefined ? issue : { ...old, ...issue });
-          }
-          await session.write({
-            ...current,
-            issues,
-            lastFetchedAt: new Date().toISOString(),
-          });
-        });
-      },
-      rewriteLists: async (pjcode) => {
-        const binding = await options.resolveProject?.(pjcode);
-        const cache = cacheResolver?.(pjcode);
-        if (binding === null || binding === undefined || cache === undefined)
-          return 'skipped';
-        const cached = await cache.read(binding.project.id);
-        if (cached === null) return 'skipped';
-        const settingsPath =
-          options.dashboardProjectConfigDirectory === undefined ||
-          options.dashboardProjectConfigDirectory === null
-            ? null
-            : path.join(
-                options.dashboardProjectConfigDirectory,
-                `${pjcode}.config.yaml`,
-              );
-        const settings =
-          settingsPath === null
-            ? null
-            : readConsoleListsProjectSettings(settingsPath);
-        if (settings === null || settings.manager === null) return 'skipped';
-        writeConsoleLists({
-          consoleDataOutputDir: options.consoleDataOutputDir,
-          pjcode,
-          assigneeLogin: settings.manager,
-          project: cached.project,
-          issues: cached.issues,
-          generatedAt: formatConsoleGeneratedAt(new Date(cached.lastFetchedAt)),
-          workflowBlockerStoryName: settings.workflowBlockerStoryName,
-          consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
-          urlOfStoryView: settings.urlOfStoryView,
-          defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
-        });
-        return 'wrote';
-      },
-      rateLimitPause: createConsoleGithubRateLimitPause(Date.now),
-      log: console.log,
-      now: Date.now,
+  let stopConsoleStatusWatch: (() => void) | null = null;
+  let statusChangeProcessor = options.statusChangeProcessor;
+  const recentListRequests = new Map<string, number>();
+  if (options.consoleDataOutputDir !== null) {
+    const wiring = createConsoleStatusChangeWiring({
+      ...options,
+      consoleDataOutputDir: options.consoleDataOutputDir,
+      hasOpenListStream: (pjcode) =>
+        (options.hasOpenListStream?.(pjcode) ?? false) ||
+        Date.now() - (recentListRequests.get(pjcode) ?? -Infinity) < 60_000,
     });
-    options.statusChangeProcessor = processor;
+    if (statusChangeProcessor === undefined)
+      statusChangeProcessor = wiring.processor;
+    stopConsoleStatusWatch = wiring.startWatch();
   }
   const listenHost =
     options.listenHost ??
@@ -3958,7 +3875,20 @@ export const startWebServer = async (
       directory: path.join(outboxDirectoryParent, 'attachment-outbox'),
     });
   }
-  const server = createWebServer(options);
+  const server = createWebServer(
+    statusChangeProcessor === options.statusChangeProcessor
+      ? {
+          ...options,
+          recordConsoleListRequest: (pjcode: string) =>
+            recentListRequests.set(pjcode, Date.now()),
+        }
+      : {
+          ...options,
+          statusChangeProcessor,
+          recordConsoleListRequest: (pjcode: string) =>
+            recentListRequests.set(pjcode, Date.now()),
+        },
+  );
   const retryContext = operationContextOf(options);
   if (
     retryContext?.attachmentOutbox !== undefined &&
@@ -4082,6 +4012,7 @@ export const startWebServer = async (
     stopConsoleTimeTrackingSelectionSync,
     stopConsoleStatusLabelSync,
     stopConsoleListItemUpdateSync,
+    stopConsoleStatusWatch,
     consoleSyncService: server.consoleSyncService,
     consoleWebPushTimer,
   });
@@ -4100,6 +4031,7 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
   resources?.stopConsoleTimeTrackingSelectionSync?.();
   resources?.stopConsoleStatusLabelSync?.();
   resources?.stopConsoleListItemUpdateSync?.();
+  resources?.stopConsoleStatusWatch?.();
   const closeServer = (target: http.Server | https.Server): Promise<void> =>
     new Promise((resolve, reject) => {
       target.close((error) => (error ? reject(error) : resolve()));

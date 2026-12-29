@@ -1,4 +1,10 @@
 import type { ConsoleGithubRateLimitPause } from './consoleGithubRateLimitPause';
+import {
+  AWAITING_OWNER_STATUS_NAME,
+  FAILED_PREPARATION_STATUS_NAME,
+  IN_TMUX_STATUS_NAME,
+  TODO_STATUS_NAME,
+} from '../../../domain/entities/WorkflowStatus';
 export type ConsoleStatusWatchItem = {
   url: string;
   itemId: string;
@@ -8,9 +14,7 @@ export type ConsoleStatusWatchItem = {
 export type ConsoleStatusWatchDeps = {
   listPjcodes: () => string[];
   hasOpenPage: (pjcode: string) => boolean;
-  resolveWatchTarget: (
-    pjcode: string,
-  ) => Promise<{
+  resolveWatchTarget: (pjcode: string) => Promise<{
     projectUrl: string;
     statusFieldId: string;
     token: string;
@@ -25,20 +29,17 @@ export type ConsoleStatusWatchDeps = {
   now: () => number;
 };
 const statuses = [
-  'Awaiting Owner',
-  'Failed Preparation',
-  'Todo by human',
-  'In Tmux by human',
+  AWAITING_OWNER_STATUS_NAME,
+  FAILED_PREPARATION_STATUS_NAME,
+  TODO_STATUS_NAME,
+  IN_TMUX_STATUS_NAME,
 ];
-const parseItems = (body: unknown): ConsoleStatusWatchItem[] => {
-  if (
-    typeof body !== 'object' ||
-    body === null ||
-    !('items' in body) ||
-    !Array.isArray(body.items)
-  )
-    return [];
-  return body.items.flatMap((item) => {
+const parseItems = (
+  body: unknown,
+  statusFieldId: string,
+): ConsoleStatusWatchItem[] => {
+  if (!Array.isArray(body)) return [];
+  return body.flatMap((item) => {
     if (
       typeof item !== 'object' ||
       item === null ||
@@ -57,7 +58,10 @@ const parseItems = (body: unknown): ConsoleStatusWatchItem[] => {
       'fields' in item && Array.isArray(item.fields) ? item.fields : [];
     const field = fields.find(
       (value: unknown) =>
-        typeof value === 'object' && value !== null && 'value' in value,
+        typeof value === 'object' &&
+        value !== null &&
+        'id' in value &&
+        value.id === statusFieldId,
     );
     const value =
       field && typeof field === 'object' && field !== null && 'value' in field
@@ -67,21 +71,26 @@ const parseItems = (body: unknown): ConsoleStatusWatchItem[] => {
       typeof value === 'object' &&
       value !== null &&
       'name' in value &&
-      typeof value.name === 'string'
-        ? value.name
+      typeof value.name === 'object' &&
+      value.name !== null &&
+      'raw' in value.name &&
+      typeof value.name.raw === 'string'
+        ? value.name.raw
         : null;
     return [
       {
         url: content.html_url,
         itemId: String(item.node_id),
         status,
-        isClosed: false,
+        isClosed: 'state' in content && content.state === 'CLOSED',
       },
     ];
   });
 };
 export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
   const etags = new Map<string, string>();
+  const nextLinks = new Map<string, string | null>();
+  const pageItems = new Map<string, ConsoleStatusWatchItem[]>();
   const lastRun = new Map<string, number>();
   const running = new Set<string>();
   const failed = new Set<string>();
@@ -91,6 +100,7 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
     const started = deps.now();
     let requests = 0;
     let failedRun = false;
+    let writeResult: 'wrote' | 'skipped' = 'skipped';
     try {
       const target = await deps.resolveWatchTarget(pjcode);
       if (target === null) return;
@@ -116,7 +126,8 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
         requests++;
         if (response.status === 304) {
           notModified++;
-          next = null;
+          all.push(...(pageItems.get(`${pjcode}:${page}`) ?? []));
+          next = nextLinks.get(`${pjcode}:${page}`) ?? null;
           page++;
           continue;
         }
@@ -129,15 +140,23 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
         }
         const nextTag = response.headers.get('etag');
         if (nextTag !== null) etags.set(`${pjcode}:${page}`, nextTag);
-        all.push(...parseItems(await response.json()));
+        const items = parseItems(await response.json(), target.statusFieldId);
+        pageItems.set(`${pjcode}:${page}`, items);
+        all.push(...items);
         const link: string = response.headers.get('link') ?? '';
         const match: RegExpMatchArray | null = link.match(
           /<([^>]+)>;\s*rel="next"/,
         );
         next = match?.[1] ?? null;
+        nextLinks.set(`${pjcode}:${page}`, next);
         page++;
       }
-      if (notModified === page && page > 0) return;
+      if (notModified === page && page > 0) {
+        deps.log(
+          `status watch project=${pjcode} trigger=watch durationMs=${deps.now() - started} skipped requests=${requests}`,
+        );
+        return;
+      }
       const byUrl = new Map(cached.map((item) => [item.url, item]));
       const current = new Map(all.map((item) => [item.url, item]));
       const reread: string[] = [];
@@ -156,22 +175,28 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
         await deps.rereadUrls(reread);
         unchanged = false;
       }
-      if (!unchanged) await deps.rewriteLists(pjcode);
+      if (!unchanged) writeResult = await deps.rewriteLists(pjcode);
       failed.delete(pjcode);
       if (notModified > 0)
         deps.log(`status watch 304 project=${pjcode} count=${notModified}`);
     } catch (error) {
       failedRun = true;
       failed.add(pjcode);
+      for (const key of etags.keys())
+        if (key.startsWith(`${pjcode}:`)) {
+          etags.delete(key);
+          nextLinks.delete(key);
+          pageItems.delete(key);
+        }
       deps.log(
-        `status watch project=${pjcode} failed ${error instanceof Error ? error.message : 'unknown error'}`,
+        `status watch project=${pjcode} trigger=watch durationMs=${deps.now() - started} skipped requests=${requests} failed ${(error instanceof Error ? error.message : 'unknown error').replace(/token\s*[=:]\s*\S+/gi, 'token=[redacted]')}`,
       );
     } finally {
       lastRun.set(pjcode, deps.now());
       running.delete(pjcode);
       if (!failedRun)
         deps.log(
-          `status watch project=${pjcode} durationMs=${deps.now() - started} requests=${requests}`,
+          `status watch project=${pjcode} trigger=watch durationMs=${deps.now() - started} ${writeResult} requests=${requests}`,
         );
     }
   };
@@ -192,8 +217,9 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
 export const startConsoleStatusWatch = (
   deps: ConsoleStatusWatchDeps,
 ): (() => void) => {
+  const watch = createConsoleStatusWatch(deps);
   const timer = setInterval(() => {
-    void createConsoleStatusWatch(deps).tick();
+    void watch.tick();
   }, 5_000);
   timer.unref();
   return () => clearInterval(timer);
