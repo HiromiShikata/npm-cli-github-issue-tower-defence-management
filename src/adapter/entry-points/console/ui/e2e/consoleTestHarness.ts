@@ -1138,17 +1138,24 @@ const waitForGithubWrite = async (
         delayMs: number;
         delayMsByMethod?: Record<string, number>;
         error?: Error;
-        order?: string[];
+        order?: ConsoleE2eGithubWrite[];
       }
     | undefined,
   method: string,
+  details: Omit<ConsoleE2eGithubWrite, 'method'> = {},
 ): Promise<void> => {
   if (control === undefined) return;
   await new Promise<void>((resolve) =>
     setTimeout(resolve, control.delayMsByMethod?.[method] ?? control.delayMs),
   );
   if (control.error !== undefined) throw control.error;
-  control.order?.push(method);
+  control.order?.push({ method, ...details });
+};
+
+export type ConsoleE2eGithubWrite = {
+  method: string;
+  issueUrl?: string;
+  body?: string;
 };
 
 const buildE2eCommentBodies = (
@@ -1216,7 +1223,7 @@ const createStubIssueRepository = (
     delayMs: number;
     delayMsByMethod?: Record<string, number>;
     error?: Error;
-    order?: string[];
+    order?: ConsoleE2eGithubWrite[];
   },
 ): IssueRepository => ({
   listRecentlyUpdatedIssues: async (_repositoryNameWithOwner, since) => {
@@ -1321,11 +1328,15 @@ const createStubIssueRepository = (
   updateNextActionHour: () => notImplemented('updateNextActionHour'),
   updateProjectTextField: () => notImplemented('updateProjectTextField'),
   updateStory: async (_project, issue, storyId): Promise<void> => {
-    await waitForGithubWrite(githubWriteControl, 'updateStory');
+    await waitForGithubWrite(githubWriteControl, 'updateStory', {
+      issueUrl: issue.url,
+    });
     setStoryCalls.push({ issueUrl: issue.url, storyOptionId: storyId });
   },
-  updateStatus: async (): Promise<void> => {
-    await waitForGithubWrite(githubWriteControl, 'updateStatus');
+  updateStatus: async (_project, issue): Promise<void> => {
+    await waitForGithubWrite(githubWriteControl, 'updateStatus', {
+      issueUrl: issue.url,
+    });
   },
   clearProjectField: () => notImplemented('clearProjectField'),
   replaceDependedIssueUrlField: () =>
@@ -1431,7 +1442,10 @@ const createStubIssueRepository = (
     url: string,
     body: string,
   ): Promise<IssueComment> => {
-    await waitForGithubWrite(githubWriteControl, 'createCommentByUrl');
+    await waitForGithubWrite(githubWriteControl, 'createCommentByUrl', {
+      issueUrl: url,
+      body,
+    });
     commentCalls.push({ url, body });
     return {
       id: commentCalls.length,
@@ -1782,7 +1796,7 @@ export type ConsoleE2eHarness = {
   requestChangesCalls: ConsoleE2eRequestChangesCall[];
   createIssueCalls: ConsoleE2eCreateIssueCall[];
   commentCalls: ConsoleE2eCommentCall[];
-  githubWriteOrder: string[];
+  githubWriteOrder: ConsoleE2eGithubWrite[];
   setGithubWriteError: (error: Error | undefined) => void;
   addServerComment: (body: string) => void;
   reorderStoryCalls: ConsoleE2eReorderStoryCall[];
@@ -2037,7 +2051,7 @@ export const startConsoleE2eHarness = async (options?: {
   const requestChangesCalls: ConsoleE2eRequestChangesCall[] = [];
   const createIssueCalls: ConsoleE2eCreateIssueCall[] = [];
   const commentCalls: ConsoleE2eCommentCall[] = [];
-  const githubWriteOrder: string[] = [];
+  const githubWriteOrder: ConsoleE2eGithubWrite[] = [];
   const githubWriteControl = {
     delayMs: options?.githubWriteDelayMs ?? 0,
     delayMsByMethod: options?.githubWriteDelayMsByMethod,

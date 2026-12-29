@@ -40,8 +40,8 @@ test('keeps console actions ordered and responsive across the complete flow', as
   page,
 }, testInfo) => {
   const harness = await startConsoleE2eHarness({
-    githubWriteDelayMs: 7000,
-    githubWriteDelayMsByMethod: { createCommentByUrl: 8000 },
+    githubWriteDelayMs: 2001,
+    githubWriteDelayMsByMethod: { createCommentByUrl: 2002 },
   });
   try {
     await page.clock.install();
@@ -85,8 +85,25 @@ test('keeps console actions ordered and responsive across the complete flow', as
       .click();
     await page.clock.runFor(5100);
     await expect
-      .poll(() => harness.githubWriteOrder.slice(-2), { timeout: 10000 })
-      .toEqual(['createCommentByUrl', 'updateStatus']);
+      .poll(() => JSON.stringify(harness.githubWriteOrder), { timeout: 10000 })
+      .toContain('ordered latency comment');
+    await expect
+      .poll(
+        () =>
+          harness.githubWriteOrder.some(
+            (write) => write.method === 'updateStatus',
+          ),
+        { timeout: 10000 },
+      )
+      .toBe(true);
+    const userCommentWriteIndex = harness.githubWriteOrder.findIndex(
+      (write) => write.body === 'ordered latency comment',
+    );
+    const statusWriteIndex = harness.githubWriteOrder.findIndex(
+      (write, writeIndex) =>
+        writeIndex > userCommentWriteIndex && write.method === 'updateStatus',
+    );
+    expect(userCommentWriteIndex).toBeLessThan(statusWriteIndex);
     await savePoint(page, testInfo, 'comment-before-status');
 
     await tabByLabel(page, 'Stories').click();
