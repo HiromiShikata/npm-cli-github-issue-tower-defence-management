@@ -217,6 +217,12 @@ const readIndentedDiffFence = (
   return { block: diffCodeBlock(code, `diff-${start}`), next: index + 1 };
 };
 
+const hasDiffBlock = (body: string): boolean =>
+  body
+    .replace(/\r/g, '')
+    .split('\n')
+    .some((line) => /^\s*```diff\s*$/.test(line));
+
 const markdown = (body: string): ReactNode => {
   const lines = body.replace(/\r/g, '').split('\n');
   const blocks: ReactNode[] = [];
@@ -426,7 +432,7 @@ const CommentPanel = ({
       </h2>
       {visible.map((comment) => (
         <article
-          className={`console-comment ${folded.latestComments.some((latest) => latest.commentId === comment.commentId) ? 'console-comment-latest' : ''}`}
+          className={`console-comment ${folded.latestComments.some((latest) => latest.commentId === comment.commentId) ? 'console-comment-latest' : ''}${hasDiffBlock(comment.body) ? ' console-comment-with-diff' : ''}`}
           key={comment.commentId}
         >
           <strong className="console-comment-author">{comment.author}</strong>

@@ -605,4 +605,14 @@
   .console-operation-bar button {
     flex: 1 1 auto;
   }
+  .console-comment.console-comment-with-diff {
+    flex-wrap: wrap;
+  }
+  .console-comment.console-comment-with-diff p {
+    flex: 1 0 100%;
+  }
+  .console-comment.console-comment-with-diff:not(.console-comment-latest) p {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
