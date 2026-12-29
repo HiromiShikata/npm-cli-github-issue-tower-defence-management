@@ -535,13 +535,43 @@ describe('createImageUrlMemo', () => {
       selectedMarkdowns.forEach((markdown, index) => {
         entries[markdown] = [`https://example.test/image-${index}`];
       });
-      noYieldCallLimit = Object.keys(entries).length + 65;
+      noYieldCallLimit = Object.keys(entries).length + 67;
 
+      const firstEntry = Object.entries(entries)[0];
+      if (firstEntry === undefined)
+        throw new Error('Entries should not be empty');
+      const [firstMarkdown, firstUrls] = firstEntry;
+      const originalStringify = JSON.stringify.bind(JSON);
+      const oneEntryLength = originalStringify({
+        [firstMarkdown]: firstUrls,
+      }).length;
+      const stringifyLengths: number[] = [];
+      const stringifyYieldCounts: number[] = [];
+      const stringifySpy = jest
+        .spyOn(JSON, 'stringify')
+        .mockImplementation((value, replacer, space) => {
+          const result = originalStringify(value, replacer, space);
+          stringifyLengths.push(result.length);
+          stringifyYieldCounts.push(yieldCount);
+          return result;
+        });
       const store = createCacheImageUrlMemoStore();
-      await store.save(entries);
+      try {
+        await store.save(entries);
+      } finally {
+        stringifySpy.mockRestore();
+      }
 
       expect(responses.size).toBe(1);
-      expect(yieldCount).toBeGreaterThan(1);
+      expect(stringifyLengths.length).toBeGreaterThan(1);
+      expect(
+        stringifyLengths.every((length) => length <= oneEntryLength * 2),
+      ).toBe(true);
+      expect(
+        stringifyYieldCounts
+          .slice(1)
+          .every((count, index) => count > stringifyYieldCounts[index]),
+      ).toBe(true);
 
       const reloadedStore = createCacheImageUrlMemoStore();
       await expect(reloadedStore.load()).resolves.toEqual(entries);
