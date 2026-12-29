@@ -1,7 +1,24 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
-import { startConsoleE2eHarness } from './consoleTestHarness';
+import {
+  type ConsoleE2eProductionScaleTaskDetailOptions,
+  getConsoleE2eProductionScaleTaskUrls,
+  startConsoleE2eHarness,
+} from './consoleTestHarness';
+
+const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
+  {
+    openItemCount: 405,
+    iceboxItemCount: 484,
+    doneItemCount: 355,
+    storyCount: 65,
+    imagesPerItem: 1,
+    bodyDelayMs: 0,
+    commentDelayMs: 0,
+    imageDelayMs: 0,
+    imageBytes: 256,
+  };
 
 const seedProject = (
   consoleDataOutputDir: string,
@@ -132,6 +149,39 @@ const installPressMeasurement = async (page: import('@playwright/test').Page) =>
       });
   });
 
+const taskImageUrls = (taskUrls: string[], imagesPerItem: number): string[] =>
+  taskUrls.flatMap((taskUrl) => {
+    const issueNumber = taskUrl.match(/\/(?:issues|pull)\/(\d+)$/)?.[1];
+    if (issueNumber === undefined) {
+      throw new Error(`Unexpected task URL: ${taskUrl}`);
+    }
+    return Array.from(
+      { length: imagesPerItem },
+      (_, index) =>
+        `https://github.com/user-attachments/assets/priority-${issueNumber}-${index}`,
+    );
+  });
+
+const readStoredResourceUrls = (
+  page: import('@playwright/test').Page,
+  cacheName: string,
+  endpoint: string,
+): Promise<string[]> =>
+  page.evaluate(
+    async ({ cacheName: requestedCacheName, endpoint: requestedEndpoint }) => {
+      const cache = await caches.open(requestedCacheName);
+      const keys = await cache.keys();
+      return keys
+        .filter(
+          (request) =>
+            new URL(request.url).pathname === requestedEndpoint,
+        )
+        .map((request) => new URL(request.url).searchParams.get('url'))
+        .filter((url): url is string => url !== null);
+    },
+    { cacheName, endpoint },
+  );
+
 const measurePress = async (
   page: import('@playwright/test').Page,
   storyName: string,
@@ -167,18 +217,15 @@ test('reorders production-sized story lists under the phone CPU budget', async (
   page,
   context,
 }) => {
+  const taskUrls = getConsoleE2eProductionScaleTaskUrls(
+    PRODUCTION_SCALE_TASK_DETAIL,
+  );
+  const imageUrls = taskImageUrls(
+    taskUrls,
+    PRODUCTION_SCALE_TASK_DETAIL.imagesPerItem,
+  );
   const harness = await startConsoleE2eHarness({
-    productionScaleTaskDetail: {
-      openItemCount: 405,
-      iceboxItemCount: 484,
-      doneItemCount: 355,
-      storyCount: 65,
-      imagesPerItem: 1,
-      bodyDelayMs: 0,
-      commentDelayMs: 0,
-      imageDelayMs: 0,
-      imageBytes: 256,
-    },
+    productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
   });
   try {
     seedProject(
@@ -188,7 +235,7 @@ test('reorders production-sized story lists under the phone CPU budget', async (
       177,
       'Second project',
     );
-    await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
+    await page.goto(harness.appUrl, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(
       async () => {
         const registration = await navigator.serviceWorker.ready;
@@ -202,41 +249,32 @@ test('reorders production-sized story lists under the phone CPU budget', async (
     );
     const storiesTab = page.locator('.console-tab', { hasText: 'Stories' });
     await expect(storiesTab).not.toHaveAttribute('aria-busy', 'true');
-    await storiesTab.click();
-    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
-    const readStoredCounts = () =>
-      page.evaluate(async () => {
-        const imageCache = await caches.open('console-image-v1');
-        const apiCache = await caches.open('console-api-v1');
-        const [imageKeys, apiKeys] = await Promise.all([
-          imageCache.keys(),
-          apiCache.keys(),
-        ]);
-        return {
-          imageCount: imageKeys.filter((request) =>
-            request.url.includes('/api/img'),
-          ).length,
-          bodyCount: apiKeys.filter((request) =>
-            request.url.includes('/api/itembody'),
-          ).length,
-        };
-      });
+    const readStoredCounts = async () => {
+      const [storedImageUrls, storedBodyUrls] = await Promise.all([
+        readStoredResourceUrls(page, 'console-image-v1', '/api/img'),
+        readStoredResourceUrls(page, 'console-api-v1', '/api/itembody'),
+      ]);
+      const storedImages = new Set(storedImageUrls);
+      const storedBodies = new Set(storedBodyUrls);
+      return {
+        imageCount: imageUrls.filter((url) => storedImages.has(url)).length,
+        bodyCount: taskUrls.filter((url) => storedBodies.has(url)).length,
+      };
+    };
     await expect
       .poll(
-        async () => (await readStoredCounts()).imageCount,
-        { timeout: 15_000, intervals: [100, 500, 1000] },
+        readStoredCounts,
+        { timeout: 45_000, intervals: [1000] },
       )
-      .toBeGreaterThan(0);
-    await expect
-      .poll(
-        async () => (await readStoredCounts()).bodyCount,
-        { timeout: 15_000, intervals: [100, 500, 1000] },
-      )
-      .toBeGreaterThan(0);
+      .toEqual({ imageCount: imageUrls.length, bodyCount: taskUrls.length });
     const storedCounts = await readStoredCounts();
+    expect(storedCounts.imageCount).toBe(imageUrls.length);
+    expect(storedCounts.bodyCount).toBe(taskUrls.length);
     console.log(
       `stored imageCount=${storedCounts.imageCount} bodyCount=${storedCounts.bodyCount} storyCount=65 itemCount=1309`,
     );
+    await storiesTab.click();
+    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
     const secondProjectResponse = page.waitForResponse((response) =>
       response.url().endsWith('/projects/beta/lists'),
     );
