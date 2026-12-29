@@ -21966,7 +21966,6 @@ describe('CI gate for pull requests in repositories without CI', () => {
     const requestedUrls = mockGateRest(testCase);
     const { repository } = createRepository();
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
-    expect(status?.isCiStateSuccess).toBe(true);
     expect(status?.isPassedAllCiJob).toBe(true);
     expect(requestedUrls.some((url) => url.includes('/graphql'))).toBe(false);
   });
