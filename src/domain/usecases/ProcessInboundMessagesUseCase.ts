@@ -566,7 +566,7 @@ export class ProcessInboundMessagesUseCase {
       CandidateTask[]
     >();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
-    const threadAnswerRequiresProcessedMark = new Set<string>();
+    const threadAnswerMessageKeys = new Set<string>();
     const pendingRetryMessageKeys =
       input.pendingRetryMessageKeys ?? new Set<string>();
     let searchRateLimitError: InboundSearchRateLimitError | null = null;
@@ -1013,7 +1013,7 @@ export class ProcessInboundMessagesUseCase {
                 continue;
               }
               answerRecorded = true;
-              threadAnswerRequiresProcessedMark.add(messageKey);
+              threadAnswerMessageKeys.add(messageKey);
             }
           }
           if (threadAnswer !== null && !answerRecorded) {
@@ -1027,12 +1027,7 @@ export class ProcessInboundMessagesUseCase {
               });
               continue;
             }
-            await input.onBeforeProcessedMark?.(
-              messageKey,
-              outcomesOfMessage(outcomes, messageKey),
-            );
-            await state.markProcessed([messageKey]);
-            notifyMessageSucceeded(messageKey);
+            threadAnswerMessageKeys.add(messageKey);
           }
         }
         if (isSkippedInboundMessage(message, input.project.skipLabelIds)) {
@@ -1285,6 +1280,7 @@ export class ProcessInboundMessagesUseCase {
             ownerReplyTaskUrlByThread,
             input.reserveNewTask,
             input.releaseNewTaskReservation,
+            threadAnswerMessageKeys,
             notifyMessageSucceeded,
             input.onTriageStarted,
             input.onTriageEnded,
@@ -1299,31 +1295,6 @@ export class ProcessInboundMessagesUseCase {
             taskUrlByRecordKey,
             () => earlierBatchesCompletion,
           );
-          for (const item of batch) {
-            const messageKey = inboundMessageKeyOf(item.message);
-            if (!threadAnswerRequiresProcessedMark.has(messageKey)) continue;
-            if (
-              outcomes.some(
-                (outcome) =>
-                  outcome.messageKey === messageKey &&
-                  (outcome.outcome === 'failed' ||
-                    outcome.outcome === 'rateLimited' ||
-                    outcome.outcome === 'searchRateLimited' ||
-                    outcome.outcome === 'unjudged'),
-              ) ||
-              (await state.isProcessed(messageKey))
-            ) {
-              threadAnswerRequiresProcessedMark.delete(messageKey);
-              continue;
-            }
-            await input.onBeforeProcessedMark?.(
-              messageKey,
-              outcomesOfMessage(outcomes, messageKey),
-            );
-            await state.markProcessed([messageKey]);
-            notifyMessageSucceeded(messageKey);
-            threadAnswerRequiresProcessedMark.delete(messageKey);
-          }
         } finally {
           releaseTurn();
         }
@@ -2799,6 +2770,7 @@ export class ProcessInboundMessagesUseCase {
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
+    threadAnswerMessageKeys: Set<string> = new Set(),
     notifyMessageSucceeded: (messageKey: string) => void = () => undefined,
     onTriageStarted: (messageKeys: string[]) => void = () => undefined,
     onTriageEnded: (messageKeys: string[]) => void = () => undefined,
@@ -2881,10 +2853,19 @@ export class ProcessInboundMessagesUseCase {
       onTriageEnded(triageMessageKeys);
     }
     if (unjudgedMessageIds.length > 0 && !skipUnjudgedRetry) {
+      const threadAnswerUnjudgedMessageIds = unjudgedMessageIds.filter(
+        (messageId) =>
+          aiItems.some(
+            (item) =>
+              item.message.messageId === messageId &&
+              threadAnswerMessageKeys.has(inboundMessageKeyOf(item.message)),
+          ),
+      );
       const unjudgedItems: InboundTriageBatchItem[] = [];
       for (const item of aiItems) {
         if (
           unjudgedMessageIds.includes(item.message.messageId) &&
+          !threadAnswerMessageKeys.has(inboundMessageKeyOf(item.message)) &&
           !(
             input.pendingRetryMessageKeys?.has(
               inboundMessageKeyOf(item.message),
@@ -2908,6 +2889,13 @@ export class ProcessInboundMessagesUseCase {
         }
         unjudgedMessageIds = [];
       } else {
+        for (const messageId of threadAnswerUnjudgedMessageIds) {
+          const item = aiItems.find(
+            (candidate) => candidate.message.messageId === messageId,
+          );
+          if (item !== undefined)
+            threadAnswerMessageKeys.delete(inboundMessageKeyOf(item.message));
+        }
         onTriageStarted(
           unjudgedItems.map((item) => inboundMessageKeyOf(item.message)),
         );
@@ -2932,7 +2920,10 @@ export class ProcessInboundMessagesUseCase {
           );
           judgements = [...judgements, ...retryResult.judgements];
           unjudgedMessageIds = [
-            ...new Set([...retryResult.unjudgedMessageIds]),
+            ...new Set([
+              ...retryResult.unjudgedMessageIds,
+              ...threadAnswerUnjudgedMessageIds,
+            ]),
           ];
         } catch (error) {
           const reason = errorReasonOf(error);
