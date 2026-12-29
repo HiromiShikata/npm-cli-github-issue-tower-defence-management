@@ -156,8 +156,8 @@ const unreachable: WorkerHostLivenessReading = {
 
 const record = (
   overrides: Partial<WorkerLaunchRecord> & { hostName?: string | null } = {},
-): WorkerLaunchRecord =>
-  ({
+): WorkerLaunchRecord => {
+  const base: WorkerLaunchRecord = {
     launchId: 'launch-1',
     issueUrl: ISSUE_URL,
     hostName: RUNNING_HOST.name,
@@ -165,8 +165,9 @@ const record = (
     launchedAt: new Date(NOW * 1000 - 3600 * 1000).toISOString(),
     oauthTokenName: 'token-a',
     settlement: null,
-    ...overrides,
-  }) as WorkerLaunchRecord;
+  };
+  return { ...base, ...overrides };
+};
 
 type Harness = {
   useCase: RevertOrphanedPreparationUseCase;

@@ -24,19 +24,9 @@ describe('FileSystemWorkerLaunchRecordRepository', () => {
       const repository = new FileSystemWorkerLaunchRecordRepository(
         path.join(root, 'worker-launches'),
       );
-      await repository.createRecord(record({ hostName: null as never }));
+      await repository.createRecord(record({ hostName: null }));
 
-      const recordLaunchHost = (
-        repository as unknown as {
-          recordLaunchHost: (
-            launchId: string,
-            hostName: string,
-            hostBootId: string,
-          ) => Promise<void>;
-        }
-      ).recordLaunchHost;
-      await recordLaunchHost.call(
-        repository,
+      await repository.recordLaunchHost(
         'launch-1',
         'worker-b',
         'boot-current',

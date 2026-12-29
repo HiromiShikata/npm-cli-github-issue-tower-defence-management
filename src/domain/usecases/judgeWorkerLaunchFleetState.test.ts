@@ -19,8 +19,8 @@ const STALE_THRESHOLD_SECONDS = 30 * 60;
 
 const record = (
   overrides: Partial<WorkerLaunchRecord> & { hostName?: string | null } = {},
-): WorkerLaunchRecord =>
-  ({
+): WorkerLaunchRecord => {
+  const base: WorkerLaunchRecord = {
     launchId: LAUNCH_ID,
     issueUrl: ISSUE_URL,
     hostName: HOST,
@@ -28,8 +28,9 @@ const record = (
     launchedAt: LAUNCHED_AT,
     oauthTokenName: 'token-a',
     settlement: null,
-    ...overrides,
-  }) as WorkerLaunchRecord;
+  };
+  return { ...base, ...overrides };
+};
 
 const awLaunch = (
   overrides: Partial<WorkerHostAwLaunch> = {},
