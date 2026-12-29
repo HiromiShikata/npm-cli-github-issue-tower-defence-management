@@ -67,7 +67,6 @@
         }
       ],
       "@semantic-release/release-notes-generator",
-      "@semantic-release/changelog",
       [
         "@semantic-release/npm",
         {
@@ -79,6 +78,14 @@
         "@semantic-release/exec",
         {
           "prepareCmd": "env -u GITHUB_TOKEN -u GH_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL sh -c 'npm run build:console-ui && node scripts/copyConsoleUiDist.mjs && node scripts/verifyConsoleUiDist.mjs'"
+        }
+      ],
+      [
+        "@semantic-release/github",
+        {
+          "successCommentCondition": false,
+          "failCommentCondition": false,
+          "releasedLabels": false
         }
       ]
     ],
@@ -93,9 +100,9 @@
     "@jest/globals": "^30.5.2",
     "@playwright/test": "1.66.1",
     "@radix-ui/react-slot": "^1.5.4",
-    "@semantic-release/changelog": "^8.0.0",
     "@semantic-release/commit-analyzer": "^14.0.0",
     "@semantic-release/exec": "8.0.1",
+    "@semantic-release/github": "^12.0.11",
     "@storybook/react-vite": "^11.0.7",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "10.4.2",
