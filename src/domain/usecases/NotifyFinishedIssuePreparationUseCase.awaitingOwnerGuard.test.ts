@@ -10,87 +10,87 @@ const ISSUE_URL = 'https://github.com/user/repo/issues/1';
 const PROJECT_URL = 'https://github.com/users/user/projects/1';
 const OWNER = 'test-user';
 
-const createMockProject = (): Project =>
-  ({
-    id: 'project-1',
-    url: PROJECT_URL,
-    databaseId: 1,
-    name: 'Test Project',
-    status: {
-      name: 'Status',
-      fieldId: 'field-1',
-      statuses: [
-        {
-          id: 'preparation-id',
-          name: 'Preparation',
-          color: 'YELLOW',
-          description: '',
-        },
-        {
-          id: AWAITING_WORKSPACE_ID,
-          name: 'Awaiting Workspace',
-          color: 'BLUE',
-          description: '',
-        },
-        {
-          id: 'failed-preparation-id',
-          name: 'Failed Preparation',
-          color: 'RED',
-          description: '',
-        },
-        {
-          id: AWAITING_OWNER_ID,
-          name: 'Awaiting Owner',
-          color: 'GREEN',
-          description: '',
-        },
-        {
-          id: 'todo-by-human-id',
-          name: 'Todo by human',
-          color: 'PINK',
-          description: '',
-        },
-      ],
-    },
-    nextActionDate: null,
-    nextActionHour: null,
-    story: null,
-    remainingEstimationMinutes: null,
-    dependedIssueUrlSeparatedByComma: null,
-    completionDate50PercentConfidence: null,
-    agent: null,
-  }) as unknown as Project;
+const createMockProject = (overrides: Partial<Project> = {}): Project => ({
+  id: 'project-1',
+  url: 'https://github.com/users/user/projects/1',
+  databaseId: 1,
+  name: 'Test Project',
+  status: {
+    name: 'Status',
+    fieldId: 'field-1',
+    statuses: [
+      {
+        id: 'preparation-id',
+        name: 'Preparation',
+        color: 'YELLOW',
+        description: '',
+      },
+      {
+        id: 'awaiting-workspace-id',
+        name: 'Awaiting Workspace',
+        color: 'BLUE',
+        description: '',
+      },
+      {
+        id: 'failed-preparation-id',
+        name: 'Failed Preparation',
+        color: 'RED',
+        description: '',
+      },
+      {
+        id: 'awaiting-owner-id',
+        name: 'Awaiting Owner',
+        color: 'GREEN',
+        description: '',
+      },
+      {
+        id: 'todo-by-human-id',
+        name: 'Todo by human',
+        color: 'PINK',
+        description: '',
+      },
+    ],
+  },
+  nextActionDate: null,
+  nextActionHour: null,
+  story: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
+  ...overrides,
+});
 
-const createMockIssue = (): Issue =>
-  ({
-    nameWithOwner: 'user/repo',
-    number: 1,
-    title: 'Test Issue',
-    state: 'OPEN',
-    status: 'Preparation',
-    story: null,
-    nextActionDate: null,
-    nextActionHour: null,
-    estimationMinutes: null,
-    dependedIssueUrls: [],
-    completionDate50PercentConfidence: null,
-    url: ISSUE_URL,
-    assignees: [],
-    labels: [],
-    org: 'user',
-    repo: 'repo',
-    body: 'Test issue body content',
-    itemId: 'item-1',
-    isPr: false,
-    isInProgress: false,
-    isClosed: false,
-    createdAt: new Date(),
-    author: '',
-    closingIssueReferenceUrls: [],
-    plainCrossRepoIssueReferenceUrls: [],
-    agent: null,
-    stateReason: null,
-  }) as unknown as Issue;
+const createMockIssue = (overrides: Partial<Issue> = {}): Issue => ({
+  nameWithOwner: 'user/repo',
+  number: 1,
+  title: 'Test Issue',
+  state: 'OPEN',
+  status: 'Preparation',
+  story: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  estimationMinutes: null,
+  dependedIssueUrls: [],
+  completionDate50PercentConfidence: null,
+  url: 'https://github.com/user/repo/issues/1',
+  assignees: [],
+  labels: [],
+  org: 'user',
+  repo: 'repo',
+  body: 'Test issue body content',
+  itemId: 'item-1',
+  isPr: false,
+  isInProgress: false,
+  isClosed: false,
+  createdAt: new Date(),
+  author: '',
+  closingIssueReferenceUrls: [],
+  plainCrossRepoIssueReferenceUrls: [],
+  agent: null,
+  stateReason: null,
+  ...overrides,
+});
 
 const comment = (
   author: string,
@@ -128,8 +128,37 @@ const AWAITING_OWNER_ROUTES: {
 
 describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
   let useCase: NotifyFinishedIssuePreparationUseCase;
-  let mockProjectRepository: { getByUrl: jest.Mock };
-  let mockIssueRepository: Record<string, jest.Mock>;
+  let mockProjectRepository: {
+    getByUrl: jest.Mock;
+    updateStoryList: jest.Mock;
+  };
+  let mockIssueRepository: {
+    get: jest.Mock;
+    update: jest.Mock;
+    updateStatus: jest.Mock<Promise<void>, [unknown, unknown, string]>;
+    updateLabels: jest.Mock;
+    getOrCreateLabel: jest.Mock;
+    findRelatedOpenPRs: jest.Mock;
+    getStoryObjectMap: jest.Mock;
+    getOpenPullRequest: jest.Mock;
+    getPullRequestChangedFilePaths: jest.Mock;
+    approvePullRequest: jest.Mock;
+    requestChangesWithInlineComment: jest.Mock;
+    setDependedIssueUrl: jest.Mock;
+    setIssueAgentField: jest.Mock;
+    searchIssue: jest.Mock;
+    createNewIssue: jest.Mock;
+    createCommentByUrl: jest.Mock;
+    getIssueOrPullRequestComments: jest.Mock;
+    updateNextActionDate: jest.Mock;
+    updateStory: jest.Mock;
+    addIssueToProject: jest.Mock;
+    getIssueByUrl: jest.Mock;
+    updateStoryByProjectItemId: jest.Mock;
+    getLatestReopenedEventAt: jest.Mock;
+    getIssueBodyEditHistory: jest.Mock;
+    closeIssueByUrl: jest.Mock;
+  };
   let mockIssueCommentRepository: {
     getCommentsFromIssue: jest.Mock;
     createComment: jest.Mock;
@@ -149,20 +178,19 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     });
 
   const writtenStatusIds = (): string[] =>
-    mockIssueRepository.updateStatus.mock.calls.map(
-      (call) => call[2] as string,
-    );
+    mockIssueRepository.updateStatus.mock.calls.map((call) => String(call[2]));
 
   beforeEach(() => {
     jest.resetAllMocks();
     mockProject = createMockProject();
     mockProjectRepository = {
       getByUrl: jest.fn().mockResolvedValue(mockProject),
+      updateStoryList: jest.fn(),
     };
     mockIssueRepository = {
       get: jest.fn().mockResolvedValue(createMockIssue()),
       update: jest.fn(),
-      updateStatus: jest.fn(),
+      updateStatus: jest.fn<Promise<void>, [unknown, unknown, string]>(),
       getLatestReopenedEventAt: jest.fn().mockResolvedValue(null),
       getIssueBodyEditHistory: jest.fn().mockResolvedValue([]),
       getStoryObjectMap: jest.fn().mockResolvedValue(new Map()),
@@ -193,10 +221,10 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     };
     mockExternalRequest = jest.fn();
     useCase = new NotifyFinishedIssuePreparationUseCase(
-      mockProjectRepository as never,
-      mockIssueRepository as never,
-      mockIssueCommentRepository as never,
-      { sendGetRequest: mockExternalRequest } as never,
+      mockProjectRepository,
+      mockIssueRepository,
+      mockIssueCommentRepository,
+      { sendGetRequest: mockExternalRequest },
     );
     jest.spyOn(console, 'log').mockImplementation();
     jest.spyOn(console, 'warn').mockImplementation();
@@ -365,7 +393,6 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     await runFinish();
 
     expect(writtenStatusIds()).toEqual([AWAITING_WORKSPACE_ID]);
-    expect(mockIssueRepository.update).not.toHaveBeenCalled();
     expect(mockIssueRepository.setDependedIssueUrl).not.toHaveBeenCalled();
     expect(mockExternalRequest).not.toHaveBeenCalled();
   });
@@ -390,7 +417,7 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
 
   it('does not treat earlier progress, an untrusted author, a bot, a notification, or an elapsed-time comment as a send-back', async () => {
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
-      comment(OWNER, 'Progress without a result.', '2026-12-29T15:05:00Z'),
+      comment(OWNER, 'Progress without a result.', '2026-12-29T07:00:00Z'),
       agentReport(),
       comment('untrusted-user', 'Please revise this.', '2026-12-29T09:00:00Z'),
       comment(

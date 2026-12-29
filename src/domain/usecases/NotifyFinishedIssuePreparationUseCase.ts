@@ -25,6 +25,7 @@ import {
   ConsoleTabName,
 } from './console/GenerateConsoleListsUseCase';
 import { Issue } from '../entities/Issue';
+import { Comment } from '../entities/Comment';
 import { Project } from '../entities/Project';
 import {
   CloseIssueAsRequest,
@@ -34,6 +35,7 @@ import { CloseIssueAsRequestApplier } from './CloseIssueAsRequestApplier';
 import { extractNeedOwnerConfirmationOrApproval } from './extractNeedOwnerConfirmationOrApproval';
 import { extractWorkflowError } from './extractWorkflowError';
 import {
+  findLastAgentReport,
   findLastAgentReportPostedSince,
   TRIAGER_AGENT_NAME,
 } from './findLastAgentReport';
@@ -53,7 +55,7 @@ import {
 } from './dependencyNotificationCommentHeads';
 import { isGitHubIssueUrl } from './isGitHubIssueUrl';
 import { TrustedAuthorCheck } from './isAgentComment';
-import { hasOwnerReplyAfterNewestAgentComment } from './hasOwnerReplyAfterNewestAgentComment';
+import { resolveAwaitingOwnerWrite } from './resolveAwaitingOwnerWrite';
 import { isOwnerAnswerComment } from './isOwnerAnswerComment';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import {
@@ -268,6 +270,8 @@ export class NotifyFinishedIssuePreparationUseCase {
       return;
     }
 
+    const statusAtRunStart = issue.status;
+
     const isTrustedAuthor = (author: string): boolean =>
       isAuthorAuthorizedForAutoStatusCheck(author, params.allowedIssueAuthors);
 
@@ -287,6 +291,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       await this.handleTransientFailureDeferral(
         issue,
         project,
+        statusAtRunStart,
         awaitingWorkspaceStatusOption,
         awaitingOwnerStatusOption,
         await this.isReactivationTriggerPending(issue, project),
@@ -300,6 +305,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       await this.handleRateLimitRejected(
         issue,
         project,
+        statusAtRunStart,
         awaitingWorkspaceStatusOption,
         awaitingOwnerStatusOption,
         await this.isReactivationTriggerPending(issue, project),
@@ -312,6 +318,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       await this.handlePromptTooLongOnResume(
         issue,
         project,
+        statusAtRunStart,
         awaitingWorkspaceStatusOption,
         awaitingOwnerStatusOption,
         await this.isReactivationTriggerPending(issue, project),
@@ -584,13 +591,20 @@ export class NotifyFinishedIssuePreparationUseCase {
         evaluatedAt: new Date(),
       })
     ) {
-      await this.writeAwaitingOwnerStatus(
-        project,
-        issue,
-        awaitingWorkspaceStatusOption,
-        awaitingOwnerStatusOption,
-        isTrustedAuthor,
-      );
+      if (
+        !(await this.writeAwaitingOwnerStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption,
+          awaitingOwnerStatusOption,
+          statusAtRunStart,
+          isTrustedAuthor,
+          lastAgentReport,
+          comments,
+        ))
+      ) {
+        return;
+      }
       await this.patchConsoleTab(issue);
       return;
     }
@@ -797,13 +811,20 @@ export class NotifyFinishedIssuePreparationUseCase {
     }
 
     if (needOwnerConfirmationOrApproval) {
-      await this.writeAwaitingOwnerStatus(
-        project,
-        issue,
-        awaitingWorkspaceStatusOption,
-        awaitingOwnerStatusOption,
-        isTrustedAuthor,
-      );
+      if (
+        !(await this.writeAwaitingOwnerStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption,
+          awaitingOwnerStatusOption,
+          statusAtRunStart,
+          isTrustedAuthor,
+          lastAgentReport,
+          comments,
+        ))
+      ) {
+        return;
+      }
       await this.patchConsoleTab(issue);
       return;
     }
@@ -845,13 +866,20 @@ export class NotifyFinishedIssuePreparationUseCase {
         approvedPrUrl,
         params.changeTargetPathAliases,
       );
-      await this.writeAwaitingOwnerStatus(
-        project,
-        issue,
-        awaitingWorkspaceStatusOption,
-        awaitingOwnerStatusOption,
-        isTrustedAuthor,
-      );
+      if (
+        !(await this.writeAwaitingOwnerStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption,
+          awaitingOwnerStatusOption,
+          statusAtRunStart,
+          isTrustedAuthor,
+          lastAgentReport,
+          comments,
+        ))
+      ) {
+        return;
+      }
       await this.patchConsoleTab(issue);
       await this.setDependedIssueUrlForAllOpenPRs(
         issue,
@@ -916,6 +944,7 @@ export class NotifyFinishedIssuePreparationUseCase {
   private handleTransientFailureDeferral = async (
     issue: Issue,
     project: Project,
+    statusAtRunStart: string | null,
     awaitingWorkspaceStatusOption: { id: string },
     awaitingOwnerStatusOption: { id: string },
     isTriggerPending: boolean,
@@ -938,13 +967,20 @@ export class NotifyFinishedIssuePreparationUseCase {
         evaluatedAt: new Date(),
       })
     ) {
-      await this.writeAwaitingOwnerStatus(
-        project,
-        issue,
-        awaitingWorkspaceStatusOption,
-        awaitingOwnerStatusOption,
-        isTrustedAuthor,
-      );
+      if (
+        !(await this.writeAwaitingOwnerStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption,
+          awaitingOwnerStatusOption,
+          statusAtRunStart,
+          isTrustedAuthor,
+          findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
+          comments,
+        ))
+      ) {
+        return;
+      }
       await this.patchConsoleTab(issue);
       return;
     }
@@ -972,6 +1008,7 @@ export class NotifyFinishedIssuePreparationUseCase {
   private handleRateLimitRejected = async (
     issue: Issue,
     project: Project,
+    statusAtRunStart: string | null,
     awaitingWorkspaceStatusOption: { id: string },
     awaitingOwnerStatusOption: { id: string },
     isTriggerPending: boolean,
@@ -993,13 +1030,20 @@ export class NotifyFinishedIssuePreparationUseCase {
         evaluatedAt: new Date(),
       })
     ) {
-      await this.writeAwaitingOwnerStatus(
-        project,
-        issue,
-        awaitingWorkspaceStatusOption,
-        awaitingOwnerStatusOption,
-        isTrustedAuthor,
-      );
+      if (
+        !(await this.writeAwaitingOwnerStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption,
+          awaitingOwnerStatusOption,
+          statusAtRunStart,
+          isTrustedAuthor,
+          findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
+          comments,
+        ))
+      ) {
+        return;
+      }
       await this.patchConsoleTab(issue);
       return;
     }
@@ -1020,6 +1064,7 @@ export class NotifyFinishedIssuePreparationUseCase {
   private handlePromptTooLongOnResume = async (
     issue: Issue,
     project: Project,
+    statusAtRunStart: string | null,
     awaitingWorkspaceStatusOption: { id: string },
     awaitingOwnerStatusOption: { id: string },
     isTriggerPending: boolean,
@@ -1041,13 +1086,20 @@ export class NotifyFinishedIssuePreparationUseCase {
         evaluatedAt: new Date(),
       })
     ) {
-      await this.writeAwaitingOwnerStatus(
-        project,
-        issue,
-        awaitingWorkspaceStatusOption,
-        awaitingOwnerStatusOption,
-        isTrustedAuthor,
-      );
+      if (
+        !(await this.writeAwaitingOwnerStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption,
+          awaitingOwnerStatusOption,
+          statusAtRunStart,
+          isTrustedAuthor,
+          findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
+          comments,
+        ))
+      ) {
+        return;
+      }
       await this.patchConsoleTab(issue);
       return;
     }
@@ -1315,14 +1367,30 @@ export class NotifyFinishedIssuePreparationUseCase {
     issue: Issue,
     awaitingWorkspaceStatusOption: { id: string },
     awaitingOwnerStatusOption: { id: string },
+    statusAtRunStart: string | null,
     isTrustedAuthor: TrustedAuthorCheck,
-  ): Promise<void> => {
-    const freshComments =
-      await this.issueCommentRepository.getCommentsFromIssue(issue);
-    if (hasOwnerReplyAfterNewestAgentComment(freshComments, isTrustedAuthor)) {
-      console.log(
-        `notifyFinishedIssuePreparation kept ${AWAITING_WORKSPACE_STATUS_NAME}: ${issue.url} has an owner reply after the report`,
-      );
+    decisionReport: Comment | null,
+    decisionComments: Comment[],
+  ): Promise<boolean> => {
+    const decision = await resolveAwaitingOwnerWrite({
+      issue,
+      project,
+      repositories: {
+        issueRepository: this.issueRepository,
+        issueCommentRepository: this.issueCommentRepository,
+      },
+      statusAtRunStart,
+      isTrustedAuthor,
+      decisionReport,
+      decisionComments,
+    });
+    if (decision === 'writeNothingBecauseStatusChanged') {
+      return false;
+    }
+    if (decision === 'keepAwaitingWorkspace') {
+      if (issue.status === AWAITING_WORKSPACE_STATUS_NAME) {
+        return false;
+      }
       issue.status = AWAITING_WORKSPACE_STATUS_NAME;
       await this.issueRepository.update(issue, project);
       await this.issueRepository.updateStatus(
@@ -1330,7 +1398,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         issue,
         awaitingWorkspaceStatusOption.id,
       );
-      return;
+      return false;
     }
     issue.status = AWAITING_OWNER_STATUS_NAME;
     await this.issueRepository.update(issue, project);
@@ -1339,6 +1407,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       issue,
       awaitingOwnerStatusOption.id,
     );
+    return true;
   };
 
   private patchConsoleTab = async (issue: Issue): Promise<void> => {

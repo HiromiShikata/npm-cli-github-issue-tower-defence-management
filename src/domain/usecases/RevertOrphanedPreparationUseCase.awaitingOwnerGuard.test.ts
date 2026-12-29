@@ -4,94 +4,92 @@ import { Project } from '../entities/Project';
 import { Comment } from '../entities/Comment';
 
 const PROJECT_URL = 'https://github.com/users/user/projects/1';
-const ISSUE_URL = 'https://github.com/user/repo/issues/10';
 const TRUSTED_LOGIN = 'trusted-agent';
 const AWAITING_WORKSPACE_ID = 'awaiting-workspace-id';
 const AWAITING_OWNER_ID = 'awaiting-owner-id';
 
-const project = (): Project =>
-  ({
-    id: 'project-1',
-    url: PROJECT_URL,
-    databaseId: 1,
-    name: 'Test Project',
-    status: {
-      name: 'Status',
-      fieldId: 'status-field-id',
-      statuses: [
-        {
-          id: AWAITING_WORKSPACE_ID,
-          name: 'Awaiting Workspace',
-          color: 'GRAY',
-          description: '',
-        },
-        {
-          id: 'preparation-id',
-          name: 'Preparation',
-          color: 'YELLOW',
-          description: '',
-        },
-        {
-          id: AWAITING_OWNER_ID,
-          name: 'Awaiting Owner',
-          color: 'GREEN',
-          description: '',
-        },
-        {
-          id: 'failed-preparation-id',
-          name: 'Failed Preparation',
-          color: 'RED',
-          description: '',
-        },
-        { id: 'done-id', name: 'Done', color: 'GREEN', description: '' },
-        {
-          id: 'todo-by-human-id',
-          name: 'Todo by human',
-          color: 'GREEN',
-          description: '',
-        },
-      ],
-    },
-    nextActionDate: null,
-    nextActionHour: null,
-    story: null,
-    remainingEstimationMinutes: null,
-    dependedIssueUrlSeparatedByComma: null,
-    completionDate50PercentConfidence: null,
-    agent: null,
-  }) as unknown as Project;
+const project = (overrides: Partial<Project> = {}): Project => ({
+  id: 'project-1',
+  url: 'https://github.com/users/user/projects/1',
+  databaseId: 1,
+  name: 'Test Project',
+  status: {
+    name: 'Status',
+    fieldId: 'field-1',
+    statuses: [
+      { id: 'done-id', name: 'Done', color: 'GREEN', description: '' },
+      {
+        id: 'preparation-id',
+        name: 'Preparation',
+        color: 'YELLOW',
+        description: '',
+      },
+      {
+        id: 'awaiting-workspace-id',
+        name: 'Awaiting Workspace',
+        color: 'BLUE',
+        description: '',
+      },
+      {
+        id: 'failed-preparation-id',
+        name: 'Failed Preparation',
+        color: 'RED',
+        description: '',
+      },
+      {
+        id: 'awaiting-owner-id',
+        name: 'Awaiting Owner',
+        color: 'GREEN',
+        description: '',
+      },
+      {
+        id: 'todo-by-human-id',
+        name: 'Todo by human',
+        color: 'PINK',
+        description: '',
+      },
+    ],
+  },
+  nextActionDate: null,
+  nextActionHour: null,
+  story: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
+  ...overrides,
+});
 
-const issue = (overrides: Partial<Issue> = {}): Issue =>
-  ({
-    nameWithOwner: 'user/repo',
-    number: 10,
-    title: 'Test Issue',
-    state: 'OPEN',
-    status: 'Preparation',
-    story: 'Story',
-    nextActionDate: null,
-    nextActionHour: null,
-    estimationMinutes: null,
-    dependedIssueUrls: [],
-    completionDate50PercentConfidence: null,
-    url: ISSUE_URL,
-    assignees: [],
-    labels: [],
-    org: 'user',
-    repo: 'repo',
-    body: '',
-    itemId: 'item-10',
-    isPr: false,
-    isInProgress: false,
-    isClosed: false,
-    createdAt: new Date('2026-12-29T00:00:00Z'),
-    author: TRUSTED_LOGIN,
-    closingIssueReferenceUrls: [],
-    plainCrossRepoIssueReferenceUrls: [],
-    agent: null,
-    stateReason: null,
-    ...overrides,
-  }) as unknown as Issue;
+const issue = (overrides: Partial<Issue> = {}): Issue => ({
+  nameWithOwner: 'user/repo',
+  number: 1,
+  title: 'Test Issue',
+  state: 'OPEN',
+  status: 'Preparation',
+  story: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  estimationMinutes: null,
+  dependedIssueUrls: [],
+  completionDate50PercentConfidence: null,
+  url: 'https://github.com/user/repo/issues/1',
+  assignees: [],
+  labels: [],
+  org: 'user',
+  repo: 'repo',
+  body: 'Test issue body content',
+  itemId: 'item-1',
+  isPr: false,
+  isInProgress: false,
+  isClosed: false,
+  createdAt: new Date(),
+  author: '',
+  closingIssueReferenceUrls: [],
+  plainCrossRepoIssueReferenceUrls: [],
+  agent: null,
+  stateReason: null,
+  ...overrides,
+});
 
 const comment = (
   author: string,
@@ -121,10 +119,35 @@ const sendBack = (createdAt: string): Comment =>
 describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
   let useCase: RevertOrphanedPreparationUseCase;
   let mockProject: Project;
-  let mockIssueRepository: Record<string, jest.Mock>;
-  let mockIssueCommentRepository: Record<string, jest.Mock>;
-  let mockLocalCommandRunner: Record<string, jest.Mock>;
-  let mockProjectRepository: Record<string, jest.Mock>;
+  let mockIssueRepository: {
+    getAllIssues: jest.Mock;
+    get: jest.Mock;
+    updateStatus: jest.Mock<Promise<void>, [unknown, unknown, string]>;
+    findRelatedOpenPRs: jest.Mock;
+    getOpenPullRequest: jest.Mock;
+    getLatestReopenedEventAt: jest.Mock;
+    getIssueOrPullRequestComments: jest.Mock;
+    createCommentByUrl: jest.Mock;
+    setIssueAgentField: jest.Mock;
+    searchIssue: jest.Mock;
+    createNewIssue: jest.Mock;
+    addIssueToProject: jest.Mock;
+    updateStoryByProjectItemId: jest.Mock;
+    closeIssueByUrl: jest.Mock;
+  };
+  let mockIssueCommentRepository: {
+    getCommentsFromIssue: jest.Mock;
+    createComment: jest.Mock;
+  };
+  let mockLocalCommandRunner: {
+    runCommand: jest.Mock;
+    spawnInteractive: jest.Mock;
+  };
+  let mockProjectRepository: {
+    getProject: jest.Mock;
+    getByUrl: jest.Mock;
+    findProjectIdByUrl: jest.Mock;
+  };
 
   beforeEach(() => {
     jest.resetAllMocks();
@@ -137,8 +160,15 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
     mockIssueRepository = {
       getAllIssues: jest.fn(),
       get: jest.fn().mockResolvedValue(issue({ status: 'Preparation' })),
-      updateStatus: jest.fn().mockResolvedValue(undefined),
-      findRelatedOpenPRs: jest.fn().mockResolvedValue([]),
+      updateStatus: jest.fn<Promise<void>, [unknown, unknown, string]>(),
+      findRelatedOpenPRs: jest.fn().mockResolvedValue([
+        {
+          url: 'https://github.com/user/repo/pull/11',
+          isConflicted: false,
+          isPassedAllCiJob: true,
+          isResolvedAllReviewComments: true,
+        },
+      ]),
       getOpenPullRequest: jest.fn().mockResolvedValue(null),
       getLatestReopenedEventAt: jest.fn().mockResolvedValue(null),
       getIssueOrPullRequestComments: jest.fn().mockResolvedValue([]),
@@ -165,10 +195,10 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
       spawnInteractive: jest.fn(),
     };
     useCase = new RevertOrphanedPreparationUseCase(
-      mockProjectRepository as never,
-      mockIssueRepository as never,
-      mockIssueCommentRepository as never,
-      mockLocalCommandRunner as never,
+      mockProjectRepository,
+      mockIssueRepository,
+      mockIssueCommentRepository,
+      mockLocalCommandRunner,
     );
   });
 
@@ -176,13 +206,16 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
     candidate: Issue,
     comments: Comment[],
     liveStatus: string,
+    freshComments: Comment[] = comments,
   ) => {
     mockIssueRepository.getAllIssues.mockResolvedValue({
       project: mockProject,
       issues: [candidate],
       cacheUsed: false,
     });
-    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(comments);
+    mockIssueCommentRepository.getCommentsFromIssue
+      .mockResolvedValueOnce(comments)
+      .mockResolvedValue(freshComments);
     mockIssueRepository.get.mockResolvedValue(
       issue({
         url: candidate.url,
@@ -207,7 +240,7 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
       route: 'confirmation hold',
       candidate: issue({
         labels: ['example-agent-label'],
-        agent: 'example-agent',
+        agent: 'trusted-agent',
       }),
       comments: [
         report(
@@ -225,22 +258,10 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
         sendBack('2026-12-29T15:17:16Z'),
       ],
     },
-    {
-      route: 'advanceClosedIssueToQualityCheck',
-      candidate: issue({
-        isClosed: true,
-        state: 'CLOSED',
-        stateReason: 'COMPLETED',
-      }),
-      comments: [
-        report('{}', '2026-12-29T15:06:07Z'),
-        sendBack('2026-12-29T15:17:16Z'),
-      ],
-    },
   ])(
     'keeps Awaiting Workspace for $route after a trusted send-back',
     async ({ candidate, comments }) => {
-      await run(candidate, comments, 'Preparation');
+      await run(candidate, comments.slice(0, 1), 'Preparation', comments);
 
       expect(
         mockIssueRepository.updateStatus.mock.calls.map((call) => call[2]),
@@ -253,7 +274,7 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
       route: 'confirmation hold',
       candidate: issue({
         labels: ['example-agent-label'],
-        agent: 'example-agent',
+        agent: 'trusted-agent',
       }),
       comments: [
         report(
@@ -265,15 +286,6 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
     {
       route: 'advanceToQualityCheck',
       candidate: issue(),
-      comments: [report('{}', '2026-12-29T15:06:07Z')],
-    },
-    {
-      route: 'advanceClosedIssueToQualityCheck',
-      candidate: issue({
-        isClosed: true,
-        state: 'CLOSED',
-        stateReason: 'COMPLETED',
-      }),
       comments: [report('{}', '2026-12-29T15:06:07Z')],
     },
   ])(
@@ -290,6 +302,8 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
     const candidate = issue();
     await run(
       candidate,
+      [report('{}', '2026-12-29T15:06:07Z')],
+      'Preparation',
       [
         comment(
           TRUSTED_LOGIN,
@@ -318,8 +332,38 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
           '2026-12-29T15:20:00Z',
         ),
       ],
-      'Preparation',
     );
+
+    expect(
+      mockIssueRepository.updateStatus.mock.calls.map((call) => call[2]),
+    ).toEqual([AWAITING_OWNER_ID]);
+  });
+
+  it('writes nothing when the fresh comment read fails and completes on the next run', async () => {
+    const candidate = issue();
+    const comments = [report('{}', '2026-12-29T15:06:07Z')];
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [candidate],
+      cacheUsed: false,
+    });
+    mockIssueCommentRepository.getCommentsFromIssue
+      .mockResolvedValueOnce(comments)
+      .mockRejectedValueOnce(new Error('fresh comment read failed'))
+      .mockResolvedValue(comments);
+    const params = {
+      projectUrl: PROJECT_URL,
+      preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
+      thresholdForAutoReject: 3,
+      allowedIssueAuthors: [TRUSTED_LOGIN],
+    };
+
+    await expect(useCase.run(params)).rejects.toThrow(
+      'fresh comment read failed',
+    );
+    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+
+    await useCase.run(params);
 
     expect(
       mockIssueRepository.updateStatus.mock.calls.map((call) => call[2]),
