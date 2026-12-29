@@ -764,11 +764,7 @@ export class StartPreparationUseCase {
         );
       }
       let result: { stdout: string; stderr: string; exitCode: number };
-      const launchId =
-        this.workerLaunchRecordRepository === null &&
-        this.workerLaunchHostAdmission === null
-          ? null
-          : randomUUID();
+      const launchId = randomUUID();
       let launchRecordCreated = false;
       try {
         if (launchId !== null) {
