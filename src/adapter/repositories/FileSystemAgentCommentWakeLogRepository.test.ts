@@ -91,4 +91,14 @@ describe('FileSystemAgentCommentWakeLogRepository', () => {
       kind: 'claimed',
     });
   });
+
+  it('throws on a wake log file with an unexpected shape and keeps the file', async () => {
+    const content = JSON.stringify({ wakes: [] });
+    fs.writeFileSync(filePath, content);
+
+    await expect(claim('comment-1', NOW)).rejects.toThrow(
+      `agent comment wake log has an unexpected shape: ${filePath}`,
+    );
+    expect(fs.readFileSync(filePath, 'utf-8')).toBe(content);
+  });
 });

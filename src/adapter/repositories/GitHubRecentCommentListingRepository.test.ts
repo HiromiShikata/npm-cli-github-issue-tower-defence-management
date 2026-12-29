@@ -140,4 +140,31 @@ describe('GitHubRecentCommentListingRepository', () => {
 
     expect(sent.map((request) => request.ifNoneMatch)).toEqual([null, null]);
   });
+
+  test.each([
+    {
+      entry: { updated_at: '2026-12-29T01:59:30Z' },
+      message: 'returned an entry without html_url or updated_at',
+    },
+    {
+      entry: { html_url: ISSUE_HTML_URL },
+      message: 'returned an entry without html_url or updated_at',
+    },
+    {
+      entry: { html_url: ISSUE_HTML_URL, updated_at: 'not a date' },
+      message: 'returned an invalid updated_at',
+    },
+  ])('a comment entry $entry throws', async ({ entry, message }) => {
+    const { fetchFn } = fakeFetchOf([
+      () => new Response(JSON.stringify([entry]), { status: 200 }),
+    ]);
+    const repository = new GitHubRecentCommentListingRepository(
+      'token',
+      fetchFn,
+    );
+
+    await expect(repository.listRecentComments(REPOSITORY)).rejects.toThrow(
+      `listing comments of ${REPOSITORY} ${message}`,
+    );
+  });
 });

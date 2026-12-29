@@ -386,7 +386,9 @@ describe('IssueAgentCommentWakeUseCase trigger exclusions', () => {
     };
     const issueCommentRepository = {
       getCommentsFromIssue: jest.fn(),
-      createComment: jest.fn().mockResolvedValue(undefined),
+      createComment: jest
+        .fn<Promise<void>, [Issue, string]>()
+        .mockResolvedValue(undefined),
     };
     return {
       issueRepository,
@@ -547,9 +549,10 @@ describe('IssueAgentCommentWakeUseCase wake claim', () => {
 
     await expect(run()).resolves.toEqual({ rateLimited: [] });
 
+    const anyCommentKey: unknown = expect.any(String);
     expect(wakeLog.claimWake).toHaveBeenCalledWith({
       issueUrl: ISSUE_URL,
-      commentKey: expect.any(String),
+      commentKey: anyCommentKey,
       atMs: NOW_MS,
     });
     expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);

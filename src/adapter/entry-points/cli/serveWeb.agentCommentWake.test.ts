@@ -115,6 +115,8 @@ describe('serveWeb agent comment wake', () => {
       'serveWeb',
       '--configFilePath',
       configFilePath,
+      '--dashboardProjectNames',
+      'console',
     ]);
   };
 
@@ -226,6 +228,23 @@ describe('serveWeb agent comment wake', () => {
       boardNames.push((await project.readBoard())?.project.name);
     }
     expect(boardNames).toEqual(['board of acme', 'board of globex']);
+  });
+
+  it('writes the failures of the project setup and of the running checks to the error output', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+    await serveWeb({
+      consoleProjects: { acme: projectUrlOf(2) },
+      consoleProjectConfigDirectory: projectConfigDirectory,
+    });
+    mockStartConsoleAgentCommentWake.mock.calls[0][0].logError(
+      'running check failed',
+    );
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining('[acme] agent comment wake check is not started'),
+    );
+    expect(errorSpy).toHaveBeenCalledWith('running check failed');
   });
 
   it('starts no check when the config has no console projects', async () => {
