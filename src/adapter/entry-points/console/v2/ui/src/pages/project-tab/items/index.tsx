@@ -2,7 +2,6 @@ import { useNavigate } from '@tanstack/react-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ItemTabList } from './adapter/presentation/ItemTabList';
 import { ItemTabUndoToast } from './adapter/presentation/ItemTabUndoToast';
-import { readShowExecutiveSummaryAndActionButton } from './adapter/repository/awaitingOwnerListSettings';
 import { useItemTabScreen } from './adapter/repository/useItemTabScreen';
 import { buildItemTabList, type ItemTabName } from './domain/itemTabList';
 
@@ -23,12 +22,11 @@ export const ItemTabPage = ({
     saveError,
     toast,
     hiddenProjectItemIds,
+    showSummaryAndAction,
     submit,
     undo,
     setToast,
   } = useItemTabScreen({ pjcode, screenUrl, tabName });
-  const showSummaryAndAction =
-    readShowExecutiveSummaryAndActionButton(localStorage);
   const handleItemSelect = useCallback(
     (projectItemId: string) =>
       void navigate({

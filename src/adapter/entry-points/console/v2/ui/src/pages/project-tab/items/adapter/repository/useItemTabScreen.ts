@@ -4,6 +4,7 @@ import { findAwaitingWorkspaceStatusOption } from '../../../../../domain/Project
 import type { ScreenData } from '../../../../../usecase/screenData';
 import { screenDataReadLatest } from '../../../../../usecase/screenDataReadLatest';
 import type { ItemTabName } from '../../domain/itemTabList';
+import { readShowExecutiveSummaryAndActionButton } from './awaitingOwnerListSettings';
 import {
   itemTabScreenLoad,
   itemTabScreenOk,
@@ -199,12 +200,16 @@ export const useItemTabScreen = ({
     }
   }, [clock, pjcode, screenUrl, store, tabName, toast]);
 
+  const showSummaryAndAction =
+    readShowExecutiveSummaryAndActionButton(localStorage);
+
   return {
     screen,
     error,
     toast,
     hiddenProjectItemIds,
     saveError,
+    showSummaryAndAction,
     submit,
     undo,
     setToast,

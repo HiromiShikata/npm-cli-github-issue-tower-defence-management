@@ -387,6 +387,7 @@ describe('item tab screen repository functions', () => {
       })),
     }));
 
+    vi.stubGlobal('localStorage', { getItem: () => null });
     try {
       const { useItemTabScreen } = await import('./useItemTabScreen');
       const renderHook = () => {
@@ -407,6 +408,7 @@ describe('item tab screen repository functions', () => {
       expect(afterUndo.screen).toBe(reloadedScreen);
       expect(afterUndo.saveError).toBeUndefined();
     } finally {
+      vi.unstubAllGlobals();
       vi.doUnmock('react');
       vi.doUnmock('./itemTabScreen');
       vi.resetModules();
