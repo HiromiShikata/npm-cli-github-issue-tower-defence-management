@@ -15,6 +15,7 @@ describe('useConsoleUnwrittenOperations', () => {
           id: 'operation-1',
           issueUrl: null,
           acceptedAt: '2026-12-29T00:00:00.000Z',
+          failed: true,
         },
       ])
       .mockRejectedValueOnce(new Error('temporary failure'));
@@ -33,6 +34,7 @@ describe('useConsoleUnwrittenOperations', () => {
         id: 'operation-1',
         issueUrl: null,
         acceptedAt: '2026-12-29T00:00:00.000Z',
+        failed: true,
       },
     ]);
 
@@ -46,6 +48,7 @@ describe('useConsoleUnwrittenOperations', () => {
         id: 'operation-1',
         issueUrl: null,
         acceptedAt: '2026-12-29T00:00:00.000Z',
+        failed: true,
       },
     ]);
     jest.useRealTimers();

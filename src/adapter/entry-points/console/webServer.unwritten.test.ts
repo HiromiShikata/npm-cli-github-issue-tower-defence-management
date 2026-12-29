@@ -134,6 +134,7 @@ describe('webServer unwritten operations endpoint', () => {
             id: expect.any(String),
             issueUrl: 'https://github.com/example/repository/issues/42',
             acceptedAt: expect.any(String),
+            failed: false,
           },
         ],
       });
@@ -256,7 +257,7 @@ describe('webServer unwritten operations endpoint', () => {
       expect(pressed.body).toEqual({ ok: true, queued: true });
       clock.mockReturnValue(acceptedAt + 61000);
       expect((await request(server, 'GET', '/api/unwritten')).body).toEqual({
-        operations: [expect.objectContaining({ issueUrl })],
+        operations: [expect.objectContaining({ issueUrl, failed: false })],
       });
       limited = false;
       clock.mockReturnValue(acceptedAt + 121000);
