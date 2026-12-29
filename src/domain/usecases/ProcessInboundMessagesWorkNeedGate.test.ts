@@ -1403,3 +1403,105 @@ describe('work-need gate: owner-domain sender identity is not a counterparty key
     ]);
   });
 });
+
+describe('work-need gate: relayed mailing-list sender is not a counterparty key', () => {
+  const relayedMessage = (
+    overrides: Partial<InboundMessage> = {},
+  ): InboundMessage => ({
+    ...message('m1'),
+    senderAddress: 'news-list@example-list.test',
+    senderDisplayName: 'Example Group via Example List',
+    subject: 'Sample subject',
+    body: 'Sample body',
+    ...overrides,
+  });
+  const ignoreReply = {
+    text: '{"workNeeded":false,"duty":"none","reason":"No work","category":"ignore"}',
+    inputTokens: 1,
+    outputTokens: 1,
+  };
+  const recordReply = {
+    text: '{"workNeeded":false,"duty":"Duty","reason":"Keep a record","category":"record"}',
+    inputTokens: 1,
+    outputTokens: 1,
+  };
+  const relayedSenderTerms = [
+    'news-list@example-list.test',
+    'example-list.test',
+    'Example Group via Example List',
+    'ExampleGroupviaExampleList',
+  ];
+  const listAddressInBodyTask = {
+    ...task,
+    issueUrl: 'https://example.com/issues/2',
+    title: 'Unrelated open task',
+    body: 'Mailing list contact: news-list@example-list.test',
+  };
+
+  it('ignores a no-work relayed message and does not comment on an open task that only names the list address or domain', async () => {
+    const fakes = fakesWith(ignoreReply);
+    fakes.mention.mockImplementation(async (_scope, text) =>
+      relayedSenderTerms.includes(text) ? [listAddressInBodyTask] : [],
+    );
+    const result = await run(fakes, true, [relayedMessage()]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.skippedRecords).toHaveLength(1);
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]);
+  });
+
+  it('records a no-work relayed message in the daily digest and does not comment on an open task that only names the list address or domain', async () => {
+    const digestTask = {
+      ...task,
+      issueUrl: 'https://example.com/issues/digest',
+      title: 'Digest',
+    };
+    const fakes = fakesWith(recordReply);
+    fakes.mention.mockImplementation(async (_scope, text) =>
+      relayedSenderTerms.includes(text) ? [listAddressInBodyTask] : [],
+    );
+    fakes.findDigest.mockResolvedValue(digestTask);
+    const result = await run(fakes, true, [relayedMessage()]);
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment.mock.calls[0]?.[0]).toBe(digestTask.issueUrl);
+    expect(result.outcomes[0]).toEqual({
+      messageKey: 'gmail:m1',
+      outcome: 'recordedToDigest',
+      issueUrl: digestTask.issueUrl,
+    });
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.triage).not.toHaveBeenCalled();
+  });
+
+  it('still records a relayed no-work message on the open task that shares its conversation ID', async () => {
+    const fakes = fakesWith(recordReply);
+    fakes.searchRecording.mockResolvedValue([task]);
+    fakes.mention.mockImplementation(async (_scope, text) =>
+      relayedSenderTerms.includes(text) ? [listAddressInBodyTask] : [],
+    );
+    await run(fakes, true, [relayedMessage()]);
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment.mock.calls[0]?.[0]).toBe(task.issueUrl);
+  });
+
+  it('keeps recording a no-work message from a direct sender on the open task that names its domain', async () => {
+    const fakes = fakesWith(recordReply);
+    const directTask = {
+      ...task,
+      body: 'Contact: example-partner.test',
+    };
+    fakes.mention.mockImplementation(async (_scope, text) =>
+      text === 'example-partner.test' ? [directTask] : [],
+    );
+    const result = await run(fakes, true, [
+      relayedMessage({
+        senderAddress: 'staff@example-partner.test',
+        senderDisplayName: 'Staff Member',
+      }),
+    ]);
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment.mock.calls[0]?.[0]).toBe(directTask.issueUrl);
+    expect(result.outcomes[0]?.outcome).toBe('threadMatchedNotWoken');
+  });
+});
