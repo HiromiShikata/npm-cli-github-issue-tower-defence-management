@@ -644,4 +644,36 @@ describe('ProjectItemDetailView', () => {
       }
     },
   );
+
+  it('colours removed and added lines of a diff block, also when it is indented in a list item', () => {
+    const body = [
+      '- sample item',
+      '  ```diff',
+      '  -old value',
+      '  +new value',
+      '   unchanged value',
+      '  ```',
+      '- next item',
+    ].join('\n');
+    const markup = renderToStaticMarkup(
+      <ProjectItemDetailView
+        screen={makeScreen({ body })}
+        projectItemId="item"
+        foldSettings={{ oldestCount: 2, latestCount: 2 }}
+        onSubmit={async () => true}
+        notice={null}
+      />,
+    );
+    const container = document.createElement('div');
+    container.innerHTML = markup;
+    const code = container.querySelector('li pre > code.language-diff');
+    expect(code?.textContent).toBe('-old value\n+new value\n unchanged value');
+    expect(
+      code?.querySelectorAll('.console-markdown-diff-line-removed'),
+    ).toHaveLength(1);
+    expect(
+      code?.querySelectorAll('.console-markdown-diff-line-added'),
+    ).toHaveLength(1);
+    expect(container.textContent).toContain('next item');
+  });
 });
