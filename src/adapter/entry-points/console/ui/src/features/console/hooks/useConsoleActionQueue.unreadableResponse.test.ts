@@ -20,8 +20,8 @@ jest.doMock('../lib/consoleItemDetailPrefetch', () => ({
 
 const { act, renderHook } = require('@testing-library/react');
 const { durableSubmitQueueStore } = require('../lib/durableSubmitQueueStore');
-const { ACTION_TOAST_DELAY_MS } = require('../logic/actionToast');
 const {
+  persistConsoleActionAndWait,
   setPersistedConsoleActionsForStory,
   whenPersistedWritesSettled,
 } = require('./consoleActionDelivery');
@@ -123,27 +123,6 @@ const mountQueue = (): { queue: () => ConsoleActionQueue } => {
   return { queue: () => result.current };
 };
 
-const enqueueTriageSubmit = (queue: () => ConsoleActionQueue): void => {
-  act(() => {
-    queue().enqueue({
-      message: triageSubmit.message,
-      color: triageSubmit.color,
-      offline: [triageSubmit],
-      commit: async () => {
-        const response = await fetch(TRIAGE_PATH, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(triageSubmit.requestBody),
-        });
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
-        }
-      },
-      advance: () => undefined,
-    });
-  });
-};
-
 describe('useConsoleActionQueue unreadable submit responses', () => {
   let originalFetch: typeof fetch;
 
@@ -163,11 +142,10 @@ describe('useConsoleActionQueue unreadable submit responses', () => {
 
   it('checks an unreadable HTTP 200 response and resends an unknown action while the replacement is pending', async () => {
     const { submitSends, actionStatusRequests } = installFetch();
+    await persistConsoleActionAndWait(triageSubmit);
     const { queue } = mountQueue();
     await settle();
-    enqueueTriageSubmit(queue);
-    await settle();
-    await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + SECOND_MS, 100);
+    await advanceByMs(SECOND_MS, 100);
 
     expect({
       actionStatusRequests,

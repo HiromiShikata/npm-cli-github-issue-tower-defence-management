@@ -1048,10 +1048,16 @@ const deliverConsoleActionRequest = async (
       throw new ConsoleSubmitConnectionCutError(message);
     throw new ConsoleNetworkError(message);
   }
-  clearUnansweredConsoleActionSend(action.id);
   onResponse(response.status);
   announceServerReachable(requestStartedAt);
-  const payload = await readResponsePayload(response).catch(() => null);
+  const payload = await readResponsePayload(response).catch(
+    (cause: unknown) => {
+      throw new ConsoleSubmitConnectionCutError(
+        cause instanceof Error ? cause.message : String(cause),
+      );
+    },
+  );
+  clearUnansweredConsoleActionSend(action.id);
   if (!response.ok) {
     const reason =
       typeof payload === 'object' && payload !== null && 'error' in payload
