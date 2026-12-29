@@ -587,8 +587,7 @@ describe('writeRemoteMachineStatus', () => {
       },
     ]);
     expect(
-      Date.parse(written.machines[0].capturedAt) / 1000 -
-        written.machines[0].runqueue!.epochSeconds,
+      Date.parse(written.machines[0].capturedAt) / 1000 - startEpochSeconds,
     ).toBeGreaterThan(5);
     expect(reportError).toHaveBeenCalledWith(
       'remote machine worker-b could not be measured: connection refused',

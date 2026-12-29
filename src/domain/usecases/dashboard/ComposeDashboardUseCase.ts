@@ -99,10 +99,6 @@ const PROJECT_COLUMNS: ProjectColumn[] = [
 ];
 
 const PROJECT_COLUMN_WIDTH = 2;
-const projectColumnWidth = (column: ProjectColumn): number =>
-  column.header === 'pp' ? 3 : PROJECT_COLUMN_WIDTH;
-const projectColumnCap = (column: ProjectColumn): number =>
-  column.header === 'pp' ? 999 : 99;
 
 const PREPARATION_COLUMN_WIDTH = 3;
 
@@ -396,7 +392,7 @@ export const formatProjectTotalLine = (
     return (
       ' ' +
       padStart(
-        String(Math.min(total, projectColumnCap(column))),
+        formatProjectColumnValue(column, total),
         projectColumnWidth(column),
       )
     );
@@ -418,7 +414,9 @@ export const formatProjectTotalLine = (
 export const formatProjectHeaderLine = (): string => {
   const head = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH) + 'pj';
   const columns = PROJECT_COLUMNS.map(
-    (column) => ' ' + padStart(column.header, projectColumnWidth(column)),
+    (column, index) =>
+      (index === 0 ? '' : ' ') +
+      padStart(column.header, projectColumnWidth(column)),
   ).join('');
   const storyColumns = STORY_COLOR_COLUMNS.map(
     (column) => ' ' + column.header,
@@ -454,8 +452,10 @@ export const formatProjectRowLine = (
     const cell =
       project.row === null
         ? '--'
-        : String(Math.min(project.row[column.key], projectColumnCap(column)));
-    return ' ' + padStart(cell, projectColumnWidth(column));
+        : formatProjectColumnValue(column, project.row[column.key]);
+    return (
+      (index === 0 ? '' : ' ') + padStart(cell, projectColumnWidth(column))
+    );
   }).join('');
   const storyColorCells = STORY_COLOR_COLUMNS.map((column) => {
     const cell =
