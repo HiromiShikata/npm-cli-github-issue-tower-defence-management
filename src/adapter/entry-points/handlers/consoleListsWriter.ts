@@ -17,6 +17,10 @@ import {
   resetDoneProjectItemIdsAcrossTabs,
 } from '../console/consoleDoneStore';
 import { CONSOLE_LIST_TAB_NAMES, isRecord } from '../console/consoleTabNames';
+import {
+  listConsoleOwnerMoves,
+  type ConsoleOwnerMove,
+} from '../console/consoleOwnerMoveStore';
 import { readConsoleTabListJson } from './FileSystemConsoleTabsRepository';
 
 export const CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS = 30 * 1000;
@@ -88,8 +92,17 @@ const writeJsonAtomic = (filePath: string, data: unknown): void => {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
   const tmpPath = `${filePath}.tmp.${process.pid}`;
-  fs.writeFileSync(tmpPath, JSON.stringify(data));
-  fs.renameSync(tmpPath, filePath);
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(data));
+    fs.renameSync(tmpPath, filePath);
+  } catch (error) {
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch (cleanupError) {
+      if (errorCode(cleanupError) !== 'ENOENT') throw cleanupError;
+    }
+    throw error;
+  }
 };
 
 const readItemIdsFromTabList = (listPath: string): string[] => {
@@ -242,10 +255,125 @@ const writeLists = (
   resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
 };
 
-export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
+const generatedAtMsOf = (generatedAt: string): number =>
+  Date.parse(generatedAt);
+
+const newestGeneratedAtMsOnDisk = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+): number | null => {
+  let newest: number | null = null;
+  for (const tab of CONSOLE_LIST_TAB_NAMES) {
+    const list = readTabListJson(
+      path.join(consoleDataOutputDir, pjcode, tab, 'list.json'),
+    );
+    if (list === null || typeof list.generatedAt !== 'string') continue;
+    const generatedAtMs = generatedAtMsOf(list.generatedAt);
+    if (
+      !Number.isNaN(generatedAtMs) &&
+      (newest === null || generatedAtMs > newest)
+    ) {
+      newest = generatedAtMs;
+    }
+  }
+  return newest;
+};
+
+const itemIdOf = (item: unknown): string | null => {
+  if (!isRecord(item)) return null;
+  if (typeof item.projectItemId === 'string') return item.projectItemId;
+  return typeof item.itemId === 'string' ? item.itemId : null;
+};
+
+const isConsoleListItem = (item: unknown): item is ConsoleListItem =>
+  isRecord(item) && itemIdOf(item) !== null;
+
+const filterMovedItems = (
+  lists: ConsoleLists,
+  moves: ConsoleOwnerMove[],
+  generatedAt: string,
+  consoleDataOutputDir: string,
+  pjcode: string,
+): ConsoleLists => {
+  const generatedAtMs = generatedAtMsOf(generatedAt);
+  const movedByTab = new Map<string, Set<string>>();
+  for (const move of moves) {
+    if (move.movedAtMs < generatedAtMs) continue;
+    for (const tab of move.tabs) {
+      const ids = movedByTab.get(tab) ?? new Set<string>();
+      ids.add(move.projectItemId);
+      movedByTab.set(tab, ids);
+    }
+  }
+  if (movedByTab.size === 0) return lists;
+  const removeItems = (items: ConsoleListItem[], tab: string) => {
+    const movedIds = movedByTab.get(tab);
+    return movedIds === undefined
+      ? items
+      : items.filter((item) => {
+          const itemId = itemIdOf(item);
+          return itemId === null || !movedIds.has(itemId);
+        });
+  };
+  const filtered: ConsoleLists = {
+    'workflow-blocker': {
+      ...lists['workflow-blocker'],
+      items: removeItems(lists['workflow-blocker'].items, 'workflow-blocker'),
+    },
+    prs: { ...lists.prs, items: removeItems(lists.prs.items, 'prs') },
+    'failed-preparation': {
+      ...lists['failed-preparation'],
+      items: removeItems(
+        lists['failed-preparation'].items,
+        'failed-preparation',
+      ),
+    },
+    'todo-by-human': {
+      ...lists['todo-by-human'],
+      items: removeItems(lists['todo-by-human'].items, 'todo-by-human'),
+    },
+    queued: {
+      ...lists.queued,
+      items: removeItems(lists.queued.items, 'queued'),
+    },
+    stories: {
+      ...lists.stories,
+      stories: lists.stories.stories.map((story) => ({
+        ...story,
+        items: removeItems(story.items, 'stories'),
+      })),
+    },
+  };
+  const existingQueued = readTabListJson(
+    path.join(consoleDataOutputDir, pjcode, 'queued', 'list.json'),
+  );
+  if (existingQueued !== null && Array.isArray(existingQueued.items)) {
+    const queuedIds = new Set(filtered.queued.items.map(itemIdOf));
+    const preservedQueuedItems = existingQueued.items.filter(
+      (item): item is ConsoleListItem => {
+        const itemId = itemIdOf(item);
+        return (
+          isConsoleListItem(item) &&
+          itemId !== null &&
+          movedByTab.get('queued')?.has(itemId) === true &&
+          !queuedIds.has(itemId)
+        );
+      },
+    );
+    filtered.queued = {
+      ...filtered.queued,
+      items: [...filtered.queued.items, ...preservedQueuedItems],
+    };
+  }
+  return filtered;
+};
+
+export const writeConsoleLists = (
+  params: ConsoleListsWriterParams,
+): boolean => {
   const { consoleDataOutputDir, pjcode, assigneeLogin } = params;
   if (!consoleDataOutputDir || !pjcode || !assigneeLogin) {
-    return;
+    return false;
   }
 
   const nowMs = params.nowMs ?? Date.now();
@@ -256,9 +384,34 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
 
   const generatedAt =
     params.generatedAt ?? formatConsoleGeneratedAt(new Date());
+  const normalizedIssues = params.issues.map((issue) => ({
+    ...issue,
+    assignees: Array.isArray(issue.assignees) ? issue.assignees : [],
+    labels: Array.isArray(issue.labels) ? issue.labels : [],
+    nextActionDate:
+      issue.nextActionDate instanceof Date ? issue.nextActionDate : null,
+    nextActionHour:
+      typeof issue.nextActionHour === 'number' ? issue.nextActionHour : null,
+    dependedIssueUrls: Array.isArray(issue.dependedIssueUrls)
+      ? issue.dependedIssueUrls
+      : [],
+    closingIssueReferenceUrls: Array.isArray(issue.closingIssueReferenceUrls)
+      ? issue.closingIssueReferenceUrls
+      : [],
+    plainCrossRepoIssueReferenceUrls: Array.isArray(
+      issue.plainCrossRepoIssueReferenceUrls,
+    )
+      ? issue.plainCrossRepoIssueReferenceUrls
+      : [],
+    body: typeof issue.body === 'string' ? issue.body : '',
+    createdAt: issue.createdAt instanceof Date ? issue.createdAt : new Date(0),
+    lastCommentBodies: Array.isArray(issue.lastCommentBodies)
+      ? issue.lastCommentBodies
+      : [],
+  }));
   const lists: ConsoleLists = new GenerateConsoleListsUseCase().run({
     project: params.project,
-    issues: params.issues,
+    issues: normalizedIssues,
     pjcode,
     assigneeLogin,
     generatedAt,
@@ -271,13 +424,30 @@ export const writeConsoleLists = (params: ConsoleListsWriterParams): void => {
   });
   const lockAcquired = acquireLock(lockPath);
   if (!lockAcquired) {
-    writeLists(consoleDataOutputDir, pjcode, lists);
-    return;
+    return false;
   }
 
   try {
+    const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
+      consoleDataOutputDir,
+      pjcode,
+    );
+    if (
+      newestGeneratedAtMs !== null &&
+      generatedAtMsOf(generatedAt) < newestGeneratedAtMs
+    ) {
+      return false;
+    }
+    const listsWithOwnerMoves = filterMovedItems(
+      lists,
+      listConsoleOwnerMoves(consoleDataOutputDir, pjcode),
+      generatedAt,
+      consoleDataOutputDir,
+      pjcode,
+    );
     recordNewlyClosedItems(consoleDataOutputDir, pjcode, params.issues, nowMs);
-    writeLists(consoleDataOutputDir, pjcode, lists);
+    writeLists(consoleDataOutputDir, pjcode, listsWithOwnerMoves);
+    return true;
   } finally {
     fs.unlinkSync(lockPath);
   }
