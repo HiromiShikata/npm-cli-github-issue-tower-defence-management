@@ -215,6 +215,28 @@ const issueWithDecodedNextActionDate = (issue: Issue): Issue => {
     : issue;
 };
 
+const cachedIssueDateKeys: readonly (keyof CachedIssueDateFields)[] = [
+  'nextActionDate',
+  'completionDate50PercentConfidence',
+  'createdAt',
+  'updatedAt',
+  'lastCommentUpdatedAt',
+  'statusEnteredAt',
+];
+
+const restoredCachedDateFields = (
+  issue: Issue,
+): Partial<CachedIssueDateFields> => {
+  const restored: Partial<CachedIssueDateFields> = {};
+  for (const key of cachedIssueDateKeys) {
+    const value: unknown = issue[key];
+    if (typeof value === 'string') {
+      Object.assign(restored, { [key]: readValidDate(value) });
+    }
+  }
+  return restored;
+};
+
 const pendingPatchItemId = (payload: unknown): string | null =>
   typeof payload === 'object' &&
   payload !== null &&
@@ -363,7 +385,10 @@ export class ProjectIssuesCacheRepository {
         lastFetchedAt: raw.lastFetchedAt,
         lastFullFetchAt: raw.lastFullFetchAt,
         project: raw.project,
-        issues: raw.issues,
+        issues: raw.issues.map((issue) => ({
+          ...issue,
+          ...restoredCachedDateFields(issue),
+        })),
         storyIssueUrlByOptionName: deserializeStoryIssueUrlByOptionName(raw),
         storyOptions: deserializeStoryOptions(raw),
         itemUpdatedAtByItemId: deserializeItemUpdatedAtByItemId(raw),
