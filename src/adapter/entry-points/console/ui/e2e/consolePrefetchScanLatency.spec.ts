@@ -65,8 +65,11 @@ const waitForCacheKeyCountToStabilize = async (
   }, cacheName);
 };
 
-const installMeasurement = async (page: Page): Promise<void> => {
-  await page.evaluate(() => {
+const installMeasurement = async (
+  page: Page,
+  storyListShownAt: number,
+): Promise<void> => {
+  await page.evaluate((shownAt) => {
     const state = window as unknown as {
       prefetchScanLongTasks: Array<{ startTime: number; duration: number }>;
       prefetchScanClicks: number[];
@@ -76,19 +79,20 @@ const installMeasurement = async (page: Page): Promise<void> => {
     state.prefetchScanClicks = [];
     state.prefetchScanObserver = new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) {
-        state.prefetchScanLongTasks.push({
-          startTime: entry.startTime,
-          duration: entry.duration,
-        });
+        entry.startTime >= shownAt &&
+          state.prefetchScanLongTasks.push({
+            startTime: entry.startTime,
+            duration: entry.duration,
+          });
       }
     });
-    state.prefetchScanObserver.observe({ type: 'longtask', buffered: false });
+    state.prefetchScanObserver.observe({ type: 'longtask', buffered: true });
     document.addEventListener(
       'click',
       (event) => state.prefetchScanClicks.push(event.timeStamp),
       true,
     );
-  });
+  }, storyListShownAt);
 };
 
 const measurePress = async (
@@ -141,7 +145,7 @@ const measurePress = async (
 };
 
 const readMeasurementAfterScanSettles = async (page: Page) =>
-  page.evaluate(async () => {
+  page.evaluate(async (pressCount) => {
     const state = window as unknown as {
       prefetchScanLongTasks: Array<{ startTime: number; duration: number }>;
       prefetchScanClicks: number[];
@@ -168,8 +172,9 @@ const readMeasurementAfterScanSettles = async (page: Page) =>
       (latest, task) => Math.max(latest, task.startTime + task.duration),
       0,
     );
-    const clickTimes = state.prefetchScanClicks.slice(-PRESS_COUNT);
+    const clickTimes = state.prefetchScanClicks.slice(-pressCount);
     return {
+      scanLongTaskCount: longTasks.length,
       scanLongestTaskMs: Math.max(...longTasks.map((task) => task.duration), 0),
       scanLongTaskTotalMs: longTasks.reduce(
         (total, task) => total + task.duration,
@@ -179,7 +184,7 @@ const readMeasurementAfterScanSettles = async (page: Page) =>
         (time) => time >= scanStart && time <= scanEnd,
       ).length,
     };
-  });
+  }, PRESS_COUNT);
 
 test('measures stored prefetch scan and story move latency after reload', async ({
   page,
@@ -216,7 +221,8 @@ test('measures stored prefetch scan and story move latency after reload', async 
     await expect(page.locator('.console-story-list-row')).toHaveCount(
       PRODUCTION_SCALE_TASK_DETAIL.storyCount,
     );
-    await installMeasurement(page);
+    const storyListShownAt = await page.evaluate(() => performance.now());
+    await installMeasurement(page, storyListShownAt);
 
     const pressResults: Array<{ paintMs: number; reordered: boolean }> = [];
     const storyName = 'Production scale story 33';
@@ -236,6 +242,7 @@ test('measures stored prefetch scan and story move latency after reload', async 
         (sample) => sample >= 100,
       ).length,
       scanLongestTaskMs: measurement.scanLongestTaskMs,
+      scanLongTaskCount: measurement.scanLongTaskCount,
       scanLongTaskTotalMs: measurement.scanLongTaskTotalMs,
       clickCountDuringScan: measurement.clickCountDuringScan,
       itemCount: ITEM_COUNT,
