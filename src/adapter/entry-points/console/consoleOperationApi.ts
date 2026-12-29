@@ -1655,14 +1655,25 @@ const handleReviewImpl = async (
       isReviewCommentSide(body.side)
         ? { line: body.line, side: body.side }
         : null;
-    await context
+    const pullRequestDetail = await context
       .resolveIssueRepository(prUrl)
-      .requestChangesWithInlineComment(
-        prUrl,
-        changedFilePath,
-        appendElapsedTimeIfRecordable(prUrl, commentBody, elapsedAction),
-        inlineCommentLocation,
-      );
+      .getPullRequestDetail(prUrl);
+    const requestChanges = () =>
+      context
+        .resolveIssueRepository(prUrl)
+        .requestChangesWithInlineComment(
+          prUrl,
+          changedFilePath,
+          appendElapsedTimeIfRecordable(prUrl, commentBody, elapsedAction),
+          inlineCommentLocation,
+        );
+    const ownerSeenHeadSha =
+      typeof pullRequestDetail?.headSha === 'string'
+        ? pullRequestDetail.headSha
+        : null;
+    await (ownerSeenHeadSha === null
+      ? requestChanges()
+      : runWithOwnerSeen({ headSha: ownerSeenHeadSha }, requestChanges));
     const failure = await runWithExpectedStatusAtActionTime(
       expectedStatusAtActionTime,
       () =>

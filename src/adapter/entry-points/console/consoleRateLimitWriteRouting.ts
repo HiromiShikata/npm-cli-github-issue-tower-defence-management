@@ -94,6 +94,7 @@ export type ReplayField = Exclude<
 export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
   approvePullRequest: 'headSha',
   mergePullRequest: 'headSha',
+  requestChangesWithInlineComment: 'headSha',
   updateStatus: 'status',
   updateIssueTitle: 'title',
   updateIssueBody: 'body',
@@ -104,6 +105,7 @@ export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
   updateStoryList: 'storyOptions',
   updateStoryOptionColor: 'storyOptions',
   closeIssueByUrl: 'state',
+  closePullRequest: 'state',
   reopenIssueByUrl: 'state',
   updateStory: 'story',
   updateNextActionDate: 'nextActionDate',
@@ -117,6 +119,7 @@ export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
 export type SkippedWriteRecord = {
   issueUrl: string | null;
   text: string;
+  retryAfter?: string;
 };
 
 export class SkippedWriteNotice extends Error {
@@ -410,7 +413,8 @@ export const createLiveIssueReplayGuard =
     if (field === undefined) return true;
     const operationSeenState =
       field === 'state'
-        ? item.method === 'closeIssueByUrl'
+        ? item.method === 'closeIssueByUrl' ||
+          item.method === 'closePullRequest'
           ? 'OPEN'
           : 'CLOSED'
         : undefined;

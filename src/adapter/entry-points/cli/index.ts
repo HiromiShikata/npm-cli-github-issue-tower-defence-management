@@ -2028,12 +2028,18 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
           }
           if (
             item.method === 'approvePullRequest' ||
-            item.method === 'mergePullRequest'
+            item.method === 'mergePullRequest' ||
+            item.method === 'closePullRequest' ||
+            item.method === 'requestChangesWithInlineComment'
           ) {
             const pullRequest = await repository.getPullRequestDetail(tokenKey);
             return pullRequest === null
               ? null
-              : { headSha: pullRequest.headSha ?? null };
+              : {
+                  ...(item.method === 'closePullRequest'
+                    ? { state: pullRequest.state ?? null }
+                    : { headSha: pullRequest.headSha ?? null }),
+                };
           }
           const issue = await repository.getIssueByUrl(
             issueUrlOfQueuedWrite(item) ?? item.tokenKey,

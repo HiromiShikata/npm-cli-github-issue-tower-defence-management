@@ -588,14 +588,22 @@ export const resendQueuedRateLimitWrites = async (params: {
   ): Promise<boolean> => {
     if (params.postSkippedWriteRecord === undefined) return false;
     try {
-      const recordToPost =
-        record.issueUrl === null &&
-        params.resolveSkippedWriteRecordTarget !== undefined
-          ? {
-              ...record,
-              issueUrl: await params.resolveSkippedWriteRecordTarget(item),
-            }
-          : record;
+      let recordToPost = record;
+      if (params.resolveSkippedWriteRecordTarget !== undefined) {
+        const issueUrl = await params.resolveSkippedWriteRecordTarget(item);
+        if (issueUrl === null) {
+          const retryAfter = new Date(
+            params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
+          ).toISOString();
+          params.queue.update({
+            ...item,
+            skipRecord: { ...record, issueUrl: null, retryAfter },
+          });
+          params.log(record.text);
+          return false;
+        }
+        recordToPost = { ...record, issueUrl };
+      }
       await params.postSkippedWriteRecord(recordToPost);
       return true;
     } catch (error) {
@@ -645,6 +653,12 @@ export const resendQueuedRateLimitWrites = async (params: {
       continue;
     }
     if (item.skipRecord !== undefined) {
+      if (
+        item.skipRecord.retryAfter !== undefined &&
+        new Date(item.skipRecord.retryAfter).getTime() > params.now().getTime()
+      ) {
+        continue;
+      }
       if (await postSkipRecord(item, item.skipRecord)) {
         removeLocally(item.id);
         params.log(
@@ -669,7 +683,12 @@ export const resendQueuedRateLimitWrites = async (params: {
           if (await postSkipRecord(item, error.record)) {
             removeLocally(item.id);
           } else {
-            params.queue.update({ ...item, skipRecord: error.record });
+            const currentItem = params.queue
+              .list()
+              .find((queuedItem) => queuedItem.id === item.id);
+            if (currentItem?.skipRecord?.retryAfter === undefined) {
+              params.queue.update({ ...item, skipRecord: error.record });
+            }
           }
           params.log(
             `[console-write-queue] id=${item.id} method=${item.method} skipped`,
