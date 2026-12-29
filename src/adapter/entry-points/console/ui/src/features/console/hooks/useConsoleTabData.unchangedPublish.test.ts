@@ -1,8 +1,8 @@
 import 'fake-indexeddb/auto';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
-import { writeStoredConsoleLists } from '../lib/consoleDeviceStore';
 import * as clientDiagnostics from '../lib/clientDiagnostics';
+import { writeStoredConsoleLists } from '../lib/consoleDeviceStore';
 import type { ConsoleStoredLists } from '../lib/consoleListSync';
 import {
   forgetInFlightConsoleListRequests,
