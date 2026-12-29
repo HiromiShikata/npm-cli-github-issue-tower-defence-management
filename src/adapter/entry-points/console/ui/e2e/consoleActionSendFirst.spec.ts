@@ -13,8 +13,8 @@ const openPriorityItem = async (
   page: import('@playwright/test').Page,
   harness: ConsoleE2eHarness,
 ): Promise<void> => {
-  await page.goto(harness.appRootUrl);
-  await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
+  await page.goto(harness.appUrl);
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
 };
 
@@ -54,7 +54,9 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
       .toBeGreaterThan(0);
 
     await page.locator('.console-composer-input').fill(ACTION_BODY);
-    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Comment & Awaiting Workspace' })
+      .click();
     const pressedAt = Date.now();
 
     const deadline = Date.now() + 60_000;
@@ -108,12 +110,11 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
     }
 
     await page.goto(harness.appUrl);
-    await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
     await expect(
       page.locator('.console-item-row', { hasText: ITEM_TITLE }),
     ).toHaveCount(0);
     await expect(
-      page.locator('.console-tab', { hasText: 'Workflow Blocker' }),
+      page.locator('.console-tab', { hasText: 'Awaiting Owner' }),
     ).toContainText('75');
     await page.screenshot({ path: 'test-results/send-first-reopened.png' });
 
@@ -139,11 +140,13 @@ test('keeps a held action hidden when a post-press snapshot still contains the i
   try {
     await openPriorityItem(page, harness);
     await page.locator('.console-composer-input').fill(ACTION_BODY);
-    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await page
+      .getByRole('button', { name: 'Comment & Awaiting Workspace' })
+      .click();
     const snapshotPath = path.join(
       harness.consoleDataOutputDir,
       'acme',
-      'workflow-blocker',
+      'prs',
       'list.json',
     );
     const snapshot = JSON.parse(fs.readFileSync(snapshotPath, 'utf8')) as {
@@ -153,13 +156,12 @@ test('keeps a held action hidden when a post-press snapshot still contains the i
     fs.writeFileSync(snapshotPath, JSON.stringify(snapshot));
 
     await page.reload();
-    await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
     await page.screenshot({ path: 'test-results/send-first-reopened.png' });
     await expect(
       page.locator('.console-item-row', { hasText: ITEM_TITLE }),
     ).toHaveCount(0);
     await expect(
-      page.locator('.console-tab', { hasText: 'Workflow Blocker' }),
+      page.locator('.console-tab', { hasText: 'Awaiting Owner' }),
     ).toContainText('75');
 
     harness.releaseHeldCommentPosts();
@@ -171,7 +173,6 @@ test('keeps a held action hidden when a post-press snapshot still contains the i
       )
       .toBe(1);
     await page.reload();
-    await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
     await expect(
       page.locator('.console-item-row', { hasText: ITEM_TITLE }),
     ).toHaveCount(0);
