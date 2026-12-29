@@ -1441,9 +1441,7 @@ describe('work-need gate: relayed mailing-list sender is not a counterparty key'
   it('ignores a no-work relayed message and does not comment on an open task that only names the list address or domain', async () => {
     const fakes = fakesWith(ignoreReply);
     fakes.mention.mockImplementation(async (_scope, text) =>
-      relayedSenderTerms.includes(text)
-        ? [listAddressInBodyTask]
-        : [],
+      relayedSenderTerms.includes(text) ? [listAddressInBodyTask] : [],
     );
     const result = await run(fakes, true, [relayedMessage()]);
     expect(fakes.comment).not.toHaveBeenCalled();
@@ -1461,9 +1459,7 @@ describe('work-need gate: relayed mailing-list sender is not a counterparty key'
     };
     const fakes = fakesWith(recordReply);
     fakes.mention.mockImplementation(async (_scope, text) =>
-      relayedSenderTerms.includes(text)
-        ? [listAddressInBodyTask]
-        : [],
+      relayedSenderTerms.includes(text) ? [listAddressInBodyTask] : [],
     );
     fakes.findDigest.mockResolvedValue(digestTask);
     const result = await run(fakes, true, [relayedMessage()]);
@@ -1482,9 +1478,7 @@ describe('work-need gate: relayed mailing-list sender is not a counterparty key'
     const fakes = fakesWith(recordReply);
     fakes.searchRecording.mockResolvedValue([task]);
     fakes.mention.mockImplementation(async (_scope, text) =>
-      relayedSenderTerms.includes(text)
-        ? [listAddressInBodyTask]
-        : [],
+      relayedSenderTerms.includes(text) ? [listAddressInBodyTask] : [],
     );
     await run(fakes, true, [relayedMessage()]);
     expect(fakes.comment).toHaveBeenCalledTimes(1);
