@@ -1,5 +1,7 @@
+import { randomUUID } from 'crypto';
 import type { ClaudeTokenUsage } from '../entities/ClaudeTokenUsage';
 import type { Issue } from '../entities/Issue';
+import type { WorkerLaunchRecordRepository } from './adapter-interfaces/WorkerLaunchRecordRepository';
 import {
   isOrganizationOwnedProjectUrl,
   type FieldOption,
@@ -164,7 +166,33 @@ export class StartPreparationUseCase {
     },
     private readonly workerHostName: string = 'unknown host',
     private readonly dispatchHostLoadRepository: DispatchHostLoadRepository | null = null,
+    private readonly workerLaunchRecordRepository: WorkerLaunchRecordRepository | null = null,
   ) {}
+
+  private createWorkerLaunchRecord = async (params: {
+    launchId: string;
+    issueUrl: string;
+    oauthTokenName: string | null;
+  }): Promise<void> => {
+    if (this.workerLaunchRecordRepository === null) return;
+    await this.workerLaunchRecordRepository.createRecord({
+      launchId: params.launchId,
+      issueUrl: params.issueUrl,
+      hostName: this.workerHostName,
+      hostBootId: null,
+      launchedAt: new Date().toISOString(),
+      oauthTokenName: params.oauthTokenName,
+      settlement: null,
+    });
+  };
+
+  private settleWorkerLaunchRecord = async (
+    launchId: string,
+    settlement: 'notStarted',
+  ): Promise<void> => {
+    if (this.workerLaunchRecordRepository === null) return;
+    await this.workerLaunchRecordRepository.settleRecord(launchId, settlement);
+  };
 
   private createCommentByUrlWithDedup = async (
     url: string,
@@ -1705,6 +1733,8 @@ export class StartPreparationUseCase {
           AW_CPU_LOAD_ADMITTED_HOSTS: cpuLoadAdmission.hostNames.join(' '),
         };
       }
+      const awLaunchId = randomUUID();
+      spawnEnv = { ...spawnEnv, AW_LAUNCH_ID: awLaunchId };
       startedInThisRunCount++;
       if (selectedTokenName !== null) {
         reservedInThisRunByToken[selectedTokenName] =
@@ -1712,7 +1742,16 @@ export class StartPreparationUseCase {
       }
       const launch = (async (): Promise<void> => {
         let spawnResult;
+        let workerLaunchRecordCreated = false;
         try {
+          if (this.workerLaunchRecordRepository !== null) {
+            await this.createWorkerLaunchRecord({
+              launchId: awLaunchId,
+              issueUrl: issue.url,
+              oauthTokenName: selectedTokenName,
+            });
+            workerLaunchRecordCreated = true;
+          }
           spawnResult = await this.localCommandRunner.runCommand(
             'aw',
             awArgs,
@@ -1729,10 +1768,16 @@ export class StartPreparationUseCase {
             reservedInThisRunByToken[selectedTokenName]--;
           }
           startedInThisRunCount--;
+          if (workerLaunchRecordCreated) {
+            await this.settleWorkerLaunchRecord(awLaunchId, 'notStarted');
+          }
           await revertToAwaitingWorkspace(`aw failed: ${String(error)}`);
           return;
         }
         if (spawnResult.exitCode !== 0) {
+          if (this.workerLaunchRecordRepository !== null) {
+            await this.settleWorkerLaunchRecord(awLaunchId, 'notStarted');
+          }
           if (
             spawnResult.exitCode ===
             AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED
