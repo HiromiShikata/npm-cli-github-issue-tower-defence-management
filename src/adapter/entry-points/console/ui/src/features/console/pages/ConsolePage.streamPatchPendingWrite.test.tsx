@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import {
   act,
   cleanup,
@@ -6,6 +7,8 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { IDBFactory } from 'fake-indexeddb';
+import { forgetInFlightConsoleListRequests } from '../hooks/useConsoleTabData';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { ConsolePage } from './ConsolePage';
 
@@ -14,6 +17,13 @@ jest.mock(
   () => ({ recoverUnsentCommentSends: jest.fn() }),
   { virtual: true },
 );
+
+jest.mock('../lib/consoleTimings', () => ({
+  ...jest.requireActual<typeof import('../lib/consoleTimings')>(
+    '../lib/consoleTimings',
+  ),
+  CONSOLE_LIST_STREAM_OPEN_DELAY_MS: 0,
+}));
 
 jest.mock('../lib/navigation', () => ({
   navigateReplace: jest.fn(),
@@ -59,25 +69,27 @@ const storiesTabFull = (names: string[], revision: number) => ({
   removedTabs: [],
   tabs: {
     stories: {
-      document: listDocument(names),
-      order: names.map(storyIdForName),
-      upserts: names.map((name) => ({
-        id: storyIdForName(name),
-        row: { ...storyEntry(name), openItemCount: 0 },
-      })),
+      document: {
+        ...listDocument(names),
+        stories: names.map((name) => storyEntry(name)),
+      },
+      upserts: [],
     },
   },
 });
 
-const storiesPatchFrame = (names: string[], revision: number): string =>
+const storiesPatchFrame = (
+  names: string[],
+  revision: number,
+  stories: Array<ReturnType<typeof storyEntry>>,
+): string =>
   `id: ${revision}\nevent: patch\ndata: ${JSON.stringify({
     revision,
     mode: 'delta',
     removedTabs: [],
     tabs: {
       stories: {
-        document: listDocument(names),
-        order: names.map(storyIdForName),
+        document: { ...listDocument(names), stories },
         upserts: [],
       },
     },
@@ -230,6 +242,8 @@ describe('ConsolePage stream patch frames and a pending story move', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     localStorage.clear();
+    globalThis.indexedDB = new IDBFactory();
+    forgetInFlightConsoleListRequests();
   });
 
   afterEach(() => {
@@ -256,15 +270,26 @@ describe('ConsolePage stream patch frames and a pending story move', () => {
     ]);
 
     await act(async () => {
-      streams[0].push(storiesPatchFrame(storyNames, 2));
+      streams[0].push(
+        storiesPatchFrame(storyNames, 2, [
+          storyEntry('Story Alpha'),
+          storyEntry('Story Beta'),
+          {
+            ...storyEntry('Story Gamma'),
+            storyName: 'Story Gamma Renamed',
+          },
+        ]),
+      );
       await Promise.resolve();
     });
     await flushTimers();
 
-    expect(visibleStoryNames(view.container)).toEqual([
-      'Story Beta',
-      'Story Alpha',
-      'Story Gamma',
-    ]);
+    await waitFor(() =>
+      expect(visibleStoryNames(view.container)).toEqual([
+        'Story Beta',
+        'Story Alpha',
+        'Story Gamma Renamed',
+      ]),
+    );
   });
 });

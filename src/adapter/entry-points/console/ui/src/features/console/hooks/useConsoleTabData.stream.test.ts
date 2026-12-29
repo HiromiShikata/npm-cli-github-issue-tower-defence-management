@@ -7,6 +7,13 @@ import {
   useConsoleTabData,
 } from './useConsoleTabData';
 
+jest.mock('../lib/consoleTimings', () => ({
+  ...jest.requireActual<typeof import('../lib/consoleTimings')>(
+    '../lib/consoleTimings',
+  ),
+  CONSOLE_LIST_STREAM_OPEN_DELAY_MS: 300,
+}));
+
 type OpenStream = {
   url: string;
   signal: AbortSignal;
@@ -204,6 +211,14 @@ describe('useConsoleTabData stream frames on the open page', () => {
         'item-3',
       ]),
     );
+  });
+
+  it('opens the stream only after the shown list has had time to load without it', async () => {
+    const { result } = renderHook(() => useConsoleTabData('acme'));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(streams.opened).toHaveLength(0);
+    await waitFor(() => expect(streams.opened).toHaveLength(1));
   });
 
   it('aborts the stream on unmount', async () => {

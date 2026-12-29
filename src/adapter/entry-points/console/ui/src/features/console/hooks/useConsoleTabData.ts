@@ -52,6 +52,7 @@ import {
 } from '../lib/consoleStoredListsMemory';
 import { takeConsoleStoredListsPreload } from '../lib/consoleStoredListsPreload';
 import {
+  CONSOLE_LIST_STREAM_OPEN_DELAY_MS,
   CONSOLE_LIST_READ_TIMEOUT_MS,
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
 } from '../lib/consoleTimings';
@@ -638,13 +639,11 @@ export const useConsoleTabData = (
       prefetchChangedTabs(stored, changedTabs);
     };
 
-    // The stream opens only after the first list response of this project has
-    // been applied, so the stream request never competes with a stalled list request.
-    let streamStarted = false;
+    // The stream opens a while after the first list response of this project, so
+    // the long-lived request leaves the network idle once the page has loaded.
+    let streamOpenTimer: ReturnType<typeof setTimeout> | null = null;
     const streamController = new AbortController();
-    const startListStream = (): void => {
-      if (streamStarted || cancelled) return;
-      streamStarted = true;
+    const openListStream = (): void => {
       const applyStreamPatch = async (body: unknown): Promise<void> => {
         const outcome = applyConsoleListStreamPatch({
           pjcode: activeProjectCode,
@@ -691,6 +690,13 @@ export const useConsoleTabData = (
         signal: streamController.signal,
       });
     };
+    const scheduleListStream = (): void => {
+      if (streamOpenTimer !== null) return;
+      streamOpenTimer = setTimeout(
+        openListStream,
+        CONSOLE_LIST_STREAM_OPEN_DELAY_MS,
+      );
+    };
 
     const showCachedLists = async (): Promise<void> => {
       const stored = await (
@@ -736,7 +742,7 @@ export const useConsoleTabData = (
           full,
         });
         if (cancelled) return;
-        startListStream();
+        scheduleListStream();
         const outcome = publish(
           snapshotsFromStored(applied.stored, false),
           applied.stored.revision,
@@ -821,6 +827,7 @@ export const useConsoleTabData = (
     return () => {
       cancelled = true;
       streamController.abort();
+      if (streamOpenTimer !== null) clearTimeout(streamOpenTimer);
       clearInterval(timer);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibilityChange);
