@@ -22,7 +22,7 @@ const contentSignature = (markdown: string): string => {
   for (let index = 0; index < markdown.length; index += 1) {
     hash = ((hash << 5) + hash + markdown.charCodeAt(index)) >>> 0;
   }
-  return `${markdown.length}:${hash.toString(36)}`;
+  return `v1:${markdown.length}:${hash.toString(36)}`;
 };
 
 const isImageUrlMemoEntries = (value: unknown): value is ImageUrlMemoEntries =>
@@ -140,6 +140,7 @@ export const createImageUrlMemo = (options: {
   let hydration: Promise<void> | null = null;
   let dirty = false;
   let persistence: Promise<void> | null = null;
+  let hasLegacyEntries = false;
 
   const rememberRecentSignature = (
     markdown: string,
@@ -175,6 +176,12 @@ export const createImageUrlMemo = (options: {
       .then((stored) => {
         for (const [signature, urls] of Object.entries(stored)) {
           entries.set(signature, urls);
+          if (
+            !/^v1:\d+:[0-9a-z]+$/.test(signature) &&
+            !/^\d+:[0-9a-z]+$/.test(signature)
+          ) {
+            hasLegacyEntries = true;
+          }
         }
         hydrated = true;
       })
@@ -193,10 +200,12 @@ export const createImageUrlMemo = (options: {
         rememberRecentSignature(markdown, signature);
       const existing = entries.get(signature);
       if (existing !== undefined) return markUsed(signature, existing);
-      for (const [storedSignature, storedUrls] of entries) {
-        if (storedSignature.endsWith(`:${markdown}`)) {
-          rememberRecentSignature(markdown, storedSignature);
-          return markUsed(storedSignature, storedUrls);
+      if (hasLegacyEntries) {
+        for (const [storedSignature, storedUrls] of entries) {
+          if (storedSignature.endsWith(`:${markdown}`)) {
+            rememberRecentSignature(markdown, storedSignature);
+            return markUsed(storedSignature, storedUrls);
+          }
         }
       }
       const urls = options.extract(markdown);
