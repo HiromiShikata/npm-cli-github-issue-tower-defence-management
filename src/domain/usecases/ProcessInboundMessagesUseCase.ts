@@ -3270,25 +3270,43 @@ export class ProcessInboundMessagesUseCase {
                   },
                 }
               : judgement;
+        const effectiveIssueUrl =
+          'destination' in effectiveJudgement &&
+          effectiveJudgement.destination.kind === 'existingTask'
+            ? effectiveJudgement.destination.issueUrl
+            : null;
         const declineCandidate =
           message.origin === 'calendarDecline'
             ? (candidateItem?.candidates ?? []).find(
                 (candidate) =>
-                  candidate.issueUrl === judgementIssueUrl &&
+                  candidate.issueUrl === effectiveIssueUrl &&
                   !isInboundDigestIssueTitle(candidate.title),
               )
             : undefined;
+        const declineSameEventIssueUrl =
+          message.origin === 'calendarDecline' &&
+          'destination' in judgement &&
+          judgement.destination.kind === 'sameEventMessage' &&
+          !(candidateItem?.candidates ?? []).some(
+            (candidate) =>
+              candidate.issueUrl === effectiveIssueUrl &&
+              isInboundDigestIssueTitle(candidate.title),
+          )
+            ? effectiveIssueUrl
+            : null;
+        const declineIssueUrl =
+          declineCandidate?.issueUrl ?? declineSameEventIssueUrl;
         const normalizedJudgement =
           message.origin === 'calendarDecline'
             ? {
                 messageId: message.messageId,
                 category: 'action' as const,
                 destination:
-                  declineCandidate === undefined
+                  declineIssueUrl === null
                     ? { kind: 'newTask' as const }
                     : {
                         kind: 'existingTask' as const,
-                        issueUrl: declineCandidate.issueUrl,
+                        issueUrl: declineIssueUrl,
                       },
               }
             : effectiveJudgement;
