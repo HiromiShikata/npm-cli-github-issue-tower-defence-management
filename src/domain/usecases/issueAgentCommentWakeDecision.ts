@@ -9,15 +9,12 @@ export type AgentCommentWakeSkipReason =
   | 'pullRequest'
   | 'statusNotTarget'
   | 'dependedIssueUrlSet'
-  | 'meetingPreparationAndRecord'
   | 'statusEnteredAtUnknown'
   | 'noAgentCommentAfterOwnerAction';
 
 export type AgentCommentWakeDecision =
   | { kind: 'wake'; triggeringComment: Comment }
   | { kind: 'skip'; reason: AgentCommentWakeSkipReason };
-
-const MEETING_PREPARATION_AND_RECORD_TITLE_MARKER = '面談の準備と記録:';
 
 const isOwnerActionComment = (
   comment: Comment,
@@ -54,9 +51,6 @@ export const agentCommentWakeDecisionOf = (params: {
     return skip('statusNotTarget');
   }
   if (issue.dependedIssueUrls.length > 0) return skip('dependedIssueUrlSet');
-  if (issue.title.includes(MEETING_PREPARATION_AND_RECORD_TITLE_MARKER)) {
-    return skip('meetingPreparationAndRecord');
-  }
   if (!issue.statusEnteredAt) return skip('statusEnteredAtUnknown');
 
   const thresholdMs = Math.max(
