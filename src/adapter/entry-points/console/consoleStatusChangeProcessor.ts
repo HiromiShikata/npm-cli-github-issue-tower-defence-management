@@ -23,6 +23,7 @@ export const createConsoleStatusChangeProcessor = (
     string,
     { operation: Promise<void>; repeat: boolean }
   >();
+  const projectRewrites = new Map<string, Promise<'wrote' | 'skipped'>>();
   const process = async (
     url: string,
     trigger: ConsoleStatusChangeTrigger,
@@ -41,7 +42,20 @@ export const createConsoleStatusChangeProcessor = (
       do {
         entry.repeat = false;
         const started = deps.now();
-        const pjcode = await deps.resolvePjcodeOfUrl(url);
+        let pjcode: string | null;
+        try {
+          pjcode = await deps.resolvePjcodeOfUrl(url);
+        } catch (error) {
+          const message =
+            error instanceof Error
+              ? error.message.replace(
+                  /token\s*[=:]\s*\S+/gi,
+                  'token=[redacted]',
+                )
+              : 'unknown error';
+          deps.log(`status change dropped: resolver failed ${message}`);
+          throw error;
+        }
         if (pjcode === null) {
           deps.log(`status change dropped: unconfigured url ${url}`);
           return;
@@ -51,7 +65,14 @@ export const createConsoleStatusChangeProcessor = (
           const issue = await deps.readIssue(pjcode, url);
           if (issue === null) await deps.writeIssue(pjcode, url, null);
           else await deps.writeIssue(pjcode, url, issue);
-          const result = await deps.rewriteLists(pjcode);
+          const previousRewrite =
+            projectRewrites.get(pjcode) ??
+            Promise.resolve<'wrote' | 'skipped'>('skipped');
+          const rewrite = previousRewrite.then(() => deps.rewriteLists(pjcode));
+          projectRewrites.set(pjcode, rewrite);
+          const result = await rewrite;
+          if (projectRewrites.get(pjcode) === rewrite)
+            projectRewrites.delete(pjcode);
           deps.log(
             `status change project=${pjcode} trigger=${trigger} durationMs=${deps.now() - started} ${result} requests=1`,
           );
@@ -82,8 +103,18 @@ export const createConsoleStatusChangeProcessor = (
     submit: async (
       urls: string[],
       trigger: ConsoleStatusChangeTrigger,
-    ): Promise<void> => {
-      await Promise.all(urls.map((url) => process(url, trigger)));
+    ): Promise<boolean> => {
+      const results = await Promise.all(
+        urls.map(async (url) => {
+          try {
+            await process(url, trigger);
+            return true;
+          } catch {
+            return false;
+          }
+        }),
+      );
+      return results.every(Boolean);
     },
   };
 };

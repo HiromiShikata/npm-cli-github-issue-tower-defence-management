@@ -42,12 +42,20 @@ export type ConsoleStatusChangeWiringOptions = {
     ((pjcode: string) => Promise<{ project: Project } | null>) | null;
   resolveProjectRepository?: ConsoleProjectRepositoryResolver | null;
   isPjcodeConfigured?: ((pjcode: string) => boolean) | null;
-  projectIssuesCacheRepositoryResolver?: ((pjcode: string) => Cache) | null;
+  projectIssuesCacheRepositoryResolver?: ((pjcode: string) => ReadCache) | null;
   updateProjectCacheEntry?: ((pjcode: string, project: Project) => void) | null;
   hasOpenListStream?: (pjcode: string) => boolean;
   statusWatchFetch?: typeof fetch;
   log?: (message: string) => void;
 };
+
+type ReadCache = Pick<ProjectIssuesCacheRepository, 'read'>;
+
+const isWritableCache = (cache: ReadCache): cache is Cache =>
+  'readProject' in cache &&
+  'replaceIssue' in cache &&
+  'removeIssueByItemId' in cache &&
+  'patchIssueFields' in cache;
 
 const configured = (
   options: ConsoleStatusChangeWiringOptions,
@@ -63,7 +71,8 @@ export const createConsoleStatusChangeWiring = (
 } => {
   const cacheFor = (pjcode: string): Cache | null => {
     if (!configured(options, pjcode)) return null;
-    return options.projectIssuesCacheRepositoryResolver?.(pjcode) ?? null;
+    const cache = options.projectIssuesCacheRepositoryResolver?.(pjcode);
+    return cache !== undefined && isWritableCache(cache) ? cache : null;
   };
   const projectFor = async (pjcode: string): Promise<Project | null> =>
     (await options.resolveProject?.(pjcode))?.project ?? null;
