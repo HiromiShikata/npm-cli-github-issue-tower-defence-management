@@ -513,11 +513,7 @@ export class ServeInboundMessagesUseCase {
             currentSuccessTime !== cycleSuccessTime.value
           )
             return {};
-          if (
-            source !== 'gmail' ||
-            !cycleProcessingFailed.value ||
-            cyclePersistedIngestFailure.value
-          )
+          if (source !== 'gmail' || cyclePersistedIngestFailure.value)
             return source === 'gmail'
               ? { gmailLastSuccessAtIso: initialSuccessTime }
               : { chatLastSuccessAtIso: initialSuccessTime };
@@ -526,6 +522,11 @@ export class ServeInboundMessagesUseCase {
               .filter((retry) => !cycleFinishedMessageIds.has(retry.messageId))
               .map((retry) => [retry.messageId, retry]),
           );
+          if (!cycleProcessingFailed.value)
+            return {
+              gmailLastSuccessAtIso: initialSuccessTime,
+              gmailPendingRetries: [...pendingRetries.values()],
+            };
           const firstFailedAtIso = this.d.clock.nowIso();
           for (const messageId of cycleMessageIds) {
             if (cycleFinishedMessageIds.has(messageId)) continue;
@@ -737,9 +738,6 @@ export class ServeInboundMessagesUseCase {
                     ackIds: [],
                     publishTimeIso: this.d.clock.nowIso(),
                     messages: pendingMessages,
-                    recheckedMessageIds: new Set(
-                      pendingMessages.map((message) => message.messageId),
-                    ),
                   },
                 ]
               : units.map((unit, unitIndex) =>
@@ -747,12 +745,6 @@ export class ServeInboundMessagesUseCase {
                     ? {
                         ...unit,
                         messages: [...pendingMessages, ...unit.messages],
-                        recheckedMessageIds: new Set([
-                          ...(unit.recheckedMessageIds ?? []),
-                          ...pendingMessages.map(
-                            (message) => message.messageId,
-                          ),
-                        ]),
                       }
                     : unit,
                 );

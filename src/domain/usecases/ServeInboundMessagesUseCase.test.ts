@@ -3978,7 +3978,7 @@ describe('ServeInboundMessagesUseCase', () => {
     };
     const { deps, state, recordIngestResult } = dependencies({
       processMessages,
-      config: consumedCodeConfig(),
+      config: consumedCodeConfig(0),
       gmailApi: {
         ...dependencies().deps.gmailApi,
         listHistoryMessageIds: jest
@@ -4350,6 +4350,76 @@ describe('ServeInboundMessagesUseCase', () => {
         ),
     );
     expect(recordedMessageIds).toEqual(['m1', 'm2']);
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not judge again a pending message that the excepted cycle finished when its outcome state write fails', async () => {
+    const processMessages = {
+      execute: jest.fn().mockResolvedValue({
+        outcomes: [
+          {
+            messageKey: 'gmail:m1',
+            outcome: 'recordedToDigest',
+            issueUrl: 'https://example.invalid/tasks/1',
+          },
+        ],
+        triageUsages: [],
+      }),
+    };
+    const { deps, state, recordIngestResult } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: [],
+          otherMessageIds: [],
+        }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            gmailResource({ id, threadId: `thread-${id}` }),
+          ),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+    state.state.gmailPendingRetries = [
+      { messageId: 'm1', firstFailedAtIso: '2026-12-12T00:00:00Z' },
+    ];
+    const originalUpdate = state.update.bind(state);
+    let throwOnFirstPendingRetryUpdate = true;
+    state.update = (change) => {
+      const next = change(state.state);
+      if (
+        throwOnFirstPendingRetryUpdate &&
+        next.gmailPendingRetries !== undefined
+      ) {
+        throwOnFirstPendingRetryUpdate = false;
+        throw new Error('outcome state update failed');
+      }
+      return originalUpdate(change);
+    };
+    await expect(
+      new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('outcome state update failed');
+
+    expect(state.state.gmailPendingRetries).not.toContainEqual(
+      expect.objectContaining({ messageId: 'm1' }),
+    );
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    const recordedMessageIds = recordIngestResult.mock.calls.flatMap(
+      ([record]: [PendingRecord]) =>
+        record.outcomes.map((outcome: InboundMessageOutcome) =>
+          outcome.messageKey.slice('gmail:'.length),
+        ),
+    );
+    expect(recordedMessageIds).toEqual(['m1']);
     expect(processMessages.execute).toHaveBeenCalledTimes(1);
   });
 
