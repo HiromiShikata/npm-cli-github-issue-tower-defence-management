@@ -1069,12 +1069,13 @@ const postConsoleOperationPayload = async (
   ) {
     return { ok: true, state: 'in_progress', actionId: requestBody.actionId };
   }
-  const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
-    fetch(apiPath, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(requestBody),
-    }),
+  const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(
+    () =>
+      fetch(apiPath, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
+      }),
   );
   const raw = await readOperationRawBody(response);
   const payload = parseJsonRecord(raw);
@@ -1257,12 +1258,13 @@ export const postConsoleComment = async (
       };
     }
   } else {
-    const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
-      fetch(COMMENT_OPERATION_PATH, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(request),
-      }),
+    const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(
+      () =>
+        fetch(COMMENT_OPERATION_PATH, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(request),
+        }),
     );
     if (!response.ok) {
       const raw = await readOperationRawBody(response);
