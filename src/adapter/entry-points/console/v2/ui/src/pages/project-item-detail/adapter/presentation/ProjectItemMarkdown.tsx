@@ -1,8 +1,17 @@
 import type { ReactNode } from 'react';
 import { ProjectItemCopyCodeButton } from './ProjectItemCopyCodeButton';
+import { replaceEmojiShortcodes } from './ProjectItemEmoji';
 import { ProjectItemInlineCodeCopy } from './ProjectItemInlineCodeCopy';
+import {
+  noProjectItemMarkdownReferences,
+  type ProjectItemMarkdownReferences,
+  parseIssueReferenceUrl,
+  referenceTitleKey,
+  splitIssueReferences,
+} from './ProjectItemIssueReference';
 import { sanitizeProjectItemHtml } from './ProjectItemMarkdownSanitizer';
 import { ProjectItemMermaidDiagram } from './ProjectItemMermaidDiagram';
+import { ProjectItemReferenceLink } from './ProjectItemReferenceLink';
 import { ProjectItemSanitizedHtml } from './ProjectItemSanitizedHtml';
 import './ProjectItemMarkdown.css';
 
@@ -20,13 +29,65 @@ export const safeExternalHref = (target: string): string | null => {
 const INLINE_HTML_OR_URL_PATTERN =
   /(<([a-zA-Z][\w-]*)\b[^>]*>[^<]*<\/\2>|https:\/\/[^\s<>]*[^\s<>.,;:!?"')\]])/g;
 
-const lineNodes = (line: string, keyPrefix: string): ReactNode[] => {
+const referenceLinkNode = (
+  label: string,
+  nameWithOwner: string,
+  number: number,
+  href: string,
+  key: string,
+  references: ProjectItemMarkdownReferences,
+): ReactNode => (
+  <ProjectItemReferenceLink
+    fallbackText={label}
+    href={href}
+    key={key}
+    number={number}
+    title={
+      references.titles.get(referenceTitleKey(nameWithOwner, number)) ?? null
+    }
+  />
+);
+
+// Plain text carries issue number references and emoji shortcodes; code spans
+// and raw HTML are handled before this point and are never rewritten here.
+const textNodes = (
+  text: string,
+  keyPrefix: string,
+  references: ProjectItemMarkdownReferences,
+): ReactNode[] =>
+  splitIssueReferences(text, references.repositoryNameWithOwner).map(
+    (segment, index) =>
+      segment.kind === 'text'
+        ? replaceEmojiShortcodes(segment.text)
+        : referenceLinkNode(
+            segment.label,
+            segment.nameWithOwner,
+            segment.number,
+            `https://github.com/${segment.nameWithOwner}/issues/${segment.number}`,
+            `${keyPrefix}-reference-${index}`,
+            references,
+          ),
+  );
+
+const lineNodes = (
+  line: string,
+  keyPrefix: string,
+  references: ProjectItemMarkdownReferences,
+): ReactNode[] => {
   const nodes: ReactNode[] = [];
   let lastIndex = 0;
   for (const match of line.matchAll(INLINE_HTML_OR_URL_PATTERN)) {
     const start = match.index ?? 0;
     const token = match[0];
-    if (start > lastIndex) nodes.push(line.slice(lastIndex, start));
+    if (start > lastIndex) {
+      nodes.push(
+        ...textNodes(
+          line.slice(lastIndex, start),
+          `${keyPrefix}-${lastIndex}`,
+          references,
+        ),
+      );
+    }
     const key = `${keyPrefix}-${start}`;
     if (token.startsWith('<')) {
       nodes.push(
@@ -38,35 +99,64 @@ const lineNodes = (line: string, keyPrefix: string): ReactNode[] => {
         />,
       );
     } else {
+      const issueUrl = parseIssueReferenceUrl(token);
       const href = safeExternalHref(token);
-      nodes.push(
-        href ? (
-          <a href={href} key={key} rel="noreferrer" target="_blank">
-            {token}
-          </a>
-        ) : (
-          token
-        ),
-      );
+      if (issueUrl !== null && href !== null) {
+        nodes.push(
+          referenceLinkNode(
+            token,
+            issueUrl.nameWithOwner,
+            issueUrl.number,
+            href,
+            key,
+            references,
+          ),
+        );
+      } else {
+        nodes.push(
+          href ? (
+            <a href={href} key={key} rel="noreferrer" target="_blank">
+              {token}
+            </a>
+          ) : (
+            token
+          ),
+        );
+      }
     }
     lastIndex = start + token.length;
   }
-  if (lastIndex < line.length) nodes.push(line.slice(lastIndex));
+  if (lastIndex < line.length) {
+    nodes.push(
+      ...textNodes(
+        line.slice(lastIndex),
+        `${keyPrefix}-${lastIndex}`,
+        references,
+      ),
+    );
+  }
   return nodes;
 };
 
-const plainText = (text: string, keyPrefix: string): ReactNode[] => {
+const plainText = (
+  text: string,
+  keyPrefix: string,
+  references: ProjectItemMarkdownReferences,
+): ReactNode[] => {
   const nodes: ReactNode[] = [];
   let offset = 0;
   for (const line of text.split('\n')) {
     if (offset > 0) nodes.push(<br key={`${keyPrefix}-br-${offset}`} />);
-    nodes.push(...lineNodes(line, `${keyPrefix}-${offset}`));
+    nodes.push(...lineNodes(line, `${keyPrefix}-${offset}`, references));
     offset += line.length + 1;
   }
   return nodes;
 };
 
-const inlineMarkdown = (text: string): ReactNode[] => {
+const inlineMarkdown = (
+  text: string,
+  references: ProjectItemMarkdownReferences,
+): ReactNode[] => {
   const next = (character: string): number[] => {
     const positions = Array<number>(text.length + 1).fill(-1);
     for (let index = text.length - 1; index >= 0; index -= 1) {
@@ -182,7 +272,7 @@ const inlineMarkdown = (text: string): ReactNode[] => {
     ) {
       return <em key={`em-${part}`}>{part.slice(1, -1)}</em>;
     }
-    return plainText(part, `plain-${partIndex}`);
+    return plainText(part, `plain-${partIndex}`, references);
   });
 };
 
@@ -254,12 +344,13 @@ const listItemNode = (
   content: string,
   key: string,
   children: ReactNode[],
+  references: ProjectItemMarkdownReferences,
 ): ReactNode => {
   const task = TASK_ITEM_PATTERN.exec(content);
   if (task === null) {
     return (
       <li key={key}>
-        {inlineMarkdown(content)}
+        {inlineMarkdown(content, references)}
         {children}
       </li>
     );
@@ -267,7 +358,7 @@ const listItemNode = (
   return (
     <li className="console-markdown-task-item" key={key}>
       <input defaultChecked={task[1] !== ' '} disabled type="checkbox" />
-      {inlineMarkdown(task[2])}
+      {inlineMarkdown(task[2], references)}
       {children}
     </li>
   );
@@ -276,6 +367,7 @@ const listItemNode = (
 const parseListAt = (
   lines: string[],
   start: number,
+  references: ProjectItemMarkdownReferences,
 ): { node: ReactNode; next: number } => {
   const first = LIST_ITEM_PATTERN.exec(lines[start]);
   if (first === null) {
@@ -301,7 +393,7 @@ const parseListAt = (
     while (index < lines.length) {
       const nested = LIST_ITEM_PATTERN.exec(lines[index]);
       if (nested !== null && nested[1].length > baseIndent) {
-        const parsed = parseListAt(lines, index);
+        const parsed = parseListAt(lines, index, references);
         children.push(parsed.node);
         index = parsed.next;
         continue;
@@ -314,7 +406,12 @@ const parseListAt = (
       index = indentedDiffFence.next;
     }
     items.push(
-      listItemNode(match[3], `item-${start}-${items.length}`, children),
+      listItemNode(
+        match[3],
+        `item-${start}-${items.length}`,
+        children,
+        references,
+      ),
     );
   }
   const List = ordered ? 'ol' : 'ul';
@@ -331,7 +428,10 @@ const parseListAt = (
   };
 };
 
-const markdown = (body: string): ReactNode => {
+const markdown = (
+  body: string,
+  references: ProjectItemMarkdownReferences,
+): ReactNode => {
   const lines = body.replace(/\r/g, '').split('\n');
   const blocks: ReactNode[] = [];
   let index = 0;
@@ -391,7 +491,7 @@ const markdown = (body: string): ReactNode => {
     }
     const heading = line.match(/^(#{1,6})\s+(.+)$/);
     if (heading) {
-      const headingContent = inlineMarkdown(heading[2]);
+      const headingContent = inlineMarkdown(heading[2], references);
       const headingKey = `heading-${index}`;
       const headingElement =
         heading[1].length === 1 ? (
@@ -419,7 +519,7 @@ const markdown = (body: string): ReactNode => {
       }
       blocks.push(
         <blockquote key={`quote-${index}`}>
-          {markdown(quote.join('\n'))}
+          {markdown(quote.join('\n'), references)}
         </blockquote>,
       );
       continue;
@@ -450,7 +550,7 @@ const markdown = (body: string): ReactNode => {
                   key={`header-${cell}`}
                   style={{ textAlign: alignments[cellIndex] }}
                 >
-                  {inlineMarkdown(cell)}
+                  {inlineMarkdown(cell, references)}
                 </th>
               ))}
             </tr>
@@ -463,7 +563,7 @@ const markdown = (body: string): ReactNode => {
                     key={`cell-${cell}`}
                     style={{ textAlign: alignments[cellIndex] }}
                   >
-                    {inlineMarkdown(cell)}
+                    {inlineMarkdown(cell, references)}
                   </td>
                 ))}
               </tr>
@@ -474,7 +574,7 @@ const markdown = (body: string): ReactNode => {
       continue;
     }
     if (LIST_ITEM_PATTERN.test(line)) {
-      const parsed = parseListAt(lines, index);
+      const parsed = parseListAt(lines, index, references);
       blocks.push(parsed.node);
       index = parsed.next;
       continue;
@@ -508,7 +608,9 @@ const markdown = (body: string): ReactNode => {
       index += 1;
     }
     blocks.push(
-      <p key={`paragraph-${index}`}>{inlineMarkdown(paragraph.join('\n'))}</p>,
+      <p key={`paragraph-${index}`}>
+        {inlineMarkdown(paragraph.join('\n'), references)}
+      </p>,
     );
   }
   return blocks;
@@ -517,11 +619,13 @@ const markdown = (body: string): ReactNode => {
 export type ProjectItemMarkdownProps = {
   body: string;
   variant?: 'body' | 'comment';
+  references?: ProjectItemMarkdownReferences;
 };
 
 export const ProjectItemMarkdown = ({
   body,
   variant = 'body',
+  references = noProjectItemMarkdownReferences,
 }: ProjectItemMarkdownProps) => (
   <div
     className={
@@ -530,6 +634,6 @@ export const ProjectItemMarkdown = ({
         : 'console-markdown'
     }
   >
-    {markdown(body)}
+    {markdown(body, references)}
   </div>
 );

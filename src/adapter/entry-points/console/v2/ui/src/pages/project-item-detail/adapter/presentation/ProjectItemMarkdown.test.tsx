@@ -3,6 +3,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectItemMarkdownReferences } from './ProjectItemIssueReference';
 import { ProjectItemMarkdown } from './ProjectItemMarkdown';
 
 vi.mock('mermaid', () => ({
@@ -219,5 +220,105 @@ describe('ProjectItemMarkdown inline code copy', () => {
     expect(copySpy).toHaveBeenCalledWith('npm test');
     act(() => root.unmount());
     container.remove();
+  });
+});
+
+describe('ProjectItemMarkdown emoji and issue number references', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const mount = async (
+    body: string,
+    references?: ProjectItemMarkdownReferences,
+  ): Promise<HTMLElement> => {
+    await act(async () => {
+      root.render(<ProjectItemMarkdown body={body} references={references} />);
+    });
+    await flush();
+    return container.querySelector('.console-markdown') as HTMLElement;
+  };
+
+  it('replaces emoji shortcodes in text and leaves code spans as written', async () => {
+    const cases: Array<{ body: string; expected: string }> = [
+      { body: ':tada: done', expected: '🎉 done' },
+      { body: 'use `:tada:` here', expected: 'use :tada: here' },
+      { body: ':no-such-name:', expected: ':no-such-name:' },
+    ];
+    for (const { body, expected } of cases) {
+      const element = await mount(body);
+      expect(element.textContent).toContain(expected);
+    }
+  });
+
+  it('links a bare issue number to the issue of the item repository', async () => {
+    const element = await mount('see #12', {
+      repositoryNameWithOwner: 'o/r',
+      titles: new Map(),
+    });
+    const link = element.querySelector('a');
+    expect(link?.getAttribute('href')).toBe('https://github.com/o/r/issues/12');
+    expect(link?.textContent).toBe('#12');
+    expect(link?.className).toContain('console-markdown-reference-plain');
+  });
+
+  it('shows the title and number of a referenced issue that is known', async () => {
+    const element = await mount('see #12', {
+      repositoryNameWithOwner: 'o/r',
+      titles: new Map([['o/r#12', 'Fix login']]),
+    });
+    const link = element.querySelector('a');
+    expect(link?.textContent).toBe('Fix login#12');
+    expect(link?.getAttribute('target')).toBe('_blank');
+  });
+
+  it('links owner/repo#number to its issue, and a bare #number without a repository stays text', async () => {
+    const cases: Array<{
+      body: string;
+      repositoryNameWithOwner: string | null;
+      href: string | null;
+    }> = [
+      {
+        body: 'x a/b#3 y',
+        repositoryNameWithOwner: null,
+        href: 'https://github.com/a/b/issues/3',
+      },
+      { body: 'see #12', repositoryNameWithOwner: null, href: null },
+      { body: 'x#5 and foo/#1', repositoryNameWithOwner: 'o/r', href: null },
+    ];
+    for (const { body, repositoryNameWithOwner, href } of cases) {
+      const element = await mount(body, {
+        repositoryNameWithOwner,
+        titles: new Map(),
+      });
+      const link = element.querySelector('a');
+      expect(link?.getAttribute('href') ?? null).toBe(href);
+    }
+  });
+
+  it('shows the title of a pasted issue URL, keeping the URL as the fallback text', async () => {
+    const withTitle = await mount('https://github.com/o/r/issues/12', {
+      repositoryNameWithOwner: null,
+      titles: new Map([['o/r#12', 'Fix login']]),
+    });
+    expect(withTitle.querySelector('a')?.textContent).toBe('Fix login#12');
+
+    const withoutTitle = await mount('https://github.com/o/r/issues/12', {
+      repositoryNameWithOwner: null,
+      titles: new Map(),
+    });
+    expect(withoutTitle.querySelector('a')?.textContent).toBe(
+      'https://github.com/o/r/issues/12',
+    );
   });
 });

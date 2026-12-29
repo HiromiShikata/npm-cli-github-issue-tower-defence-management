@@ -13,6 +13,10 @@ import {
   type ProjectItemDetailSubmitAction,
 } from '../../domain/projectItemDetailSubmitNotice';
 import { ProjectItemChangedFileDiff } from './ProjectItemChangedFileDiff';
+import {
+  buildReferenceTitles,
+  type ProjectItemMarkdownReferences,
+} from './ProjectItemIssueReference';
 import { ProjectItemMarkdown, safeExternalHref } from './ProjectItemMarkdown';
 import './ProjectItemDetailView.css';
 
@@ -67,10 +71,12 @@ const CommentPanel = ({
   comments,
   pendingComments,
   foldSettings,
+  references,
 }: {
   comments: Comment[];
   pendingComments: Comment[];
   foldSettings: { oldestCount: number; latestCount: number };
+  references: ProjectItemMarkdownReferences;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const displayedComments = [
@@ -102,7 +108,11 @@ const CommentPanel = ({
           <time className="console-comment-time">
             {relativeTime(comment.createdAt)}
           </time>
-          <ProjectItemMarkdown body={comment.body} variant="comment" />
+          <ProjectItemMarkdown
+            body={comment.body}
+            references={references}
+            variant="comment"
+          />
         </article>
       ))}
       {!expanded && folded.isFolded
@@ -117,7 +127,11 @@ const CommentPanel = ({
               <time className="console-comment-time">
                 {dateText(comment.createdAt)}
               </time>
-              <ProjectItemMarkdown body={comment.body} variant="comment" />
+              <ProjectItemMarkdown
+                body={comment.body}
+                references={references}
+                variant="comment"
+              />
             </article>
           ))
         : null}
@@ -156,6 +170,10 @@ export const ProjectItemDetailView = ({
     (candidate) => candidate.projectItemId === projectItemId,
   );
   const detail = screen.itemDetail?.detail;
+  const markdownReferences: ProjectItemMarkdownReferences = {
+    repositoryNameWithOwner: item?.repositoryNameWithOwner ?? null,
+    titles: buildReferenceTitles(screen.items),
+  };
   if (!item || !detail)
     return <div role="status">Item detail is not available</div>;
   const actionViews = buildProjectItemDetailActionViews(item, screen.project);
@@ -369,7 +387,10 @@ export const ProjectItemDetailView = ({
             ▸ Description
           </button>
           {descriptionExpanded ? (
-            <ProjectItemMarkdown body={detail.body} />
+            <ProjectItemMarkdown
+              body={detail.body}
+              references={markdownReferences}
+            />
           ) : null}
         </section>
         {item.kind === 'PullRequest' && detail.pullRequest ? (
@@ -423,6 +444,7 @@ export const ProjectItemDetailView = ({
           comments={comments}
           pendingComments={pendingComments}
           foldSettings={foldSettings}
+          references={markdownReferences}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <details className="console-panel" open>
