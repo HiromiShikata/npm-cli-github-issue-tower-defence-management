@@ -1,0 +1,194 @@
+import YAML from 'yaml';
+
+const pullRequestTriggerNames = new Set([
+  'pull_request',
+  'pull_request_target',
+]);
+const defaultPullRequestTypes = new Set(['opened', 'synchronize', 'reopened']);
+
+type WorkflowPattern = {
+  isNegative: boolean;
+  expression: RegExp;
+};
+
+const escapeRegularExpressionCharacter = (character: string): string =>
+  /[\\^$.*+?()[\]{}|]/.test(character) ? `\\${character}` : character;
+
+const globPatternToRegularExpression = (pattern: string): RegExp | null => {
+  if (pattern.startsWith('./')) return null;
+  let expression = '^';
+  for (let index = 0; index < pattern.length; index += 1) {
+    const character = pattern[index];
+    if (character === '*') {
+      if (pattern[index + 1] === '*') {
+        while (pattern[index + 1] === '*') index += 1;
+        if (pattern[index + 1] === '/') {
+          expression += '(?:.*/)?';
+          index += 1;
+        } else {
+          expression += '.*';
+        }
+      } else {
+        expression += '[^/]*';
+      }
+      continue;
+    }
+    if (character === '?') {
+      expression += '[^/]';
+      continue;
+    }
+    if (character === '+') {
+      expression += '[^/]+';
+      continue;
+    }
+    if (character === '[') {
+      const closingBracket = pattern.indexOf(']', index + 1);
+      if (closingBracket === -1) return null;
+      const characterClass = pattern.slice(index + 1, closingBracket);
+      if (characterClass.length === 0 || characterClass.includes('/')) {
+        return null;
+      }
+      expression += `[${characterClass}]`;
+      index = closingBracket;
+      continue;
+    }
+    expression += escapeRegularExpressionCharacter(character);
+  }
+  expression += '$';
+  try {
+    return new RegExp(expression);
+  } catch {
+    return null;
+  }
+};
+
+const compilePatterns = (patterns: unknown): WorkflowPattern[] | null => {
+  if (
+    !Array.isArray(patterns) ||
+    !patterns.every((pattern) => typeof pattern === 'string')
+  ) {
+    return null;
+  }
+  return patterns
+    .map((pattern) => ({
+      isNegative: pattern.startsWith('!'),
+      expression: globPatternToRegularExpression(
+        pattern.startsWith('!') ? pattern.slice(1) : pattern,
+      ),
+    }))
+    .map((pattern) => {
+      if (pattern.expression === null)
+        throw new Error('invalid workflow pattern');
+      return pattern as WorkflowPattern;
+    });
+};
+
+const matchesPatterns = (
+  value: string,
+  patterns: WorkflowPattern[],
+): boolean => {
+  let matched = false;
+  for (const pattern of patterns) {
+    if (!pattern.expression.test(value)) continue;
+    matched = !pattern.isNegative;
+  }
+  return matched;
+};
+
+const matchesBranchFilter = (
+  baseBranch: string,
+  trigger: Record<string, unknown>,
+): boolean => {
+  const branches = trigger.branches;
+  const branchesIgnore = trigger['branches-ignore'];
+  if (branches !== undefined && branchesIgnore !== undefined)
+    throw new Error('both branch filters');
+  if (branches !== undefined) {
+    const patterns = compilePatterns(branches);
+    if (patterns === null) throw new Error('invalid branches filter');
+    if (!matchesPatterns(baseBranch, patterns)) return false;
+  }
+  if (branchesIgnore !== undefined) {
+    const patterns = compilePatterns(branchesIgnore);
+    if (patterns === null) throw new Error('invalid branches-ignore filter');
+    if (matchesPatterns(baseBranch, patterns)) return false;
+  }
+  return true;
+};
+
+const matchesPathFilter = (
+  changedFiles: readonly string[],
+  trigger: Record<string, unknown>,
+): boolean => {
+  const paths = trigger.paths;
+  const pathsIgnore = trigger['paths-ignore'];
+  if (paths !== undefined && pathsIgnore !== undefined)
+    throw new Error('both path filters');
+  if (paths !== undefined) {
+    const patterns = compilePatterns(paths);
+    if (patterns === null) throw new Error('invalid paths filter');
+    return changedFiles.some((file) => matchesPatterns(file, patterns));
+  }
+  if (pathsIgnore !== undefined) {
+    const patterns = compilePatterns(pathsIgnore);
+    if (patterns === null) throw new Error('invalid paths-ignore filter');
+    return changedFiles.some((file) => !matchesPatterns(file, patterns));
+  }
+  return true;
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export const isPullRequestWorkflowTriggered = (
+  workflowYaml: string,
+  input: { baseBranch: string; changedFiles: readonly string[] | null },
+): boolean => {
+  let workflowDocument: unknown;
+  try {
+    workflowDocument = YAML.parse(workflowYaml);
+  } catch {
+    return true;
+  }
+  if (!isRecord(workflowDocument) || !Object.hasOwn(workflowDocument, 'on')) {
+    return true;
+  }
+  const trigger = workflowDocument.on;
+  let triggerConfiguration: unknown;
+  if (typeof trigger === 'string') {
+    if (!pullRequestTriggerNames.has(trigger)) return false;
+    triggerConfiguration = {};
+  } else if (Array.isArray(trigger)) {
+    if (!trigger.every((name) => typeof name === 'string')) return true;
+    if (!trigger.some((name) => pullRequestTriggerNames.has(name)))
+      return false;
+    triggerConfiguration = {};
+  } else if (isRecord(trigger)) {
+    const triggerName = [...pullRequestTriggerNames].find((name) =>
+      Object.hasOwn(trigger, name),
+    );
+    if (!triggerName) return false;
+    triggerConfiguration = trigger[triggerName] ?? {};
+  } else {
+    return true;
+  }
+  if (!isRecord(triggerConfiguration)) return true;
+  try {
+    if (!matchesBranchFilter(input.baseBranch, triggerConfiguration))
+      return false;
+    const types = triggerConfiguration.types;
+    if (types !== undefined) {
+      if (
+        !Array.isArray(types) ||
+        !types.every((type) => typeof type === 'string')
+      )
+        return true;
+      if (!types.some((type) => defaultPullRequestTypes.has(type)))
+        return false;
+    }
+    if (input.changedFiles === null) return true;
+    return matchesPathFilter(input.changedFiles, triggerConfiguration);
+  } catch {
+    return true;
+  }
+};

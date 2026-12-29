@@ -12,7 +12,7 @@ import {
   PullRequestReviewCommentSide,
   PullRequestReviewInlineLocation,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
-import YAML from 'yaml';
+import { isPullRequestWorkflowTriggered } from './pullRequestWorkflowTriggers';
 import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { FieldOption, Project } from '../../../domain/entities/Project';
@@ -594,59 +594,6 @@ function isWorkflowFileResponse(value: unknown): value is WorkflowFileResponse {
     value.encoding === 'base64' &&
     'content' in value &&
     typeof value.content === 'string'
-  );
-}
-
-type WorkflowDirectoryEntry = {
-  name: string;
-  path: string;
-  type: string;
-};
-
-function isWorkflowDirectoryResponse(
-  value: unknown,
-): value is WorkflowDirectoryEntry[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (entry: unknown) =>
-        typeof entry === 'object' &&
-        entry !== null &&
-        'name' in entry &&
-        typeof entry.name === 'string' &&
-        'path' in entry &&
-        typeof entry.path === 'string' &&
-        'type' in entry &&
-        typeof entry.type === 'string',
-    )
-  );
-}
-
-const PULL_REQUEST_TRIGGER_EVENTS: readonly string[] = [
-  'pull_request',
-  'pull_request_target',
-];
-
-function workflowTriggersOnPullRequest(workflowDocument: unknown): boolean {
-  if (
-    typeof workflowDocument !== 'object' ||
-    workflowDocument === null ||
-    !('on' in workflowDocument)
-  ) {
-    return false;
-  }
-  const trigger = workflowDocument.on;
-  const eventNames: unknown[] =
-    typeof trigger === 'string'
-      ? [trigger]
-      : Array.isArray(trigger)
-        ? trigger
-        : typeof trigger === 'object' && trigger !== null
-          ? Object.keys(trigger)
-          : [];
-  return eventNames.some(
-    (name) =>
-      typeof name === 'string' && PULL_REQUEST_TRIGGER_EVENTS.includes(name),
   );
 }
 
@@ -3258,6 +3205,8 @@ export class ApiV3CheerioRestIssueRepository
   private isCiAbsentFromRepository = async (
     owner: string,
     repo: string,
+    prNumber: number,
+    baseBranch: string,
     headSha: string,
     requiredChecks: RequiredCheckNamesRead,
     ciContexts: CommitCiContextsRead,
@@ -3271,6 +3220,8 @@ export class ApiV3CheerioRestIssueRepository
     const hasTrigger = await this.hasPullRequestTriggeredWorkflow(
       owner,
       repo,
+      prNumber,
+      baseBranch,
       headSha,
     );
     return hasTrigger === false;
@@ -3279,11 +3230,14 @@ export class ApiV3CheerioRestIssueRepository
   private hasPullRequestTriggeredWorkflow = async (
     owner: string,
     repo: string,
+    prNumber: number,
+    baseBranch: string,
     headSha: string,
   ): Promise<boolean | null> => {
     const ownerSegment = encodeURIComponent(owner);
     const repoSegment = encodeURIComponent(repo);
     const shaSegment = encodeURIComponent(headSha);
+    const activeWorkflowPaths: string[] = [];
     const workflowStates = new Map<string, string>();
     for (let page = 1; ; page += 1) {
       const listUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/actions/workflows?per_page=100&page=${page}`;
@@ -3312,6 +3266,11 @@ export class ApiV3CheerioRestIssueRepository
         );
         return null;
       }
+      activeWorkflowPaths.push(
+        ...listBody.workflows
+          .filter((workflow) => workflow.state === 'active')
+          .map((workflow) => workflow.path),
+      );
       for (const workflow of listBody.workflows) {
         workflowStates.set(workflow.path, workflow.state);
       }
@@ -3319,48 +3278,6 @@ export class ApiV3CheerioRestIssueRepository
         break;
       }
     }
-
-    const rootUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/contents/?ref=${shaSegment}`;
-    const rootResponse = await this.fetchReadWithRateLimitRetry(
-      (token) =>
-        fetch(rootUrl, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/vnd.github+json',
-          },
-        }),
-      { method: 'GET', path: sanitizeRestPath(rootUrl) },
-    );
-    if (!rootResponse.ok) {
-      const reason = await this.formatGitHubErrorWithStatus(rootResponse);
-      console.warn(
-        `ApiV3CheerioRestIssueRepository: repository root is not readable for ${owner}/${repo}@${headSha}, treating its CI as unknown. reason: ${reason}`,
-      );
-      return null;
-    }
-    const rootBody: unknown = await rootResponse.json();
-    if (!Array.isArray(rootBody)) {
-      console.warn(
-        `ApiV3CheerioRestIssueRepository: unexpected repository root shape for ${owner}/${repo}@${headSha}, treating its CI as unknown.`,
-      );
-      return null;
-    }
-    const nonActionsCiNames = new Set([
-      '.travis.yml',
-      '.gitlab-ci.yml',
-      'Jenkinsfile',
-      'azure-pipelines.yml',
-      'bitbucket-pipelines.yml',
-      '.drone.yml',
-      'appveyor.yml',
-      '.circleci',
-      '.buildkite',
-    ]);
-    if (rootBody.some((entry) => nonActionsCiNames.has(entry.name))) {
-      return true;
-    }
-
     const directoryUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/contents/.github/workflows?ref=${shaSegment}`;
     const directoryResponse = await this.fetchReadWithRateLimitRetry(
       (token) =>
@@ -3373,32 +3290,35 @@ export class ApiV3CheerioRestIssueRepository
         }),
       { method: 'GET', path: sanitizeRestPath(directoryUrl) },
     );
-    if (directoryResponse.status === 404) return false;
-    if (!directoryResponse.ok) {
-      const reason = await this.formatGitHubErrorWithStatus(directoryResponse);
-      console.warn(
-        `ApiV3CheerioRestIssueRepository: workflow directory is not readable for ${owner}/${repo}@${headSha}, treating its CI as unknown. reason: ${reason}`,
-      );
-      return null;
-    }
+    if (directoryResponse.status === 404 && activeWorkflowPaths.length === 0)
+      return false;
+    if (!directoryResponse.ok) return null;
     const directoryBody: unknown = await directoryResponse.json();
-    if (!isWorkflowDirectoryResponse(directoryBody)) {
-      console.warn(
-        `ApiV3CheerioRestIssueRepository: unexpected workflow directory shape for ${owner}/${repo}@${headSha}, treating its CI as unknown.`,
-      );
-      return null;
+    if (!Array.isArray(directoryBody)) return null;
+    for (const entry of directoryBody) {
+      if (
+        typeof entry === 'object' &&
+        entry !== null &&
+        'path' in entry &&
+        typeof entry.path === 'string' &&
+        entry.path.startsWith('.github/workflows/') &&
+        (entry.path.endsWith('.yml') || entry.path.endsWith('.yaml')) &&
+        (workflowStates.get(entry.path) === undefined ||
+          workflowStates.get(entry.path) === 'active') &&
+        !activeWorkflowPaths.includes(entry.path)
+      ) {
+        activeWorkflowPaths.push(entry.path);
+      }
     }
+    if (activeWorkflowPaths.length === 0) return false;
 
-    const workflowPaths = directoryBody
-      .filter(
-        (entry) =>
-          entry.type === 'file' &&
-          (entry.name.endsWith('.yml') || entry.name.endsWith('.yaml')),
-      )
-      .map((entry) => entry.path);
-    for (const workflowPath of workflowPaths) {
-      const listedState = workflowStates.get(workflowPath);
-      if (listedState !== undefined && listedState !== 'active') continue;
+    const changedFiles = await this.getChangedFilesForWorkflowTrigger(
+      owner,
+      repo,
+      prNumber,
+    );
+    if (changedFiles === null) return true;
+    for (const workflowPath of activeWorkflowPaths) {
       const encodedPath = workflowPath
         .split('/')
         .map((segment) => encodeURIComponent(segment))
@@ -3420,33 +3340,59 @@ export class ApiV3CheerioRestIssueRepository
         console.warn(
           `ApiV3CheerioRestIssueRepository: workflow file ${workflowPath} is not readable for ${owner}/${repo}@${headSha}, treating its CI as unknown. reason: ${reason}`,
         );
-        return null;
+        return true;
       }
       const fileBody: unknown = await fileResponse.json();
       if (!isWorkflowFileResponse(fileBody)) {
         console.warn(
           `ApiV3CheerioRestIssueRepository: unexpected workflow file shape for ${workflowPath} in ${owner}/${repo}@${headSha}, treating its CI as unknown.`,
         );
-        return null;
+        return true;
       }
       const workflowText = Buffer.from(fileBody.content, 'base64').toString(
         'utf8',
       );
-      let workflowDocument: unknown;
-      try {
-        workflowDocument = YAML.parse(workflowText);
-      } catch (error) {
-        console.warn(
-          `ApiV3CheerioRestIssueRepository: workflow file ${workflowPath} in ${owner}/${repo}@${headSha} is not valid YAML, treating its CI as unknown. reason: ${error instanceof Error ? error.message : String(error)}`,
-        );
-        return null;
-      }
-      if (workflowTriggersOnPullRequest(workflowDocument)) {
+      if (
+        isPullRequestWorkflowTriggered(workflowText, {
+          baseBranch,
+          changedFiles,
+        })
+      ) {
         return true;
       }
     }
 
     return false;
+  };
+
+  private getChangedFilesForWorkflowTrigger = async (
+    owner: string,
+    repo: string,
+    prNumber: number,
+  ): Promise<string[] | null> => {
+    // GitHub Actions workflow syntax documentation: https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions
+    const maximumChangedFileCount = 3000;
+    const changedFiles: string[] = [];
+    for (let page = 1; ; page += 1) {
+      const filesUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/files?per_page=100&page=${page}`;
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) =>
+          fetch(filesUrl, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/vnd.github+json',
+            },
+          }),
+        { method: 'GET', path: sanitizeRestPath(filesUrl) },
+      );
+      if (!response.ok) return null;
+      const body: unknown = await response.json();
+      if (!isPullRequestFilesResponse(body)) return null;
+      changedFiles.push(...body.map((file) => file.filename));
+      if (changedFiles.length > maximumChangedFileCount) return null;
+      if (body.length < 100) return changedFiles;
+    }
   };
 
   private getRequiredCheckNames = async (
@@ -4160,6 +4106,8 @@ export class ApiV3CheerioRestIssueRepository
       ? await this.isCiAbsentFromRepository(
           owner,
           repo,
+          this.parseIssueUrl(slimPullRequest.url).issueNumber,
+          slimPullRequest.baseRefName ?? '',
           slimPullRequest.headRefOid,
           requiredChecks,
           ciContexts,
@@ -5142,6 +5090,8 @@ export class ApiV3CheerioRestIssueRepository
     const isCiAbsentFromRepository = await this.isCiAbsentFromRepository(
       owner,
       repo,
+      prNumber,
+      pullRequest.base.ref,
       pullRequest.head.sha,
       requiredChecks,
       ciContexts,
