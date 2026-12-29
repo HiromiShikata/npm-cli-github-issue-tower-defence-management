@@ -500,7 +500,7 @@ describe('formatMachineStatusLines', () => {
 describe('formatProjectHeaderLine', () => {
   it('renders the project grid header with story color signal and close count columns', () => {
     expect(formatProjectHeaderLine()).toBe(
-      '  pj td ao fl pp ws dp 🔴 🟡 1h 3h 5h',
+      '  pjtd ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
     );
   });
 
@@ -524,7 +524,7 @@ describe('formatProjectHeaderLine', () => {
       },
     ]);
     const header = formatProjectHeaderLine();
-    expect(header.split(/\s+/).filter((t) => t !== '')).toHaveLength(12);
+    expect(header.split(/\s+/).filter((t) => t !== '')).toHaveLength(11);
     expect(row.split(/\s+/).filter((t) => t !== '')).toHaveLength(12);
     expect(total.split(/\s+/).filter((t) => t !== '')).toHaveLength(11);
     expect(header).not.toContain('🔵');
@@ -540,7 +540,7 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ todo: 1, qc: 2, ws: 4, dep: 1 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toBe('🟢ac  1  2  0  0  4  1  0  0  0  0  0');
+    ).toBe('🟢ac 1  2  0   0  4  1  0  0  0  0  0');
   });
 
   it('renders non-zero story color counts in the color columns', () => {
@@ -550,7 +550,7 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ humanPendingRed: 8, humanPendingYellow: 3 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toBe('🟢ac  0  0  0  0  0  0  8  3  0  0  0');
+    ).toBe('🟢ac 0  0  0   0  0  0  8  3  0  0  0');
   });
 
   it('caps a story color count above 99 at 99', () => {
@@ -570,7 +570,7 @@ describe('formatProjectRowLine', () => {
         row: null,
         closeEventCounts: noCloseEvents,
       }),
-    ).toBe('  in -- -- -- -- -- -- -- --  0  0  0');
+    ).toBe('  in-- -- --  -- -- -- -- --  0  0  0');
   });
 
   it('caps a count above 99 at 99', () => {
@@ -580,7 +580,7 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ todo: 1500 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toBe('🟢ac 99  0  0  0  0  0  0  0  0  0  0');
+    ).toBe('🟢ac99  0  0   0  0  0  0  0  0  0  0');
   });
 
   it('renders close event counts in the h1, h3, h5 columns', () => {
@@ -590,7 +590,7 @@ describe('formatProjectRowLine', () => {
         row: null,
         closeEventCounts: { h1: 5, h3: 8, h5: 12 },
       }),
-    ).toBe('  ac -- -- -- -- -- -- -- --  5  8 12');
+    ).toBe('  ac-- -- --  -- -- -- -- --  5  8 12');
   });
 
   it('caps close event counts above 99 at 99', () => {
@@ -600,7 +600,7 @@ describe('formatProjectRowLine', () => {
         row: null,
         closeEventCounts: { h1: 100, h3: 100, h5: 100 },
       }),
-    ).toBe('  ac -- -- -- -- -- -- -- -- 99 99 99');
+    ).toBe('  ac-- -- --  -- -- -- -- -- 99 99 99');
   });
 
   it('applies the four level severity dot rules in descending order', () => {
@@ -738,7 +738,7 @@ describe('formatProjectRowLine', () => {
         },
         nowMs,
       ),
-    ).toBe('🟢ac  0  0  0  0  0  0  0  0  0  0  0');
+    ).toBe('🟢ac 0  0  0   0  0  0  0  0  0  0  0');
   });
 
   it('omits elapsed time when nowMs is not provided', () => {
@@ -749,7 +749,7 @@ describe('formatProjectRowLine', () => {
         closeEventCounts: noCloseEvents,
         rowCapturedAt: '2026-06-26T12:00:00.000Z',
       }),
-    ).toBe('🟢ac  0  0  0  0  0  0  0  0  0  0  0');
+    ).toBe('🟢ac 0  0  0   0  0  0  0  0  0  0  0');
   });
 });
 
@@ -768,7 +768,7 @@ describe('formatProjectTotalLine', () => {
           closeEventCounts: noCloseEvents,
         },
       ]),
-    ).toBe('      1 18  6  1  4  1  0  0  0  0  0');
+    ).toBe('     1 18  6   1  4  1  0  0  0  0  0');
   });
 
   it('excludes null rows from project column totals but includes their close counts', () => {
@@ -785,7 +785,7 @@ describe('formatProjectTotalLine', () => {
           closeEventCounts: { h1: 3, h3: 0, h5: 0 },
         },
       ]),
-    ).toBe('      5  0  0  0  0  0  0  0  5  0  0');
+    ).toBe('     5  0  0   0  0  0  0  0  5  0  0');
   });
 
   it('caps totals above 99 at 99', () => {
@@ -862,7 +862,7 @@ describe('formatTokenRowLine', () => {
         prep: 2,
         hum: 1,
       },
-      expected: '🟢ce 12 5d00h00  2 1  0  0',
+      expected: '🟢ce 12 5d00h00   2 1   0   0',
     },
     {
       name: 'uses the last two characters of the name and caps utilization at 99',
@@ -874,7 +874,7 @@ describe('formatTokenRowLine', () => {
         prep: 0,
         hum: 0,
       },
-      expected: '⚪ob 99 0d02h00  0 0  0  0',
+      expected: '⚪ob 99 0d02h00   0 0   0   0',
     },
     {
       name: 'renders question marks for utilization and reset when window data is unavailable',
@@ -886,7 +886,7 @@ describe('formatTokenRowLine', () => {
         prep: 1,
         hum: 0,
       },
-      expected: `🟡xx  ? ${'?'.padEnd(7)}  1 0  0  0`,
+      expected: `🟡xx  ? ${'?'.padEnd(7)}   1 0   0   0`,
     },
     {
       name: 'renders a double dash padded to the reset width when only the reset is unknown',
@@ -898,7 +898,7 @@ describe('formatTokenRowLine', () => {
         prep: 2,
         hum: 1,
       },
-      expected: `🟢ce 12 ${'--'.padEnd(7)}  2 1  0  0`,
+      expected: `🟢ce 12 ${'--'.padEnd(7)}   2 1   0   0`,
     },
     {
       name: 'renders a question mark for utilization when only utilization is unknown',
@@ -910,7 +910,7 @@ describe('formatTokenRowLine', () => {
         prep: 2,
         hum: 1,
       },
-      expected: '🟢ce  ? 1d00h00  2 1  0  0',
+      expected: '🟢ce  ? 1d00h00   2 1   0   0',
     },
     {
       name: 'renders a zero reset as the zero countdown',
@@ -922,10 +922,10 @@ describe('formatTokenRowLine', () => {
         prep: 2,
         hum: 1,
       },
-      expected: '🟢ce 12 0d00h00  2 1  0  0',
+      expected: '🟢ce 12 0d00h00   2 1   0   0',
     },
     {
-      name: 'caps prep at 99 when above 99',
+      name: 'caps prep at 999 when above 99',
       token: {
         name: 'alice',
         sevenDayUtilizationPercent: 12,
@@ -934,7 +934,7 @@ describe('formatTokenRowLine', () => {
         prep: 100,
         hum: 0,
       },
-      expected: '🟢ce 12 1d00h00 99 0  0  0',
+      expected: '🟢ce 12 1d00h00 100 0   0   0',
     },
     {
       name: 'caps hum at 99 when above 99',
@@ -946,7 +946,7 @@ describe('formatTokenRowLine', () => {
         prep: 0,
         hum: 100,
       },
-      expected: '🟢ce 12 1d00h00  0 99  0  0',
+      expected: '🟢ce 12 1d00h00   0 99   0   0',
     },
   ];
 
@@ -1023,22 +1023,22 @@ describe('ComposeDashboardUseCase', () => {
   const expectedBody =
     '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dw&nbsp;sw</tt><br>\n' +
     '<tt>🔴main&nbsp;&nbsp;&nbsp;55&nbsp;62&nbsp;89&nbsp;&nbsp;-&nbsp;14&nbsp;16&nbsp;23&nbsp;40&nbsp;&nbsp;?&nbsp;&nbsp;?</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;18&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;pj&nbsp;td&nbsp;ao&nbsp;fl&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
-    '<tt>🟢ac&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>🟠gl&nbsp;&nbsp;0&nbsp;16&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;in&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>🟣um&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;18&nbsp;&nbsp;6&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;pjtd&nbsp;ao&nbsp;fl&nbsp;&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
+    '<tt>🟢ac&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>🟠gl&nbsp;0&nbsp;16&nbsp;&nbsp;6&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;in--&nbsp;--&nbsp;--&nbsp;&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>🟣um&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt></tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;pp&nbsp;h&nbsp;sa&nbsp;sx</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;&nbsp;pp&nbsp;h&nbsp;&nbsp;sa&nbsp;&nbsp;sx</tt><br>\n' +
     '<tt>' +
     '&nbsp;'.repeat(TOKEN_SESSION_COLUMN_START) +
-    '&nbsp;3&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>⚪ob&nbsp;95&nbsp;0d02h00&nbsp;&nbsp;0&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '&nbsp;&nbsp;3&nbsp;1&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>⚪ob&nbsp;95&nbsp;0d02h00&nbsp;&nbsp;&nbsp;0&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>🟡xx&nbsp;&nbsp;?&nbsp;?' +
-    '&nbsp;'.repeat(8) +
-    '1&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n';
+    '&nbsp;'.repeat(9) +
+    '1&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n';
 
   it('puts a worker credential rejection alert on the first output line', () => {
     const alert: WorkerHostCredentialRejection = {
@@ -1393,7 +1393,7 @@ describe('ComposeDashboardUseCase seven day window aggregate line', () => {
         closeEventCounts: noCloseEvents,
       }),
     );
-    expect(lines[combinedIndex - 1]).toBe('     7d   reset pp h sa sx');
+    expect(lines[combinedIndex - 1]).toBe('     7d   reset  pp h  sa  sx');
     expect(lines[combinedIndex + 1]).toContain('ce');
   });
 
@@ -1411,7 +1411,7 @@ describe('ComposeDashboardUseCase seven day window aggregate line', () => {
     const combined = lines.find((line) => line.startsWith(aggregatePart));
     expect(combined).toBeDefined();
     expect(combined?.slice(TOKEN_SESSION_COLUMN_START).trim()).toBe(
-      '0 0  0  0',
+      '0 0   0   0',
     );
     expect(lines.filter((line) => line === aggregatePart)).toHaveLength(0);
   });
@@ -1453,8 +1453,10 @@ describe('approved token layout', () => {
         codexSubagentCount: 0,
       }),
     );
-    expect(row).toBe('🟢v2 15 3d07h30  8 0  2  0');
-    expect(formatTokenSectionHeaderLine()).toBe('     7d   reset pp h sa sx');
+    expect(row).toBe('🟢v2 15 3d07h30   8 0   2   0');
+    expect(formatTokenSectionHeaderLine()).toBe(
+      '     7d   reset  pp h  sa  sx',
+    );
   });
 });
 
@@ -1481,7 +1483,7 @@ describe('formatTokenSessionTotalLine', () => {
       name: 'shows only the running Codex worker count in the prep total when there are no Claude tokens',
       tokens: [],
       runningCodexWorkerCount: 2,
-      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + ' 2 0  0  0',
+      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '  2 0   0   0',
     },
     {
       name: 'sums prep and hum across tokens at the session column start position',
@@ -1491,7 +1493,7 @@ describe('formatTokenSessionTotalLine', () => {
         { name: 'carolxx', prep: 1, hum: 0 },
       ],
       runningCodexWorkerCount: null,
-      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + ' 3 1  0  0',
+      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '  3 1   0   0',
     },
     {
       name: 'adds the running Codex worker count to the prep total and leaves the hum total unchanged',
@@ -1501,7 +1503,7 @@ describe('formatTokenSessionTotalLine', () => {
         { name: 'carolxx', prep: 1, hum: 0 },
       ],
       runningCodexWorkerCount: 2,
-      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + ' 5 1  0  0',
+      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '  5 1   0   0',
     },
     {
       name: 'renders zero totals when all tokens have no assigned sessions and no Codex worker is running',
@@ -1510,25 +1512,25 @@ describe('formatTokenSessionTotalLine', () => {
         { name: 'bob', prep: 0, hum: 0 },
       ],
       runningCodexWorkerCount: 0,
-      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + ' 0 0  0  0',
+      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '  0 0   0   0',
     },
     {
-      name: 'caps total prep at 99 when the sum including the Codex count exceeds 99',
+      name: 'caps total prep at 999 when the sum including the Codex count exceeds 99',
       tokens: [
         { name: 'alice', prep: 90, hum: 0 },
         { name: 'bob', prep: 0, hum: 0 },
       ],
       runningCodexWorkerCount: 20,
-      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '99 0  0  0',
+      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '110 0   0   0',
     },
     {
-      name: 'caps total prep at 99 when the Claude sum exceeds 99',
+      name: 'caps total prep at 999 when the Claude sum exceeds 99',
       tokens: [
         { name: 'alice', prep: 50, hum: 0 },
         { name: 'bob', prep: 51, hum: 0 },
       ],
       runningCodexWorkerCount: 0,
-      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '99 0  0  0',
+      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '101 0   0   0',
     },
     {
       name: 'caps total hum at 99 when the sum exceeds 99',
@@ -1537,7 +1539,7 @@ describe('formatTokenSessionTotalLine', () => {
         { name: 'bob', prep: 0, hum: 60 },
       ],
       runningCodexWorkerCount: null,
-      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + ' 0 99  0  0',
+      expected: ' '.repeat(TOKEN_SESSION_COLUMN_START) + '  0 99   0   0',
     },
   ];
 
@@ -1555,23 +1557,25 @@ describe('per-token subagent dashboard columns', () => {
   useComposedAtClock();
 
   it('formats the token section header from the shared column layout', () => {
-    expect(formatTokenSectionHeaderLine()).toBe('     7d   reset pp h sa sx');
+    expect(formatTokenSectionHeaderLine()).toBe(
+      '     7d   reset  pp h  sa  sx',
+    );
   });
 
   it.each([
     {
       name: 'renders Claude and Codex subagent counts',
       token: { name: 'alpha', claudeSubagentCount: 6, codexSubagentCount: 3 },
-      expected: '🟢ha  0 0d00h00  0 0  6  3',
+      expected: '🟢ha  0 0d00h00   0 0   6   3',
     },
     {
-      name: 'caps subagent counts at 99',
+      name: 'caps subagent counts at 999',
       token: {
         name: 'alpha',
         claudeSubagentCount: 150,
         codexSubagentCount: 100,
       },
-      expected: '🟢ha  0 0d00h00  0 0 99 99',
+      expected: '🟢ha  0 0d00h00   0 0 150 100',
     },
     {
       name: 'renders a dash in a Claude subagent column whose count is unavailable',
@@ -1580,7 +1584,7 @@ describe('per-token subagent dashboard columns', () => {
         claudeSubagentCount: null,
         codexSubagentCount: 3,
       },
-      expected: '🟢ha  0 0d00h00  0 0  -  3',
+      expected: '🟢ha  0 0d00h00   0 0   -   3',
     },
     {
       name: 'renders a dash in a Codex subagent column whose count is unavailable',
@@ -1589,7 +1593,7 @@ describe('per-token subagent dashboard columns', () => {
         claudeSubagentCount: 6,
         codexSubagentCount: null,
       },
-      expected: '🟢ha  0 0d00h00  0 0  6  -',
+      expected: '🟢ha  0 0d00h00   0 0   6   -',
     },
   ])('$name', ({ token, expected }) => {
     expect(formatTokenRowLine(tokenStatus(token))).toBe(expected);
@@ -1604,7 +1608,7 @@ describe('per-token subagent dashboard columns', () => {
         ],
         5,
       ),
-    ).toBe(' '.repeat(TOKEN_SESSION_COLUMN_START) + ' 5 0  -  7');
+    ).toBe(' '.repeat(TOKEN_SESSION_COLUMN_START) + '  5 0   -   7');
   });
 
   it('adds subagent sums without adding Codex workers to those sums', () => {
@@ -1616,7 +1620,7 @@ describe('per-token subagent dashboard columns', () => {
         ],
         5,
       ),
-    ).toBe(' '.repeat(TOKEN_SESSION_COLUMN_START) + ' 5 0 99  7');
+    ).toBe(' '.repeat(TOKEN_SESSION_COLUMN_START) + '  5 0 152   7');
   });
 
   it('places the header immediately above a non-empty aggregate block', () => {
@@ -1638,9 +1642,9 @@ describe('per-token subagent dashboard columns', () => {
         .replace(/&nbsp;/g, ' '),
     );
     const totalIndex = lines.findIndex(
-      (line) => line.includes('43') && line.includes(' 1 0  0  0'),
+      (line) => line.includes('43') && line.includes(' 1 0   0   0'),
     );
-    expect(lines[totalIndex - 1]).toBe('     7d   reset pp h sa sx');
+    expect(lines[totalIndex - 1]).toBe('     7d   reset  pp h  sa  sx');
   });
 
   it('omits the header when the aggregate block is empty', () => {
@@ -1651,7 +1655,9 @@ describe('per-token subagent dashboard columns', () => {
       sevenDayWindowAggregate: null,
       codexRunningWorkerCount: 0,
     });
-    expect(output).not.toContain('7d&nbsp;&nbsp;&nbsp;reset pp&nbsp;h sa sx');
+    expect(output).not.toContain(
+      '7d&nbsp;&nbsp;&nbsp;reset  pp&nbsp;h&nbsp;&nbsp;sa&nbsp;&nbsp;sx',
+    );
   });
 });
 
