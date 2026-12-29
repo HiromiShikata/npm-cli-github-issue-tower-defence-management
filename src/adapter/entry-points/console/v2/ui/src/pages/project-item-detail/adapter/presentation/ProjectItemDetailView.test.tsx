@@ -654,6 +654,11 @@ describe('ProjectItemDetailView', () => {
       '   unchanged value',
       '  ```',
       '- next item',
+      '',
+      '```diff',
+      '-top level removed',
+      '+top level added',
+      '```',
     ].join('\n');
     const markup = renderToStaticMarkup(
       <ProjectItemDetailView
@@ -674,6 +679,11 @@ describe('ProjectItemDetailView', () => {
     expect(
       code?.querySelectorAll('.console-markdown-diff-line-added'),
     ).toHaveLength(1);
+    expect(code?.parentElement?.className).toBe('console-markdown-diff-block');
+    expect(
+      container.querySelectorAll('pre.console-markdown-diff-block'),
+    ).toHaveLength(2);
+    expect(container.textContent).toContain('-top level removed');
     expect(container.textContent).toContain('next item');
   });
 });

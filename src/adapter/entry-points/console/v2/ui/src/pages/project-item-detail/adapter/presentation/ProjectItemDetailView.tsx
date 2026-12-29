@@ -199,7 +199,7 @@ const diffCodeChildren = (code: string[]): ReactNode[] => {
 };
 
 const diffCodeBlock = (code: string[], key: string): ReactNode => (
-  <pre key={key}>
+  <pre className="console-markdown-diff-block" key={key}>
     <code className="language-diff">{diffCodeChildren(code)}</code>
   </pre>
 );
@@ -242,7 +242,12 @@ const markdown = (body: string): ReactNode => {
       }
       index += 1;
       blocks.push(
-        <pre key={`code-${index}`}>
+        <pre
+          className={
+            language === 'diff' ? 'console-markdown-diff-block' : undefined
+          }
+          key={`code-${index}`}
+        >
           <code className={language ? `language-${language}` : undefined}>
             {language === 'diff' ? diffCodeChildren(code) : code.join('\n')}
           </code>
