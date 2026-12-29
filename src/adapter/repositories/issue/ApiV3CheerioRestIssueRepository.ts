@@ -4063,7 +4063,9 @@ export class ApiV3CheerioRestIssueRepository
   private buildRelatedPullRequestFromSlim = async (
     owner: string,
     repo: string,
+    prNumber: number,
     slimPullRequest: SlimPullRequest,
+    applyCiAbsenceGate = false,
   ): Promise<RelatedPullRequest> => {
     const requiredCheckNames = slimPullRequest.baseRefName
       ? await this.getRequiredCheckNames(
@@ -4075,6 +4077,20 @@ export class ApiV3CheerioRestIssueRepository
     const ciContexts = slimPullRequest.headRefOid
       ? await this.getCommitCiContexts(owner, repo, slimPullRequest.headRefOid)
       : [];
+    const isCiAbsentFromRepository =
+      applyCiAbsenceGate &&
+      slimPullRequest.baseRefName &&
+      slimPullRequest.headRefOid
+        ? await this.isCiAbsentFromRepository(
+            owner,
+            repo,
+            prNumber,
+            slimPullRequest.baseRefName,
+            slimPullRequest.headRefOid,
+            requiredCheckNames,
+            ciContexts,
+          )
+        : false;
     return this.computePrStatus(
       slimPullRequest.url,
       slimPullRequest.headRefName,
@@ -4085,6 +4101,7 @@ export class ApiV3CheerioRestIssueRepository
         requiredCheckNames,
         ciContexts,
         reviewThreads: slimPullRequest.reviewThreads,
+        isCiAbsentFromRepository,
       },
     );
   };
@@ -4503,7 +4520,9 @@ export class ApiV3CheerioRestIssueRepository
       prStatus = await this.buildRelatedPullRequestFromSlim(
         prOwner,
         prRepo,
+        pr.number,
         slimPullRequestWithRefs,
+        true,
       );
     } catch (error) {
       const errorMessage =
@@ -4968,7 +4987,12 @@ export class ApiV3CheerioRestIssueRepository
       return null;
     }
 
-    return this.buildRelatedPullRequestFromSlim(owner, repo, slimPullRequest);
+    return this.buildRelatedPullRequestFromSlim(
+      owner,
+      repo,
+      prNumber,
+      slimPullRequest,
+    );
   };
 
   private fetchRestPullRequestCiStatus = async (
@@ -5179,7 +5203,9 @@ export class ApiV3CheerioRestIssueRepository
             await this.buildRelatedPullRequestFromSlim(
               parsed.owner,
               parsed.repo,
+              parsed.prNumber,
               slimPullRequest,
+              true,
             ),
           );
         } catch (error) {
