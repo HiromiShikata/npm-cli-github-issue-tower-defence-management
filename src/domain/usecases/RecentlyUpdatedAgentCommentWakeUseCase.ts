@@ -34,7 +34,6 @@ const messageOf = (error: unknown): string =>
 
 export class RecentlyUpdatedAgentCommentWakeUseCase {
   private readonly watermarkMsByRepository = new Map<string, number>();
-  // Issues whose wake failed; they are woken again on the next cycle.
   private readonly pendingIssueUrls = new Set<string>();
 
   constructor(
@@ -115,7 +114,6 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
         allowedIssueAuthors: this.dependencies.allowedIssueAuthors,
       });
     } catch (error) {
-      // The watermark has already moved past these comments, so keep them for a retry.
       for (const url of issueUrls) this.pendingIssueUrls.add(url);
       throw error;
     }
