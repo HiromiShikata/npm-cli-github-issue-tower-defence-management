@@ -80,6 +80,7 @@ export type ConsoleOfflinePayload = {
   apiPath: string;
   requestBody: Record<string, unknown>;
   id?: string;
+  actionId?: string;
   storyWrite?: ConsoleStoryWrite | null;
   optimisticStory?: ConsoleStoryEntry;
 };
@@ -851,9 +852,11 @@ export const useConsoleActionQueue = (
       };
       const persisted = (action.offline ?? []).map((payload) => {
         const persistedId =
-          typeof payload.requestBody.actionId === 'string'
+          payload.actionId ??
+          payload.id ??
+          (typeof payload.requestBody.actionId === 'string'
             ? payload.requestBody.actionId
-            : generateId();
+            : generateId());
         const descriptor: ConsoleOfflineQueuedAction = {
           message: action.message,
           color: action.color,
@@ -861,19 +864,13 @@ export const useConsoleActionQueue = (
           ...payload,
           id: persistedId,
           actionId: persistedId,
-          requestBody:
-            action.commitWithActionId !== undefined ||
-            typeof payload.requestBody.actionId === 'string'
-              ? {
-                  ...payload.requestBody,
-                  actionId: persistedId,
-                  ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(
-                    payload.apiPath,
-                  )
-                    ? { acceptsInProgress: true }
-                    : {}),
-                }
-              : payload.requestBody,
+          requestBody: {
+            ...payload.requestBody,
+            actionId: persistedId,
+            ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(payload.apiPath)
+              ? { acceptsInProgress: true }
+              : {}),
+          },
         };
         return descriptor;
       });
