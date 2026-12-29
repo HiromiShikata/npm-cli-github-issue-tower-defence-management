@@ -327,7 +327,7 @@ describe('ProcessInboundMessagesUseCase onAlreadyProcessed callback', () => {
     });
     const onAlreadyProcessed = jest.fn();
 
-    const result = await new ProcessInboundMessagesUseCase({
+    await new ProcessInboundMessagesUseCase({
       taskRepository: repositories.taskRepository,
       triageRepository: { runTriage: triage },
       processedStateRepository: repositories.processedStateRepository,
