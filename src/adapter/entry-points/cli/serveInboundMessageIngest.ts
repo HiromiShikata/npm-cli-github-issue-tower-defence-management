@@ -5,6 +5,7 @@ import { google } from 'googleapis';
 import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
+import type { PersonToUsJudgement } from '../../../domain/services/inboundMessage/inboundStatusWakeTrigger';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
@@ -76,6 +77,7 @@ import {
   createServeIngestRecorder,
   cycleSnapshotOf,
   inboundReadTokenSourceOf,
+  inboundWakeUseCasesOf,
   issueStatusRepositoryOf,
   nextActionRepositoryOf,
   projectOf,
@@ -124,12 +126,21 @@ type ServeAdapters = {
     beginCycle(): void;
     endCycle(): void;
   };
+  inboundStatusWake?: {
+    run(params: {
+      issueUrl: string;
+      message: InboundMessage;
+      personToUs: PersonToUsJudgement;
+    }): Promise<unknown>;
+  };
+  agentCommentWake?: { run(sinceIso: string): Promise<void> };
 };
 export type ServeInboundMessageAdapterFactory = (input: {
   config: InboundServeConfig;
   configFilePath: string;
   processedStateFilePath: string;
   projectCode: string;
+  taskRepository: string;
   runner: LocalCommandRunner;
   tokenConfigFilePath?: string;
   tokenListJsonPath: string | null;
@@ -244,6 +255,7 @@ const lazyChatSpaceRepository = (
   };
 };
 const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
+  taskRepository,
   config,
   configFilePath,
   processedStateFilePath,
@@ -276,7 +288,20 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   const projectUrl = projectOf(operationsConfig, projectCode).operations
     .projectUrl;
   const cycleSnapshot = cycleSnapshotOf(projectUrl, readTokenSource);
+  const wakeUseCases = inboundWakeUseCasesOf({
+    projectUrl,
+    taskRepository,
+    readTokenSource,
+    commandRunner: runner,
+    ownerSenderIds: operationsConfig.ownerSenderIds ?? [],
+    ownMailboxDomains: [config.gmail.mailboxAddress.split('@').at(-1) ?? ''],
+    allowedIssueAuthors: authorsOf(
+      loadConfigFile(configFilePath).allowedIssueAuthors,
+    ),
+  });
   return {
+    inboundStatusWake: wakeUseCases.statusWake,
+    agentCommentWake: wakeUseCases.agentCommentWake,
     pushSubscription: new GooglePubSubInboundPushSubscription(
       google.pubsub({ version: 'v1', auth: pubsubAuth }),
       pubsubAuth,
@@ -390,6 +415,7 @@ export const serveInboundMessageIngest = async (
     configFilePath: options.configFilePath,
     processedStateFilePath: ingest.stateFilePath,
     projectCode: options.projectCode,
+    taskRepository: project.taskRepository,
     runner,
     tokenConfigFilePath: options.tokenConfigFilePath,
     tokenListJsonPath,
@@ -398,6 +424,7 @@ export const serveInboundMessageIngest = async (
     ? dryServeStateRepository(adapters.clock)
     : adapters.stateRepository;
   const processUseCase = new ProcessInboundMessagesUseCase({
+    inboundStatusWake: options.dryRun ? undefined : adapters.inboundStatusWake,
     counterpartyKeyRules: ingest.counterpartyKeyRules,
     triageRepository: adapters.triageRepository,
     ownMailboxDomains: [config.gmail.mailboxAddress.split('@').at(-1) ?? ''],
@@ -781,6 +808,24 @@ export const serveInboundMessageIngest = async (
   interval('Chat subscription renewal', 10, null, () =>
     serve.ensureChatSubscription(),
   );
+  if (adapters.agentCommentWake !== undefined) {
+    const wake = adapters.agentCommentWake;
+    let watermarkMs = Date.now() - AGENT_COMMENT_WAKE_LOOKBACK_MILLISECONDS;
+    interval(
+      'Agent comment wake check',
+      1,
+      null,
+      createNonOverlappingRun(async () => {
+        const startedMs = Date.now();
+        await wake.run(
+          new Date(
+            watermarkMs - AGENT_COMMENT_WAKE_OVERLAP_MILLISECONDS,
+          ).toISOString(),
+        );
+        watermarkMs = startedMs;
+      }),
+    );
+  }
   if (config.calendarDecline !== undefined)
     interval(
       'Calendar decline poll',
@@ -798,6 +843,15 @@ export const serveInboundMessageIngest = async (
   }
 };
 const PULL_RETRY_MILLISECONDS = 5000;
+const AGENT_COMMENT_WAKE_OVERLAP_MILLISECONDS = 60 * 1000;
+const AGENT_COMMENT_WAKE_LOOKBACK_MILLISECONDS = 5 * 60 * 1000;
+const authorsOf = (value: string | undefined): string[] | null =>
+  value === undefined
+    ? null
+    : value
+        .split(',')
+        .map((author) => author.trim())
+        .filter((author) => author !== '');
 const CAP_EXPIRY_MARGIN_MILLISECONDS = 1000;
 const MAX_IN_FLIGHT_SOURCE_BATCHES = 2;
 const NEW_TASK_CAP_RETRY_MILLISECONDS = 60000;

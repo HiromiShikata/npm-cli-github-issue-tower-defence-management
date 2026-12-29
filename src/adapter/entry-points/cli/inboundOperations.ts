@@ -1,3 +1,8 @@
+import type { Project } from '../../../domain/entities/Project';
+import { InboundMessageStatusWakeUseCase } from '../../../domain/usecases/InboundMessageStatusWakeUseCase';
+import { RecentlyUpdatedAgentCommentWakeUseCase } from '../../../domain/usecases/RecentlyUpdatedAgentCommentWakeUseCase';
+import { GhCliRecentlyCommentedIssueUrlRepository } from '../../repositories/GhCliRecentlyCommentedIssueUrlRepository';
+import type { LocalCommandRunner as WakeLocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import fs from 'fs';
 import path from 'path';
 import YAML from 'yaml';
@@ -837,5 +842,56 @@ export const runIngestSlackInboundMessages = async (
     triageUsages: result.triageUsages,
     channelFailures: polled.channelFailures,
     baselineIsoByChannel: baselineIsoByChannelOf(polled.initialCursors),
+  };
+};
+
+export const inboundWakeUseCasesOf = (params: {
+  projectUrl: string;
+  taskRepository: string;
+  readTokenSource?: ReadTokenSource;
+  commandRunner: WakeLocalCommandRunner;
+  ownerSenderIds: readonly string[];
+  ownMailboxDomains: readonly string[];
+  allowedIssueAuthors: string[] | null;
+}) => {
+  const repositories = inboundGithubRepositories(params.readTokenSource);
+  let projectLoad: Promise<Project> | null = null;
+  const projectOf = (): Promise<Project> => {
+    projectLoad ??= (async () => {
+      const projectId = await repositories.projectRepository.findProjectIdByUrl(
+        params.projectUrl,
+      );
+      if (projectId === null)
+        throw new Error(`project not found: ${params.projectUrl}`);
+      const project =
+        await repositories.projectRepository.getProject(projectId);
+      if (project === null)
+        throw new Error(`project could not be read: ${params.projectUrl}`);
+      return project;
+    })().catch((error: unknown) => {
+      projectLoad = null;
+      throw error;
+    });
+    return projectLoad;
+  };
+  const recentComments = new GhCliRecentlyCommentedIssueUrlRepository(
+    params.commandRunner,
+    [params.taskRepository],
+  );
+  return {
+    statusWake: new InboundMessageStatusWakeUseCase({
+      issueRepository: repositories.issueRepository,
+      projectOf,
+      ownerSenderIds: params.ownerSenderIds,
+      ownMailboxDomains: params.ownMailboxDomains,
+    }),
+    agentCommentWake: new RecentlyUpdatedAgentCommentWakeUseCase({
+      listRecentlyCommentedIssueUrls:
+        recentComments.listRecentlyCommentedIssueUrls,
+      projectOf,
+      allowedIssueAuthors: params.allowedIssueAuthors,
+      issueRepository: repositories.issueRepository,
+      issueCommentRepository: repositories.issueCommentRepository,
+    }),
   };
 };

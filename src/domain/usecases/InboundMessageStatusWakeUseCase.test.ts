@@ -1,0 +1,298 @@
+import { InboundMessage } from '../entities/inboundMessage/InboundMessage';
+import { Issue } from '../entities/Issue';
+import { FieldOption, Project } from '../entities/Project';
+import {
+  AWAITING_OWNER_STATUS_NAME,
+  AWAITING_QUALITY_CHECK_STATUS_NAME,
+  AWAITING_WORKSPACE_STATUS_NAME,
+  IN_TMUX_STATUS_NAME,
+  TODO_STATUS_NAME,
+} from '../entities/WorkflowStatus';
+import { InboundMessageStatusWakeUseCase } from './InboundMessageStatusWakeUseCase';
+
+const OWNER_ADDRESS = 'owner@owner-domain.test';
+const FLEET_DOMAIN = 'fleet-domain.test';
+const ISSUE_URL = 'https://github.com/example-org/example-repo/issues/1';
+const AWAITING_WORKSPACE_OPTION_ID = 'awaiting-workspace-option-id';
+const STATUS_ENTERED_AT = new Date('2026-12-29T01:00:00Z');
+
+const option = (id: string, name: string): FieldOption => ({
+  id,
+  name,
+  color: 'GRAY',
+  description: '',
+});
+
+const projectOf = (): Project =>
+  ({
+    id: 'project-1',
+    url: 'https://github.com/users/example-org/projects/1',
+    databaseId: 1,
+    name: 'Test Project',
+    status: {
+      name: 'Status',
+      fieldId: 'status-field-id',
+      statuses: [
+        option(AWAITING_WORKSPACE_OPTION_ID, AWAITING_WORKSPACE_STATUS_NAME),
+        option('todo-id', TODO_STATUS_NAME),
+        option('awaiting-owner-id', AWAITING_OWNER_STATUS_NAME),
+        option('quality-id', AWAITING_QUALITY_CHECK_STATUS_NAME),
+        option('in-tmux-id', IN_TMUX_STATUS_NAME),
+      ],
+    },
+    nextActionDate: { name: 'Next Action Date', fieldId: 'date-field-id' },
+    nextActionHour: {
+      name: 'Next Action Hour',
+      fieldId: 'hour-field-id',
+      options: [],
+    },
+    story: null,
+    remainingEstimationMinutes: null,
+    dependedIssueUrlSeparatedByComma: null,
+  }) as unknown as Project;
+
+const issueOf = (overrides: Partial<Issue> = {}): Issue => ({
+  nameWithOwner: 'example-org/example-repo',
+  number: 1,
+  title: 'Ordinary task',
+  state: 'OPEN',
+  status: AWAITING_OWNER_STATUS_NAME,
+  story: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  estimationMinutes: null,
+  dependedIssueUrls: [],
+  completionDate50PercentConfidence: null,
+  url: ISSUE_URL,
+  assignees: [],
+  labels: [],
+  org: 'example-org',
+  repo: 'example-repo',
+  body: '',
+  itemId: 'item-1',
+  isPr: false,
+  isInProgress: false,
+  isClosed: false,
+  createdAt: new Date('2026-12-28T00:00:00Z'),
+  author: 'agent-bot',
+  closingIssueReferenceUrls: [],
+  plainCrossRepoIssueReferenceUrls: [],
+  agent: null,
+  stateReason: null,
+  statusEnteredAt: STATUS_ENTERED_AT,
+  ...overrides,
+});
+
+const messageOf = (
+  overrides: Partial<InboundMessage> = {},
+): InboundMessage => ({
+  messageId: 'message-1',
+  channel: 'gmail',
+  conversationId: 'conversation-1',
+  senderAddress: 'counterparty@client-domain.test',
+  senderDisplayName: 'Counterparty Person',
+  sentAtIso: '2026-12-29T02:00:00.000Z',
+  subject: 'Reminder',
+  body: 'Please reply.',
+  labelIds: [],
+  isSentByMailbox: false,
+  ...overrides,
+});
+
+type FakeIssueRepository = {
+  issue: Issue | null;
+  updateStatusCalls: string[];
+  clearedFieldIds: string[];
+  updateStatusError: Error | null;
+  getIssueByUrl: jest.Mock;
+  updateStatus: jest.Mock;
+  clearProjectField: jest.Mock;
+  removeIssueFromProjectCache: jest.Mock;
+};
+
+const fakeIssueRepositoryOf = (issue: Issue | null): FakeIssueRepository => {
+  const fake: FakeIssueRepository = {
+    issue,
+    updateStatusCalls: [],
+    clearedFieldIds: [],
+    updateStatusError: null,
+    getIssueByUrl: jest.fn(async () => fake.issue),
+    updateStatus: jest.fn(async (_project, target: Issue, statusId: string) => {
+      if (fake.updateStatusError !== null) throw fake.updateStatusError;
+      fake.updateStatusCalls.push(statusId);
+      fake.issue = issueOf({
+        ...target,
+        status: AWAITING_WORKSPACE_STATUS_NAME,
+        statusEnteredAt: new Date('2026-12-29T02:00:01Z'),
+      });
+    }),
+    clearProjectField: jest.fn(async (_project, fieldId: string) => {
+      fake.clearedFieldIds.push(fieldId);
+    }),
+    removeIssueFromProjectCache: jest.fn(async () => undefined),
+  };
+  return fake;
+};
+
+const useCaseOf = (fake: FakeIssueRepository) =>
+  new InboundMessageStatusWakeUseCase({
+    issueRepository: fake as never,
+    projectOf: async () => projectOf(),
+    ownerSenderIds: [OWNER_ADDRESS],
+    ownMailboxDomains: [FLEET_DOMAIN],
+  });
+
+describe('InboundMessageStatusWakeUseCase', () => {
+  test.each([
+    { status: TODO_STATUS_NAME },
+    { status: AWAITING_OWNER_STATUS_NAME },
+    { status: AWAITING_QUALITY_CHECK_STATUS_NAME },
+  ])(
+    'moves a $status item to Awaiting Workspace on a counterparty message',
+    async ({ status }) => {
+      const fake = fakeIssueRepositoryOf(issueOf({ status }));
+      const result = await useCaseOf(fake).run({
+        issueUrl: ISSUE_URL,
+        message: messageOf(),
+        personToUs: true,
+      });
+      expect(result).toEqual({ kind: 'woken' });
+      expect(fake.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
+    },
+  );
+
+  test('moves a meeting-titled item on a counterparty message', async () => {
+    const fake = fakeIssueRepositoryOf(
+      issueOf({ title: '相手との面談の準備と記録: 初回' }),
+    );
+    const result = await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf(),
+      personToUs: true,
+    });
+    expect(result).toEqual({ kind: 'woken' });
+    expect(fake.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
+  });
+
+  test('clears the Next Action Date and Hour when moving', async () => {
+    const fake = fakeIssueRepositoryOf(
+      issueOf({
+        nextActionDate: new Date('2027-01-05T00:00:00Z'),
+        nextActionHour: 9,
+      }),
+    );
+    await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf(),
+      personToUs: true,
+    });
+    expect(fake.clearedFieldIds).toEqual(['date-field-id', 'hour-field-id']);
+  });
+
+  test('leaves an In Tmux by human item as it is', async () => {
+    const fake = fakeIssueRepositoryOf(
+      issueOf({ status: IN_TMUX_STATUS_NAME }),
+    );
+    const result = await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf(),
+      personToUs: true,
+    });
+    expect(result).toEqual({
+      kind: 'skipped',
+      reason: 'statusNotTarget',
+    });
+    expect(fake.updateStatus).not.toHaveBeenCalled();
+  });
+
+  test('does not move an item with a Depended Issue URL', async () => {
+    const fake = fakeIssueRepositoryOf(
+      issueOf({ dependedIssueUrls: ['https://github.com/o/r/issues/9'] }),
+    );
+    const result = await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf(),
+      personToUs: true,
+    });
+    expect(result).toEqual({ kind: 'skipped', reason: 'dependedIssueUrlSet' });
+    expect(fake.updateStatus).not.toHaveBeenCalled();
+  });
+
+  test('does not move an item without the model answer that it was written to us', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const result = await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf(),
+      personToUs: null,
+    });
+    expect(result).toEqual({
+      kind: 'skipped',
+      reason: 'notHumanCounterparty',
+    });
+    expect(fake.updateStatus).not.toHaveBeenCalled();
+  });
+
+  test('does not move an item for an owner message', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const result = await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf({ senderAddress: OWNER_ADDRESS }),
+      personToUs: true,
+    });
+    expect(result).toEqual({
+      kind: 'skipped',
+      reason: 'notHumanCounterparty',
+    });
+    expect(fake.updateStatus).not.toHaveBeenCalled();
+  });
+
+  test('does not move an item for a message older than the Status entry', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const result = await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf({ sentAtIso: '2026-12-29T00:30:00.000Z' }),
+      personToUs: true,
+    });
+    expect(result).toEqual({
+      kind: 'skipped',
+      reason: 'messageNotAfterStatusEntry',
+    });
+    expect(fake.updateStatus).not.toHaveBeenCalled();
+  });
+
+  test('a repeated evaluation of the same message does not write again', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const useCase = useCaseOf(fake);
+    const message = messageOf();
+    await useCase.run({ issueUrl: ISSUE_URL, message, personToUs: true });
+    const second = await useCase.run({
+      issueUrl: ISSUE_URL,
+      message,
+      personToUs: true,
+    });
+    expect(second).toEqual({ kind: 'skipped', reason: 'statusNotTarget' });
+    expect(fake.updateStatus).toHaveBeenCalledTimes(1);
+  });
+
+  test('a failing Status write surfaces as a rejection', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    fake.updateStatusError = new Error('GitHub refused the Status write');
+    await expect(
+      useCaseOf(fake).run({
+        issueUrl: ISSUE_URL,
+        message: messageOf(),
+        personToUs: true,
+      }),
+    ).rejects.toThrow('GitHub refused the Status write');
+  });
+
+  test('an issue missing from the project is skipped', async () => {
+    const fake = fakeIssueRepositoryOf(null);
+    const result = await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf(),
+      personToUs: true,
+    });
+    expect(result).toEqual({ kind: 'skipped', reason: 'issueNotFound' });
+  });
+});
