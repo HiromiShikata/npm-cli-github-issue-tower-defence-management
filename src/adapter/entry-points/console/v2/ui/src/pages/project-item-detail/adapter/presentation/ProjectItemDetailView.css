@@ -605,13 +605,16 @@
   .console-operation-bar button {
     flex: 1 1 auto;
   }
-  .console-comment.console-comment-with-diff {
+  .console-comment:has(pre.console-markdown-diff-block) {
     flex-wrap: wrap;
   }
-  .console-comment.console-comment-with-diff p {
+  .console-comment:has(pre.console-markdown-diff-block) p {
     flex: 1 0 100%;
   }
-  .console-comment.console-comment-with-diff:not(.console-comment-latest) p {
+  .console-comment:not(.console-comment-latest):has(
+      pre.console-markdown-diff-block
+    )
+    p {
     white-space: normal;
     overflow-wrap: anywhere;
   }
