@@ -158,6 +158,7 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
     project: {
       projectCode: 'example',
       taskRepository: 'example/tasks',
+      projectUrl: 'https://github.com/users/example/projects/7',
       criteriaFilePath: '/tmp/criteria',
       skipLabelIds: [],
       newTaskLabelNames: [],

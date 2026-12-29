@@ -21,6 +21,7 @@ import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: ['Label_2'],
   newTaskLabelNames: ['inbound-message'],
@@ -194,14 +195,19 @@ describe('ProcessInboundMessagesUseCase', () => {
     const recordingSearch = jest.fn(async () => [taskA, taskC]);
     const fakes = fakesWith({
       recordingSearch,
-      search: jest.fn(async (_repo: string, text: string) => {
-        searchedTerms.push(text);
-        const results: Record<string, CandidateTask[]> = {
-          'sender@example.com': [taskB],
-          'Taro Sample': [taskD],
-        };
-        return results[text] ?? [];
-      }),
+      search: jest.fn(
+        async (
+          _repo: { taskRepository: string; projectUrl: string },
+          text: string,
+        ) => {
+          searchedTerms.push(text);
+          const results: Record<string, CandidateTask[]> = {
+            'sender@example.com': [taskB],
+            'Taro Sample': [taskD],
+          };
+          return results[text] ?? [];
+        },
+      ),
     });
     await run(fakes, [
       message('m1', {
@@ -211,7 +217,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
     expect(recordingSearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'spaces/space-1/threads/thread-m1',
     );
     expect(searchedTerms).toEqual(['Taro Sample']);
@@ -240,8 +246,11 @@ describe('ProcessInboundMessagesUseCase', () => {
 
     for (const { recordsConversation, expectedCandidate } of results) {
       const fakes = fakesWith({
-        search: jest.fn(async (_repository: string, term: string) =>
-          term === searchTerm ? [matchedTask] : [],
+        search: jest.fn(
+          async (
+            _repository: { taskRepository: string; projectUrl: string },
+            term: string,
+          ) => (term === searchTerm ? [matchedTask] : []),
         ),
         taskRecordsConversation: jest.fn(async () => recordsConversation),
       });
@@ -280,21 +289,23 @@ describe('ProcessInboundMessagesUseCase', () => {
       title: 'Sender follow-up',
     };
     const fakes = fakesWith({
-      search: jest.fn(async (_repository: string, term: string) => {
-        if (term === 'Example Service') return [counterpartyTask];
-        if (term === senderAddress) return [senderTask];
-        return [];
-      }),
+      search: jest.fn(
+        async (
+          _repository: { taskRepository: string; projectUrl: string },
+          term: string,
+        ) => {
+          if (term === 'Example Service') return [counterpartyTask];
+          if (term === senderAddress) return [senderTask];
+          return [];
+        },
+      ),
     });
 
     await run(fakes, [
       message('m1', { subject: '[Example Service] Filing completed' }),
     ]);
 
-    expect(fakes.search).toHaveBeenCalledWith(
-      project.taskRepository,
-      'Example Service',
-    );
+    expect(fakes.search).toHaveBeenCalledWith(project, 'Example Service');
     const triagePrompt = triagePromptAt(fakes.triage, 0);
     expect(triagePrompt).toContain(counterpartyTask.issueUrl);
     expect(triagePrompt).not.toContain(senderTask.issueUrl);
@@ -311,11 +322,16 @@ describe('ProcessInboundMessagesUseCase', () => {
       title: 'Sender follow-up',
     };
     const fakes = fakesWith({
-      search: jest.fn(async (_repository: string, term: string) => {
-        if (term === '株式会社サンプル商事') return [waitingTask];
-        if (term === senderAddress) return [senderTask];
-        return [];
-      }),
+      search: jest.fn(
+        async (
+          _repository: { taskRepository: string; projectUrl: string },
+          term: string,
+        ) => {
+          if (term === '株式会社サンプル商事') return [waitingTask];
+          if (term === senderAddress) return [senderTask];
+          return [];
+        },
+      ),
     });
 
     await run(fakes, [
@@ -325,10 +341,7 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
 
-    expect(fakes.search).toHaveBeenCalledWith(
-      project.taskRepository,
-      '株式会社サンプル商事',
-    );
+    expect(fakes.search).toHaveBeenCalledWith(project, '株式会社サンプル商事');
     const triagePrompt = triagePromptAt(fakes.triage, 0);
     expect(triagePrompt).toContain(waitingTask.issueUrl);
     expect(triagePrompt).not.toContain(senderTask.issueUrl);
@@ -347,10 +360,15 @@ describe('ProcessInboundMessagesUseCase', () => {
   it('reports a counterparty term search failure like the existing search failure path', async () => {
     const subject = '[Example Service] Filing completed';
     const fakes = fakesWith({
-      search: jest.fn(async (_repository: string, term: string) => {
-        if (term === 'Example Service') throw new Error('search failed');
-        return [];
-      }),
+      search: jest.fn(
+        async (
+          _repository: { taskRepository: string; projectUrl: string },
+          term: string,
+        ) => {
+          if (term === 'Example Service') throw new Error('search failed');
+          return [];
+        },
+      ),
     });
 
     const result = await run(fakes, [message('m1', { subject })]);
@@ -371,8 +389,11 @@ describe('ProcessInboundMessagesUseCase', () => {
       sentMessagesOfThread: jest.fn(async () => [
         { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
       ]),
-      search: jest.fn(async (_repo: string, text: string) =>
-        text === 'sender@example.com' ? [taskB] : [],
+      search: jest.fn(
+        async (
+          _repo: { taskRepository: string; projectUrl: string },
+          text: string,
+        ) => (text === 'sender@example.com' ? [taskB] : []),
       ),
     });
     await run(fakes, [message('m1')]);
@@ -392,8 +413,11 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     );
     const fakes = fakesWith({
-      search: jest.fn(async (_repo: string, text: string) =>
-        text === 'sender@example.com' ? senderTasks : [],
+      search: jest.fn(
+        async (
+          _repo: { taskRepository: string; projectUrl: string },
+          text: string,
+        ) => (text === 'sender@example.com' ? senderTasks : []),
       ),
     });
     await run(fakes, [message('m1')]);
@@ -982,10 +1006,7 @@ describe('ProcessInboundMessagesUseCase', () => {
 
     const result = await run(fakes, [message('m1')]);
 
-    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
-      project.taskRepository,
-      sentIds,
-    );
+    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(project, sentIds);
     expect(
       fakes.comment.mock.calls.map((call: unknown[]) => String(call[0])),
     ).toEqual([taskA.issueUrl, taskB.issueUrl, taskC.issueUrl]);
@@ -1254,8 +1275,11 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('does not match a task returned only by the conversation mention search', async () => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repo: string, text: string) =>
-        text === 'thread-m1' ? [taskA] : [],
+      search: jest.fn(
+        async (
+          _repo: { taskRepository: string; projectUrl: string },
+          text: string,
+        ) => (text === 'thread-m1' ? [taskA] : []),
       ),
     });
     const result = await run(fakes, [message('m1')]);
@@ -1287,8 +1311,11 @@ describe('ProcessInboundMessagesUseCase', () => {
     'comments a single thread match without a wake when triage answers $name',
     async ({ judgement, expectedCategory }) => {
       const fakes = fakesWith({
-        recordingSearch: jest.fn(async (_repo: string, text: string) =>
-          text === 'thread-m1' ? [taskA] : [],
+        recordingSearch: jest.fn(
+          async (
+            _repo: { taskRepository: string; projectUrl: string },
+            text: string,
+          ) => (text === 'thread-m1' ? [taskA] : []),
         ),
         triage: jest.fn(async () => ({
           rawText: JSON.stringify({
@@ -1317,8 +1344,11 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('records an action on the single thread match without creating a task', async () => {
     const fakes = fakesWith({
-      recordingSearch: jest.fn(async (_repo: string, text: string) =>
-        text === 'thread-m1' ? [taskA] : [],
+      recordingSearch: jest.fn(
+        async (
+          _repo: { taskRepository: string; projectUrl: string },
+          text: string,
+        ) => (text === 'thread-m1' ? [taskA] : []),
       ),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
@@ -1376,10 +1406,9 @@ describe('ProcessInboundMessagesUseCase', () => {
 
     const result = await run(fakes, [inboundMessage]);
 
-    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
-      project.taskRepository,
-      [{ sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' }],
-    );
+    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(project, [
+      { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
+    ]);
     expect(fakes.comment).toHaveBeenCalledWith(
       taskA.issueUrl,
       expect.stringContaining(`Conversation id: ${conversationId}`),
@@ -1454,15 +1483,12 @@ describe('ProcessInboundMessagesUseCase', () => {
       }),
     ]);
 
-    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(
-      project.taskRepository,
-      [
-        {
-          sentMessageId: 'a1b2c3d4e5f60001',
-          sentAtIso: '2026-12-20T00:00:00Z',
-        },
-      ],
-    );
+    expect(fakes.sentMessageSearch).toHaveBeenCalledWith(project, [
+      {
+        sentMessageId: 'a1b2c3d4e5f60001',
+        sentAtIso: '2026-12-20T00:00:00Z',
+      },
+    ]);
     expect(fakes.comment).toHaveBeenCalledWith(
       recorderA.issueUrl,
       expect.any(String),
@@ -1591,8 +1617,11 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('comments a sent-record task only once when it is also the existing task', async () => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repo: string, text: string) =>
-        text === 'sender@example.com' ? [taskA] : [],
+      search: jest.fn(
+        async (
+          _repo: { taskRepository: string; projectUrl: string },
+          text: string,
+        ) => (text === 'sender@example.com' ? [taskA] : []),
       ),
       sentMessageSearch: jest.fn(async () => [taskA]),
       sentMessagesOfThread: jest.fn(async () => [
@@ -1648,7 +1677,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     await run(fakes, [message('m1')]);
 
     expect(sentMessagesOfThread).toHaveBeenCalledWith('thread-m1');
-    expect(sentMessageSearch).toHaveBeenCalledWith(project.taskRepository, [
+    expect(sentMessageSearch).toHaveBeenCalledWith(project, [
       { sentMessageId: 'S1', sentAtIso: '2026-12-13T00:00:00Z' },
     ]);
   });
@@ -1694,8 +1723,11 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('retries a single thread match when triage fails without commenting or waking', async () => {
     const fakes = fakesWith({
-      recordingSearch: jest.fn(async (_repo: string, text: string) =>
-        text === 'thread-m1' ? [taskA] : [],
+      recordingSearch: jest.fn(
+        async (
+          _repo: { taskRepository: string; projectUrl: string },
+          text: string,
+        ) => (text === 'thread-m1' ? [taskA] : []),
       ),
       triage: jest.fn(async () => {
         throw new Error('model unavailable');
@@ -1715,8 +1747,11 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('retries a single thread match when triage gives no judgement without commenting or waking', async () => {
     const fakes = fakesWith({
-      recordingSearch: jest.fn(async (_repo: string, text: string) =>
-        text === 'thread-m1' ? [taskA] : [],
+      recordingSearch: jest.fn(
+        async (
+          _repo: { taskRepository: string; projectUrl: string },
+          text: string,
+        ) => (text === 'thread-m1' ? [taskA] : []),
       ),
     });
     const result = await run(fakes, [message('m1')]);
@@ -1877,8 +1912,11 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('queues a wake when triage chooses action on the single thread match', async () => {
     const fakes = fakesWith({
-      recordingSearch: jest.fn(async (_repo: string, text: string) =>
-        text === 'thread-m1' ? [taskA] : [taskB],
+      recordingSearch: jest.fn(
+        async (
+          _repo: { taskRepository: string; projectUrl: string },
+          text: string,
+        ) => (text === 'thread-m1' ? [taskA] : [taskB]),
       ),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
@@ -1919,8 +1957,11 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('sends unmatched messages to one triage call and acts on the judgement', async () => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repo: string, text: string) =>
-        text === '09012345678' ? [taskB] : [],
+      search: jest.fn(
+        async (
+          _repo: { taskRepository: string; projectUrl: string },
+          text: string,
+        ) => (text === '09012345678' ? [taskB] : []),
       ),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
@@ -2084,8 +2125,11 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('AC4 does not list a sender-address-only candidate for a normal Gmail sender', async () => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repository: string, term: string) =>
-        term === 'sender@example.com' ? [taskB] : [],
+      search: jest.fn(
+        async (
+          _repository: { taskRepository: string; projectUrl: string },
+          term: string,
+        ) => (term === 'sender@example.com' ? [taskB] : []),
       ),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
@@ -2105,7 +2149,7 @@ describe('ProcessInboundMessagesUseCase', () => {
     const result = await run(fakes, [message('normal-1')]);
 
     expect(fakes.search).not.toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       'sender@example.com',
     );
     expect(triagePromptAt(fakes.triage, 0)).not.toContain(taskB.issueUrl);
@@ -2367,10 +2411,15 @@ describe('ProcessInboundMessagesUseCase', () => {
 
   it('collects a failure for one message and still processes the rest', async () => {
     const fakes = fakesWith({
-      recordingSearch: jest.fn(async (_repo: string, text: string) => {
-        if (text === 'thread-m1') throw new Error('search rate limited');
-        return [];
-      }),
+      recordingSearch: jest.fn(
+        async (
+          _repo: { taskRepository: string; projectUrl: string },
+          text: string,
+        ) => {
+          if (text === 'thread-m1') throw new Error('search rate limited');
+          return [];
+        },
+      ),
       triage: jest.fn(async () => ({
         rawText: JSON.stringify({
           judgements: [
@@ -2474,8 +2523,11 @@ describe('ProcessInboundMessagesUseCase batching limits', () => {
     }));
     const prompts: string[] = [];
     const fakes = fakesWith({
-      search: jest.fn(async (_repo: string, text: string) =>
-        text === '09012345678' ? senderTasks : [],
+      search: jest.fn(
+        async (
+          _repo: { taskRepository: string; projectUrl: string },
+          text: string,
+        ) => (text === '09012345678' ? senderTasks : []),
       ),
       triage: jest.fn(async (input: { prompt: string }) => {
         prompts.push(input.prompt);

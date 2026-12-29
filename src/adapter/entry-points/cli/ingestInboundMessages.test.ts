@@ -9,13 +9,47 @@ import type {
 } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 import { ingestInboundMessages } from './ingestInboundMessages';
 
-const ghResultOf = (args: string[]) => ({
-  exitCode: 0,
-  stdout: args.includes('search/issues')
-    ? JSON.stringify({ total_count: 0, items: [] })
-    : '[]',
+const isBoardRecentItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const boardEmptyResult = {
+  stdout: JSON.stringify({
+    data: {
+      user: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+      organization: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+    },
+  }),
   stderr: '',
-});
+  exitCode: 0,
+};
+
+const ghResultOf = (args: string[]) =>
+  isBoardRecentItemsCall(args)
+    ? boardEmptyResult
+    : {
+        exitCode: 0,
+        stdout: args.includes('search/issues')
+          ? JSON.stringify({ total_count: 0, items: [] })
+          : '[]',
+        stderr: '',
+      };
 
 const isWorkNeedGateCall = (args: string[]) =>
   args.includes('--system-prompt') &&
@@ -64,6 +98,7 @@ describe('ingestInboundMessages', () => {
         '  projects:',
         '    - projectCode: example',
         '      taskRepository: example-owner/example-tasks',
+        '      projectUrl: https://github.com/users/example-org/projects/7',
         `      criteriaFilePath: ${criteriaFilePath}`,
         '      skipLabelIds: [Label_2]',
         '      newTaskLabelNames: [inbound-message]',
@@ -409,6 +444,7 @@ describe('ingestInboundMessages', () => {
       ].join('\n'),
     );
     const runCommand = jest.fn(async (command: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (command === 'gh' && args[0] === 'issue') {
         return {
           exitCode: 0,
@@ -578,6 +614,7 @@ describe('ingestInboundMessages', () => {
     category: 'action' | 'ignore' = 'action',
   ) => ({
     runCommand: jest.fn(async (command: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (command === 'gh' && args[0] === 'issue')
         return {
           exitCode: 0,
@@ -873,6 +910,7 @@ describe('ingestInboundMessages', () => {
     if (!runCommand)
       throw new Error('command runner implementation is missing');
     commandRunner.runCommand.mockImplementation(async (command, args) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (command === 'claude') {
         reservationRepository.update((current) => ({
           recentNewTaskCreatedAtIso: [

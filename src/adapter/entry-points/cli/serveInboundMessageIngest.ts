@@ -1,3 +1,4 @@
+import { domainOfAddress } from '../../../domain/services/inboundMessage/inboundCandidateSearchTerms';
 import fs from 'fs';
 import path from 'path';
 import { google } from 'googleapis';
@@ -156,6 +157,7 @@ const dryTaskRepository = (
   logWriter: InboundLogWriter,
 ): InboundTaskRepository => ({
   searchOpenTasksMentioning: async () => [],
+  listOpenBoardTasks: async () => [],
   searchOpenTasksMentioningAny: async () => [],
   searchOpenTasksRecordingConversation: async () => [],
   searchOpenTasksRecordingCounterpartyKeys: async () => [],
@@ -458,6 +460,7 @@ export const serveInboundMessageIngest = async (
       adapters.logWriter.write(`inbound ingest failed: ${message}`);
     },
   });
+  const mailboxDomain = domainOfAddress(config.gmail.mailboxAddress);
   const processMessages = {
     beginCycle: () => adapters.cycleSnapshot?.beginCycle(),
     endCycle: () => adapters.cycleSnapshot?.endCycle(),
@@ -465,6 +468,7 @@ export const serveInboundMessageIngest = async (
       processUseCase.execute({
         ...input,
         ownerSenderIds: adapters.ownerSenderIds ?? [],
+        ownDomains: mailboxDomain === null ? [] : [mailboxDomain],
       }),
   };
   const serve = new ServeInboundMessagesUseCase({

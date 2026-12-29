@@ -6,6 +6,7 @@ import type {
 import type {
   InboundTaskRepository,
   InboundTaskSearchOptions,
+  InboundTaskSearchScope,
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import type {
@@ -30,35 +31,42 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     return this.reader.findTaskTextByIssueUrl(issueUrl);
   }
   searchOpenTasksMentioning(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchText: string,
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]> {
     return this.reader.searchOpenTasksMentioning(
-      taskRepository,
+      searchScope,
       searchText,
       options,
     );
   }
+  listOpenBoardTasks?(
+    searchScope: InboundTaskSearchScope,
+  ): Promise<CandidateTask[]> {
+    if (this.reader.listOpenBoardTasks === undefined)
+      return Promise.resolve([]);
+    return this.reader.listOpenBoardTasks(searchScope);
+  }
   searchOpenTasksMentioningAny(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchTexts: string[],
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]> {
     if (this.reader.searchOpenTasksMentioningAny === undefined)
       return Promise.resolve([]);
     return this.reader.searchOpenTasksMentioningAny(
-      taskRepository,
+      searchScope,
       searchTexts,
       options,
     );
   }
   searchOpenTasksRecordingConversation(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     conversationId: string,
   ): Promise<CandidateTask[]> {
     return this.reader.searchOpenTasksRecordingConversation(
-      taskRepository,
+      searchScope,
       conversationId,
     );
   }
@@ -74,18 +82,18 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     );
   }
   searchOpenTasksRecordingSender(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     senderAddress: string,
   ): Promise<CandidateTask[]> {
     if (this.reader.searchOpenTasksRecordingSender === undefined)
       return Promise.resolve([]);
     return this.reader.searchOpenTasksRecordingSender(
-      taskRepository,
+      searchScope,
       senderAddress,
     );
   }
   searchOpenTasksRecordingCounterpartyKeys(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     keys: readonly CounterpartyKey[],
     ownDomains: readonly string[],
     rules: InboundCounterpartyKeyRules,
@@ -93,14 +101,14 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     if (this.reader.searchOpenTasksRecordingCounterpartyKeys === undefined)
       return Promise.resolve([]);
     return this.reader.searchOpenTasksRecordingCounterpartyKeys(
-      taskRepository,
+      searchScope,
       keys,
       ownDomains,
       rules,
     );
   }
   searchOpenTasksMentioningSentMessages(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     sentMessages: SentMessage[],
     options?: { rootConversationId?: string },
   ): Promise<CandidateTask[]> {
@@ -108,17 +116,17 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
       return Promise.resolve([]);
     if (options === undefined)
       return this.reader.searchOpenTasksMentioningSentMessages(
-        taskRepository,
+        searchScope,
         sentMessages,
       );
     return this.reader.searchOpenTasksMentioningSentMessages(
-      taskRepository,
+      searchScope,
       sentMessages,
       options,
     );
   }
   searchOpenTasksMentioningConversationAfterSentMessages(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     conversationId: string,
     sentMessages: SentMessage[],
   ): Promise<CandidateTask[]> {
@@ -128,7 +136,7 @@ export class DryRunInboundTaskRepository implements InboundTaskRepository {
     )
       return Promise.resolve([]);
     return this.reader.searchOpenTasksMentioningConversationAfterSentMessages(
-      taskRepository,
+      searchScope,
       conversationId,
       sentMessages,
     );

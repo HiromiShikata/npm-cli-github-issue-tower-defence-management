@@ -13,6 +13,7 @@ import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-repo',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -211,10 +212,14 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
 
   it('keeps a tracker-key match from another conversation as a candidate', async () => {
     const fakes = fakesWith({
-      search: jest.fn(async (_repository: string, searchText: string) =>
-        searchText === 'ABC-1'
-          ? [{ ...task, title: 'ABC-1 Existing task' }]
-          : [],
+      search: jest.fn(
+        async (
+          _repository: { taskRepository: string; projectUrl: string },
+          searchText: string,
+        ) =>
+          searchText === 'ABC-1'
+            ? [{ ...task, title: 'ABC-1 Existing task' }]
+            : [],
       ),
       taskRecordsConversation: jest.fn(async () => false),
     });

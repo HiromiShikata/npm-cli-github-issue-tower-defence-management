@@ -12,6 +12,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: [],
@@ -59,13 +60,13 @@ const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
   }));
   const recordingSearch = jest.fn(
     async (
-      _repository: string,
+      _repository: { taskRepository: string; projectUrl: string },
       _conversationId: string,
     ): Promise<CandidateTask[]> => [],
   );
   const mentionSearch = jest.fn(
     async (
-      _repository: string,
+      _repository: { taskRepository: string; projectUrl: string },
       _searchText: string,
     ): Promise<CandidateTask[]> => [],
   );
@@ -240,7 +241,10 @@ describe('ProcessInboundMessagesUseCase concurrency', () => {
   it('propagates one candidate lookup failure while processing independent messages', async () => {
     const fakes = fakesWith();
     fakes.recordingSearch.mockImplementation(
-      async (_repository: string, conversationId: string) => {
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        conversationId: string,
+      ) => {
         if (conversationId === 'thread-m1') throw new Error('lookup failed');
         return [];
       },

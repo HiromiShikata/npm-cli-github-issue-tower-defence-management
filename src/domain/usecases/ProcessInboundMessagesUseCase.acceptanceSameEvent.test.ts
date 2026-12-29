@@ -15,6 +15,7 @@ import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundS
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-org/example-tasks',
+  projectUrl: 'https://github.com/orgs/example-org/projects/1',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: [],
