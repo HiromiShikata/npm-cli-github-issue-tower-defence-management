@@ -3842,16 +3842,16 @@ const startConsoleListItemUpdateSyncForWebServer = (
 };
 
 export const startWebServer = async (
-  options: StartWebServerOptions,
+  startOptions: StartWebServerOptions,
 ): Promise<http.Server> => {
   let stopConsoleStatusWatch: (() => void) | null = null;
-  let statusChangeProcessor = options.statusChangeProcessor;
+  let statusChangeProcessor = startOptions.statusChangeProcessor;
   const recentListRequests = new Map<string, number>();
-  if (options.consoleDataOutputDir !== null) {
+  if (startOptions.consoleDataOutputDir !== null) {
     const statusChangeCacheResolver =
-      options.projectIssuesCacheRepositoryResolver ??
+      startOptions.projectIssuesCacheRepositoryResolver ??
       ((pjcode: string) =>
-        options.projectIssuesCacheRepository ??
+        startOptions.projectIssuesCacheRepository ??
         new ProjectIssuesCacheRepository(
           new LocalStorageCacheRepository(
             new LocalStorageRepository(),
@@ -3859,17 +3859,22 @@ export const startWebServer = async (
           ),
         ));
     const wiring = createConsoleStatusChangeWiring({
-      ...options,
-      consoleDataOutputDir: options.consoleDataOutputDir,
+      ...startOptions,
+      consoleDataOutputDir: startOptions.consoleDataOutputDir,
       projectIssuesCacheRepositoryResolver: statusChangeCacheResolver,
       hasOpenListStream: (pjcode) =>
-        (options.hasOpenListStream ?? hasOpenListStream)(pjcode) ||
+        (startOptions.hasOpenListStream ?? hasOpenListStream)(pjcode) ||
         Date.now() - (recentListRequests.get(pjcode) ?? -Infinity) < 60_000,
     });
     if (statusChangeProcessor === undefined)
       statusChangeProcessor = wiring.processor;
     stopConsoleStatusWatch = wiring.startWatch();
   }
+  const options: StartWebServerOptions = Object.assign(startOptions, {
+    statusChangeProcessor,
+    recordConsoleListRequest: (pjcode: string) =>
+      recentListRequests.set(pjcode, Date.now()),
+  });
   const listenHost =
     options.listenHost ??
     (process.env.TDPM_CONSOLE_LISTEN_HOST?.trim() || undefined);
@@ -3885,20 +3890,7 @@ export const startWebServer = async (
       directory: path.join(outboxDirectoryParent, 'attachment-outbox'),
     });
   }
-  const server = createWebServer(
-    statusChangeProcessor === options.statusChangeProcessor
-      ? {
-          ...options,
-          recordConsoleListRequest: (pjcode: string) =>
-            recentListRequests.set(pjcode, Date.now()),
-        }
-      : {
-          ...options,
-          statusChangeProcessor,
-          recordConsoleListRequest: (pjcode: string) =>
-            recentListRequests.set(pjcode, Date.now()),
-        },
-  );
+  const server = createWebServer(options);
   const retryContext = operationContextOf(options);
   if (
     retryContext?.attachmentOutbox !== undefined &&
