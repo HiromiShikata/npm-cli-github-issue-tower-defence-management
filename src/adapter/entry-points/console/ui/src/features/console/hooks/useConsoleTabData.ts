@@ -638,6 +638,60 @@ export const useConsoleTabData = (
       prefetchChangedTabs(stored, changedTabs);
     };
 
+    // The stream opens only after the first list response of this project has
+    // been applied, so the stream request never competes with a stalled list request.
+    let streamStarted = false;
+    const streamController = new AbortController();
+    const startListStream = (): void => {
+      if (streamStarted || cancelled) return;
+      streamStarted = true;
+    const applyStreamPatch = async (body: unknown): Promise<void> => {
+      const outcome = applyConsoleListStreamPatch({
+        pjcode: activeProjectCode,
+        stored: newestStoredConsoleLists(activeProjectCode),
+        body,
+      });
+      if (outcome.kind === 'ignored' || cancelled) return;
+      if (outcome.kind === 'resync') {
+        await syncFromServer(true, true);
+        return;
+      }
+      const { stored, changedTabs } = outcome.result;
+      await writeStoredConsoleLists(stored);
+      rememberStoredConsoleLists(stored);
+      publish(snapshotsFromStored(stored, false), stored.revision);
+      setStreamPatchSeq((seq) => seq + 1);
+      if (changedTabs.length > 0) prefetchRevision(stored, changedTabs);
+    };
+      void runConsoleListStream({
+      pjcode: activeProjectCode,
+      readSinceRevision: () =>
+        newestStoredConsoleLists(activeProjectCode)?.revision ?? null,
+      onPatch: applyStreamPatch,
+      onResync: () => syncFromServer(true, true),
+      onUnsupported: () => undefined,
+      fetchStream: (url, signal) =>
+        fetch(url, {
+          credentials: 'same-origin',
+          headers: { Accept: 'text/event-stream' },
+          signal,
+        }),
+      wait: (ms, signal) =>
+        new Promise<void>((resolve) => {
+          const timeout = setTimeout(resolve, ms);
+          signal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timeout);
+              resolve();
+            },
+            { once: true },
+          );
+        }),
+      signal: streamController.signal,
+    });
+    };
+
     const showCachedLists = async (): Promise<void> => {
       const stored = await (
         takeConsoleStoredListsPreload(activeProjectCode, reportHydration) ??
@@ -682,6 +736,7 @@ export const useConsoleTabData = (
           full,
         });
         if (cancelled) return;
+        startListStream();
         const outcome = publish(
           snapshotsFromStored(applied.stored, false),
           applied.stored.revision,
@@ -763,52 +818,6 @@ export const useConsoleTabData = (
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
-    const streamController = new AbortController();
-    const applyStreamPatch = async (body: unknown): Promise<void> => {
-      const outcome = applyConsoleListStreamPatch({
-        pjcode: activeProjectCode,
-        stored: newestStoredConsoleLists(activeProjectCode),
-        body,
-      });
-      if (outcome.kind === 'ignored' || cancelled) return;
-      if (outcome.kind === 'resync') {
-        await syncFromServer(true, true);
-        return;
-      }
-      const { stored, changedTabs } = outcome.result;
-      await writeStoredConsoleLists(stored);
-      rememberStoredConsoleLists(stored);
-      publish(snapshotsFromStored(stored, false), stored.revision);
-      setStreamPatchSeq((seq) => seq + 1);
-      if (changedTabs.length > 0) prefetchRevision(stored, changedTabs);
-    };
-    void runConsoleListStream({
-      pjcode: activeProjectCode,
-      readSinceRevision: () =>
-        newestStoredConsoleLists(activeProjectCode)?.revision ?? null,
-      onPatch: applyStreamPatch,
-      onResync: () => syncFromServer(true, true),
-      onUnsupported: () => undefined,
-      fetchStream: (url, signal) =>
-        fetch(url, {
-          credentials: 'same-origin',
-          headers: { Accept: 'text/event-stream' },
-          signal,
-        }),
-      wait: (ms, signal) =>
-        new Promise<void>((resolve) => {
-          const timeout = setTimeout(resolve, ms);
-          signal.addEventListener(
-            'abort',
-            () => {
-              clearTimeout(timeout);
-              resolve();
-            },
-            { once: true },
-          );
-        }),
-      signal: streamController.signal,
-    });
 
     return () => {
       cancelled = true;

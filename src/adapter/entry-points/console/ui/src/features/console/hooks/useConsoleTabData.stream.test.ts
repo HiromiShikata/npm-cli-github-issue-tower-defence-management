@@ -249,7 +249,7 @@ describe('useConsoleTabData stream frames on the open page', () => {
 
     await waitFor(() => expect(streams.opened).toHaveLength(2));
     expect(previous?.signal.aborted).toBe(true);
-    expect(streams.opened[1]?.url).toBe('/projects/other/lists/stream');
+    expect(streams.opened[1]?.url).toBe('/projects/other/lists/stream?since=1');
     expect(streams.opened[1]?.signal.aborted).toBe(false);
   });
 
