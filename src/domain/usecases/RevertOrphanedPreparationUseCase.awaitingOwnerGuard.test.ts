@@ -298,6 +298,17 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
     },
   );
 
+  it('keeps Awaiting Workspace for a closed issue with a trusted send-back and no agent report', async () => {
+    const candidate = issue({ isClosed: true, state: 'CLOSED' });
+    const sendBackComment = sendBack('2026-12-29T15:17:16Z');
+
+    await run(candidate, [sendBackComment], 'Preparation', [sendBackComment]);
+
+    expect(
+      mockIssueRepository.updateStatus.mock.calls.map((call) => call[2]),
+    ).toEqual([AWAITING_WORKSPACE_ID]);
+  });
+
   it('does not count progress before the report, untrusted authors, bots, notifications, or elapsed-time comments as a send-back', async () => {
     const candidate = issue();
     await run(

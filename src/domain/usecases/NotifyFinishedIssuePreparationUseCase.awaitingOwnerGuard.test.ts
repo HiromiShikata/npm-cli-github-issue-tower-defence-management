@@ -334,6 +334,21 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     expect(writtenStatusIds()).toEqual([AWAITING_OWNER_ID]);
   });
 
+  it('keeps Awaiting Workspace when a trusted send-back has no agent report', async () => {
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      comment(
+        OWNER,
+        'Please revise the preparation without a result report.',
+        '2026-12-29T09:00:00Z',
+      ),
+    ]);
+
+    await runFinish({ rateLimitRejected: true });
+
+    expect(writtenStatusIds()).toEqual([AWAITING_WORKSPACE_ID]);
+  });
+
   it('raises the failure and writes no status when the fresh comment read fails', async () => {
     mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
     mockIssueCommentRepository.getCommentsFromIssue.mockRejectedValue(
@@ -482,14 +497,14 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     return patchIssueTabTransition;
   };
 
-  it('does not patch the console tabs when a send-back arriving before the write keeps Awaiting Workspace, on every route', async () => {
+  it('patches the console tabs after a send-back keeps Awaiting Workspace, on every route', async () => {
     const cases = AWAITING_OWNER_ROUTES.flatMap((route) => [
       {
         ...route,
         firstComments: [agentReport()],
         freshComments: [agentReport(), agentSendBack()],
         expectedStatusIds: [AWAITING_WORKSPACE_ID],
-        expectedPatchCount: 0,
+        expectedPatchCount: 1,
       },
       {
         ...route,
