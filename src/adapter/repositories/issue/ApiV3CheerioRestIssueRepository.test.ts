@@ -21830,6 +21830,7 @@ describe('CI gate for pull requests in repositories without CI', () => {
     checkSuites?: Response | object;
     statuses?: Response | object;
     workflowFileRead?: Response | object;
+    changedFiles?: Response | object | ((url: string) => Response | object);
   };
   const mockGateRest = (options: GateOptions = {}): string[] => {
     const requestedUrls: string[] = [];
@@ -21838,8 +21839,18 @@ describe('CI gate for pull requests in repositories without CI', () => {
       .mockImplementation((input: RequestInfo | URL): Promise<Response> => {
         const url = requestUrl(input);
         requestedUrls.push(url);
-        if (url.includes('/pulls/42')) {
+        if (/\/pulls\/42$/.test(url)) {
           return Promise.resolve(jsonResponse(openPullRequestBody()));
+        }
+        if (url.includes('/pulls/42/files')) {
+          const changedFiles = options.changedFiles;
+          return Promise.resolve(
+            changedFiles instanceof Response
+              ? changedFiles
+              : typeof changedFiles === 'function'
+                ? jsonResponse(changedFiles(url))
+                : jsonResponse(changedFiles ?? []),
+          );
         }
         if (url.includes('/rules/branches/')) {
           return Promise.resolve(
@@ -22160,5 +22171,114 @@ describe('CI gate for pull requests in repositories without CI', () => {
     expect(
       requestedUrls.filter((url) => url.includes('/actions/workflows')).length,
     ).toBeGreaterThanOrEqual(2);
+  });
+
+  it('passes when every active pull-request workflow is restricted to unchanged paths', async () => {
+    mockGateRest({
+      workflows: [
+        {
+          path: '.github/workflows/docs.yml',
+          state: 'active',
+          content: 'on:\n  pull_request:\n    paths: [src/**]\n',
+        },
+      ],
+      changedFiles: [{ filename: 'docs/README.md' }],
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(true);
+  });
+
+  it('rejects when an active pull-request workflow path matches a changed file', async () => {
+    mockGateRest({
+      workflows: [
+        {
+          path: '.github/workflows/src.yml',
+          state: 'active',
+          content: 'on:\n  pull_request:\n    paths: [src/**]\n',
+        },
+      ],
+      changedFiles: [{ filename: 'src/index.ts' }],
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(false);
+  });
+
+  it.each([403, 404, 500])(
+    'rejects when the workflow list returns HTTP %s',
+    async (statusCode) => {
+      mockGateRest({ workflowList: jsonResponse({}, statusCode) });
+      const { repository } = createRepository();
+
+      const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+      expect(status?.isPassedAllCiJob).toBe(false);
+    },
+  );
+
+  it('rejects when an active workflow file cannot be read', async () => {
+    mockGateRest({
+      workflows: [{ path: '.github/workflows/ci.yml', state: 'active' }],
+      workflowDirectory: [{ path: '.github/workflows/ci.yml', type: 'file' }],
+      workflowFileRead: jsonResponse({}, 404),
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(false);
+  });
+
+  it('rejects when the changed-file list reaches the GitHub page limit', async () => {
+    mockGateRest({
+      workflows: [
+        {
+          path: '.github/workflows/docs.yml',
+          state: 'active',
+          content: 'on:\n  pull_request:\n    paths: [docs/**]\n',
+        },
+      ],
+      changedFiles: (url) => {
+        const page = new URL(url).searchParams.get('page');
+        return page === '4'
+          ? []
+          : Array.from({ length: 100 }, (_, index) => ({
+              filename: `src/file-${page}-${index}.ts`,
+            }));
+      },
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(false);
+  });
+
+  it('reads workflows and changed files only after check runs and statuses are both empty', async () => {
+    const requestedUrls = mockGateRest({
+      workflows: [
+        {
+          path: '.github/workflows/docs.yml',
+          state: 'active',
+          content: 'on:\n  pull_request:\n    paths: [src/**]\n',
+        },
+      ],
+      changedFiles: [{ filename: 'docs/README.md' }],
+    });
+    const { repository } = createRepository();
+
+    await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(
+      requestedUrls.filter((url) => url.includes('/actions/workflows')),
+    ).toHaveLength(1);
+    expect(
+      requestedUrls.filter((url) => url.includes('/pulls/42/files')),
+    ).toHaveLength(1);
   });
 });
