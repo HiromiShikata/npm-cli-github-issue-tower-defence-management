@@ -21,6 +21,7 @@ describe('RunInboundTriageCheckUseCase', () => {
   const project: InboundIngestProjectConfig = {
     projectCode: 'example',
     taskRepository: 'example-org/example-tasks',
+    projectUrl: 'https://github.com/users/example-org/projects/7',
     criteriaFilePath: 'criteria.md',
     skipLabelIds: [],
     newTaskLabelNames: [],

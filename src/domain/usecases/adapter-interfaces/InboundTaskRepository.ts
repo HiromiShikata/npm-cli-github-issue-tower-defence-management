@@ -11,10 +11,16 @@ import type {
 import type { InboundTaskText } from '../../entities/inboundMessage/InboundTaskText';
 import type { InboundCounterpartyKeyRules } from '../../entities/inboundMessage/InboundCounterpartyKeyRules';
 
+export type InboundTaskSearchScope = {
+  taskRepository: string;
+  projectUrl: string;
+};
+
 export type InboundTaskSearchOptions = {
   limit?: number;
   includeTitle?: boolean;
   includeComments?: boolean;
+  includeCommentBodies?: boolean;
   includeInboundWrittenComments?: boolean;
   matchAsCounterpartyName?: boolean;
 };
@@ -24,40 +30,43 @@ export interface InboundTaskRepository {
   beginSearchCycle?(): void;
   endSearchCycle?(): void;
   searchOpenTasksMentioning(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchText: string,
     options?: InboundTaskSearchOptions,
+  ): Promise<CandidateTask[]>;
+  listOpenBoardTasks?(
+    searchScope: InboundTaskSearchScope,
   ): Promise<CandidateTask[]>;
   searchOpenTasksCreatedFromInboundSince?(
     taskRepository: string,
     createdSinceIso: string,
   ): Promise<RecentInboundTaskSearchResult>;
   searchOpenTasksMentioningAny?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchTexts: string[],
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]>;
   searchOpenTasksRecordingConversation(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     conversationId: string,
   ): Promise<CandidateTask[]>;
   searchOpenTasksRecordingSender?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     senderAddress: string,
   ): Promise<CandidateTask[]>;
   searchOpenTasksRecordingCounterpartyKeys?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     keys: readonly CounterpartyKey[],
     ownDomains: readonly string[],
     rules: InboundCounterpartyKeyRules,
   ): Promise<CounterpartyRecordTask[]>;
   searchOpenTasksMentioningSentMessages?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     sentMessages: SentMessage[],
     options?: { rootConversationId?: string },
   ): Promise<CandidateTask[]>;
   searchOpenTasksMentioningConversationAfterSentMessages?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     conversationId: string,
     sentMessages: SentMessage[],
   ): Promise<CandidateTask[]>;

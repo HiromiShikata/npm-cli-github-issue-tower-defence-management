@@ -1,6 +1,9 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import {
   candidateSearchTermsOf,
+  caseNumberSearchTermsOf,
+  counterpartyDomainSearchTermOf,
+  isNotificationPlatformSenderOf,
   labeledPlatformIdentifiersOf,
   platformIdentifierTermsOf,
   senderFollowUpSearchTermsOf,
@@ -406,6 +409,42 @@ describe('platformIdentifierTermsOf', () => {
   });
 });
 
+describe('caseNumberSearchTermsOf', () => {
+  it.each([
+    {
+      name: 'extracts a case number from the subject',
+      overrides: { subject: '案件No. 12345', body: '' },
+      expected: ['12345'],
+    },
+    {
+      name: 'extracts case and negotiation numbers from both fields without duplicates',
+      overrides: {
+        subject: '案件番号: 12345',
+        body: '交渉No.12345 交渉番号 67890',
+      },
+      expected: ['12345', '67890'],
+    },
+    {
+      name: 'extracts a negotiationId query parameter from a URL',
+      overrides: {
+        subject: 'Reply received',
+        body: 'https://platform.example/deals?source=mail&negotiationId=987654',
+      },
+      expected: ['987654'],
+    },
+    {
+      name: 'ignores numbers outside the supported length',
+      overrides: {
+        subject: '案件No. 1234',
+        body: '案件番号: 12345678901234567',
+      },
+      expected: [],
+    },
+  ])('$name', ({ overrides, expected }) => {
+    expect(caseNumberSearchTermsOf(messageWith(overrides))).toEqual(expected);
+  });
+});
+
 describe('labeled platform identifiers', () => {
   it.each([
     {
@@ -484,5 +523,130 @@ describe('senderFollowUpSearchTermsOf', () => {
     },
   ])('returns terms for $name', ({ inbound, expected }) => {
     expect(senderFollowUpSearchTermsOf(inbound)).toEqual(expected);
+  });
+});
+
+describe('counterpartyDomainSearchTermOf', () => {
+  it.each<{
+    name: string;
+    senderAddress: string;
+    channel: InboundMessage['channel'];
+    expected: string | null;
+  }>([
+    {
+      name: 'a company sender domain',
+      senderAddress: 'staff@example-partner.test',
+      channel: 'gmail',
+      expected: 'example-partner.test',
+    },
+    {
+      name: 'a company subdomain is keyed by its full domain',
+      senderAddress: 'staff@mail.example-partner.test',
+      channel: 'gmail',
+      expected: 'mail.example-partner.test',
+    },
+    {
+      name: 'a free-mail domain',
+      senderAddress: 'person@gmail.com',
+      channel: 'gmail',
+      expected: null,
+    },
+    {
+      name: 'a platform domain',
+      senderAddress: 'shop@amazon.co.jp',
+      channel: 'gmail',
+      expected: null,
+    },
+    {
+      name: 'a platform subdomain',
+      senderAddress: 'noreply@news.amazon.co.jp',
+      channel: 'gmail',
+      expected: null,
+    },
+    {
+      name: 'a non-gmail channel',
+      senderAddress: 'staff@example-partner.test',
+      channel: 'chat',
+      expected: null,
+    },
+    {
+      name: 'a sender without an at sign',
+      senderAddress: 'no-domain',
+      channel: 'gmail',
+      expected: null,
+    },
+  ])('returns $expected for $name', ({ senderAddress, channel, expected }) => {
+    expect(
+      counterpartyDomainSearchTermOf(messageWith({ senderAddress, channel })),
+    ).toBe(expected);
+  });
+});
+
+describe('counterpartyDomainSearchTermOf with the mailbox own domains', () => {
+  it.each<{
+    name: string;
+    senderAddress: string;
+    ownDomains: readonly string[];
+    expected: string | null;
+  }>([
+    {
+      name: 'the own company domain is not a counterparty key',
+      senderAddress: 'shikata@own-company.test',
+      ownDomains: ['own-company.test'],
+      expected: null,
+    },
+    {
+      name: 'a subdomain of the own company domain is not a counterparty key',
+      senderAddress: 'group@mail.own-company.test',
+      ownDomains: ['own-company.test'],
+      expected: null,
+    },
+    {
+      name: 'another company domain stays a counterparty key',
+      senderAddress: 'staff@example-partner.test',
+      ownDomains: ['own-company.test'],
+      expected: 'example-partner.test',
+    },
+  ])(
+    'returns $expected when $name',
+    ({ senderAddress, ownDomains, expected }) => {
+      expect(
+        counterpartyDomainSearchTermOf(
+          messageWith({ senderAddress, channel: 'gmail' }),
+          ownDomains,
+        ),
+      ).toBe(expected);
+    },
+  );
+});
+
+describe('isNotificationPlatformSenderOf', () => {
+  it.each<{ name: string; senderAddress: string; expected: boolean }>([
+    {
+      name: 'a notification platform sender address',
+      senderAddress: 'notification@smarusu.com',
+      expected: true,
+    },
+    {
+      name: 'a notification platform sender subdomain',
+      senderAddress: 'noreply@news.amazon.co.jp',
+      expected: true,
+    },
+    {
+      name: 'a free-mail sender',
+      senderAddress: 'person@gmail.com',
+      expected: false,
+    },
+    {
+      name: 'a company sender',
+      senderAddress: 'staff@example-partner.test',
+      expected: false,
+    },
+  ])('returns $expected for $name', ({ senderAddress, expected }) => {
+    expect(
+      isNotificationPlatformSenderOf(
+        messageWith({ senderAddress, channel: 'gmail' }),
+      ),
+    ).toBe(expected);
   });
 });

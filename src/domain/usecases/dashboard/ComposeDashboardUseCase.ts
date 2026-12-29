@@ -40,6 +40,17 @@ export type ComposeDashboardMachineStatus = {
   cycleMinutes: number | null;
   diskWaitProcessCount: number | null;
   swapUsedPercent: number | null;
+  hostname?: string | null;
+  configuredName?: string | null;
+  capturedAtMs?: number | null;
+  runqueue?: ComposeDashboardRunqueue | null;
+  ioPressureSome60?: number | null;
+};
+
+export type ComposeDashboardRunqueue = {
+  epochSeconds: number;
+  minPerCpu: number;
+  avgPerCpu: number;
 };
 
 export type ComposeDashboardRemoteMachine = {
@@ -51,6 +62,10 @@ export type ComposeDashboardRemoteMachine = {
   load: [number, number, number] | null;
   diskWaitProcessCount: number | null;
   swapUsedPercent: number | null;
+  hostname?: string | null;
+  capturedAtMs?: number | null;
+  runqueue?: ComposeDashboardRunqueue | null;
+  ioPressureSome60?: number | null;
 };
 
 export type ComposeDashboardInput = {
@@ -85,6 +100,8 @@ const PROJECT_COLUMNS: ProjectColumn[] = [
 
 const PROJECT_COLUMN_WIDTH = 2;
 
+const PREPARATION_COLUMN_WIDTH = 3;
+
 const STORY_COLOR_COLUMNS: ProjectColumn[] = [
   { header: '🔴', key: 'humanPendingRed' },
   { header: '🟡', key: 'humanPendingYellow' },
@@ -109,11 +126,6 @@ export const STATUS_DOT_DISPLAY_WIDTH = 2;
 
 const SEVERITY_BLANK = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH);
 
-const COMPOSED_AT_STAMP_WIDTH = 8;
-
-const MACHINE_NAME_MIN_WIDTH =
-  COMPOSED_AT_STAMP_WIDTH - STATUS_DOT_DISPLAY_WIDTH;
-
 const TOKEN_NAME_WIDTH = 2;
 
 export const TOKEN_UTILIZATION_WIDTH = 2;
@@ -128,6 +140,17 @@ const TOKEN_COLOR_DOT: Record<TokenStatusColor, string> = {
   K: '⚪',
   R: '🔴',
 };
+
+const MACHINE_MEMORY_INDEX = 0;
+const MACHINE_DISK_INDEX = 1;
+const MACHINE_SYSTEM_DISK_INDEX = 2;
+const MACHINE_RUNQUEUE_AVERAGE_INDEX = 7;
+const RUNQUEUE_BASE_SLICE_MS = 2.8;
+const RUNQUEUE_YELLOW_DRAIN_MS = 5000;
+const RUNQUEUE_RED_DRAIN_MS = 10000;
+const PERCENT_YELLOW_LIMIT = 80;
+const PERCENT_RED_LIMIT = 90;
+const RUNQUEUE_STALENESS_LIMIT_MS = 5000;
 
 const padEnd = (value: string, width: number, fill: string): string => {
   let result = value;
@@ -191,15 +214,35 @@ export const formatResetCountdown = (totalSeconds: number): string => {
 const capTwoDigits = (value: number): string =>
   value > 99 ? '99' : String(value);
 
+const capThreeDigits = (value: number): string =>
+  value > 999 ? '999' : String(value);
+
+const projectColumnWidth = (column: ProjectColumn): number =>
+  column.key === 'pr' ? PREPARATION_COLUMN_WIDTH : PROJECT_COLUMN_WIDTH;
+
+const formatProjectColumnValue = (
+  column: ProjectColumn,
+  value: number,
+): string =>
+  column.key === 'pr' ? capThreeDigits(value) : capTwoDigits(value);
+
 const padEndByCodePoint = (value: string, width: number): string =>
   value + ' '.repeat(Math.max(0, width - [...value].length));
 
 export const formatComposedAtStamp = (composedAtMs: number): string => {
   const composedAt = new Date(composedAtMs);
-  const day = padStartZero(String(composedAt.getUTCDate()), 2);
   const hours = padStartZero(String(composedAt.getUTCHours()), 2);
   const minutes = padStartZero(String(composedAt.getUTCMinutes()), 2);
-  return `${day} ${hours}:${minutes}`;
+  return `${hours}:${minutes}`;
+};
+
+export const deriveServerRowLabel = (
+  hostname: string | null,
+  fallbackName: string,
+): string => {
+  const firstLabel = hostname?.split('.')[0] ?? '';
+  if (/^\d{6}$/.test(firstLabel)) return firstLabel.slice(2);
+  return fallbackName === '' ? '-' : [...fallbackName].slice(0, 4).join('');
 };
 
 export const formatMachineStatusLines = (
@@ -208,98 +251,128 @@ export const formatMachineStatusLines = (
   composedAtMs: number,
 ): string[] => {
   const remoteRows = remoteMachines ?? [];
-  const rowNames = ['main', ...remoteRows.map((remote) => remote.name)];
-  const nameWidth = Math.max(
-    MACHINE_NAME_MIN_WIDTH,
-    ...rowNames.map((name) => [...name].length),
-    machineStatus?.disks?.length ? 8 : 0,
-  );
+  const rowNames = [
+    deriveServerRowLabel(
+      machineStatus?.hostname ?? null,
+      machineStatus?.configuredName ?? '',
+    ),
+    ...remoteRows.map((remote) =>
+      deriveServerRowLabel(remote.hostname ?? null, remote.name),
+    ),
+  ];
+  const nameWidth = Math.max(4, ...rowNames.map((name) => [...name].length));
   const header =
     padEndByCodePoint(
       formatComposedAtStamp(composedAtMs),
       STATUS_DOT_DISPLAY_WIDTH + nameWidth,
     ) +
-    ['M', 'C', 'D', 'S', 'cy', 'LA', '', '', 'dw', 'sw']
-      .map((label) => ` ${padStart(label, 2)}`)
+    ['M', 'D', 'S', 'LA', '', '', 'rn', 'ra', 'io']
+      .map(
+        (label, index) =>
+          ` ${padStart(label, index >= 3 && index <= 5 ? 3 : 2)}`,
+      )
       .join('');
-  const formatValue = (value: number | null, isLoad: boolean): string =>
-    value === null
-      ? '?'
-      : capTwoDigits(isLoad ? roundHalfToEven(value) : value);
+  const formatValue = (
+    value: number | null,
+    width: number,
+    rounded: boolean,
+  ): string => {
+    if (value === null) return padStart('?', width);
+    const displayValue = rounded ? roundHalfToEven(value) : value;
+    const maximum = width === 3 ? 999 : 99;
+    return padStart(
+      String(Math.min(Math.max(displayValue, 0), maximum)),
+      width,
+    );
+  };
   const formatRow = (
     name: string,
     values: Array<number | string | null>,
     forcedRed: boolean,
   ): string => {
-    const numericValues = values
-      .map((value, index) => ({ value, index }))
-      .filter(
-        (entry): entry is { value: number; index: number } =>
-          typeof entry.value === 'number',
+    const percentValues = [
+      values[MACHINE_MEMORY_INDEX],
+      values[MACHINE_DISK_INDEX],
+      values[MACHINE_SYSTEM_DISK_INDEX],
+    ];
+    const hasPercentAtLeast = (limit: number): boolean =>
+      percentValues.some(
+        (value) => typeof value === 'number' && value >= limit,
       );
+    const runqueueAverage = values[MACHINE_RUNQUEUE_AVERAGE_INDEX];
+    const queueDrainTimeMs =
+      typeof runqueueAverage === 'number'
+        ? runqueueAverage * RUNQUEUE_BASE_SLICE_MS
+        : null;
     const red =
       forcedRed ||
-      numericValues.some(
-        ({ value, index }) =>
-          (index < 4 && value >= 90) ||
-          (index === 5 && value >= 10) ||
-          (index === 8 && value >= 10) ||
-          (index === 9 && value >= 90),
-      );
+      hasPercentAtLeast(PERCENT_RED_LIMIT) ||
+      (queueDrainTimeMs !== null && queueDrainTimeMs >= RUNQUEUE_RED_DRAIN_MS);
     const yellow =
       !red &&
-      numericValues.some(
-        ({ value, index }) =>
-          (index < 4 && value >= 80) ||
-          (index === 5 && value >= 5) ||
-          (index === 8 && value >= 5) ||
-          (index === 9 && value >= 50),
-      );
+      (hasPercentAtLeast(PERCENT_YELLOW_LIMIT) ||
+        (queueDrainTimeMs !== null &&
+          queueDrainTimeMs >= RUNQUEUE_YELLOW_DRAIN_MS));
     const statusDot = red ? '🔴' : yellow ? '🟡' : '🟢';
     const paddedName = padEndByCodePoint(name, nameWidth);
     const formattedValues = values
       .map((value, index) => {
+        const width = index >= 3 && index <= 5 ? 3 : 2;
         const text =
-          typeof value === 'string' ? value : formatValue(value, index >= 5);
-        return ` ${padStart(text, 2)}`;
+          typeof value === 'string'
+            ? padStart(value, width)
+            : formatValue(value, width, index >= 3);
+        return ` ${text}`;
       })
       .join('');
     return `${statusDot}${paddedName}${formattedValues}`;
   };
   const mainDisk =
     machineStatus?.disks?.find((disk) => disk.title === 'S')?.pct ?? null;
+  const freshRunqueue = (
+    status: ComposeDashboardMachineStatus | ComposeDashboardRemoteMachine,
+  ): ComposeDashboardRunqueue | null => {
+    const runqueue: ComposeDashboardRunqueue | null = status.runqueue ?? null;
+    const capturedAtMs: number | null = status.capturedAtMs ?? null;
+    if (runqueue === null || capturedAtMs === null) return null;
+    return capturedAtMs - runqueue.epochSeconds * 1000 >
+      RUNQUEUE_STALENESS_LIMIT_MS
+      ? null
+      : runqueue;
+  };
+  const mainRunqueue =
+    machineStatus === null ? null : freshRunqueue(machineStatus);
   const mainValues =
     machineStatus === null
-      ? Array<number | null>(10).fill(null)
+      ? [null, null, null, null, null, null, '-', '-', '-']
       : [
           machineStatus.memPct,
-          machineStatus.cpuPct,
           machineStatus.diskPct,
           mainDisk === null ? '-' : mainDisk,
-          machineStatus.cycleMinutes === null
-            ? '-'
-            : machineStatus.cycleMinutes,
           ...(machineStatus.load ?? [null, null, null]),
-          machineStatus.diskWaitProcessCount,
-          machineStatus.swapUsedPercent,
+          mainRunqueue?.minPerCpu ?? '-',
+          mainRunqueue?.avgPerCpu ?? '-',
+          machineStatus.ioPressureSome60 ?? '-',
         ];
-  const lines = [header, formatRow('main', mainValues, machineStatus === null)];
-  for (const remote of remoteRows) {
+  const lines = [
+    header,
+    formatRow(rowNames[0], mainValues, machineStatus === null),
+  ];
+  for (const [index, remote] of remoteRows.entries()) {
     lines.push(
       formatRow(
-        remote.name,
+        rowNames[index + 1],
         remote.reachable
           ? [
               remote.memPct,
-              remote.cpuPct,
               remote.diskPct,
               '-',
-              '-',
               ...(remote.load ?? [null, null, null]),
-              remote.diskWaitProcessCount,
-              remote.swapUsedPercent,
+              freshRunqueue(remote)?.minPerCpu ?? '-',
+              freshRunqueue(remote)?.avgPerCpu ?? '-',
+              remote.ioPressureSome60 ?? '-',
             ]
-          : Array<number | null>(10).fill(null),
+          : [null, null, null, null, null, null, '-', '-', '-'],
         !remote.reachable,
       ),
     );
@@ -316,7 +389,13 @@ export const formatProjectTotalLine = (
     .filter((row): row is DashboardRow => row !== null);
   const cells = PROJECT_COLUMNS.map((column) => {
     const total = validRows.reduce((sum, row) => sum + row[column.key], 0);
-    return ' ' + padStart(capTwoDigits(total), PROJECT_COLUMN_WIDTH);
+    return (
+      ' ' +
+      padStart(
+        formatProjectColumnValue(column, total),
+        projectColumnWidth(column),
+      )
+    );
   }).join('');
   const storyColorCells = STORY_COLOR_COLUMNS.map((column) => {
     const total = validRows.reduce((sum, row) => sum + row[column.key], 0);
@@ -333,11 +412,11 @@ export const formatProjectTotalLine = (
 };
 
 export const formatProjectHeaderLine = (): string => {
-  const head =
-    ' '.repeat(STATUS_DOT_DISPLAY_WIDTH) +
-    padEnd('pj', PROJECT_COLUMN_WIDTH, ' ');
+  const head = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH) + 'pj ';
   const columns = PROJECT_COLUMNS.map(
-    (column) => ' ' + padStart(column.header, PROJECT_COLUMN_WIDTH),
+    (column, index) =>
+      (index === 0 ? '' : ' ') +
+      padStart(column.header, projectColumnWidth(column)),
   ).join('');
   const storyColumns = STORY_COLOR_COLUMNS.map(
     (column) => ' ' + column.header,
@@ -369,10 +448,14 @@ export const formatProjectRowLine = (
   nowMs?: number,
 ): string => {
   const mark = project.row === null ? SEVERITY_BLANK : severityDot(project.row);
-  const cells = PROJECT_COLUMNS.map((column) => {
+  const cells = PROJECT_COLUMNS.map((column, index) => {
     const cell =
-      project.row === null ? '--' : capTwoDigits(project.row[column.key]);
-    return ' ' + padStart(cell, PROJECT_COLUMN_WIDTH);
+      project.row === null
+        ? '--'
+        : formatProjectColumnValue(column, project.row[column.key]);
+    return (
+      (index === 0 ? '' : ' ') + padStart(cell, projectColumnWidth(column))
+    );
   }).join('');
   const storyColorCells = STORY_COLOR_COLUMNS.map((column) => {
     const cell =
@@ -396,6 +479,7 @@ export const formatProjectRowLine = (
   return (
     mark +
     padEnd(project.code, 2, ' ') +
+    ' ' +
     cells +
     storyColorCells +
     closeCountCells +
@@ -459,20 +543,20 @@ export const formatTokenSectionHeaderLine = (): string =>
   TOKEN_SEGMENT_SEPARATOR +
   padStart('reset', TOKEN_RESET_WIDTH) +
   TOKEN_SEGMENT_SEPARATOR +
-  padEnd('pp', TOKEN_UTILIZATION_WIDTH, ' ') +
+  padStart('pp', PREPARATION_COLUMN_WIDTH) +
   TOKEN_SEGMENT_SEPARATOR +
   'h' +
   TOKEN_SEGMENT_SEPARATOR +
-  'sa' +
+  padStart('sa', PREPARATION_COLUMN_WIDTH) +
   TOKEN_SEGMENT_SEPARATOR +
-  'sx';
+  padStart('sx', PREPARATION_COLUMN_WIDTH);
 
 const UNAVAILABLE_SUBAGENT_COUNT_TEXT = '-';
 
 const formatSubagentCount = (count: number | null): string =>
   count === null
-    ? padStart(UNAVAILABLE_SUBAGENT_COUNT_TEXT, 2)
-    : padStart(capTwoDigits(count), 2);
+    ? padStart(UNAVAILABLE_SUBAGENT_COUNT_TEXT, PREPARATION_COLUMN_WIDTH)
+    : padStart(capThreeDigits(count), PREPARATION_COLUMN_WIDTH);
 
 const sumSubagentCounts = (counts: (number | null)[]): number | null =>
   counts.some((count) => count === null)
@@ -498,7 +582,7 @@ export const formatTokenSessionTotalLine = (
   );
   return (
     padEnd('', TOKEN_SESSION_COLUMN_START, ' ') +
-    padStart(capTwoDigits(totalPrep), 2) +
+    padStart(capThreeDigits(totalPrep), PREPARATION_COLUMN_WIDTH) +
     ' ' +
     capTwoDigits(totalHum) +
     ' ' +
@@ -539,7 +623,7 @@ export const formatTokenRowLine = (token: TokenStatus): string => {
     token.sevenDayResetSeconds,
     token.sevenDayUtilizationPercent,
   );
-  const prep = padStart(capTwoDigits(token.prep), 2);
+  const prep = padStart(capThreeDigits(token.prep), PREPARATION_COLUMN_WIDTH);
   const hum = capTwoDigits(token.hum);
   const claudeSubagentCount = formatSubagentCount(token.claudeSubagentCount);
   const codexSubagentCount = formatSubagentCount(token.codexSubagentCount);
@@ -640,8 +724,11 @@ export const formatCodexTokenRowLine = (
       : formatTokenName(window.codexHome);
   const prep =
     options.runningCodexWorkerCount === null
-      ? padStart('?', 2)
-      : padStart(capTwoDigits(options.runningCodexWorkerCount), 2);
+      ? padStart('?', PREPARATION_COLUMN_WIDTH)
+      : padStart(
+          capThreeDigits(options.runningCodexWorkerCount),
+          PREPARATION_COLUMN_WIDTH,
+        );
   const row = joinTokenRowSegments([
     `${dot}${name}`,
     formatCodexUtilization(window, nowEpochSeconds),

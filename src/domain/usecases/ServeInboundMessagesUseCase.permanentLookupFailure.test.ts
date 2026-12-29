@@ -43,6 +43,7 @@ const config: InboundServeConfig = {
 const project: InboundIngestProjectConfig = {
   projectCode: 'placeholder',
   taskRepository: 'placeholder/tasks',
+  projectUrl: 'https://github.com/users/placeholder/projects/7',
   criteriaFilePath: '/placeholder/criteria',
   skipLabelIds: [],
   newTaskLabelNames: [],

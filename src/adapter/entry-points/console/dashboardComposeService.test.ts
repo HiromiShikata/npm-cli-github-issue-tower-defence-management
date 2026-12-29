@@ -263,6 +263,11 @@ describe('buildComposeDashboardInput', () => {
         cycleMinutes: 14,
         diskWaitProcessCount: 7,
         swapUsedPercent: 63,
+        hostname: null,
+        configuredName: null,
+        capturedAtMs: null,
+        runqueue: null,
+        ioPressureSome60: null,
       });
     } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });

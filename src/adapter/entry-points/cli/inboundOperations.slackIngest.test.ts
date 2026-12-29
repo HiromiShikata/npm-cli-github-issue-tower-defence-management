@@ -359,6 +359,37 @@ afterEach(() => {
     fs.rmSync(root, { recursive: true, force: true });
 });
 
+const isBoardRecentItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const boardEmptyResult = {
+  stdout: JSON.stringify({
+    data: {
+      user: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+      organization: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+    },
+  }),
+  stderr: '',
+  exitCode: 0,
+};
+
 describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
   it('pins the bot flow: users.conversations with channelTypes, history with the bot token, bot own message skipped', async () => {
     const fixture = createFixture({
@@ -532,6 +563,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
       }),
     };
     mockRunCommand.mockImplementation(async (program, args) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (program === 'claude')
         return {
           stdout: JSON.stringify({
@@ -566,6 +598,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
           stderr: '',
           exitCode: 0,
         };
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
     });
     const beforeServeState = fs.readFileSync(serveStateFilePath, 'utf8');
@@ -701,6 +734,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
       'auth.test': () => ({ ok: true, user_id: USER_ID }),
     };
     mockRunCommand.mockImplementation(async (program, args) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (program === 'claude')
         return {
           stdout: JSON.stringify({
@@ -740,6 +774,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
         args.some((argument) => argument.endsWith('/comments'))
       )
         return { stdout: '{}', stderr: '', exitCode: 0 };
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
     });
 
@@ -881,6 +916,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
         }),
       };
       mockRunCommand.mockImplementation(async (program, args) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (program === 'claude')
           return {
             stdout: JSON.stringify({
@@ -909,6 +945,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
             stderr: '',
             exitCode: 0,
           };
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (
           program === 'gh' &&
           args[0] === 'api' &&
@@ -985,6 +1022,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
         }),
       };
       mockRunCommand.mockImplementation(async (program, args) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (program === 'claude')
           return {
             stdout: JSON.stringify({
@@ -1026,6 +1064,7 @@ describe('ingestSlackInboundMessages CLI (Slack inbound ingest)', () => {
             stderr: '',
             exitCode: 0,
           };
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
       });
 

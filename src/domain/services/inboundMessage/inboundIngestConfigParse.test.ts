@@ -3,6 +3,7 @@ import { parseInboundIngestConfig } from './inboundIngestConfigParse';
 const validProject = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/etc/example/criteria.md',
   skipLabelIds: ['Label_2'],
   newTaskLabelNames: ['inbound-message'],
@@ -33,6 +34,29 @@ describe('parseInboundIngestConfig', () => {
         platformRoomIdBodyPattern: null,
       },
     });
+  });
+
+  it('requires a valid project board URL and preserves it', () => {
+    expect(parseInboundIngestConfig(validRaw).projects[0].projectUrl).toBe(
+      'https://github.com/users/example-owner/projects/7',
+    );
+    expect(() =>
+      parseInboundIngestConfig({
+        ...validRaw,
+        projects: [{ ...validProject, projectUrl: undefined }],
+      }),
+    ).toThrow('inboundMessageIngest.projects[0].projectUrl');
+    expect(() =>
+      parseInboundIngestConfig({
+        ...validRaw,
+        projects: [
+          {
+            ...validProject,
+            projectUrl: 'https://github.com/example-owner/example-tasks',
+          },
+        ],
+      }),
+    ).toThrow('inboundMessageIngest.projects[0].projectUrl');
   });
 
   it('defaults absent counterparty key rules to the empty value', () => {

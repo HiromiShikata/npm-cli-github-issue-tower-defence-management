@@ -4329,6 +4329,14 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
         diskPct: 89,
         load: [16, 23, 40],
         cycleMinutes: 14,
+        hostname: '202603.example.com',
+        capturedAtMs: Date.parse('2026-11-29T13:17:00Z'),
+        runqueue: {
+          epochSeconds: Date.parse('2026-11-29T13:17:00Z') / 1000 - 1,
+          minPerCpu: 0,
+          avgPerCpu: 1,
+        },
+        ioPressureSome60: 1,
         capturedAt: '2026-06-26T00:00:00.000Z',
       }),
     );
@@ -4353,16 +4361,16 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
   };
 
   const expectedComposed =
-    '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dw&nbsp;sw</tt><br>\n' +
-    '<tt>🔴main&nbsp;&nbsp;&nbsp;55&nbsp;62&nbsp;89&nbsp;&nbsp;-&nbsp;14&nbsp;16&nbsp;23&nbsp;40&nbsp;&nbsp;?&nbsp;&nbsp;?</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;pj&nbsp;td&nbsp;ao&nbsp;fl&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
-    '<tt>🟢ac&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>🟢in&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io</tt><br>\n' +
+    '<tt>🟡2603&nbsp;55&nbsp;89&nbsp;&nbsp;-&nbsp;&nbsp;16&nbsp;&nbsp;23&nbsp;&nbsp;40&nbsp;&nbsp;0&nbsp;&nbsp;1&nbsp;&nbsp;1</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;pj&nbsp;td&nbsp;ao&nbsp;fl&nbsp;&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
+    '<tt>🟢ac&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>🟢in&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt></tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;pp&nbsp;h&nbsp;sa&nbsp;sx</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;-&nbsp;&nbsp;-</tt><br>\n' +
-    '<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;-&nbsp;&nbsp;-</tt><br>\n';
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;&nbsp;pp&nbsp;h&nbsp;&nbsp;sa&nbsp;&nbsp;sx</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;&nbsp;-&nbsp;&nbsp;&nbsp;-</tt><br>\n' +
+    '<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;&nbsp;-&nbsp;&nbsp;&nbsp;-</tt><br>\n';
 
   const staticDashboardRaw =
     '<tt>STATIC&nbsp;DASHBOARD</tt><br>\n<tt>pj&nbsp;unr&nbsp;tdo</tt><br>\n';
@@ -4448,6 +4456,14 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
         diskPct: 89,
         load: [16, 23, 40],
         cycleMinutes: 14,
+        hostname: '202603.example.com',
+        capturedAtMs: Date.parse('2026-11-29T13:17:00Z'),
+        runqueue: {
+          epochSeconds: Date.parse('2026-11-29T13:17:00Z') / 1000 - 1,
+          minPerCpu: 0,
+          avgPerCpu: 1,
+        },
+        ioPressureSome60: 1,
         capturedAt: '2026-06-26T00:00:00.000Z',
       }),
     );
@@ -4649,6 +4665,14 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
         diskPct: 89,
         load: [16, 23, 40],
         cycleMinutes: 14,
+        hostname: '202603.example.com',
+        capturedAtMs: Date.parse('2026-11-29T13:17:00Z'),
+        runqueue: {
+          epochSeconds: Date.parse('2026-11-29T13:17:00Z') / 1000 - 1,
+          minPerCpu: 0,
+          avgPerCpu: 1,
+        },
+        ioPressureSome60: 1,
         capturedAt: '2026-06-26T00:00:00.000Z',
       }),
     );
@@ -7445,11 +7469,10 @@ describe('webServer HTTPS certificate handling', () => {
       const runLegoCommand = jest
         .fn()
         .mockResolvedValueOnce({ exitCode: 0, output: '' })
-        .mockImplementationOnce(() =>
-          chownResult instanceof Error
-            ? Promise.reject(chownResult)
-            : Promise.resolve(chownResult),
-        );
+        .mockImplementationOnce(() => {
+          if (chownResult instanceof Error) return Promise.reject(chownResult);
+          return Promise.resolve(chownResult);
+        });
       const consoleErrorSpy = jest
         .spyOn(console, 'error')
         .mockImplementation(() => undefined);

@@ -271,6 +271,37 @@
   background: transparent;
   font-size: inherit;
 }
+.console-markdown-diff-block {
+  overflow-x: auto;
+  padding: 12px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #161b22;
+  font:
+    0.8125rem / 1.45 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.console-markdown-diff-block > code.language-diff {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+.console-markdown-diff-line-added,
+.console-markdown-diff-line-removed {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+  padding: 0 12px;
+}
+.console-markdown-diff-line-added {
+  background: rgba(46, 160, 67, 0.18);
+}
+.console-markdown-diff-line-removed {
+  background: rgba(248, 81, 73, 0.18);
+}
 .console-markdown blockquote {
   margin: 0.75em 0;
   padding-left: 1em;

@@ -9,6 +9,7 @@ import { ServeInboundMessagesUseCase } from './ServeInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: [],
@@ -116,7 +117,7 @@ const runServe = async (toAddress: string, id: string) => {
     searchOpenTasksMentioning: jest.fn(async () => []),
     searchOpenTasksMentioningAny: jest.fn(async () => []),
     searchOpenTasksRecordingConversation: jest.fn(
-      async (_repository: string, threadId: string) =>
+      async (_searchScope, threadId: string) =>
         threadId === 'synthetic-original-thread-940001' ? [task] : [],
     ),
     searchOpenTasksMentioningSentMessages: jest.fn(async () => []),

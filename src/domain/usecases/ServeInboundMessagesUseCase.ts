@@ -468,6 +468,7 @@ export class ServeInboundMessagesUseCase {
         : initialState.chatLastSuccessAtIso;
     const previousCommit = this.commitLocks[source];
     const cycleMessageIds = new Set<string>();
+    const cycleFinishedMessageIds = new Set<string>();
     const cycleProcessingFailed = { value: false };
     const cyclePersistedIngestFailure = { value: false };
     const cycleSuccessTime: { value: string | null } = { value: null };
@@ -491,6 +492,7 @@ export class ServeInboundMessagesUseCase {
         previousCommit,
         releaseCommit,
         cycleMessageIds,
+        cycleFinishedMessageIds,
         cycleProcessingFailed,
         cyclePersistedIngestFailure,
         cycleSuccessTime,
@@ -511,22 +513,23 @@ export class ServeInboundMessagesUseCase {
             currentSuccessTime !== cycleSuccessTime.value
           )
             return {};
-          if (
-            source !== 'gmail' ||
-            !cycleProcessingFailed.value ||
-            cyclePersistedIngestFailure.value
-          )
+          if (source !== 'gmail' || cyclePersistedIngestFailure.value)
             return source === 'gmail'
               ? { gmailLastSuccessAtIso: initialSuccessTime }
               : { chatLastSuccessAtIso: initialSuccessTime };
           const pendingRetries = new Map(
-            (current.gmailPendingRetries ?? []).map((retry) => [
-              retry.messageId,
-              retry,
-            ]),
+            (current.gmailPendingRetries ?? [])
+              .filter((retry) => !cycleFinishedMessageIds.has(retry.messageId))
+              .map((retry) => [retry.messageId, retry]),
           );
+          if (!cycleProcessingFailed.value)
+            return {
+              gmailLastSuccessAtIso: initialSuccessTime,
+              gmailPendingRetries: [...pendingRetries.values()],
+            };
           const firstFailedAtIso = this.d.clock.nowIso();
-          for (const messageId of cycleMessageIds)
+          for (const messageId of cycleMessageIds) {
+            if (cycleFinishedMessageIds.has(messageId)) continue;
             pendingRetries.set(
               messageId,
               pendingRetries.get(messageId) ?? {
@@ -534,6 +537,7 @@ export class ServeInboundMessagesUseCase {
                 firstFailedAtIso,
               },
             );
+          }
           return {
             gmailLastSuccessAtIso: initialSuccessTime,
             gmailPendingRetries: [...pendingRetries.values()],
@@ -581,6 +585,7 @@ export class ServeInboundMessagesUseCase {
     previousCommit: Promise<void> = Promise.resolve(),
     releaseCommit: () => void = () => undefined,
     cycleMessageIds: Set<string> = new Set(),
+    cycleFinishedMessageIds: Set<string> = new Set(),
     cycleProcessingFailed: { value: boolean } = { value: false },
     cyclePersistedIngestFailure: { value: boolean } = { value: false },
     cycleSuccessTime: { value: string | null } = { value: null },
@@ -1045,6 +1050,24 @@ export class ServeInboundMessagesUseCase {
             };
             try {
               await this.persistIngestRecord(ingestRecord);
+              for (const outcome of unitOutcomes) {
+                if (
+                  source === 'gmail' &&
+                  outcome.outcome !== 'rateLimited' &&
+                  outcome.outcome !== 'searchRateLimited' &&
+                  outcome.outcome !== 'failed' &&
+                  outcome.outcome !== 'unjudged' &&
+                  outcome.messageKey.startsWith('gmail:') &&
+                  unit.messages.some(
+                    (message) =>
+                      `${message.channel}:${message.messageId}` ===
+                      outcome.messageKey,
+                  )
+                )
+                  cycleFinishedMessageIds.add(
+                    outcome.messageKey.slice('gmail:'.length),
+                  );
+              }
             } catch (error) {
               cyclePersistedIngestFailure.value = true;
               this.pendingIngestRecords.push(ingestRecord);

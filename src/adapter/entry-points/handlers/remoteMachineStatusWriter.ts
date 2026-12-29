@@ -11,6 +11,8 @@ import {
   parseMemoryUsedPercent,
   parseDiskWaitProcessCount,
   parseSwapUsedPercent,
+  parseCpuRunqueueStateLine,
+  parseIoPressureSome60,
 } from '../../repositories/ProcHostMetricsRepository';
 import {
   countRunningSubagentsByWorkerKey,
@@ -200,7 +202,7 @@ for my $name (grep { /\A[0-9]/ } visible_names($proc)) {
 }
 `;
 export const REMOTE_SUBAGENT_FACTS_COMMAND = `if command -v perl >/dev/null 2>&1; then exec perl -e '${REMOTE_SUBAGENT_FACTS_PERL_PROGRAM}'; else echo ${REMOTE_SUBAGENT_FACTS_PERL_MISSING_MARKER}; fi`;
-export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/loadavg; echo '${REMOTE_METRICS_SEPARATOR}'; stat -f -c '%b %f %a' /; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^procs_blocked ' /proc/stat`;
+export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/loadavg; echo '${REMOTE_METRICS_SEPARATOR}'; stat -f -c '%b %f %a' /; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^procs_blocked ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat "\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cpu-runqueue.state" 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/pressure/io 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; hostname`;
 
 export type RemoteMachineMetrics = {
   memPct: number;
@@ -209,6 +211,9 @@ export type RemoteMachineMetrics = {
   diskWaitProcessCount: number;
   swapUsedPercent: number | null;
   load: [number, number, number];
+  hostname: string | null;
+  runqueue: ReturnType<typeof parseCpuRunqueueStateLine>;
+  ioPressureSome60: number | null;
 };
 
 export type RemoteSubagentCounts = {
@@ -218,7 +223,7 @@ export type RemoteSubagentCounts = {
 
 const parseRemoteMetricsOutputSections = (stdout: string): string[] => {
   const sections = stdout.split(/^(?:#TDPM-SEP)\s*$/m);
-  if (sections.length !== 5)
+  if (sections.length !== 8)
     throw new Error('remote metrics sections are malformed');
   return sections;
 };
@@ -247,6 +252,9 @@ export const parseRemoteMetricsOutput = (
     diskWaitProcessCount,
     swapUsedPercent: parseSwapUsedPercent(sections[0]),
     load: [load.oneMinute, load.fiveMinute, load.fifteenMinute],
+    hostname: sections[7].trim() || null,
+    runqueue: parseCpuRunqueueStateLine(sections[5]),
+    ioPressureSome60: parseIoPressureSome60(sections[6]),
   };
 };
 
@@ -430,6 +438,9 @@ export type RemoteMachineStatusEntry = {
   swapUsedPercent: number | null;
   load: [number, number, number] | null;
   capturedAt: string;
+  hostname?: string | null;
+  runqueue?: ReturnType<typeof parseCpuRunqueueStateLine>;
+  ioPressureSome60?: number | null;
   subagentCounts?: {
     claudeByIssueUrl: Record<string, number>;
     codexByIssueUrl: Record<string, number>;
@@ -544,15 +555,17 @@ export const writeRemoteMachineStatus = async (params: {
     params.runRemoteCommand ?? defaultRemoteCommandRunner;
   const machines: RemoteMachineStatusEntry[] = [];
   for (const host of hosts) {
+    let machineCapturedAt: string;
     let metrics: RemoteMachineMetrics;
     try {
-      metrics = parseRemoteMetricsOutput(
-        await runRemoteCommand(
-          buildSshInvocation(host, REMOTE_METRICS_COMMAND),
-          REMOTE_COMMAND_TIMEOUT_MS,
-        ),
+      const metricsOutput = await runRemoteCommand(
+        buildSshInvocation(host, REMOTE_METRICS_COMMAND),
+        REMOTE_COMMAND_TIMEOUT_MS,
       );
+      machineCapturedAt = (params.now ?? new Date()).toISOString();
+      metrics = parseRemoteMetricsOutput(metricsOutput);
     } catch (error) {
+      machineCapturedAt = (params.now ?? new Date()).toISOString();
       const message = error instanceof Error ? error.message : String(error);
       reportError(
         `remote machine ${host.name} could not be measured: ${message}`,
@@ -567,7 +580,10 @@ export const writeRemoteMachineStatus = async (params: {
         swapUsedPercent: null,
         load: null,
         subagentCounts: null,
-        capturedAt,
+        capturedAt: machineCapturedAt,
+        hostname: null,
+        runqueue: null,
+        ioPressureSome60: null,
       });
       continue;
     }
@@ -599,7 +615,10 @@ export const writeRemoteMachineStatus = async (params: {
       ...metrics,
       subagentCounts,
       unmeasuredClaudeIssueUrls,
-      capturedAt,
+      capturedAt: machineCapturedAt,
+      hostname: metrics.hostname,
+      runqueue: metrics.runqueue,
+      ioPressureSome60: metrics.ioPressureSome60,
     });
   }
   fs.mkdirSync(params.dashboardDataDir, { recursive: true });

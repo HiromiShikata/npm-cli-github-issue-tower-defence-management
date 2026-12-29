@@ -12,6 +12,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -81,8 +82,12 @@ const runWithTriageCategory = async (
   const inbound = options.inbound ?? inboundFormReply();
   const search =
     options.search ??
-    jest.fn(async (_repository: string, term: string) =>
-      term === '525252' || term === 'e27730' ? [unrelatedColourTask] : [],
+    jest.fn(
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        term: string,
+      ) =>
+        term === '525252' || term === 'e27730' ? [unrelatedColourTask] : [],
     );
   const comment = jest.fn(async () => undefined);
   let triagePrompt = '';
@@ -169,8 +174,11 @@ describe('ProcessInboundMessagesUseCase HTML stylesheet identifiers', () => {
   });
 
   it('routes a real labelled transaction number to the task holding it', async () => {
-    const search = jest.fn(async (_repository: string, term: string) =>
-      term === '98765432' ? [transactionTask] : [],
+    const search = jest.fn(
+      async (
+        _repository: { taskRepository: string; projectUrl: string },
+        term: string,
+      ) => (term === '98765432' ? [transactionTask] : []),
     );
     const inbound = gmailMessageToInboundMessage({
       id: 'html-transaction',
@@ -190,7 +198,7 @@ describe('ProcessInboundMessagesUseCase HTML stylesheet identifiers', () => {
       search,
     });
 
-    expect(search).toHaveBeenCalledWith(project.taskRepository, '98765432', {
+    expect(search).toHaveBeenCalledWith(project, '98765432', {
       includeComments: true,
       includeInboundWrittenComments: true,
     });

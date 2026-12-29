@@ -7,6 +7,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-org/example-tasks',
+  projectUrl: 'https://github.com/orgs/example-org/projects/1',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: [],

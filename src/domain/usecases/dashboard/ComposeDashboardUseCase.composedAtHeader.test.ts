@@ -9,31 +9,23 @@ import {
 
 const composedAt = Date.parse('2026-11-29T13:17:00Z');
 
-const mainLoad: [number, number, number] = [5, 16, 29];
-
-const mainStatusWithDisk: ComposeDashboardMachineStatus = {
+const mainStatus: ComposeDashboardMachineStatus = {
   memPct: 43,
   cpuPct: 51,
   diskPct: 78,
   disks: [{ title: 'S', pct: 53 }],
-  load: mainLoad,
+  load: [5, 16, 29],
   cycleMinutes: 0,
   diskWaitProcessCount: null,
   swapUsedPercent: null,
+  hostname: '202603.example.com',
+  capturedAtMs: composedAt,
+  runqueue: { epochSeconds: composedAt / 1000 - 1, minPerCpu: 0, avgPerCpu: 1 },
+  ioPressureSome60: 1,
 };
 
-const mainStatusWithoutDisks: ComposeDashboardMachineStatus = {
-  memPct: 43,
-  cpuPct: 51,
-  diskPct: 78,
-  load: mainLoad,
-  cycleMinutes: 0,
-  diskWaitProcessCount: null,
-  swapUsedPercent: null,
-};
-
-const remoteWorker = (name: string): ComposeDashboardRemoteMachine => ({
-  name,
+const remoteWorker: ComposeDashboardRemoteMachine = {
+  name: 'worker-a',
   reachable: true,
   memPct: 23,
   cpuPct: 61,
@@ -41,108 +33,45 @@ const remoteWorker = (name: string): ComposeDashboardRemoteMachine => ({
   load: [33, 78, 75],
   diskWaitProcessCount: null,
   swapUsedPercent: null,
-});
+  hostname: '202610.example.com',
+  capturedAtMs: composedAt,
+  runqueue: { epochSeconds: composedAt / 1000 - 1, minPerCpu: 0, avgPerCpu: 1 },
+  ioPressureSome60: 1,
+};
 
 describe('formatComposedAtStamp', () => {
-  it('renders the UTC day and time as zero-padded DD HH:MM', () => {
-    const cases: Array<{
-      name: string;
-      composedAtMs: number;
-      expected: string;
-    }> = [
-      {
-        name: 'mid-month afternoon',
-        composedAtMs: Date.parse('2026-11-29T13:17:00Z'),
-        expected: '29 13:17',
-      },
-      {
-        name: 'single-digit day and hour',
-        composedAtMs: Date.parse('2026-01-05T03:04:00Z'),
-        expected: '05 03:04',
-      },
-      {
-        name: 'last minute of the year',
-        composedAtMs: Date.parse('2026-12-31T23:59:00Z'),
-        expected: '31 23:59',
-      },
-      {
-        name: 'UTC day differs from a +09:00 wall clock',
-        composedAtMs: Date.parse('2026-11-30T00:30:00+09:00'),
-        expected: '29 15:30',
-      },
-    ];
-    for (const testCase of cases) {
-      expect({
-        case: testCase.name,
-        stamp: formatComposedAtStamp(testCase.composedAtMs),
-      }).toEqual({ case: testCase.name, stamp: testCase.expected });
-    }
+  it('renders only the UTC hour and minute', () => {
+    expect(formatComposedAtStamp(Date.parse('2026-11-29T13:17:00Z'))).toBe(
+      '13:17',
+    );
+    expect(formatComposedAtStamp(Date.parse('2026-01-05T03:04:00Z'))).toBe(
+      '03:04',
+    );
+    expect(formatComposedAtStamp(Date.parse('2026-12-31T23:59:00Z'))).toBe(
+      '23:59',
+    );
+    expect(formatComposedAtStamp(Date.parse('2026-11-30T00:30:00+09:00'))).toBe(
+      '15:30',
+    );
   });
 });
 
 describe('formatMachineStatusLines composed-at header', () => {
-  it('places the stamp in the blank before the labels for every case, including a null machine status', () => {
-    const cases: Array<{
-      name: string;
-      machineStatus: ComposeDashboardMachineStatus | null;
-      remoteMachines: ComposeDashboardRemoteMachine[] | null;
-      composedAtMs: number;
-      expectedHeader: string;
-    }> = [
-      {
-        name: 'disk present, main only',
-        machineStatus: mainStatusWithDisk,
-        remoteMachines: null,
-        composedAtMs: composedAt,
-        expectedHeader: '29 13:17    M  C  D  S cy LA       dw sw',
-      },
-      {
-        name: 'no disks, main only',
-        machineStatus: mainStatusWithoutDisks,
-        remoteMachines: null,
-        composedAtMs: composedAt,
-        expectedHeader: '29 13:17  M  C  D  S cy LA       dw sw',
-      },
-      {
-        name: 'null machine status with an 8-character remote name',
-        machineStatus: null,
-        remoteMachines: [remoteWorker('worker-a')],
-        composedAtMs: composedAt,
-        expectedHeader: '29 13:17    M  C  D  S cy LA       dw sw',
-      },
-      {
-        name: 'null machine status with no remotes',
-        machineStatus: null,
-        remoteMachines: null,
-        composedAtMs: composedAt,
-        expectedHeader: '29 13:17  M  C  D  S cy LA       dw sw',
-      },
-      {
-        name: 'single-digit day and hour with disk present',
-        machineStatus: mainStatusWithDisk,
-        remoteMachines: null,
-        composedAtMs: Date.parse('2026-01-05T03:04:00Z'),
-        expectedHeader: '05 03:04    M  C  D  S cy LA       dw sw',
-      },
-      {
-        name: 'last minute of the year with null machine status',
-        machineStatus: null,
-        remoteMachines: null,
-        composedAtMs: Date.parse('2026-12-31T23:59:00Z'),
-        expectedHeader: '31 23:59  M  C  D  S cy LA       dw sw',
-      },
-    ];
-    for (const testCase of cases) {
-      const [header] = formatMachineStatusLines(
-        testCase.machineStatus,
-        testCase.remoteMachines,
-        testCase.composedAtMs,
-      );
-      expect({ case: testCase.name, header }).toEqual({
-        case: testCase.name,
-        header: testCase.expectedHeader,
-      });
-    }
+  it('places the HH:MM UTC stamp before the approved server labels', () => {
+    expect(
+      formatMachineStatusLines(mainStatus, [remoteWorker], composedAt),
+    ).toEqual([
+      '13:17   M  D  S  LA         rn ra io',
+      '🟢2603 43 78 53   5  16  29  0  1  1',
+      '🟢2610 23 69  -  33  78  75  0  1  1',
+    ]);
+  });
+
+  it('keeps the fixed stamp when machine status is absent', () => {
+    expect(formatMachineStatusLines(null, null, composedAt)).toEqual([
+      '13:17   M  D  S  LA         rn ra io',
+      '🔴-     ?  ?  ?   ?   ?   ?  -  -  -',
+    ]);
   });
 
   it('keeps M on the column of the last digit of the first main value', () => {
@@ -153,39 +82,33 @@ describe('formatMachineStatusLines composed-at header', () => {
       firstValue: string;
     }> = [
       {
-        name: 'disk present, main only',
-        machineStatus: mainStatusWithDisk,
+        name: 'machine status with disks',
+        machineStatus: mainStatus,
         remoteMachines: null,
         firstValue: '43',
       },
       {
-        name: 'no disks, main only',
-        machineStatus: mainStatusWithoutDisks,
+        name: 'machine status without disks',
+        machineStatus: { ...mainStatus, disks: [] },
         remoteMachines: null,
         firstValue: '43',
       },
       {
-        name: 'null machine status with no remotes',
+        name: 'null status',
         machineStatus: null,
         remoteMachines: null,
         firstValue: '?',
       },
       {
-        name: 'null machine status with an 8-character remote name',
+        name: 'null status with remotes',
         machineStatus: null,
-        remoteMachines: [remoteWorker('worker-a')],
+        remoteMachines: [remoteWorker],
         firstValue: '?',
       },
       {
-        name: 'remote name wider than 8 characters with disk present',
-        machineStatus: mainStatusWithDisk,
-        remoteMachines: [remoteWorker('long-worker-name')],
-        firstValue: '43',
-      },
-      {
-        name: 'remote name wider than 8 characters with no disks',
-        machineStatus: mainStatusWithoutDisks,
-        remoteMachines: [remoteWorker('long-worker-name')],
+        name: 'machine status with remotes',
+        machineStatus: mainStatus,
+        remoteMachines: [remoteWorker],
         firstValue: '43',
       },
     ];
@@ -197,46 +120,25 @@ describe('formatMachineStatusLines composed-at header', () => {
       );
       const valueLastColumn =
         mainRow.indexOf(testCase.firstValue) + testCase.firstValue.length - 1;
-      expect({
+      expect({ case: testCase.name, mColumn: header.indexOf('M') }).toEqual({
         case: testCase.name,
-        mColumn: header.indexOf('M'),
-      }).toEqual({ case: testCase.name, mColumn: valueLastColumn });
+        mColumn: valueLastColumn,
+      });
     }
   });
 });
 
 describe('ComposeDashboardUseCase.run composed-at header', () => {
-  it('starts the first line with the stamp, spaces encoded as nbsp', () => {
-    const cases: Array<{
-      name: string;
-      machineStatus: ComposeDashboardMachineStatus | null;
-      expectedFirstLine: string;
-    }> = [
-      {
-        name: 'disk present, main only',
-        machineStatus: mainStatusWithDisk,
-        expectedFirstLine:
-          '<tt>29&nbsp;13:17&nbsp;&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dw&nbsp;sw</tt><br>',
-      },
-      {
-        name: 'null machine status',
-        machineStatus: null,
-        expectedFirstLine:
-          '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dw&nbsp;sw</tt><br>',
-      },
-    ];
-    for (const testCase of cases) {
-      const input: ComposeDashboardInput = {
-        machineStatus: testCase.machineStatus,
-        projects: [],
-        tokens: [],
-        nowMs: composedAt,
-      };
-      const [firstLine] = new ComposeDashboardUseCase().run(input).split('\n');
-      expect({ case: testCase.name, firstLine }).toEqual({
-        case: testCase.name,
-        firstLine: testCase.expectedFirstLine,
-      });
-    }
+  it('starts the first line with the approved header encoded as nbsp', () => {
+    const input: ComposeDashboardInput = {
+      machineStatus: mainStatus,
+      remoteMachines: null,
+      projects: [],
+      tokens: [],
+      nowMs: composedAt,
+    };
+    expect(new ComposeDashboardUseCase().run(input).split('\n')[0]).toBe(
+      '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io</tt><br>',
+    );
   });
 });

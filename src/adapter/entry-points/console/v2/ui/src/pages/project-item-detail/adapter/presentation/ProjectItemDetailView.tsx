@@ -193,6 +193,52 @@ type MarkdownCheckboxes = {
   onToggle: (checkboxIndex: number) => void;
 };
 
+const diffCodeChildren = (code: string[]): ReactNode[] => {
+  let offset = 0;
+  return code.flatMap((line, lineIndex) => {
+    const text = lineIndex === code.length - 1 ? line : `${line}\n`;
+    if (text === '') return [];
+    const key = `diff-line-${offset}`;
+    offset += text.length;
+    const className = line.startsWith('+')
+      ? 'console-markdown-diff-line-added'
+      : line.startsWith('-')
+        ? 'console-markdown-diff-line-removed'
+        : null;
+    return [
+      className === null ? (
+        text
+      ) : (
+        <span className={className} key={key}>
+          {text}
+        </span>
+      ),
+    ];
+  });
+};
+
+const diffCodeBlock = (code: string[], key: string): ReactNode => (
+  <pre className="console-markdown-diff-block" key={key}>
+    <code className="language-diff">{diffCodeChildren(code)}</code>
+  </pre>
+);
+
+const readIndentedDiffFence = (
+  lines: string[],
+  start: number,
+): { block: ReactNode; next: number } | null => {
+  const opening = lines[start].match(/^(\s+)```diff\s*$/);
+  if (opening === null) return null;
+  const indent = opening[1].length;
+  const code: string[] = [];
+  let index = start + 1;
+  while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) {
+    code.push(lines[index].replace(new RegExp(`^ {0,${indent}}`), ''));
+    index += 1;
+  }
+  return { block: diffCodeBlock(code, `diff-${start}`), next: index + 1 };
+};
+
 const markdown = (body: string, checkboxes?: MarkdownCheckboxes): ReactNode => {
   const lines = body.replace(/\r/g, '').split('\n');
   const blocks: ReactNode[] = [];
@@ -214,12 +260,23 @@ const markdown = (body: string, checkboxes?: MarkdownCheckboxes): ReactNode => {
       }
       index += 1;
       blocks.push(
-        <pre key={`code-${index}`}>
+        <pre
+          className={
+            language === 'diff' ? 'console-markdown-diff-block' : undefined
+          }
+          key={`code-${index}`}
+        >
           <code className={language ? `language-${language}` : undefined}>
-            {code.join('\n')}
+            {language === 'diff' ? diffCodeChildren(code) : code.join('\n')}
           </code>
         </pre>,
       );
+      continue;
+    }
+    const indentedDiffFence = readIndentedDiffFence(lines, index);
+    if (indentedDiffFence !== null) {
+      blocks.push(indentedDiffFence.block);
+      index = indentedDiffFence.next;
       continue;
     }
     const heading = line.match(/^(#{1,6})\s+(.+)$/);
@@ -298,41 +355,65 @@ const markdown = (body: string, checkboxes?: MarkdownCheckboxes): ReactNode => {
     if (UNORDERED_ITEM_PATTERN.test(line) || ORDERED_ITEM_PATTERN.test(line)) {
       const ordered = ORDERED_ITEM_PATTERN.test(line);
       const List = ordered ? 'ol' : 'ul';
-      const items: ReactNode[] = [];
-      while (
-        index < lines.length &&
-        (ordered
-          ? ORDERED_ITEM_PATTERN.test(lines[index])
-          : UNORDERED_ITEM_PATTERN.test(lines[index]))
-      ) {
-        const checkbox = parseMarkdownCheckboxLine(lines[index]);
-        if (checkboxes !== undefined && checkbox !== null) {
-          const checkboxIndex = checkboxes.nextIndex;
-          const onToggle = checkboxes.onToggle;
-          checkboxes.nextIndex += 1;
-          items.push(
-            <li key={`${index}-${lines[index]}`}>
-              <input
-                checked={checkbox.checked}
-                data-checkbox-index={checkboxIndex}
-                onChange={() => onToggle(checkboxIndex)}
-                type="checkbox"
-              />{' '}
-              {inlineMarkdown(checkbox.text.trimStart())}
-            </li>,
-          );
-        } else {
-          items.push(
-            <li key={`${index}-${lines[index]}`}>
-              {inlineMarkdown(
+      const items: {
+        key: string;
+        content: ReactNode;
+        nested: ReactNode[];
+      }[] = [];
+      while (index < lines.length) {
+        if (
+          ordered
+            ? ORDERED_ITEM_PATTERN.test(lines[index])
+            : UNORDERED_ITEM_PATTERN.test(lines[index])
+        ) {
+          const checkbox = parseMarkdownCheckboxLine(lines[index]);
+          if (checkboxes !== undefined && checkbox !== null) {
+            const checkboxIndex = checkboxes.nextIndex;
+            const onToggle = checkboxes.onToggle;
+            checkboxes.nextIndex += 1;
+            items.push({
+              key: `${index}-${lines[index]}`,
+              content: (
+                <>
+                  <input
+                    checked={checkbox.checked}
+                    data-checkbox-index={checkboxIndex}
+                    onChange={() => onToggle(checkboxIndex)}
+                    type="checkbox"
+                  />{' '}
+                  {inlineMarkdown(checkbox.text.trimStart())}
+                </>
+              ),
+              nested: [],
+            });
+          } else {
+            items.push({
+              key: `${index}-${lines[index]}`,
+              content: inlineMarkdown(
                 lines[index].replace(LIST_ITEM_MARKER_PATTERN, ''),
-              )}
-            </li>,
-          );
+              ),
+              nested: [],
+            });
+          }
+          index += 1;
+          continue;
         }
-        index += 1;
+        const indentedDiffFence =
+          items.length > 0 ? readIndentedDiffFence(lines, index) : null;
+        if (indentedDiffFence === null) break;
+        items[items.length - 1].nested.push(indentedDiffFence.block);
+        index = indentedDiffFence.next;
       }
-      blocks.push(<List key={`list-${index}`}>{items}</List>);
+      blocks.push(
+        <List key={`list-${index}`}>
+          {items.map((item) => (
+            <li key={item.key}>
+              {item.content}
+              {item.nested}
+            </li>
+          ))}
+        </List>,
+      );
       continue;
     }
     const paragraph: string[] = [line];
@@ -342,7 +423,8 @@ const markdown = (body: string, checkboxes?: MarkdownCheckboxes): ReactNode => {
       lines[index].trim() &&
       !/^(#{1,6})\s|^> /.test(lines[index]) &&
       fenceMarkerOf(lines[index]) === null &&
-      !LIST_ITEM_MARKER_PATTERN.test(lines[index])
+      !LIST_ITEM_MARKER_PATTERN.test(lines[index]) &&
+      !/^\s+```diff\s*$/.test(lines[index])
     ) {
       paragraph.push(lines[index]);
       index += 1;

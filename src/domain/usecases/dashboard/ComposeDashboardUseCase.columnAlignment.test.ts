@@ -3,7 +3,6 @@ import {
   ComposeDashboardInput,
   ComposeDashboardUseCase,
   SEVEN_DAY_UTILIZATION_COLUMN_START,
-  TOKEN_SESSION_COLUMN_START,
   formatTokenRowLine,
   formatTokenSectionHeaderLine,
   formatTokenSessionTotalLine,
@@ -187,8 +186,8 @@ describe('ComposeDashboardUseCase token column alignment', () => {
       expect(displayColumnOf(row, reset)).toBe(
         SEVEN_DAY_UTILIZATION_COLUMN_START + 3,
       );
-      expect(displayColumnOf(row, prep)).toBe(TOKEN_SESSION_COLUMN_START);
-      expect(displayColumnOf(row, hum)).toBe(TOKEN_SESSION_COLUMN_START + 3);
+      expect(displayColumnOf(row, prep)).toBe(19 - [...prep].length);
+      expect(displayColumnOf(row, hum)).toBe(20);
     },
   );
 
@@ -204,8 +203,8 @@ describe('ComposeDashboardUseCase token column alignment', () => {
       );
     const oneDigit = rowOf(7);
     const twoDigits = rowOf(34);
-    expect(oneDigit.endsWith(' 7  5  4')).toBe(true);
-    expect(twoDigits.endsWith(' 34  5  4')).toBe(true);
+    expect(oneDigit.endsWith(' 7   5   4')).toBe(true);
+    expect(twoDigits.endsWith(' 34   5   4')).toBe(true);
     expect(twoDigits.length).toBe(oneDigit.length + 1);
   });
 
@@ -233,10 +232,8 @@ describe('ComposeDashboardUseCase token column alignment', () => {
   });
 
   it('places the prep total and the hum total above the prep and hum columns of the token rows', () => {
-    expect(displayColumnOf(totalLine, '44')).toBe(TOKEN_SESSION_COLUMN_START);
-    expect(displayColumnOf(totalLine, '41')).toBe(
-      TOKEN_SESSION_COLUMN_START + 3,
-    );
+    expect(displayColumnOf(totalLine, '44')).toBe(19 - 2);
+    expect(displayColumnOf(totalLine, '41')).toBe(20);
   });
 
   it('keeps the Claude token rows before the Codex row', () => {
@@ -319,14 +316,14 @@ describe('ComposeDashboardUseCase token column alignment with single-digit total
     ({ row, utilization, reset, prep, hum }) => {
       expect(displayColumnOf(row, utilization)).toBe(5);
       expect(displayColumnOf(row, reset)).toBe(8);
-      expect(displayColumnOf(row, prep)).toBe(16);
-      expect(displayColumnOf(row, hum)).toBe(19);
+      expect(displayColumnOf(row, prep)).toBe(19 - [...prep].length);
+      expect(displayColumnOf(row, hum)).toBe(20);
     },
   );
 
   it('places the 7-day mean at column 5, the one-digit prep total at column 16 and the one-digit hum total at column 19 of the total line', () => {
     expect(displayColumnOf(totalLine, '63')).toBe(5);
-    expect(displayColumnOf(totalLine, ' 7')).toBe(16);
-    expect(displayColumnOf(totalLine, '5')).toBe(19);
+    expect(displayColumnOf(totalLine, ' 7')).toBe(19 - 2);
+    expect(displayColumnOf(totalLine, '5')).toBe(21 - 1);
   });
 });

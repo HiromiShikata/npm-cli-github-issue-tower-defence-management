@@ -66,6 +66,10 @@ describe('readRemoteMachineStatus', () => {
         diskWaitProcessCount: 7,
         swapUsedPercent: 25,
         load: [33, 78, 75],
+        hostname: null,
+        capturedAtMs: null,
+        runqueue: null,
+        ioPressureSome60: null,
       },
       {
         name: 'worker-b',
@@ -76,6 +80,10 @@ describe('readRemoteMachineStatus', () => {
         diskWaitProcessCount: null,
         swapUsedPercent: null,
         load: [1, 2, 3],
+        hostname: null,
+        capturedAtMs: null,
+        runqueue: null,
+        ioPressureSome60: null,
       },
     ]);
   });
@@ -113,6 +121,10 @@ describe('readRemoteMachineStatus', () => {
         diskWaitProcessCount: 4,
         swapUsedPercent: 5,
         load: [4, 5, 6],
+        hostname: null,
+        capturedAtMs: null,
+        runqueue: null,
+        ioPressureSome60: null,
       },
     ]);
   });
