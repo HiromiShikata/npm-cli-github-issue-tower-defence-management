@@ -76,10 +76,10 @@ test('stores every image of 1,324 production-sized tasks within the 10-minute wi
     );
     const storeDeadlineMs = Date.now() + storePollTimeoutMs;
     await expect
-      .poll(
-        () => harness.loadStats().githubImageFetches,
-        { timeout: storePollTimeoutMs, intervals: [1000] },
-      )
+      .poll(() => harness.loadStats().githubImageFetches, {
+        timeout: storePollTimeoutMs,
+        intervals: [1000],
+      })
       .toBeGreaterThanOrEqual(imageUrls.length);
     await expect
       .poll(
