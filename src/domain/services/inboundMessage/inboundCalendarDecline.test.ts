@@ -210,6 +210,7 @@ describe('calendarDeclineToInboundMessage', () => {
     );
 
     expect(message).toMatchObject({
+      origin: 'calendarDecline',
       channel: 'gmail',
       messageId: 'calendar-decline:evt-0001:guest@another.example.net',
       conversationId: 'calendar-decline:evt-0001',
