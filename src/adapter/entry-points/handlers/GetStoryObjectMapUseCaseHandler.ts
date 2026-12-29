@@ -47,10 +47,10 @@ const consoleStatusChangeSettingsOf = (
     typeof input.inTmuxConsoleBaseUrl === 'string'
       ? input.inTmuxConsoleBaseUrl
       : null,
-  consoleAccessToken:
-    'consoleAccessToken' in input &&
-    typeof input.consoleAccessToken === 'string'
-      ? input.consoleAccessToken
+  inTmuxConsoleToken:
+    'inTmuxConsoleToken' in input &&
+    typeof input.inTmuxConsoleToken === 'string'
+      ? input.inTmuxConsoleToken
       : null,
 });
 

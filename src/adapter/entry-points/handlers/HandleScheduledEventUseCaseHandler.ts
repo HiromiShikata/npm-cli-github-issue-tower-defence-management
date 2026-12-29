@@ -224,7 +224,6 @@ export class HandleScheduledEventUseCaseHandler {
       newIssueRepo?: string;
       inTmuxConsoleBaseUrl?: string;
       inTmuxConsoleToken?: string;
-      consoleAccessToken?: string;
       inTmuxProjectOrder?: string[];
       inTmuxLauncherCommand?: string;
       tokenExhaustionHandoverEnabled?: boolean;
@@ -594,7 +593,7 @@ export class HandleScheduledEventUseCaseHandler {
       readTokenSource,
       createConsoleStatusChangeNotifier({
         inTmuxConsoleBaseUrl: mergedInput.inTmuxConsoleBaseUrl,
-        consoleAccessToken: mergedInput.consoleAccessToken,
+        inTmuxConsoleToken: mergedInput.inTmuxConsoleToken,
       }),
     );
     const browserGitHubProjectRepository = new BrowserGitHubProjectRepository(

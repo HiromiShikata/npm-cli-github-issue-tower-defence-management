@@ -16,7 +16,7 @@ export type HttpConsoleStatusChangeNotifierOptions = {
 
 export type ConsoleStatusChangeSettings = {
   inTmuxConsoleBaseUrl?: string | null;
-  consoleAccessToken?: string | null;
+  inTmuxConsoleToken?: string | null;
 };
 
 const describeError = (error: unknown): string => {
@@ -85,7 +85,7 @@ export const createConsoleStatusChangeNotifier = (
   options: HttpConsoleStatusChangeNotifierOptions = {},
 ): StatusChangeNotifier => {
   const baseUrl = (settings.inTmuxConsoleBaseUrl ?? '').replace(/\/+$/, '');
-  const accessToken = settings.consoleAccessToken ?? '';
+  const accessToken = settings.inTmuxConsoleToken ?? '';
   if (baseUrl === '' || accessToken === '') {
     return noStatusChangeNotifier;
   }

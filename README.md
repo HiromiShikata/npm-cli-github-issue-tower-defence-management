@@ -709,7 +709,7 @@ To rotate the Console token, rotate `consoleAccessToken` to the new token and re
 
 ### Console Status-change Notification
 
-When both `inTmuxConsoleBaseUrl` and `consoleAccessToken` are set, a command that writes a project item's Status sends `POST {inTmuxConsoleBaseUrl}/api/statuschange` with the body `{"urls":["<issue URL>"]}` and the token in the `X-PV-Token` header after GitHub accepts the write. This covers the scheduled-event handler and `startDaemon`, `notifyFinishedIssuePreparation`, the story-gate and story-object-map commands, and the inbound message commands that write Status. Each notification is awaited and abandoned after 2 seconds. A failed notification is logged without the token and does not change the command's result. When either setting is missing, nothing is sent. `serveWeb` never sends this notification.
+When both `inTmuxConsoleBaseUrl` and `inTmuxConsoleToken` are set, a command that writes a project item's Status sends `POST {inTmuxConsoleBaseUrl}/api/statuschange` with the body `{"urls":["<issue URL>"]}` and the token in the `X-PV-Token` header after GitHub accepts the write. This covers the scheduled-event handler and `startDaemon`, `notifyFinishedIssuePreparation`, the story-gate and story-object-map commands, and the inbound message commands that write Status. Each notification is awaited and abandoned after 2 seconds. A failed notification is logged without the token and does not change the command's result. When either setting is missing, nothing is sent. `serveWeb` never sends this notification.
 
 ### Slack User Token
 
