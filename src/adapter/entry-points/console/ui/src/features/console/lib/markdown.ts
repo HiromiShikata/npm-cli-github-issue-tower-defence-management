@@ -180,6 +180,43 @@ const withCheckboxIndexes = (
   return template.innerHTML;
 };
 
+const DIFF_LINE_ADDED_CLASS = 'console-markdown-diff-line-added';
+const DIFF_LINE_REMOVED_CLASS = 'console-markdown-diff-line-removed';
+
+// Wraps the lines of a ```diff block in spans so that removed and added lines
+// get the pull request diff colours. The text of each line, including the
+// line breaks, is kept as-is so that the copied text and the text content do
+// not change.
+const withDiffLineHighlights = (html: string): string => {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  template.content
+    .querySelectorAll<HTMLElement>('pre > code.language-diff')
+    .forEach((codeElement) => {
+      const lines = (codeElement.textContent ?? '').split('\n');
+      const nodes: Node[] = [];
+      lines.forEach((line, index) => {
+        const text = index === lines.length - 1 ? line : `${line}\n`;
+        if (text === '') return;
+        const className = line.startsWith('+')
+          ? DIFF_LINE_ADDED_CLASS
+          : line.startsWith('-')
+            ? DIFF_LINE_REMOVED_CLASS
+            : null;
+        if (className === null) {
+          nodes.push(document.createTextNode(text));
+          return;
+        }
+        const span = document.createElement('span');
+        span.className = className;
+        span.textContent = text;
+        nodes.push(span);
+      });
+      codeElement.replaceChildren(...nodes);
+    });
+  return template.innerHTML;
+};
+
 const replaceServerAttachmentUrls = (html: string): string => {
   const template = document.createElement('template');
   template.innerHTML = html;
@@ -218,12 +255,11 @@ export const renderMarkdownToSafeHtml = (
   try {
     const parsed = marked.parse(source, { async: false });
     const rawHtml = typeof parsed === 'string' ? parsed : '';
-    const sanitizedHtml = DOMPurify.sanitize(
-      replaceServerAttachmentUrls(rawHtml),
-      {
+    const sanitizedHtml = withDiffLineHighlights(
+      DOMPurify.sanitize(replaceServerAttachmentUrls(rawHtml), {
         FORBID_TAGS: ['style'],
         FORBID_ATTR: ['style'],
-      },
+      }),
     );
     const mediaHtml =
       attachmentMedia === undefined
