@@ -440,6 +440,7 @@ export class ServeInboundMessagesUseCase {
   private pendingIngestRecordsLoadPromise: Promise<
     PendingIngestRecord[]
   > | null = null;
+  private pendingIngestRecordsSavePromise: Promise<void> = Promise.resolve();
   private readonly dryRunReservations: string[] = [];
   private process(
     deliveries: InboundPushDelivery[],
@@ -898,8 +899,21 @@ export class ServeInboundMessagesUseCase {
         }
       }
       if (!this.d.dryRun && this.pendingIngestRecords.length > 0) {
-        const pending = [...this.pendingIngestRecords];
-        this.pendingIngestRecords.length = 0;
+        const pending = this.pendingIngestRecords.filter(
+          (record) =>
+            source === 'gmail' || record.markedMessageKey === undefined,
+        );
+        const retained =
+          source === 'gmail'
+            ? []
+            : this.pendingIngestRecords.filter(
+                (record) => record.markedMessageKey !== undefined,
+              );
+        this.pendingIngestRecords.splice(
+          0,
+          this.pendingIngestRecords.length,
+          ...retained,
+        );
         for (let index = 0; index < pending.length; index += 1) {
           const record = pending[index];
           if (
@@ -1920,9 +1934,15 @@ export class ServeInboundMessagesUseCase {
     await this.savePendingIngestRecords();
   }
   private async savePendingIngestRecords(): Promise<void> {
-    await withInboundOperation('Ingest record persistence', null, () =>
-      this.d.pendingIngestRecordRepository.save([...this.pendingIngestRecords]),
+    const savePromise = this.pendingIngestRecordsSavePromise.then(() =>
+      withInboundOperation('Ingest record persistence', null, () =>
+        this.d.pendingIngestRecordRepository.save([
+          ...this.pendingIngestRecords,
+        ]),
+      ),
     );
+    this.pendingIngestRecordsSavePromise = savePromise.catch(() => undefined);
+    await savePromise;
   }
   searchRateLimitWaitMilliseconds(): number {
     if (this.d.dryRun || this.searchRateLimitedUntilMilliseconds === null)
