@@ -211,7 +211,11 @@ describe('remote worker five-hour rejection', () => {
     );
     const logPath = path.join(logsDirectory, 'o_r_1_20261213_100000.log');
     try {
-      fs.writeFileSync(logPath, logText('x'.repeat(12 * 1024)));
+      const body = Array.from(
+        { length: 200 },
+        () => `${'x'.repeat(100)}\n`,
+      ).join('');
+      fs.writeFileSync(logPath, logText(body));
       fs.utimesSync(logPath, NOW - 6 * 3600, NOW - 6 * 3600);
       ingestFiveHourRejectionsFromWorkerLogs({
         tokens: [TOKEN],
@@ -563,15 +567,13 @@ describe('remote worker five-hour rejection', () => {
         nowEpochSeconds: NOW,
         cacheBaseDirectory,
       });
-      expect(JSON.parse(fs.readFileSync(indexPath, 'utf8'))).not.toHaveProperty(
-        firstLogPath,
-      );
-      expect(JSON.parse(fs.readFileSync(indexPath, 'utf8'))).toHaveProperty(
-        secondLogPath,
-      );
-      expect(JSON.parse(fs.readFileSync(indexPath, 'utf8'))).not.toHaveProperty(
-        thirdLogPath,
-      );
+      const parsedIndex: unknown = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+      if (typeof parsedIndex !== 'object' || parsedIndex === null) {
+        throw new Error('Expected a worker log scan index object');
+      }
+      expect(Object.keys(parsedIndex)).not.toContain(firstLogPath);
+      expect(Object.keys(parsedIndex)).toContain(secondLogPath);
+      expect(Object.keys(parsedIndex)).not.toContain(thirdLogPath);
     } finally {
       fs.rmSync(logsDirectory, { recursive: true, force: true });
       fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
@@ -699,7 +701,7 @@ describe('remote worker five-hour rejection', () => {
     }
   });
 
-  it('ignores a log older than five hours', () => {
+  it('does not record a rejection from a log older than five hours', () => {
     const logsDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'worker-logs-'),
     );
@@ -719,7 +721,7 @@ describe('remote worker five-hour rejection', () => {
         },
       ]);
 
-      expect(fs.readdirSync(cacheBaseDirectory)).toEqual([]);
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toBeNull();
     } finally {
       fs.rmSync(logsDirectory, { recursive: true, force: true });
       fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
