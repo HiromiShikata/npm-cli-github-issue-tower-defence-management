@@ -425,7 +425,7 @@ describe('retryable console writes', () => {
         .fn<Promise<unknown>, [string]>()
         .mockRejectedValue(error),
     };
-    const wrapped = wrapWithRateLimitWriteQueue({
+    const queued = wrapWithRateLimitWriteQueue({
       target,
       methodNames: CONSOLE_RATE_LIMIT_WRITE_METHODS,
       tokenKey: 'https://github.com/acme/portal/issues/1',
@@ -433,15 +433,18 @@ describe('retryable console writes', () => {
       now: () => new Date('2026-10-25T00:00:00.000Z'),
       log: () => undefined,
     });
-    await runWithOwnerSeen(
+    const ownerSeenContext =
       methodName === 'requestChangesWithInlineComment'
         ? { headSha: ownerSeen.headSha }
-        : {},
-      async () => {
-        await expect(wrapped[methodName]('first')).resolves.toEqual(
-          expect.objectContaining({ ok: true, queued: true }),
-        );
-      },
+        : {};
+    const wrapped: Record<string, (argument: string) => Promise<unknown>> = {
+      [methodName]: (argument) =>
+        runWithOwnerSeen(ownerSeenContext, async () =>
+          queued[methodName](argument),
+        ),
+    };
+    await expect(wrapped[methodName]('first')).resolves.toEqual(
+      expect.objectContaining({ ok: true, queued: true }),
     );
     const resendTarget = {
       [methodName]: jest.fn().mockResolvedValue(undefined),
