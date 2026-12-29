@@ -394,6 +394,56 @@ describe('ConsolePage pending story write responses', () => {
     ]);
   });
 
+  it('batches a move pressed while the earlier reorder is unanswered', async () => {
+    const { fetchMock, postResponses, renderStories } = setup();
+    const view = await renderStories();
+    moveDown(view.container, 'Story Alpha');
+    await waitFor(() =>
+      expect(visibleStoryNames(view.container)).toEqual([
+        'Story Beta',
+        'Story Alpha',
+        'Story Gamma',
+      ]),
+    );
+    await startQueuedWrites(fetchMock);
+    await waitForMoveUpEnabled(view.container, 'Story Gamma');
+    moveUp(view.container, 'Story Gamma');
+    expect(visibleStoryNames(view.container)).toEqual([
+      'Story Beta',
+      'Story Gamma',
+      'Story Alpha',
+    ]);
+    await waitForMoveDownEnabled(view.container, 'Story Gamma');
+    moveDown(view.container, 'Story Gamma');
+    expect(visibleStoryNames(view.container)).toEqual([
+      'Story Beta',
+      'Story Alpha',
+      'Story Gamma',
+    ]);
+
+    await resolveSuccess(postResponses[0], [
+      'Story Beta',
+      'Story Alpha',
+      'Story Gamma',
+    ]);
+    await waitForPostCount(fetchMock, 2);
+    expect(postRequestBodies(fetchMock)[1]).toMatchObject({
+      pjcode: 'demo',
+      moves: [
+        {
+          storyOptionId: 'story-gamma',
+          direction: 'up',
+          targetStoryOptionId: 'story-alpha',
+        },
+        {
+          storyOptionId: 'story-gamma',
+          direction: 'down',
+          targetStoryOptionId: 'story-alpha',
+        },
+      ],
+    });
+  });
+
   it('keeps a move when a following rename is pending and after it succeeds', async () => {
     const { fetchMock, postResponses, renderStories } = setup();
     const view = await renderStories();
