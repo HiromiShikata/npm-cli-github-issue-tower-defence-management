@@ -89,6 +89,15 @@ const waitForCacheKeyCountToStabilize = async (
   }, cacheName);
 };
 
+const readMemoShardCount = async (page: Page): Promise<number> =>
+  page.evaluate(async () => {
+    const cache = await caches.open('console-image-url-memo-v1');
+    const keys = await cache.keys();
+    return keys.filter((request) =>
+      request.url.includes('console-image-url-memo-v1-shard-'),
+    ).length;
+  });
+
 const installMeasurement = async (
   page: Page,
   storyListShownAt: number,
@@ -205,6 +214,23 @@ const readPerformanceMetrics = async (
   };
 };
 
+const waitForScriptDurationToSettle = async (
+  client: CDPSession,
+): Promise<void> => {
+  const deadline = Date.now() + 60_000;
+  let previousMetrics = await readPerformanceMetrics(client);
+  let unchangedSince = Date.now();
+  while (Date.now() < deadline && Date.now() - unchangedSince < 3_000) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    const currentMetrics = await readPerformanceMetrics(client);
+    unchangedSince =
+      currentMetrics.scriptDurationMs > previousMetrics.scriptDurationMs
+        ? Date.now()
+        : unchangedSince;
+    previousMetrics = currentMetrics;
+  }
+};
+
 const readPageMeasurement = async (page: Page, pressCount: number) =>
   page.evaluate((count) => {
     const state = window as unknown as {
@@ -318,6 +344,15 @@ test('measures stored prefetch scan and story move latency after reload', async 
     await client.send('Performance.enable');
     await readPerformanceMetrics(client);
     await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await page.reload({ waitUntil: 'commit' });
+    await page.waitForFunction(
+      () => navigator.serviceWorker.controller !== null,
+      undefined,
+      { timeout: 10_000 },
+    );
+    await waitForCacheKeyCountToStabilize(page, 'console-image-url-memo-v1');
+    await waitForScriptDurationToSettle(client);
+    const memoShardCountBeforeMeasuredReload = await readMemoShardCount(page);
     await installReloadMeasurement(page);
     await page.reload({ waitUntil: 'commit' });
     const afterReloadMetrics = await readPerformanceMetrics(client);
@@ -362,6 +397,7 @@ test('measures stored prefetch scan and story move latency after reload', async 
       scriptDurationMs: measurement.scriptDurationMs,
       taskDurationMs: measurement.taskDurationMs,
       settleWindowMs: measurement.settleWindowMs,
+      memoShardCountBeforeMeasuredReload,
       itemCount: ITEM_COUNT,
       cpuThrottlingRate: 4,
     };
