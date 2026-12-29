@@ -85,6 +85,7 @@ import {
   runWithOwnerSeen,
   SkippedWriteNotice,
 } from './consoleRateLimitWriteRouting';
+import { CONSOLE_RATE_LIMIT_WRITE_METHODS } from './consoleRateLimitWriteMethods';
 import { ConsoleAttachmentOutbox } from './consoleAttachmentOutbox';
 import type { ProjectSettingsWriteTarget } from './projectSettingsWriteTarget';
 import { createProjectSettingsWriteTarget } from './projectSettingsWriteTarget';
@@ -2858,6 +2859,25 @@ const requireOperationResponse = (
   return response;
 };
 
+const createWriteTrackingRepository = (
+  repository: IssueRepository,
+  writeMethods: ReadonlySet<string>,
+  onWrite: () => void,
+): IssueRepository =>
+  new Proxy(repository, {
+    get(target, property) {
+      if (typeof property !== 'string') return undefined;
+      const value: unknown = Reflect.get(target, property);
+      if (writeMethods.has(property) && typeof value === 'function') {
+        return (...args: unknown[]): unknown => {
+          onWrite();
+          return Reflect.apply(value, target, args);
+        };
+      }
+      return value;
+    },
+  });
+
 export const handleTriage = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
@@ -2874,57 +2894,23 @@ export const handleReview = async (
 ): Promise<ConsoleOperationResponse> => {
   let writeStarted = false;
   const reviewWriteMethods = new Set([
-    'createNewIssue',
-    'updateIssue',
-    'updateIssueTitle',
-    'updateIssueBody',
-    'updateIssueCommentBody',
+    ...CONSOLE_RATE_LIMIT_WRITE_METHODS,
     'updateNextActionDate',
     'updateNextActionHour',
-    'updateProjectTextField',
     'updateStory',
-    'updateStoryOptionColor',
-    'updateStatus',
     'clearProjectField',
-    'createComment',
-    'updateLabels',
-    'removeLabel',
-    'updateAssigneeList',
-    'update',
-    'approvePullRequest',
-    'mergePullRequest',
-    'requestChangesWithInlineComment',
-    'createPullRequestReviewComment',
-    'closePullRequest',
-    'closeIssueByUrl',
-    'reopenIssueByUrl',
-    'deletePullRequestBranch',
-    'createCommentByUrl',
-    'addIssueToProject',
-    'removeIssueFromProject',
-    'updateStoryByProjectItemId',
-    'setDependedIssueUrl',
-    'replaceDependedIssueUrlField',
-    'setIssueAgentField',
-    'deleteAllCommentsByUrl',
   ]);
   const trackedContext: ConsoleOperationContext = {
     ...context,
     resolveIssueRepository: (url) => {
       const repository = context.resolveIssueRepository(url);
-      return new Proxy(repository, {
-        get(target, property) {
-          if (typeof property !== 'string') return undefined;
-          const value: unknown = Reflect.get(target, property);
-          if (reviewWriteMethods.has(property) && typeof value === 'function') {
-            return (...args: unknown[]): unknown => {
-              writeStarted = true;
-              return Reflect.apply(value, target, args);
-            };
-          }
-          return value;
+      return createWriteTrackingRepository(
+        repository,
+        reviewWriteMethods,
+        () => {
+          writeStarted = true;
         },
-      });
+      );
     },
   };
   try {
