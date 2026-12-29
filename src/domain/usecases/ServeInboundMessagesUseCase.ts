@@ -1057,7 +1057,12 @@ export class ServeInboundMessagesUseCase {
                   outcome.outcome !== 'searchRateLimited' &&
                   outcome.outcome !== 'failed' &&
                   outcome.outcome !== 'unjudged' &&
-                  outcome.messageKey.startsWith('gmail:')
+                  outcome.messageKey.startsWith('gmail:') &&
+                  unit.messages.some(
+                    (message) =>
+                      `${message.channel}:${message.messageId}` ===
+                      outcome.messageKey,
+                  )
                 )
                   cycleFinishedMessageIds.add(
                     outcome.messageKey.slice('gmail:'.length),
