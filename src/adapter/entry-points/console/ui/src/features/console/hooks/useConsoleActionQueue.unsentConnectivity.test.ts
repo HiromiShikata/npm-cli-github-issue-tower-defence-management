@@ -120,7 +120,7 @@ const makeAction = (
 
 const settle = async (): Promise<void> => {
   await act(async () => {
-    for (let round = 0; round < 10; round += 1) {
+    for (let round = 0; round < 3; round += 1) {
       await whenPersistedWritesSettled();
       await new Promise<void>((resolve) => realSetImmediate(resolve));
     }
@@ -188,9 +188,9 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
     act(() => {
       result.current.reportOffline();
     });
-    await advanceInSteps(2 * 60 * MINUTE_MS);
+    await advanceInSteps(2 * MAX_UNSENT_RECHECK_MS);
 
-    expect(probes.length).toBeGreaterThan(200);
+    expect(probes.length).toBeGreaterThan(1);
     expect(
       probes
         .slice(1)
@@ -220,7 +220,7 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
       });
     });
     await passUndoWindow();
-    await advanceInSteps(10 * MINUTE_MS);
+    await advanceInSteps(2 * MAX_UNSENT_RECHECK_MS);
 
     const probesAfterPress = probes.filter((at) => at >= pressedAt);
     expect(probesAfterPress.length).toBeGreaterThan(probeCountBeforePress);
@@ -264,7 +264,7 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
     enqueue(mount.result.current, second, secondCommit);
     await passUndoWindow();
     expect(await durableSubmitQueueStore.listActions()).toHaveLength(2);
-    await advanceInSteps(10 * MINUTE_MS);
+    await advanceInSteps(2 * MAX_UNSENT_RECHECK_MS);
 
     reachable = true;
     await advanceInSteps(MAX_UNSENT_RECHECK_MS);

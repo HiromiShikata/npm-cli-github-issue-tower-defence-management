@@ -134,17 +134,21 @@ describe('useConsoleConnectivity unsent-action re-checks', () => {
       referenceResult.current.reportOffline();
     });
     await advanceMs(30_000);
+    expect(probeOnline).toHaveBeenCalledTimes(1);
+    expect(referenceProbeOnline).toHaveBeenCalledTimes(0);
+    unsent = false;
+    const failedProbeAt = Date.now();
+    await advanceMs(30_000);
     act(() => {
       referenceResult.current.checkNow();
     });
     await settle();
-    unsent = false;
-    const failedProbeAt = Date.now();
+
     const nextCheckAt = result.current.nextCheckAt;
     const referenceNextCheckAt = referenceResult.current.nextCheckAt;
 
-    expect(probeOnline).toHaveBeenCalledTimes(1);
-    expect(referenceProbeOnline).toHaveBeenCalledTimes(1);
+    expect(probeOnline).toHaveBeenCalledTimes(2);
+    expect(referenceProbeOnline).toHaveBeenCalledTimes(2);
     expect(nextCheckAt).toBe(referenceNextCheckAt);
     expect(Date.parse(nextCheckAt ?? '') - failedProbeAt).toBeGreaterThan(
       30_000,
