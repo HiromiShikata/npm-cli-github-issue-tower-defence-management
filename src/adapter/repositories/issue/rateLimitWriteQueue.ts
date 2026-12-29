@@ -573,6 +573,12 @@ export const resendQueuedRateLimitWrites = async (params: {
       continue;
     }
     if (
+      params.retainFailed &&
+      item.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS
+    ) {
+      continue;
+    }
+    if (
       item.rateLimitResetAt !== null &&
       new Date(item.rateLimitResetAt).getTime() > params.now().getTime()
     ) {
@@ -687,13 +693,25 @@ export const resendQueuedRateLimitWrites = async (params: {
       );
     } catch (error) {
       failed += 1;
+      const rateLimited = isRateLimitWriteError(error);
+      const completed = completedRateLimitWriteIds.has(item.id);
+      const resendAttempts = item.resendAttempts + 1;
+      if (params.retainFailed && !rateLimited && !completed) {
+        params.queue.update({ ...item, resendAttempts });
+        if (resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
+          params.log(
+            `[console-write-queue] id=${item.id} route=${item.tokenKey} failed after ${resendAttempts} attempts: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+        continue;
+      }
       params.log(
         `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
       );
-      if (completedRateLimitWriteIds.has(item.id)) {
+      if (completed) {
         break;
       }
-      if (isRateLimitWriteError(error)) {
+      if (rateLimited) {
         waitingUntil =
           rateLimitResetAtOf(error, params.now().getTime()) ??
           (params.retainFailed
@@ -704,11 +722,6 @@ export const resendQueuedRateLimitWrites = async (params: {
         item.rateLimitResetAt = waitingUntil;
         params.queue.update({ ...item, rateLimitResetAt: waitingUntil });
         break;
-      }
-      const resendAttempts = item.resendAttempts + 1;
-      if (params.retainFailed) {
-        params.queue.update({ ...item, resendAttempts });
-        continue;
       }
       if (resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
         params.queue.deadLetter(item.id);
