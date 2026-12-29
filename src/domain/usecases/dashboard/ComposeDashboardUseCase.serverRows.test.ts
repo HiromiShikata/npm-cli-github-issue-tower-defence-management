@@ -116,13 +116,13 @@ describe('server row layout', () => {
       closeEventCounts: { h1: 0, h3: 0, h5: 0 },
     };
     expect(formatProjectHeaderLine()).toBe(
-      '  pjtd ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
+      '  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
     );
     expect(formatProjectRowLine(project)).toBe(
       '🟢example 0  0  0 123  0  0  0  0  0  0  0',
     );
     expect(formatProjectTotalLine([project])).toBe(
-      '     0  0  0 123  0  0  0  0  0  0  0',
+      '      0  0  0 123  0  0  0  0  0  0  0',
     );
   });
 
@@ -143,13 +143,13 @@ describe('server row layout', () => {
     };
 
     expect(formatProjectHeaderLine()).toBe(
-      '  pjtd ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
+      '  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
     );
     expect(formatProjectRowLine(project)).toBe(
-      '🟠um29 99 12  43  1 53 94 89  9  9  9',
+      '🟠um 29 99 12  43  1 53 94 89  9  9  9',
     );
     expect(formatProjectTotalLine([project])).toBe(
-      '    29 99 12  43  1 53 94 89  9  9  9',
+      '     29 99 12  43  1 53 94 89  9  9  9',
     );
   });
 
@@ -164,7 +164,7 @@ describe('server row layout', () => {
       '🟢um 0  0  0 999  0  0  0  0  0  0  0',
     );
     expect(formatProjectTotalLine([project])).toBe(
-      '     0  0  0 999  0  0  0  0  0  0  0',
+      '      0  0  0 999  0  0  0  0  0  0  0',
     );
   });
 });

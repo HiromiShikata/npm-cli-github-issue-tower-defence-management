@@ -182,7 +182,7 @@ describe('dashboard emitter filename matches composer lookup key', () => {
         '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io</tt><br>',
         wrap('🔴2603 55 93  -  16  23  40  0  1  1'),
         wrap('     1  1  2   1  1  0  0  0  0  0  0'),
-        wrap('  pjtd ao fl  pp ws dp 🔴 🟡 1h 3h 5h'),
+        wrap('  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h'),
         wrap(
           `🟢${toDashboardDisplayLabel('acme')} 0  0  2   0  0  0  0  0  0  0  0`,
         ),

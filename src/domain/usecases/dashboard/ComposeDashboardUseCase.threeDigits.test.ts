@@ -64,13 +64,13 @@ const projectCases = [
 ] as const;
 
 const projectTotalCases = [
-  [0, '     0  0  0   0  0  0  0  0  0  0  0'],
-  [7, '     0  0  0   7  0  0  0  0  0  0  0'],
-  [52, '     0  0  0  52  0  0  0  0  0  0  0'],
-  [99, '     0  0  0  99  0  0  0  0  0  0  0'],
-  [100, '     0  0  0 100  0  0  0  0  0  0  0'],
-  [999, '     0  0  0 999  0  0  0  0  0  0  0'],
-  [1000, '     0  0  0 999  0  0  0  0  0  0  0'],
+  [0, '      0  0  0   0  0  0  0  0  0  0  0'],
+  [7, '      0  0  0   7  0  0  0  0  0  0  0'],
+  [52, '      0  0  0  52  0  0  0  0  0  0  0'],
+  [99, '      0  0  0  99  0  0  0  0  0  0  0'],
+  [100, '      0  0  0 100  0  0  0  0  0  0  0'],
+  [999, '      0  0  0 999  0  0  0  0  0  0  0'],
+  [1000, '      0  0  0 999  0  0  0  0  0  0  0'],
 ] as const;
 
 describe('three-digit project preparation layout', () => {
@@ -86,7 +86,7 @@ describe('three-digit project preparation layout', () => {
 
   it('renders the project header and total with the pp right edge at 16', () => {
     expect(formatProjectHeaderLine()).toBe(
-      '  pjtd ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
+      '  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
     );
   });
 
@@ -111,7 +111,7 @@ describe('three-digit project preparation layout', () => {
       row: null,
       closeEventCounts: { h1: 0, h3: 0, h5: 0 },
     });
-    expect(row).toBe('  in-- -- --  -- -- -- -- --  0  0  0');
+    expect(row).toBe('  in -- -- --  -- -- -- -- --  0  0  0');
     expect([...row].length).toBeLessThanOrEqual(PROJECT_ROW_WIDTH_BUDGET);
   });
 

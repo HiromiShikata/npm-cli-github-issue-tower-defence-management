@@ -391,7 +391,7 @@ describe('formatMachineStatusLines', () => {
 describe('formatProjectHeaderLine', () => {
   it('renders the project grid header with story color signal and close count columns', () => {
     expect(formatProjectHeaderLine()).toBe(
-      '  pjtd ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
+      '  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
     );
   });
 
@@ -461,7 +461,7 @@ describe('formatProjectRowLine', () => {
         row: null,
         closeEventCounts: noCloseEvents,
       }),
-    ).toBe('  in-- -- --  -- -- -- -- --  0  0  0');
+    ).toBe('  in -- -- --  -- -- -- -- --  0  0  0');
   });
 
   it('caps a count above 99 at 99', () => {
@@ -471,7 +471,7 @@ describe('formatProjectRowLine', () => {
         row: projectRow({ todo: 1500 }),
         closeEventCounts: noCloseEvents,
       }),
-    ).toBe('🟢ac99  0  0   0  0  0  0  0  0  0  0');
+    ).toBe('🟢ac 99  0  0   0  0  0  0  0  0  0  0');
   });
 
   it('renders close event counts in the h1, h3, h5 columns', () => {
@@ -481,7 +481,7 @@ describe('formatProjectRowLine', () => {
         row: null,
         closeEventCounts: { h1: 5, h3: 8, h5: 12 },
       }),
-    ).toBe('  ac-- -- --  -- -- -- -- --  5  8 12');
+    ).toBe('  ac -- -- --  -- -- -- -- --  5  8 12');
   });
 
   it('caps close event counts above 99 at 99', () => {
@@ -491,7 +491,7 @@ describe('formatProjectRowLine', () => {
         row: null,
         closeEventCounts: { h1: 100, h3: 100, h5: 100 },
       }),
-    ).toBe('  ac-- -- --  -- -- -- -- -- 99 99 99');
+    ).toBe('  ac -- -- --  -- -- -- -- -- 99 99 99');
   });
 
   it('applies the four level severity dot rules in descending order', () => {
@@ -659,7 +659,7 @@ describe('formatProjectTotalLine', () => {
           closeEventCounts: noCloseEvents,
         },
       ]),
-    ).toBe('     1 18  6   1  4  1  0  0  0  0  0');
+    ).toBe('      1 18  6   1  4  1  0  0  0  0  0');
   });
 
   it('excludes null rows from project column totals but includes their close counts', () => {
@@ -676,7 +676,7 @@ describe('formatProjectTotalLine', () => {
           closeEventCounts: { h1: 3, h3: 0, h5: 0 },
         },
       ]),
-    ).toBe('     5  0  0   0  0  0  0  0  5  0  0');
+    ).toBe('      5  0  0   0  0  0  0  0  5  0  0');
   });
 
   it('caps totals above 99 at 99', () => {
@@ -721,12 +721,38 @@ describe('formatProjectTotalLine', () => {
     const total = formatProjectTotalLine([
       {
         code: 'ac',
-        row: projectRow({ todo: 1 }),
-        closeEventCounts: noCloseEvents,
+        row: projectRow({
+          todo: 1,
+          qc: 18,
+          fail: 6,
+          pr: 123,
+          ws: 4,
+          dep: 7,
+          humanPendingRed: 8,
+          humanPendingYellow: 9,
+        }),
+        closeEventCounts: { h1: 10, h3: 11, h5: 12 },
       },
     ]);
     const header = formatProjectHeaderLine();
     expect(total.length).toBe(header.replace(/🔴|🟡/g, '  ').length);
+    const rightEdge = (line: string, value: string): number =>
+      line.lastIndexOf(value) + value.length;
+    [
+      ['td', '1'],
+      ['ao', '18'],
+      ['fl', '6'],
+      ['pp', '123'],
+      ['ws', '4'],
+      ['dp', '7'],
+      ['🔴', '8'],
+      ['🟡', '9'],
+      ['1h', '10'],
+      ['3h', '11'],
+      ['5h', '12'],
+    ].forEach(([heading, value]) => {
+      expect(rightEdge(total, value)).toBe(rightEdge(header, heading));
+    });
   });
 });
 
@@ -922,11 +948,11 @@ describe('ComposeDashboardUseCase', () => {
   const expectedBody =
     '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io</tt><br>\n' +
     '<tt>🟡2611&nbsp;55&nbsp;89&nbsp;&nbsp;-&nbsp;&nbsp;16&nbsp;&nbsp;23&nbsp;&nbsp;40&nbsp;&nbsp;0&nbsp;&nbsp;1&nbsp;&nbsp;1</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;18&nbsp;&nbsp;6&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;pjtd&nbsp;ao&nbsp;fl&nbsp;&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;18&nbsp;&nbsp;6&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;pj&nbsp;td&nbsp;ao&nbsp;fl&nbsp;&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
     '<tt>🟢ac&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>🟠gl&nbsp;0&nbsp;16&nbsp;&nbsp;6&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;in--&nbsp;--&nbsp;--&nbsp;&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;in&nbsp;--&nbsp;--&nbsp;--&nbsp;&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>🟣um&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt></tt><br>\n' +
     '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;&nbsp;pp&nbsp;h&nbsp;&nbsp;sa&nbsp;&nbsp;sx</tt><br>\n' +
