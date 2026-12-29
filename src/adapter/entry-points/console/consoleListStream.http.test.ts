@@ -252,6 +252,25 @@ describe('console V1 list stream', () => {
     expect(response.body).not.toContain('Initial item');
   });
 
+  it('answers 500 when the server has no list data directory', async () => {
+    const withoutData = await startWebServer({
+      accessToken,
+      uiDistDir: path.join(temporaryDirectory, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+    });
+    const response = await requestServer(
+      withoutData,
+      '/projects/acme/lists/stream',
+    );
+    await stopWebServer(withoutData);
+    expect(response.statusCode).toBe(500);
+  });
+
   it('answers like the lists endpoint when the project has no list source', async () => {
     const response = await requestServer(
       server,
@@ -259,6 +278,43 @@ describe('console V1 list stream', () => {
     );
     expect(response.statusCode).toBe(500);
     expect(hasOpenListStream('missing')).toBe(false);
+  });
+
+  it.each(['abc', '-1', '1.5'])(
+    'answers 400 like the lists endpoint for since=%s',
+    async (since) => {
+      const lists = await requestServer(
+        server,
+        `/projects/acme/lists?since=${since}`,
+      );
+      const stream = await requestServer(
+        server,
+        `/projects/acme/lists/stream?since=${since}`,
+      );
+      expect(stream.statusCode).toBe(400);
+      expect(JSON.parse(stream.body)).toEqual(JSON.parse(lists.body));
+      expect(hasOpenListStream('acme')).toBe(false);
+    },
+  );
+
+  it('keeps the stream open on an unreadable list and sends the next valid one', async () => {
+    const current = parseListBody(
+      await requestServer(server, '/projects/acme/lists'),
+    );
+    const stream = await connectStream(
+      server,
+      `/projects/acme/lists/stream?since=${current.revision}`,
+    );
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    fs.writeFileSync(path.join(dataDirectory, 'acme/prs/list.json'), '{');
+    await waitUntil(() => errors.mock.calls.length > 0);
+    expect(frameTexts(stream.body())).toEqual([]);
+    writeJson(dataDirectory, 'acme/prs/list.json', {
+      items: [{ projectItemId: 'item-9', title: 'Recovered item' }],
+    });
+    await stream.waitFor((value) => value.includes('Recovered item'));
+    errors.mockRestore();
+    stream.close();
   });
 
   it('sends a patch whose data equals the lists endpoint response', async () => {
@@ -531,10 +587,13 @@ describe('console list stream hub backpressure', () => {
       port: serverPort(server),
       path: '/',
     });
+    const requestErrors: string[] = [];
+    request.on('error', (error) => requestErrors.push(error.message));
     request.on('response', (response) => response.pause());
     await waitUntil(() => hasOpenListStream('acme'));
     await waitUntil(() => !hasOpenListStream('acme'));
     request.destroy();
+    expect(requestErrors.filter((m) => m !== 'socket hang up')).toEqual([]);
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     );

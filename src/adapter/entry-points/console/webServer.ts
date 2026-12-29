@@ -2647,12 +2647,8 @@ const handleTokenedRequest = async (
       consoleSyncSegments[2] === 'lists' &&
       consoleSyncSegments[3] === 'stream'
     ) {
-      if (options.consoleDataOutputDir === null) {
-        sendJson(response, 500, { error: 'Console sync is unavailable' });
-        return;
-      }
       const syncService = options.consoleSyncService;
-      if (syncService === undefined) {
+      if (options.consoleDataOutputDir === null || syncService === undefined) {
         sendJson(response, 500, { error: 'Console sync is unavailable' });
         return;
       }
