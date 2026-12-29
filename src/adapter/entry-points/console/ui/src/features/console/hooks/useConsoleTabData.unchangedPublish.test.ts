@@ -129,15 +129,7 @@ describe('useConsoleTabData unchanged tab publishing', () => {
     await waitFor(() => expect(result.current.lastRefreshedAt).toBe(2_000));
     await waitFor(() => expect(result.current.lastRefreshedAt).not.toBeNull());
 
-    const tabData = new Set<unknown>([
-      visibleSnapshots,
-      visibleSnapshots.prs,
-      visibleSnapshots.prs?.items,
-    ]);
-    const tabDataStringifyCalls = stringify.mock.calls.filter(([value]) =>
-      tabData.has(value),
-    );
-    expect(tabDataStringifyCalls).toHaveLength(0);
+    expect(stringify).not.toHaveBeenCalled();
     expect(result.current.snapshots).toBe(visibleSnapshots);
   });
 
