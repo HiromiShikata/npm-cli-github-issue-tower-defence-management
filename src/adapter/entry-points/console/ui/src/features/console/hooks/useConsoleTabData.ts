@@ -95,6 +95,7 @@ export type ConsoleTabDataState = {
   error: string | null;
   lastRefreshedAt: number | null;
   refreshSingleTab: (tabName: ConsoleTabName) => Promise<void>;
+  streamPatchSeq: number;
 };
 
 export type ConsoleTabDataVisibleState = {
@@ -544,6 +545,7 @@ export const useConsoleTabData = (
     pjcode === null ? null : readConsoleLastRefreshAt(pjcode),
   );
   const [trackedPjcode, setTrackedPjcode] = useState<string | null>(pjcode);
+  const [streamPatchSeq, setStreamPatchSeq] = useState(0);
 
   if (trackedPjcode !== pjcode) {
     setTrackedPjcode(pjcode);
@@ -777,6 +779,7 @@ export const useConsoleTabData = (
       await writeStoredConsoleLists(stored);
       rememberStoredConsoleLists(stored);
       publish(snapshotsFromStored(stored, false), stored.revision);
+      setStreamPatchSeq((seq) => seq + 1);
       if (changedTabs.length > 0) prefetchRevision(stored, changedTabs);
     };
     void runConsoleListStream({
@@ -863,5 +866,6 @@ export const useConsoleTabData = (
     error,
     lastRefreshedAt,
     refreshSingleTab,
+    streamPatchSeq,
   };
 };

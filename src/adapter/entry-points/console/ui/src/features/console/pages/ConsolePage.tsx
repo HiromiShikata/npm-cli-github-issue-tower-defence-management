@@ -886,6 +886,7 @@ export const ConsolePage = () => {
     error,
     lastRefreshedAt,
     refreshSingleTab,
+    streamPatchSeq,
   } = useConsoleTabData(pjcode);
   const {
     timerMode,
@@ -913,6 +914,12 @@ export const ConsolePage = () => {
     error: projectListError,
     refetch: refetchProjectList,
   } = useConsoleProjectList(timerMode, !isAllTabsSettled);
+  const refreshedStreamPatchSeqRef = useRef(0);
+  useEffect(() => {
+    if (streamPatchSeq === refreshedStreamPatchSeqRef.current) return;
+    refreshedStreamPatchSeqRef.current = streamPatchSeq;
+    if (streamPatchSeq > 0) refetchProjectList();
+  }, [streamPatchSeq, refetchProjectList]);
   const handleOpenSettings = useCallback(() => {
     openSettings();
     if (
