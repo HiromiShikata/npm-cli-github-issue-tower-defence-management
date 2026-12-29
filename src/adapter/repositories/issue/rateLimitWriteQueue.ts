@@ -579,9 +579,6 @@ export const resendQueuedRateLimitWrites = async (params: {
   let failed = 0;
   let waitingUntil: string | null = null;
   const locallyRemovedIds = new Set<string>();
-  // A skipped write is never sent. Its record is posted on the issue it
-  // names; when posting fails the item stays queued with the record and is
-  // retried on a later pass, and the items behind it still run.
   const postSkipRecord = async (
     item: RateLimitQueuedWrite,
     record: SkippedWriteRecord,

@@ -131,8 +131,6 @@ export class SkippedWriteNotice extends Error {
 
 const issueUrlPattern = /\/(issues|pull)\/\d+$/;
 
-// A project-field write passes an issue-shaped object whose org and repo are
-// empty, so its url is the reference to use.
 const issueReferenceUrlOf = (value: unknown): string | null => {
   if (!isRecord(value)) return null;
   if (typeof value.url === 'string' && issueUrlPattern.test(value.url)) {

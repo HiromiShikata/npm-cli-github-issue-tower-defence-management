@@ -86,9 +86,6 @@ const ownerSeenForField = (
     [field]: typeof value === 'string' || value === null ? value : null,
   };
 };
-// The guard reports a changed item by throwing a SkippedWriteNotice. In
-// production the resend loop posts that record; this adapter posts it on the
-// issue the record names, so the expectations below keep their meaning.
 const createLiveIssueReplayGuardTyped = (params: {
   readLiveIssue: (tokenKey: string) => Promise<LiveIssue | null>;
   resolveTarget?: (tokenKey: string) => ReplayTarget | undefined;

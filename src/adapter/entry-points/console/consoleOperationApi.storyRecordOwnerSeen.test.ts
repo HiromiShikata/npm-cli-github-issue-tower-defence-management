@@ -24,8 +24,6 @@ const projectWithStory = (): Project => ({
   },
 });
 
-// The write sees the owner-seen context the story handler sets around it, the
-// same way the rate-limit queue wrapper reads it when it queues the write.
 const writeSeenContextOf = (
   run: (
     context: ConsoleOperationContext,
