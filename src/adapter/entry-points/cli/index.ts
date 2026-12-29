@@ -217,6 +217,7 @@ import {
 } from '../handlers/OauthTokenSelectHandler';
 import {
   previousDispatchRecordPathOf,
+  markApiErrorTokenFingerprint,
   readPreviousDispatchRecord,
   recordDispatchEnd,
 } from '../handlers/previousDispatchOauthToken';
@@ -1330,6 +1331,16 @@ program
                 previousDispatchRecordPathOf(resolveCacheDirectory(null)),
                 sessionName,
               ).tokenFingerprint,
+            markDispatchApiErrorToken: (sessionName: string) => {
+              const markDiagnostic = markApiErrorTokenFingerprint(
+                previousDispatchRecordPathOf(resolveCacheDirectory(null)),
+                sessionName,
+                Math.floor(Date.now() / 1000),
+              );
+              if (markDiagnostic !== null) {
+                console.warn(markDiagnostic);
+              }
+            },
             tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
             projectName: config.projectName ?? null,
             dispatchStartedAt,

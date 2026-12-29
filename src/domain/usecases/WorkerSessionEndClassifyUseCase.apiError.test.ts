@@ -128,3 +128,19 @@ describe('the failure streak restarts after a boundary comment', () => {
     expect(result.moveToFailedPreparation).toBe(true);
   });
 });
+
+describe('a streak saved before the failure timestamp existed', () => {
+  it('restarts the count when a boundary exists, because its age cannot be proven', async () => {
+    const { result, saved } = await classify({
+      lines: [apiErrorLine(500, 'API Error: 500 Internal server error')],
+      stored: {
+        terminalReason: 'api_error',
+        consecutiveFailureCount:
+          WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD - 1,
+      },
+      boundaryAt: new Date('2026-12-29T02:00:00Z'),
+    });
+    expect(result.moveToFailedPreparation).toBe(false);
+    expect(saved.map((streak) => streak.consecutiveFailureCount)).toEqual([1]);
+  });
+});

@@ -348,8 +348,9 @@ export class WorkerSessionEndClassifyUseCase {
     const storedStreak =
       foundStreak !== null &&
       input.failureStreakBoundaryAt != null &&
-      foundStreak.lastFailureAtEpochMs !== undefined &&
-      foundStreak.lastFailureAtEpochMs < input.failureStreakBoundaryAt.getTime()
+      (foundStreak.lastFailureAtEpochMs === undefined ||
+        foundStreak.lastFailureAtEpochMs <
+          input.failureStreakBoundaryAt.getTime())
         ? null
         : foundStreak;
     const countedStreak: WorkerSessionFailureStreak = {
