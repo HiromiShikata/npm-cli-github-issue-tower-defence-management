@@ -383,7 +383,7 @@ export const formatMachineStatusLines = (
 export const formatProjectTotalLine = (
   projects: ComposeDashboardProject[],
 ): string => {
-  const head = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH + 1);
+  const head = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH + 2);
   const validRows = projects
     .map((p) => p.row)
     .filter((row): row is DashboardRow => row !== null);
@@ -412,7 +412,7 @@ export const formatProjectTotalLine = (
 };
 
 export const formatProjectHeaderLine = (): string => {
-  const head = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH) + 'pj';
+  const head = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH) + 'pj ';
   const columns = PROJECT_COLUMNS.map(
     (column, index) =>
       (index === 0 ? '' : ' ') +
@@ -479,6 +479,7 @@ export const formatProjectRowLine = (
   return (
     mark +
     padEnd(project.code, 2, ' ') +
+    ' ' +
     cells +
     storyColorCells +
     closeCountCells +
