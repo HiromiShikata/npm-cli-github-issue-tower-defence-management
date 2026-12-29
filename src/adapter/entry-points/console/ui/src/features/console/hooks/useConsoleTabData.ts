@@ -52,8 +52,8 @@ import {
 } from '../lib/consoleStoredListsMemory';
 import { takeConsoleStoredListsPreload } from '../lib/consoleStoredListsPreload';
 import {
-  CONSOLE_LIST_STREAM_OPEN_DELAY_MS,
   CONSOLE_LIST_READ_TIMEOUT_MS,
+  CONSOLE_LIST_STREAM_OPEN_DELAY_MS,
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
 } from '../lib/consoleTimings';
 import { isConsoleWebPushEnabled } from '../lib/consoleWebPushState';
