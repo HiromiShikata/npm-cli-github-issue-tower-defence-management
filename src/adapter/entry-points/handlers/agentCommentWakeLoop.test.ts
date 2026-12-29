@@ -82,7 +82,7 @@ describe('startAgentCommentWakeLoop', () => {
     expect(logError).toHaveBeenCalledWith(
       'agent comment wake check failed: listing failed',
     );
-    expect(run).toHaveBeenCalledTimes(2);
+    expect(run).toHaveBeenCalledTimes(3);
 
     await stop();
   });

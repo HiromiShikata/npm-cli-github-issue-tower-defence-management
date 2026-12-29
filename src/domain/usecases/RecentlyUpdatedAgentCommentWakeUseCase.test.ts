@@ -226,7 +226,9 @@ describe('RecentlyUpdatedAgentCommentWakeUseCase', () => {
       recentByRepository: { [REPOSITORY]: null },
     });
     await harness.useCase.run();
-    expect(harness.getIssueByUrl).not.toHaveBeenCalled();
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(1);
+    await harness.useCase.run();
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(1);
     expect(harness.statusWrites).toEqual([]);
   });
 
