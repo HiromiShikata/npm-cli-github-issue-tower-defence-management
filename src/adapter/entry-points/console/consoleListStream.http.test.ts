@@ -194,7 +194,18 @@ const frameJson = (frame: string): unknown => {
 };
 
 const waitForClose = (response: http.IncomingMessage): Promise<void> =>
-  new Promise((resolve) => response.once('close', () => resolve()));
+  new Promise((resolve) => {
+    if (response.closed) resolve();
+    else response.once('close', () => resolve());
+  });
+
+const waitUntil = async (condition: () => boolean): Promise<void> => {
+  const deadline = Date.now() + 5000;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error('condition was not met');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+};
 
 describe('console V1 list stream', () => {
   let temporaryDirectory: string;
@@ -239,6 +250,15 @@ describe('console V1 list stream', () => {
     );
     expect(response.statusCode).toBe(401);
     expect(response.body).not.toContain('Initial item');
+  });
+
+  it('answers like the lists endpoint when the project has no list source', async () => {
+    const response = await requestServer(
+      server,
+      '/projects/missing/lists/stream',
+    );
+    expect(response.statusCode).toBe(500);
+    expect(hasOpenListStream('missing')).toBe(false);
   });
 
   it('sends a patch whose data equals the lists endpoint response', async () => {
@@ -322,7 +342,7 @@ describe('console V1 list stream', () => {
 
   it.each([
     ['older', 0, 'since is older than the retained history'],
-    ['ahead', 999999, 'since is ahead of the latest revision'],
+    ['ahead', Number.MAX_SAFE_INTEGER, 'since is ahead of the latest revision'],
   ])('ends with the %s resync reason', async (_name, since, reason) => {
     const stream = await connectStream(
       server,
@@ -424,8 +444,8 @@ describe('console V1 list stream', () => {
     expect(acmeBody).toContain('Acme only');
     expect(otherStream.response.readableEnded).toBe(false);
     acmeStream.close();
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(hasOpenListStream('acme')).toBe(false);
+    await waitUntil(() => !hasOpenListStream('acme'));
+    expect(hasOpenListStream('other')).toBe(true);
     const stopped = stopWebServer(server);
     await Promise.all([stopped, waitForClose(otherStream.response)]);
     expect(otherStream.response.destroyed).toBe(true);
@@ -464,12 +484,13 @@ describe('console V1 list stream', () => {
     expect(fifth.statusCode).toBe(503);
     expect(fifth.headers['retry-after']).toBeDefined();
     streams[0].close();
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) => setTimeout(resolve, 500));
     const replacement = await connectStream(
       server,
       `/projects/acme/lists/stream?since=${current.revision}`,
       headers,
     );
+    expect(replacement.response.statusCode).toBe(200);
     replacement.close();
     streams.slice(1).forEach((stream) => stream.close());
   });
@@ -510,18 +531,9 @@ describe('console list stream hub backpressure', () => {
       port: serverPort(server),
       path: '/',
     });
-    const closed = new Promise<boolean>((resolve) =>
-      request.once('close', () => resolve(true)),
-    );
     request.on('response', (response) => response.pause());
-    await expect(
-      Promise.race([
-        closed,
-        new Promise<boolean>((resolve) =>
-          setTimeout(() => resolve(false), 1000),
-        ),
-      ]),
-    ).resolves.toBe(true);
+    await waitUntil(() => hasOpenListStream('acme'));
+    await waitUntil(() => !hasOpenListStream('acme'));
     request.destroy();
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
