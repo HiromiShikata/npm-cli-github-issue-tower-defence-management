@@ -1,3 +1,4 @@
+import { createSliceYield } from './consoleSliceYield';
 import { yieldToMainThread as defaultYieldToMainThread } from './yieldToMainThread';
 
 export type ImageUrlMemoEntries = Record<string, string[]>;
@@ -17,7 +18,7 @@ const IMAGE_URL_MEMO_CACHE_NAME = 'console-image-url-memo-v1';
 const IMAGE_URL_MEMO_CACHE_KEY_PREFIX =
   'https://tdpm.invalid/console-image-url-memo-v1-shard-';
 const IMAGE_URL_MEMO_SHARD_COUNT = 64;
-const RECENT_CONTENT_SIGNATURE_LIMIT = 200;
+const IMAGE_URL_MEMO_SLICE_BUDGET_MS = 16;
 
 const hashString = (value: string): number => {
   let hash = 5381;
@@ -26,9 +27,6 @@ const hashString = (value: string): number => {
   }
   return hash;
 };
-
-const contentSignature = (markdown: string): string =>
-  `v1:${markdown.length}:${hashString(markdown).toString(36)}`;
 
 const isImageUrlMemoEntries = (value: unknown): value is ImageUrlMemoEntries =>
   typeof value === 'object' &&
@@ -48,10 +46,16 @@ const cacheShardKey = (index: number): string =>
 export const createCacheImageUrlMemoStore = (
   options: {
     yieldToMainThread?: () => Promise<void>;
+    now?: () => number;
   } = {},
 ): ImageUrlMemoStore => {
   const yieldToMainThread =
     options.yieldToMainThread ?? defaultYieldToMainThread;
+  const yieldIfSliceExhausted = createSliceYield({
+    budgetMs: IMAGE_URL_MEMO_SLICE_BUDGET_MS,
+    now: options.now ?? (() => performance.now()),
+    yieldNow: yieldToMainThread,
+  });
   const loadedShardEntries = new Map<number, ImageUrlMemoEntries>();
   let hasLoaded = false;
 
@@ -85,11 +89,12 @@ export const createCacheImageUrlMemoStore = (
     }
     const cache = await caches.open(IMAGE_URL_MEMO_CACHE_NAME);
     const nextShardEntries = new Map<number, ImageUrlMemoEntries>();
-    for (const [signature, urls] of Object.entries(entries)) {
-      const shard = shardIndex(signature);
+    for (const [markdown, urls] of Object.entries(entries)) {
+      const shard = shardIndex(markdown);
       const shardEntries = nextShardEntries.get(shard) ?? {};
-      shardEntries[signature] = urls;
+      shardEntries[markdown] = urls;
       nextShardEntries.set(shard, shardEntries);
+      if (options.now !== undefined) await yieldIfSliceExhausted();
     }
 
     const changedShards: number[] = [];
@@ -104,6 +109,7 @@ export const createCacheImageUrlMemoStore = (
       ) {
         changedShards.push(shard);
       }
+      if (options.now !== undefined) await yieldIfSliceExhausted();
     }
     if (!hasLoaded && loadedShardEntries.size === 0) {
       for (const shard of nextShardEntries.keys()) {
@@ -141,30 +147,19 @@ export const createImageUrlMemo = (options: {
   extract: (markdown: string) => string[];
   store: ImageUrlMemoStore;
   maxEntries?: number;
+  yieldToMainThread?: () => Promise<void>;
+  now?: () => number;
 }): ImageUrlMemo => {
   const maxEntries = options.maxEntries ?? 50000;
   const entries = new Map<string, string[]>();
-  const recentSignatures = new Map<string, string>();
   let hydrated = false;
   let hydration: Promise<void> | null = null;
   let dirty = false;
   let persistence: Promise<void> | null = null;
 
-  const rememberRecentSignature = (
-    markdown: string,
-    signature: string,
-  ): void => {
-    recentSignatures.delete(markdown);
-    recentSignatures.set(markdown, signature);
-    while (recentSignatures.size > RECENT_CONTENT_SIGNATURE_LIMIT) {
-      const oldest = recentSignatures.keys().next().value;
-      if (oldest === undefined) return;
-      recentSignatures.delete(oldest);
-    }
-  };
-  const markUsed = (signature: string, urls: string[]): string[] => {
-    entries.delete(signature);
-    entries.set(signature, urls);
+  const markUsed = (markdown: string, urls: string[]): string[] => {
+    entries.delete(markdown);
+    entries.set(markdown, urls);
     return urls;
   };
   const trimEntries = (): void => {
@@ -174,16 +169,36 @@ export const createImageUrlMemo = (options: {
       entries.delete(oldest);
     }
   };
-  const entriesObject = (): ImageUrlMemoEntries =>
-    Object.fromEntries(entries.entries());
+  const yieldIfSliceExhausted = createSliceYield({
+    budgetMs: IMAGE_URL_MEMO_SLICE_BUDGET_MS,
+    now: options.now ?? (() => performance.now()),
+    yieldNow: options.yieldToMainThread ?? defaultYieldToMainThread,
+  });
+  const entriesObject = async (): Promise<ImageUrlMemoEntries> => {
+    const result: ImageUrlMemoEntries = {};
+    let entryIndex = 0;
+    for (const [markdown, urls] of entries) {
+      result[markdown] = urls;
+      if (
+        entryIndex > 0 ||
+        options.now !== undefined ||
+        options.yieldToMainThread !== undefined
+      ) {
+        await yieldIfSliceExhausted();
+      }
+      entryIndex += 1;
+    }
+    return result;
+  };
   const hydrate = async (): Promise<void> => {
     if (hydrated) return;
     if (hydration !== null) return hydration;
     hydration = options.store
       .load()
-      .then((stored) => {
-        for (const [signature, urls] of Object.entries(stored)) {
-          entries.set(signature, urls);
+      .then(async (stored) => {
+        for (const [markdown, urls] of Object.entries(stored)) {
+          entries.set(markdown, urls);
+          await yieldIfSliceExhausted();
         }
         hydrated = true;
       })
@@ -196,26 +211,23 @@ export const createImageUrlMemo = (options: {
   return {
     hydrate,
     imageUrls: (markdown): string[] => {
-      const recentSignature = recentSignatures.get(markdown);
-      const signature = recentSignature ?? contentSignature(markdown);
-      if (recentSignature === undefined)
-        rememberRecentSignature(markdown, signature);
-      const existing = entries.get(signature);
-      if (existing !== undefined) return markUsed(signature, existing);
+      const existing = entries.get(markdown);
+      if (existing !== undefined) return markUsed(markdown, existing);
       const urls = options.extract(markdown);
-      markUsed(signature, urls);
+      markUsed(markdown, urls);
       trimEntries();
       dirty = true;
       return urls;
     },
     persist: async (): Promise<void> => {
+      if (hydration !== null) await hydrate();
       if (!dirty) return;
       if (persistence !== null) return persistence;
       persistence = (async (): Promise<void> => {
         while (dirty) {
           dirty = false;
           try {
-            await options.store.save(entriesObject());
+            await options.store.save(await entriesObject());
           } catch (cause: unknown) {
             dirty = true;
             console.warn('Failed to save the console image URL memo:', cause);
