@@ -19,4 +19,13 @@ describe('console GitHub rate-limit pause', () => {
     now += 30_001;
     expect(pause.isPaused('acme')).toBe(false);
   });
+
+  it('uses x-ratelimit-reset for a zero-quota response but ignores remaining quota', () => {
+    let now = 1_700_000_000_000;
+    const pause = createConsoleGithubRateLimitPause(() => now);
+    pause.recordFailure('acme', { response: { headers: new Headers({ 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String((now + 30_000) / 1000) }) } });
+    expect(pause.isPaused('acme')).toBe(true);
+    pause.recordFailure('globex', { response: { headers: new Headers({ 'x-ratelimit-remaining': '10', 'x-ratelimit-reset': String((now + 30_000) / 1000) }) } });
+    expect(pause.isPaused('globex')).toBe(false);
+  });
 });

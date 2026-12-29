@@ -217,4 +217,34 @@ describe('web server status change endpoint', () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('uses the default per-project cache resolver when the CLI supplies no cache option', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-status-change-default-cache-'));
+    const previousCacheHome = process.env.XDG_CACHE_HOME;
+    process.env.XDG_CACHE_HOME = root;
+    const dataDir = path.join(root, 'data');
+    const configDir = path.join(root, 'config');
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.writeFileSync(path.join(configDir, 'acme.config.yaml'), 'manager: alice\n');
+    const cachedProject = testProject();
+    cachedProject.status.statuses = ['Todo by human'];
+    const enteringUrl = 'https://github.com/acme/repo/issues/9';
+    const cache = new ProjectIssuesCacheRepository(new LocalStorageCacheRepository(new LocalStorageRepository(), path.join(root, 'tdpm', 'cache', 'acme')));
+    await cache.withLock(cachedProject.id, async (session) => session.write({ lastFetchedAt: new Date(0).toISOString(), lastFullFetchAt: new Date(0).toISOString(), project: cachedProject, issues: [], storyIssueUrlByOptionName: {}, storyOptions: [], itemUpdatedAtByItemId: {} }));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueByUrl.mockResolvedValue(testIssue(enteringUrl, 'item-9', 'Todo by human'));
+    const projectRepository = mock<ProjectRepository>();
+    projectRepository.getProject.mockRejectedValue(new Error('getProject must not be called'));
+    const server = await startWebServer({ accessToken: 'auth-value', port: 0, uiDistDir: process.cwd(), consoleDataOutputDir: dataDir, dashboardProjectConfigDirectory: configDir, inTmuxDataDir: null, dashboardDir: null, dashboardDataDir: null, dashboardProjectNames: ['acme'], isPjcodeConfigured: () => true, resolveProject: async () => ({ pjcode: 'acme', project: cachedProject }), resolveIssueRepository: () => issueRepository, resolveProjectRepository: () => projectRepository });
+    try {
+      expect((await request(server, 'POST', '/api/statuschange', { urls: [enteringUrl] }, 'auth-value')).statusCode).toBe(202);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(fs.readFileSync(path.join(dataDir, 'acme', 'todo-by-human', 'list.json'), 'utf8')).toContain(enteringUrl);
+    } finally {
+      await stopWebServer(server);
+      if (previousCacheHome === undefined) delete process.env.XDG_CACHE_HOME;
+      else process.env.XDG_CACHE_HOME = previousCacheHome;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

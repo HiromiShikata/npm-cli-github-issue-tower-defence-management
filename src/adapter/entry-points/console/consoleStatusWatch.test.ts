@@ -27,6 +27,92 @@ const createDeps = (overrides: Partial<ConsoleStatusWatchDeps> = {}) => {
 };
 
 describe('console status watch', () => {
+  it.each([
+    ['users', 'acme'],
+    ['orgs', 'acme'],
+  ])('uses the REST items URL for %s projects and preserves a next URL unchanged', async (ownerKind, owner) => {
+    const nextUrl = `https://api.github.com/${ownerKind}/${owner}/projectsV2/1/items?q=existing&fields=42&per_page=100`;
+    const fetch = jest.fn()
+      .mockResolvedValueOnce(response(200, [], { link: `<${nextUrl}>; rel="next"` }))
+      .mockResolvedValueOnce(response(200, []));
+    const { deps } = createDeps({
+      listPjcodes: () => ['acme'],
+      resolveWatchTarget: async () => ({ projectUrl: `https://github.com/${ownerKind}/${owner}/projects/1`, statusFieldId: 'node-status', token: 'token' }),
+      fetch,
+    });
+    await createConsoleStatusWatch(deps).tick();
+    expect(fetch).toHaveBeenNthCalledWith(1, `https://api.github.com/${ownerKind}/${owner}/projectsV2/1/items?q=status%3A%22Awaiting%20Owner%22%2C%22Failed%20Preparation%22%2C%22Todo%20by%20human%22%2C%22In%20Tmux%20by%20human%22&fields=42&per_page=100`, expect.anything());
+    expect(fetch).toHaveBeenNthCalledWith(2, nextUrl, expect.anything());
+  });
+
+  it('resolves the numeric REST field id once and matches response fields by node id', async () => {
+    const fetch = jest.fn()
+      .mockResolvedValueOnce(response(200, [{ id: 42, node_id: 'node-status', name: 'Status' }]))
+      .mockResolvedValueOnce(response(200, [{ node_id: 'item-1', content: { html_url: 'https://github.com/acme/repo/issues/1', node_id: 'issue-1' }, fields: [{ id: 42, name: 'Status', value: { name: { raw: 'Todo by human' } } }] }]));
+    const { deps } = createDeps({ listPjcodes: () => ['acme'], fetch });
+    const watch = createConsoleStatusWatch(deps);
+    await watch.tick();
+    await watch.tick();
+    expect(fetch.mock.calls[0][0]).toBe('https://api.github.com/users/acme/projectsV2/1/fields?per_page=100');
+    expect(fetch.mock.calls[1][0]).toContain('fields=42');
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('rereads only disappeared cached items in the four open statuses', async () => {
+    const { deps } = createDeps({
+      listPjcodes: () => ['acme'],
+      fetch: jest.fn(async () => response(200, [])),
+      readCachedItems: jest.fn(async () => [
+        { url: 'https://github.com/acme/repo/issues/1', itemId: '1', status: 'Awaiting Owner', isClosed: false },
+        { url: 'https://github.com/acme/repo/issues/2', itemId: '2', status: 'Failed Preparation', isClosed: false },
+        { url: 'https://github.com/acme/repo/issues/3', itemId: '3', status: 'Todo by human', isClosed: false },
+        { url: 'https://github.com/acme/repo/issues/4', itemId: '4', status: 'In Tmux by human', isClosed: false },
+        { url: 'https://github.com/acme/repo/issues/5', itemId: '5', status: 'Done', isClosed: false },
+      ]),
+    });
+    await createConsoleStatusWatch(deps).tick();
+    expect(deps.rereadUrls).toHaveBeenCalledWith([
+      'https://github.com/acme/repo/issues/1',
+      'https://github.com/acme/repo/issues/2',
+      'https://github.com/acme/repo/issues/3',
+      'https://github.com/acme/repo/issues/4',
+    ]);
+  });
+
+  it('does not pause on a plain 403 with remaining quota', async () => {
+    const { deps } = createDeps({ listPjcodes: () => ['acme'], fetch: jest.fn().mockResolvedValue(response(403, null, { 'x-ratelimit-remaining': '10' })) });
+    await createConsoleStatusWatch(deps).tick();
+    await createConsoleStatusWatch(deps).tick();
+    expect(deps.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the conditional request after reread failure so the next run retries', async () => {
+    const fetch = jest.fn()
+      .mockResolvedValueOnce(response(200, [], { etag: 'etag-1' }))
+      .mockResolvedValueOnce(response(200, [], { etag: 'etag-2' }))
+      .mockResolvedValueOnce(response(304, null));
+    const { deps, setNow } = createDeps({ listPjcodes: () => ['acme'], fetch, readCachedItems: jest.fn(async () => [{ url: 'https://github.com/acme/repo/issues/1', itemId: 'item-1', status: 'Todo by human', isClosed: false }]), rereadUrls: jest.fn(async () => false as unknown as void) });
+    const watch = createConsoleStatusWatch(deps);
+    await watch.tick();
+    setNow(60_000);
+    await watch.tick();
+    setNow(120_000);
+    await watch.tick();
+    expect(fetch).toHaveBeenNthCalledWith(3, expect.any(String), expect.objectContaining({ headers: expect.not.objectContaining({ 'if-none-match': expect.anything() }) }));
+  });
+
+  it('logs one run line for a changed run and no run line for an all-304 run', async () => {
+    const log = jest.fn();
+    const fetch = jest.fn().mockResolvedValue(response(304, null));
+    const { deps } = createDeps({ listPjcodes: () => ['acme'], log, fetch });
+    await createConsoleStatusWatch(deps).tick();
+    expect(log).not.toHaveBeenCalledWith(expect.stringContaining('trigger=watch'));
+    log.mockClear();
+    fetch.mockResolvedValue(response(200, []));
+    await createConsoleStatusWatch(deps).tick();
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('project=acme'));
+  });
   it('fetches all pages with the status query and remembers next links for page 304 responses', async () => {
     const { deps } = createDeps({
       listPjcodes: () => ['acme'],
