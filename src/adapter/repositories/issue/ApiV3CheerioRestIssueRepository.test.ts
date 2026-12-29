@@ -22006,18 +22006,24 @@ describe('CI gate for pull requests in repositories without CI', () => {
         { path: '.github/workflows/ci.yml', content: 'on: [push]\n' },
       ],
     },
-    {
-      name: 'a listed workflow was deleted at the head',
-      workflowList: [
-        { path: '.github/workflows/deleted.yml', state: 'active' },
-      ],
-      workflowDirectory: [],
-    },
   ])('passes when $name', async (testCase) => {
     const requestedUrls = mockGateRest(testCase);
     const { repository } = createRepository();
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
     expect(status?.isPassedAllCiJob).toBe(true);
+    expect(requestedUrls.some((url) => url.includes('/graphql'))).toBe(false);
+  });
+
+  it('rejects when a listed active workflow is missing at the head', async () => {
+    const requestedUrls = mockGateRest({
+      workflowList: [
+        { path: '.github/workflows/deleted.yml', state: 'active' },
+      ],
+      workflowDirectory: [],
+    });
+    const { repository } = createRepository();
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+    expect(status?.isPassedAllCiJob).toBe(false);
     expect(requestedUrls.some((url) => url.includes('/graphql'))).toBe(false);
   });
 
@@ -22234,7 +22240,7 @@ describe('CI gate for pull requests in repositories without CI', () => {
     expect(status?.isPassedAllCiJob).toBe(false);
   });
 
-  it('rejects when the changed-file list reaches the GitHub page limit', async () => {
+  it('rejects when the changed-file list reaches 3,000 files, the GitHub page limit', async () => {
     mockGateRest({
       workflows: [
         {
@@ -22245,7 +22251,7 @@ describe('CI gate for pull requests in repositories without CI', () => {
       ],
       changedFiles: (url) => {
         const page = new URL(url).searchParams.get('page');
-        return page === '4'
+        return page === '31'
           ? []
           : Array.from({ length: 100 }, (_, index) => ({
               filename: `src/file-${page}-${index}.ts`,
@@ -22257,6 +22263,31 @@ describe('CI gate for pull requests in repositories without CI', () => {
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
 
     expect(status?.isPassedAllCiJob).toBe(false);
+  });
+
+  it('passes when the changed-file list has 2,900 files, below the page limit', async () => {
+    mockGateRest({
+      workflows: [
+        {
+          path: '.github/workflows/docs.yml',
+          state: 'active',
+          content: 'on:\n  pull_request:\n    paths: [docs/**]\n',
+        },
+      ],
+      changedFiles: (url) => {
+        const page = new URL(url).searchParams.get('page');
+        return page === '30'
+          ? []
+          : Array.from({ length: 100 }, (_, index) => ({
+              filename: `src/file-${page}-${index}.ts`,
+            }));
+      },
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(true);
   });
 
   it('reads workflows and changed files only after check runs and statuses are both empty', async () => {
