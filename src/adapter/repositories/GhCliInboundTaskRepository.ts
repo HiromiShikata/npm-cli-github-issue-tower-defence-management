@@ -2240,7 +2240,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     }
     for (const bodyPart of issueBodyParts.slice(1))
       await this.commentOnTask(issueUrl, bodyPart);
-    this.recentOpenIssueItemsCache.delete(input.taskRepository);
+    this.recentOpenIssueItemsCache.clear();
     return { issueUrl, title: input.title };
   }
 }
