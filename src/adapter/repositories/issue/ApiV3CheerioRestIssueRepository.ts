@@ -3222,7 +3222,9 @@ export class ApiV3CheerioRestIssueRepository
         }
         const body: unknown = await response.json();
         if (!isWorkflowListResponse(body)) {
-          throw new Error(`Unexpected workflow list shape for ${owner}/${repo}`);
+          throw new Error(
+            `Unexpected workflow list shape for ${owner}/${repo}`,
+          );
         }
         for (const workflow of body.workflows) {
           workflowStates.set(workflow.path, workflow.state);
@@ -3231,9 +3233,7 @@ export class ApiV3CheerioRestIssueRepository
       }
     };
     const workflowStates = await readWorkflowList();
-    const readWorkflowDirectory = async (
-      ref: string,
-    ): Promise<Set<string>> => {
+    const readWorkflowDirectory = async (ref: string): Promise<Set<string>> => {
       const directoryUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/contents/.github/workflows?ref=${encodeURIComponent(ref)}`;
       const response = await this.fetchReadWithRateLimitRetry((token) =>
         fetch(directoryUrl, {
@@ -3273,10 +3273,7 @@ export class ApiV3CheerioRestIssueRepository
 
     const headWorkflowPaths = await readWorkflowDirectory(headSha);
     const baseWorkflowPaths = await readWorkflowDirectory(baseBranch);
-    const workflowPaths = new Set([
-      ...headWorkflowPaths,
-      ...baseWorkflowPaths,
-    ]);
+    const workflowPaths = new Set([...headWorkflowPaths, ...baseWorkflowPaths]);
     if (workflowPaths.size === 0) return true;
 
     const changedFiles = await this.getChangedFilesForWorkflowTrigger(
@@ -3364,7 +3361,9 @@ export class ApiV3CheerioRestIssueRepository
       }
       const body: unknown = await response.json();
       if (!isPullRequestFilesResponse(body)) {
-        throw new Error(`Unexpected changed-file response for ${owner}/${repo}`);
+        throw new Error(
+          `Unexpected changed-file response for ${owner}/${repo}`,
+        );
       }
       changedFiles.push(...body.map((file) => file.filename));
       if (body.length < 100) return changedFiles;

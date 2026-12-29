@@ -21803,6 +21803,9 @@ describe('CI gate for pull requests in repositories without CI', () => {
       status,
       headers: { 'Content-Type': 'application/json' },
     });
+  const isUrlStub = (
+    stub: Response | object | ((url: string) => Response | object) | undefined,
+  ): stub is (url: string) => Response | object => typeof stub === 'function';
   const requestUrl = (input: RequestInfo | URL): string =>
     typeof input === 'string'
       ? input
@@ -21821,7 +21824,8 @@ describe('CI gate for pull requests in repositories without CI', () => {
   type Workflow = { path: string; state?: string; content?: string };
   type GateOptions = {
     workflowList?: Workflow[] | Response | object;
-    workflowDirectory?: Response | object | ((url: string) => Response | object);
+    workflowDirectory?:
+      Response | object | ((url: string) => Response | object);
     rootEntries?: unknown[] | Response | object;
     workflows?: Workflow[];
     branchRules?: Response | object;
@@ -21829,10 +21833,7 @@ describe('CI gate for pull requests in repositories without CI', () => {
     checkRuns?: Response | object;
     checkSuites?: Response | object;
     statuses?: Response | object;
-    workflowFileRead?:
-      | Response
-      | object
-      | ((url: string) => Response | object);
+    workflowFileRead?: Response | object | ((url: string) => Response | object);
     changedFiles?: Response | object | ((url: string) => Response | object);
   };
   const mockGateRest = (options: GateOptions = {}): string[] => {
@@ -21911,10 +21912,9 @@ describe('CI gate for pull requests in repositories without CI', () => {
             /\/contents\/\.github\/workflows\/[^?]+/.test(url)
           ) {
             const workflowFileRead = options.workflowFileRead;
-            const response =
-              typeof workflowFileRead === 'function'
-                ? workflowFileRead(url)
-                : workflowFileRead;
+            const response: Response | object = isUrlStub(workflowFileRead)
+              ? workflowFileRead(url)
+              : workflowFileRead;
             return Promise.resolve(
               response instanceof Response ? response : jsonResponse(response),
             );
@@ -21938,10 +21938,11 @@ describe('CI gate for pull requests in repositories without CI', () => {
             return Promise.resolve(options.workflowDirectory);
           }
           if (options.workflowDirectory) {
-            const workflowDirectory =
-              typeof options.workflowDirectory === 'function'
-                ? options.workflowDirectory(url)
-                : options.workflowDirectory;
+            const workflowDirectory: Response | object | undefined = isUrlStub(
+              options.workflowDirectory,
+            )
+              ? options.workflowDirectory(url)
+              : options.workflowDirectory;
             return Promise.resolve(
               workflowDirectory instanceof Response
                 ? workflowDirectory
@@ -22367,9 +22368,7 @@ describe('CI gate for pull requests in repositories without CI', () => {
 
   it('evaluates pull_request_target from base content', async () => {
     const requestedUrls = mockGateRest({
-      workflowList: [
-        { path: '.github/workflows/target.yml', state: 'active' },
-      ],
+      workflowList: [{ path: '.github/workflows/target.yml', state: 'active' }],
       workflowDirectory: (url) =>
         url.includes('ref=sha-1')
           ? []
@@ -22423,9 +22422,7 @@ describe('CI gate for pull requests in repositories without CI', () => {
     'rejects when workflow content cannot be read with HTTP %s',
     async (statusCode) => {
       mockGateRest({
-        workflowList: [
-          { path: '.github/workflows/ci.yml', state: 'active' },
-        ],
+        workflowList: [{ path: '.github/workflows/ci.yml', state: 'active' }],
         workflows: [
           { path: '.github/workflows/ci.yml', content: 'on: pull_request\n' },
         ],
