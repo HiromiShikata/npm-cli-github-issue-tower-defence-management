@@ -950,7 +950,7 @@ const retainStoredItemImagesForImmediateDisplay = async (
 ): Promise<void> => {
   for (const markdown of markdownSources) {
     if (retainedImages.length >= RETAINED_IMAGE_LIMIT) return;
-    for (const source of sharedConsoleImageUrlMemo.imageUrls(markdown)) {
+    for (const source of sharedConsoleImageUrlMemo?.imageUrls(markdown) ?? []) {
       const proxyUrl = buildImageProxyUrl(source, itemUrl);
       if (retainedImageUrls.has(proxyUrl)) continue;
       if (retainedImages.length >= RETAINED_IMAGE_LIMIT) return;

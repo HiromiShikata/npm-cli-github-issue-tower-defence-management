@@ -3363,6 +3363,7 @@ body {
 
 .console-story-list-row {
   border-bottom: 1px solid #21262d;
+  contain-intrinsic-size: auto 58px;
 }
 
 .console-story-list-row-main {
@@ -3924,6 +3925,13 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  contain-intrinsic-size: auto 58px;
+}
+
+.console-story-list-row.console-story-list-row--layout-ready:not(
+    :has(.console-story-overflow-menu)
+  ) {
+  content-visibility: auto;
 }
 
 .console-story-list-row-main {

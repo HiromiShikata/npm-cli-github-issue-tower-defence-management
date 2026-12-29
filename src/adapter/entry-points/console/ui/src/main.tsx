@@ -45,6 +45,7 @@ const renderConsolePage = (): void => {
 
 const startMermaidFramePreload = (): void =>
   preloadMermaidFrame({
+    document,
     isOnline: () => navigator.onLine,
     schedule: (callback, delayMs) => {
       window.setTimeout(callback, delayMs);
