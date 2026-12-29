@@ -47,7 +47,16 @@ inboundMessageIngest:
       criteriaFilePath: /path/to/criteria.md
       skipLabelIds: []
       newTaskLabelNames: [inbound-message]
+  counterpartyKeyRules:
+    notificationPlatformDomains: [example.com]
 ```
+
+`counterpartyKeyRules.notificationPlatformDomains` is an optional list of
+additional domains to be treated as notification-sending services. It defaults to
+an empty list. Its entries are added to the built-in list, and each entry also
+matches its subdomains. For a sender on such a domain or subdomain, open tasks
+are not searched by the sender recorded on them, sender name/address follow-up
+terms, or the sender's domain.
 
 The work-need gate duty list is built from the `description:` line in each skill's `SKILL.md` file. The gate prompt also contains the full inbound triage criteria file text, and messages matching its action items need work.
 

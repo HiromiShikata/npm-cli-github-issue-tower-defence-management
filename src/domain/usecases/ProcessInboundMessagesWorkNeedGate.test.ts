@@ -1306,7 +1306,7 @@ describe('work-need gate: call notice recorded on the open task of the caller', 
         text === mentionTerm ? [task] : [],
       );
       const result = await run(fakes, true, [
-        callNotice('notification@smarusu.example'),
+        callNotice('notification@platform.example'),
       ]);
       expect(fakes.comment).toHaveBeenCalledTimes(1);
       expect(fakes.comment.mock.calls[0]?.[0]).toBe(expectedUrl);
@@ -1328,7 +1328,7 @@ describe('work-need gate: call notice recorded on the open task of the caller', 
       outputTokens: 1,
     });
     const result = await run(fakes, true, [
-      callNotice('notification@smarusu.example'),
+      callNotice('notification@platform.example'),
     ]);
     expect(fakes.comment).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([
@@ -1345,7 +1345,7 @@ describe('work-need gate: notification platform sender is not a counterparty key
       outputTokens: 1,
     });
     fakes.mention.mockImplementation(async (_scope, text) =>
-      text === 'スマート留守電センター' || text === 'notification@smarusu.com'
+      text === 'Fictional Updates Center' || text === 'notification@github.com'
         ? [task]
         : [],
     );
@@ -1357,8 +1357,8 @@ describe('work-need gate: notification platform sender is not a counterparty key
       messages: [
         {
           ...message('m1'),
-          senderAddress: 'notification@smarusu.com',
-          senderDisplayName: 'スマート留守電センター',
+          senderAddress: 'notification@github.com',
+          senderDisplayName: 'Fictional Updates Center',
           subject: '(08000000002)さんから着信',
           body: '(08000000002)さんから着信がありました。',
         },
@@ -1366,6 +1366,55 @@ describe('work-need gate: notification platform sender is not a counterparty key
       reserveNewTask: () => true,
     });
     expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]);
+  });
+
+  it('ignores a no-work call notice from a configured notification platform when only the platform name or address matches an open task', async () => {
+    const fakes = fakesWith({
+      text: '{"workNeeded":false,"duty":"none","reason":"No work","category":"ignore"}',
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+    fakes.mention.mockImplementation(async (_scope, text) =>
+      text === 'Platform Notification Center' ||
+      text === 'notification@platform.example'
+        ? [task]
+        : [],
+    );
+    fakes.recordingSender.mockResolvedValue([]);
+    const result = await useCaseWith(fakes, true).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [
+        {
+          ...message('m1'),
+          senderAddress: 'notification@platform.example',
+          senderDisplayName: 'Platform Notification Center',
+          subject: '(08000000002)さんから着信',
+          body: '(08000000002)さんから着信がありました。',
+        },
+      ],
+      reserveNewTask: () => true,
+      counterpartyKeyRules: {
+        ...inboundCounterpartyKeyRulesTestFixture,
+        notificationPlatformDomains: ['platform.example'],
+      },
+    });
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.recordingSender).not.toHaveBeenCalled();
+    expect(fakes.mention).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'Platform Notification Center',
+      expect.anything(),
+    );
+    expect(fakes.mention).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'notification@platform.example',
+      expect.anything(),
+    );
     expect(result.outcomes).toEqual([
       { messageKey: 'gmail:m1', outcome: 'ignored' },
     ]);

@@ -26,6 +26,7 @@ describe('parseInboundIngestConfig', () => {
       counterpartyKeyRules: {
         serviceDomains: [],
         portalRelayDomains: [],
+        notificationPlatformDomains: [],
         dealNumberSubjectPatterns: [],
         dealNumberTextPattern: null,
         dealCodePattern: null,
@@ -63,6 +64,7 @@ describe('parseInboundIngestConfig', () => {
     expect(parseInboundIngestConfig(validRaw).counterpartyKeyRules).toEqual({
       serviceDomains: [],
       portalRelayDomains: [],
+      notificationPlatformDomains: [],
       dealNumberSubjectPatterns: [],
       dealNumberTextPattern: null,
       dealCodePattern: null,
@@ -79,6 +81,7 @@ describe('parseInboundIngestConfig', () => {
         counterpartyKeyRules: {
           serviceDomains: ['service-a.example'],
           portalRelayDomains: ['portal-relay.example'],
+          notificationPlatformDomains: ['platform.example'],
           dealNumberSubjectPatterns: ['案件No\\.?\\s*(\\d+)'],
           dealNumberTextPattern:
             '(?:売り案件\\s*No\\.?|案件\\s*No\\.?)\\s*(\\d+)',
@@ -97,6 +100,7 @@ describe('parseInboundIngestConfig', () => {
       counterpartyKeyRules: {
         serviceDomains: ['service-a.example'],
         portalRelayDomains: ['portal-relay.example'],
+        notificationPlatformDomains: ['platform.example'],
         dealNumberSubjectPatterns: [/案件No\.?\s*(\d+)/],
         dealNumberTextPattern: /(?:売り案件\s*No\.?|案件\s*No\.?)\s*(\d+)/g,
         dealCodePattern: /(?<![A-Za-z0-9])[A-Z]{2,4}\d{5,8}/,
@@ -132,6 +136,7 @@ describe('parseInboundIngestConfig', () => {
   it.each([
     'serviceDomains',
     'portalRelayDomains',
+    'notificationPlatformDomains',
     'dealNumberSubjectPatterns',
   ])('rejects a non-string counterparty rule item in %s', (key) => {
     expect(() =>
