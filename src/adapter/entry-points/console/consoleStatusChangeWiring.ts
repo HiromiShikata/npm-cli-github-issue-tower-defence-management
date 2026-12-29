@@ -209,7 +209,7 @@ export const createConsoleStatusChangeWiring = (
       return {
         projectUrl: cached.url,
         statusFieldId: cached.status.fieldId,
-        token: await tokenResolver(owner),
+        token: tokenResolver(owner),
       };
     },
     readCachedItems: async (pjcode) => {

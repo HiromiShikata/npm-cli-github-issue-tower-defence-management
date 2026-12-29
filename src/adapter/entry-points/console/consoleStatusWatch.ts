@@ -34,26 +34,18 @@ const statuses = [
   TODO_STATUS_NAME,
   IN_TMUX_STATUS_NAME,
 ];
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
 const parseItems = (
   body: unknown,
   statusFieldId: string | number,
 ): ConsoleStatusWatchItem[] => {
   if (!Array.isArray(body)) return [];
   return body.flatMap((item) => {
-    if (
-      typeof item !== 'object' ||
-      item === null ||
-      !('node_id' in item) ||
-      !('content' in item)
-    )
+    if (!isRecord(item) || !('node_id' in item) || !('content' in item))
       return [];
     const content = item.content;
-    if (
-      typeof content !== 'object' ||
-      content === null ||
-      typeof content.html_url !== 'string'
-    )
-      return [];
+    if (!isRecord(content) || typeof content.html_url !== 'string') return [];
     const fields =
       'fields' in item && Array.isArray(item.fields) ? item.fields : [];
     const field = fields.find(
