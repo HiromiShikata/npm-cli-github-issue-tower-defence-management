@@ -14,8 +14,17 @@ export type { ConsoleStoryListProps };
 export const ConsoleStoryReorderableList = (props: ConsoleStoryListProps) => {
   const [pendingWrites, setPendingWrites] = useState<ConsoleStoryWrite[]>([]);
   const renderedStories = pendingWrites.reduce(
-    (stories: typeof props.stories, write: ConsoleStoryWrite) =>
-      applyConsoleStoryWrite(stories, write),
+    (stories: typeof props.stories, write: ConsoleStoryWrite) => {
+      const nextStories = applyConsoleStoryWrite(stories, write);
+      const currentIds = props.stories.map((story) => story.storyOptionId);
+      const nextIds = nextStories.map((story) => story.storyOptionId);
+      const parentAlreadyApplied =
+        currentIds.length === nextIds.length &&
+        currentIds.every(
+          (storyOptionId, index) => storyOptionId === nextIds[index],
+        );
+      return parentAlreadyApplied ? stories : nextStories;
+    },
     props.stories,
   );
 

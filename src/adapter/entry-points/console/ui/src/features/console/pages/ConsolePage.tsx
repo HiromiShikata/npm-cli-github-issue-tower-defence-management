@@ -18,7 +18,7 @@ import {
 import { ConsoleItemList } from '../components/list/ConsoleItemList';
 import { ConsolePrsAgentFilter } from '../components/list/ConsolePrsAgentFilter';
 import { ConsoleQueuedList } from '../components/list/ConsoleQueuedList';
-import { ConsoleStoryList } from '../components/list/ConsoleStoryList';
+import { ConsoleStoryReorderableList } from '../components/list/ConsoleStoryReorderableList';
 import { ConsoleActionToastStack } from '../components/operations/ConsoleActionToastStack';
 import { ConsoleCreatedTaskUrlToastStack } from '../components/operations/ConsoleCreatedTaskUrlToastStack';
 import {
@@ -3750,7 +3750,7 @@ export const ConsolePage = () => {
       />
       {activeTab === 'stories' && selectedItem === null ? (
         <div className="console-list-screen">
-          <ConsoleStoryList
+          <ConsoleStoryReorderableList
             stories={storyEntriesWithClosedOverlay}
             isLoading={isActiveTabLoading}
             error={error}

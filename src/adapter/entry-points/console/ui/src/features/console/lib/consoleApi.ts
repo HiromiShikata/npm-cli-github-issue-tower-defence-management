@@ -1614,61 +1614,7 @@ export type ConsoleReorderStoryRequest = {
   direction: 'up' | 'down';
   targetStoryOptionId?: string;
   actionId?: string;
-};
-
-export type ConsoleStoryMove = {
-  actionId: string;
-  storyOptionId: string;
-  direction: 'up' | 'down';
-  targetStoryOptionId?: string;
-};
-
-export type ConsoleStoryMoveResult =
-  | { actionId: string; ok: true }
-  | { actionId: string; ok: false; error: string };
-
-const readStoriesAndMoveResultsFromWriteResponse = async (
-  response: Response,
-): Promise<{
-  stories: WrittenStory[] | null;
-  moveResults: ConsoleStoryMoveResult[];
-}> => {
-  const payload: unknown = await response.json();
-  if (!isRecord(payload)) return { stories: null, moveResults: [] };
-  const stories = Array.isArray(payload.stories)
-    ? payload.stories.filter(isRecord).map((s) => ({
-        id: getString(s.id),
-        name: getString(s.name),
-        color: getString(s.color),
-      }))
-    : null;
-  const moveResults: ConsoleStoryMoveResult[] = [];
-  if (Array.isArray(payload.moveResults)) {
-    for (const result of payload.moveResults.filter(isRecord)) {
-      if (
-        typeof result.actionId !== 'string' ||
-        result.actionId.length === 0 ||
-        result.ok === true
-      ) {
-        if (
-          result.ok === true &&
-          typeof result.actionId === 'string' &&
-          result.actionId.length > 0
-        ) {
-          moveResults.push({ actionId: result.actionId, ok: true });
-        }
-        continue;
-      }
-      if (typeof result.error === 'string' && result.error.length > 0) {
-        moveResults.push({
-          actionId: result.actionId,
-          ok: false,
-          error: result.error,
-        });
-      }
-    }
-  }
-  return { stories, moveResults };
+  acceptsInProgress?: boolean;
 };
 
 export const postConsoleReorderStory = async (
@@ -1683,24 +1629,6 @@ export const postConsoleReorderStory = async (
     throw new Error(await readOperationErrorReason(response));
   }
   return readStoriesFromWriteResponse(response);
-};
-
-export const postConsoleReorderStoryMoves = async (request: {
-  pjcode: string;
-  moves: ConsoleStoryMove[];
-}): Promise<{
-  stories: WrittenStory[] | null;
-  moveResults: ConsoleStoryMoveResult[];
-}> => {
-  const response = await fetch(REORDER_STORY_OPERATION_PATH, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  });
-  if (!response.ok) {
-    throw new Error(await readOperationErrorReason(response));
-  }
-  return readStoriesAndMoveResultsFromWriteResponse(response);
 };
 
 export const SORT_STORIES_BY_COLOR_OPERATION_PATH = '/api/sortstoriesbycolor';
