@@ -16,8 +16,10 @@ const showDescription = async (
   const toggle = page.locator('.console-detail .console-panel-toggle', {
     hasText: 'Description',
   });
+  await expect(toggle).toBeVisible();
   const isCollapsed = (await toggle.getAttribute('aria-expanded')) !== 'true';
   await (isCollapsed ? toggle.click() : Promise.resolve());
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 };
 
 const openPriorityItem = async (
@@ -49,6 +51,7 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
       commentDelayMs: 100,
       bodyDelayMs: 100,
       imagesPerItem: 8,
+      videosPerItem: 1,
       imageDelayMs: 9_000,
       imageBytes: 200 * 1024,
     },

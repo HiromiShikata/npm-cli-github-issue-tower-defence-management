@@ -18,13 +18,13 @@ import {
   notifyElapsedCommentFailure,
   subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
+import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
   durableAcceptedConsoleActionStore,
   durableSubmitQueueStore,
   migrateLegacySubmitStorage,
 } from '../lib/durableSubmitQueueStore';
 import { loadHeldAttachmentRetryTime } from '../lib/heldAttachmentRetryStorage';
-import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import { assertNoUnfinishedUploadPlaceholderInRequest } from '../lib/pendingUploads';
 import {
   createSubmitRemovalAuditRecord,

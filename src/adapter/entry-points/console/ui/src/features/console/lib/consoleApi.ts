@@ -1,6 +1,5 @@
 import { CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS } from '../../../../../consoleActionAcceptsInProgressPaths';
 import type { TimerSettings } from '../logic/timerSettings';
-import { sharedConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import type {
   ConsoleChangedFile,
   ConsoleColor,
@@ -15,6 +14,7 @@ import type {
   ConsoleRelatedPullRequest,
   ConsoleStoryEntry,
 } from '../logic/types';
+import { sharedConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
 import { readConsoleServerVersion } from './consoleVersionSkew';
 import { assertNoUnfinishedUploadPlaceholder } from './pendingUploads';

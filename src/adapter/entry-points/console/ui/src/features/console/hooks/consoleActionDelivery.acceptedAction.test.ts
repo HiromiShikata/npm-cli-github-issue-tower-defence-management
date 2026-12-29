@@ -4,8 +4,8 @@ import { setImmediate as realSetImmediate } from 'node:timers';
 
 import {
   deliverPersistedConsoleAction,
-  loadUnsettledConsoleActions,
   loadPersistedConsoleActions,
+  loadUnsettledConsoleActions,
   persistConsoleActionAndWait,
   whenPersistedWritesSettled,
 } from './consoleActionDelivery';

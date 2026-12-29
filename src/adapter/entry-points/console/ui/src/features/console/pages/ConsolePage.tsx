@@ -31,8 +31,8 @@ import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
   loadUnsettledConsoleActions,
   setAttachmentTaskDeliverer,
-  subscribeConsoleActionQueueChanged,
   subscribeConsoleActionDelivered,
+  subscribeConsoleActionQueueChanged,
   subscribeConsolePersistedSubmitFailure,
   updatePersistedRequestBody,
   whenConsoleActionQueueHydrated,
@@ -962,8 +962,7 @@ export const ConsolePage = () => {
     projectCode: pjcode,
     restoreCommentDraft,
   });
-  const [unsettledConsoleActionsRevision, setUnsettledConsoleActionsRevision] =
-    useState(0);
+  const [, setUnsettledConsoleActionsRevision] = useState(0);
   useEffect(
     () =>
       subscribeConsoleActionQueueChanged(() => {
@@ -979,36 +978,28 @@ export const ConsolePage = () => {
     projectSettings.isOpen,
   );
 
-  const effectiveOverlay = useMemo(() => {
-    if (!actionQueue.consoleActionQueueHydrated) {
-      return computeEffectiveOverlay(
+  const unsettledItemKeysSignature = JSON.stringify(
+    actionQueue.consoleActionQueueHydrated
+      ? [
+          ...loadUnsettledConsoleActions(),
+          ...actionQueue.consoleFailedSubmits.filter(
+            (submit) => submit.definitiveRefusal !== true,
+          ),
+        ].flatMap((submit) =>
+          submit.projectItemId === undefined ? [] : [submit.projectItemId],
+        )
+      : Object.keys(overlayState.overlay),
+  );
+
+  const effectiveOverlay = useMemo(
+    () =>
+      computeEffectiveOverlay(
         overlayState.overlay,
         snapshots,
-        new Set(Object.keys(overlayState.overlay)),
-      );
-    }
-    const unsettledItemKeys = new Set(
-      [
-        ...loadUnsettledConsoleActions(),
-        ...actionQueue.consoleFailedSubmits.filter(
-          (submit) => submit.definitiveRefusal !== true,
-        ),
-      ].flatMap((submit) =>
-        submit.projectItemId === undefined ? [] : [submit.projectItemId],
+        new Set<string>(JSON.parse(unsettledItemKeysSignature)),
       ),
-    );
-    return computeEffectiveOverlay(
-      overlayState.overlay,
-      snapshots,
-      unsettledItemKeys,
-    );
-  }, [
-    actionQueue.consoleFailedSubmits,
-    actionQueue.consoleActionQueueHydrated,
-    unsettledConsoleActionsRevision,
-    overlayState.overlay,
-    snapshots,
-  ]);
+    [unsettledItemKeysSignature, overlayState.overlay, snapshots],
+  );
 
   const counts = useMemo(() => {
     const result = emptyCounts();

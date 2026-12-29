@@ -561,6 +561,7 @@ export type ConsoleE2eProductionScaleTaskDetailOptions = {
   doneItemCount: number;
   storyCount: number;
   imagesPerItem: number;
+  videosPerItem?: number;
   bodyDelayMs: number;
   commentDelayMs: number;
   imageDelayMs: number;
@@ -1125,6 +1126,7 @@ type ConsoleE2eOpenedItemPriorityLoad = {
   commentDelayMs: number;
   bodyDelayMs: number;
   imagesPerItem: number;
+  videosPerItem?: number;
   imageDelayMs?: number;
   backgroundTabItemCount?: number;
   commentsPerItem?: number;
@@ -1204,6 +1206,7 @@ const createStubIssueRepository = (
     commentDelayMs: number;
     bodyDelayMs: number;
     imagesPerItem: number;
+    videosPerItem?: number;
     imageDelayMs?: number;
     imageBytes?: number;
     compactBody?: boolean;
@@ -1519,8 +1522,17 @@ const createStubIssueRepository = (
       (_, index) =>
         `![fixture-${index}](https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-${index})`,
     );
+    const videos = Array.from(
+      { length: openedItemPriorityLoad?.videosPerItem ?? 0 },
+      (_, index) =>
+        `https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-video-${index}.mp4`,
+    );
     if (openedItemPriorityLoad?.compactBody === true) {
-      return ['Production scale task body.', ...images].join('\n');
+      return [
+        'Production scale task body.',
+        ...images,
+        ...videos.flatMap((video) => ['', video]),
+      ].join('\n');
     }
     if (itemBody !== undefined) return itemBody;
     return [
@@ -1542,6 +1554,7 @@ const createStubIssueRepository = (
       '',
       ...CONSOLE_E2E_NARROW_TABLE_LINES,
       ...images,
+      ...videos.flatMap((video) => ['', video]),
     ].join('\n');
   },
   getIssueOrPullRequestComments: async (
@@ -1858,6 +1871,7 @@ export const startConsoleE2eHarness = async (options?: {
     commentDelayMs: number;
     bodyDelayMs: number;
     imagesPerItem: number;
+    videosPerItem?: number;
     imageDelayMs?: number;
     imageBytes?: number;
     compactBody?: boolean;
