@@ -9,8 +9,8 @@ import { useState } from 'react';
 import { applyConsoleStoryWrite } from '../../logic/consoleStoryWrite';
 import type { ConsoleStoryEntry } from '../../logic/types';
 import {
-  ConsoleStoryReorderableList,
   type ConsoleStoryListProps,
+  ConsoleStoryReorderableList,
 } from './ConsoleStoryReorderableList';
 
 const stories: ConsoleStoryEntry[] = ['Alpha', 'Bravo', 'Charlie'].map(
