@@ -1,4 +1,6 @@
+import { CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS } from '../../../../../consoleActionAcceptsInProgressPaths';
 import type { TimerSettings } from '../logic/timerSettings';
+import { sharedConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import type {
   ConsoleChangedFile,
   ConsoleColor,
@@ -13,10 +15,33 @@ import type {
   ConsoleRelatedPullRequest,
   ConsoleStoryEntry,
 } from '../logic/types';
-import { sharedConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
 import { readConsoleServerVersion } from './consoleVersionSkew';
 import { assertNoUnfinishedUploadPlaceholder } from './pendingUploads';
+
+export { CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS };
+
+type ConsoleActionAcceptedListener = (actionId: string) => void;
+const consoleActionAcceptedListeners = new Set<ConsoleActionAcceptedListener>();
+const acceptedConsoleActionIds = new Set<string>();
+
+export const clearConsoleActionAcceptance = (actionId: string): void => {
+  acceptedConsoleActionIds.delete(actionId);
+};
+
+const announceConsoleActionAccepted = (actionId: string): void => {
+  acceptedConsoleActionIds.add(actionId);
+  for (const listener of consoleActionAcceptedListeners) listener(actionId);
+};
+
+export const subscribeConsoleActionAccepted = (
+  listener: ConsoleActionAcceptedListener,
+): (() => void) => {
+  consoleActionAcceptedListeners.add(listener);
+  return () => {
+    consoleActionAcceptedListeners.delete(listener);
+  };
+};
 
 export type ConsoleApiClient = {
   fetchItemBody: (
@@ -950,8 +975,13 @@ const operationErrorReasonFrom = (raw: string, status: number): string => {
   }
   const record = parseJsonRecord(raw);
   if (record !== null && typeof record.error === 'string') {
-    return record.error;
+    const rateLimitSuffix =
+      typeof record.rateLimitResetAt === 'string'
+        ? `; Rate limit resets at ${record.rateLimitResetAt}.`
+        : '';
+    return `${record.error}${rateLimitSuffix}`;
   }
+  if (record !== null) return `HTTP ${status}`;
   return raw;
 };
 
@@ -961,44 +991,99 @@ const readOperationErrorReason = async (response: Response): Promise<string> =>
     response.status,
   );
 
-export const postConsoleOperation = async <T extends Record<string, unknown>>(
+const ACTION_STATUS_POLL_INTERVAL_MS = 500;
+const ACTION_IN_PROGRESS_MAX_WAIT_MS = 300_000;
+
+type ConsoleActionStatusWaitResult =
+  | { state: 'completed'; statusCode: number; result: unknown }
+  | {
+      state: 'failed';
+      statusCode: number;
+      error: string;
+      result?: unknown;
+    }
+  | { state: 'legacy'; payload: unknown };
+
+const waitForConsoleActionStatus = async (
+  actionId: string,
+): Promise<ConsoleActionStatusWaitResult> => {
+  const startedAt = Date.now();
+  let pollAgain = false;
+  for (;;) {
+    if (pollAgain) {
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, ACTION_STATUS_POLL_INTERVAL_MS),
+      );
+    }
+    pollAgain = true;
+    const response = await fetch('/api/actionstatus', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actionId }),
+    });
+    const payload = JSON.parse(await readOperationRawBody(response)) as unknown;
+    if (!isRecord(payload)) return { state: 'legacy', payload };
+    if (payload.state === 'completed' && 'result' in payload) {
+      acceptedConsoleActionIds.delete(actionId);
+      return {
+        state: 'completed',
+        statusCode:
+          typeof payload.statusCode === 'number' ? payload.statusCode : 200,
+        result: payload.result,
+      };
+    }
+    if (payload.state === 'failed') {
+      acceptedConsoleActionIds.delete(actionId);
+      return {
+        state: 'failed',
+        statusCode:
+          typeof payload.statusCode === 'number' ? payload.statusCode : 500,
+        error:
+          typeof payload.error === 'string' ? payload.error : 'Action failed',
+        ...(payload.result === undefined ? {} : { result: payload.result }),
+      };
+    }
+    if (payload.state === 'unknown') {
+      acceptedConsoleActionIds.delete(actionId);
+      return {
+        state: 'failed',
+        statusCode: 409,
+        error: 'The server no longer has the accepted action result.',
+      };
+    }
+    if (Date.now() - startedAt >= ACTION_IN_PROGRESS_MAX_WAIT_MS) {
+      throw new Error(
+        `Action is still in progress after ${ACTION_IN_PROGRESS_MAX_WAIT_MS} ms`,
+      );
+    }
+  }
+};
+
+const postConsoleOperationPayload = async (
   apiPath: string,
-  body: T,
+  requestBody: Record<string, unknown>,
 ): Promise<unknown> => {
+  if (
+    typeof requestBody.actionId === 'string' &&
+    acceptedConsoleActionIds.has(requestBody.actionId)
+  ) {
+    return { ok: true, state: 'in_progress', actionId: requestBody.actionId };
+  }
   const response = await sharedConsoleRequestPriorityGate.runForeground(() =>
     fetch(apiPath, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify(requestBody),
     }),
   );
-  if (!response.ok) {
-    const raw = await readOperationRawBody(response);
-    throw new ConsoleOperationRejectedError(
-      operationErrorReasonFrom(raw, response.status),
-      typeof parseJsonRecord(raw)?.commentPosted === 'boolean'
-        ? (parseJsonRecord(raw)?.commentPosted as boolean)
-        : null,
-      response.status,
-      parseJsonRecord(raw),
-    );
-  }
   const raw = await readOperationRawBody(response);
   const payload = parseJsonRecord(raw);
-  if (payload === null || payload.ok === false) {
-    if (payload === null && raw.length === 0) {
+  if (!response.ok || payload === null || payload.ok === false) {
+    if (payload === null && raw.length === 0 && response.ok) {
       JSON.parse(raw);
     }
-    const error =
-      payload !== null && typeof payload.error === 'string'
-        ? payload.error
-        : `HTTP ${response.status}`;
-    const reset =
-      payload !== null && typeof payload.rateLimitResetAt === 'string'
-        ? `; Rate limit resets at ${payload.rateLimitResetAt}.`
-        : '';
     throw new ConsoleOperationRejectedError(
-      `${error}${reset}`,
+      operationErrorReasonFrom(raw, response.status),
       payload !== null && typeof payload.commentPosted === 'boolean'
         ? payload.commentPosted
         : null,
@@ -1006,8 +1091,60 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
       payload,
     );
   }
-  notifyElapsedCommentFailure(payload, null);
   return payload;
+};
+
+export const postConsoleOperation = async <T extends Record<string, unknown>>(
+  apiPath: string,
+  body: T,
+  itemUrl: string | null = null,
+): Promise<unknown> => {
+  const requestBody =
+    CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(apiPath) &&
+    typeof body.actionId === 'string' &&
+    body.actionId.length > 0
+      ? { ...body, acceptsInProgress: true }
+      : body;
+  const payload = await postConsoleOperationPayload(apiPath, requestBody);
+  const acceptedActionId =
+    isRecord(payload) &&
+    payload.state === 'in_progress' &&
+    typeof payload.actionId === 'string'
+      ? payload.actionId
+      : null;
+  if (acceptedActionId !== null) {
+    announceConsoleActionAccepted(acceptedActionId);
+  }
+  const finalPayload =
+    acceptedActionId !== null
+      ? await waitForConsoleActionStatus(acceptedActionId)
+      : { state: 'legacy' as const, payload };
+  if (finalPayload.state === 'failed') {
+    const failurePayload = isRecord(finalPayload.result)
+      ? finalPayload.result
+      : null;
+    throw new ConsoleOperationRejectedError(
+      operationErrorReasonFrom(
+        JSON.stringify({ error: finalPayload.error, ...failurePayload }),
+        finalPayload.statusCode,
+      ),
+      failurePayload !== null &&
+        typeof failurePayload.commentPosted === 'boolean'
+        ? failurePayload.commentPosted
+        : null,
+      finalPayload.statusCode,
+      failurePayload,
+    );
+  }
+  const resolvedPayload =
+    finalPayload.state === 'completed'
+      ? finalPayload.result
+      : finalPayload.payload;
+  if (!isRecord(resolvedPayload) || resolvedPayload.ok === false) {
+    throw new ConsoleOperationRejectedError('Action failed', null, 500, null);
+  }
+  notifyElapsedCommentFailure(resolvedPayload, itemUrl);
+  return resolvedPayload;
 };
 
 const isTimerSettings = (value: unknown): value is TimerSettings => {
@@ -1094,26 +1231,53 @@ export const postConsoleComment = async (
   request: ConsoleCommentRequest,
 ): Promise<ConsoleCommentResult> => {
   assertNoUnfinishedUploadPlaceholder(request.body);
-  const response = await sharedConsoleRequestPriorityGate.runForeground(() =>
-    fetch(COMMENT_OPERATION_PATH, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    }),
-  );
-  if (!response.ok) {
-    const raw = await readOperationRawBody(response);
-    return {
-      posted: false,
-      error: operationErrorReasonFrom(raw, response.status),
-      rateLimitResetAt: null,
-      ...(parseJsonRecord(raw)?.commentPosted === false
-        ? { commentPosted: false as const }
-        : {}),
-    };
+  let payload: unknown;
+  if (typeof request.actionId === 'string' && request.actionId.length > 0) {
+    try {
+      payload = await postConsoleOperation(
+        COMMENT_OPERATION_PATH,
+        request,
+        request.url,
+      );
+    } catch (error: unknown) {
+      if (!(error instanceof ConsoleOperationRejectedError)) throw error;
+      return {
+        posted: false,
+        error:
+          typeof error.payload?.error === 'string'
+            ? error.payload.error
+            : error.message,
+        rateLimitResetAt:
+          typeof error.payload?.rateLimitResetAt === 'string'
+            ? error.payload.rateLimitResetAt
+            : null,
+        ...(error.commentPosted === false
+          ? { commentPosted: false as const }
+          : {}),
+      };
+    }
+  } else {
+    const response = await sharedConsoleRequestPriorityGate.runForeground(() =>
+      fetch(COMMENT_OPERATION_PATH, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      }),
+    );
+    if (!response.ok) {
+      const raw = await readOperationRawBody(response);
+      return {
+        posted: false,
+        error: operationErrorReasonFrom(raw, response.status),
+        rateLimitResetAt: null,
+        ...(parseJsonRecord(raw)?.commentPosted === false
+          ? { commentPosted: false as const }
+          : {}),
+      };
+    }
+    payload = await response.json();
+    notifyElapsedCommentFailure(payload, request.url);
   }
-  const payload: unknown = await response.json();
-  notifyElapsedCommentFailure(payload, request.url);
   if (!isRecord(payload)) {
     return {
       posted: false,
@@ -1382,21 +1546,35 @@ export const postConsoleCreateIssue = async (
 ): Promise<
   { httpStatus: number; body: unknown; serverVersion?: string | null } | string
 > => {
-  const response = await fetch(CREATE_ISSUE_OPERATION_PATH, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
-  });
-  const httpStatus = response.status || (response.ok ? 200 : 500);
-  const raw = await readOperationRawBody(response);
-  const serverVersion = readConsoleServerVersion(response);
+  const requestBody =
+    typeof request.actionId === 'string' && request.actionId.length > 0
+      ? { ...request, acceptsInProgress: true }
+      : request;
+  const response =
+    typeof request.actionId === 'string' &&
+    acceptedConsoleActionIds.has(request.actionId)
+      ? null
+      : await fetch(CREATE_ISSUE_OPERATION_PATH, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(requestBody),
+        });
+  const httpStatus =
+    response === null ? 200 : response.status || (response.ok ? 200 : 500);
+  const raw =
+    response === null
+      ? JSON.stringify({
+          ok: true,
+          state: 'in_progress',
+          actionId: request.actionId,
+        })
+      : await readOperationRawBody(response);
+  const serverVersion =
+    response === null ? null : readConsoleServerVersion(response);
   const serverVersionFields = serverVersion === null ? {} : { serverVersion };
+  let body: unknown;
   try {
-    return {
-      httpStatus,
-      body: JSON.parse(raw) as unknown,
-      ...serverVersionFields,
-    };
+    body = JSON.parse(raw) as unknown;
   } catch {
     return {
       httpStatus,
@@ -1407,6 +1585,30 @@ export const postConsoleCreateIssue = async (
       ...serverVersionFields,
     };
   }
+  if (
+    response?.ok !== false &&
+    isRecord(body) &&
+    body.state === 'in_progress' &&
+    typeof body.actionId === 'string'
+  ) {
+    announceConsoleActionAccepted(body.actionId);
+    const statusBody = await waitForConsoleActionStatus(body.actionId);
+    if (statusBody.state === 'completed') {
+      return {
+        httpStatus: statusBody.statusCode,
+        body: statusBody.result,
+        ...serverVersionFields,
+      };
+    }
+    if (statusBody.state === 'failed') {
+      return {
+        httpStatus: statusBody.statusCode,
+        body: statusBody.result ?? { ok: false, error: statusBody.error },
+        ...serverVersionFields,
+      };
+    }
+  }
+  return { httpStatus, body, ...serverVersionFields };
 };
 
 export const REORDER_STORY_OPERATION_PATH = '/api/reorderstory';
@@ -1462,6 +1664,10 @@ export type ConsoleDeleteAllCommentsRequest = {
 export const postConsoleDeleteAllComments = async (
   request: ConsoleDeleteAllCommentsRequest,
 ): Promise<void> => {
+  if (typeof request.actionId === 'string' && request.actionId.length > 0) {
+    await postConsoleOperation(DELETE_ALL_COMMENTS_OPERATION_PATH, request);
+    return;
+  }
   const response = await fetch(DELETE_ALL_COMMENTS_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1716,6 +1922,7 @@ export const fetchProjectReadmeConfig = async (
 export const ISSUE_RENAME_OPERATION_PATH = '/api/renameissue';
 
 export type ConsoleIssueRenameRequest = {
+  actionId?: string;
   issueUrl: string;
   newTitle: string;
 };
@@ -1723,6 +1930,10 @@ export type ConsoleIssueRenameRequest = {
 export const postConsoleIssueRename = async (
   request: ConsoleIssueRenameRequest,
 ): Promise<void> => {
+  if (typeof request.actionId === 'string' && request.actionId.length > 0) {
+    await postConsoleOperation(ISSUE_RENAME_OPERATION_PATH, request);
+    return;
+  }
   const response = await fetch(ISSUE_RENAME_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1777,6 +1988,7 @@ export const postConsoleIssueCommentBodyUpdate = async (
 export const SET_DEPENDED_ISSUE_URL_OPERATION_PATH = '/api/setdependedissueurl';
 
 export type ConsoleSetDependedIssueUrlRequest = {
+  actionId?: string;
   pjcode: string;
   issueUrl: string;
   dependedIssueUrl: string;
@@ -1787,6 +1999,10 @@ export type ConsoleSetDependedIssueUrlRequest = {
 export const postConsoleSetDependedIssueUrl = async (
   request: ConsoleSetDependedIssueUrlRequest,
 ): Promise<void> => {
+  if (typeof request.actionId === 'string' && request.actionId.length > 0) {
+    await postConsoleOperation(SET_DEPENDED_ISSUE_URL_OPERATION_PATH, request);
+    return;
+  }
   const response = await fetch(SET_DEPENDED_ISSUE_URL_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

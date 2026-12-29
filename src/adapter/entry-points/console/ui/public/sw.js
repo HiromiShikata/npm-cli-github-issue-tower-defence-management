@@ -961,7 +961,7 @@ const startConsoleMediaFetches = () => {
     consoleMediaFetchQueue.length > 0
   ) {
     const prefetchIndex = consoleMediaFetchQueue.findIndex(
-      (entry) => entry.prefetchId === null || entry.prefetchId === undefined,
+      (entry) => entry.prefetchId !== null && entry.prefetchId !== undefined,
     );
     const entry = consoleMediaFetchQueue.splice(
       prefetchIndex === -1 ? 0 : prefetchIndex,

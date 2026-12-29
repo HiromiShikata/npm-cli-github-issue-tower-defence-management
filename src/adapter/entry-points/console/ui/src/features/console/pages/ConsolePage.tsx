@@ -29,7 +29,9 @@ import {
 } from '../components/operations/ConsoleOfflineSubmitBar';
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
+  loadUnsettledConsoleActions,
   setAttachmentTaskDeliverer,
+  subscribeConsoleActionQueueChanged,
   subscribeConsoleActionDelivered,
   subscribeConsolePersistedSubmitFailure,
   updatePersistedRequestBody,
@@ -960,6 +962,15 @@ export const ConsolePage = () => {
     projectCode: pjcode,
     restoreCommentDraft,
   });
+  const [unsettledConsoleActionsRevision, setUnsettledConsoleActionsRevision] =
+    useState(0);
+  useEffect(
+    () =>
+      subscribeConsoleActionQueueChanged(() => {
+        setUnsettledConsoleActionsRevision((revision) => revision + 1);
+      }),
+    [],
+  );
 
   const projectSettings = useConsoleProjectSettings(pjcodes);
   const awaitingOwnerListVisibilitySettings =
@@ -978,7 +989,7 @@ export const ConsolePage = () => {
     }
     const unsettledItemKeys = new Set(
       [
-        ...actionQueue.consoleQueuedSubmits,
+        ...loadUnsettledConsoleActions(),
         ...actionQueue.consoleFailedSubmits.filter(
           (submit) => submit.definitiveRefusal !== true,
         ),
@@ -994,7 +1005,7 @@ export const ConsolePage = () => {
   }, [
     actionQueue.consoleFailedSubmits,
     actionQueue.consoleActionQueueHydrated,
-    actionQueue.consoleQueuedSubmits,
+    unsettledConsoleActionsRevision,
     overlayState.overlay,
     snapshots,
   ]);
