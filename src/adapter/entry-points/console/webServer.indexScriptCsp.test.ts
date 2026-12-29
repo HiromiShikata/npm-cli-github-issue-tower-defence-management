@@ -4,6 +4,11 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
+import {
+  MERMAID_FRAME_RECEIVER_SCRIPT,
+  toInlineScriptText,
+} from './mermaidFrameInlineDocument';
+import { readMermaidFrameReceiverScriptHashSource } from './mermaidFrameScriptHash';
 import { startWebServer } from './webServer';
 
 type ResponseData = {
@@ -44,11 +49,16 @@ const closeServer = (server: http.Server): Promise<void> =>
 
 const startAssetServer = async (
   indexHtml: string,
+  frameScript?: string,
 ): Promise<{ server: http.Server; tmpDir: string }> => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-index-csp-'));
   const uiDistDir = path.join(tmpDir, 'ui-dist');
   fs.mkdirSync(uiDistDir, { recursive: true });
   fs.writeFileSync(path.join(uiDistDir, 'index.html'), indexHtml);
+  if (frameScript !== undefined) {
+    fs.mkdirSync(path.join(uiDistDir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(uiDistDir, 'assets', 'mermaid-frame.js'), frameScript);
+  }
   const server = await startWebServer({
     accessToken: 'index-csp-test-token',
     uiDistDir,
@@ -82,10 +92,33 @@ describe('console index script Content-Security-Policy', () => {
       expect(response.statusCode).toBe(200);
       const policy = String(response.headers['content-security-policy']);
       expect(policy.match(/'sha256-[^']+'/g)).toEqual([
+        readMermaidFrameReceiverScriptHashSource(),
         `'sha256-${createHash('sha256').update(inlineScript, 'utf8').digest('base64')}'`,
       ]);
       expect(policy).not.toContain("'unsafe-inline'");
       expect(policy).toContain("script-src 'self'");
+    } finally {
+      await disposeAssetServer(server, tmpDir);
+    }
+  });
+
+  it('hashes both scripts executed by the srcdoc render flow', async () => {
+    const bodyScript = 'window.mermaidBody = true;\r\n';
+    const { server, tmpDir } = await startAssetServer(
+      '<script>window.consolePreview = true;</script>',
+      bodyScript,
+    );
+    try {
+      const policy = String(
+        (await requestServer(server, '/')).headers['content-security-policy'],
+      );
+      const bodyHash = `'sha256-${createHash('sha256')
+        .update(toInlineScriptText(bodyScript), 'utf8')
+        .digest('base64')}'`;
+
+      expect(policy).toContain(readMermaidFrameReceiverScriptHashSource());
+      expect(policy).toContain(bodyHash);
+      expect(policy).not.toContain("'unsafe-inline'");
     } finally {
       await disposeAssetServer(server, tmpDir);
     }

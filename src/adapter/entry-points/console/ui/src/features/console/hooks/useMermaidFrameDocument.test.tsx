@@ -4,6 +4,7 @@ import {
   loadMermaidFrameDocument,
   resetMermaidFrameDocumentLoaderForTest,
 } from '../lib/mermaidFrameDocumentLoader';
+import { buildMermaidFrameReceiverDocument } from '../../../../../mermaidFrameInlineDocument';
 import { useMermaidFrameDocument } from './useMermaidFrameDocument';
 
 const javascriptResponse = (body: string): Response => {
@@ -41,7 +42,8 @@ describe('useMermaidFrameDocument', () => {
 
     expect(result.current).toEqual({
       status: 'ready',
-      document: expect.stringContaining('window.a = 1;'),
+      document: buildMermaidFrameReceiverDocument(),
+      script: 'window.a = 1;',
     });
   });
 
@@ -54,7 +56,8 @@ describe('useMermaidFrameDocument', () => {
 
     expect(result.current).toEqual({
       status: 'ready',
-      document: expect.stringContaining('window.b = 2;'),
+      document: buildMermaidFrameReceiverDocument(),
+      script: 'window.b = 2;',
     });
   });
 
