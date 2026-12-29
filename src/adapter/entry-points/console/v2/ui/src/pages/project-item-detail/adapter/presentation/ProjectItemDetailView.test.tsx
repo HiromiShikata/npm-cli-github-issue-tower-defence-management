@@ -511,11 +511,11 @@ describe('ProjectItemDetailView', () => {
     },
     {
       name: 'https image from an allowed host, served by the console',
-      body: '![alt](https://github.com/user-attachments/assets/a1)',
+      body: '![alt](https://user-images.githubusercontent.com/1/a.png)',
       expected: {
         kind: 'image',
         alt: 'alt',
-        src: '/v2/api/img?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fa1&itemUrl=https%3A%2F%2Fgithub.com%2Fexample%2Fitem',
+        src: '/v2/api/img?url=https%3A%2F%2Fuser-images.githubusercontent.com%2F1%2Fa.png&itemUrl=https%3A%2F%2Fgithub.com%2Fexample%2Fitem',
       },
     },
     {
