@@ -3,6 +3,7 @@ import {
   type OverlayCloseSuccess,
   overlayCloseSuccessRead,
   overlayEntryClosedAtUpdate,
+  overlayEntryDeliveryStamp,
   overlayStorageKey,
   removeOverlayEntry,
   writeOverlayEntry,
@@ -64,8 +65,13 @@ export const overlayCloseSuccessRecord = (
     success.key,
     success.closedAtMs,
   );
-  if (next !== current) {
-    persistOverlay(success.pjcode, next);
+  const delivered = overlayEntryDeliveryStamp(
+    next,
+    success.key,
+    Date.now(),
+  );
+  if (delivered !== current) {
+    persistOverlay(success.pjcode, delivered);
   }
   for (const listener of overlayCloseSuccessListeners) {
     listener(success);
@@ -150,7 +156,11 @@ export const useConsoleOverlay = (pjcode: string): ConsoleOverlayState => {
       }
       updateOverlay(
         (current) =>
-          overlayEntryClosedAtUpdate(current, success.key, success.closedAtMs),
+          overlayEntryDeliveryStamp(
+            overlayEntryClosedAtUpdate(current, success.key, success.closedAtMs),
+            success.key,
+            Date.now(),
+          ),
         false,
       );
     };

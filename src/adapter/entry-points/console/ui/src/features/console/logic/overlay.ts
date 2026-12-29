@@ -108,6 +108,18 @@ export const overlayEntryClosedAtUpdate = (
   return { ...overlay, [key]: { ...existing, closedAtMs } };
 };
 
+export const overlayEntryDeliveryStamp = (
+  overlay: ConsoleOverlay,
+  key: string,
+  deliveredAtMs: number,
+): ConsoleOverlay => {
+  const existing = overlay[key];
+  if (existing === undefined) {
+    return overlay;
+  }
+  return { ...overlay, [key]: { ...existing, ts: deliveredAtMs } };
+};
+
 export type OverlayCloseSuccess = {
   pjcode: string;
   key: string;
@@ -150,10 +162,15 @@ export const computeEffectiveOverlay = (
     ConsoleTabName,
     { items: ConsoleListItem[]; generatedAt: string } | null
   >,
+  unsettledItemKeys: ReadonlySet<string> = new Set(),
 ): ConsoleOverlay => {
   const effective: ConsoleOverlay = {};
   for (const [key, entry] of Object.entries(overlay)) {
     if (entry.done !== true) {
+      effective[key] = entry;
+      continue;
+    }
+    if (unsettledItemKeys.has(key)) {
       effective[key] = entry;
       continue;
     }

@@ -943,6 +943,23 @@ export const ConsolePage = () => {
     timerMode,
   );
   const overlayState = useConsoleOverlay(pjcode ?? OVERLAY_NAMESPACE_FALLBACK);
+  const selectedItemKeyRef = useRef<string | null>(null);
+  const commentDraftRestored = useCallback((itemKey: string) => {
+    if (itemKey === selectedItemKeyRef.current) {
+      setCommentDraftRevision((previous) => previous + 1);
+    }
+  }, []);
+  const restoreCommentDraft = useCallback(
+    (itemKey: string, body: string) => {
+      commentDrafts.current = restoreCommentDraftInStorage(itemKey, body);
+      commentDraftRestored(itemKey);
+    },
+    [commentDraftRestored],
+  );
+  const actionQueue = useConsoleActionQueue({
+    projectCode: pjcode,
+    restoreCommentDraft,
+  });
 
   const projectSettings = useConsoleProjectSettings(pjcodes);
   const awaitingOwnerListVisibilitySettings =
@@ -952,8 +969,29 @@ export const ConsolePage = () => {
   );
 
   const effectiveOverlay = useMemo(
-    () => computeEffectiveOverlay(overlayState.overlay, snapshots),
-    [overlayState.overlay, snapshots],
+    () => {
+      const unsettledItemKeys = new Set(
+        [
+          ...actionQueue.consoleQueuedSubmits,
+          ...actionQueue.consoleFailedSubmits.filter(
+            (submit) => submit.definitiveRefusal !== true,
+          ),
+        ].flatMap((submit) =>
+          submit.projectItemId === undefined ? [] : [submit.projectItemId],
+        ),
+      );
+      return computeEffectiveOverlay(
+        overlayState.overlay,
+        snapshots,
+        unsettledItemKeys,
+      );
+    },
+    [
+      actionQueue.consoleFailedSubmits,
+      actionQueue.consoleQueuedSubmits,
+      overlayState.overlay,
+      snapshots,
+    ],
   );
 
   const counts = useMemo(() => {
@@ -1098,25 +1136,8 @@ export const ConsolePage = () => {
     },
     [selectedItemKey],
   );
-  const selectedItemKeyRef = useRef<string | null>(selectedItemKey);
   selectedItemKeyRef.current = selectedItemKey;
-  const commentDraftRestored = useCallback((itemKey: string) => {
-    if (itemKey === selectedItemKeyRef.current) {
-      setCommentDraftRevision((previous) => previous + 1);
-    }
-  }, []);
-  const restoreCommentDraft = useCallback(
-    (itemKey: string, body: string) => {
-      commentDrafts.current = restoreCommentDraftInStorage(itemKey, body);
-      commentDraftRestored(itemKey);
-    },
-    [commentDraftRestored],
-  );
 
-  const actionQueue = useConsoleActionQueue({
-    projectCode: pjcode,
-    restoreCommentDraft,
-  });
   const handleUploadFile = useCallback(
     async (item: ConsoleListItem, files: File | File[]): Promise<string> => {
       const selectedFiles = Array.isArray(files) ? files : [files];
