@@ -21833,8 +21833,9 @@ describe('CI gate for pull requests in repositories without CI', () => {
   };
   const mockGateRest = (options: GateOptions = {}): string[] => {
     const requestedUrls: string[] = [];
-    jest.spyOn(global, 'fetch').mockImplementation(
-      (input: RequestInfo | URL): Promise<Response> => {
+    jest
+      .spyOn(global, 'fetch')
+      .mockImplementation((input: RequestInfo | URL): Promise<Response> => {
         const url = requestUrl(input);
         requestedUrls.push(url);
         if (url.includes('/pulls/42')) {
@@ -21886,7 +21887,8 @@ describe('CI gate for pull requests in repositories without CI', () => {
           }
           const page = new URL(url).searchParams.get('page');
           const entries = options.workflowList ?? [];
-          const pageEntries = page === '2' ? entries.slice(100) : entries.slice(0, 100);
+          const pageEntries =
+            page === '2' ? entries.slice(100) : entries.slice(0, 100);
           return Promise.resolve(jsonResponse({ workflows: pageEntries }));
         }
         if (url.includes('/contents/.github/workflows')) {
@@ -21957,8 +21959,7 @@ describe('CI gate for pull requests in repositories without CI', () => {
           return Promise.resolve(jsonResponse(options.rootEntries ?? []));
         }
         return Promise.reject(new Error(`unexpected request: ${url}`));
-      },
-    );
+      });
     return requestedUrls;
   };
 
@@ -21966,15 +21967,39 @@ describe('CI gate for pull requests in repositories without CI', () => {
     { name: 'directory is absent', workflowDirectory: jsonResponse({}, 404) },
     {
       name: 'the only pull-request workflow is disabled',
-      workflowList: [{ path: '.github/workflows/ci.yml', state: 'disabled_manually' }],
-      workflows: [{ path: '.github/workflows/ci.yml', content: 'on: pull_request\n' }],
+      workflowList: [
+        { path: '.github/workflows/ci.yml', state: 'disabled_manually' },
+      ],
+      workflows: [
+        { path: '.github/workflows/ci.yml', content: 'on: pull_request\n' },
+      ],
     },
-    { name: 'workflow_call is the only trigger', workflows: [{ path: '.github/workflows/ci.yml', content: 'on: workflow_call\n' }] },
-    { name: 'workflow_dispatch is the only trigger', workflows: [{ path: '.github/workflows/ci.yml', content: 'on: workflow_dispatch\n' }] },
-    { name: 'push is the only trigger', workflows: [{ path: '.github/workflows/ci.yml', content: 'on: [push]\n' }] },
+    {
+      name: 'workflow_call is the only trigger',
+      workflows: [
+        { path: '.github/workflows/ci.yml', content: 'on: workflow_call\n' },
+      ],
+    },
+    {
+      name: 'workflow_dispatch is the only trigger',
+      workflows: [
+        {
+          path: '.github/workflows/ci.yml',
+          content: 'on: workflow_dispatch\n',
+        },
+      ],
+    },
+    {
+      name: 'push is the only trigger',
+      workflows: [
+        { path: '.github/workflows/ci.yml', content: 'on: [push]\n' },
+      ],
+    },
     {
       name: 'a listed workflow was deleted at the head',
-      workflowList: [{ path: '.github/workflows/deleted.yml', state: 'active' }],
+      workflowList: [
+        { path: '.github/workflows/deleted.yml', state: 'active' },
+      ],
       workflowDirectory: [],
     },
   ])('passes when $name', async (testCase) => {
@@ -21988,19 +22013,33 @@ describe('CI gate for pull requests in repositories without CI', () => {
   it.each([
     { name: 'pull_request', content: 'on: pull_request\n' },
     { name: 'pull_request_target', content: 'on: pull_request_target\n' },
-    { name: 'a sequence containing pull_request', content: 'on: [push, pull_request]\n' },
-    { name: 'a mapping containing pull_request', content: 'on:\n  pull_request:\n    branches: [main]\n' },
-    { name: 'a workflow added at the head but absent from the list', content: 'on: pull_request\n', workflowList: [] },
+    {
+      name: 'a sequence containing pull_request',
+      content: 'on: [push, pull_request]\n',
+    },
+    {
+      name: 'a mapping containing pull_request',
+      content: 'on:\n  pull_request:\n    branches: [main]\n',
+    },
+    {
+      name: 'a workflow added at the head but absent from the list',
+      content: 'on: pull_request\n',
+      workflowList: [],
+    },
   ])('rejects an active pull-request workflow with $name', async (testCase) => {
     const requestedUrls = mockGateRest({
       workflowList: testCase.workflowList,
-      workflows: [{ path: '.github/workflows/ci.yml', content: testCase.content }],
+      workflows: [
+        { path: '.github/workflows/ci.yml', content: testCase.content },
+      ],
     });
     const { repository } = createRepository();
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
     expect(status?.isCiStateSuccess).toBe(false);
     expect(status?.isPassedAllCiJob).toBe(false);
-    expect(requestedUrls.some((url) => url.includes('/contents/.github/workflows'))).toBe(true);
+    expect(
+      requestedUrls.some((url) => url.includes('/contents/.github/workflows')),
+    ).toBe(true);
   });
 
   it.each([
@@ -22027,12 +22066,24 @@ describe('CI gate for pull requests in repositories without CI', () => {
   it.each([
     { name: 'branch rules are forbidden', branchRules: jsonResponse({}, 403) },
     { name: 'branch detail is missing', branchDetail: jsonResponse({}, 404) },
-    { name: 'check-runs and check-suites are missing', checkRuns: jsonResponse({}, 404), checkSuites: jsonResponse({}, 404) },
+    {
+      name: 'check-runs and check-suites are missing',
+      checkRuns: jsonResponse({}, 404),
+      checkSuites: jsonResponse({}, 404),
+    },
     { name: 'workflow list is forbidden', workflowList: jsonResponse({}, 403) },
-    { name: 'workflow list has a server error', workflowList: jsonResponse({}, 500) },
-    { name: 'workflow list has an unexpected shape', workflowList: { workflows: {} } },
+    {
+      name: 'workflow list has a server error',
+      workflowList: jsonResponse({}, 500),
+    },
+    {
+      name: 'workflow list has an unexpected shape',
+      workflowList: { workflows: {} },
+    },
   ])('rejects when $name', async (testCase) => {
-    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     mockGateRest(testCase);
     const { repository } = createRepository();
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
@@ -22053,16 +22104,34 @@ describe('CI gate for pull requests in repositories without CI', () => {
   });
 
   it.each([
-    { name: 'one check run', checkRuns: { total_count: 1, check_runs: [{ id: 1, name: 'ci', conclusion: 'success' }] } },
-    { name: 'one commit status', statuses: { statuses: [{ context: 'ci', state: 'success' }] } },
-    { name: 'one required check', branchDetail: { protected: true, protection: { required_status_checks: { contexts: ['ci'] } } } },
+    {
+      name: 'one check run',
+      checkRuns: {
+        total_count: 1,
+        check_runs: [{ id: 1, name: 'ci', conclusion: 'success' }],
+      },
+    },
+    {
+      name: 'one commit status',
+      statuses: { statuses: [{ context: 'ci', state: 'success' }] },
+    },
+    {
+      name: 'one required check',
+      branchDetail: {
+        protected: true,
+        protection: { required_status_checks: { contexts: ['ci'] } },
+      },
+    },
   ])('does not make workflow-related requests for $name', async (testCase) => {
     const requestedUrls = mockGateRest(testCase);
     const { repository } = createRepository();
     await repository.getOpenPullRequestCiStatus(prUrl);
     expect(
-      requestedUrls.filter((url) =>
-        url.includes('/actions/workflows') || url.includes('/contents') || url.includes('/git/'),
+      requestedUrls.filter(
+        (url) =>
+          url.includes('/actions/workflows') ||
+          url.includes('/contents') ||
+          url.includes('/git/'),
       ),
     ).toHaveLength(0);
   });
@@ -22072,14 +22141,24 @@ describe('CI gate for pull requests in repositories without CI', () => {
       path: `.github/workflows/push-${index}.yml`,
       state: 'active',
     }));
-    workflowList.push({ path: '.github/workflows/pull-request.yml', state: 'active' });
+    workflowList.push({
+      path: '.github/workflows/pull-request.yml',
+      state: 'active',
+    });
     const requestedUrls = mockGateRest({
       workflowList,
-      workflows: [{ path: '.github/workflows/pull-request.yml', content: 'on: pull_request\n' }],
+      workflows: [
+        {
+          path: '.github/workflows/pull-request.yml',
+          content: 'on: pull_request\n',
+        },
+      ],
     });
     const { repository } = createRepository();
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
     expect(status?.isCiStateSuccess).toBe(false);
-    expect(requestedUrls.filter((url) => url.includes('/actions/workflows')).length).toBeGreaterThanOrEqual(2);
+    expect(
+      requestedUrls.filter((url) => url.includes('/actions/workflows')).length,
+    ).toBeGreaterThanOrEqual(2);
   });
 });
