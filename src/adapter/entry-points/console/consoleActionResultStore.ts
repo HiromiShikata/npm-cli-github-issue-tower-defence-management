@@ -56,13 +56,73 @@ const isPendingIntent = (record: ConsoleActionRecord): boolean =>
     (record.body.issueCreationPending === true ||
       record.body.issueCreated === false));
 
+type ActionResultsFileCache = {
+  filePath: string;
+  identity: string;
+  parsed: unknown;
+  parseError: unknown;
+};
+
+let actionResultsFileCache: ActionResultsFileCache | null = null;
+
+const actionResultsFileIdentity = (filePath: string): string => {
+  const stats = fs.statSync(filePath, { bigint: true });
+  return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
+};
+
+const cacheWrittenActionResults = (
+  filePath: string,
+  temporaryFileIdentity: string | null,
+  contents: string,
+): void => {
+  actionResultsFileCache = null;
+  try {
+    const identity = actionResultsFileIdentity(filePath);
+    if (
+      temporaryFileIdentity?.split(':').slice(0, 4).join(':') !==
+      identity.split(':').slice(0, 4).join(':')
+    )
+      return;
+    const parsed: unknown = JSON.parse(contents);
+    actionResultsFileCache = { filePath, identity, parsed, parseError: null };
+  } catch {
+    actionResultsFileCache = null;
+  }
+};
+
+const optionalActionResultsFileIdentity = (filePath: string): string | null => {
+  try {
+    return actionResultsFileIdentity(filePath);
+  } catch {
+    return null;
+  }
+};
+
 const readActionResultsFile = (consoleDataOutputDir: string): unknown => {
+  const filePath = actionResultsFilePath(consoleDataOutputDir);
+  let identity: string | null = null;
+  try {
+    identity = actionResultsFileIdentity(filePath);
+  } catch {
+    actionResultsFileCache = null;
+  }
+  if (
+    identity !== null &&
+    actionResultsFileCache?.filePath === filePath &&
+    actionResultsFileCache.identity === identity
+  ) {
+    if (actionResultsFileCache.parseError !== null) {
+      console.error(
+        '[consoleActionResultStore] failed to parse action results',
+        actionResultsFileCache.parseError,
+      );
+    }
+    return structuredClone(actionResultsFileCache.parsed);
+  }
+  actionResultsFileCache = null;
   let contents: string;
   try {
-    contents = fs.readFileSync(
-      actionResultsFilePath(consoleDataOutputDir),
-      'utf-8',
-    );
+    contents = fs.readFileSync(filePath, 'utf-8');
   } catch (error) {
     const errorCode =
       error !== null && typeof error === 'object' && 'code' in error
@@ -73,8 +133,19 @@ const readActionResultsFile = (consoleDataOutputDir: string): unknown => {
   }
   try {
     const parsed: unknown = JSON.parse(contents);
-    return parsed;
+    if (identity !== null) {
+      actionResultsFileCache = { filePath, identity, parsed, parseError: null };
+    }
+    return structuredClone(parsed);
   } catch (error) {
+    if (identity !== null) {
+      actionResultsFileCache = {
+        filePath,
+        identity,
+        parsed: null,
+        parseError: error,
+      };
+    }
     console.error(
       '[consoleActionResultStore] failed to parse action results',
       error,
@@ -159,8 +230,12 @@ export const writeConsoleActionRecord = (
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     const temporaryFilePath = `${filePath}.tmp`;
-    fs.writeFileSync(temporaryFilePath, JSON.stringify(retained));
+    const contents = JSON.stringify(retained);
+    fs.writeFileSync(temporaryFilePath, contents);
+    const temporaryFileIdentity =
+      optionalActionResultsFileIdentity(temporaryFilePath);
     fs.renameSync(temporaryFilePath, filePath);
+    cacheWrittenActionResults(filePath, temporaryFileIdentity, contents);
     return true;
   } catch (error) {
     console.error(
@@ -187,8 +262,12 @@ export const deleteConsoleActionRecord = (
   const filePath = actionResultsFilePath(consoleDataOutputDir);
   try {
     const temporaryFilePath = `${filePath}.tmp`;
-    fs.writeFileSync(temporaryFilePath, JSON.stringify(retained));
+    const contents = JSON.stringify(retained);
+    fs.writeFileSync(temporaryFilePath, contents);
+    const temporaryFileIdentity =
+      optionalActionResultsFileIdentity(temporaryFilePath);
     fs.renameSync(temporaryFilePath, filePath);
+    cacheWrittenActionResults(filePath, temporaryFileIdentity, contents);
     return true;
   } catch (error) {
     console.error(
