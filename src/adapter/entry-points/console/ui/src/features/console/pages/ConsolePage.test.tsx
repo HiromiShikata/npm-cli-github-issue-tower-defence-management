@@ -14055,6 +14055,7 @@ describe('ConsolePage offline action queue', () => {
           url: pullRequestUrl,
           body: 'confirmed',
           actionId: expect.any(String),
+          acceptsInProgress: true,
           openedToActionMs: 2501,
           elapsedAction: 'confirmed_and_close',
         },
@@ -14069,6 +14070,7 @@ describe('ConsolePage offline action queue', () => {
           projectItemId: 'PVTI_1',
           expectedStatusName: 'Awaiting Owner',
           actionId: expect.any(String),
+          acceptsInProgress: true,
         },
       }),
     ]);
@@ -14218,6 +14220,7 @@ describe('ConsolePage offline action queue', () => {
           url: pullRequestUrl,
           body: 'Closing in a tunnel.',
           actionId: expect.any(String),
+          acceptsInProgress: true,
           openedToActionMs: 2501,
           elapsedAction: 'comment_and_close',
         },
@@ -14314,6 +14317,7 @@ describe('ConsolePage offline action queue', () => {
         commentBody: 'ok',
         setStatusWhenCommentFails: true,
         actionId: expect.any(String),
+        acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'ok_and_awaiting_workspace',
         elapsedValue: 'Awaiting Workspace',
@@ -14340,6 +14344,7 @@ describe('ConsolePage offline action queue', () => {
         ...awaitingWorkspaceRequestBodyForPullRequest,
         commentBody: 'Moving after the outage.',
         actionId: expect.any(String),
+        acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'comment_and_awaiting_workspace',
         elapsedValue: 'Awaiting Workspace',
@@ -14367,6 +14372,7 @@ describe('ConsolePage offline action queue', () => {
         commentBody: 'ok',
         setStatusWhenCommentFails: true,
         actionId: expect.any(String),
+        acceptsInProgress: true,
       },
       expectedSecondRequestOfflinePayload: {
         ...awaitingWorkspaceRequestBodyForPullRequest,
@@ -14503,6 +14509,7 @@ describe('ConsolePage offline action queue', () => {
         url: pullRequestUrl,
         body: 'confirmed',
         actionId: expect.any(String),
+        acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'confirmed_and_close',
       },
@@ -14511,6 +14518,7 @@ describe('ConsolePage offline action queue', () => {
         url: pullRequestUrl,
         body: 'confirmed',
         actionId: expect.any(String),
+        acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'confirmed_and_close',
       },
@@ -15434,6 +15442,8 @@ describe('ConsolePage operation bar status buttons', () => {
       dependedIssueUrl: 'https://github.com/o/r/issues/9',
       projectItemId: 'PVTI_OPERATION_BAR',
       replaceExisting: true,
+      actionId: expect.any(String),
+      acceptsInProgress: true,
     });
   });
 
@@ -15499,7 +15509,11 @@ describe('ConsolePage operation bar status buttons', () => {
         });
       },
       apiPath: '/api/triage',
-      body: { action: 'set_story', storyOptionId: 'st2' },
+      body: {
+        action: 'set_story',
+        storyOptionId: 'st2',
+        acceptsInProgress: true,
+      },
     },
     {
       name: 'agent',
@@ -15516,7 +15530,11 @@ describe('ConsolePage operation bar status buttons', () => {
         });
       },
       apiPath: '/api/triage',
-      body: { action: 'set_agent', agentOptionId: 'ag2' },
+      body: {
+        action: 'set_agent',
+        agentOptionId: 'ag2',
+        acceptsInProgress: true,
+      },
     },
     {
       name: 'status',
@@ -15525,7 +15543,11 @@ describe('ConsolePage operation bar status buttons', () => {
           target: { value: 'status-awaiting' },
         }),
       apiPath: '/api/triage',
-      body: { action: 'set_status', statusName: awaitingWorkspaceName },
+      body: {
+        action: 'set_status',
+        statusName: awaitingWorkspaceName,
+        acceptsInProgress: true,
+      },
     },
     {
       name: 'depended issue URL',
@@ -15552,7 +15574,11 @@ describe('ConsolePage operation bar status buttons', () => {
         fireEvent.blur(input);
       },
       apiPath: '/api/triage',
-      body: { action: 'set_next_action_date', nextActionDate: '2026-08-01' },
+      body: {
+        action: 'set_next_action_date',
+        nextActionDate: '2026-08-01',
+        acceptsInProgress: true,
+      },
     },
     {
       name: 'next action hour',
@@ -15561,7 +15587,11 @@ describe('ConsolePage operation bar status buttons', () => {
           target: { value: '10' },
         }),
       apiPath: '/api/triage',
-      body: { action: 'set_next_action_hour', nextActionHour: 10 },
+      body: {
+        action: 'set_next_action_hour',
+        nextActionHour: 10,
+        acceptsInProgress: true,
+      },
     },
   ])(
     'holds and replays the $name row change with the live request contract while offline',
@@ -15644,28 +15674,37 @@ describe('ConsolePage operation bar status buttons', () => {
           ).toHaveLength(1),
         );
         const held = (await readDurableSubmits())[0];
-        expect(held).toEqual(
-          expect.objectContaining({
-            apiPath,
-            requestBody: expect.objectContaining(body),
-          }),
-        );
-        online = true;
-        await flushPersistedConsoleActions();
-        expect(await readDurableSubmits()).toHaveLength(0);
         const liveRequestBody = postedBodyOf(apiPath);
         const liveActionId = liveRequestBody?.actionId;
         expect(typeof liveActionId).toBe('string');
-        const replay = fetchMock.mock.calls.find(
-          ([url, init]) => url === apiPath && init?.method === 'POST',
-        );
-        expect(JSON.parse(String(replay?.[1]?.body))).toEqual(
+        expect(liveRequestBody).toEqual(
           expect.objectContaining({
             ...body,
             acceptsInProgress: true,
             actionId: liveActionId,
           }),
         );
+        const heldBody = Object.fromEntries(
+          Object.entries(body).filter(([key]) => key !== 'acceptsInProgress'),
+        );
+        expect(held).toEqual(
+          expect.objectContaining({
+            apiPath,
+            requestBody: expect.objectContaining(heldBody),
+          }),
+        );
+        online = true;
+        await flushPersistedConsoleActions();
+        expect(await readDurableSubmits()).toHaveLength(0);
+        const replay = fetchMock.mock.calls.find(
+          ([url, init]) => url === apiPath && init?.method === 'POST',
+        );
+        const heldRequestBody = held.requestBody as Record<string, unknown>;
+        expect(JSON.parse(String(replay?.[1]?.body))).toEqual({
+          ...heldRequestBody,
+          acceptsInProgress: true,
+          actionId: liveActionId,
+        });
       } finally {
         view?.unmount();
         await settlePersistence();
@@ -17395,6 +17434,12 @@ describe('ConsolePage story task row story pulldown', () => {
     );
 
     const held = (await readDurableSubmits())[0];
+    const liveRequestBody = postedTriageBodies(fetchMock)[0] as Record<
+      string,
+      unknown
+    >;
+    const liveActionId = liveRequestBody.actionId;
+    expect(typeof liveActionId).toBe('string');
     expect(held).toEqual(
       expect.objectContaining({
         apiPath: '/api/triage',
@@ -17411,7 +17456,12 @@ describe('ConsolePage story task row story pulldown', () => {
     await flushPersistedConsoleActions();
     expect(await readDurableSubmits()).toHaveLength(0);
     expect(postedTriageBodies(fetchMock)).toHaveLength(2);
-    expect(postedTriageBodies(fetchMock)[1]).toEqual(held.requestBody);
+    const heldRequestBody = held.requestBody as Record<string, unknown>;
+    expect(postedTriageBodies(fetchMock)[1]).toEqual({
+      ...heldRequestBody,
+      acceptsInProgress: true,
+      actionId: liveActionId,
+    });
   });
 
   const sameStoryCases = [
