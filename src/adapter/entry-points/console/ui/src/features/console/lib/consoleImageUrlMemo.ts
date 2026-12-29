@@ -137,9 +137,15 @@ export const createCacheImageUrlMemoStore = (
       if (shardEntries === undefined) {
         await cache.delete(cacheShardKey(shard));
       } else {
+        const serializedEntries: string[] = [];
+        for (const [markdown, urls] of Object.entries(shardEntries)) {
+          const serializedEntry = JSON.stringify({ [markdown]: urls });
+          serializedEntries.push(serializedEntry.slice(1, -1));
+          await defaultYieldToMainThread();
+        }
         await cache.put(
           cacheShardKey(shard),
-          new Response(JSON.stringify(shardEntries), {
+          new Response(`{${serializedEntries.join(',')}}`, {
             headers: { 'content-type': 'application/json' },
           }),
         );
