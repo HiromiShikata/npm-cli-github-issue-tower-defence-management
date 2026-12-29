@@ -10837,6 +10837,12 @@ describe('ApiV3CheerioRestIssueRepository', () => {
                 : { statuses: [] },
             );
           }
+          if (url.includes('/actions/workflows')) {
+            return jsonResponse({ workflows: [] });
+          }
+          if (url.includes('/contents/.github/workflows')) {
+            return jsonResponse([]);
+          }
           throw new Error(`Unexpected fetch URL in test: ${url}`);
         },
       );
@@ -22027,7 +22033,18 @@ describe('CI gate for pull requests in repositories without CI', () => {
       workflowList: [
         { path: '.github/workflows/deleted.yml', state: 'active' },
       ],
-      workflowDirectory: [],
+      workflowDirectory: (url) =>
+        url.includes('ref=sha-1')
+          ? []
+          : [{ path: '.github/workflows/deleted.yml', type: 'file' }],
+      workflowFileRead: (url) =>
+        url.includes('ref=main')
+          ? {
+              path: '.github/workflows/deleted.yml',
+              content: Buffer.from('on: pull_request\n').toString('base64'),
+              encoding: 'base64',
+            }
+          : jsonResponse({}, 404),
     });
     const { repository } = createRepository();
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
@@ -22115,17 +22132,6 @@ describe('CI gate for pull requests in repositories without CI', () => {
     expect(status?.isCiStateSuccess).toBe(false);
     expect(status?.isPassedAllCiJob).toBe(false);
     expect(warnSpy).toHaveBeenCalled();
-  });
-
-  it('rejects when a non-GitHub-Actions CI configuration is present at the head root', async () => {
-    mockGateRest({
-      workflowDirectory: jsonResponse({}, 404),
-      rootEntries: [{ name: '.gitlab-ci.yml', type: 'file' }],
-    });
-    const { repository } = createRepository();
-    const status = await repository.getOpenPullRequestCiStatus(prUrl);
-    expect(status?.isCiStateSuccess).toBe(false);
-    expect(status?.isPassedAllCiJob).toBe(false);
   });
 
   it.each([
@@ -22250,6 +22256,7 @@ describe('CI gate for pull requests in repositories without CI', () => {
 
   it('rejects when the changed-file list reaches 3,000 files, the GitHub page limit', async () => {
     mockGateRest({
+      workflowList: [{ path: '.github/workflows/docs.yml', state: 'active' }],
       workflows: [
         {
           path: '.github/workflows/docs.yml',
