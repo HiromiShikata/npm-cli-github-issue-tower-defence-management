@@ -92,20 +92,15 @@ import {
   CREATE_ISSUE_OPERATION_PATH,
   DELETE_STORY_OPERATION_PATH,
   encodeAttachmentContent,
-  postConsoleAddStory,
   postConsoleAttachment,
   postConsoleComment,
   postConsoleCreateIssue,
-  postConsoleDeleteStory,
-  postConsoleReorderStory,
-  postConsoleSortStoriesByColor,
-  postConsoleStoryColor,
-  postConsoleStoryRename,
-  postConsoleUpdateStoryDescription,
+  postConsoleOperation,
   REORDER_STORY_OPERATION_PATH,
   SORT_STORIES_BY_COLOR_OPERATION_PATH,
   STORY_COLOR_OPERATION_PATH,
   STORY_RENAME_OPERATION_PATH,
+  subscribeConsoleActionAccepted,
   UPDATE_STORY_DESCRIPTION_PATH,
 } from '../lib/consoleApi';
 import {
@@ -2809,7 +2804,6 @@ export const ConsolePage = () => {
     (
       write: ConsoleStoryWrite | null,
       message: string,
-      commitWrite: () => Promise<unknown>,
       offline: Omit<ConsoleOfflinePayload, 'id'>,
       onUncommitted?: (outcome: 'undone' | 'failed') => void,
       optimisticStory?: ConsoleStoryEntry,
@@ -2843,11 +2837,32 @@ export const ConsolePage = () => {
         allowConcurrentCommit: true,
         commitWithActionId: async () => {
           const previousCommit = storyCommitChainRef.current;
+          let releaseAcceptance: () => void = () => {};
+          const acceptance = new Promise<void>((resolve) => {
+            releaseAcceptance = resolve;
+          });
+          const unsubscribeAcceptance = subscribeConsoleActionAccepted(
+            (acceptedId) => {
+              if (acceptedId !== actionId) return;
+              releaseAcceptance();
+              unsubscribeAcceptance();
+            },
+          );
           const currentCommit = previousCommit
             .catch(() => undefined)
             .then(async () => {
               try {
-                const result = await commitWrite();
+                const response = await postConsoleOperation(offline.apiPath, {
+                  ...offline.requestBody,
+                  actionId,
+                });
+                const result =
+                  typeof response === 'object' &&
+                  response !== null &&
+                  'stories' in response &&
+                  Array.isArray(response.stories)
+                    ? response.stories
+                    : null;
                 try {
                   if (result === null) {
                     await applyStoryListFromServer();
@@ -2888,9 +2903,12 @@ export const ConsolePage = () => {
                   }
                 }
                 throw error;
+              } finally {
+                releaseAcceptance();
+                unsubscribeAcceptance();
               }
             });
-          storyCommitChainRef.current = currentCommit.catch(() => undefined);
+          storyCommitChainRef.current = acceptance;
           try {
             await currentCommit;
           } catch (error) {
@@ -2945,13 +2963,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'reorder', storyOptionId, direction, targetStoryOptionId },
         `Story moved ${direction === 'up' ? 'up' : 'down'} — ${storyName}`,
-        () =>
-          postConsoleReorderStory({
-            pjcode,
-            storyOptionId,
-            direction,
-            targetStoryOptionId,
-          }),
         storyOfflinePayload(REORDER_STORY_OPERATION_PATH, {
           pjcode,
           storyOptionId,
@@ -2970,7 +2981,6 @@ export const ConsolePage = () => {
     enqueueStoryWrite(
       { type: 'sort_by_color' },
       'Stories sorted by color',
-      () => postConsoleSortStoriesByColor({ pjcode }),
       storyOfflinePayload(SORT_STORIES_BY_COLOR_OPERATION_PATH, { pjcode }),
     );
   }, [pjcode, enqueueStoryWrite, storyOfflinePayload]);
@@ -2983,7 +2993,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         null,
         `Story added — ${storyName}`,
-        () => postConsoleAddStory({ pjcode, storyName, color }),
         storyOfflinePayload(ADD_STORY_OPERATION_PATH, {
           pjcode,
           storyName,
@@ -3041,13 +3050,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'color', storyOptionId, color: newColor },
         `Story color changed — ${storyName}`,
-        () =>
-          postConsoleStoryColor({
-            pjcode,
-            storyOptionId,
-            newColor,
-            nameWithOwner: defaultNameWithOwner,
-          }),
         storyOfflinePayload(STORY_COLOR_OPERATION_PATH, {
           pjcode,
           storyOptionId,
@@ -3076,7 +3078,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'delete', storyOptionId },
         `Story deleted — ${storyName}`,
-        () => postConsoleDeleteStory({ pjcode, storyOptionId }),
         storyOfflinePayload(DELETE_STORY_OPERATION_PATH, {
           pjcode,
           storyOptionId,
@@ -3094,7 +3095,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'rename', storyOptionId, newName },
         `Story renamed — ${newName}`,
-        () => postConsoleStoryRename({ pjcode, storyOptionId, newName }),
         storyOfflinePayload(STORY_RENAME_OPERATION_PATH, {
           pjcode,
           storyOptionId,
@@ -3116,12 +3116,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'update_description', storyOptionId, newDescription },
         `Story description saved — ${storyName}`,
-        () =>
-          postConsoleUpdateStoryDescription({
-            pjcode,
-            storyOptionId,
-            description: newDescription,
-          }),
         storyOfflinePayload(UPDATE_STORY_DESCRIPTION_PATH, {
           pjcode,
           storyOptionId,
@@ -3325,12 +3319,20 @@ export const ConsolePage = () => {
           dependedIssueUrls: parseDependedIssueUrlsInput(dependedIssueUrl),
         },
         { dependedIssueUrls: item.dependedIssueUrls },
-        () => operations.replaceDependedIssueUrl(item, dependedIssueUrl),
-        () => ({
+        (actionId) =>
+          operations.replaceDependedIssueUrl(
+            item,
+            dependedIssueUrl,
+            undefined,
+            undefined,
+            actionId,
+          ),
+        (actionId) => ({
           ...buildSetDependedIssueUrlOfflinePayload(
             pjcode ?? '',
             item,
             dependedIssueUrl,
+            actionId,
           ),
         }),
       ),
@@ -3438,6 +3440,13 @@ export const ConsolePage = () => {
         item,
         commit: (sentStepCount) =>
           operations.okAndMoveToAwaitingWorkspace(item, option, sentStepCount),
+        commitWithActionId: (sentStepCount, actionId) =>
+          operations.okAndMoveToAwaitingWorkspace(
+            item,
+            option,
+            sentStepCount,
+            actionId,
+          ),
         offline:
           pjcode !== null
             ? okAndAwaitingWorkspaceOfflinePayloadsBuild(pjcode, item, option)

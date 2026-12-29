@@ -10,6 +10,7 @@ import {
   recordClientDiagnostic,
 } from '../lib/clientDiagnostics';
 import {
+  CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   ConsoleAttachmentPermanentFailureError,
   ConsoleAttachmentTransientFailureError,
   ConsoleOperationRejectedError,
@@ -62,6 +63,7 @@ import {
   sendableSubmitsInPressOrder,
   setPersistedSubmitFailureHandler,
   subscribeConsoleActionDelivered,
+  subscribeConsoleActionQueueChanged,
   whenConsoleActionQueueHydrated,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
@@ -78,6 +80,7 @@ export type ConsoleOfflinePayload = {
   apiPath: string;
   requestBody: Record<string, unknown>;
   id?: string;
+  actionId?: string;
   storyWrite?: ConsoleStoryWrite | null;
   optimisticStory?: ConsoleStoryEntry;
 };
@@ -513,6 +516,11 @@ export const useConsoleActionQueue = (
     [clearPersistedActionFailureHandler],
   );
 
+  useEffect(
+    () => subscribeConsoleActionQueueChanged(syncPersistedSubmits),
+    [syncPersistedSubmits],
+  );
+
   useEffect(() => {
     setElapsedCommentFailureHandler(() => {
       appendError({
@@ -616,9 +624,7 @@ export const useConsoleActionQueue = (
         releasePersistedConsoleActions(
           offlinePayloads.map((payload) => String(payload.id)),
         );
-        diagnoseOfflinePayloadsHeld(offlinePayloads);
-        action.onUncommitted?.({ status: 'held_offline' });
-        setWriteState({ status: 'offline', attempt });
+        setWriteState({ status: 'unconfirmed', attempt });
         replayRef.current();
         return;
       }
@@ -846,16 +852,31 @@ export const useConsoleActionQueue = (
       };
       const persisted = (action.offline ?? []).map((payload) => {
         const persistedId =
-          typeof payload.requestBody.actionId === 'string'
+          payload.actionId ??
+          payload.id ??
+          (typeof payload.requestBody.actionId === 'string'
             ? payload.requestBody.actionId
-            : generateId();
+            : generateId());
         const descriptor: ConsoleOfflineQueuedAction = {
-          id: persistedId,
-          actionId: persistedId,
           message: action.message,
           color: action.color,
           enqueuedAt: createdAt,
           ...payload,
+          id: persistedId,
+          actionId: persistedId,
+          requestBody:
+            action.commitWithActionId !== undefined ||
+            typeof payload.requestBody.actionId === 'string'
+              ? {
+                  ...payload.requestBody,
+                  actionId: persistedId,
+                  ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(
+                    payload.apiPath,
+                  )
+                    ? { acceptsInProgress: true }
+                    : {}),
+                }
+              : payload.requestBody,
         };
         return descriptor;
       });

@@ -114,6 +114,7 @@ export type ConsoleOperationContext = {
   isRepositoryConfigured:
     ((owner: string, repository: string) => boolean) | null;
   consoleDataOutputDir: string | null;
+  operationQueueNamespace?: string;
   consoleActionStoreDir?: string | null;
   attachmentOutbox?: ConsoleAttachmentOutbox;
   // Rebuilds the console lists after a story write; null when the console
@@ -156,13 +157,18 @@ const ok = (): ConsoleOperationResponse => ({
 const inMemoryActionRecords = new Map<string, ConsoleActionRecord>();
 const pendingActionResults = new Map<
   string,
-  Promise<{ statusCode: number; body: unknown }>
+  Promise<ConsoleOperationResponse>
 >();
 const isHttpStatusError = (error: unknown): error is { status: number } =>
   error !== null &&
   typeof error === 'object' &&
   'status' in error &&
   typeof error.status === 'number';
+
+const operationErrorMessage = (error: unknown): string =>
+  error instanceof Error && error.message.length > 0
+    ? error.message
+    : String(error);
 
 const badRequest = (message: string): ConsoleOperationResponse => ({
   statusCode: 400,
@@ -344,9 +350,14 @@ const readStoredActionRecordFor = (
     context.consoleDataOutputDir === null
       ? null
       : readConsoleActionRecords(context.consoleDataOutputDir, Date.now());
+  const memoryRecord = inMemoryActionRecords.get(actionId) ?? null;
+  const currentMemoryRecord =
+    memoryRecord !== null && memoryRecord.recordedAtMs <= Date.now()
+      ? memoryRecord
+      : null;
   return context.consoleDataOutputDir === null
-    ? (inMemoryActionRecords.get(actionId) ?? null)
-    : (records?.[actionId] ?? inMemoryActionRecords.get(actionId) ?? null);
+    ? currentMemoryRecord
+    : (records?.[actionId] ?? currentMemoryRecord);
 };
 
 const elapsedCommentRetryTimers = new Map<
@@ -2639,20 +2650,13 @@ export const runConsoleOperationOnce = async (
   actionId: unknown,
   operation: (
     attemptContext: ConsoleOperationContext,
-  ) => Promise<{ statusCode: number; body: unknown }> | null,
+  ) => Promise<ConsoleOperationResponse> | null,
   options: ConsoleOperationOnceOptions = { markDuplicate: true },
-): Promise<{ statusCode: number; body: unknown } | null> => {
+): Promise<ConsoleOperationResponse | null> => {
   if (!isNonEmptyString(actionId) || context.actionOnceClaimed === true) {
     return operation(context);
   }
-  const records =
-    context.consoleDataOutputDir === null
-      ? null
-      : readConsoleActionRecords(context.consoleDataOutputDir, Date.now());
-  const stored =
-    context.consoleDataOutputDir === null
-      ? (inMemoryActionRecords.get(actionId) ?? null)
-      : (records?.[actionId] ?? inMemoryActionRecords.get(actionId) ?? null);
+  const stored = readStoredActionRecordFor(context, actionId);
   const recordActionResult = (
     response: {
       statusCode: number;
@@ -2661,38 +2665,65 @@ export const runConsoleOperationOnce = async (
     retryAttempt?: number,
   ): void => {
     const body = isRecord(response.body) ? response.body : {};
+    const persisted = readStoredActionRecordFor(context, actionId);
+    const persistedCreationState =
+      persisted !== null &&
+      (persisted.body.issueCreationPending === true ||
+        (persisted.body.issueCreated === true &&
+          typeof persisted.body.issueUrl === 'string'))
+        ? persisted.body
+        : null;
+    const recordBody =
+      (stored?.body.issueCreationPending === true ||
+        persistedCreationState?.issueCreationPending === true) &&
+      (response.statusCode >= 400 || body.ok === false)
+        ? {
+            ...(persistedCreationState ?? stored?.body ?? {}),
+            ...body,
+            issueCreationPending: true,
+          }
+        : persistedCreationState !== null &&
+            (response.statusCode >= 400 || body.ok === false)
+          ? { ...persistedCreationState, ...body }
+          : body;
     const done =
       response.statusCode >= 200 &&
       response.statusCode < 300 &&
-      body.ok !== false;
+      recordBody.ok !== false;
     if (
       done ||
-      body.commentPosted === true ||
-      body.merged === true ||
-      body.elapsedCommentFailed === true
+      recordBody.commentPosted === true ||
+      recordBody.merged === true ||
+      recordBody.elapsedCommentFailed === true ||
+      response.statusCode >= 400 ||
+      recordBody.ok === false
     ) {
-      const record = writeActionRecord(
-        context,
-        actionId,
-        {
-          ...response,
-          body: {
-            ...body,
-            ...(body.elapsedCommentFailed === true
-              ? elapsedCommentFailureBody(
-                  body,
-                  retryAttempt ??
-                    (typeof body.elapsedCommentRetryAttempt === 'number'
-                      ? body.elapsedCommentRetryAttempt
-                      : 0),
-                )
-              : {}),
+      try {
+        const record = writeActionRecord(
+          context,
+          actionId,
+          {
+            ...response,
+            body: {
+              ...recordBody,
+              ...(recordBody.elapsedCommentFailed === true
+                ? elapsedCommentFailureBody(
+                    recordBody,
+                    retryAttempt ??
+                      (typeof recordBody.elapsedCommentRetryAttempt === 'number'
+                        ? recordBody.elapsedCommentRetryAttempt
+                        : 0),
+                  )
+                : {}),
+            },
           },
-        },
-        Date.now(),
-      );
-      if (body.elapsedCommentFailed === true) {
-        scheduleElapsedCommentRetry(context, actionId, record, Date.now());
+          Date.now(),
+        );
+        if (recordBody.elapsedCommentFailed === true) {
+          scheduleElapsedCommentRetry(context, actionId, record, Date.now());
+        }
+      } catch (error) {
+        console.error('[console-operation] action result write failed:', error);
       }
     }
   };
@@ -2735,9 +2766,16 @@ export const runConsoleOperationOnce = async (
     const first = pendingActionResults.keys().next().value;
     if (typeof first === 'string') pendingActionResults.delete(first);
   }
+  const priorAttempt =
+    stored?.body.commentPosted === true ||
+    stored?.body.merged === true ||
+    stored?.body.issueCreated === true ||
+    stored?.body.issueCreationPending === true
+      ? stored
+      : null;
   const operationResult = operation({
     ...context,
-    priorAttempt: stored,
+    priorAttempt,
     actionOnceClaimed: true,
   });
   if (operationResult === null) return null;
@@ -2748,6 +2786,14 @@ export const runConsoleOperationOnce = async (
   pendingActionResults.set(actionId, promise);
   try {
     return await promise;
+  } catch (error) {
+    const response = {
+      statusCode: 500,
+      body: { ok: false, error: operationErrorMessage(error) },
+    };
+    recordActionResult(response);
+    console.error('[console-operation] background operation failed:', error);
+    return response;
   } finally {
     if (pendingActionResults.get(actionId) === promise) {
       pendingActionResults.delete(actionId);
@@ -3078,7 +3124,33 @@ export const handleActionStatus = async (
     stored.statusCode < 300 &&
     stored.body.ok !== false
   ) {
-    return { statusCode: 200, body: { ok: true, state: 'completed' } };
+    return {
+      statusCode: 200,
+      body: {
+        ok: true,
+        state: 'completed',
+        statusCode: stored.statusCode,
+        result: stored.body,
+      },
+    };
+  }
+  if (stored !== null) {
+    return {
+      statusCode: 200,
+      body: {
+        ok: true,
+        state: 'failed',
+        statusCode: stored.statusCode,
+        error:
+          typeof stored.body.error === 'string'
+            ? stored.body.error
+            : `HTTP ${stored.statusCode}`,
+        result: stored.body,
+        ...(typeof stored.body.rateLimitResetAt === 'string'
+          ? { rateLimitResetAt: stored.body.rateLimitResetAt }
+          : {}),
+      },
+    };
   }
   return { statusCode: 200, body: { ok: true, state: 'unknown' } };
 };

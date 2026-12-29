@@ -125,6 +125,7 @@ const removeInTransaction = async (
 
 export const createDurableSubmitQueueStore = (
   getFactory: () => IDBFactory | null,
+  databaseName = DATABASE_NAME,
 ): DurableSubmitQueueStore => {
   type DatabaseState = {
     promise: Promise<IDBDatabase> | null;
@@ -186,7 +187,7 @@ export const createDurableSubmitQueueStore = (
   const queueDatabase = (): Promise<IDBDatabase> =>
     database(
       queueState,
-      DATABASE_NAME,
+      databaseName,
       DATABASE_VERSION,
       (upgradingDatabase) => {
         if (upgradingDatabase.objectStoreNames.contains(STORE_NAME)) return;
@@ -361,4 +362,9 @@ export const migrateLegacySubmitStorage = async (
 
 export const durableSubmitQueueStore = createDurableSubmitQueueStore(() =>
   typeof indexedDB === 'undefined' ? null : indexedDB,
+);
+
+export const durableAcceptedConsoleActionStore = createDurableSubmitQueueStore(
+  () => (typeof indexedDB === 'undefined' ? null : indexedDB),
+  'console-accepted-actions',
 );

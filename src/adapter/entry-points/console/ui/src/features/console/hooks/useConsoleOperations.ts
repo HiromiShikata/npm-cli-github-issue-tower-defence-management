@@ -153,7 +153,11 @@ export type ConsoleOperationsApi = {
     side: ConsoleReviewCommentSide,
     body: string,
   ) => Promise<void>;
-  issueRename: (item: ConsoleListItem, newTitle: string) => Promise<void>;
+  issueRename: (
+    item: ConsoleListItem,
+    newTitle: string,
+    actionId?: string,
+  ) => Promise<void>;
   issueBodyUpdate?: (item: ConsoleListItem, newBody: string) => Promise<void>;
   issueCommentBodyUpdate?: (
     item: ConsoleListItem,
@@ -175,6 +179,7 @@ export type ConsoleOperationsApi = {
     dependedIssueUrl: string,
     openedToActionMs?: number,
     actionRecord?: ConsoleActionRecord,
+    actionId?: string,
   ) => Promise<void>;
   onAfterMoveToAwaitingWorkspace?: () => Promise<void>;
 };
@@ -898,8 +903,12 @@ export const useConsoleOperations = (
   );
 
   const issueRename = useCallback(
-    async (item: ConsoleListItem, newTitle: string) => {
-      await postConsoleIssueRename({ issueUrl: item.url, newTitle });
+    async (item: ConsoleListItem, newTitle: string, actionId?: string) => {
+      await postConsoleIssueRename({
+        issueUrl: item.url,
+        newTitle,
+        ...(actionId === undefined ? {} : { actionId }),
+      });
     },
     [],
   );
@@ -967,6 +976,7 @@ export const useConsoleOperations = (
       dependedIssueUrl: string,
       openedToActionMs?: number,
       actionRecord?: ConsoleActionRecord,
+      actionId?: string,
     ) => {
       if (pjcode === null) {
         throw missingPjcodeError();
@@ -977,6 +987,7 @@ export const useConsoleOperations = (
         dependedIssueUrl,
         projectItemId: item.projectItemId,
         replaceExisting: true,
+        ...(actionId === undefined ? {} : { actionId }),
         ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
         ...consoleActionRecordBodyFields(actionRecord),
       });
