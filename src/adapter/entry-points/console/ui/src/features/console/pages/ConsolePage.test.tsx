@@ -17111,6 +17111,10 @@ describe('ConsolePage story task row story pulldown', () => {
         };
       }
       if (url === '/api/actionstatus') {
+        const triageResponse = await respondToTriage(url, init);
+        if (!(triageResponse as { ok?: boolean }).ok) {
+          return triageResponse;
+        }
         return {
           ok: true,
           status: 200,
@@ -17546,7 +17550,7 @@ describe('ConsolePage story task row story pulldown', () => {
           json: async () => ({ maximumPreparingIssuesCount: 3 }),
         };
       }
-      if (url === '/api/actionstatus' && online) {
+      if (url === '/api/actionstatus') {
         return {
           ok: true,
           status: 200,

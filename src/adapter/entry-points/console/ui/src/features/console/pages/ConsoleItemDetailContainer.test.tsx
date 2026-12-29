@@ -2082,8 +2082,35 @@ describe('ConsoleItemDetailContainer', () => {
     jest.useFakeTimers();
     let view: ReturnType<typeof render> | undefined;
     try {
-      const offlineFetch = jest.fn<Promise<never>, [string, RequestInit?]>(
-        async () => {
+      let connectivityProbeCount = 0;
+      let actionStatusRequestCount = 0;
+      const offlineFetch = jest.fn<Promise<Response>, [string, RequestInit?]>(
+        async (url) => {
+          if (url === '/api/connectivity') {
+            connectivityProbeCount += 1;
+            if (connectivityProbeCount === 1) {
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({}),
+              } as Response;
+            }
+            throw new TypeError('offline');
+          }
+          if (url === '/api/actionstatus') {
+            actionStatusRequestCount += 1;
+            if (actionStatusRequestCount === 1) {
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({ ok: true, state: 'unknown' }),
+              } as Response;
+            }
+            throw new TypeError('offline');
+          }
+          if (url === '/api/renameissue') {
+            throw new TypeError('offline');
+          }
           throw new TypeError('offline');
         },
       );
@@ -5284,22 +5311,20 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
         expect(readDurableSubmits()).resolves.toHaveLength(1),
       );
 
-      global.fetch = jest.fn(
-        async (url) => {
-          if (url === '/api/actionstatus') {
-            return {
-              ok: true,
-              status: 200,
-              json: async () => ({ ok: true, state: 'unknown' }),
-            } as Response;
-          }
+      global.fetch = jest.fn(async (url) => {
+        if (url === '/api/actionstatus') {
           return {
-            ok: false,
-            status: 422,
-            json: async () => ({ error: 'GitHub rejected the write' }),
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, state: 'unknown' }),
           } as Response;
-        },
-      ) as unknown as typeof fetch;
+        }
+        return {
+          ok: false,
+          status: 422,
+          json: async () => ({ error: 'GitHub rejected the write' }),
+        } as Response;
+      }) as unknown as typeof fetch;
       fireEvent(window, new Event('online'));
 
       await waitFor(async () => {
