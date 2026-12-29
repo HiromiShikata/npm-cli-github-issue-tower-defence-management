@@ -18,6 +18,7 @@ const makeScreen = (options?: {
   story?: boolean;
   pullRequest?: PullRequestMergeStatus | null;
   files?: ChangedFile[];
+  repositoryNameWithOwner?: string;
 }): ScreenData => ({
   snapshot: { screenUrl: '/', revision: 1, pinnedAt: new Date(0) },
   project: {
@@ -40,6 +41,9 @@ const makeScreen = (options?: {
   items: [
     {
       projectItemId: 'item',
+      ...(options?.repositoryNameWithOwner === undefined
+        ? {}
+        : { repositoryNameWithOwner: options.repositoryNameWithOwner }),
       kind: options?.pullRequest ? 'PullRequest' : 'Issue',
       number: 1,
       title: 'Item',
@@ -515,7 +519,7 @@ describe('ProjectItemDetailView', () => {
       expected: {
         kind: 'image',
         alt: 'alt',
-        src: '/v2/api/img?url=https%3A%2F%2Fuser-images.githubusercontent.com%2F1%2Fa.png&itemUrl=https%3A%2F%2Fgithub.com%2Fexample%2Fitem',
+        src: '/v2/api/img?url=https%3A%2F%2Fuser-images.githubusercontent.com%2F1%2Fa.png&itemUrl=https%3A%2F%2Fgithub.com%2Fexample%2Frepo%2Fissues%2F1',
       },
     },
     {
@@ -567,7 +571,7 @@ describe('ProjectItemDetailView', () => {
   ])('keeps ordinary markdown output for $name', ({ body, expected }) => {
     const markup = renderToStaticMarkup(
       <ProjectItemDetailView
-        screen={makeScreen({ body })}
+        screen={makeScreen({ body, repositoryNameWithOwner: 'example/repo' })}
         projectItemId="item"
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
