@@ -9,6 +9,17 @@ import {
   type ConsoleStoryListProps,
 } from './ConsoleStoryList';
 
+const waitForNextPaint = (): Promise<void> => {
+  if (document.visibilityState === 'hidden') {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    requestAnimationFrame(() => {
+      setTimeout(resolve, 0);
+    });
+  });
+};
+
 export type { ConsoleStoryListProps };
 
 export const ConsoleStoryReorderableList = (props: ConsoleStoryListProps) => {
@@ -35,12 +46,13 @@ export const ConsoleStoryReorderableList = (props: ConsoleStoryListProps) => {
 
     let written: ReturnType<ConsoleStoryListProps['onReorderStory']> | null =
       null;
-    startTransition(() => {
+    startTransition(async () => {
       written = props.onReorderStory(
         storyOptionId,
         direction,
         targetStoryOptionId,
       );
+      await waitForNextPaint();
     });
     const writtenPromise =
       written ??
