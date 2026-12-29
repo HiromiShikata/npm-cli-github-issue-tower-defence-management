@@ -97,7 +97,6 @@ import {
   postConsoleComment,
   postConsoleCreateIssue,
   postConsoleDeleteStory,
-  postConsoleReorderStory,
   postConsoleSortStoriesByColor,
   postConsoleStoryColor,
   postConsoleStoryRename,
@@ -197,6 +196,7 @@ import {
   type ConsoleStoryWrite,
 } from '../logic/consoleStoryWrite';
 import { consoleStoryEntriesFromWriteResult } from '../logic/consoleStoryWriteResult';
+import { createConsoleStoryMoveBatch } from '../logic/consoleStoryMoveBatch';
 import type {
   ConsoleCommentCreateTaskRestore,
   ConsoleCreateTaskBridge,
@@ -2788,6 +2788,9 @@ export const ConsolePage = () => {
   );
 
   const storyCommitChainRef = useRef(Promise.resolve());
+  const storyMoveBatch = useRef(
+    createConsoleStoryMoveBatch(storyCommitChainRef),
+  ).current;
   const storyOfflinePayload = useCallback(
     (
       apiPath: string,
@@ -2813,9 +2816,16 @@ export const ConsolePage = () => {
       offline: Omit<ConsoleOfflinePayload, 'id'>,
       onUncommitted?: (outcome: 'undone' | 'failed') => void,
       optimisticStory?: ConsoleStoryEntry,
+      prepareWriteWithActionId?: (actionId: string) => {
+        start: () => Promise<unknown>;
+      },
     ): string => {
       const pendingWriteId = `${Date.now()}-${Math.random()}`;
       const actionId = generateActionId();
+      const preparedWrite =
+        write?.type === 'reorder'
+          ? prepareWriteWithActionId?.(actionId)
+          : undefined;
       if (write !== null || optimisticStory !== undefined) {
         pendingStoryWritesRef.current = [
           ...pendingStoryWritesRef.current,
@@ -2842,55 +2852,60 @@ export const ConsolePage = () => {
         staysOnCurrentProject: true,
         allowConcurrentCommit: true,
         commitWithActionId: async () => {
-          const previousCommit = storyCommitChainRef.current;
-          const currentCommit = previousCommit
-            .catch(() => undefined)
-            .then(async () => {
+          const commit = async (): Promise<void> => {
+            try {
+              const result = await (preparedWrite === undefined
+                ? commitWrite()
+                : preparedWrite.start());
               try {
-                const result = await commitWrite();
-                try {
-                  if (result === null) {
-                    await applyStoryListFromServer();
-                  } else {
-                    const returnedStories = consoleStoryEntriesFromWriteResult(
-                      result,
-                      latestConfirmedStoryEntriesRef.current,
+                if (result === null) {
+                  await applyStoryListFromServer();
+                } else {
+                  const returnedStories = consoleStoryEntriesFromWriteResult(
+                    result,
+                    latestConfirmedStoryEntriesRef.current,
+                  );
+                  if (returnedStories !== null) {
+                    showStoryEntriesAtOnce(returnedStories);
+                  } else if (write?.type === 'update_description') {
+                    showStoryEntriesAtOnce(
+                      applyConsoleStoryWrite(
+                        latestConfirmedStoryEntriesRef.current,
+                        write,
+                      ),
                     );
-                    if (returnedStories !== null) {
-                      showStoryEntriesAtOnce(returnedStories);
-                    } else if (write?.type === 'update_description') {
-                      showStoryEntriesAtOnce(
-                        applyConsoleStoryWrite(
-                          latestConfirmedStoryEntriesRef.current,
-                          write,
-                        ),
-                      );
-                    } else {
-                      await applyStoryListFromServer();
-                    }
+                  } else {
+                    await applyStoryListFromServer();
                   }
+                }
+              } catch (refreshError: unknown) {
+                console.error(
+                  'Failed to refresh stories after write:',
+                  refreshError,
+                );
+              }
+              removePendingWrite();
+            } catch (error: unknown) {
+              if (!isHeldOfflineCommitFailure(error, 0, 1)) {
+                try {
+                  await applyStoryListFromServer();
                 } catch (refreshError: unknown) {
                   console.error(
-                    'Failed to refresh stories after write:',
+                    'Failed to refresh stories after failed write:',
                     refreshError,
                   );
                 }
-                removePendingWrite();
-              } catch (error: unknown) {
-                if (!isHeldOfflineCommitFailure(error, 0, 1)) {
-                  try {
-                    await applyStoryListFromServer();
-                  } catch (refreshError: unknown) {
-                    console.error(
-                      'Failed to refresh stories after failed write:',
-                      refreshError,
-                    );
-                  }
-                }
-                throw error;
               }
-            });
-          storyCommitChainRef.current = currentCommit.catch(() => undefined);
+              throw error;
+            }
+          };
+          const currentCommit =
+            write?.type === 'reorder'
+              ? commit()
+              : storyCommitChainRef.current.catch(() => undefined).then(commit);
+          if (write?.type !== 'reorder') {
+            storyCommitChainRef.current = currentCommit.catch(() => undefined);
+          }
           try {
             await currentCommit;
           } catch (error) {
@@ -2925,13 +2940,19 @@ export const ConsolePage = () => {
           }
         },
       });
+      if (write?.type !== 'reorder') storyMoveBatch.close();
       return pendingWriteId;
     },
-    [actionQueue, applyStoryListFromServer, showStoryEntriesAtOnce],
+    [
+      actionQueue,
+      applyStoryListFromServer,
+      showStoryEntriesAtOnce,
+      storyMoveBatch,
+    ],
   );
 
   const handleReorderStory = useCallback(
-    async (
+    (
       storyOptionId: string,
       direction: 'up' | 'down',
       targetStoryOptionId?: string,
@@ -2945,22 +2966,32 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'reorder', storyOptionId, direction, targetStoryOptionId },
         `Story moved ${direction === 'up' ? 'up' : 'down'} — ${storyName}`,
-        () =>
-          postConsoleReorderStory({
-            pjcode,
-            storyOptionId,
-            direction,
-            targetStoryOptionId,
-          }),
+        () => Promise.resolve(null),
         storyOfflinePayload(REORDER_STORY_OPERATION_PATH, {
           pjcode,
           storyOptionId,
           direction,
           ...(targetStoryOptionId === undefined ? {} : { targetStoryOptionId }),
         }),
+        undefined,
+        undefined,
+        (actionId) =>
+          storyMoveBatch.prepare(pjcode, {
+            actionId,
+            storyOptionId,
+            direction,
+            targetStoryOptionId,
+          }),
       );
+      return Promise.resolve();
     },
-    [pjcode, storyEntries, enqueueStoryWrite, storyOfflinePayload],
+    [
+      pjcode,
+      storyEntries,
+      enqueueStoryWrite,
+      storyOfflinePayload,
+      storyMoveBatch,
+    ],
   );
 
   const handleSortStoriesByColor = useCallback(async (): Promise<void> => {
