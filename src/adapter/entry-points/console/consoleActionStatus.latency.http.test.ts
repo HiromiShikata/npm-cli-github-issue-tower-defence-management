@@ -589,6 +589,109 @@ describe('console action status latency HTTP contract', () => {
     }
   }, 15000);
 
+  it.each([['comment', 'triage'] as const, ['triage', 'comment'] as const])(
+    'serializes same-item writes across %s and %s routes in arrival order',
+    async (firstRoute, secondRoute) => {
+      let releaseFirst: () => void = () => undefined;
+      const firstWrite = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      const writes: string[] = [];
+      const postedComment = {
+        id: 1,
+        author: 'octocat',
+        body: 'First action comment',
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+      };
+      const holdFirstWrite = async (): Promise<void> => {
+        if (writes.length === 1) await firstWrite;
+      };
+      issueRepository.createCommentByUrl.mockImplementation(
+        async (issueUrl, body) => {
+          writes.push(`comment:${body}`);
+          await holdFirstWrite();
+          return postedComment;
+        },
+      );
+      issueRepository.closeIssueByUrl.mockImplementation(async (issueUrl) => {
+        writes.push(`close:${issueUrl}`);
+        await holdFirstWrite();
+      });
+      const server = await startWebServer(
+        options(dataDir, issueRepository, projectRepository),
+      );
+      servers.add(server);
+      const commentBody = {
+        pjcode: 'acme',
+        url: 'https://github.com/acme/repo/issues/1',
+        body: 'First action comment',
+        actionId: 'cross-route-first-comment',
+        acceptsInProgress: true,
+      };
+      const triageBody = {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        projectItemId: 'item-1',
+        expectedStatusName: 'Todo',
+        actionId: 'cross-route-second-triage',
+        acceptsInProgress: true,
+      };
+      const bodies = { comment: commentBody, triage: triageBody };
+      const routes = { comment: '/api/comment', triage: '/api/triage' };
+      try {
+        const first = request(server, routes[firstRoute], bodies[firstRoute]);
+        await new Promise<void>((resolve) => setTimeout(resolve, 20));
+        const second = request(
+          server,
+          routes[secondRoute],
+          bodies[secondRoute],
+        );
+        await new Promise<void>((resolve) => setTimeout(resolve, 20));
+        expect(writes).toEqual([
+          firstRoute === 'comment'
+            ? 'comment:First action comment'
+            : 'close:https://github.com/acme/repo/issues/1',
+        ]);
+        const firstAccepted = await Promise.race([
+          first,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+        ]);
+        expect(firstAccepted).toMatchObject({
+          statusCode: 200,
+          body: { state: 'in_progress' },
+        });
+        const secondAccepted = await Promise.race([
+          second,
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+        ]);
+        expect(secondAccepted).toMatchObject({
+          statusCode: 200,
+          body: { state: 'in_progress' },
+        });
+        releaseFirst();
+        await expect(first).resolves.toMatchObject({ statusCode: 200 });
+        await expect(second).resolves.toMatchObject({ statusCode: 200 });
+        for (let attempt = 0; attempt < 40 && writes.length < 2; attempt += 1) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 10));
+        }
+        expect(writes).toEqual(
+          firstRoute === 'comment'
+            ? [
+                'comment:First action comment',
+                'close:https://github.com/acme/repo/issues/1',
+              ]
+            : [
+                'close:https://github.com/acme/repo/issues/1',
+                'comment:First action comment',
+              ],
+        );
+      } finally {
+        releaseFirst();
+      }
+    },
+  );
+
   it('waits for the final result when acceptsInProgress is absent', async () => {
     let releaseWrite: () => void = () => undefined;
     const pendingWrite = new Promise<void>((resolve) => {
@@ -626,9 +729,23 @@ describe('console action status latency HTTP contract', () => {
     const consoleLogSpy = jest
       .spyOn(console, 'log')
       .mockImplementation(() => {});
+    const writeDelayMs = 150;
     issueRepository.closeIssueByUrl
-      .mockResolvedValueOnce(undefined)
-      .mockRejectedValueOnce(new Error('GitHub write rejected'));
+      .mockImplementationOnce(
+        async () =>
+          await new Promise<void>((resolve) =>
+            setTimeout(resolve, writeDelayMs),
+          ),
+      )
+      .mockImplementationOnce(
+        async () =>
+          await new Promise<void>((_, reject) =>
+            setTimeout(
+              () => reject(new Error('GitHub write rejected')),
+              writeDelayMs,
+            ),
+          ),
+      );
     const server = await startWebServer(
       options(dataDir, issueRepository, projectRepository),
     );
@@ -676,11 +793,18 @@ describe('console action status latency HTTP contract', () => {
               : 'write_failed',
           statusCode: actionId === 'receipt-completed' ? 200 : 500,
         });
-        expect(completion.durationMs).toEqual(expect.any(Number));
+        const responded = actionReceipts[1];
+        expect(typeof responded.durationMs).toBe('number');
+        if (typeof responded.durationMs !== 'number') {
+          throw new Error('expected responded durationMs to be a number');
+        }
+        expect(responded.durationMs).toBeLessThanOrEqual(2000);
+        expect(responded.durationMs).toBeLessThan(writeDelayMs);
+        expect(typeof completion.durationMs).toBe('number');
         if (typeof completion.durationMs !== 'number') {
           throw new Error('expected durationMs to be a number');
         }
-        expect(completion.durationMs).toBeGreaterThanOrEqual(0);
+        expect(completion.durationMs).toBeGreaterThanOrEqual(writeDelayMs);
         expect(completion.receivedAt).toBe(actionReceipts[0].receivedAt);
       }
     } finally {
