@@ -678,17 +678,20 @@ export const useConsoleTabData = (
         setLastRefreshedAt(Date.now());
         writeConsoleLastRefreshAt(activeProjectCode, Date.now());
         setError(null);
-        sharedConsoleImagePrefetcher.setPreferredItemUrls(
-          Array.from(
-            new Set([
-              ...awaitingOwnerItemUrls(applied.stored),
-              ...updatedItemUrlsSince(applied.stored, previousSnapshots),
-            ]),
-          ),
-        );
+        const hasNewRevision = previousRevision !== applied.stored.revision;
+        if (applied.changedTabs.length > 0 || hasNewRevision) {
+          sharedConsoleImagePrefetcher.setPreferredItemUrls(
+            Array.from(
+              new Set([
+                ...awaitingOwnerItemUrls(applied.stored),
+                ...updatedItemUrlsSince(applied.stored, previousSnapshots),
+              ]),
+            ),
+          );
+        }
         if (applied.changedTabs.length > 0) {
           prefetchRevision(applied.stored, applied.changedTabs);
-        } else if (previousRevision !== applied.stored.revision) {
+        } else if (hasNewRevision) {
           prefetchUpdatedItems(applied.stored, previousSnapshots);
         }
         void refreshProjectDetailsOnce(activeProjectCode).catch(
