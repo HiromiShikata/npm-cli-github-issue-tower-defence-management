@@ -974,4 +974,50 @@ describe('remote worker seven-day rejection', () => {
       });
     });
   });
+
+  it.each([
+    {
+      description: 'records a seven-day rejection from a log 6 days old',
+      mtimeAgeSeconds: 6 * 24 * 3600,
+      expected: { rejected: true, resetsAt: NOW + 100 },
+    },
+    {
+      description:
+        'records nothing from a seven-day rejection in a log 8 days old',
+      mtimeAgeSeconds: 8 * 24 * 3600,
+      expected: null,
+    },
+  ])('ingestion $description', ({ mtimeAgeSeconds, expected }) => {
+    withWorkerLogDirectories(({ logsDirectory, cacheBaseDirectory }) => {
+      const fileName = 'x_1_20261213_100000.log';
+      writeWorkerLog(
+        logsDirectory,
+        fileName,
+        logText(sevenDayRejectionLine(NOW + 100)),
+      );
+      const logPath = path.join(logsDirectory, fileName);
+      fs.utimesSync(logPath, NOW - mtimeAgeSeconds, NOW - mtimeAgeSeconds);
+
+      ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN]);
+
+      expect(sevenDayLimitOf(TOKEN, cacheBaseDirectory)).toEqual(expected);
+    });
+  });
+
+  it('records nothing from a five-hour rejection in a log 6 hours old', () => {
+    withWorkerLogDirectories(({ logsDirectory, cacheBaseDirectory }) => {
+      const fileName = 'x_1_20261213_100000.log';
+      writeWorkerLog(
+        logsDirectory,
+        fileName,
+        logText(rejectionLine(NOW + 100)),
+      );
+      const logPath = path.join(logsDirectory, fileName);
+      fs.utimesSync(logPath, NOW - 6 * 3600, NOW - 6 * 3600);
+
+      ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN]);
+
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toBeNull();
+    });
+  });
 });
