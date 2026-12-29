@@ -11,6 +11,15 @@ import type {
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { startWebServer, stopWebServer } from './webServer';
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const parseRecord = (text: string): Record<string, unknown> => {
+  const value: unknown = JSON.parse(text);
+  if (!isRecord(value)) throw new Error(`Response is not an object: ${text}`);
+  return value;
+};
+
 const token = 'console-after-action-test-token';
 const issueUrl = 'https://github.com/acme/repository/issues/1';
 
@@ -63,10 +72,7 @@ const request = (
         response.on('end', () =>
           resolve({
             statusCode: response.statusCode ?? 0,
-            body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<
-              string,
-              unknown
-            >,
+            body: parseRecord(Buffer.concat(chunks).toString('utf8')),
           }),
         );
       },
@@ -178,7 +184,7 @@ describe('console operation dependencies', () => {
         expect(dependent.body).toMatchObject({
           state: 'failed',
           statusCode: 409,
-          error: expect.any(String),
+          error: 'The preceding action failed.',
         });
       } else {
         expect(dependent).toMatchObject({
@@ -192,7 +198,7 @@ describe('console operation dependencies', () => {
         expect(dependentStatus).toMatchObject({
           state: 'failed',
           statusCode: 409,
-          error: expect.any(String),
+          error: 'The preceding action failed.',
         });
       }
       expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
