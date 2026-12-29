@@ -1037,32 +1037,76 @@ const diffCommentBody = [
   'Fictional paragraph before the diff.',
   '',
   '```diff',
+  '-3. Fictional removed line of text for the narrow width check',
   '+あいうえおかきくけこさしすせそたちつてと',
+  ' Fictional unchanged line of text in the same block',
   '```',
   '',
   'Fictional paragraph after the diff.',
 ].join('\n');
 
-test('shows a diff block in a comment across the card width at 400 px', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 400, height: 800 });
-  await seedLocalDatabase(page);
+const indentedDiffBody = [
+  '- Fictional list item before the diff.',
+  '',
+  '  ```diff',
+  '  -3. Fictional removed line of text for the narrow width check',
+  '  +あいうえおかきくけこさしすせそたちつてと',
+  '  ```',
+  '',
+  '- Fictional list item after the diff.',
+].join('\n');
+
+const plainFenceBody = [
+  'Fictional paragraph before the fence.',
+  '',
+  '```text',
+  '  ```diff',
+  '  +あいうえおかきくけこさしすせそたちつてと',
+  '```',
+  '',
+  'Fictional paragraph after the fence.',
+].join('\n');
+
+const putCommentRecord = async (page: Page, record: Record<string, string>) => {
+  await page.evaluate(async (commentRecord) => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('tdpm-console-v2');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction(['comments'], 'readwrite');
+        transaction.objectStore('comments').put(commentRecord);
+        transaction.oncomplete = () => {
+          database.close();
+          resolve();
+        };
+        transaction.onerror = () => reject(transaction.error);
+      };
+    });
+  }, record);
+};
+
+const putItemBody = async (page: Page, body: string) => {
   await page.evaluate(
-    async ({ seededProjectItemId, body }) => {
+    async ({ itemId, itemBody }) => {
       await new Promise<void>((resolve, reject) => {
         const request = indexedDB.open('tdpm-console-v2');
         request.onerror = () => reject(request.error);
         request.onsuccess = () => {
           const database = request.result;
-          const transaction = database.transaction(['comments'], 'readwrite');
-          transaction.objectStore('comments').put({
-            projectItemId: seededProjectItemId,
-            commentId: 'fictional-comment-3',
-            author: 'fictional-author',
-            body,
-            createdAt: '2026-12-24T03:00:00.000Z',
-          });
+          const transaction = database.transaction(
+            ['projectItemDetails'],
+            'readwrite',
+          );
+          const store = transaction.objectStore('projectItemDetails');
+          const read = store.get(itemId);
+          read.onsuccess = () => {
+            store.put({
+              ...read.result,
+              projectItemId: itemId,
+              body: itemBody,
+            });
+          };
           transaction.oncomplete = () => {
             database.close();
             resolve();
@@ -1071,66 +1115,207 @@ test('shows a diff block in a comment across the card width at 400 px', async ({
         };
       });
     },
-    { seededProjectItemId: projectItemId, body: diffCommentBody },
+    { itemId: projectItemId, itemBody: body },
   );
-  await page.goto(detailUrl);
-  const latestComment = page.locator('article.console-comment-latest');
-  await expect(latestComment).toContainText(
-    'Fictional paragraph after the diff.',
-  );
-  const measured = await latestComment.evaluate((article) => {
-    const style = getComputedStyle(article);
-    const padding =
-      parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-    const articleRect = article.getBoundingClientRect();
-    const pre = article.querySelector(
-      'pre.console-markdown-diff-block',
-    ) as HTMLElement;
-    const paragraph = article.querySelector('p') as HTMLElement;
-    const walker = article.ownerDocument.createTreeWalker(
-      article,
+};
+
+const measureAt400 = (root: Element, afterText: string) => {
+  const style = getComputedStyle(root);
+  const contentRight =
+    root.getBoundingClientRect().right - parseFloat(style.paddingRight);
+  const rangeOf = (text: string): Range => {
+    const walker = root.ownerDocument.createTreeWalker(
+      root,
       NodeFilter.SHOW_TEXT,
     );
-    let textNode = walker.nextNode();
-    while (
-      textNode !== null &&
-      !(textNode.textContent ?? '').includes(
-        'Fictional paragraph after the diff.',
-      )
-    ) {
-      textNode = walker.nextNode();
+    let node = walker.nextNode();
+    while (node !== null && !(node.textContent ?? '').includes(text)) {
+      node = walker.nextNode();
     }
-    const range = article.ownerDocument.createRange();
-    range.selectNodeContents(textNode as Text);
+    const range = root.ownerDocument.createRange();
+    range.selectNodeContents(node as Text);
+    return range;
+  };
+  const pre = root.querySelector('pre.console-markdown-diff-block');
+  const added = root.querySelector('.console-markdown-diff-line-added');
+  const removed = root.querySelector('.console-markdown-diff-line-removed');
+  return {
+    diffBlockCount: root.querySelectorAll('pre.console-markdown-diff-block')
+      .length,
+    contentWidth:
+      root.clientWidth -
+      parseFloat(style.paddingLeft) -
+      parseFloat(style.paddingRight),
+    blockWidth: pre === null ? 0 : pre.getBoundingClientRect().width,
+    blockClientWidth: pre === null ? 0 : (pre as HTMLElement).clientWidth,
+    longLineTextWidth: rangeOf(
+      'あいうえおかきくけこさしすせそたちつてと',
+    ).getBoundingClientRect().width,
+    addedLineWidth: added === null ? 0 : added.getBoundingClientRect().width,
+    removedLineWidth:
+      removed === null ? 0 : removed.getBoundingClientRect().width,
+    addedBackground:
+      added === null ? 'none' : getComputedStyle(added).backgroundColor,
+    removedBackground:
+      removed === null ? 'none' : getComputedStyle(removed).backgroundColor,
+    afterTextRight: rangeOf(afterText).getBoundingClientRect().right,
+    contentRight,
+    documentScrollWidth: root.ownerDocument.documentElement.scrollWidth,
+  };
+};
+
+const commentCases = [
+  {
+    name: 'the latest comment',
+    body: diffCommentBody,
+    seededCommentId: 'fictional-comment-3',
+    createdAt: '2026-12-24T03:00:00.000Z',
+    selector: 'article.console-comment-latest',
+    afterText: 'Fictional paragraph after the diff.',
+  },
+  {
+    name: 'a non-latest comment',
+    body: diffCommentBody,
+    seededCommentId: 'fictional-comment-1',
+    createdAt: '2026-12-24T01:00:00.000Z',
+    selector:
+      'article.console-comment:not(.console-comment-latest):not(.hidden)',
+    afterText: 'Fictional paragraph after the diff.',
+  },
+  {
+    name: 'a diff fence indented inside a list item',
+    body: indentedDiffBody,
+    seededCommentId: 'fictional-comment-3',
+    createdAt: '2026-12-24T03:00:00.000Z',
+    selector: 'article.console-comment-latest',
+    afterText: 'Fictional list item after the diff.',
+  },
+];
+
+for (const commentCase of commentCases) {
+  test(`shows a diff block in ${commentCase.name} across the card width at 400 px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 400, height: 800 });
+    await seedLocalDatabase(page);
+    await putCommentRecord(page, {
+      projectItemId,
+      commentId: commentCase.seededCommentId,
+      author: 'fictional-author',
+      body: commentCase.body,
+      createdAt: commentCase.createdAt,
+    });
+    await page.goto(detailUrl);
+    const article = page.locator(commentCase.selector);
+    await expect(article).toContainText(commentCase.afterText);
+    const measured = await article.evaluate(
+      measureAt400,
+      commentCase.afterText,
+    );
+    expect(measured.diffBlockCount).toBe(1);
+    expect
+      .soft(measured.blockWidth, 'diff block spans the card content width')
+      .toBeGreaterThanOrEqual(measured.contentWidth - 1);
+    expect
+      .soft(
+        measured.longLineTextWidth,
+        'a 20 full-width character line fits without scroll',
+      )
+      .toBeLessThanOrEqual(measured.blockClientWidth - 24);
+    expect
+      .soft(measured.addedLineWidth, 'added colour covers the block width')
+      .toBeGreaterThanOrEqual(measured.blockWidth - 25);
+    expect
+      .soft(measured.addedBackground, 'added line is green')
+      .toBe('rgba(46, 160, 67, 0.18)');
+    expect
+      .soft(measured.removedBackground, 'removed line is red')
+      .toBe('rgba(248, 81, 73, 0.18)');
+    expect
+      .soft(
+        measured.afterTextRight,
+        'text after the block stays inside the card',
+      )
+      .toBeLessThanOrEqual(measured.contentRight);
+    expect
+      .soft(measured.documentScrollWidth, 'page does not overflow at 400 px')
+      .toBeLessThanOrEqual(400);
+  });
+}
+
+test('keeps a comment without a diff block in its layout at 400 px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 400, height: 800 });
+  await seedLocalDatabase(page);
+  await putCommentRecord(page, {
+    projectItemId,
+    commentId: 'fictional-comment-3',
+    author: 'fictional-author',
+    body: plainFenceBody,
+    createdAt: '2026-12-24T03:00:00.000Z',
+  });
+  await page.goto(detailUrl);
+  const article = page.locator('article.console-comment-latest');
+  await expect(article).toContainText('Fictional paragraph after the fence.');
+  const measured = await article.evaluate((root) => {
+    const paragraph = root.querySelector('p') as HTMLElement;
     return {
-      cardContentWidth: article.clientWidth - padding,
-      cardContentRight: articleRect.right - parseFloat(style.paddingRight),
-      preBorderBoxWidth: pre.getBoundingClientRect().width,
-      preClientWidth: pre.clientWidth,
-      preScrollWidth: pre.scrollWidth,
-      paragraphClientWidth: paragraph.clientWidth,
-      paragraphScrollWidth: paragraph.scrollWidth,
+      diffBlockCount: root.querySelectorAll('pre.console-markdown-diff-block')
+        .length,
+      paragraphFlexShrink: getComputedStyle(paragraph).flexShrink,
+      paragraphFlexBasis: getComputedStyle(paragraph).flexBasis,
       paragraphWhiteSpace: getComputedStyle(paragraph).whiteSpace,
-      paragraphTextRight: range.getBoundingClientRect().right,
-      documentScrollWidth: article.ownerDocument.documentElement.scrollWidth,
     };
   });
+  expect(measured.diffBlockCount).toBe(0);
+  expect(measured.paragraphFlexShrink).toBe('1');
+  expect(measured.paragraphFlexBasis).not.toBe('100%');
+  expect(measured.paragraphWhiteSpace).toBe('normal');
+});
+
+test('shows a diff block in the description across the card width at 400 px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 400, height: 800 });
+  await seedLocalDatabase(page);
+  await putItemBody(page, diffCommentBody);
+  await page.goto(detailUrl);
+  await page
+    .locator('button.console-panel-toggle', { hasText: 'Description' })
+    .click();
+  const description = page
+    .locator('.console-markdown', {
+      hasText: 'Fictional paragraph after the diff.',
+    })
+    .first();
+  await expect(description).toContainText(
+    'Fictional paragraph after the diff.',
+  );
+  const measured = await description.evaluate(
+    measureAt400,
+    'Fictional paragraph after the diff.',
+  );
+  expect(measured.diffBlockCount).toBe(1);
   expect
-    .soft(measured.preBorderBoxWidth, 'diff block spans the card content width')
-    .toBeGreaterThanOrEqual(measured.cardContentWidth - 1);
+    .soft(measured.blockWidth, 'description diff block spans its content width')
+    .toBeGreaterThanOrEqual(measured.contentWidth - 1);
   expect
-    .soft(measured.preScrollWidth, 'diff line needs no horizontal scroll')
-    .toBeLessThanOrEqual(measured.preClientWidth);
+    .soft(
+      measured.longLineTextWidth,
+      'description: 20 full-width characters fit without scroll',
+    )
+    .toBeLessThanOrEqual(measured.blockClientWidth - 24);
   expect
-    .soft(measured.paragraphWhiteSpace, 'paragraph text wraps')
-    .not.toBe('nowrap');
+    .soft(measured.addedBackground, 'description: added line is green')
+    .toBe('rgba(46, 160, 67, 0.18)');
   expect
-    .soft(measured.paragraphScrollWidth, 'paragraph text is not clipped')
-    .toBeLessThanOrEqual(measured.paragraphClientWidth);
+    .soft(measured.removedBackground, 'description: removed line is red')
+    .toBe('rgba(248, 81, 73, 0.18)');
   expect
-    .soft(measured.paragraphTextRight, 'paragraph text stays inside the card')
-    .toBeLessThanOrEqual(measured.cardContentRight);
-  expect
-    .soft(measured.documentScrollWidth, 'page does not overflow at 400 px')
+    .soft(
+      measured.documentScrollWidth,
+      'description: page does not overflow at 400 px',
+    )
     .toBeLessThanOrEqual(400);
 });
