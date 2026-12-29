@@ -113,9 +113,9 @@ describe('humanCounterpartyVerdictOf', () => {
     expected: ReturnType<typeof verdictOf>;
   }[] = [
     {
-      name: 'a plain counterparty message without a model answer fails closed',
+      name: 'a plain counterparty message without a model answer is human when no exclusion matches',
       message: {},
-      expected: { kind: 'notHuman', reason: 'modelJudgementMissing' },
+      expected: { kind: 'human' },
     },
     {
       name: 'a message sent by the mailbox is a fleet message',
@@ -275,11 +275,8 @@ describe('inboundStatusWakeDecisionOf', () => {
     ).toEqual({ kind: 'wake' });
   });
 
-  test('a missing model answer does not wake its item', () => {
-    expect(decisionOf({ personToUs: null })).toEqual({
-      kind: 'skip',
-      reason: 'notHumanCounterparty',
-    });
+  test('a missing model answer wakes its item when no exclusion matches', () => {
+    expect(decisionOf({ personToUs: null })).toEqual({ kind: 'wake' });
   });
 
   test.each([

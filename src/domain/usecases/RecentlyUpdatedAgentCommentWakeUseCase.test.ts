@@ -160,7 +160,9 @@ describe('RecentlyUpdatedAgentCommentWakeUseCase', () => {
     await harness.useCase.run('2026-12-29T01:59:00.000Z');
     expect(harness.urlsBySince).toEqual(['2026-12-29T01:59:00.000Z']);
     expect(harness.getIssueByUrl).toHaveBeenCalledTimes(1);
-    expect(harness.getIssueByUrl).toHaveBeenCalledWith(ISSUE_URL);
+    expect(harness.getIssueByUrl).toHaveBeenCalledWith(ISSUE_URL, {
+      bypassCache: true,
+    });
   });
 
   test('moves an item in Awaiting Owner after an agent comment, with a reason comment', async () => {

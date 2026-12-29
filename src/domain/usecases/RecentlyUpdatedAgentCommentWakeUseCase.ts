@@ -32,7 +32,9 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
     if (urls.length === 0) return;
     const issues: Issue[] = [];
     for (const url of urls) {
-      const issue = await issueRepository.getIssueByUrl(url);
+      const issue = await issueRepository.getIssueByUrl(url, {
+        bypassCache: true,
+      });
       if (issue !== null) issues.push(issue);
     }
     if (issues.length === 0) return;

@@ -13,8 +13,7 @@ export type HumanCounterpartyNotHumanReason =
   | 'automaticSender'
   | 'relayedSender'
   | 'calendarNotice'
-  | 'modelNotPersonToUs'
-  | 'modelJudgementMissing';
+  | 'modelNotPersonToUs';
 
 export type HumanCounterpartyVerdict =
   | { kind: 'human' }
@@ -135,7 +134,7 @@ export const humanCounterpartyVerdictOf = (
   if (isAutomaticSenderAddress(message.senderAddress))
     return notHuman('automaticSender');
   if (isRelayedSenderMessage(message)) return notHuman('relayedSender');
-  return notHuman('modelJudgementMissing');
+  return HUMAN;
 };
 
 export const inboundStatusWakeDecisionOf = (params: {

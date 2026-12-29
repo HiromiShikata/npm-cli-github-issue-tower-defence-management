@@ -132,6 +132,7 @@ type ServeAdapters = {
       message: InboundMessage;
       personToUs: PersonToUsJudgement;
     }): Promise<unknown>;
+    retryPending(): Promise<void>;
   };
   agentCommentWake?: { run(sinceIso: string): Promise<void> };
 };
@@ -808,12 +809,21 @@ export const serveInboundMessageIngest = async (
   interval('Chat subscription renewal', 10, null, () =>
     serve.ensureChatSubscription(),
   );
+  if (adapters.inboundStatusWake !== undefined) {
+    const statusWake = adapters.inboundStatusWake;
+    interval(
+      'Pending Awaiting Workspace move retry',
+      AGENT_COMMENT_WAKE_INTERVAL_MINUTES,
+      null,
+      createNonOverlappingRun(() => statusWake.retryPending()),
+    );
+  }
   if (adapters.agentCommentWake !== undefined) {
     const wake = adapters.agentCommentWake;
     let watermarkMs = Date.now() - AGENT_COMMENT_WAKE_LOOKBACK_MILLISECONDS;
     interval(
       'Agent comment wake check',
-      1,
+      AGENT_COMMENT_WAKE_INTERVAL_MINUTES,
       null,
       createNonOverlappingRun(async () => {
         const startedMs = Date.now();
@@ -843,6 +853,7 @@ export const serveInboundMessageIngest = async (
   }
 };
 const PULL_RETRY_MILLISECONDS = 5000;
+const AGENT_COMMENT_WAKE_INTERVAL_MINUTES = 0.5;
 const AGENT_COMMENT_WAKE_OVERLAP_MILLISECONDS = 60 * 1000;
 const AGENT_COMMENT_WAKE_LOOKBACK_MILLISECONDS = 5 * 60 * 1000;
 const authorsOf = (value: string | undefined): string[] | null =>

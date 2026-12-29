@@ -218,18 +218,56 @@ describe('InboundMessageStatusWakeUseCase', () => {
     expect(fake.updateStatus).not.toHaveBeenCalled();
   });
 
-  test('does not move an item without the model answer that it was written to us', async () => {
+  test('moves an item without a model answer when no exclusion matches', async () => {
     const fake = fakeIssueRepositoryOf(issueOf());
     const result = await useCaseOf(fake).run({
       issueUrl: ISSUE_URL,
       message: messageOf(),
       personToUs: null,
     });
-    expect(result).toEqual({
-      kind: 'skipped',
-      reason: 'notHumanCounterparty',
+    expect(result).toEqual({ kind: 'woken' });
+  });
+
+  test('does not move an item without a model answer when a list header matches', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const result = await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf({
+        hasSenderUnsubscribeHeader: true,
+      }),
+      personToUs: null,
     });
+    expect(result).toEqual({ kind: 'skipped', reason: 'notHumanCounterparty' });
     expect(fake.updateStatus).not.toHaveBeenCalled();
+  });
+
+  test('reads the item live, bypassing the cache', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf(),
+      personToUs: true,
+    });
+    expect(fake.getIssueByUrl).toHaveBeenCalledWith(ISSUE_URL, {
+      bypassCache: true,
+    });
+  });
+
+  test('keeps a failed Status write pending and retries it on the next tick', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    fake.updateStatusError = new Error('GitHub refused the Status write');
+    const useCase = useCaseOf(fake);
+    const first = await useCase.run({
+      issueUrl: ISSUE_URL,
+      message: messageOf(),
+      personToUs: true,
+    });
+    expect(first).toEqual({ kind: 'pending' });
+    fake.updateStatusError = null;
+    await useCase.retryPending();
+    expect(fake.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
+    await useCase.retryPending();
+    expect(fake.updateStatusCalls).toHaveLength(1);
   });
 
   test('does not move an item for an owner message', async () => {

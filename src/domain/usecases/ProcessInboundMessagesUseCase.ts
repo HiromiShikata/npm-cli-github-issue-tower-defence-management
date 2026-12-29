@@ -535,7 +535,7 @@ export class ProcessInboundMessagesUseCase {
     const personToUs = this.personToUsByMessage.get(message) ?? null;
     if (personToUs === null)
       console.error(
-        `ProcessInboundMessagesUseCase: no model answer on whether message ${message.messageId} was written to us; ${issueUrl} is not moved to Awaiting Workspace`,
+        `ProcessInboundMessagesUseCase: no model answer on whether message ${message.messageId} was written to us; only the deterministic exclusions were applied to ${issueUrl}`,
       );
     try {
       await statusWake.run({ issueUrl, message, personToUs });
@@ -822,6 +822,8 @@ export class ProcessInboundMessagesUseCase {
               latencyMs += run.latencyMs ?? 0;
               const parsed = parseInboundWorkNeedGateReply(run.text);
               if (!parsed.ok) throw new Error(parsed.error);
+              if (parsed.judgement.writtenByPerson === null)
+                throw new Error('gate reply has no usable writtenByPerson');
               gateRun = {
                 ...run,
                 inputTokens,

@@ -12,9 +12,18 @@ import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 
 export type InboundMessageStatusWakeResult =
   | { kind: 'woken' }
-  | { kind: 'skipped'; reason: InboundStatusWakeSkipReason | 'issueNotFound' };
+  | { kind: 'skipped'; reason: InboundStatusWakeSkipReason | 'issueNotFound' }
+  | { kind: 'pending' };
+
+type PendingMove = {
+  issueUrl: string;
+  message: InboundMessage;
+  personToUs: PersonToUsJudgement;
+};
 
 export class InboundMessageStatusWakeUseCase {
+  private readonly pendingMoves = new Map<string, PendingMove>();
+
   constructor(
     readonly dependencies: {
       issueRepository: Pick<
@@ -35,10 +44,42 @@ export class InboundMessageStatusWakeUseCase {
     message: InboundMessage;
     personToUs: PersonToUsJudgement;
   }): Promise<InboundMessageStatusWakeResult> => {
+    const result = await this.attempt(params);
+    if (result.kind === 'pending')
+      this.pendingMoves.set(params.issueUrl, params);
+    else this.pendingMoves.delete(params.issueUrl);
+    return result;
+  };
+
+  retryPending = async (): Promise<void> => {
+    for (const pending of [...this.pendingMoves.values()]) {
+      const result = await this.attempt(pending);
+      if (result.kind !== 'pending') this.pendingMoves.delete(pending.issueUrl);
+    }
+  };
+
+  private attempt = async (
+    params: PendingMove,
+  ): Promise<InboundMessageStatusWakeResult> => {
+    try {
+      return await this.moveIfQualifies(params);
+    } catch (error) {
+      console.error(
+        `InboundMessageStatusWakeUseCase: moving ${params.issueUrl} to ${AWAITING_WORKSPACE_STATUS_NAME} failed; it is retried on the next check: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return { kind: 'pending' };
+    }
+  };
+
+  private moveIfQualifies = async (
+    params: PendingMove,
+  ): Promise<InboundMessageStatusWakeResult> => {
     const { issueRepository, ownerSenderIds, ownMailboxDomains } =
       this.dependencies;
     const project = await this.dependencies.projectOf();
-    const issue = await issueRepository.getIssueByUrl(params.issueUrl);
+    const issue = await issueRepository.getIssueByUrl(params.issueUrl, {
+      bypassCache: true,
+    });
     if (issue === null) return { kind: 'skipped', reason: 'issueNotFound' };
     const decision = inboundStatusWakeDecisionOf({
       issue,
@@ -56,7 +97,7 @@ export class InboundMessageStatusWakeUseCase {
     );
     if (awaitingWorkspace === undefined)
       throw new Error(
-        `InboundMessageStatusWakeUseCase: status option '${AWAITING_WORKSPACE_STATUS_NAME}' not found in project ${project.url}`,
+        `status option '${AWAITING_WORKSPACE_STATUS_NAME}' not found in project ${project.url}`,
       );
     if (issue.nextActionDate !== null && project.nextActionDate !== null)
       await issueRepository.clearProjectField(
