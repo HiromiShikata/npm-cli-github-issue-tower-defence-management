@@ -5060,6 +5060,47 @@ describe('GhCliInboundTaskRepository', () => {
     expect(fs.existsSync(bodyFilePath)).toBe(false);
   });
 
+  it('maps an issue creation write-rate-limit refusal to InboundSearchRateLimitError', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args[0] === 'issue' && args[1] === 'create')
+        return { stdout: '', stderr: '', exitCode: 0 };
+      if (
+        args[0] === 'api' &&
+        args[1] === '-X' &&
+        args[2] === 'POST' &&
+        args[3] === 'repos/o/r/issues'
+      )
+        return {
+          stdout: '',
+          stderr: 'gh: You have exceeded a secondary rate limit. (HTTP 403)',
+          exitCode: 1,
+        };
+      if (args.some((argument) => argument.includes('rate_limit')))
+        return {
+          stdout: JSON.stringify({
+            resources: { core: { reset: 1790000000 } },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '{}', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).createTask({
+        taskRepository: 'o/r',
+        title: 'T',
+        body: 'B',
+        labelNames: [],
+      }),
+    ).rejects.toBeInstanceOf(InboundSearchRateLimitError);
+  });
+
   it('includes the API response content when issue creation returns an unexpected shape', async () => {
     const response = '{"message":"created without a URL"}';
     const runCommand = jest.fn(async () => ({

@@ -9,6 +9,7 @@ import type { InboundMessageOutcome } from './ProcessInboundMessagesUseCase';
 
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
+import { inboundCounterpartyKeyRulesTestFixture } from '../services/inboundMessage/inboundCounterpartyKeyRules.testFixture';
 
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
@@ -19,6 +20,7 @@ const project: InboundIngestProjectConfig = {
   newTaskLabelNames: ['inbound-message'],
   newTaskLabelRules: [],
   maxNewTasksPer10Minutes: 5,
+  counterpartyKeyRules: inboundCounterpartyKeyRulesTestFixture,
 };
 
 type ChatMessage = InboundMessage & { chatSpaceName?: string };
@@ -124,6 +126,7 @@ const harness = (args: {
   const dependencies = {
     triageRepository,
     taskRepository,
+    counterpartyKeyRules: inboundCounterpartyKeyRulesTestFixture,
     processedStateRepository,
     threadIdOfRfcMessageId: jest.fn(async () => null),
     threadAnswerRepository,

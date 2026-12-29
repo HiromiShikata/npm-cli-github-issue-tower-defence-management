@@ -535,7 +535,12 @@ describe('serveInboundMessageIngest', () => {
     await expect(
       serveInboundMessageIngest(
         {
-          configFilePath: writeConfig(tokenListJsonPath),
+          configFilePath: writeConfig(
+            tokenListJsonPath,
+            undefined,
+            undefined,
+            true,
+          ),
           projectCode: 'example',
           dryRun: false,
         },
@@ -575,7 +580,12 @@ describe('serveInboundMessageIngest', () => {
     await expect(
       serveInboundMessageIngest(
         {
-          configFilePath: writeConfig(tokenListJsonPath),
+          configFilePath: writeConfig(
+            tokenListJsonPath,
+            undefined,
+            undefined,
+            true,
+          ),
           projectCode: 'example',
           dryRun: false,
         },
