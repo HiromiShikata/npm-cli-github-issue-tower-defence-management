@@ -91,4 +91,34 @@ describe('createConsoleStatusChangeProcessor', () => {
     await createConsoleStatusChangeProcessor(deps).submit(['https://github.com/acme/repo/issues/1'], 'api');
     expect(deps.readIssue).not.toHaveBeenCalled();
   });
+
+  it('resolves false for resolver failures and pauses while continuing other URLs', async () => {
+    const failedUrl = 'https://github.com/acme/repo/issues/failed';
+    const pausedUrl = 'https://github.com/acme/repo/issues/paused';
+    const goodUrl = 'https://github.com/acme/repo/issues/good';
+    const resolvePjcodeOfUrl = jest.fn(async (url: string) => {
+      if (url === failedUrl) throw new Error('token=secret resolver failed');
+      return url === pausedUrl ? 'acme' : 'globex';
+    });
+    const pause = createConsoleGithubRateLimitPause(() => 1_000);
+    pause.recordFailure('acme', new Error('Retry-After: 60'));
+    const deps = createDeps({ resolvePjcodeOfUrl, rateLimitPause: pause });
+    await expect(createConsoleStatusChangeProcessor(deps).submit([failedUrl, pausedUrl, goodUrl], 'api')).resolves.toBe(false);
+    expect(deps.log).toHaveBeenCalledWith(expect.not.stringContaining('secret'));
+  });
+
+  it('serializes rewrites for URLs in one project and starts the last rewrite after its cache write', async () => {
+    const urls = ['https://github.com/acme/repo/issues/1', 'https://github.com/acme/repo/issues/2'];
+    let activeRewrites = 0;
+    let maxActiveRewrites = 0;
+    const events: string[] = [];
+    const deps = createDeps({
+      resolvePjcodeOfUrl: jest.fn(async () => 'acme'),
+      writeIssue: jest.fn(async (_pjcode, url) => { events.push(`write:${url}`); }),
+      rewriteLists: jest.fn(async () => { activeRewrites++; maxActiveRewrites = Math.max(maxActiveRewrites, activeRewrites); events.push('rewrite'); await Promise.resolve(); activeRewrites--; return 'wrote'; }),
+    });
+    await createConsoleStatusChangeProcessor(deps).submit(urls, 'api');
+    expect(maxActiveRewrites).toBe(1);
+    expect(events.lastIndexOf('rewrite')).toBeGreaterThan(events.indexOf(`write:${urls[1]}`));
+  });
 });
