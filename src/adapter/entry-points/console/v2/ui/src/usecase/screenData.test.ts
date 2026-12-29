@@ -83,4 +83,29 @@ describe('screenDataBuild', () => {
     expect(result.project).toBe(project);
     expect(result.stories).toBe(stories);
   });
+  it('counts a rejected ReviewComment operation', () => {
+    const result = screenDataBuild(
+      {
+        screenUrl: '/x',
+        revision: 3,
+        pinnedAt: new Date('2026-12-24T00:00:00Z'),
+      },
+      { pjcode: 'p', name: 'P', githubProjectUrl: 'u' },
+      [],
+      [],
+      [
+        {
+          operationId: 'review-comment',
+          projectItemId: 'item-1',
+          kind: 'ReviewComment',
+          value: { path: 'src/a.ts', line: 2, side: 'RIGHT', body: 'rejected' },
+          state: 'Rejected',
+          attemptCount: 1,
+          rejectionReason: 'no',
+          createdAt: new Date(0),
+        },
+      ],
+    );
+    expect(result.rejectedOperationCount).toBe(1);
+  });
 });

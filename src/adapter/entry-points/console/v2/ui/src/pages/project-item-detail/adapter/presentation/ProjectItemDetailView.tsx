@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import type { Comment } from '../../../../domain/Comment';
 import { foldComments } from '../../../../domain/CommentFold';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
+import type { PendingReviewComment } from '../../../../domain/ReviewCommentOverlay';
 import type { ScreenData } from '../../../../usecase/screenData';
 import {
   buildProjectItemDetailActionViews,
@@ -11,17 +12,21 @@ import {
   buildProjectItemDetailSubmitNotice,
   type ProjectItemDetailSubmitAction,
 } from '../../domain/projectItemDetailSubmitNotice';
+import { ProjectItemChangedFileDiff } from './ProjectItemChangedFileDiff';
 import './ProjectItemDetailView.css';
 
 export type ProjectItemDetailViewProps = {
   screen: ScreenData;
+  pendingReviewComments?: PendingReviewComment[];
   projectItemId: string;
   foldSettings: { oldestCount: number; latestCount: number };
   onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
   notice: string | null;
 };
 type AnnouncementAction =
-  ProjectItemDetailAction | { type: 'SetAgent'; agentOptionId: string };
+  | ProjectItemDetailAction
+  | { type: 'SetAgent'; agentOptionId: string }
+  | Extract<ProjectItemDetailSubmitAction, { type: 'AddReviewComment' }>;
 const dateText = (date: Date) =>
   date.toISOString().replace('T', ' ').slice(0, 16);
 const relativeTime = (date: Date) => {
@@ -387,6 +392,7 @@ const CommentPanel = ({
 
 export const ProjectItemDetailView = ({
   screen,
+  pendingReviewComments = [],
   projectItemId,
   foldSettings,
   onSubmit,
@@ -655,9 +661,16 @@ export const ProjectItemDetailView = ({
                         -{file.deletions}
                       </span>
                     </summary>
-                    {file.patch ? (
-                      <pre className="console-file-diff">{file.patch}</pre>
-                    ) : null}
+                    <ProjectItemChangedFileDiff
+                      path={file.path}
+                      patch={file.patch}
+                      pendingReviewComments={pendingReviewComments.filter(
+                        (comment) => comment.path === file.path,
+                      )}
+                      onAddReviewComment={async (target) => {
+                        await announce({ type: 'AddReviewComment', ...target });
+                      }}
+                    />
                   </details>
                 </li>
               ))}

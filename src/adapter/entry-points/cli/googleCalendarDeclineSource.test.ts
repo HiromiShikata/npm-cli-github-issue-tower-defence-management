@@ -107,4 +107,29 @@ describe('GoogleCalendarDeclineSource', () => {
       expect.objectContaining({ pageToken: 'next' }),
     ]);
   });
+
+  it('sends every event list request with a timeout, so a request that never settles fails instead of blocking later polls', async () => {
+    const requestOptions: unknown[] = [];
+    const source = new GoogleCalendarDeclineSource(
+      {
+        calendarId: 'primary-calendar',
+        delegatedUserEmail: 'calendar.user@example.test',
+        serviceAccountKeyFilePath: '/tmp/service-account.json',
+      },
+      () => ({
+        events: {
+          list: async (_request, options) => {
+            requestOptions.push(options);
+            return { data: {} };
+          },
+        },
+      }),
+      () => undefined,
+    );
+    await source.listUpcomingEvents({
+      nowIso: '2026-12-28T00:00:00Z',
+      lookAheadDays: 2,
+    });
+    expect(requestOptions).toEqual([{ timeout: 60000 }]);
+  });
 });

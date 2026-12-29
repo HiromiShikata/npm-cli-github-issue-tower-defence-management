@@ -1902,6 +1902,8 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         expect(classification.rateLimitRejected).toBe(false);
         expect(classification.promptTooLongOnResume).toBe(false);
         expect(classification.sessionErrorLine).toBeNull();
+        expect(classification.turnNotCompleted).toBe(true);
+        expect(classification.terminatedBySignal).toBe(false);
         expect(
           workerSessionFailureStreakRepository.storedStreakOf(issueUrl),
         ).toBeNull();
@@ -1910,6 +1912,98 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         );
       },
     );
+  });
+
+  describe('signal termination evidence', () => {
+    it.each([
+      'Claude command finished with exit code: 129',
+      'Claude command finished with exit code: 130',
+      'Claude command finished with exit code: 137',
+      'Claude command finished with exit code: 143',
+      'Codex command finished with exit code: 143',
+      'Worker scope general ended with exit code 130',
+    ])('classifies %s as signal termination', async (endingLine) => {
+      const { classification } = await classifyWorkerSessionEnd({
+        logLines: ['earlier output', endingLine],
+        storedStreak: null,
+        sessionWasResumed: false,
+        missingAgentNameReported: false,
+      });
+
+      expect(classification.terminatedBySignal).toBe(true);
+    });
+
+    it.each([
+      'Claude command finished with exit code: 0',
+      'Codex command finished with exit code: 1',
+      'Worker scope general ended with exit code 1',
+      'prefix Claude command finished with exit code: 143',
+    ])('does not classify %s as signal termination', async (endingLine) => {
+      const { classification } = await classifyWorkerSessionEnd({
+        logLines: ['earlier output', endingLine],
+        storedStreak: null,
+        sessionWasResumed: false,
+        missingAgentNameReported: false,
+      });
+
+      expect(classification.terminatedBySignal).toBe(false);
+    });
+
+    it.each([
+      {
+        name: 'ignores a later scope signal after a command exit 0 beyond 20 lines',
+        logLines: [
+          'Claude command finished with exit code: 0',
+          ...Array.from({ length: 20 }, (_, index) => `line ${index}`),
+          'Worker scope general ended with exit code 143',
+        ],
+        expected: false,
+      },
+      {
+        name: 'ignores a later scope signal after a command exit 0 within 20 lines',
+        logLines: [
+          'Claude command finished with exit code: 0',
+          'line 0',
+          'Worker scope general ended with exit code 143',
+        ],
+        expected: false,
+      },
+      {
+        name: 'uses a command signal after a later scope exit beyond 20 lines',
+        logLines: [
+          'Codex command finished with exit code: 143',
+          ...Array.from({ length: 20 }, (_, index) => `line ${index}`),
+          'Worker scope general ended with exit code 1',
+        ],
+        expected: true,
+      },
+      {
+        name: 'uses a command signal after a later scope exit within 20 lines',
+        logLines: [
+          'Codex command finished with exit code: 143',
+          'line 0',
+          'Worker scope general ended with exit code 0',
+        ],
+        expected: true,
+      },
+      {
+        name: 'uses a scope signal when no command finish line exists',
+        logLines: [
+          'earlier output',
+          'Worker scope general ended with exit code 143',
+        ],
+        expected: true,
+      },
+    ])('$name', async ({ logLines, expected }) => {
+      const { classification } = await classifyWorkerSessionEnd({
+        logLines,
+        storedStreak: null,
+        sessionWasResumed: false,
+        missingAgentNameReported: false,
+      });
+
+      expect(classification.terminatedBySignal).toBe(expected);
+    });
   });
 
   describe('failing streak repository', () => {

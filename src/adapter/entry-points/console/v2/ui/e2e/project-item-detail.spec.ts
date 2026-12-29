@@ -817,3 +817,218 @@ test('comment text totally wrong records Comment instead of Review', async ({
   expect(newRows[0]?.kind).toBe('Comment');
   expect(newRows[0]?.kind).not.toBe('Review');
 });
+
+const changedFilePatch = [
+  '@@ -1,2 +1,2 @@',
+  ' fictional context',
+  '-fictional removed',
+  '+fictional added',
+].join('\n');
+
+const routeDetailWithChangedFile = async (page: Page) => {
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        projectItemId,
+        url: 'https://github.com/example/fictitious/pull/42',
+        title: 'Server title',
+        body: 'Changed server body',
+        labels: ['server-label'],
+        state: 'open',
+        stateReason: null,
+        crossReferences: [],
+        pullRequest: {
+          mergeStatus: null,
+          files: [
+            {
+              path: 'src/fictional.ts',
+              additions: 1,
+              deletions: 1,
+              status: 'modified',
+              rawUrl: null,
+              patch: changedFilePatch,
+            },
+          ],
+          commits: [],
+        },
+        relatedPullRequests: [],
+        updatedAt: '2026-12-25T01:00:00.000Z',
+        comments: [],
+      }),
+    });
+  });
+};
+
+const deleteStoredDetail = async (page: Page) => {
+  await page.evaluate(async (seededProjectItemId) => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open('tdpm-console-v2');
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const database = request.result;
+        const transaction = database.transaction(
+          ['projectItemDetails', 'comments'],
+          'readwrite',
+        );
+        transaction
+          .objectStore('projectItemDetails')
+          .delete(seededProjectItemId);
+        const comments = transaction.objectStore('comments');
+        const getRequest = comments.getAll();
+        getRequest.onsuccess = () => {
+          for (const row of getRequest.result) {
+            if (row.projectItemId === seededProjectItemId) {
+              comments.delete([row.projectItemId, row.commentId]);
+            }
+          }
+        };
+        transaction.oncomplete = () => {
+          database.close();
+          resolve();
+        };
+        transaction.onerror = () => reject(transaction.error);
+      };
+    });
+  }, projectItemId);
+};
+
+const openDetailWithChangedFile = async (page: Page) => {
+  await seedLocalDatabase(page);
+  await page.evaluate(() => localStorage.setItem('tdpm-console-v2-sync', 'on'));
+  await deleteStoredDetail(page);
+  await routeDetailWithChangedFile(page);
+  await page.goto(detailUrl);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (seededProjectItemId) =>
+          new Promise<boolean>((resolve, reject) => {
+            const request = indexedDB.open('tdpm-console-v2');
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const database = request.result;
+              const getRequest = database
+                .transaction('projectItemDetails', 'readonly')
+                .objectStore('projectItemDetails')
+                .get(seededProjectItemId);
+              getRequest.onsuccess = () => {
+                database.close();
+                resolve(getRequest.result !== undefined);
+              };
+              getRequest.onerror = () => reject(getRequest.error);
+            };
+          }),
+        projectItemId,
+      ),
+    )
+    .toBe(true);
+  await page.reload();
+};
+
+const submitFictionalLineComment = async (page: Page) => {
+  await page
+    .locator('details.console-file-row')
+    .first()
+    .locator('summary')
+    .click();
+  await page
+    .getByRole('button', { name: 'Comment on line 2 (RIGHT)', exact: true })
+    .click();
+  await page
+    .getByLabel('Review comment', { exact: true })
+    .fill('fictional review');
+  await page
+    .locator('form')
+    .getByRole('button', { name: 'Comment', exact: true })
+    .click();
+};
+
+const openChangedFile = async (page: Page) => {
+  await page
+    .locator('details.console-file-row')
+    .first()
+    .locator('summary')
+    .click();
+};
+
+test('sends a line review comment and clears it when the server applies it (operation flag ON)', async ({
+  page,
+}) => {
+  await openDetailWithChangedFile(page);
+  const sentBodies: unknown[] = [];
+  await page.route(
+    `**/v2/api/projects/${projectCode}/operations`,
+    async (route) => {
+      sentBodies.push(route.request().postDataJSON());
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ kind: 'applied' }),
+      });
+    },
+  );
+  await submitFictionalLineComment(page);
+  await expect
+    .poll(() => sentBodies.length, { timeout: 20000 })
+    .toBeGreaterThan(0);
+  expect(sentBodies[0]).toMatchObject({
+    value: {
+      kind: 'ReviewComment',
+      path: 'src/fictional.ts',
+      line: 2,
+      side: 'RIGHT',
+      body: 'fictional review',
+    },
+  });
+  await expect
+    .poll(
+      async () =>
+        (await readPendingOperations(page)).filter(
+          (row) => row.kind === 'ReviewComment',
+        ),
+      { timeout: 20000 },
+    )
+    .toHaveLength(0);
+  await page.reload();
+  await openChangedFile(page);
+  await expect(page.getByText('fictional review', { exact: true })).toHaveCount(
+    0,
+  );
+});
+
+test('shows a line review comment as rejected when the server does not apply it (operation flag OFF)', async ({
+  page,
+}) => {
+  await openDetailWithChangedFile(page);
+  await page.route(
+    `**/v2/api/projects/${projectCode}/operations`,
+    async (route) => {
+      await route.fulfill({
+        status: 501,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          kind: 'unsupportedKind',
+          operationKind: 'ReviewComment',
+        }),
+      });
+    },
+  );
+  await submitFictionalLineComment(page);
+  await expect
+    .poll(
+      async () =>
+        (await readPendingOperations(page))
+          .filter((row) => row.kind === 'ReviewComment')
+          .map((row) => row.state),
+      { timeout: 20000 },
+    )
+    .toEqual(['Rejected']);
+  await page.reload();
+  await expect(page.getByTestId('rejected-operation-count')).toHaveText('1');
+  await openChangedFile(page);
+  await expect(page.getByText('fictional review', { exact: true })).toHaveCount(
+    0,
+  );
+});

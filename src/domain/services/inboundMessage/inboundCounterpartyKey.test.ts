@@ -11,6 +11,8 @@ import {
   isInboundTaskTextMentioningCounterparty,
 } from './inboundCounterpartyKey';
 import type { CounterpartyKey } from './inboundCounterpartyKey';
+import { EMPTY_INBOUND_COUNTERPARTY_KEY_RULES } from '../../entities/inboundMessage/InboundCounterpartyKeyRules';
+import { inboundCounterpartyKeyRulesTestFixture } from './inboundCounterpartyKeyRules.testFixture';
 
 const ownDomains = ['own-mailbox.example'];
 const receiptTime = '2026-12-24T08:00:00Z';
@@ -39,6 +41,71 @@ const task = (
 });
 
 describe('counterparty keys of inbound messages', () => {
+  it.each([
+    {
+      name: 'fixture service domain is excluded',
+      senderAddress: 'sender@service-a.example',
+      rules: inboundCounterpartyKeyRulesTestFixture,
+      expected: [],
+    },
+    {
+      name: 'empty rules keep a non-business service-domain key',
+      senderAddress: 'sender@service-a.example',
+      rules: EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+      expected: [{ kind: 'emailDomain' as const, value: 'service-a.example' }],
+    },
+    {
+      name: 'fixture portal relay rules extract the company name',
+      senderAddress: 'reply@portal-relay.example',
+      subject:
+        '【ポータル】株式会社サンプルＡ（サンプル）からのお問い合わせの返信',
+      rules: inboundCounterpartyKeyRulesTestFixture,
+      expected: [{ kind: 'companyName' as const, value: 'サンプルA' }],
+    },
+    {
+      name: 'empty rules keep a portal relay domain key',
+      senderAddress: 'reply@portal-relay.example',
+      subject:
+        '【ポータル】株式会社サンプルＡ（サンプル）からのお問い合わせの返信',
+      rules: EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+      expected: [
+        { kind: 'emailDomain' as const, value: 'portal-relay.example' },
+        { kind: 'companyName' as const, value: 'サンプルA' },
+      ],
+    },
+    {
+      name: 'empty rules do not extract a deal number',
+      subject: '売り案件No. 80011の交渉に新着メッセージがあります',
+      rules: EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+      expected: [{ kind: 'emailDomain' as const, value: 'company.example' }],
+    },
+    {
+      name: 'fixture rules extract one deal number',
+      subject: '売り案件No. 80011の交渉に新着メッセージがあります',
+      rules: inboundCounterpartyKeyRulesTestFixture,
+      expected: [
+        { kind: 'emailDomain' as const, value: 'company.example' },
+        { kind: 'platformDealNumber' as const, value: '80011' },
+      ],
+    },
+  ])(
+    '$name',
+    ({
+      senderAddress = 'sender@company.example',
+      subject = 'Reply',
+      rules,
+      expected,
+    }) => {
+      expect(
+        counterpartyKeysOfInboundMessage(
+          message({ senderAddress, subject }),
+          ownDomains,
+          rules,
+        ),
+      ).toEqual(expected);
+    },
+  );
+
   it.each(['様', '御中', 'さま', '殿', 'さん', '氏', 'ご担当者'])(
     'does not treat an honorific or addressee word as a company: %s',
     (word) => {
@@ -46,6 +113,7 @@ describe('counterparty keys of inbound messages', () => {
         counterpartyKeysOfInboundMessage(
           message({ subject: word }),
           ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
         ),
       ).not.toContainEqual({ kind: 'companyName', value: word });
     },
@@ -54,12 +122,16 @@ describe('counterparty keys of inbound messages', () => {
   it.each(['様', '御中', 'さま', '殿', 'さん', '氏', 'ご担当者'])(
     'does not treat an honorific or addressee word as a company in records: %s',
     (word) => {
-      expect(counterpartyKeysInRecordText(word, ownDomains)).not.toContainEqual(
-        {
-          kind: 'companyName',
-          value: word,
-        },
-      );
+      expect(
+        counterpartyKeysInRecordText(
+          word,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).not.toContainEqual({
+        kind: 'companyName',
+        value: word,
+      });
     },
   );
 
@@ -103,7 +175,11 @@ describe('counterparty keys of inbound messages', () => {
     },
   ])('$name', ({ subject, body, expected }) => {
     expect(
-      counterpartyKeysOfInboundMessage(message({ subject, body }), ownDomains)
+      counterpartyKeysOfInboundMessage(
+        message({ subject, body }),
+        ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
+      )
         .filter((key) => key.kind === 'companyName')
         .map((key) => key.value),
     ).toEqual(expected);
@@ -117,10 +193,18 @@ describe('counterparty keys of inbound messages', () => {
     'does not treat a person after a suffix company form as a company: %s',
     (subject) => {
       expect(
-        counterpartyKeysOfInboundMessage(message({ subject }), ownDomains),
+        counterpartyKeysOfInboundMessage(
+          message({ subject }),
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
       ).not.toContainEqual({ kind: 'companyName', value: '山田' });
       expect(
-        counterpartyKeysOfInboundMessage(message({ subject }), ownDomains),
+        counterpartyKeysOfInboundMessage(
+          message({ subject }),
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
       ).not.toContainEqual({ kind: 'companyName', value: '山田様' });
     },
   );
@@ -132,7 +216,11 @@ describe('counterparty keys of inbound messages', () => {
     'keeps a company after a particle before the corporate form: %s',
     (subject) => {
       expect(
-        counterpartyKeysOfInboundMessage(message({ subject }), ownDomains),
+        counterpartyKeysOfInboundMessage(
+          message({ subject }),
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
       ).toContainEqual({ kind: 'companyName', value: '見本商事' });
     },
   );
@@ -149,7 +237,7 @@ describe('counterparty keys of inbound messages', () => {
         expected: [{ kind: 'emailDomain', value: 'company.example' }],
       },
       {
-        name: 'BATONZ deal notice',
+        name: 'SERVICE-A deal notice',
         input: {
           subject: '売り案件No. 12345の交渉に新着メッセージがあります',
         },
@@ -159,9 +247,9 @@ describe('counterparty keys of inbound messages', () => {
         ],
       },
       {
-        name: 'TRANBI room notice',
+        name: 'SERVICE-B room notice',
         input: {
-          subject: '【TRANBI】2件の交渉ルームに新着メッセージがあります',
+          subject: '【SERVICE-B】2件の交渉ルームに新着メッセージがあります',
           body: '交渉ルーム B000001',
         },
         expected: [
@@ -213,7 +301,11 @@ describe('counterparty keys of inbound messages', () => {
 
     for (const testCase of cases) {
       expect(
-        counterpartyKeysOfInboundMessage(message(testCase.input), ownDomains),
+        counterpartyKeysOfInboundMessage(
+          message(testCase.input),
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
       ).toEqual(testCase.expected);
     }
   });
@@ -254,7 +346,11 @@ describe('counterparty keys of inbound messages', () => {
       expected: undefined,
     },
   ])('$name', ({ input, expected }) => {
-    const keys = counterpartyKeysOfInboundMessage(message(input), ownDomains);
+    const keys = counterpartyKeysOfInboundMessage(
+      message(input),
+      ownDomains,
+      inboundCounterpartyKeyRulesTestFixture,
+    );
     if (expected === undefined)
       expect(keys.some((key) => key.kind === 'dealCode')).toBe(false);
     else expect(keys).toContainEqual(expected);
@@ -262,28 +358,40 @@ describe('counterparty keys of inbound messages', () => {
 
   it('extracts all supported deal-number forms and excludes portal relay domains', () => {
     const dealSubjects = [
-      '案件No.89552の交渉に新着メッセージがあります',
-      '案件 No.89552の交渉に新着メッセージがあります',
-      '案件 No. 89552の交渉に新着メッセージがあります',
-      '売り案件No.89552の交渉に新着メッセージがあります',
+      '案件No.80011の交渉に新着メッセージがあります',
+      '案件 No.80011の交渉に新着メッセージがあります',
+      '案件 No. 80011の交渉に新着メッセージがあります',
+      '売り案件No.80011の交渉に新着メッセージがあります',
     ];
     for (const subject of dealSubjects)
       expect(
-        counterpartyKeysOfInboundMessage(message({ subject }), ownDomains),
-      ).toContainEqual({ kind: 'platformDealNumber', value: '89552' });
+        counterpartyKeysOfInboundMessage(
+          message({ subject }),
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).toContainEqual({ kind: 'platformDealNumber', value: '80011' });
 
     expect(
       counterpartyKeysOfInboundMessage(
-        message({ senderAddress: 'reply@e-uchina.net' }),
+        message({ senderAddress: 'reply@portal-relay.example' }),
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
-    ).not.toContainEqual({ kind: 'emailDomain', value: 'e-uchina.net' });
+    ).not.toContainEqual({
+      kind: 'emailDomain',
+      value: 'portal-relay.example',
+    });
     expect(
       counterpartyKeysInRecordText(
-        'Form: https://e-uchina.net/contact',
+        'Form: https://portal-relay.example/contact',
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
-    ).not.toContainEqual({ kind: 'emailDomain', value: 'e-uchina.net' });
+    ).not.toContainEqual({
+      kind: 'emailDomain',
+      value: 'portal-relay.example',
+    });
   });
 
   it('uses exact role sender addresses and excludes bulk sender addresses', () => {
@@ -308,7 +416,7 @@ describe('counterparty keys of inbound messages', () => {
         expected: [],
       },
       {
-        senderAddress: 'notification@smarusu.com',
+        senderAddress: 'notification@service-c.example',
         expected: [],
       },
     ];
@@ -321,6 +429,7 @@ describe('counterparty keys of inbound messages', () => {
             threadHeaders: testCase.threadHeaders,
           }),
           ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
         ).filter(
           (key) => key.kind === 'emailAddress' || key.kind === 'emailDomain',
         ),
@@ -333,6 +442,7 @@ describe('counterparty keys of inbound messages', () => {
           hasSenderUnsubscribeHeader: true,
         }),
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ).filter(
         (key) => key.kind === 'emailAddress' || key.kind === 'emailDomain',
       ),
@@ -341,6 +451,7 @@ describe('counterparty keys of inbound messages', () => {
       counterpartyKeysOfInboundMessage(
         message({ senderAddress: 'kijima@example.jp' }),
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual([{ kind: 'emailDomain', value: 'example.jp' }]);
   });
@@ -373,6 +484,7 @@ describe('counterparty keys of inbound messages', () => {
         counterpartyKeysOfInboundMessage(
           message({ senderAddress, threadHeaders }),
           ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
         ),
       ).toEqual(expected);
 
@@ -380,6 +492,7 @@ describe('counterparty keys of inbound messages', () => {
       counterpartyKeysOfInboundMessage(
         message({ senderAddress: 'hanako@client-a.example' }),
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual([{ kind: 'emailDomain', value: 'client-a.example' }]);
     expect(
@@ -389,6 +502,7 @@ describe('counterparty keys of inbound messages', () => {
           threadHeaders: 'noReplyHeader',
         }),
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ).filter(
         (key) => key.kind === 'emailAddress' || key.kind === 'emailDomain',
       ),
@@ -397,35 +511,46 @@ describe('counterparty keys of inbound messages', () => {
 
   it('extracts deal numbers with a space after 案件No in records and subjects', () => {
     for (const text of [
-      '案件No 104220',
-      '案件No.104220',
-      '売り案件 No 104220',
-      '売り案件No.104220',
+      '案件No 80012',
+      '案件No.80012',
+      '売り案件 No 80012',
+      '売り案件No.80012',
     ])
-      expect(counterpartyKeysInRecordText(text, ownDomains)).toContainEqual({
+      expect(
+        counterpartyKeysInRecordText(
+          text,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).toContainEqual({
         kind: 'platformDealNumber',
-        value: '104220',
+        value: '80012',
       });
 
     expect(
       counterpartyKeysOfInboundMessage(
         message({
-          subject: '売り案件No.104220への実名開示依頼を受け付けました',
+          subject: '売り案件No.80012への実名開示依頼を受け付けました',
         }),
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
-    ).toContainEqual({ kind: 'platformDealNumber', value: '104220' });
+    ).toContainEqual({ kind: 'platformDealNumber', value: '80012' });
   });
 
   it('matches a portal relay reply to the company in its subject', () => {
     const portalReply = message({
-      senderAddress: 'reply@e-uchina.net',
+      senderAddress: 'reply@portal-relay.example',
       subject:
-        '【ポータル】株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信',
+        '【ポータル】株式会社サンプルＡ（サンプル）からのお問い合わせの返信',
     });
-    expect(counterpartyKeysOfInboundMessage(portalReply, ownDomains)).toEqual([
-      { kind: 'companyName', value: 'widget' },
-    ]);
+    expect(
+      counterpartyKeysOfInboundMessage(
+        portalReply,
+        ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
+      ),
+    ).toEqual([{ kind: 'companyName', value: 'サンプルA' }]);
     expect(
       counterpartyRecordOwnerIssueUrls(
         portalReply,
@@ -434,13 +559,14 @@ describe('counterparty keys of inbound messages', () => {
             issueUrl: 'https://github.com/example/tasks/issues/93',
             recordedCounterpartyKeys: [
               {
-                key: { kind: 'companyName', value: 'widget' },
+                key: { kind: 'companyName', value: 'サンプルA' },
                 recordedAtIso: '2026-12-24T07:00:00Z',
               },
             ],
           },
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual(['https://github.com/example/tasks/issues/93']);
   });
@@ -449,12 +575,13 @@ describe('counterparty keys of inbound messages', () => {
     expect(
       counterpartyKeysOfInboundMessage(
         message({
-          senderAddress: 'reply@e-uchina.net',
-          subject: '株式会社ｗｉｄｇｅｔ (ウィジェット)からのお問い合わせ',
+          senderAddress: 'reply@portal-relay.example',
+          subject: '株式会社サンプルＡ (サンプル)からのお問い合わせ',
         }),
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
-    ).toEqual([{ kind: 'companyName', value: 'widget' }]);
+    ).toEqual([{ kind: 'companyName', value: 'サンプルA' }]);
   });
 
   it.each([
@@ -478,11 +605,15 @@ describe('counterparty keys of inbound messages', () => {
     },
     {
       name: 'marketplace automatic sender domain',
-      input: { senderAddress: 'lead@ml.itmedia.co.jp' },
+      input: { senderAddress: 'lead@service-d.example' },
     },
   ])('$name yields no address or domain key', ({ input }) => {
     expect(
-      counterpartyKeysOfInboundMessage(message(input), ownDomains).filter(
+      counterpartyKeysOfInboundMessage(
+        message(input),
+        ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
+      ).filter(
         (key) => key.kind === 'emailAddress' || key.kind === 'emailDomain',
       ),
     ).toEqual([]);
@@ -525,10 +656,10 @@ describe('counterparty keys of inbound messages', () => {
       },
       {
         name: 'marketplace automatic sender domain',
-        input: message({ senderAddress: 'lead@ml.itmedia.co.jp' }),
+        input: message({ senderAddress: 'lead@service-d.example' }),
         keys: [
-          { kind: 'emailAddress' as const, value: 'lead@ml.itmedia.co.jp' },
-          { kind: 'emailDomain' as const, value: 'ml.itmedia.co.jp' },
+          { kind: 'emailAddress' as const, value: 'lead@service-d.example' },
+          { kind: 'emailDomain' as const, value: 'service-d.example' },
         ],
       },
     ];
@@ -550,11 +681,13 @@ describe('counterparty keys of inbound messages', () => {
           testCase.input,
           tasks,
           ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
         ),
         candidates: counterpartyRecordCandidatesOf(
           testCase.input,
           tasks,
           ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
         ),
       }).toEqual({ name: testCase.name, owners: [], candidates: [] });
     }
@@ -575,12 +708,17 @@ describe('counterparty keys of inbound messages', () => {
         counterpartyKeysOfInboundMessage(
           message({ subject: testCase.text }),
           ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
         )
           .filter((key) => key.kind === 'companyName')
           .map((key) => key.value),
       ).toEqual(testCase.expected);
       expect(
-        counterpartyKeysInRecordText(testCase.text, ownDomains)
+        counterpartyKeysInRecordText(
+          testCase.text,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        )
           .filter((key) => key.kind === 'companyName')
           .map((key) => key.value),
       ).toEqual(testCase.expected);
@@ -590,18 +728,62 @@ describe('counterparty keys of inbound messages', () => {
 
 describe('counterparty keys in record text', () => {
   it.each([
+    {
+      name: 'deal number wording',
+      text: '売り案件No. 80011の交渉記録',
+      expected: { kind: 'platformDealNumber' as const, value: '80011' },
+    },
+    {
+      name: 'room wording',
+      text: '交渉ルーム B000001の記録',
+      expected: { kind: 'platformRoomId' as const, value: 'B000001' },
+    },
+    {
+      name: 'deal code shape',
+      text: 'SERVICE-A の案件コード AB012345',
+      expected: { kind: 'dealCode' as const, value: 'AB012345' },
+    },
+  ])(
+    'extracts $name from record text with fixture rules and not with empty rules',
+    ({ text, expected }) => {
+      expect(
+        counterpartyKeysInRecordText(
+          text,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).toContainEqual(expected);
+      expect(
+        counterpartyKeysInRecordText(
+          text,
+          ownDomains,
+          EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+        ),
+      ).not.toContainEqual(expected);
+    },
+  );
+
+  it.each([
     '見本製作株式会社 山田様からご連絡',
     '見本製作株式会社 山田 予約確認',
     '見本製作株式会社 山田とのお打ち合わせ',
   ])(
     'does not treat a person after a suffix company form as a company in records: %s',
     (text) => {
-      expect(counterpartyKeysInRecordText(text, ownDomains)).not.toContainEqual(
-        { kind: 'companyName', value: '山田' },
-      );
-      expect(counterpartyKeysInRecordText(text, ownDomains)).not.toContainEqual(
-        { kind: 'companyName', value: '山田様' },
-      );
+      expect(
+        counterpartyKeysInRecordText(
+          text,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).not.toContainEqual({ kind: 'companyName', value: '山田' });
+      expect(
+        counterpartyKeysInRecordText(
+          text,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).not.toContainEqual({ kind: 'companyName', value: '山田様' });
     },
   );
 
@@ -611,7 +793,13 @@ describe('counterparty keys in record text', () => {
   ])(
     'keeps a company after a particle before the corporate form in records: %s',
     (text) => {
-      expect(counterpartyKeysInRecordText(text, ownDomains)).toContainEqual({
+      expect(
+        counterpartyKeysInRecordText(
+          text,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).toContainEqual({
         kind: 'companyName',
         value: '見本商事',
       });
@@ -643,9 +831,13 @@ describe('counterparty keys in record text', () => {
 
     for (const testCase of cases) {
       expect(isReceivedMailDescriptionLine(testCase.line)).toBe(false);
-      expect(counterpartyKeysInRecordText(testCase.line, ownDomains)).toEqual(
-        testCase.expected,
-      );
+      expect(
+        counterpartyKeysInRecordText(
+          testCase.line,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).toEqual(testCase.expected);
     }
   });
 
@@ -670,9 +862,13 @@ describe('counterparty keys in record text', () => {
     ];
 
     for (const testCase of cases)
-      expect(counterpartyKeysInRecordText(testCase.line, ownDomains)).toEqual(
-        testCase.expected,
-      );
+      expect(
+        counterpartyKeysInRecordText(
+          testCase.line,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).toEqual(testCase.expected);
   });
 
   it('rejects received descriptions without a destination send context', () => {
@@ -709,9 +905,13 @@ describe('counterparty keys in record text', () => {
 
     for (const testCase of cases) {
       expect(isReceivedMailDescriptionLine(testCase.line)).toBe(true);
-      expect(counterpartyKeysInRecordText(testCase.line, ownDomains)).toEqual(
-        testCase.expected,
-      );
+      expect(
+        counterpartyKeysInRecordText(
+          testCase.line,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).toEqual(testCase.expected);
     }
   });
 
@@ -730,7 +930,7 @@ describe('counterparty keys in record text', () => {
         expected: [],
       },
       {
-        text: '2026-12-01T10:00:00Z 株式会社ウィジェットのメールを受信',
+        text: '2026-12-01T10:00:00Z 株式会社サンプルのメールを受信',
         expected: [],
       },
       {
@@ -738,30 +938,34 @@ describe('counterparty keys in record text', () => {
         expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
       },
       {
-        text: '2026-12-01T10:00:00Z 受信: 案件No 104220',
-        expected: [{ kind: 'platformDealNumber', value: '104220' }],
+        text: '2026-12-01T10:00:00Z 受信: 案件No 80012',
+        expected: [{ kind: 'platformDealNumber', value: '80012' }],
       },
       { text: '受信: hanako@client-a.example', expected: [] },
       { text: '受信: https://client-a.example/form', expected: [] },
       { text: '受信: 03-1234-5678', expected: [] },
-      { text: '受信: 株式会社ウィジェット', expected: [] },
+      { text: '受信: 株式会社サンプル', expected: [] },
       { text: '> hanako@client-a.example', expected: [] },
       { text: '> https://client-a.example/form', expected: [] },
       { text: '> 03-1234-5678', expected: [] },
-      { text: '> 株式会社ウィジェット', expected: [] },
+      { text: '> 株式会社サンプル', expected: [] },
       { text: 'From: hanako@client-a.example', expected: [] },
       { text: 'Sender: https://client-a.example/form', expected: [] },
       { text: 'Received 03-1234-5678', expected: [] },
-      { text: '送信元: 株式会社ウィジェット', expected: [] },
+      { text: '送信元: 株式会社サンプル', expected: [] },
       { text: 'hanako@client-a.example からのメール', expected: [] },
       { text: 'https://client-a.example/form より届いた', expected: [] },
       { text: '03-1234-5678 の返信', expected: [] },
-      { text: '株式会社ウィジェット（担当）からの返信', expected: [] },
+      { text: '株式会社サンプル（担当）からの返信', expected: [] },
     ];
     for (const testCase of cases)
-      expect(counterpartyKeysInRecordText(testCase.text, [])).toEqual(
-        testCase.expected,
-      );
+      expect(
+        counterpartyKeysInRecordText(
+          testCase.text,
+          [],
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).toEqual(testCase.expected);
   });
 
   it('keeps send lines and deal numbers while filtering received lines', () => {
@@ -779,14 +983,18 @@ describe('counterparty keys in record text', () => {
         expected: [{ kind: 'emailDomain', value: 'client-a.example' }],
       },
       {
-        text: '受信: 案件No 104220',
-        expected: [{ kind: 'platformDealNumber', value: '104220' }],
+        text: '受信: 案件No 80012',
+        expected: [{ kind: 'platformDealNumber', value: '80012' }],
       },
     ];
     for (const testCase of cases)
-      expect(counterpartyKeysInRecordText(testCase.text, [])).toEqual(
-        testCase.expected,
-      );
+      expect(
+        counterpartyKeysInRecordText(
+          testCase.text,
+          [],
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).toEqual(testCase.expected);
   });
 
   it('extracts deal codes from sent record text but not received-mail lines', () => {
@@ -794,12 +1002,14 @@ describe('counterparty keys in record text', () => {
       counterpartyKeysInRecordText(
         '2026-12-22T02:14:29Z 株式会社サンプル AB012345 フォームへ送信',
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toContainEqual({ kind: 'dealCode', value: 'AB012345' });
     expect(
       counterpartyKeysInRecordText(
         '2026-12-22T02:14:29Z 受信メール: AB012345 の返信',
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).not.toContainEqual({ kind: 'dealCode', value: 'AB012345' });
   });
@@ -816,13 +1026,14 @@ describe('counterparty keys in record text', () => {
       counterpartyKeysOfInboundMessage(
         message({ subject: `Inquiry ${invalidCode}` }),
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ).some((key) => key.kind === 'dealCode'),
     ).toBe(false);
   });
   it('extracts distinct record-side keys in first-appearance order', () => {
     const cases = [
       {
-        text: 'info@company.example and 交渉 12345; 交渉ルーム B000001; 090-1234-5678',
+        text: 'info@company.example and 案件No. 12345; 交渉ルーム B000001; 090-1234-5678',
         expected: [
           { kind: 'emailDomain', value: 'company.example' },
           { kind: 'platformDealNumber', value: '12345' },
@@ -841,9 +1052,13 @@ describe('counterparty keys in record text', () => {
     ];
 
     for (const testCase of cases) {
-      expect(counterpartyKeysInRecordText(testCase.text, ownDomains)).toEqual(
-        testCase.expected,
-      );
+      expect(
+        counterpartyKeysInRecordText(
+          testCase.text,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).toEqual(testCase.expected);
     }
   });
 
@@ -851,70 +1066,74 @@ describe('counterparty keys in record text', () => {
     const cases = [
       {
         name: 'from directly',
-        text: '株式会社ｗｉｄｇｅｔからのお問い合わせの返信',
+        text: '株式会社サンプルＡからのお問い合わせの返信',
         expected: [],
       },
       {
         name: 'from after a full-width parenthesised reading',
-        text: '株式会社ｗｉｄｇｅｔ（ウィジェット）からのお問い合わせの返信',
+        text: '株式会社サンプルＡ（サンプル）からのお問い合わせの返信',
         expected: [],
       },
       {
         name: 'from after a half-width parenthesised reading',
-        text: '株式会社widget (Widget)からのお問い合わせの返信',
+        text: '株式会社サンプルＡ (サンプル)からのお問い合わせの返信',
         expected: [],
       },
       {
         name: 'from with an alternate particle',
-        text: '株式会社ｗｉｄｇｅｔよりお問い合わせ',
+        text: '株式会社サンプルＡよりお問い合わせ',
         expected: [],
       },
       {
         name: 'reply directly',
-        text: '株式会社ｗｉｄｇｅｔの返事',
+        text: '株式会社サンプルＡの返事',
         expected: [],
       },
       {
         name: 'reply with an alternate noun',
-        text: '株式会社ｗｉｄｇｅｔの返信',
+        text: '株式会社サンプルＡの返信',
         expected: [],
       },
       {
         name: 'reply after a parenthesised reading',
-        text: '株式会社ｗｉｄｇｅｔ（ウィジェット）の返事',
+        text: '株式会社サンプルＡ（サンプル）の返事',
         expected: [],
       },
       {
         name: 'reply with spaces around the parenthesised reading',
-        text: '株式会社ｗｉｄｇｅｔ （ウィジェット） の返信',
+        text: '株式会社サンプルＡ （サンプル） の返信',
         expected: [],
       },
       {
         name: 'destination with 宛',
-        text: '株式会社ｗｉｄｇｅｔ 宛（ポータルのフォーム）',
-        expected: [{ kind: 'companyName', value: 'widget' }],
+        text: '株式会社サンプルＡ 宛（ポータルのフォーム）',
+        expected: [{ kind: 'companyName', value: 'サンプルA' }],
       },
       {
         name: 'destination with へ',
-        text: '株式会社ｗｉｄｇｅｔへ',
-        expected: [{ kind: 'companyName', value: 'widget' }],
+        text: '株式会社サンプルＡへ',
+        expected: [{ kind: 'companyName', value: 'サンプルA' }],
       },
       {
         name: 'destination with に',
-        text: '株式会社ｗｉｄｇｅｔに送信',
-        expected: [{ kind: 'companyName', value: 'widget' }],
+        text: '株式会社サンプルＡに送信',
+        expected: [{ kind: 'companyName', value: 'サンプルA' }],
       },
       {
         name: 'company name in a table cell',
-        text: '| 株式会社ｗｉｄｇｅｔ | ポータル |',
-        expected: [{ kind: 'companyName', value: 'widget' }],
+        text: '| 株式会社サンプルＡ | ポータル |',
+        expected: [{ kind: 'companyName', value: 'サンプルA' }],
       },
     ];
 
     for (const testCase of cases)
-      expect(counterpartyKeysInRecordText(testCase.text, ownDomains)).toEqual(
-        testCase.expected,
-      );
+      expect(
+        counterpartyKeysInRecordText(
+          testCase.text,
+          ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
+        ),
+      ).toEqual(testCase.expected);
   });
 
   it('ignores addresses URLs domains and phone numbers on received-mail description lines', () => {
@@ -922,12 +1141,14 @@ describe('counterparty keys in record text', () => {
       counterpartyKeysInRecordText(
         '届いた受信メールの送り主 person@client.example URL https://client.example/form 電話 090-1234-5678',
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual([]);
     expect(
       counterpartyKeysInRecordText(
         '送信先 person@client.example URL https://client.example/form 電話 090-1234-5678',
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual([
       { kind: 'emailDomain', value: 'client.example' },
@@ -941,7 +1162,13 @@ describe('counterparty keys in record text', () => {
     '- 送信者: sender@client.example',
     '`送信者:` sender@client.example',
   ])('treats %s as a received-mail description', (text) => {
-    expect(counterpartyKeysInRecordText(text, ownDomains)).toEqual([]);
+    expect(
+      counterpartyKeysInRecordText(
+        text,
+        ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
+      ),
+    ).toEqual([]);
     expect(
       recipientAddressesInSendRecordText(text, {
         kind: 'emailAddress',
@@ -953,7 +1180,13 @@ describe('counterparty keys in record text', () => {
   it('does not treat a received sender clause as a send destination', () => {
     const receivedText =
       '- 09:43:28Z、sender@housing.example の見本様からの、貸主に確認中という返事を記録しました。';
-    expect(counterpartyKeysInRecordText(receivedText, ownDomains)).toEqual([]);
+    expect(
+      counterpartyKeysInRecordText(
+        receivedText,
+        ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
+      ),
+    ).toEqual([]);
     expect(
       recipientAddressesInSendRecordText(receivedText, {
         kind: 'emailAddress',
@@ -962,9 +1195,13 @@ describe('counterparty keys in record text', () => {
     ).toEqual([]);
 
     const sentText = 'info@shop.example へ 2026-05-01T01:02:03Z に送信しました';
-    expect(counterpartyKeysInRecordText(sentText, ownDomains)).toEqual([
-      { kind: 'emailDomain', value: 'shop.example' },
-    ]);
+    expect(
+      counterpartyKeysInRecordText(
+        sentText,
+        ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
+      ),
+    ).toEqual([{ kind: 'emailDomain', value: 'shop.example' }]);
     expect(
       recipientAddressesInSendRecordText(sentText, {
         kind: 'emailAddress',
@@ -1064,6 +1301,7 @@ describe('inbound task text counterparty gate', () => {
           message({ senderAddress: 'hanako@client-a.example' }),
           taskText(placement),
           ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
         ),
       ).toBe(true);
   });
@@ -1077,6 +1315,7 @@ describe('inbound task text counterparty gate', () => {
           inboundWrittenComments: ['Sender: hanako@client-a.example'],
         }),
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toBe(true);
     expect(
@@ -1088,6 +1327,7 @@ describe('inbound task text counterparty gate', () => {
           ],
         }),
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toBe(false);
   });
@@ -1111,10 +1351,10 @@ describe('inbound task text counterparty gate', () => {
       {
         name: 'company name in title',
         message: {
-          subject: '株式会社ウィジェットからの問い合わせ',
+          subject: '株式会社サンプルからの問い合わせ',
           senderAddress: 'noreply@service.example',
         },
-        taskText: { title: '株式会社ウィジェットの対応' },
+        taskText: { title: '株式会社サンプルの対応' },
         expected: true,
       },
       {
@@ -1129,10 +1369,10 @@ describe('inbound task text counterparty gate', () => {
       {
         name: 'platform deal number in body',
         message: {
-          subject: '案件No 104220の通知',
+          subject: '案件No 80012の通知',
           senderAddress: 'noreply@service.example',
         },
-        taskText: { body: '案件No 104220を確認' },
+        taskText: { body: '案件No 80012を確認' },
         expected: true,
       },
       {
@@ -1179,6 +1419,7 @@ describe('inbound task text counterparty gate', () => {
           message(testCase.message),
           taskText(testCase.taskText),
           ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
         ),
       ).toBe(testCase.expected);
   });
@@ -1208,6 +1449,7 @@ describe('counterparty record owner resolution', () => {
           },
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual(['https://github.com/example/tasks/issues/16']);
   });
@@ -1226,6 +1468,7 @@ describe('counterparty record owner resolution', () => {
           }),
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual([]);
   });
@@ -1249,6 +1492,7 @@ describe('counterparty record owner resolution', () => {
           },
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual(['https://github.com/example/tasks/issues/94']);
   });
@@ -1360,7 +1604,7 @@ describe('counterparty record owner resolution', () => {
         expected: ['https://github.com/example/tasks/issues/7'],
       },
       {
-        name: 'BATONZ labelled deal before receipt',
+        name: 'SERVICE-A labelled deal before receipt',
         input: message({
           subject: '売り案件No. 12345の交渉に新着メッセージがあります',
         }),
@@ -1373,7 +1617,7 @@ describe('counterparty record owner resolution', () => {
         expected: ['https://github.com/example/tasks/issues/8'],
       },
       {
-        name: 'BATONZ bare number, a later record by another task does not suppress the earlier waiting task',
+        name: 'SERVICE-A bare number, a later record by another task does not suppress the earlier waiting task',
         input: message({
           subject: '売り案件No. 12345の交渉に新着メッセージがあります',
         }),
@@ -1390,9 +1634,9 @@ describe('counterparty record owner resolution', () => {
         expected: ['https://github.com/example/tasks/issues/9'],
       },
       {
-        name: 'TRANBI room',
+        name: 'SERVICE-B room',
         input: message({
-          subject: '【TRANBI】2件の交渉ルームに新着メッセージがあります',
+          subject: '【SERVICE-B】2件の交渉ルームに新着メッセージがあります',
           body: '交渉ルーム B000001',
         }),
         tasks: [
@@ -1469,6 +1713,7 @@ describe('counterparty record owner resolution', () => {
           testCase.input,
           testCase.tasks,
           ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
         ),
       ).toEqual(testCase.expected);
     }
@@ -1523,7 +1768,7 @@ describe('counterparty record owner when several tasks record the same identifie
         name: 'a task mentioned again later beats one whose first mention is later',
         input: message({
           sentAtIso: '2026-12-25T06:00:00Z',
-          subject: '【TRANBI】1件の交渉ルームに新着メッセージがあります',
+          subject: '【SERVICE-B】1件の交渉ルームに新着メッセージがあります',
           body: '交渉ルーム B000003',
         }),
         tasks: [
@@ -1557,9 +1802,9 @@ describe('counterparty record owner when several tasks record the same identifie
         expected: ['https://github.com/example/tasks/issues/41'],
       },
       {
-        name: 'TRANBI room with several records picks the latest',
+        name: 'SERVICE-B room with several records picks the latest',
         input: message({
-          subject: '【TRANBI】2件の交渉ルームに新着メッセージがあります',
+          subject: '【SERVICE-B】2件の交渉ルームに新着メッセージがあります',
           body: '交渉ルーム B000002',
         }),
         tasks: [
@@ -1583,6 +1828,7 @@ describe('counterparty record owner when several tasks record the same identifie
           testCase.input,
           testCase.tasks,
           ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
         ),
       }).toEqual({ name: testCase.name, owners: testCase.expected });
     }
@@ -1669,6 +1915,7 @@ describe('waiting task among several tasks recording the same identifier', () =>
           dealMessage,
           testCase.tasks,
           ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
         ),
       }).toEqual({ name: testCase.name, owners: testCase.expected });
     }
@@ -1695,6 +1942,7 @@ describe('waiting task when another task records the key after the receipt', () 
           }),
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual(['https://github.com/example/tasks/issues/71']);
   });
@@ -1745,9 +1993,14 @@ describe('strict receipt boundary for waiting replies', () => {
       },
     ];
 
-    expect(counterpartyRecordOwnerIssueUrls(input, tasks, ownDomains)).toEqual(
-      expected,
-    );
+    expect(
+      counterpartyRecordOwnerIssueUrls(
+        input,
+        tasks,
+        ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
+      ),
+    ).toEqual(expected);
   });
 });
 
@@ -1821,9 +2074,14 @@ describe('counterparty record triage candidates', () => {
       expected: [],
     },
   ])('$name', ({ input, tasks, expected }) => {
-    expect(counterpartyRecordCandidatesOf(input, tasks, ownDomains)).toEqual(
-      expected,
-    );
+    expect(
+      counterpartyRecordCandidatesOf(
+        input,
+        tasks,
+        ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
+      ),
+    ).toEqual(expected);
   });
 
   it('returns every replied platform task and ranks the latest send, including ties', () => {
@@ -1869,7 +2127,14 @@ describe('counterparty record triage candidates', () => {
       },
     ];
 
-    expect(counterpartyRecordCandidatesOf(input, tasks, ownDomains)).toEqual([
+    expect(
+      counterpartyRecordCandidatesOf(
+        input,
+        tasks,
+        ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
+      ),
+    ).toEqual([
       {
         issueUrl: 'https://github.com/example/tasks/issues/85',
         sendRecordRank: 'earlierBeforeReceipt',
@@ -1902,9 +2167,14 @@ describe('counterparty record triage candidates', () => {
       },
     ];
 
-    expect(counterpartyRecordCandidatesOf(input, tasks, ownDomains)).toEqual(
-      [],
-    );
+    expect(
+      counterpartyRecordCandidatesOf(
+        input,
+        tasks,
+        ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
+      ),
+    ).toEqual([]);
   });
 
   it('excludes a Story candidate when a regular task holds the same domain record', () => {
@@ -1930,6 +2200,7 @@ describe('counterparty record triage candidates', () => {
           },
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual([
       {
@@ -1945,7 +2216,7 @@ describe('counterparty record triage candidates', () => {
       value: 'Z900002',
     };
     const input = message({
-      subject: '【TRANBI】1件の交渉ルームに新着メッセージがあります',
+      subject: '【SERVICE-B】1件の交渉ルームに新着メッセージがあります',
       body: '交渉ルーム Z900002',
     });
     const record = (recordedAtIso: string) => ({
@@ -1970,6 +2241,7 @@ describe('counterparty record triage candidates', () => {
           },
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual([
       {
@@ -1985,7 +2257,7 @@ describe('company name of a callback voicemail', () => {
     message({
       subject: '(0312345678)さんから留守電メッセージ(17:27)',
       body,
-      senderAddress: 'notification@smarusu.com',
+      senderAddress: 'notification@service-c.example',
     });
 
   it('takes the company name from the transcript and matches a task that recorded the name before the call', () => {
@@ -2042,6 +2314,7 @@ describe('company name of a callback voicemail', () => {
           voicemail(testCase.body),
           testCase.tasks,
           ownDomains,
+          inboundCounterpartyKeyRulesTestFixture,
         ),
       }).toEqual({ name: testCase.name, owners: testCase.expected });
   });
@@ -2065,6 +2338,7 @@ describe('company name of a callback voicemail', () => {
           },
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual(['https://github.com/example/tasks/issues/35']);
   });
@@ -2074,6 +2348,7 @@ describe('company name of a callback voicemail', () => {
       counterpartyKeysInRecordText(
         '相手: 株式会社サンプル工業（窓口）\n連絡: 株式会社 サンプル工業様',
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ).filter((key) => key.kind === 'companyName'),
     ).toEqual([{ kind: 'companyName', value: 'サンプル工業' }]);
   });
@@ -2114,6 +2389,7 @@ describe('company name of a callback voicemail', () => {
           },
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual(['https://github.com/example/tasks/issues/201']);
   });
@@ -2144,6 +2420,7 @@ describe('company name of a callback voicemail', () => {
           },
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual([
       {
@@ -2184,6 +2461,7 @@ describe('company name of a callback voicemail', () => {
           },
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual(['https://github.com/example/tasks/issues/206']);
   });
@@ -2212,6 +2490,7 @@ describe('company name of a callback voicemail', () => {
           },
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual([
       {
@@ -2260,6 +2539,7 @@ describe('company name of a callback voicemail', () => {
           },
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual(['https://github.com/example/tasks/issues/208']);
   });
@@ -2283,6 +2563,7 @@ describe('company name of a callback voicemail', () => {
           },
         ],
         ownDomains,
+        inboundCounterpartyKeyRulesTestFixture,
       ),
     ).toEqual([
       {
@@ -2295,11 +2576,11 @@ describe('company name of a callback voicemail', () => {
 
 describe('organization label of a domain', () => {
   it.each([
-    { domain: 'example-lights.co.jp', expected: 'example-lights' },
-    { domain: 'example-lights.jp', expected: 'example-lights' },
-    { domain: 'mail.example-lights.com', expected: 'example-lights' },
-    { domain: 'EXAMPLE-LIGHTS.NE.JP', expected: 'example-lights' },
-    { domain: 'mail.co.jp', expected: null },
+    { domain: 'sample-lights.example', expected: 'sample-lights' },
+    { domain: 'sample-lights.example', expected: 'sample-lights' },
+    { domain: 'mail.sample-lights.com', expected: 'sample-lights' },
+    { domain: 'SAMPLE-LIGHTS.EXAMPLE', expected: 'sample-lights' },
+    { domain: 'mail.example', expected: null },
     { domain: 'abcd.example', expected: null },
     { domain: 'localhost', expected: null },
   ])('gives $expected for $domain', ({ domain, expected }) => {

@@ -1,4 +1,5 @@
 import type { InboundWorkNeedGateConfig } from './InboundWorkNeedGateConfig';
+import type { InboundCounterpartyKeyRules } from './InboundCounterpartyKeyRules';
 
 export type InboundNewTaskLabelRule = {
   titleIncludesAny: string[];
@@ -19,5 +20,6 @@ export type InboundIngestConfig = {
   stateFilePath: string;
   triageModel: string;
   projects: InboundIngestProjectConfig[];
+  counterpartyKeyRules: InboundCounterpartyKeyRules;
   workNeedGate?: InboundWorkNeedGateConfig;
 };
