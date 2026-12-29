@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { createHash } from 'crypto';
 import * as os from 'os';
 import * as path from 'path';
 import {
@@ -932,6 +933,45 @@ describe('remote worker seven-day rejection', () => {
         fiveHourRejectedUntilEpoch: NOW + 200,
       });
       expect(sevenDayLimitOf(TOKEN, cacheBaseDirectory)).toBeNull();
+    });
+  });
+
+  it('records the seven-day rejection of a log scanned under an index written before sevenDayResetsAt existed', () => {
+    withWorkerLogDirectories(({ logsDirectory, cacheBaseDirectory }) => {
+      const fileName = 'o_r_2_20261213_100000.log';
+      const logPath = path.join(logsDirectory, fileName);
+      writeWorkerLog(
+        logsDirectory,
+        fileName,
+        logText(`${sevenDayRejectionLine(NOW + 100)}\n`),
+      );
+      const logBytes = fs.readFileSync(logPath);
+      const digest = createHash('sha256').update(logBytes).digest('hex');
+      const indexPath = path.join(
+        cacheBaseDirectory,
+        'worker-log-scan-index.json',
+      );
+      fs.writeFileSync(
+        indexPath,
+        JSON.stringify({
+          [logPath]: {
+            inode: fs.statSync(logPath).ino,
+            size: logBytes.length,
+            offset: logBytes.length,
+            headHash: digest,
+            anchorHash: digest,
+            fingerprintPrefix: hashToken(TOKEN).slice(0, 8),
+            resetsAt: 0,
+          },
+        }),
+      );
+
+      ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN]);
+
+      expect(sevenDayLimitOf(TOKEN, cacheBaseDirectory)).toEqual({
+        rejected: true,
+        resetsAt: NOW + 100,
+      });
     });
   });
 });

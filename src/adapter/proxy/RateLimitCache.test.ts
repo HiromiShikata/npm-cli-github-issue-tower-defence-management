@@ -1178,6 +1178,55 @@ describe('RateLimitCache seven-day rejection', () => {
 
   it.each([
     {
+      description:
+        'a non-rejected seven_day body entry keeps the stored rejection',
+      body: { seven_day: { rejected: false, resetsAt: SEVEN_DAY_NOW + 200 } },
+      expected: { rejected: true, resetsAt: SEVEN_DAY_NOW + 100 },
+    },
+    {
+      description: 'a rejected seven_day body entry sets the rejection',
+      body: { seven_day: { rejected: true, resetsAt: SEVEN_DAY_NOW + 300 } },
+      expected: { rejected: true, resetsAt: SEVEN_DAY_NOW + 300 },
+    },
+  ])('writeModelRateLimit with $description', ({ body, expected }) => {
+    writeSevenDayRejection(TOKEN, SEVEN_DAY_NOW + 100);
+
+    writeModelRateLimit(TOKEN, body);
+
+    expect(readRateLimit(TOKEN)?.modelWeeklyLimits.seven_day).toEqual(expected);
+  });
+
+  it('keeps the seven-day rejection active after a non-rejected body write', () => {
+    writeSevenDayRejection(TOKEN, SEVEN_DAY_NOW + 100);
+
+    writeModelRateLimit(TOKEN, {
+      seven_day: { rejected: false, resetsAt: SEVEN_DAY_NOW + 200 },
+    });
+
+    expect(
+      isSevenDayModelRejectionActive(
+        { modelWeeklyLimits: readRateLimit(TOKEN)?.modelWeeklyLimits ?? {} },
+        SEVEN_DAY_NOW,
+      ),
+    ).toBe(true);
+  });
+
+  it('applies other limit types from a body write that also carries a non-rejected seven_day entry', () => {
+    writeSevenDayRejection(TOKEN, SEVEN_DAY_NOW + 100);
+
+    writeModelRateLimit(TOKEN, {
+      seven_day: { rejected: false, resetsAt: SEVEN_DAY_NOW + 200 },
+      seven_day_fable: { rejected: true, resetsAt: SEVEN_DAY_NOW + 400 },
+    });
+
+    expect(readRateLimit(TOKEN)?.modelWeeklyLimits.seven_day_fable).toEqual({
+      rejected: true,
+      resetsAt: SEVEN_DAY_NOW + 400,
+    });
+  });
+
+  it.each([
+    {
       description: 'is false when no seven-day entry exists',
       modelWeeklyLimits: {},
       expected: false,
