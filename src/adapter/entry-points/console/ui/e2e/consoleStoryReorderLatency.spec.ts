@@ -20,6 +20,8 @@ const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
     imageBytes: 256,
   };
 
+const IN_FLIGHT_PRESS_COUNT = 20;
+
 const seedProject = (
   consoleDataOutputDir: string,
   pjcode: string,
@@ -391,9 +393,11 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
   let stubHarnessRequestCount = 0;
   const stubHarnessAnswerTimes: number[] = [];
   const isStoryMoveHarnessRequest = (url: string): boolean =>
+    url.includes('/api/reorderstory');
+  const isStoryMoveAnswer = (url: string): boolean =>
     url.includes('/api/reorderstory') || url.includes('/api/actionstatus');
   page.on('response', (response) => {
-    isStoryMoveHarnessRequest(response.url()) &&
+    isStoryMoveAnswer(response.url()) &&
       stubHarnessAnswerTimes.push(Date.now());
   });
   page.on('request', (request) => {
@@ -423,7 +427,7 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
     await firstReorderRequest;
     const pressStart = Date.now();
     const measurements: StoryReorderMeasurement[] = [];
-    for (let index = 0; index < 20; index += 1) {
+    for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
       measurements.push(
         await measurePress(page, 'Production scale story 1', 'down', index + 1),
       );
@@ -435,7 +439,7 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
     const lastStubHarnessAnswerAt = stubHarnessAnswerTimes.at(-1);
     logSummaries('C1', measurements);
     console.log(
-      `stub-harness-requests=${stubHarnessRequestCount} last-press-to-last-stub-answer-ms=${lastStubHarnessAnswerAt === undefined ? 'unavailable' : lastStubHarnessAnswerAt - lastPressAt}`,
+      `requests=${stubHarnessRequestCount} presses=${IN_FLIGHT_PRESS_COUNT + 1} last-press-to-last-answer-ms=${lastStubHarnessAnswerAt === undefined ? 'unavailable' : lastStubHarnessAnswerAt - lastPressAt}`,
     );
     expect(orders).toHaveLength(22);
     expect(lastStubHarnessAnswerAt).toBeDefined();
@@ -460,13 +464,13 @@ test('presses during post-reload prefetch stay under the phone CPU budget', asyn
   try {
     await page.addInitScript(() => {
       const state = window as unknown as {
-        scanLongTasks: Array<{ startTime: number; duration: number }>;
+        reloadScanLongTasks: Array<{ startTime: number; duration: number }>;
         scanClicks: number[];
       };
-      state.scanLongTasks = [];
+      state.reloadScanLongTasks = [];
       state.scanClicks = [];
       new PerformanceObserver((list) => {
-        state.scanLongTasks.push(
+        state.reloadScanLongTasks.push(
           ...list.getEntries().map((entry) => ({
             startTime: entry.startTime,
             duration: entry.duration,
@@ -484,6 +488,12 @@ test('presses during post-reload prefetch stay under the phone CPU budget', asyn
     await expect(page.locator('.console-story-list-row')).toHaveCount(65);
     const client = await context.newCDPSession(page);
     await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await page.reload({ waitUntil: 'commit' });
+    await expect(
+      page.locator('.console-tab', { hasText: 'Stories' }),
+    ).toBeVisible();
+    await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
     await page.reload({ waitUntil: 'commit' });
     await expect(
       page.locator('.console-tab', { hasText: 'Stories' }),
@@ -508,14 +518,16 @@ test('presses during post-reload prefetch stay under the phone CPU budget', asyn
     }
     const scanWindow = await page.evaluate(() => {
       const state = window as unknown as {
-        scanLongTasks: Array<{ startTime: number; duration: number }>;
+        reloadScanLongTasks: Array<{ startTime: number; duration: number }>;
         scanClicks: number[];
       };
       const scanStart = Math.min(
-        ...state.scanLongTasks.map((task) => task.startTime),
+        ...state.reloadScanLongTasks.map((task) => task.startTime),
       );
       const scanEnd = Math.max(
-        ...state.scanLongTasks.map((task) => task.startTime + task.duration),
+        ...state.reloadScanLongTasks.map(
+          (task) => task.startTime + task.duration,
+        ),
       );
       return state.scanClicks.filter(
         (time) => time >= scanStart && time <= scanEnd,
