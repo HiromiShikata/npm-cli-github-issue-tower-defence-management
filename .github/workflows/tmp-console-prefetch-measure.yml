@@ -12,25 +12,34 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [branch, main]
+        runner: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          path: branch
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: main
+          path: main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26.15.0
-          cache: npm
-      - name: Use main sources with the branch measurement spec
-        if: ${{ matrix.target == 'main' }}
+      - name: Build both and use the branch spec for main
         run: |
-          git checkout origin/main
-          git checkout "$GITHUB_SHA" -- src/adapter/entry-points/console/ui/e2e/consolePrefetchScanLatency.spec.ts src/adapter/entry-points/console/ui/e2e/consoleTestHarness.ts
-          git log -1 --format=%H
-      - run: npm ci
-      - run: npm run build:console-ui
-      - run: node scripts/copyConsoleUiDist.mjs
-      - run: bash scripts/ensureUbuntuAptArchiveSource.sh
-      - run: npx playwright install --with-deps chromium
-      - run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts consolePrefetchScanLatency --repeat-each=3 --workers=1 --retries=0 --reporter=list
+          for f in consolePrefetchScanLatency.spec.ts consoleTestHarness.ts; do
+            cp "branch/src/adapter/entry-points/console/ui/e2e/$f" "main/src/adapter/entry-points/console/ui/e2e/$f"
+          done
+          git -C main log -1 --format=MAIN_SHA=%H
+          for d in branch main; do
+            (cd $d && npm ci && npm run build:console-ui && node scripts/copyConsoleUiDist.mjs)
+          done
+          (cd branch && bash scripts/ensureUbuntuAptArchiveSource.sh && npx playwright install --with-deps chromium)
+      - name: Alternate measurements
+        run: |
+          for round in 1 2 3; do
+            for d in branch main; do
+              (cd $d && npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts consolePrefetchScanLatency --workers=1 --retries=0 --reporter=list 2>/dev/null | grep -E 'PREFETCH_SCAN_LATENCY|passed|failed' | sed "s/^/SIDE=$d ROUND=$round /") || true
+            done
+          done
