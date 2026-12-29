@@ -28,7 +28,6 @@ describe('LocalStorageCacheRepository', () => {
       tryCreateExclusive: jest.fn(),
       statMtimeMs: jest.fn(),
       readOrNull: jest.fn(),
-      tryHardLinkExclusive: jest.fn(),
       isProcessAlive: jest.fn((_pid: number) => true),
       readProcessStartTime: jest.fn((_pid: number): string | null => null),
     };
@@ -306,18 +305,11 @@ describe('LocalStorageCacheRepository', () => {
         remove: jest.fn((path: string): void => {
           files.delete(path);
         }),
-        tryCreateExclusive: jest.fn((path: string): boolean => {
+        tryCreateExclusive: jest.fn((path: string, content = ''): boolean => {
           if (files.has(path)) return false;
-          files.set(path, '');
+          files.set(path, content);
           return true;
         }),
-        tryHardLinkExclusive: jest.fn(
-          (sourcePath: string, targetPath: string): boolean => {
-            if (files.has(targetPath)) return false;
-            files.set(targetPath, files.get(sourcePath) ?? '');
-            return true;
-          },
-        ),
         isProcessAlive: jest.fn((_pid: number) => true),
         readProcessStartTime: jest.fn(
           (_pid: number): string | null => 'start-time',
@@ -432,19 +424,14 @@ describe('LocalStorageCacheRepository', () => {
     const buildTrackedLock = () => {
       const heldLockPaths = new Set<string>();
       const tokenByLockPath = new Map<string, string>();
-      localStorageRepository.tryHardLinkExclusive.mockImplementation(
-        (sourcePath: string, path: string) => {
+      localStorageRepository.tryCreateExclusive.mockImplementation(
+        (path: string, content = '') => {
           if (heldLockPaths.has(path)) {
             return false;
           }
           heldLockPaths.add(path);
-          tokenByLockPath.set(path, tokenByLockPath.get(sourcePath) ?? '');
+          tokenByLockPath.set(path, content);
           return true;
-        },
-      );
-      localStorageRepository.write.mockImplementation(
-        (path: string, value: string) => {
-          tokenByLockPath.set(path, value);
         },
       );
       localStorageRepository.readOrNull.mockImplementation(
@@ -471,12 +458,8 @@ describe('LocalStorageCacheRepository', () => {
       expect(localStorageRepository.mkdir).toHaveBeenCalledWith(
         `${cachePath}/project-key`,
       );
-      expect(localStorageRepository.tryHardLinkExclusive).toHaveBeenCalledWith(
-        expect.stringContaining(`${lockPath}.`),
+      expect(localStorageRepository.tryCreateExclusive).toHaveBeenCalledWith(
         lockPath,
-      );
-      expect(localStorageRepository.write).toHaveBeenCalledWith(
-        expect.stringContaining(`${lockPath}.`),
         expect.any(String),
       );
       expect(localStorageRepository.readOrNull).toHaveBeenCalledWith(lockPath);
@@ -535,8 +518,8 @@ describe('LocalStorageCacheRepository', () => {
       expect(order).toEqual(['first-start', 'first-end', 'second-start']);
       expect(firstResult).toBe('first-result');
       expect(secondResult).toBe('second-result');
-      expect(localStorageRepository.write).toHaveBeenCalledWith(
-        expect.stringContaining(`${cachePath}/same-key/.write.lock.`),
+      expect(localStorageRepository.tryCreateExclusive).toHaveBeenCalledWith(
+        `${cachePath}/same-key/.write.lock`,
         expect.any(String),
       );
     });
@@ -600,18 +583,16 @@ describe('LocalStorageCacheRepository', () => {
     });
 
     test('takes over a lock file older than the stale timeout instead of waiting for it to be released', async () => {
-      localStorageRepository.tryHardLinkExclusive
+      let writtenToken: string | undefined;
+      localStorageRepository.tryCreateExclusive
         .mockReturnValueOnce(false)
-        .mockReturnValueOnce(true);
+        .mockImplementationOnce((path: string, content = '') => {
+          writtenToken = content;
+          return true;
+        });
       const now = 1_000_000;
       localStorageRepository.statMtimeMs.mockReturnValue(
         now - PROJECT_CACHE_LOCK_STALE_TIMEOUT_MS,
-      );
-      let writtenToken: string | undefined;
-      localStorageRepository.write.mockImplementation(
-        (_path: string, value: string) => {
-          writtenToken = value;
-        },
       );
       localStorageRepository.readOrNull.mockImplementation(
         () => writtenToken ?? null,
@@ -630,11 +611,11 @@ describe('LocalStorageCacheRepository', () => {
       );
 
       expect(result).toBe('ran-after-takeover');
-      expect(localStorageRepository.tryHardLinkExclusive).toHaveBeenCalledTimes(
+      expect(localStorageRepository.tryCreateExclusive).toHaveBeenCalledTimes(
         2,
       );
-      expect(localStorageRepository.write).toHaveBeenCalledWith(
-        expect.stringContaining(`${lockPath}.`),
+      expect(localStorageRepository.tryCreateExclusive).toHaveBeenCalledWith(
+        lockPath,
         expect.any(String),
       );
       expect(localStorageRepository.readOrNull).toHaveBeenCalledWith(lockPath);
@@ -645,7 +626,7 @@ describe('LocalStorageCacheRepository', () => {
     });
 
     test('rejects with an Error naming the lock and key when the lock cannot be acquired within the acquire timeout', async () => {
-      localStorageRepository.tryHardLinkExclusive.mockReturnValue(false);
+      localStorageRepository.tryCreateExclusive.mockReturnValue(false);
       localStorageRepository.statMtimeMs.mockReturnValue(null);
       const startNow = 2_000_000;
       let nowCallCount = 0;
@@ -682,19 +663,14 @@ describe('LocalStorageCacheRepository', () => {
       const lockFileContents = new Map<string, string>();
       const removeCallPaths: string[] = [];
 
-      localStorageRepository.tryHardLinkExclusive.mockImplementation(
-        (sourcePath: string, path: string) => {
+      localStorageRepository.tryCreateExclusive.mockImplementation(
+        (path: string, content = '') => {
           if (path === lockPath) {
             if (locked) return false;
             locked = true;
           }
-          lockFileContents.set(path, lockFileContents.get(sourcePath) ?? '');
+          lockFileContents.set(path, content);
           return true;
-        },
-      );
-      localStorageRepository.write.mockImplementation(
-        (path: string, value: string) => {
-          lockFileContents.set(path, value);
         },
       );
       localStorageRepository.readOrNull.mockImplementation(

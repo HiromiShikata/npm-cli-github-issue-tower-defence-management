@@ -401,12 +401,6 @@ export class ProjectIssuesCacheRepository {
     fn: (session: ProjectIssuesCacheSession) => Promise<T>,
   ): Promise<T> => fn(this.createSession(projectId));
 
-  write = (
-    projectId: Project['id'],
-    cached: CachedProjectIssues,
-  ): Promise<void> =>
-    this.withLock(projectId, (session) => session.write(cached));
-
   read = async (
     projectId: Project['id'],
   ): Promise<CachedProjectIssues | null> =>

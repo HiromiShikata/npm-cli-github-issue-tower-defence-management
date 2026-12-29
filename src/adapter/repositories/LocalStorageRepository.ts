@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { randomUUID } from 'crypto';
 
 const isErrorWithCode = (err: unknown, code: string): boolean => {
   return (
@@ -40,31 +41,34 @@ export class LocalStorageRepository {
       recursive: true,
     });
   };
-  tryCreateExclusive = (path: string): boolean => {
+  tryCreateExclusive = (path: string, content?: string): boolean => {
+    if (content === undefined) {
+      try {
+        const fileDescriptor = fs.openSync(
+          path,
+          fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY,
+        );
+        fs.closeSync(fileDescriptor);
+        return true;
+      } catch (err) {
+        if (isErrorWithCode(err, 'EEXIST')) {
+          return false;
+        }
+        throw err;
+      }
+    }
+    const tempPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
     try {
-      const fileDescriptor = fs.openSync(
-        path,
-        fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY,
-      );
-      fs.closeSync(fileDescriptor);
+      fs.writeFileSync(tempPath, content, 'utf8');
+      fs.linkSync(tempPath, path);
       return true;
     } catch (err) {
       if (isErrorWithCode(err, 'EEXIST')) {
         return false;
       }
       throw err;
-    }
-  };
-  tryHardLinkExclusive: (sourcePath: string, targetPath: string) => boolean = (
-    sourcePath: string,
-    targetPath: string,
-  ): boolean => {
-    try {
-      fs.linkSync(sourcePath, targetPath);
-      return true;
-    } catch (err) {
-      if (isErrorWithCode(err, 'EEXIST')) return false;
-      throw err;
+    } finally {
+      fs.rmSync(tempPath, { force: true });
     }
   };
   isProcessAlive: (pid: number) => boolean = (pid: number): boolean => {

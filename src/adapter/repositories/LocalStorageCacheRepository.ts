@@ -136,14 +136,10 @@ export class LocalStorageCacheRepository {
     path: string,
     record: Record<string, unknown>,
   ): boolean => {
-    const tempPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
-    this.localStorageRepository.write(tempPath, JSON.stringify(record));
-    const linked = this.localStorageRepository.tryHardLinkExclusive(
-      tempPath,
+    return this.localStorageRepository.tryCreateExclusive(
       path,
+      JSON.stringify(record),
     );
-    this.localStorageRepository.remove(tempPath);
-    return linked;
   };
   private ownerRecord = (token: string): Record<string, unknown> => ({
     token,

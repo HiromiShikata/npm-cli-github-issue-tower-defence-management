@@ -18,14 +18,9 @@ const buildRepository = () => {
     rename: jest.fn(),
     mkdir: jest.fn(),
     remove: jest.fn((path: string) => files.delete(path)),
-    tryCreateExclusive: jest.fn((path: string) => {
+    tryCreateExclusive: jest.fn((path: string, content = '') => {
       if (files.has(path)) return false;
-      files.set(path, '');
-      return true;
-    }),
-    tryHardLinkExclusive: jest.fn((sourcePath: string, targetPath: string) => {
-      if (files.has(targetPath)) return false;
-      files.set(targetPath, files.get(sourcePath) ?? '');
+      files.set(path, content);
       return true;
     }),
     statMtimeMs: jest.fn((path: string) => mtimes.get(path) ?? null),
@@ -46,12 +41,10 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
     const result = await repository.withLock('project-key', async () => 'done');
 
     expect(result).toBe('done');
-    expect(localStorageRepository.tryHardLinkExclusive).toHaveBeenCalled();
+    expect(localStorageRepository.tryCreateExclusive).toHaveBeenCalled();
     const lockPath = './tmp/cache/project-key/.write.lock';
-    const lockWrites = localStorageRepository.write.mock.calls.filter(
-      ([path]) => path !== lockPath,
-    );
-    const record: unknown = JSON.parse(lockWrites[0][1]);
+    const lockCalls = localStorageRepository.tryCreateExclusive.mock.calls;
+    const record: unknown = JSON.parse(lockCalls[0][1]);
     expect(record).toMatchObject({
       pid: process.pid,
       processStartTime: 'start-time',

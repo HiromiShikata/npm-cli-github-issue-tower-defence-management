@@ -263,47 +263,55 @@ describe('LocalStorageRepository', () => {
   });
 
   describe('new process and hard-link primitives', () => {
-    test('creates a hard link and returns true', () => {
-      const mockLinkSync = jest
-        .spyOn(fs, 'linkSync')
-        .mockImplementation(() => undefined);
+    test('writes content to a temporary file, links it, and removes the temporary file', () => {
+      const mockLinkSync = jest.spyOn(fs, 'linkSync').mockImplementation();
+      const mockRmSync = jest.spyOn(fs, 'rmSync').mockImplementation();
 
-      const result = repository.tryHardLinkExclusive(
-        '/tmp/source',
-        '/tmp/target',
-      );
+      const result = repository.tryCreateExclusive('/tmp/target', 'content');
+      const tempPath = mockWriteFileSync.mock.calls[0][0];
 
       expect(result).toBe(true);
-      expect(mockLinkSync).toHaveBeenCalledWith('/tmp/source', '/tmp/target');
+      expect(mockWriteFileSync).toHaveBeenCalledWith(
+        tempPath,
+        'content',
+        'utf8',
+      );
+      expect(mockLinkSync).toHaveBeenCalledWith(tempPath, '/tmp/target');
+      expect(mockRmSync).toHaveBeenCalledWith(tempPath, { force: true });
     });
 
-    test('returns false when the hard-link target already exists', () => {
+    test('returns false on EEXIST from linkSync and removes the temporary file', () => {
       const eexistError = Object.assign(new Error('file already exists'), {
         code: 'EEXIST',
       });
-      jest.spyOn(fs, 'linkSync').mockImplementation(() => {
+      const mockLinkSync = jest.spyOn(fs, 'linkSync').mockImplementation(() => {
         throw eexistError;
       });
+      const mockRmSync = jest.spyOn(fs, 'rmSync').mockImplementation();
 
-      const result = repository.tryHardLinkExclusive(
-        '/tmp/source',
-        '/tmp/target',
-      );
+      const result = repository.tryCreateExclusive('/tmp/target', 'content');
+      const tempPath = mockWriteFileSync.mock.calls[0][0];
 
       expect(result).toBe(false);
+      expect(mockLinkSync).toHaveBeenCalledWith(tempPath, '/tmp/target');
+      expect(mockRmSync).toHaveBeenCalledWith(tempPath, { force: true });
     });
 
-    test('rethrows hard-link errors other than EEXIST', () => {
+    test('rethrows other linkSync errors and removes the temporary file', () => {
       const permissionError = Object.assign(new Error('permission denied'), {
         code: 'EACCES',
       });
-      jest.spyOn(fs, 'linkSync').mockImplementation(() => {
+      const mockLinkSync = jest.spyOn(fs, 'linkSync').mockImplementation(() => {
         throw permissionError;
       });
+      const mockRmSync = jest.spyOn(fs, 'rmSync').mockImplementation();
 
       expect(() =>
-        repository.tryHardLinkExclusive('/tmp/source', '/tmp/target'),
+        repository.tryCreateExclusive('/tmp/target', 'content'),
       ).toThrow(permissionError);
+      const tempPath = mockWriteFileSync.mock.calls[0][0];
+      expect(mockLinkSync).toHaveBeenCalledWith(tempPath, '/tmp/target');
+      expect(mockRmSync).toHaveBeenCalledWith(tempPath, { force: true });
     });
 
     test.each([
