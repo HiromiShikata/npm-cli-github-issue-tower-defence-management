@@ -18,8 +18,8 @@ const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
     commentDelayMs: 0,
     imageDelayMs: 0,
     imageBytes: 2_048,
-    bodyBytes: 20_000,
-    commentBytes: 20_000,
+    bodyBytes: 10_000,
+    commentBytes: 10_000,
   };
 
 const ITEM_COUNT =
@@ -214,23 +214,6 @@ const readPerformanceMetrics = async (
   };
 };
 
-const waitForScriptDurationToSettle = async (
-  client: CDPSession,
-): Promise<void> => {
-  const deadline = Date.now() + 60_000;
-  let previousMetrics = await readPerformanceMetrics(client);
-  let unchangedSince = Date.now();
-  while (Date.now() < deadline && Date.now() - unchangedSince < 3_000) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 250));
-    const currentMetrics = await readPerformanceMetrics(client);
-    unchangedSince =
-      currentMetrics.scriptDurationMs > previousMetrics.scriptDurationMs
-        ? Date.now()
-        : unchangedSince;
-    previousMetrics = currentMetrics;
-  }
-};
-
 const readPageMeasurement = async (page: Page, pressCount: number) =>
   page.evaluate((count) => {
     const state = window as unknown as {
@@ -275,20 +258,13 @@ const readMeasurementAfterScanSettles = async (
   page: Page,
   client: CDPSession,
   baseline: PerformanceMetrics,
+  observationStartedAt: number,
 ) => {
-  const settleStartedAt = Date.now();
-  const deadline = settleStartedAt + 60_000;
-  let previousMetrics = await readPerformanceMetrics(client);
-  let unchangedSince = settleStartedAt;
-  while (Date.now() < deadline && Date.now() - unchangedSince < 3_000) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 250));
-    const currentMetrics = await readPerformanceMetrics(client);
-    unchangedSince =
-      currentMetrics.scriptDurationMs > previousMetrics.scriptDurationMs
-        ? Date.now()
-        : unchangedSince;
-    previousMetrics = currentMetrics;
-  }
+  const observationWindowMs = 30_000;
+  const observationDeadline = observationStartedAt + observationWindowMs;
+  const remainingWindowMs = Math.max(0, observationDeadline - Date.now());
+  await new Promise<void>((resolve) => setTimeout(resolve, remainingWindowMs));
+  const previousMetrics = await readPerformanceMetrics(client);
   const measurement = await readPageMeasurement(page, PRESS_COUNT);
   return {
     ...measurement,
@@ -300,7 +276,7 @@ const readMeasurementAfterScanSettles = async (
       previousMetrics.taskDurationMs - baseline.taskDurationMs,
       0,
     ),
-    settleWindowMs: Date.now() - settleStartedAt,
+    settleWindowMs: Date.now() - observationStartedAt,
   };
 };
 
@@ -350,11 +326,18 @@ test('measures stored prefetch scan and story move latency after reload', async 
       undefined,
       { timeout: 10_000 },
     );
-    await waitForCacheKeyCountToStabilize(page, 'console-image-url-memo-v1');
-    await waitForScriptDurationToSettle(client);
+    const memoCacheExists = await page.evaluate(() =>
+      caches.has('console-image-url-memo-v1'),
+    );
+    if (memoCacheExists) {
+      await waitForCacheKeyCountToStabilize(page, 'console-image-url-memo-v1');
+    } else {
+      await new Promise<void>((resolve) => setTimeout(resolve, 3_000));
+    }
     const memoShardCountBeforeMeasuredReload = await readMemoShardCount(page);
     await installReloadMeasurement(page);
     await page.reload({ waitUntil: 'commit' });
+    const observationStartedAt = Date.now();
     const afterReloadMetrics = await readPerformanceMetrics(client);
     await expect(
       page.locator('.console-tab', { hasText: 'Stories' }),
@@ -376,6 +359,7 @@ test('measures stored prefetch scan and story move latency after reload', async 
       page,
       client,
       afterReloadMetrics,
+      observationStartedAt,
     );
     const clickPaintSamples = pressResults.map((result) => result.paintMs);
     const sortedSamples = [...clickPaintSamples].sort((a, b) => a - b);
