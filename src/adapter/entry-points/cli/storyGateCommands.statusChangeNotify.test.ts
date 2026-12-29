@@ -13,11 +13,22 @@ jest.mock('../../../domain/usecases/storyGate/SpecificationTaskStartUseCase', ()
         projectId: 'project',
         fieldId: 'status-field',
         optionId: 'next',
+        isStatusField: true,
       });
       return { outcome: 'STARTED' };
     }),
   })),
 }));
+
+const realFetch = global.fetch;
+beforeEach(() => {
+  global.fetch = jest.fn((input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    if (url.startsWith('http://127.0.0.1:')) return realFetch(input, init);
+    return Promise.resolve(new Response(JSON.stringify({ data: { repository: { issueOrPullRequest: { state: 'OPEN', projectItems: { nodes: [{ id: 'item', project: { id: 'project', upperStoryField: null, lowerStoryField: null, agentField: { id: 'agent-field', options: [{ id: 'agent', name: 'agent' }] }, statusField: { id: 'status-field', options: [{ id: 'next', name: 'Awaiting Workspace' }] } }, upperStory: null, lowerStory: null, agent: { name: 'agent' }, status: { name: 'Next' } }] } } } } }), { status: 200 }));
+  });
+});
+afterAll(() => { global.fetch = realFetch; });
 
 describe('startSpecificationTask status-change notification', () => {
   it('executes the CLI command and reports the Status write', async () => {
