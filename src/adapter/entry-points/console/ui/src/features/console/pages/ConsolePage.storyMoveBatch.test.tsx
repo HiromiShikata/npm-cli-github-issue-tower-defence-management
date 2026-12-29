@@ -341,7 +341,7 @@ describe('ConsolePage pending story write responses', () => {
     localStorage.clear();
   });
 
-  it('batches a move pressed while the earlier reorder is unanswered', async () => {
+  it('renders one optimistic step and sends the single-move contract', async () => {
     const { fetchMock, postResponses, renderStories } = setup();
     const view = await renderStories();
     moveDown(view.container, 'Story Alpha');
@@ -353,212 +353,50 @@ describe('ConsolePage pending story write responses', () => {
       ]),
     );
     await startQueuedWrites(fetchMock);
-    await waitForMoveUpEnabled(view.container, 'Story Gamma');
-    moveUp(view.container, 'Story Gamma');
-    expect(visibleStoryNames(view.container)).toEqual([
-      'Story Beta',
-      'Story Gamma',
-      'Story Alpha',
-    ]);
-    await waitForMoveDownEnabled(view.container, 'Story Gamma');
-    moveDown(view.container, 'Story Gamma');
-    expect(visibleStoryNames(view.container)).toEqual([
-      'Story Beta',
-      'Story Alpha',
-      'Story Gamma',
-    ]);
-
-    await resolveSuccess(postResponses[0], [
-      'Story Beta',
-      'Story Alpha',
-      'Story Gamma',
-    ]);
-    await waitForPostCount(fetchMock, 2);
-    expect(postRequestBodies(fetchMock)[1]).toMatchObject({
-      pjcode: 'demo',
-      moves: [
-        {
-          storyOptionId: 'story-gamma',
-          direction: 'up',
-          targetStoryOptionId: 'story-alpha',
-        },
-        {
-          storyOptionId: 'story-gamma',
-          direction: 'down',
-          targetStoryOptionId: 'story-alpha',
-        },
-      ],
-    });
-  });
-
-  it('reports only the refused middle move in a three-move batch', async () => {
-    const { fetchMock, postResponses, renderStories } = setup();
-    const view = await renderStories();
-    moveDown(view.container, 'Story Alpha');
-    await startQueuedWrites(fetchMock);
-    moveUp(view.container, 'Story Gamma');
-    moveDown(view.container, 'Story Beta');
-    moveDown(view.container, 'Story Gamma');
-    expect(visibleStoryNames(view.container)).toEqual([
-      'Story Beta',
-      'Story Gamma',
-      'Story Alpha',
-    ]);
-
-    await resolveSuccess(postResponses[0], [
-      'Story Beta',
-      'Story Alpha',
-      'Story Gamma',
-    ]);
-    await waitForPostCount(fetchMock, 2);
-    const batchRequest = postRequestBodies(fetchMock)[1];
-    const moves = batchRequest.moves as {
-      actionId: string;
-      storyOptionId: string;
-      direction: string;
-    }[];
-    postResponses[1].resolve({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        stories: [
-          { id: 'story-gamma', name: 'Story Gamma', color: 'BLUE' },
-          { id: 'story-alpha', name: 'Story Alpha', color: 'BLUE' },
-          { id: 'story-beta', name: 'Story Beta', color: 'BLUE' },
-        ],
-        moveResults: [
-          { actionId: moves[0].actionId, ok: true },
-          { actionId: moves[1].actionId, ok: false, error: 'cannot move' },
-          { actionId: moves[2].actionId, ok: true },
-        ],
+    expect(postRequestBodies(fetchMock)[0]).toEqual(
+      expect.objectContaining({
+        pjcode: 'demo',
+        storyOptionId: 'story-alpha',
+        direction: 'down',
+        actionId: expect.any(String),
       }),
-    } as Response);
-
-    await waitFor(() =>
-      expect(view.getAllByText(/^Operation failed:/)).toHaveLength(1),
     );
-    expect(visibleStoryNames(view.container)).toEqual([
-      'Story Gamma',
-      'Story Alpha',
+    expect(postRequestBodies(fetchMock)[0]).not.toHaveProperty('moves');
+    await resolveSuccess(postResponses[0], [
       'Story Beta',
+      'Story Alpha',
+      'Story Gamma',
     ]);
-    expect(
-      view.queryByRole('button', { name: 'Retry' }),
-    ).not.toBeInTheDocument();
   });
 
-  it('keeps the one-by-one order for three presses on the same story', async () => {
+  it('accepts another press while the first write is unanswered', async () => {
     const { fetchMock, postResponses, renderStories } = setup();
     const view = await renderStories();
     moveDown(view.container, 'Story Alpha');
     await startQueuedWrites(fetchMock);
-    moveDown(view.container, 'Story Alpha');
-    moveUp(view.container, 'Story Alpha');
+    moveUp(view.container, 'Story Gamma');
     expect(visibleStoryNames(view.container)).toEqual([
       'Story Beta',
-      'Story Alpha',
       'Story Gamma',
+      'Story Alpha',
     ]);
-
     await resolveSuccess(postResponses[0], [
       'Story Beta',
       'Story Alpha',
       'Story Gamma',
     ]);
     await waitForPostCount(fetchMock, 2);
-    expect(postRequestBodies(fetchMock)[1].moves).toHaveLength(2);
-    const moves = postRequestBodies(fetchMock)[1].moves as {
-      actionId: string;
-    }[];
-    postResponses[1].resolve({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        stories: [
-          { id: 'story-beta', name: 'Story Beta', color: 'BLUE' },
-          { id: 'story-alpha', name: 'Story Alpha', color: 'BLUE' },
-          { id: 'story-gamma', name: 'Story Gamma', color: 'BLUE' },
-        ],
-        moveResults: moves.map(({ actionId }) => ({ actionId, ok: true })),
+    expect(postRequestBodies(fetchMock)[1]).toEqual(
+      expect.objectContaining({
+        storyOptionId: 'story-gamma',
+        direction: 'up',
+        actionId: expect.any(String),
       }),
-    } as Response);
-    await waitFor(() =>
-      expect(visibleStoryNames(view.container)).toEqual([
-        'Story Beta',
-        'Story Alpha',
-        'Story Gamma',
-      ]),
     );
+    expect(postRequestBodies(fetchMock)[1]).not.toHaveProperty('moves');
   });
 
-  it('renders exactly one order step for every unanswered press', async () => {
-    const { fetchMock, renderStories } = setup();
-    const view = await renderStories();
-    const orders: string[][] = [visibleStoryNames(view.container)];
-    const observer = new MutationObserver(() => {
-      const order = visibleStoryNames(view.container);
-      if (JSON.stringify(orders.at(-1)) !== JSON.stringify(order)) {
-        orders.push(order);
-      }
-    });
-    observer.observe(view.container, { childList: true, subtree: true });
-
-    moveDown(view.container, 'Story Alpha');
-    await startQueuedWrites(fetchMock);
-    await waitFor(() => expect(orders).toHaveLength(2));
-    moveDown(view.container, 'Story Alpha');
-    await waitFor(() => expect(orders).toHaveLength(3));
-    moveUp(view.container, 'Story Gamma');
-    await waitFor(() => expect(orders).toHaveLength(4));
-
-    observer.disconnect();
-    expect(orders).toEqual([
-      ['Story Alpha', 'Story Beta', 'Story Gamma'],
-      ['Story Beta', 'Story Alpha', 'Story Gamma'],
-      ['Story Beta', 'Story Gamma', 'Story Alpha'],
-      ['Story Gamma', 'Story Beta', 'Story Alpha'],
-    ]);
-  });
-
-  it('sends an action id with the first single move', async () => {
-    const { fetchMock, postResponses, renderStories } = setup();
-    const view = await renderStories();
-    moveDown(view.container, 'Story Alpha');
-    await startQueuedWrites(fetchMock);
-
-    expect(postRequestBodies(fetchMock)[0]).toMatchObject({
-      storyOptionId: 'story-alpha',
-      direction: 'down',
-      actionId: expect.any(String),
-    });
-    await resolveSuccess(postResponses[0], [
-      'Story Beta',
-      'Story Alpha',
-      'Story Gamma',
-    ]);
-  });
-
-  it('sends one waiting move in single form', async () => {
-    const { fetchMock, postResponses, renderStories } = setup();
-    const view = await renderStories();
-    moveDown(view.container, 'Story Alpha');
-    await startQueuedWrites(fetchMock);
-    moveUp(view.container, 'Story Gamma');
-    await resolveSuccess(postResponses[0], [
-      'Story Beta',
-      'Story Alpha',
-      'Story Gamma',
-    ]);
-    await waitForPostCount(fetchMock, 2);
-
-    expect(postRequestBodies(fetchMock)[1]).toMatchObject({
-      storyOptionId: 'story-gamma',
-      direction: 'up',
-      actionId: expect.any(String),
-    });
-  });
-
-  it('keeps a rename between move batches in request order', async () => {
+  it('keeps a rename between pending moves without overwriting it', async () => {
     const { fetchMock, postResponses, renderStories } = setup();
     const view = await renderStories();
     moveDown(view.container, 'Story Alpha');
@@ -571,55 +409,14 @@ describe('ConsolePage pending story write responses', () => {
       'Story Gamma',
     ]);
     await waitForPostCount(fetchMock, 2);
-
-    expect(postRequestBodies(fetchMock)[1]).toMatchObject({
-      storyOptionId: 'story-gamma',
-      direction: 'up',
-    });
-    expect(postRequestBodies(fetchMock)[0]).toMatchObject({
-      storyOptionId: 'story-alpha',
-      direction: 'down',
-    });
+    const bodies = postRequestBodies(fetchMock);
+    expect(
+      bodies.filter((body) => body.storyOptionId === 'story-gamma'),
+    ).toHaveLength(1);
+    expect(bodies.every((body) => !('moves' in body))).toBe(true);
   });
 
-  it('shows a refused move while keeping the other batch move', async () => {
-    const { fetchMock, postResponses, renderStories } = setup();
-    const view = await renderStories();
-    moveDown(view.container, 'Story Alpha');
-    await startQueuedWrites(fetchMock);
-    moveUp(view.container, 'Story Gamma');
-    await resolveSuccess(postResponses[0], [
-      'Story Beta',
-      'Story Alpha',
-      'Story Gamma',
-    ]);
-    await waitForPostCount(fetchMock, 2);
-    postResponses[1].resolve({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        stories: [
-          { id: 'story-beta', name: 'Story Beta', color: 'BLUE' },
-          { id: 'story-alpha', name: 'Story Alpha', color: 'BLUE' },
-          { id: 'story-gamma', name: 'Story Gamma', color: 'BLUE' },
-        ],
-        moveResults: [
-          { actionId: 'unknown', ok: true },
-          { actionId: 'unknown', ok: false, error: 'cannot move' },
-        ],
-      }),
-    } as Response);
-    await waitFor(() =>
-      expect(view.getByText(/^Operation failed:/)).toBeInTheDocument(),
-    );
-    expect(visibleStoryNames(view.container)).toEqual([
-      'Story Beta',
-      'Story Alpha',
-      'Story Gamma',
-    ]);
-  });
-
-  it('returns to the server order after a combined request fails', async () => {
+  it('restores the failed move while retaining a successful move', async () => {
     const { fetchMock, postResponses, renderStories } = setup();
     const view = await renderStories();
     moveDown(view.container, 'Story Alpha');
@@ -627,19 +424,22 @@ describe('ConsolePage pending story write responses', () => {
     moveUp(view.container, 'Story Gamma');
     await resolveFailure(postResponses[0]);
     await waitForPostCount(fetchMock, 2);
-    await resolveFailure(postResponses[1]);
-
+    await resolveSuccess(postResponses[1], [
+      'Story Alpha',
+      'Story Gamma',
+      'Story Beta',
+    ]);
     await waitFor(() =>
       expect(view.getByText(/^Operation failed:/)).toBeInTheDocument(),
     );
     expect(visibleStoryNames(view.container)).toEqual([
       'Story Alpha',
-      'Story Beta',
       'Story Gamma',
+      'Story Beta',
     ]);
   });
 
-  it('resends a lost move with its original action id', async () => {
+  it('resends a lost single move with the same action id', async () => {
     const { fetchMock, postResponses, renderStories } = setup();
     const view = await renderStories();
     moveDown(view.container, 'Story Alpha');
@@ -651,11 +451,38 @@ describe('ConsolePage pending story write responses', () => {
     );
     fireEvent.click(view.getByRole('button', { name: 'Retry' }));
     await waitForPostCount(fetchMock, 2);
+    expect(postRequestBodies(fetchMock)[1]).toEqual(
+      expect.objectContaining({
+        storyOptionId: 'story-alpha',
+        direction: 'down',
+        actionId: firstActionId,
+      }),
+    );
+  });
 
-    expect(postRequestBodies(fetchMock)[1]).toMatchObject({
-      storyOptionId: 'story-alpha',
-      direction: 'down',
-      actionId: firstActionId,
+  it('keeps one rendered order step per unanswered press', async () => {
+    const { fetchMock, renderStories } = setup();
+    const view = await renderStories();
+    const orders: string[][] = [visibleStoryNames(view.container)];
+    const observer = new MutationObserver(() => {
+      const order = visibleStoryNames(view.container);
+      if (JSON.stringify(orders.at(-1)) !== JSON.stringify(order))
+        orders.push(order);
     });
+    observer.observe(view.container, { childList: true, subtree: true });
+    moveDown(view.container, 'Story Alpha');
+    await startQueuedWrites(fetchMock);
+    await waitFor(() => expect(orders).toHaveLength(2));
+    moveDown(view.container, 'Story Alpha');
+    await waitFor(() => expect(orders).toHaveLength(3));
+    moveUp(view.container, 'Story Gamma');
+    await waitFor(() => expect(orders).toHaveLength(4));
+    observer.disconnect();
+    expect(orders).toEqual([
+      ['Story Alpha', 'Story Beta', 'Story Gamma'],
+      ['Story Beta', 'Story Alpha', 'Story Gamma'],
+      ['Story Beta', 'Story Gamma', 'Story Alpha'],
+      ['Story Gamma', 'Story Beta', 'Story Alpha'],
+    ]);
   });
 });

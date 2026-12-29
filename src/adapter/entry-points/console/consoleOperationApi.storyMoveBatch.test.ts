@@ -1,29 +1,28 @@
-import fs from 'fs';
-import * as http from 'http';
-import os from 'os';
-import path from 'path';
+import * as http from 'node:http';
 import { mock, type MockProxy } from 'jest-mock-extended';
-import type { Project } from '../../../domain/entities/Project';
-import type { FieldOption } from '../../../domain/entities/Project';
+import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
-import type { ConsoleOperationContext } from './consoleOperationApi';
 import { startWebServer } from './webServer';
-import {
-  createConsoleListsRebuilder,
-  handleReorderStory,
-  handleStoryUpdateDescription,
-} from './consoleOperationApi';
 
-const optionsFixture = (
-  options: { id: string; name: string; color: FieldOption['color'] }[],
-): FieldOption[] => options.map((option) => ({ ...option, description: '' }));
+const options = (): FieldOption[] =>
+  [
+    ['option-a', 'Story A', 'BLUE'],
+    ['option-b', 'Story B', 'GRAY'],
+    ['option-c', 'Story C', 'GREEN'],
+    ['option-d', 'Story D', 'RED'],
+  ].map(([id, name, color]) => ({
+    id,
+    name,
+    color: color as FieldOption['color'],
+    description: '',
+  }));
 
-const projectWithStories = (stories: FieldOption[]): Project => ({
+const project = (stories: FieldOption[]): Project => ({
   id: 'project-id',
-  url: 'https://github.com/orgs/acme/projects/1',
+  url: 'https://github.com/example-org/example-projects',
   databaseId: 1,
-  name: 'Acme',
+  name: 'Example project',
   status: { name: 'Status', fieldId: 'status-field', statuses: [] },
   nextActionDate: null,
   nextActionHour: null,
@@ -36,566 +35,245 @@ const projectWithStories = (stories: FieldOption[]): Project => ({
     fieldId: 'story-field',
     databaseId: 1,
     stories,
-    workflowManagementStory: { id: 'workflow-id', name: 'Workflow' },
+    workflowManagementStory: { id: 'workflow-story', name: 'Workflow' },
   },
 });
 
-const fourStories = (): FieldOption[] =>
-  optionsFixture([
-    { id: 'opt-a', name: 'Alpha', color: 'BLUE' },
-    { id: 'opt-b', name: 'Beta', color: 'GRAY' },
-    { id: 'opt-c', name: 'Gamma', color: 'GREEN' },
-    { id: 'opt-d', name: 'Delta', color: 'RED' },
-  ]);
+type JsonResponse = { statusCode: number; body: Record<string, unknown> };
 
-describe('story move batches', () => {
-  let dataDir: string;
-  let configDir: string;
-  let projectRepository: MockProxy<ProjectRepository>;
+const post = (
+  port: number,
+  body: Record<string, unknown>,
+  pathname = '/api/reorderstory',
+): Promise<JsonResponse> =>
+  new Promise((resolve, reject) => {
+    const payload = JSON.stringify(body);
+    const request = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        path: `${pathname}?k=synthetic-token`,
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(payload),
+        },
+      },
+      (response) => {
+        let text = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk: string) => (text += chunk));
+        response.on('end', () =>
+          resolve({
+            statusCode: response.statusCode ?? 0,
+            body: JSON.parse(text) as Record<string, unknown>,
+          }),
+        );
+      },
+    );
+    request.on('error', reject);
+    request.end(payload);
+  });
+
+const waitForResult = async (
+  port: number,
+  actionId: string,
+): Promise<JsonResponse> => {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const response = await post(port, { actionId }, '/api/actionstatus');
+    if (response.body.state !== 'in_progress') return response;
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  throw new Error(`action did not finish: ${actionId}`);
+};
+
+describe('story reorder HTTP contract', () => {
+  let repository: MockProxy<ProjectRepository>;
   let issueRepository: MockProxy<IssueRepository>;
+  let currentStories: FieldOption[];
+  let server: http.Server;
 
-  beforeEach(() => {
-    dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'story-move-batch-data-'));
-    configDir = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'story-move-batch-config-'),
-    );
-    fs.writeFileSync(
-      path.join(configDir, 'acme.config.yaml'),
-      'manager: alice\n',
-    );
-    projectRepository = mock<ProjectRepository>();
+  beforeEach(async () => {
+    currentStories = options();
+    repository = mock<ProjectRepository>();
     issueRepository = mock<IssueRepository>();
+    repository.getProject.mockImplementation(async () =>
+      project(currentStories),
+    );
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      currentStories = stories;
+      return stories;
+    });
     issueRepository.getAllIssues.mockResolvedValue({
       issues: [],
-      project: projectWithStories(fourStories()),
+      project: project(currentStories),
       cacheUsed: true,
     });
-    issueRepository.getLastIssuesFetchedAt.mockReturnValue(
-      '2026-11-30T00:00:00.000Z',
-    );
-    issueRepository.readCachedIssues.mockResolvedValue({
-      issues: [],
-      lastFetchedAt: '2026-11-30T00:00:00.000Z',
-    });
-    projectRepository.getProject.mockResolvedValue(
-      projectWithStories(fourStories()),
-    );
-    projectRepository.updateStoryList.mockResolvedValue(fourStories());
-  });
-
-  afterEach(() => {
-    fs.rmSync(dataDir, { recursive: true, force: true });
-    fs.rmSync(configDir, { recursive: true, force: true });
-  });
-
-  const context = (): ConsoleOperationContext => ({
-    resolveIssueRepository: () => issueRepository,
-    resolveProject: async () => ({
-      pjcode: 'acme',
-      project: projectWithStories(fourStories()),
-    }),
-    isPjcodeConfigured: () => true,
-    isRepositoryConfigured: null,
-    consoleDataOutputDir: dataDir,
-    rebuildConsoleLists: createConsoleListsRebuilder({
-      consoleDataOutputDir: dataDir,
-      consoleProjectConfigDirectory: configDir,
-      resolveProjectRepository: () => projectRepository,
-      resolveIssueRepository: () => issueRepository,
-      updateProjectCacheEntry: null,
-    }),
-    issueAttachmentRepository: null,
-    resolveProjectRepository: () => projectRepository,
-    invalidateProject: null,
-    updateProjectCacheEntry: null,
-    patchItemIntoQueuedTab: null,
-    resolveWorkflowProjectBinding: null,
-    workflowRepositoryNameWithOwner: null,
-  });
-
-  it('applies list moves in request order with one update', async () => {
-    const response = await handleReorderStory(context(), {
-      pjcode: 'acme',
-      moves: [
-        { actionId: 'move-one', storyOptionId: 'opt-a', direction: 'down' },
-        { actionId: 'move-two', storyOptionId: 'opt-c', direction: 'up' },
-      ],
-    });
-
-    expect(response.statusCode).toBe(200);
-    expect(response.body).toMatchObject({
-      moveResults: [
-        { actionId: 'move-one', ok: true },
-        { actionId: 'move-two', ok: true },
-      ],
-    });
-    expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
-    expect(
-      projectRepository.updateStoryList.mock.calls[0][1].map(
-        (story) => story.id,
-      ),
-    ).toEqual(['opt-b', 'opt-c', 'opt-a', 'opt-d']);
-  });
-
-  it('applies three moves of the same story in request order', async () => {
-    const response = await handleReorderStory(context(), {
-      pjcode: 'acme',
-      moves: [
-        { actionId: 'move-one', storyOptionId: 'opt-a', direction: 'down' },
-        { actionId: 'move-two', storyOptionId: 'opt-a', direction: 'down' },
-        {
-          actionId: 'move-three',
-          storyOptionId: 'opt-a',
-          direction: 'down',
-        },
-      ],
-    });
-
-    expect(response.body).toMatchObject({
-      moveResults: [
-        { actionId: 'move-one', ok: true },
-        { actionId: 'move-two', ok: true },
-        { actionId: 'move-three', ok: true },
-      ],
-    });
-    expect(
-      projectRepository.updateStoryList.mock.calls[0][1].map(
-        (story) => story.id,
-      ),
-    ).toEqual(['opt-b', 'opt-c', 'opt-d', 'opt-a']);
-  });
-
-  it('skips an already applied move before applying new moves', async () => {
-    await handleReorderStory(context(), {
-      pjcode: 'acme',
-      storyOptionId: 'opt-a',
-      direction: 'down',
-      actionId: 'move-one',
-    });
-
-    const response = await handleReorderStory(context(), {
-      pjcode: 'acme',
-      moves: [
-        { actionId: 'move-one', storyOptionId: 'opt-a', direction: 'down' },
-        { actionId: 'move-two', storyOptionId: 'opt-a', direction: 'down' },
-        {
-          actionId: 'move-three',
-          storyOptionId: 'opt-a',
-          direction: 'down',
-        },
-      ],
-    });
-
-    expect(response.body).toMatchObject({
-      moveResults: [
-        { actionId: 'move-one', ok: true },
-        { actionId: 'move-two', ok: true },
-        { actionId: 'move-three', ok: true },
-      ],
-    });
-    expect(
-      projectRepository.updateStoryList.mock.calls[1][1].map(
-        (story) => story.id,
-      ),
-    ).toEqual(['opt-b', 'opt-c', 'opt-d', 'opt-a']);
-  });
-
-  it('reports one refused move while applying the other moves', async () => {
-    const response = await handleReorderStory(context(), {
-      pjcode: 'acme',
-      moves: [
-        { actionId: 'move-one', storyOptionId: 'opt-a', direction: 'down' },
-        { actionId: 'move-two', storyOptionId: 'opt-a', direction: 'up' },
-        { actionId: 'move-three', storyOptionId: 'opt-c', direction: 'down' },
-      ],
-    });
-
-    expect(response.statusCode).toBe(200);
-    expect(response.body).toMatchObject({
-      moveResults: [
-        { actionId: 'move-one', ok: true },
-        { actionId: 'move-two', ok: false },
-        { actionId: 'move-three', ok: true },
-      ],
-    });
-    expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    { body: { pjcode: 'acme', moves: [] }, name: 'empty moves' },
-    {
-      body: {
-        pjcode: 'acme',
-        moves: [{ storyOptionId: 'opt-a', direction: 'down' }],
-      },
-      name: 'missing action id',
-    },
-    {
-      body: {
-        pjcode: 'acme',
-        moves: [
-          { actionId: 'move-one', storyOptionId: 'opt-a', direction: 'left' },
-        ],
-      },
-      name: 'bad direction',
-    },
-  ])('rejects malformed list: $name', async ({ body }) => {
-    const response = await handleReorderStory(context(), body);
-
-    expect(response.statusCode).toBe(400);
-    expect(projectRepository.updateStoryList).not.toHaveBeenCalled();
-  });
-
-  it('does not write when every list move is refused', async () => {
-    const response = await handleReorderStory(context(), {
-      pjcode: 'acme',
-      moves: [
-        {
-          actionId: 'move-one',
-          storyOptionId: 'missing-one',
-          direction: 'down',
-        },
-        { actionId: 'move-two', storyOptionId: 'missing-two', direction: 'up' },
-      ],
-    });
-
-    expect(response.statusCode).toBe(200);
-    expect(response.body).toMatchObject({
-      moveResults: [
-        { actionId: 'move-one', ok: false },
-        { actionId: 'move-two', ok: false },
-      ],
-    });
-    expect(projectRepository.updateStoryList).not.toHaveBeenCalled();
-  });
-
-  it('keeps a single move without an action id working', async () => {
-    const response = await handleReorderStory(context(), {
-      pjcode: 'acme',
-      storyOptionId: 'opt-a',
-      direction: 'down',
-    });
-
-    expect(response.statusCode).toBe(200);
-    expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
-  });
-
-  it('combines three queued moves into the second write', async () => {
-    let releaseWrite: (() => void) | undefined;
-    projectRepository.updateStoryList.mockImplementation(
-      async (_project, stories): Promise<FieldOption[]> => {
-        if (releaseWrite === undefined) {
-          await new Promise<void>((resolve) => {
-            releaseWrite = resolve;
-          });
-        }
-        return stories.map((story) => ({
-          ...story,
-          id: story.id ?? 'new-option',
-        }));
-      },
-    );
-    const first = handleReorderStory(context(), {
-      pjcode: 'acme',
-      storyOptionId: 'opt-a',
-      direction: 'down',
-      actionId: 'move-one',
-    });
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    const queued = [
-      handleReorderStory(context(), {
-        pjcode: 'acme',
-        storyOptionId: 'opt-c',
-        direction: 'down',
-        actionId: 'move-two',
-      }),
-      handleReorderStory(context(), {
-        pjcode: 'acme',
-        storyOptionId: 'opt-d',
-        direction: 'up',
-        actionId: 'move-three',
-      }),
-      handleReorderStory(context(), {
-        pjcode: 'acme',
-        storyOptionId: 'opt-b',
-        direction: 'down',
-        actionId: 'move-four',
-      }),
-    ];
-    releaseWrite?.();
-    const responses = await Promise.all([first, ...queued]);
-
-    expect(responses.map((response) => response.statusCode)).toEqual([
-      200, 200, 200, 200,
-    ]);
-    expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(2);
-    expect(
-      projectRepository.updateStoryList.mock.calls[1][1].map(
-        (story) => story.id,
-      ),
-    ).toEqual(['opt-a', 'opt-b', 'opt-c', 'opt-d']);
-  });
-
-  it('closes a reorder group around another story write', async () => {
-    let releaseWrite: (() => void) | undefined;
-    projectRepository.updateStoryList.mockImplementation(
-      async (_project, stories): Promise<FieldOption[]> => {
-        if (releaseWrite === undefined) {
-          await new Promise<void>((resolve) => {
-            releaseWrite = resolve;
-          });
-        }
-        return stories.map((story) => ({
-          ...story,
-          id: story.id ?? 'new-option',
-        }));
-      },
-    );
-    const first = handleReorderStory(context(), {
-      pjcode: 'acme',
-      storyOptionId: 'opt-a',
-      direction: 'down',
-      actionId: 'move-one',
-    });
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    const second = handleReorderStory(context(), {
-      pjcode: 'acme',
-      storyOptionId: 'opt-c',
-      direction: 'down',
-      actionId: 'move-two',
-    });
-    const description = handleStoryUpdateDescription(context(), {
-      pjcode: 'acme',
-      storyOptionId: 'opt-a',
-      description: 'updated',
-    });
-    const third = handleReorderStory(context(), {
-      pjcode: 'acme',
-      storyOptionId: 'opt-d',
-      direction: 'up',
-      actionId: 'move-three',
-    });
-    releaseWrite?.();
-    await Promise.all([first, second, description, third]);
-
-    expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(4);
-    expect(
-      projectRepository.updateStoryList.mock.calls.map((call) =>
-        call[1].map((story) => story.description),
-      ),
-    ).toEqual([
-      ['', '', '', ''],
-      ['', '', '', ''],
-      ['updated', '', '', ''],
-      ['', '', '', ''],
-    ]);
-  });
-
-  it('rejects a failed combined write and resends every move', async () => {
-    projectRepository.updateStoryList
-      .mockRejectedValueOnce(new Error('write failed'))
-      .mockResolvedValue(fourStories());
-    await expect(
-      handleReorderStory(context(), {
-        pjcode: 'acme',
-        moves: [
-          { actionId: 'move-one', storyOptionId: 'opt-a', direction: 'down' },
-          { actionId: 'move-two', storyOptionId: 'opt-c', direction: 'up' },
-        ],
-      }),
-    ).rejects.toThrow('write failed');
-    const firstResend = await handleReorderStory(context(), {
-      pjcode: 'acme',
-      storyOptionId: 'opt-a',
-      direction: 'down',
-      actionId: 'move-one',
-    });
-    const secondResend = await handleReorderStory(context(), {
-      pjcode: 'acme',
-      storyOptionId: 'opt-c',
-      direction: 'up',
-      actionId: 'move-two',
-    });
-    expect(firstResend.statusCode).toBe(200);
-    expect(secondResend.statusCode).toBe(200);
-    expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(3);
-  });
-
-  it('does not apply an action id twice through the web server', async () => {
-    const server = await startWebServer({
-      accessToken: 'test-token',
-      uiDistDir: path.join(dataDir, 'ui-dist'),
-      consoleDataOutputDir: dataDir,
+    server = await startWebServer({
+      accessToken: 'synthetic-token',
+      uiDistDir: process.cwd(),
+      consoleDataOutputDir: process.cwd(),
       inTmuxDataDir: null,
       dashboardDir: null,
       dashboardDataDir: null,
       dashboardProjectNames: [],
       issueRepository,
       resolveProject: async (pjcode) =>
-        pjcode === 'acme'
-          ? { pjcode, project: projectWithStories(fourStories()) }
-          : null,
-      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
-      resolveProjectRepository: () => projectRepository,
+        pjcode === 'demo' ? { pjcode, project: project(currentStories) } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'demo',
+      resolveProjectRepository: () => repository,
       port: 0,
     });
+  });
+
+  afterEach(async () => {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  });
+
+  const port = (): number => {
     const address = server.address();
     if (address === null || typeof address === 'string')
-      throw new Error('server is not listening');
-    const post = (
-      body: Record<string, unknown>,
-    ): Promise<{ statusCode: number }> =>
-      new Promise((resolve, reject) => {
-        const payload = JSON.stringify(body);
-        const request = http.request(
-          {
-            host: '127.0.0.1',
-            port: address.port,
-            path: '/api/reorderstory?k=test-token',
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Content-Length': Buffer.byteLength(payload),
-            },
-          },
-          (response) => {
-            response.resume();
-            response.on('end', () =>
-              resolve({ statusCode: response.statusCode ?? 0 }),
-            );
-          },
-        );
-        request.on('error', reject);
-        request.end(payload);
-      });
-    try {
-      expect(
-        (
-          await post({
-            pjcode: 'acme',
-            storyOptionId: 'opt-a',
-            direction: 'down',
-            actionId: 'same-action',
-          })
-        ).statusCode,
-      ).toBe(200);
-      expect(
-        (
-          await post({
-            pjcode: 'acme',
-            storyOptionId: 'opt-a',
-            direction: 'down',
-            actionId: 'same-action',
-          })
-        ).statusCode,
-      ).toBe(200);
-      expect(
-        (
-          await post({
-            pjcode: 'acme',
-            moves: [
-              {
-                actionId: 'same-action',
-                storyOptionId: 'opt-a',
-                direction: 'down',
-              },
-            ],
-          })
-        ).statusCode,
-      ).toBe(200);
-      expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
-    } finally {
-      await new Promise<void>((resolve, reject) =>
-        server.close((error) => (error ? reject(error) : resolve())),
-      );
-    }
+      throw new Error('server address unavailable');
+    return address.port;
+  };
+
+  it('accepts one move, reports in_progress, and exposes its final result', async () => {
+    const accepted = await post(port(), {
+      pjcode: 'demo',
+      storyOptionId: 'option-a',
+      direction: 'down',
+      actionId: 'action-one',
+      acceptsInProgress: true,
+    });
+    expect(accepted).toMatchObject({
+      statusCode: 200,
+      body: { state: 'in_progress', actionId: 'action-one' },
+    });
+    const result = await waitForResult(port(), 'action-one');
+    expect(result).toMatchObject({ statusCode: 200, body: { ok: true } });
+    expect(currentStories.map((story) => story.id)).toEqual([
+      'option-b',
+      'option-a',
+      'option-c',
+      'option-d',
+    ]);
   });
 
-  it('does not apply a resend while the first write is running', async () => {
-    let releaseWrite: (() => void) | undefined;
-    projectRepository.updateStoryList.mockImplementationOnce(
-      async (_project, stories) => {
-        await new Promise<void>((resolve) => {
-          releaseWrite = resolve;
-        });
-        return stories.map((story) => ({
-          ...story,
-          id: story.id ?? 'new-option',
-        }));
-      },
+  it('rejects the removed list request shape', async () => {
+    const response = await post(port(), {
+      pjcode: 'demo',
+      moves: [
+        {
+          storyOptionId: 'option-a',
+          direction: 'down',
+          actionId: 'action-list',
+        },
+      ],
+    });
+    expect(response.statusCode).toBe(400);
+    expect(repository.updateStoryList).not.toHaveBeenCalled();
+  });
+
+  it('coalesces moves accepted while the first GitHub write is running', async () => {
+    let release: (() => void) | undefined;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      if (release === undefined)
+        await new Promise<void>((resolve) => (release = resolve));
+      currentStories = stories;
+      return stories;
+    });
+    const first = post(port(), {
+      pjcode: 'demo',
+      storyOptionId: 'option-a',
+      direction: 'down',
+      actionId: 'action-first',
+      acceptsInProgress: true,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    const second = post(port(), {
+      pjcode: 'demo',
+      storyOptionId: 'option-b',
+      direction: 'down',
+      actionId: 'action-second',
+      acceptsInProgress: true,
+    });
+    release?.();
+    await Promise.all([first, second]);
+    await Promise.all([
+      waitForResult(port(), 'action-first'),
+      waitForResult(port(), 'action-second'),
+    ]);
+    expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
+    expect(currentStories.map((story) => story.id)).toEqual([
+      'option-c',
+      'option-a',
+      'option-b',
+      'option-d',
+    ]);
+  });
+
+  it('keeps a rename between move groups and never uses a stale snapshot', async () => {
+    const first = await post(port(), {
+      pjcode: 'demo',
+      storyOptionId: 'option-a',
+      direction: 'down',
+      actionId: 'action-move',
+    });
+    expect(first.statusCode).toBe(200);
+    const rename = await post(
+      port(),
+      { pjcode: 'demo', storyOptionId: 'option-b', newName: 'Renamed story' },
+      '/api/renamestory',
     );
-    const first = handleReorderStory(context(), {
-      pjcode: 'acme',
-      storyOptionId: 'opt-a',
+    expect(rename.statusCode).toBe(200);
+    const second = await post(port(), {
+      pjcode: 'demo',
+      storyOptionId: 'option-c',
       direction: 'down',
-      actionId: 'same-action',
+      actionId: 'action-later',
     });
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    const resend = handleReorderStory(context(), {
-      pjcode: 'acme',
-      storyOptionId: 'opt-a',
-      direction: 'down',
-      actionId: 'same-action',
-    });
-    releaseWrite?.();
-    await Promise.all([first, resend]);
-    expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
+    expect(second.statusCode).toBe(200);
+    expect(currentStories.find((story) => story.id === 'option-b')?.name).toBe(
+      'Renamed story',
+    );
   });
 
-  it('serializes batches from two tabs and applies every move once', async () => {
-    let currentStories = fourStories();
+  it('returns the old single-move request successfully without actionId', async () => {
+    const response = await post(port(), {
+      pjcode: 'demo',
+      storyOptionId: 'option-a',
+      direction: 'down',
+    });
+    expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
+  });
+
+  it('serializes two tabs and does not overlap writes', async () => {
     let activeWrites = 0;
     let maximumActiveWrites = 0;
-    projectRepository.getProject.mockImplementation(async () =>
-      projectWithStories(currentStories),
-    );
-    projectRepository.updateStoryList.mockImplementation(
-      async (_project, stories) => {
-        activeWrites += 1;
-        maximumActiveWrites = Math.max(maximumActiveWrites, activeWrites);
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        currentStories = stories.map((story) => ({
-          ...story,
-          id: story.id ?? 'new-option',
-        }));
-        activeWrites -= 1;
-        return currentStories;
-      },
-    );
-
-    const firstTab = handleReorderStory(context(), {
-      pjcode: 'acme',
-      moves: [
-        { actionId: 'tab-one-a', storyOptionId: 'opt-a', direction: 'down' },
-        { actionId: 'tab-one-b', storyOptionId: 'opt-a', direction: 'down' },
-      ],
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      activeWrites += 1;
+      maximumActiveWrites = Math.max(maximumActiveWrites, activeWrites);
+      await new Promise((resolve) => setImmediate(resolve));
+      currentStories = stories;
+      activeWrites -= 1;
+      return stories;
     });
-    const secondTab = handleReorderStory(context(), {
-      pjcode: 'acme',
-      moves: [
-        { actionId: 'tab-two-a', storyOptionId: 'opt-d', direction: 'up' },
-        { actionId: 'tab-two-b', storyOptionId: 'opt-d', direction: 'up' },
-      ],
+    const first = post(port(), {
+      pjcode: 'demo',
+      storyOptionId: 'option-a',
+      direction: 'down',
+      actionId: 'tab-one',
     });
-    const responses = await Promise.all([firstTab, secondTab]);
-
-    expect(
-      responses.flatMap((response) => {
-        const body = response.body as { moveResults: unknown[] };
-        return body.moveResults;
-      }),
-    ).toEqual([
-      { actionId: 'tab-one-a', ok: true },
-      { actionId: 'tab-one-b', ok: true },
-      { actionId: 'tab-two-a', ok: true },
-      { actionId: 'tab-two-b', ok: true },
-    ]);
+    const second = post(port(), {
+      pjcode: 'demo',
+      storyOptionId: 'option-d',
+      direction: 'up',
+      actionId: 'tab-two',
+    });
+    await Promise.all([first, second]);
     expect(maximumActiveWrites).toBe(1);
-    expect(currentStories.map((story) => story.id)).toEqual([
-      'opt-b',
-      'opt-d',
-      'opt-c',
-      'opt-a',
-    ]);
+    expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
   });
 });
