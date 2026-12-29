@@ -9,24 +9,22 @@ import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interf
 const issueUrl = 'https://github.com/example/repo/issues/1';
 
 jest.mock('../../../domain/usecases/ProcessInboundMessagesUseCase', () => ({
-  ProcessInboundMessagesUseCase: jest
-    .fn()
-    .mockImplementation(
-      (dependencies: {
-        issueStatusRepository?: {
-          updateIssueStatus: (url: string, status: string) => Promise<void>;
-        };
-      }) => ({
-        execute: jest.fn(async () => {
-          if (dependencies.issueStatusRepository !== undefined)
-            await dependencies.issueStatusRepository.updateIssueStatus(
-              issueUrl,
-              'Awaiting Workspace',
-            );
-          return { outcomes: [], triageUsages: [] };
-        }),
+  ProcessInboundMessagesUseCase: jest.fn().mockImplementation(
+    (dependencies: {
+      issueStatusRepository?: {
+        updateIssueStatus: (url: string, status: string) => Promise<void>;
+      };
+    }) => ({
+      execute: jest.fn(async () => {
+        if (dependencies.issueStatusRepository !== undefined)
+          await dependencies.issueStatusRepository.updateIssueStatus(
+            issueUrl,
+            'Awaiting Workspace',
+          );
+        return { outcomes: [], triageUsages: [] };
       }),
-    ),
+    }),
+  ),
 }));
 jest.mock('../../../domain/usecases/ServeInboundMessagesUseCase', () => ({
   ServeInboundMessagesUseCase: jest

@@ -7,52 +7,48 @@ import YAML from 'yaml';
 const issueUrl = 'https://github.com/example/repo/issues/1';
 
 jest.mock('../../../domain/usecases/WakeInboundRecordedIssuesUseCase', () => ({
-  WakeInboundRecordedIssuesUseCase: jest
-    .fn()
-    .mockImplementation(
-      (dependencies: {
-        issueRepository: {
-          updateStatus: (...args: unknown[]) => Promise<void>;
-        };
-      }) => ({
-        execute: jest.fn(async () => {
-          await dependencies.issueRepository.updateStatus(
-            {
-              id: 'project',
-              status: {
-                fieldId: 'status-field',
-                statuses: [{ id: 'next', name: 'Next' }],
-              },
+  WakeInboundRecordedIssuesUseCase: jest.fn().mockImplementation(
+    (dependencies: {
+      issueRepository: {
+        updateStatus: (...args: unknown[]) => Promise<void>;
+      };
+    }) => ({
+      execute: jest.fn(async () => {
+        await dependencies.issueRepository.updateStatus(
+          {
+            id: 'project',
+            status: {
+              fieldId: 'status-field',
+              statuses: [{ id: 'next', name: 'Next' }],
             },
-            { itemId: 'item', url: issueUrl },
-            'next',
-          );
-          return { woken: [], skipped: [], failed: [] };
-        }),
+          },
+          { itemId: 'item', url: issueUrl },
+          'next',
+        );
+        return { woken: [], skipped: [], failed: [] };
       }),
-    ),
+    }),
+  ),
 }));
 jest.mock(
   '../../../domain/usecases/RunInboundInterimReplyTimerUseCase',
   () => ({
-    RunInboundInterimReplyTimerUseCase: jest
-      .fn()
-      .mockImplementation(
-        (dependencies: {
-          issueStatusRepository?: {
-            updateIssueStatus: (url: string, status: string) => Promise<void>;
-          };
-        }) => ({
-          execute: jest.fn(async () => {
-            if (dependencies.issueStatusRepository !== undefined)
-              await dependencies.issueStatusRepository.updateIssueStatus(
-                issueUrl,
-                'Awaiting Workspace',
-              );
-            return { woken: [], removed: [], retained: [], failed: [] };
-          }),
+    RunInboundInterimReplyTimerUseCase: jest.fn().mockImplementation(
+      (dependencies: {
+        issueStatusRepository?: {
+          updateIssueStatus: (url: string, status: string) => Promise<void>;
+        };
+      }) => ({
+        execute: jest.fn(async () => {
+          if (dependencies.issueStatusRepository !== undefined)
+            await dependencies.issueStatusRepository.updateIssueStatus(
+              issueUrl,
+              'Awaiting Workspace',
+            );
+          return { woken: [], removed: [], retained: [], failed: [] };
         }),
-      ),
+      }),
+    ),
   }),
 );
 jest.mock('../../repositories/GraphqlProjectRepository', () => ({
