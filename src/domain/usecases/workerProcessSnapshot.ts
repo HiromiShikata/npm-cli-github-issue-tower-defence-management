@@ -1,7 +1,10 @@
 import { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
 
 export type WorkerProcessListingResult =
-  'checkCommandMatched' | 'awLauncherListed' | 'notListed';
+  | 'checkCommandMatched'
+  | 'awLauncherListed'
+  | 'notListed'
+  | 'notEmulated';
 
 export type WorkerProcessSnapshot = {
   findWorker: (issueUrl: string) => Promise<WorkerProcessListingResult>;
@@ -209,7 +212,7 @@ export const createWorkerProcessSnapshot = (
     findWorker: async (
       issueUrl: string,
     ): Promise<WorkerProcessListingResult> => {
-      if (!parsed || !SAFE_URL.test(issueUrl)) return 'notListed';
+      if (!parsed || !SAFE_URL.test(issueUrl)) return 'notEmulated';
       const compiledPatterns = parsed.patterns.map((entry) => {
         const pattern = resolvePattern(
           entry.pattern,
@@ -224,7 +227,7 @@ export const createWorkerProcessSnapshot = (
           return null;
         }
       });
-      if (compiledPatterns.some((entry) => entry === null)) return 'notListed';
+      if (compiledPatterns.some((entry) => entry === null)) return 'notEmulated';
       const usablePatterns = compiledPatterns.filter(
         (entry): entry is CompiledPattern => entry !== null,
       );
@@ -241,10 +244,10 @@ export const createWorkerProcessSnapshot = (
         (entry) =>
           entry.kind === 'local' && entry.regularExpression.test(localCommand),
       );
-      if (localSelfMatches || remoteSelfMatches) return 'notListed';
+      if (localSelfMatches || remoteSelfMatches) return 'notEmulated';
 
       const localListing = await readListing('ps', ['-ww', '-eo', 'args=']);
-      if (localListing === null) return 'notListed';
+      if (localListing === null) return 'notEmulated';
       const compiledLocalPatterns = usablePatterns.filter(
         (entry): entry is LocalPattern & CompiledPattern =>
           entry.kind === 'local',
@@ -270,7 +273,7 @@ export const createWorkerProcessSnapshot = (
             return 'checkCommandMatched';
           }
         } else {
-          return 'notListed';
+          return 'notEmulated';
         }
       }
       if (isAwLauncherListed(localListing, issueUrl)) {

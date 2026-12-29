@@ -68,6 +68,12 @@ const countRunningProcesses = async (
     preparationIssues.map(async (issue) => {
       const listingResult = await snapshot.findWorker(issue.url);
       if (listingResult === 'checkCommandMatched') return true;
+      if (
+        listingResult === 'notListed' ||
+        listingResult === 'awLauncherListed'
+      ) {
+        return false;
+      }
       const { exitCode } = await localCommandRunner.runCommand('sh', [
         '-c',
         resolvedTemplate,
