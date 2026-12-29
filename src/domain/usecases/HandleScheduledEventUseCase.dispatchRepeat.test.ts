@@ -936,4 +936,35 @@ describe('HandleScheduledEventUseCase dispatch repeat', () => {
       revertStartedWhileFirstLaunchPending: true,
     });
   });
+
+  it('tells the concurrent orphan revert which issue is still in flight', async () => {
+    const firstLaunchGate = deferred();
+    const awaitingIssue = buildIssue({
+      url: issueUrlFor(44),
+      number: 44,
+      status: AWAITING_WORKSPACE_STATUS_NAME,
+      agent: 'chore',
+    });
+    const harness = buildHarness({
+      issues: [awaitingIssue],
+      launchScript: (launchIndex) =>
+        launchIndex === 0
+          ? { ...NO_EFFECT_LAUNCH, gate: firstLaunchGate.promise }
+          : NO_EFFECT_LAUNCH,
+    });
+    const runPromise = harness.useCase.run(buildRunInput());
+
+    await advanceUntil(
+      harness.clock,
+      () => harness.mocks.revertOrphaned.run.mock.calls.length > 0,
+    );
+    expect(harness.mocks.revertOrphaned.run).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inFlightIssueUrls: expect.arrayContaining([awaitingIssue.url]),
+      }),
+    );
+
+    firstLaunchGate.release();
+    await runVirtual(harness.clock, runPromise);
+  });
 });

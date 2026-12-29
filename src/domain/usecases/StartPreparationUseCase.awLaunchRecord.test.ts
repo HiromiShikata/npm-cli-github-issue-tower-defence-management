@@ -11,7 +11,10 @@ import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner
 import type { ProjectRepository } from './adapter-interfaces/ProjectRepository';
 import type { TakeOwnershipSpawnRepository } from './adapter-interfaces/TakeOwnershipSpawnRepository';
 import type { WorkerLaunchRecordRepository } from './adapter-interfaces/WorkerLaunchRecordRepository';
-import { StartPreparationUseCase } from './StartPreparationUseCase';
+import {
+  StartPreparationUseCase,
+  WorkerLaunchHostPorts,
+} from './StartPreparationUseCase';
 
 type Mocked<T> = jest.Mocked<T> & jest.MockedObject<T>;
 
@@ -96,6 +99,7 @@ export const parameters = {
 export const createHarness = (
   exitCodes: number[],
   _workerHostName = 'unknown host',
+  workerLaunchHostAdmission: WorkerLaunchHostPorts | null = null,
 ) => {
   const issues = [issue(1), issue(2)];
   const issueRepository: MockProxy<IssueRepository> = mock<IssueRepository>();
@@ -192,7 +196,7 @@ export const createHarness = (
       undefined,
       undefined,
       'test-host',
-      undefined,
+      workerLaunchHostAdmission,
       workerLaunchRecordRepository,
     ),
   };
@@ -240,5 +244,34 @@ describe('StartPreparationUseCase aw launch records', () => {
     expect(
       harness.workerLaunchRecordRepository.settleRecord.mock.calls,
     ).toEqual([]);
+  });
+
+  it('records the selected launch host and boot ID before spawning aw', async () => {
+    const hostAdmission: WorkerLaunchHostPorts = {
+      selector: {
+        select: async () => ({
+          launchHost: 'remote-a',
+          launchHostBootId: 'boot-remote-a',
+          refusals: [],
+        }),
+      },
+      lock: { acquire: async () => () => undefined },
+      pauseStore: { pausedHostNames: () => [], pause: () => undefined },
+    };
+    const harness = createHarness([0], 'unknown host', hostAdmission);
+
+    await harness.useCase.run({
+      ...parameters,
+      onlyIssueUrls: new Set(['https://github.com/user/repo/issues/1']),
+    });
+
+    expect(
+      harness.workerLaunchRecordRepository.createRecord,
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hostName: 'remote-a',
+        hostBootId: 'boot-remote-a',
+      }),
+    );
   });
 });

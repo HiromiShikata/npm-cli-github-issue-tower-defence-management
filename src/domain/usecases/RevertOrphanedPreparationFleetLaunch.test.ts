@@ -393,6 +393,33 @@ describe('RevertOrphanedPreparationUseCase with fleet launch records', () => {
     expect(harness.commandRunnerCalls.value).toBe(1);
   });
 
+  it('searches a record-less launch on the local host and every remote host', async () => {
+    const harness = createHarness([]);
+    harness.hostStates.set('local', reachable());
+    harness.hostStates.set(RUNNING_HOST.name, reachable());
+    harness.hostStates.set(OTHER_HOST.name, reachable());
+
+    await runRevert(harness);
+
+    expect(harness.hostReadCount.value).toBe(HOSTS.length + 1);
+    expect(harness.statusWrites).toEqual([
+      { issueUrl: ISSUE_URL, statusId: AWAITING_WORKSPACE_ID },
+    ]);
+  });
+
+  it('leaves a record-less launch unchanged when any searched host is unreadable', async () => {
+    const harness = createHarness([]);
+    harness.hostStates.set('local', reachable());
+    harness.hostStates.set(RUNNING_HOST.name, reachable());
+    harness.hostStates.set(OTHER_HOST.name, unreachable);
+
+    await runRevert(harness);
+
+    expect(harness.hostReadCount.value).toBe(HOSTS.length + 1);
+    expect(harness.statusWrites).toEqual([]);
+    expect(harness.comments).toEqual([]);
+  });
+
   it('changes no status and restarts nothing when the host cannot be reached over ssh', async () => {
     const harness = createHarness([record()]);
     harness.hostStates.set(RUNNING_HOST.name, unreachable);
@@ -444,6 +471,41 @@ describe('RevertOrphanedPreparationUseCase with fleet launch records', () => {
       harness.comments.some((body) => body.startsWith(REJECTION_PREFIX)),
     ).toBe(false);
   });
+
+  it.each([['admission-waiting', null, null]] as const)(
+    'does not count a %s launch when worker hosts are passed',
+    async (_name, endReason, exitCode) => {
+      const harness = createHarness([record()]);
+      harness.hostStates.set(
+        RUNNING_HOST.name,
+        reachable(
+          endReason === null
+            ? { runningIssueUrls: [ISSUE_URL] }
+            : {
+                launches: [
+                  awLaunch({
+                    endedAt: '2027-01-15T07:55:00Z',
+                    endReason,
+                    exitCode,
+                  }),
+                ],
+              },
+        ),
+      );
+
+      await runRevert(harness);
+
+      expect(harness.statusWrites).toEqual([
+        { issueUrl: ISSUE_URL, statusId: AWAITING_WORKSPACE_ID },
+      ]);
+      expect(
+        harness.comments.some((body) => body.startsWith(REJECTION_PREFIX)),
+      ).toBe(false);
+      expect(harness.records.get('launch-1')?.settlement).toBe(
+        endReason === null ? null : 'fleetInterrupted',
+      );
+    },
+  );
 
   it('counts a task-caused worker failure toward Failed Preparation at the threshold', async () => {
     const harness = createHarness([record()]);
@@ -545,7 +607,10 @@ describe('RevertOrphanedPreparationUseCase with fleet launch records', () => {
 
   it('checks the local host even when the worker host list is empty', async () => {
     const harness = createHarness([]);
-    harness.hostStates.set('local', reachable({ runningIssueUrls: [ISSUE_URL] }));
+    harness.hostStates.set(
+      'local',
+      reachable({ runningIssueUrls: [ISSUE_URL] }),
+    );
 
     await harness.useCase.run({
       projectUrl: PROJECT_URL,
