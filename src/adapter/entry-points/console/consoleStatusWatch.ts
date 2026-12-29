@@ -46,7 +46,7 @@ const parseItems = (
       return [];
     const content = item.content;
     if (!isRecord(content) || typeof content.html_url !== 'string') return [];
-    const fields =
+    const fields: unknown[] =
       'fields' in item && Array.isArray(item.fields) ? item.fields : [];
     const field = fields.find(
       (value: unknown) =>
@@ -131,17 +131,18 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
           );
         }
         const fieldsBody: unknown = await fieldsResponse.json();
-        const field = Array.isArray(fieldsBody)
-          ? fieldsBody.find(
-              (value) =>
-                typeof value === 'object' &&
-                value !== null &&
-                'node_id' in value &&
-                value.node_id === target.statusFieldId &&
-                'id' in value &&
-                typeof value.id === 'number',
-            )
-          : undefined;
+        const candidates: unknown[] = Array.isArray(fieldsBody)
+          ? fieldsBody
+          : [];
+        const field = candidates.find(
+          (value) =>
+            typeof value === 'object' &&
+            value !== null &&
+            'node_id' in value &&
+            value.node_id === target.statusFieldId &&
+            'id' in value &&
+            typeof value.id === 'number',
+        );
         if (
           field === undefined ||
           typeof field !== 'object' ||

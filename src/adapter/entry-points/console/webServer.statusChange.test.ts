@@ -204,7 +204,9 @@ describe('web server status change endpoint', () => {
         new Error('getProject must not be called'),
       );
       const statusWatchFetch = jest.fn(async (input: string | URL | Request) =>
-        String(input).includes('/fields?')
+        (input instanceof Request ? input.url : input.toString()).includes(
+          '/fields?',
+        )
           ? new Response(
               JSON.stringify([
                 { id: 12, node_id: 'status-field', name: 'Status' },

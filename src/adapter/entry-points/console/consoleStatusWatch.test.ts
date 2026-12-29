@@ -75,7 +75,7 @@ describe('console status watch', () => {
         listPjcodes: () => ['acme'],
         resolveWatchTarget: async () => ({
           projectUrl: `https://github.com/${ownerKind}/${owner}/projects/1`,
-          statusFieldId: 'node-status',
+          statusFieldId: 'status-id',
           token: 'token',
         }),
         fetch,
@@ -113,10 +113,11 @@ describe('console status watch', () => {
           },
         ]),
       );
-    const { deps } = createDeps({ listPjcodes: () => ['acme'] });
+    const { deps, setNow } = createDeps({ listPjcodes: () => ['acme'] });
     deps.fetch = fetch;
     const watch = createConsoleStatusWatch(deps);
     await watch.tick();
+    setNow(60_000);
     await watch.tick();
     expect(fetch.mock.calls[0][0]).toBe(
       'https://api.github.com/orgs/acme/projectsV2/1/fields?per_page=100',
@@ -511,7 +512,7 @@ describe('console status watch', () => {
       'https://github.com/acme/repo/issues/2',
     ]);
     expect(deps.rewriteLists).toHaveBeenCalledWith('acme');
-    expect(deps.rewriteLists).toHaveBeenCalledWith('globex');
+    expect(deps.rewriteLists).not.toHaveBeenCalledWith('globex');
   });
 
   it('does not request or write when there is no cache', async () => {
