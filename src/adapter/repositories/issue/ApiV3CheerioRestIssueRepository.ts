@@ -174,6 +174,7 @@ type RequiredCheckNamesDiskCache = {
   fetchedAtMs: number;
   names: string[];
   isReadComplete?: boolean;
+  isBranchDetailNotFound?: boolean;
 };
 
 function isRequiredCheckNamesDiskCache(
@@ -280,6 +281,7 @@ type CiContextNode =
 type RequiredCheckNamesRead = {
   names: string[];
   isReadComplete: boolean;
+  isBranchDetailNotFound: boolean;
 };
 
 type CommitCiContextsRead = {
@@ -3204,9 +3206,31 @@ export class ApiV3CheerioRestIssueRepository
     };
   };
 
+  private warnIfBranchDetailNotFoundDecidesCiGate = (
+    owner: string,
+    repo: string,
+    branch: string,
+    requiredChecks: RequiredCheckNamesRead,
+    ciContexts: CommitCiContextsRead,
+  ): void => {
+    if (
+      requiredChecks.isBranchDetailNotFound &&
+      ciContexts.contexts.length === 0
+    ) {
+      console.warn(
+        `ApiV3CheerioRestIssueRepository: branch detail is not readable for ${owner}/${repo}/${branch}, treating the branch CI status as unknown, so the pull request is rejected.`,
+      );
+    }
+  };
+
   private readonly requiredCheckNamesCache = new Map<
     string,
-    { fetchedAtMs: number; names: string[]; isReadComplete: boolean }
+    {
+      fetchedAtMs: number;
+      names: string[];
+      isReadComplete: boolean;
+      isBranchDetailNotFound: boolean;
+    }
   >();
 
   private requiredCheckNamesDiskCacheKey = (
@@ -3446,6 +3470,7 @@ export class ApiV3CheerioRestIssueRepository
       return {
         names: inMemoryCached.names,
         isReadComplete: inMemoryCached.isReadComplete,
+        isBranchDetailNotFound: inMemoryCached.isBranchDetailNotFound,
       };
     }
 
@@ -3461,6 +3486,7 @@ export class ApiV3CheerioRestIssueRepository
         const diskRead: RequiredCheckNamesRead = {
           names: diskCacheRaw.names,
           isReadComplete: diskCacheRaw.isReadComplete === true,
+          isBranchDetailNotFound: diskCacheRaw.isBranchDetailNotFound === true,
         };
         this.requiredCheckNamesCache.set(inMemoryCacheKey, {
           fetchedAtMs: diskCacheRaw.fetchedAtMs,
@@ -3475,6 +3501,7 @@ export class ApiV3CheerioRestIssueRepository
     const branchSegment = encodeURIComponent(branch);
     const requiredCheckNamesSet = new Set<string>();
     let isRequiredCheckNamesReadComplete = true;
+    let isBranchDetailNotFound = false;
 
     const rulesUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/rules/branches/${branchSegment}?per_page=100`;
     const rulesResponse = await this.fetchReadWithRateLimitRetry(
@@ -3531,9 +3558,7 @@ export class ApiV3CheerioRestIssueRepository
     if (!branchResponse.ok) {
       isRequiredCheckNamesReadComplete = false;
       if (branchResponse.status === 404) {
-        console.warn(
-          `ApiV3CheerioRestIssueRepository: branch detail is not readable for ${owner}/${repo}/${branch}, treating the branch CI status as unknown, so the pull request is rejected.`,
-        );
+        isBranchDetailNotFound = true;
       }
     }
     if (branchResponse.ok) {
@@ -3563,6 +3588,7 @@ export class ApiV3CheerioRestIssueRepository
     const read: RequiredCheckNamesRead = {
       names,
       isReadComplete: isRequiredCheckNamesReadComplete,
+      isBranchDetailNotFound,
     };
     await this.localStorageCacheRepository.setSingle(diskCacheKey, {
       fetchedAtMs: nowMs,
@@ -4133,10 +4159,21 @@ export class ApiV3CheerioRestIssueRepository
           repo,
           slimPullRequest.baseRefName,
         )
-      : { names: [], isReadComplete: false };
+      : {
+          names: [],
+          isReadComplete: false,
+          isBranchDetailNotFound: false,
+        };
     const ciContexts: CommitCiContextsRead = slimPullRequest.headRefOid
       ? await this.getCommitCiContexts(owner, repo, slimPullRequest.headRefOid)
       : { contexts: [], isReadComplete: false };
+    this.warnIfBranchDetailNotFoundDecidesCiGate(
+      owner,
+      repo,
+      slimPullRequest.baseRefName ?? '',
+      requiredChecks,
+      ciContexts,
+    );
     const isCiAbsentFromRepository = false;
     return this.computePrStatus(
       slimPullRequest.url,
@@ -5111,6 +5148,13 @@ export class ApiV3CheerioRestIssueRepository
       owner,
       repo,
       pullRequest.head.sha,
+    );
+    this.warnIfBranchDetailNotFoundDecidesCiGate(
+      owner,
+      repo,
+      pullRequest.base.ref,
+      requiredChecks,
+      ciContexts,
     );
     const isCiAbsentFromRepository = await this.isCiAbsentFromRepository(
       owner,
