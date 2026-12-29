@@ -72,11 +72,12 @@ describe('useConsoleTabData reopen with a cached revision equal to the server re
       }),
     })) as unknown as typeof fetch;
 
-    const { result } = renderHook(() => useConsoleTabData('acme'));
+    renderHook(() => useConsoleTabData('acme'));
 
-    await waitFor(() => expect(result.current.lastRefreshedAt).not.toBeNull());
-    expect(setPreferredItemUrls).toHaveBeenLastCalledWith(
-      items.map((value) => value.url),
+    await waitFor(() =>
+      expect(setPreferredItemUrls).toHaveBeenCalledWith(
+        items.map((value) => value.url),
+      ),
     );
   });
 });

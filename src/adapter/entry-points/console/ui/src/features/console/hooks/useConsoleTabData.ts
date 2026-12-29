@@ -646,6 +646,9 @@ export const useConsoleTabData = (
         stored.revision,
       );
       if (outcome === 'published') reportHydration('published', true);
+      sharedConsoleImagePrefetcher.setPreferredItemUrls(
+        awaitingOwnerItemUrls(stored),
+      );
       for (const tab of CONSOLE_TABS) {
         const storedTab = stored.tabs[tab.name];
         if (storedTab === undefined) continue;
@@ -679,17 +682,16 @@ export const useConsoleTabData = (
         writeConsoleLastRefreshAt(activeProjectCode, Date.now());
         setError(null);
         const hasNewRevision = previousRevision !== applied.stored.revision;
-        const hasChangedData = applied.changedTabs.length > 0 || hasNewRevision;
-        sharedConsoleImagePrefetcher.setPreferredItemUrls(
-          Array.from(
-            new Set([
-              ...awaitingOwnerItemUrls(applied.stored),
-              ...(hasChangedData
-                ? updatedItemUrlsSince(applied.stored, previousSnapshots)
-                : []),
-            ]),
-          ),
-        );
+        if (applied.changedTabs.length > 0 || hasNewRevision) {
+          sharedConsoleImagePrefetcher.setPreferredItemUrls(
+            Array.from(
+              new Set([
+                ...awaitingOwnerItemUrls(applied.stored),
+                ...updatedItemUrlsSince(applied.stored, previousSnapshots),
+              ]),
+            ),
+          );
+        }
         if (applied.changedTabs.length > 0) {
           prefetchRevision(applied.stored, applied.changedTabs);
         } else if (hasNewRevision) {
