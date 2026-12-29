@@ -59,12 +59,19 @@ export class RevertOrphanedWaitConditionUseCase {
           issue.nextActionHour !== null),
     );
 
+    const failures: { issueUrl: string; error: unknown }[] = [];
     for (const issue of waitConditionIssues) {
-      const isOrphaned = await isOrphanedWorkerProcess(
-        issue,
-        this.localCommandRunner,
-        params,
-      );
+      let isOrphaned: boolean;
+      try {
+        isOrphaned = await isOrphanedWorkerProcess(
+          issue,
+          this.localCommandRunner,
+          params,
+        );
+      } catch (error) {
+        failures.push({ issueUrl: issue.url, error });
+        continue;
+      }
       if (!isOrphaned) {
         continue;
       }
@@ -102,6 +109,12 @@ export class RevertOrphanedWaitConditionUseCase {
         () => new Date(),
         this.sleep,
         null,
+      );
+    }
+    if (failures.length > 0) {
+      throw new AggregateError(
+        failures.map((f) => f.error),
+        `RevertOrphanedWaitConditionUseCase: could not judge ${failures.length} issue(s) this run: ${failures.map((f) => `${f.issueUrl} (${f.error instanceof Error ? f.error.message : String(f.error)})`).join(', ')}`,
       );
     }
   };
