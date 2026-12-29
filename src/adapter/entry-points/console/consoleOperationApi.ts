@@ -5492,9 +5492,11 @@ export const handleProjectMaxPreparingUpdate = async (
           project,
           count,
         );
-        return isQueuedRateLimitWriteResult(result)
-          ? { statusCode: 200, body: result }
-          : ok();
+        if (isQueuedRateLimitWriteResult(result)) {
+          return { statusCode: 200, body: result };
+        }
+        projectSettingsReadCountByUrl.set(project.url, count);
+        return ok();
       },
     );
   } catch (error) {
