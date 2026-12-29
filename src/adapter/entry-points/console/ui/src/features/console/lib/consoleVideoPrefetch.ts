@@ -79,6 +79,9 @@ const acceptVideoResponse = (
   response: Response,
   download: VideoDownload,
 ): void => {
+  if (response.status !== 200 && response.status !== 206) {
+    throw new Error(`Video response status ${response.status}`);
+  }
   download.responses += 1;
   download.contentType =
     response.headers.get('content-type') ?? download.contentType;
@@ -127,6 +130,7 @@ const downloadVideo = async (
 ): Promise<void> => {
   const whenImagesIdle =
     dependencies.whenImagesIdle ?? (() => Promise.resolve());
+  const isImagesIdle = dependencies.isImagesIdle ?? (() => true);
   const storeAssembledVideo =
     dependencies.storeAssembledVideo ?? storeAssembledVideoCopy;
   const download: VideoDownload = {
@@ -140,7 +144,12 @@ const downloadVideo = async (
   while (retryAfterForeground) {
     retryAfterForeground = false;
     await whenImagesIdle();
-    const release = await waitForBackgroundSlot(gate);
+    let release = await waitForBackgroundSlot(gate);
+    while (!isImagesIdle()) {
+      release();
+      await whenImagesIdle();
+      release = await waitForBackgroundSlot(gate);
+    }
     const controller = new AbortController();
     let foregroundStarted = false;
     let completed = false;
