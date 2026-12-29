@@ -1,8 +1,6 @@
-import { loadMermaidFrameDocument } from './mermaidFrameDocumentLoader';
-import { MERMAID_FRAME_SOURCE } from './mermaidFrameSource';
+import { MERMAID_FRAME_SCRIPT_URL } from './mermaidFrameDocumentLoader';
 
 export const MERMAID_FRAME_PRELOAD_DELAY_MS = 2000;
-export const MERMAID_FRAME_PRELOAD_TITLE = 'Mermaid frame preload';
 
 export type MermaidFramePreloadEnvironment = {
   document: Document;
@@ -15,23 +13,14 @@ export const preloadMermaidFrame = ({
   isOnline,
   schedule,
 }: MermaidFramePreloadEnvironment): void => {
+  void document;
   const preload = (): void => {
     if (!isOnline()) {
       return;
     }
-    void loadMermaidFrameDocument();
-    if (document.querySelector('.console-mermaid') !== null) {
-      schedule(preload, MERMAID_FRAME_PRELOAD_DELAY_MS);
-      return;
-    }
-    const frame = document.createElement('iframe');
-    frame.setAttribute('sandbox', 'allow-scripts');
-    frame.setAttribute('src', MERMAID_FRAME_SOURCE);
-    frame.setAttribute('title', MERMAID_FRAME_PRELOAD_TITLE);
-    frame.setAttribute('aria-hidden', 'true');
-    frame.tabIndex = -1;
-    frame.hidden = true;
-    document.body.appendChild(frame);
+    void fetch(MERMAID_FRAME_SCRIPT_URL).catch((cause: unknown) => {
+      console.warn('Loading the Mermaid frame script failed:', cause);
+    });
   };
   schedule(preload, MERMAID_FRAME_PRELOAD_DELAY_MS);
 };
