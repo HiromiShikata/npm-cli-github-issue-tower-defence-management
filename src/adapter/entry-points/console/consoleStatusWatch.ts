@@ -175,7 +175,7 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
           headers['if-none-match'] = tag;
         const requestUrl: string = next.includes('?')
           ? next
-          : `${next}?q=${encodeURIComponent(`status:${statuses.map((status) => `"${status}"`).join(',')}`)}&fields=${String(fieldId)}&per_page=100`;
+          : `${next}/items?q=${encodeURIComponent(`status:${statuses.map((status) => `"${status}"`).join(',')}`)}&fields=${String(fieldId)}&per_page=100`;
         const response: Response = await deps.fetch(requestUrl, { headers });
         requests++;
         if (response.status === 304) {

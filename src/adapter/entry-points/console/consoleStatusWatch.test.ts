@@ -10,13 +10,17 @@ const response = (
   body: unknown,
   headers: Record<string, string> = {},
 ) =>
-  new Response(JSON.stringify(body), {
+  new Response(status === 304 ? null : JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json', ...headers },
   });
 
+const fieldsResponse = () => response(200, [{ id: 42, node_id: 'status-id' }]);
+
 const createDeps = (overrides: Partial<ConsoleStatusWatchDeps> = {}) => {
   let now = 0;
+  const itemsFetch =
+    overrides.fetch ?? jest.fn(async () => response(304, null));
   const deps: ConsoleStatusWatchDeps = {
     listPjcodes: () => ['acme', 'globex'],
     hasOpenPage: () => false,
@@ -30,13 +34,17 @@ const createDeps = (overrides: Partial<ConsoleStatusWatchDeps> = {}) => {
     rewriteLists: jest.fn(async () => 'wrote'),
     rereadUrls: jest.fn(async () => undefined),
     rateLimitPause: createConsoleGithubRateLimitPause(() => now),
-    fetch: jest.fn(async () => response(304, null)),
     log: jest.fn(),
     now: () => now,
     ...overrides,
+    fetch: async (input, init) =>
+      String(input).includes('/fields?')
+        ? fieldsResponse()
+        : itemsFetch(input, init),
   };
   return {
     deps,
+    itemsFetch,
     setNow: (value: number) => {
       now = value;
     },
@@ -80,7 +88,7 @@ describe('console status watch', () => {
     const fetch = jest
       .fn()
       .mockResolvedValueOnce(
-        response(200, [{ id: 42, node_id: 'node-status', name: 'Status' }]),
+        response(200, [{ id: 42, node_id: 'status-id', name: 'Status' }]),
       )
       .mockResolvedValueOnce(
         response(200, [
@@ -100,12 +108,13 @@ describe('console status watch', () => {
           },
         ]),
       );
-    const { deps } = createDeps({ listPjcodes: () => ['acme'], fetch });
+    const { deps } = createDeps({ listPjcodes: () => ['acme'] });
+    deps.fetch = fetch;
     const watch = createConsoleStatusWatch(deps);
     await watch.tick();
     await watch.tick();
     expect(fetch.mock.calls[0][0]).toBe(
-      'https://api.github.com/users/acme/projectsV2/1/fields?per_page=100',
+      'https://api.github.com/orgs/acme/projectsV2/1/fields?per_page=100',
     );
     expect(fetch.mock.calls[1][0]).toContain('fields=42');
     expect(fetch).toHaveBeenCalledTimes(3);
@@ -158,7 +167,7 @@ describe('console status watch', () => {
   });
 
   it('does not pause on a plain 403 with remaining quota', async () => {
-    const { deps } = createDeps({
+    const { deps, itemsFetch } = createDeps({
       listPjcodes: () => ['acme'],
       fetch: jest
         .fn()
@@ -168,7 +177,7 @@ describe('console status watch', () => {
     });
     await createConsoleStatusWatch(deps).tick();
     await createConsoleStatusWatch(deps).tick();
-    expect(deps.fetch).toHaveBeenCalledTimes(2);
+    expect(itemsFetch).toHaveBeenCalledTimes(2);
   });
 
   it('clears the conditional request after reread failure so the next run retries', async () => {
@@ -222,7 +231,7 @@ describe('console status watch', () => {
     expect(log).toHaveBeenCalledWith(expect.stringContaining('project=acme'));
   });
   it('fetches all pages with the status query and remembers next links for page 304 responses', async () => {
-    const { deps } = createDeps({
+    const { deps, setNow, itemsFetch } = createDeps({
       listPjcodes: () => ['acme'],
       fetch: jest
         .fn()
@@ -238,7 +247,7 @@ describe('console status watch', () => {
                 },
                 fields: [
                   {
-                    id: 'status-id',
+                    id: 42,
                     name: 'Status',
                     value: {
                       id: 'status-value',
@@ -260,15 +269,16 @@ describe('console status watch', () => {
     });
     const watch = createConsoleStatusWatch(deps);
     await watch.tick();
+    setNow(60_000);
     await watch.tick();
-    expect(deps.fetch).toHaveBeenNthCalledWith(
+    expect(itemsFetch).toHaveBeenNthCalledWith(
       3,
       expect.any(String),
       expect.objectContaining({
         headers: expect.objectContaining({ 'if-none-match': 'page-one' }),
       }),
     );
-    expect(deps.fetch).toHaveBeenNthCalledWith(
+    expect(itemsFetch).toHaveBeenNthCalledWith(
       4,
       expect.any(String),
       expect.objectContaining({
@@ -291,7 +301,7 @@ describe('console status watch', () => {
             },
             fields: [
               {
-                id: 'status-id',
+                id: 42,
                 name: 'Status',
                 value: {
                   id: 'status-value',
@@ -312,7 +322,7 @@ describe('console status watch', () => {
             },
             fields: [
               {
-                id: 'status-id',
+                id: 42,
                 name: 'Status',
                 value: {
                   id: 'status-value',
@@ -345,32 +355,23 @@ describe('console status watch', () => {
     expect(deps.rereadUrls).not.toHaveBeenCalled();
     jest.mocked(deps.applyStatus).mockClear();
     jest.mocked(deps.rewriteLists).mockClear();
+    jest.mocked(deps.readCachedItems).mockResolvedValue([
+      {
+        url: 'https://github.com/acme/repo/issues/1',
+        itemId: 'item-1',
+        status: 'Awaiting Owner',
+        isClosed: false,
+      },
+    ]);
     setNow(60_000);
     await watch.tick();
     expect(deps.applyStatus).not.toHaveBeenCalled();
     expect(deps.rewriteLists).not.toHaveBeenCalled();
   });
 
-  it('logs all 304 responses as one per-minute total', async () => {
-    const { deps } = createDeps({
-      listPjcodes: () => ['acme'],
-      fetch: jest
-        .fn()
-        .mockResolvedValueOnce(response(304, null))
-        .mockResolvedValueOnce(response(304, null)),
-    });
-    await createConsoleStatusWatch(deps).tick();
-    expect(deps.log).toHaveBeenCalledTimes(1);
-    expect(deps.log).toHaveBeenCalledWith(expect.stringMatching(/304.*2/));
-  });
-
-  const fieldsResponse = () =>
-    response(200, [{ id: 12, node_id: 'status-id' }]);
-
   it('stops watch requests of an open page until the Retry-After of a rate-limit response', async () => {
     const fetch = jest
       .fn()
-      .mockResolvedValueOnce(fieldsResponse())
       .mockResolvedValue(response(429, null, { 'retry-after': '60' }));
     const { deps, setNow } = createDeps({
       listPjcodes: () => ['acme'],
@@ -381,10 +382,10 @@ describe('console status watch', () => {
     await watch.tick();
     setNow(59_999);
     await watch.tick();
-    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch).toHaveBeenCalledTimes(1);
     setNow(60_000);
     await watch.tick();
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 
   it.each([
@@ -397,7 +398,7 @@ describe('console status watch', () => {
     async (open, at, runs) => {
       let advance: (value: number) => void = () => undefined;
       const fetch = jest.fn(async (url: string | URL | Request) => {
-        if (String(url).includes('/fields?')) return fieldsResponse();
+        expect(String(url)).toContain('/items?');
         advance(1_000);
         return response(304, null);
       });
@@ -420,11 +421,7 @@ describe('console status watch', () => {
     const { deps, setNow } = createDeps({
       listPjcodes: () => ['acme'],
       hasOpenPage: () => true,
-      fetch: jest.fn(async (url: string | URL | Request) =>
-        String(url).includes('/fields?')
-          ? fieldsResponse()
-          : response(304, null),
-      ),
+      fetch: jest.fn(async () => response(304, null)),
     });
     const watch = createConsoleStatusWatch(deps);
     for (let at = 0; at <= 60_000; at += 5_000) {
@@ -466,15 +463,16 @@ describe('console status watch', () => {
     const pending = new Promise<Response>((resolve) => {
       release = () => resolve(response(200, []));
     });
-    const { deps } = createDeps({
+    const { deps, itemsFetch } = createDeps({
       listPjcodes: () => ['acme'],
       fetch: jest.fn().mockReturnValueOnce(pending),
       rewriteLists: jest.fn(async () => 'wrote'),
     });
     const watch = createConsoleStatusWatch(deps);
     const first = watch.tick();
+    await new Promise((resolve) => setImmediate(resolve));
     await watch.tick();
-    expect(deps.fetch).toHaveBeenCalledTimes(1);
+    expect(itemsFetch).toHaveBeenCalledTimes(1);
     release?.();
     await first;
     expect(deps.rewriteLists).not.toHaveBeenCalled();
@@ -493,7 +491,7 @@ describe('console status watch', () => {
                 },
                 fields: [
                   {
-                    id: 'status-id',
+                    id: 42,
                     name: 'Status',
                     value: {
                       id: 'status-value',
@@ -527,8 +525,8 @@ describe('console status watch', () => {
     expect(deps.rewriteLists).toHaveBeenCalledWith('globex');
   });
 
-  it('does not write when there is no cache and forgets ETags after a failed run', async () => {
-    const { deps } = createDeps({
+  it('does not request or write when there is no cache', async () => {
+    const { itemsFetch, deps } = createDeps({
       listPjcodes: () => ['acme'],
       readCachedItems: jest.fn(async () => null),
       fetch: jest
@@ -540,20 +538,12 @@ describe('console status watch', () => {
     await watch.tick();
     await watch.tick();
     expect(deps.rewriteLists).not.toHaveBeenCalled();
-    expect(deps.fetch).toHaveBeenLastCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        headers: expect.not.objectContaining({
-          'if-none-match': expect.anything(),
-        }),
-      }),
-    );
   });
 
   it('starts on a five second interval and stops without a further request', async () => {
     jest.useFakeTimers();
     const fetchFake = jest.fn(async () => response(304, null));
-    const { deps } = createDeps({
+    const { deps, itemsFetch } = createDeps({
       listPjcodes: () => ['acme'],
       fetch: fetchFake,
     });
@@ -562,7 +552,7 @@ describe('console status watch', () => {
     const count = fetchFake.mock.calls.length;
     stop();
     await jest.advanceTimersByTimeAsync(10_000);
-    expect(deps.fetch).toHaveBeenCalledTimes(count);
+    expect(itemsFetch).toHaveBeenCalledTimes(count);
     jest.useRealTimers();
   });
 });

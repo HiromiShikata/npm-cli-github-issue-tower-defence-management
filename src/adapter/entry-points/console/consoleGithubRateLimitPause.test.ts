@@ -21,7 +21,10 @@ describe('console GitHub rate-limit pause', () => {
     let now = 1_700_000_000_000;
     const pause = createConsoleGithubRateLimitPause(() => now);
     pause.recordFailure('acme', {
-      response: { headers: new Headers({ 'retry-after': '30' }) },
+      response: {
+        status: 429,
+        headers: new Headers({ 'retry-after': '30' }),
+      },
     });
     expect(pause.isPaused('acme')).toBe(true);
     now += 30_001;
@@ -33,6 +36,7 @@ describe('console GitHub rate-limit pause', () => {
     const pause = createConsoleGithubRateLimitPause(() => now);
     pause.recordFailure('acme', {
       response: {
+        status: 403,
         headers: new Headers({
           'x-ratelimit-remaining': '0',
           'x-ratelimit-reset': String((now + 30_000) / 1000),
@@ -42,6 +46,7 @@ describe('console GitHub rate-limit pause', () => {
     expect(pause.isPaused('acme')).toBe(true);
     pause.recordFailure('globex', {
       response: {
+        status: 403,
         headers: new Headers({
           'x-ratelimit-remaining': '10',
           'x-ratelimit-reset': String((now + 30_000) / 1000),
@@ -49,5 +54,14 @@ describe('console GitHub rate-limit pause', () => {
       },
     });
     expect(pause.isPaused('globex')).toBe(false);
+  });
+
+  it('pauses on a rate-limit response handed over directly by the watch', () => {
+    const pause = createConsoleGithubRateLimitPause(() => 0);
+    pause.recordFailure(
+      'acme',
+      new Response(null, { status: 429, headers: { 'retry-after': '30' } }),
+    );
+    expect(pause.isPaused('acme')).toBe(true);
   });
 });

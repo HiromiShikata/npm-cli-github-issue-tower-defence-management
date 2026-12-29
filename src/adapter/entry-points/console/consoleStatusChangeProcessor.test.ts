@@ -114,7 +114,7 @@ describe('createConsoleStatusChangeProcessor', () => {
         ['https://github.com/acme/repo/issues/1'],
         'watch',
       ),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
     expect(deps.writeIssue).not.toHaveBeenCalled();
     expect(deps.rewriteLists).not.toHaveBeenCalled();
     expect(deps.log).toHaveBeenCalledWith(
