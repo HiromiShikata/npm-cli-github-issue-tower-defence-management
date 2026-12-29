@@ -31,13 +31,14 @@ export const ConsoleStoryReorderableList = (props: ConsoleStoryListProps) => {
           targetStoryOptionId,
         };
         addOptimisticStoryWrite(write);
+        await waitForNextPaint();
         const written = props.onReorderStory(
           storyOptionId,
           direction,
           targetStoryOptionId,
         );
         written.then(resolve, reject);
-        await Promise.allSettled([written, waitForNextPaint()]);
+        await written;
       });
     });
 
