@@ -54,7 +54,7 @@ export interface InboundTaskRepository {
     senderAddress: string,
   ): Promise<CandidateTask[]>;
   searchOpenTasksRecordingCounterpartyKeys?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     keys: readonly CounterpartyKey[],
     ownDomains: readonly string[],
   ): Promise<CounterpartyRecordTask[]>;

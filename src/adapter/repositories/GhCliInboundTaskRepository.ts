@@ -944,7 +944,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   }
 
   async searchOpenTasksRecordingCounterpartyKeys(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     keys: readonly CounterpartyKey[],
     ownDomains: readonly string[],
   ): Promise<CounterpartyRecordTask[]> {
@@ -963,11 +963,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       ),
     ];
     if (terms.length === 0) return [];
-    const items = await this.searchOpenTasksByAnyTerm(
-      taskRepository,
-      terms,
-      100,
-    );
+    const items = await this.searchOpenTasksByAnyTerm(searchScope, terms, 100);
     const result: CounterpartyRecordTask[] = [];
     for (const item of items) {
       if (item.state !== 'open') continue;
@@ -1762,16 +1758,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   }
 
   private async searchOpenTasksByAnyTerm(
-    searchScope: InboundTaskSearchScope | string,
+    searchScope: InboundTaskSearchScope,
     searchTexts: string[],
     perPage: number,
   ): Promise<SearchItem[]> {
     const terms = searchTexts.map(searchTermOf).filter((term) => term !== '');
     if (terms.length === 0) return [];
-    const qualifier =
-      typeof searchScope === 'string'
-        ? `repo:${searchScope}`
-        : projectSearchQualifierOf(searchScope.projectUrl);
+    const qualifier = projectSearchQualifierOf(searchScope.projectUrl);
     const prefix = `${qualifier} is:issue is:open (`;
     const items: SearchItem[] = [];
     const seenUrls = new Set<string>();

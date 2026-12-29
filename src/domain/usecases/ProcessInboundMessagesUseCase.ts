@@ -1863,7 +1863,10 @@ export class ProcessInboundMessagesUseCase {
       this.dependencies.taskRepository
         .searchOpenTasksRecordingCounterpartyKeys !== undefined
         ? await this.dependencies.taskRepository.searchOpenTasksRecordingCounterpartyKeys(
-            project.taskRepository,
+            {
+              taskRepository: project.taskRepository,
+              projectUrl: project.projectUrl,
+            },
             counterpartyKeys,
             ownMailboxDomains,
           )
