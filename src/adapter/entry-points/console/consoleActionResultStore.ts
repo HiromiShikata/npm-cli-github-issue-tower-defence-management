@@ -70,6 +70,19 @@ const actionResultsFileIdentity = (filePath: string): string => {
   return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
 };
 
+const logActionResultsFileError = (error: unknown): void => {
+  const errorCode =
+    error !== null && typeof error === 'object' && 'code' in error
+      ? error.code
+      : null;
+  if (errorCode !== 'ENOENT' && errorCode !== 'ENOTDIR') {
+    console.error(
+      '[consoleActionResultStore] failed to inspect action results',
+      error,
+    );
+  }
+};
+
 const cacheWrittenActionResults = (
   filePath: string,
   temporaryFileIdentity: string | null,
@@ -85,7 +98,8 @@ const cacheWrittenActionResults = (
       return;
     const parsed: unknown = JSON.parse(contents);
     actionResultsFileCache = { filePath, identity, parsed, parseError: null };
-  } catch {
+  } catch (error) {
+    logActionResultsFileError(error);
     actionResultsFileCache = null;
   }
 };
@@ -93,7 +107,8 @@ const cacheWrittenActionResults = (
 const optionalActionResultsFileIdentity = (filePath: string): string | null => {
   try {
     return actionResultsFileIdentity(filePath);
-  } catch {
+  } catch (error) {
+    logActionResultsFileError(error);
     return null;
   }
 };
@@ -103,7 +118,8 @@ const readActionResultsFile = (consoleDataOutputDir: string): unknown => {
   let identity: string | null = null;
   try {
     identity = actionResultsFileIdentity(filePath);
-  } catch {
+  } catch (error) {
+    logActionResultsFileError(error);
     actionResultsFileCache = null;
   }
   if (
@@ -117,7 +133,7 @@ const readActionResultsFile = (consoleDataOutputDir: string): unknown => {
         actionResultsFileCache.parseError,
       );
     }
-    return structuredClone(actionResultsFileCache.parsed);
+    return actionResultsFileCache.parsed;
   }
   actionResultsFileCache = null;
   let contents: string;
@@ -136,7 +152,7 @@ const readActionResultsFile = (consoleDataOutputDir: string): unknown => {
     if (identity !== null) {
       actionResultsFileCache = { filePath, identity, parsed, parseError: null };
     }
-    return structuredClone(parsed);
+    return parsed;
   } catch (error) {
     if (identity !== null) {
       actionResultsFileCache = {
@@ -179,7 +195,7 @@ export const readConsoleActionRecords = (
       isPendingIntent(value) ||
       nowMs - value.recordedAtMs <= ACTION_RESULT_RETENTION_MS
     ) {
-      records[actionId] = value;
+      records[actionId] = { ...value, body: { ...value.body } };
     }
   }
   return records;
@@ -199,7 +215,8 @@ export const readRawConsoleActionRecords = (
   if (!isRecord(parsed)) return {};
   const records: Record<string, ConsoleActionRecord> = {};
   for (const [actionId, value] of Object.entries(parsed)) {
-    if (isConsoleActionRecord(value)) records[actionId] = value;
+    if (isConsoleActionRecord(value))
+      records[actionId] = { ...value, body: { ...value.body } };
   }
   return records;
 };
