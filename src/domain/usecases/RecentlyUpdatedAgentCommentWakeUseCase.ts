@@ -38,6 +38,7 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
     string,
     number
   >();
+  private hasReadBoard = false;
 
   constructor(
     readonly dependencies: {
@@ -77,6 +78,21 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
     if (board === null) return;
     const startedMs = nowMs();
     const issueUrls = new Set<string>();
+    if (!this.hasReadBoard) {
+      for (const issue of board.issues) {
+        if (
+          !issue.isClosed &&
+          !issue.isPr &&
+          issue.dependedIssueUrls.length === 0 &&
+          agentCommentWakeTargetStatusNamesOf(board.project).includes(
+            issue.status ?? '',
+          )
+        ) {
+          issueUrls.add(issue.url);
+        }
+      }
+      this.hasReadBoard = true;
+    }
     for (const [url, notBeforeMs] of this.retryNotBeforeMsByPendingIssueUrl) {
       if (notBeforeMs <= startedMs) issueUrls.add(url);
     }

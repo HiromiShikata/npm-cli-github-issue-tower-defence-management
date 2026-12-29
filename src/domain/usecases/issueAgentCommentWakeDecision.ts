@@ -4,6 +4,7 @@ import { isConsoleElapsedTimeCommentBody } from './consoleElapsedTimeComment';
 import { isAgentComment, TrustedAuthorCheck } from './isAgentComment';
 import { isTdpmNotificationCommentBody } from './isTdpmNotificationCommentBody';
 import { isOwnerAnswerComment } from './isOwnerAnswerComment';
+import { extractNeedOwnerConfirmationOrApproval } from './extractNeedOwnerConfirmationOrApproval';
 
 export type AgentCommentWakeSkipReason =
   | 'closed'
@@ -31,7 +32,8 @@ const isWakeTriggerComment = (
   isTrustedAuthor: TrustedAuthorCheck,
 ): boolean =>
   isAgentComment(comment, isTrustedAuthor) &&
-  !isTdpmNotificationCommentBody(comment.content);
+  !isTdpmNotificationCommentBody(comment.content) &&
+  !extractNeedOwnerConfirmationOrApproval(comment.content);
 
 const latestOwnerActionTimeMsOf = (
   comments: Comment[],

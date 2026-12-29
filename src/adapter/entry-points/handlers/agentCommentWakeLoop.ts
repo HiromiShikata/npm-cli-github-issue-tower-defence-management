@@ -9,7 +9,7 @@ export const startAgentCommentWakeLoop = (params: {
   logError: (message: string) => void;
 }): (() => Promise<void>) => {
   let inFlight: Promise<void> | null = null;
-  const timer = setInterval(() => {
+  const run = (): void => {
     if (inFlight !== null) return;
     inFlight = params
       .run()
@@ -19,6 +19,10 @@ export const startAgentCommentWakeLoop = (params: {
       .finally(() => {
         inFlight = null;
       });
+  };
+  run();
+  const timer = setInterval(() => {
+    run();
   }, params.intervalMilliseconds);
   return async () => {
     clearInterval(timer);
