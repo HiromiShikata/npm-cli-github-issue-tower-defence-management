@@ -864,13 +864,19 @@ export const useConsoleActionQueue = (
           ...payload,
           id: persistedId,
           actionId: persistedId,
-          requestBody: {
-            ...payload.requestBody,
-            actionId: persistedId,
-            ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(payload.apiPath)
-              ? { acceptsInProgress: true }
-              : {}),
-          },
+          requestBody:
+            action.commitWithActionId !== undefined ||
+            typeof payload.requestBody.actionId === 'string'
+              ? {
+                  ...payload.requestBody,
+                  actionId: persistedId,
+                  ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(
+                    payload.apiPath,
+                  )
+                    ? { acceptsInProgress: true }
+                    : {}),
+                }
+              : payload.requestBody,
         };
         return descriptor;
       });
