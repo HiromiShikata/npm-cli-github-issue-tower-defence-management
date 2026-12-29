@@ -406,6 +406,8 @@ const inboundIdenticalMessageKeyOf = (
   ]);
 };
 
+type MessageKeyCallback = (messageKey: string) => void;
+
 export type ProcessInboundMessagesInput = {
   project: InboundIngestProjectConfig;
   triageModel: string;
@@ -418,6 +420,7 @@ export type ProcessInboundMessagesInput = {
   ownMailboxDomains?: readonly string[];
   counterpartyKeyRules?: InboundCounterpartyKeyRules;
   pendingRetryMessageKeys?: ReadonlySet<string>;
+  pendingRetryCompletedMessageKeys?: ReadonlySet<string>;
   onBeforeProcessedMark?: (
     messageKey: string,
     outcomes: readonly InboundMessageOutcome[],
@@ -430,7 +433,8 @@ export type ProcessInboundMessagesInput = {
   onCandidateSearchStarted?: (messageKey: string) => void;
   onCandidateSearchEnded?: (messageKey: string) => void;
   onGithubWritten?: (messageKey: string) => void;
-  onAlreadyProcessed?: (messageKey: string) => void;
+  onAlreadyProcessed?: MessageKeyCallback;
+  onPendingRetryRecorded?: MessageKeyCallback;
 };
 
 const uniqueRecipientRecordOwnerTaskOf = (
@@ -636,6 +640,8 @@ export class ProcessInboundMessagesUseCase {
     const deferredProcessedMessageKeys = new Set<string>();
     const pendingRetryMessageKeys =
       input.pendingRetryMessageKeys ?? new Set<string>();
+    const pendingRetryCompletedMessageKeys =
+      input.pendingRetryCompletedMessageKeys ?? new Set<string>();
     let searchRateLimitError: InboundSearchRateLimitError | null = null;
     let recentInboundTaskSearchError: unknown = null;
     const state = this.dependencies.processedStateRepository;
@@ -808,6 +814,13 @@ export class ProcessInboundMessagesUseCase {
           (await state.isProcessed(messageKey))
         ) {
           input.onAlreadyProcessed?.(messageKey);
+          continue;
+        }
+        if (
+          pendingRetryCompletedMessageKeys.has(messageKey) &&
+          (await state.isProcessed(messageKey))
+        ) {
+          input.onPendingRetryRecorded?.(messageKey);
           continue;
         }
         const workNeedGate = this.dependencies.workNeedGate;
@@ -2941,7 +2954,7 @@ export class ProcessInboundMessagesUseCase {
         messageKey: string,
         outcomes: readonly InboundMessageOutcome[],
       ) => void;
-      onAlreadyProcessed?: (messageKey: string) => void;
+      onAlreadyProcessed?: MessageKeyCallback;
     },
     aiItems: InboundTriageBatchItem[],
     outcomes: InboundMessageOutcome[],

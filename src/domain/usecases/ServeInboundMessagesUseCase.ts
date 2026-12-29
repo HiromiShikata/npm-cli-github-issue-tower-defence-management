@@ -831,6 +831,18 @@ export class ServeInboundMessagesUseCase {
             )
           : [],
       );
+      const messageIdsWithOwedLabel = new Set(
+        source === 'gmail'
+          ? (s.gmailPendingLabels ?? []).map((label) => label.messageId)
+          : [],
+      );
+      const pendingRetryCompletedMessageKeys = new Set(
+        source === 'gmail'
+          ? (s.gmailPendingRetries ?? [])
+              .filter((retry) => !messageIdsWithOwedLabel.has(retry.messageId))
+              .map((retry) => `gmail:${retry.messageId}`)
+          : [],
+      );
       const reserveNewTask = (): boolean => {
         const now = this.d.clock.nowIso();
         if (this.d.dryRun) {
@@ -1255,6 +1267,18 @@ export class ServeInboundMessagesUseCase {
               criteriaText: this.d.loadCriteriaText(),
               messages: processable,
               pendingRetryMessageKeys,
+              pendingRetryCompletedMessageKeys,
+              onPendingRetryRecorded: (messageKey) => {
+                if (!messageKey.startsWith('gmail:')) return;
+                const messageId = messageKey.slice('gmail:'.length);
+                cycleAlreadyProcessedMessageIds.add(messageId);
+                if (this.d.dryRun) return;
+                this.namedState.update((current) => ({
+                  gmailPendingRetries: (
+                    current.gmailPendingRetries ?? []
+                  ).filter((retry) => retry.messageId !== messageId),
+                }));
+              },
               onAlreadyProcessed: (messageKey) => {
                 if (!messageKey.startsWith('gmail:')) return;
                 cycleAlreadyProcessedMessageIds.add(
