@@ -871,7 +871,7 @@ self.addEventListener('message', (event) => {
 });
 
 const consolePrefetchControllers = new Map();
-const CONSOLE_MEDIA_FETCH_LIMIT = 4;
+const CONSOLE_MEDIA_FETCH_LIMIT = 5;
 const MEDIA_RANGE_MAX_BYTES = 2097152;
 const consoleMediaFetchQueue = [];
 let consoleMediaFetchesInFlight = 0;
@@ -961,7 +961,7 @@ const startConsoleMediaFetches = () => {
     consoleMediaFetchQueue.length > 0
   ) {
     const prefetchIndex = consoleMediaFetchQueue.findIndex(
-      (entry) => entry.prefetchId !== null && entry.prefetchId !== undefined,
+      (entry) => entry.prefetchId === null || entry.prefetchId === undefined,
     );
     const entry = consoleMediaFetchQueue.splice(
       prefetchIndex === -1 ? 0 : prefetchIndex,
