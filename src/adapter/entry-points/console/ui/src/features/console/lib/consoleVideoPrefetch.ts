@@ -154,6 +154,7 @@ const downloadVideo = async (
     const receivedAtAttemptStart = download.receivedBytes;
     let foregroundStarted = false;
     let completed = false;
+    let sizeMismatch = false;
     const unsubscribeForeground = gate.onForegroundStart(() => {
       foregroundStarted = true;
       controller.abort();
@@ -171,6 +172,7 @@ const downloadVideo = async (
         download.totalBytes !== null &&
         download.receivedBytes !== download.totalBytes
       ) {
+        sizeMismatch = true;
         throw new Error(
           `Video ended at ${download.receivedBytes} of ${download.totalBytes} bytes`,
         );
@@ -193,7 +195,8 @@ const downloadVideo = async (
     }
     retryInterruptedDownload =
       !completed &&
-      (foregroundStarted || download.receivedBytes > receivedAtAttemptStart);
+      (foregroundStarted ||
+        (!sizeMismatch && download.receivedBytes > receivedAtAttemptStart));
   }
 };
 
