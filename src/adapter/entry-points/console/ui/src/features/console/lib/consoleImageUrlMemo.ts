@@ -1,3 +1,5 @@
+import { yieldToMainThread as defaultYieldToMainThread } from './yieldToMainThread';
+
 export type ImageUrlMemoEntries = Record<string, string[]>;
 
 export type ImageUrlMemoStore = {
@@ -17,13 +19,16 @@ const IMAGE_URL_MEMO_CACHE_KEY_PREFIX =
 const IMAGE_URL_MEMO_SHARD_COUNT = 64;
 const RECENT_CONTENT_SIGNATURE_LIMIT = 200;
 
-const contentSignature = (markdown: string): string => {
+const hashString = (value: string): number => {
   let hash = 5381;
-  for (let index = 0; index < markdown.length; index += 1) {
-    hash = ((hash << 5) + hash + markdown.charCodeAt(index)) >>> 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = ((hash << 5) + hash + value.charCodeAt(index)) >>> 0;
   }
-  return `v1:${markdown.length}:${hash.toString(36)}`;
+  return hash;
 };
+
+const contentSignature = (markdown: string): string =>
+  `v1:${markdown.length}:${hashString(markdown).toString(36)}`;
 
 const isImageUrlMemoEntries = (value: unknown): value is ImageUrlMemoEntries =>
   typeof value === 'object' &&
@@ -35,7 +40,7 @@ const isImageUrlMemoEntries = (value: unknown): value is ImageUrlMemoEntries =>
   );
 
 const shardIndex = (signature: string): number =>
-  signature.length % IMAGE_URL_MEMO_SHARD_COUNT;
+  hashString(signature) % IMAGE_URL_MEMO_SHARD_COUNT;
 
 const cacheShardKey = (index: number): string =>
   `${IMAGE_URL_MEMO_CACHE_KEY_PREFIX}${index}.json`;
@@ -45,7 +50,8 @@ export const createCacheImageUrlMemoStore = (
     yieldToMainThread?: () => Promise<void>;
   } = {},
 ): ImageUrlMemoStore => {
-  const yieldToMainThread = options.yieldToMainThread ?? (async () => {});
+  const yieldToMainThread =
+    options.yieldToMainThread ?? defaultYieldToMainThread;
   const loadedShardEntries = new Map<number, ImageUrlMemoEntries>();
   let hasLoaded = false;
 
@@ -74,6 +80,9 @@ export const createCacheImageUrlMemoStore = (
 
   const save = async (entries: ImageUrlMemoEntries): Promise<void> => {
     if (typeof caches === 'undefined') return;
+    if (options.yieldToMainThread === undefined) {
+      await defaultYieldToMainThread();
+    }
     const cache = await caches.open(IMAGE_URL_MEMO_CACHE_NAME);
     const nextShardEntries = new Map<number, ImageUrlMemoEntries>();
     for (const [signature, urls] of Object.entries(entries)) {
@@ -140,7 +149,6 @@ export const createImageUrlMemo = (options: {
   let hydration: Promise<void> | null = null;
   let dirty = false;
   let persistence: Promise<void> | null = null;
-  let hasLegacyEntries = false;
 
   const rememberRecentSignature = (
     markdown: string,
@@ -176,12 +184,6 @@ export const createImageUrlMemo = (options: {
       .then((stored) => {
         for (const [signature, urls] of Object.entries(stored)) {
           entries.set(signature, urls);
-          if (
-            !/^v1:\d+:[0-9a-z]+$/.test(signature) &&
-            !/^\d+:[0-9a-z]+$/.test(signature)
-          ) {
-            hasLegacyEntries = true;
-          }
         }
         hydrated = true;
       })
@@ -200,14 +202,6 @@ export const createImageUrlMemo = (options: {
         rememberRecentSignature(markdown, signature);
       const existing = entries.get(signature);
       if (existing !== undefined) return markUsed(signature, existing);
-      if (hasLegacyEntries) {
-        for (const [storedSignature, storedUrls] of entries) {
-          if (storedSignature.endsWith(`:${markdown}`)) {
-            rememberRecentSignature(markdown, storedSignature);
-            return markUsed(storedSignature, storedUrls);
-          }
-        }
-      }
       const urls = options.extract(markdown);
       markUsed(signature, urls);
       trimEntries();
