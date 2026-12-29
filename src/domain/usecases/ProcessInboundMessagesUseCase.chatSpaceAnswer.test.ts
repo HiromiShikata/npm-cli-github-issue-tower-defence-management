@@ -62,6 +62,8 @@ const harness = (args: {
   ) => void | Promise<void>;
   candidateFailureSearchText?: string;
   triageCategory?: 'ignore' | 'action';
+  triageCategoryOf?: (message: ChatMessage) => 'ignore' | 'action';
+  candidateIssueUrl?: string;
   reserveNewTask?: () => boolean;
 }) => {
   const processed = new Set<string>();
@@ -69,11 +71,11 @@ const harness = (args: {
   const triage = jest.fn(async () => ({
     rawText: JSON.stringify({
       judgements: args.messages.map((message) =>
-        args.triageCategory === 'action'
+        (args.triageCategoryOf?.(message) ?? args.triageCategory) === 'action'
           ? {
               messageId: message.messageId,
               category: 'action',
-              candidateIssueUrl: 'new',
+              candidateIssueUrl: args.candidateIssueUrl ?? 'new',
             }
           : { messageId: message.messageId, category: 'ignore' },
       ),
@@ -88,10 +90,16 @@ const harness = (args: {
     ) => {
       if (searchText === args.candidateFailureSearchText)
         throw new Error('candidate search unavailable');
+      if (args.candidateIssueUrl !== undefined)
+        return [{ issueUrl: args.candidateIssueUrl, title: 'Existing task' }];
       return [];
     },
   );
-  const searchOpenTasksRecordingConversation = jest.fn(async () => []);
+  const searchOpenTasksRecordingConversation = jest.fn(async () =>
+    args.candidateIssueUrl === undefined
+      ? []
+      : [{ issueUrl: args.candidateIssueUrl, title: 'Existing task' }],
+  );
   const commentOnTask = jest.fn(async () => {
     args.onCommentOnTask?.();
     const commentError =
@@ -503,6 +511,44 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
 
     expect(h.commentOnTask).toHaveBeenCalledTimes(1);
     expect(h.processed.has('gmail:ANSWER')).toBe(true);
+  });
+
+  it('does not repost an owner reply after a later batch cutoff', async () => {
+    const ownerReply = chatMessage({
+      messageId: 'OWNER_REPLY',
+      senderAddress: 'users/123',
+      chatSpaceName: 'spaces/A',
+    });
+    const laterMessage = gmailMessage({ messageId: 'LATER' });
+    const ownerTaskUrl = 'https://github.com/example/tasks/issues/10';
+    const h = harness({
+      messages: [ownerReply, laterMessage],
+      spaceLookup: async () => false,
+      triageCategoryOf: (message) =>
+        message.messageId === ownerReply.messageId ? 'action' : 'ignore',
+      candidateIssueUrl: ownerTaskUrl,
+      onBeforeProcessedMark: async (messageKey) => {
+        if (messageKey === 'gmail:LATER')
+          throw new Error('simulated later cutoff');
+      },
+    });
+
+    await expect(h.execute()).rejects.toThrow('simulated later cutoff');
+
+    expect(h.commentOnTask).toHaveBeenCalledTimes(1);
+    expect(h.commentOnTask).toHaveBeenCalledWith(
+      ownerTaskUrl,
+      expect.any(String),
+    );
+    expect(h.recordAnswer).toHaveBeenCalledWith({
+      threadKey: 'spaces/A/threads/T1',
+      answeredAtIso: '2026-12-18T10:00:00Z',
+    });
+    expect(h.processed.has('chat:spaces/A/messages/OWNER_REPLY')).toBe(true);
+
+    await expect(h.execute()).rejects.toThrow('simulated later cutoff');
+
+    expect(h.commentOnTask).toHaveBeenCalledTimes(1);
   });
 
   it('does not save a trusted-counterparty message when its comment fails, then saves it on retry', async () => {

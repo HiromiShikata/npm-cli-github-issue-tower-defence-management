@@ -44,6 +44,7 @@ const writeConfig = (
     skillsDirectoryPath: string;
   },
   counterpartyRules = false,
+  ownerReplyConfigured = false,
 ): string => {
   const criteria = path.join(directory, 'criteria.md');
   fs.writeFileSync(criteria, 'criteria');
@@ -100,6 +101,12 @@ const writeConfig = (
           },
         ],
         ownerSenderIds: ['users/1'],
+        ...(ownerReplyConfigured
+          ? {
+              ownerReplyTask: { bodyNote: 'Owner reply task note' },
+              interimReply: { dueCommentTemplate: 'Due {dueAtIso}' },
+            }
+          : {}),
         serve: {
           stateFilePath: path.join(directory, 'serve.json'),
           sweepIntervalMinutes: 15,
@@ -795,7 +802,7 @@ describe('serveInboundMessageIngest', () => {
           ...gmailMessage.payload,
           headers: [
             { name: 'From', value: 'users/1' },
-            { name: 'Subject', value: 'Owner-held task' },
+            { name: 'Subject', value: 'SMS 090-1234-5678 Owner-held task' },
           ],
         },
       },
@@ -838,7 +845,13 @@ describe('serveInboundMessageIngest', () => {
     await expect(
       serveInboundMessageIngest(
         {
-          configFilePath: writeConfig(),
+          configFilePath: writeConfig(
+            undefined,
+            undefined,
+            undefined,
+            false,
+            true,
+          ),
           projectCode: 'example',
           dryRun: false,
         },
@@ -903,7 +916,13 @@ describe('serveInboundMessageIngest', () => {
     await expect(
       serveInboundMessageIngest(
         {
-          configFilePath: writeConfig(),
+          configFilePath: writeConfig(
+            undefined,
+            undefined,
+            undefined,
+            false,
+            true,
+          ),
           projectCode: 'example',
           dryRun: false,
         },
