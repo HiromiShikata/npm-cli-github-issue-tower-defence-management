@@ -876,67 +876,22 @@ const MEDIA_RANGE_MAX_BYTES = 2097152;
 const consoleMediaFetchQueue = [];
 let consoleMediaFetchesInFlight = 0;
 
-const responseWithPrefetchCleanup = (response, prefetchId) => {
-  if (
-    prefetchId === null ||
-    prefetchId === undefined ||
-    response.body === null
-  ) {
-    if (prefetchId !== null && prefetchId !== undefined) {
-      consolePrefetchControllers.delete(prefetchId);
-    }
-    return response;
-  }
-  const reader = response.body.getReader();
-  const cleanup = () => consolePrefetchControllers.delete(prefetchId);
-  const body = new ReadableStream({
-    async pull(controller) {
-      try {
-        const result = await reader.read();
-        if (result.done) {
-          cleanup();
-          controller.close();
-          return;
-        }
-        controller.enqueue(result.value);
-      } catch (cause) {
-        cleanup();
-        controller.error(cause);
-      }
-    },
-    cancel(reason) {
-      cleanup();
-      return reader.cancel(reason);
-    },
-  });
-  return new Response(body, response);
-};
-
 const boundedMediaRangeRequest = (request) => {
   const range =
     request.headers?.get?.('Range') ?? request.headers?.get?.('range');
   if (range === null || range === undefined || !range.startsWith('bytes='))
-    return request;
+    return null;
   const match = /^bytes=(\d+)-(\d*)$/.exec(range);
-  if (match === null) return request;
+  if (match === null) return null;
   const start = Number(match[1]);
   const end = match[2] === '' ? null : Number(match[2]);
   if (
     !Number.isSafeInteger(start) ||
     (end !== null && !Number.isSafeInteger(end))
   )
-    return request;
-  if (end !== null && end - start + 1 <= MEDIA_RANGE_MAX_BYTES) return request;
-  const boundedRange = `bytes=${start}-${start + MEDIA_RANGE_MAX_BYTES - 1}`;
-  const headers = new Headers(request.headers);
-  headers.set('Range', boundedRange);
-  return new Request(request.url, {
-    method: request.method,
-    headers,
-    mode: 'same-origin',
-    credentials: 'same-origin',
-    signal: request.signal,
-  });
+    return null;
+  if (end !== null && end - start + 1 <= MEDIA_RANGE_MAX_BYTES) return null;
+  return `bytes=${start}-${start + MEDIA_RANGE_MAX_BYTES - 1}`;
 };
 
 const releaseConsoleMediaFetch = () => {
@@ -945,12 +900,26 @@ const releaseConsoleMediaFetch = () => {
 };
 
 const responseWithNetworkBodyDrain = (response, controller, release) => {
-  if (response.body === null) {
+  if (
+    response.body === null ||
+    response.body === undefined ||
+    typeof response.clone !== 'function'
+  ) {
     release();
     return response;
   }
-  const [pageBody, drainBody] = response.body.tee();
-  const drainReader = drainBody.getReader();
+  let drainResponse;
+  try {
+    drainResponse = response.clone();
+  } catch {
+    release();
+    return response;
+  }
+  if (drainResponse.body === null || drainResponse.body === undefined) {
+    release();
+    return response;
+  }
+  const drainReader = drainResponse.body.getReader();
   const readChunk = () =>
     new Promise((resolve, reject) => {
       const timeoutId = setTimeout(() => {
@@ -983,7 +952,7 @@ const responseWithNetworkBodyDrain = (response, controller, release) => {
     }
   };
   void drain();
-  return new Response(pageBody, response);
+  return response;
 };
 
 const startConsoleMediaFetches = () => {
@@ -1008,6 +977,9 @@ const startConsoleMediaFetches = () => {
       .then(({ response, controller }) => {
         entry.resolve(
           responseWithNetworkBodyDrain(response, controller, () => {
+            if (entry.prefetchId !== null && entry.prefetchId !== undefined) {
+              consolePrefetchControllers.delete(entry.prefetchId);
+            }
             if (!entry.released) {
               entry.released = true;
               releaseConsoleMediaFetch();
@@ -1031,7 +1003,15 @@ const fetchImageWithTimeoutUnqueued = (request, prefetchId) => {
     consolePrefetchControllers.set(prefetchId, controller);
   }
   let timeoutId;
-  const network = fetch(request, { signal: controller.signal });
+  const boundedRange = boundedMediaRangeRequest(request);
+  const network =
+    boundedRange === null
+      ? fetch(request, { signal: controller.signal })
+      : fetch(request, {
+          signal: controller.signal,
+          mode: 'same-origin',
+          headers: { Range: boundedRange },
+        });
   return new Promise((resolve, reject) => {
     timeoutId = setTimeout(() => {
       controller.abort();
@@ -1041,7 +1021,7 @@ const fetchImageWithTimeoutUnqueued = (request, prefetchId) => {
       (value) => {
         clearTimeout(timeoutId);
         resolve({
-          response: responseWithPrefetchCleanup(value, prefetchId),
+          response: value,
           controller,
         });
       },
@@ -1060,7 +1040,7 @@ const fetchImageWithTimeout = (request) => {
   const prefetchId = request.headers?.get?.(CONSOLE_PREFETCH_ID_HEADER);
   const promise = new Promise((resolve, reject) => {
     const entry = {
-      request: boundedMediaRangeRequest(request),
+      request,
       prefetchId,
       resolve,
       reject,
