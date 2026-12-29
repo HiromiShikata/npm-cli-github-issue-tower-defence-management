@@ -22063,7 +22063,7 @@ describe('CI gate for pull requests in repositories without CI', () => {
     { name: 'invalid YAML', content: 'on: [pull_request\n' },
     { name: 'a workflow file read at the head returns 404', fileRead404: true },
   ])('rejects an unreadable workflow with $name', async (testCase) => {
-    const requestedUrls = mockGateRest({
+    mockGateRest({
       workflows: testCase.fileRead404
         ? [{ path: '.github/workflows/ci.yml', content: 'on: pull_request\n' }]
         : [{ path: '.github/workflows/ci.yml', content: testCase.content }],
