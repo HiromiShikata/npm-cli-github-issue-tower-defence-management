@@ -69,6 +69,7 @@ import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTas
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
 import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
+import { FileSystemAgentCommentWakeLogRepository } from '../../repositories/FileSystemAgentCommentWakeLogRepository';
 import {
   slackCursorsAfter,
   type SlackCursorMap,
@@ -910,5 +911,6 @@ export const inboundStatusWakeUseCaseOf = (params: {
     projectOf,
     ownerSenderIds: params.ownerSenderIds,
     ownMailboxDomains: params.ownMailboxDomains,
+    wakeLog: new FileSystemAgentCommentWakeLogRepository(),
   });
 };
