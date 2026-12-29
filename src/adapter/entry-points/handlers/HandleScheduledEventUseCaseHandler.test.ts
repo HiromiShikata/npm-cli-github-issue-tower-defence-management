@@ -152,6 +152,7 @@ jest.mock('../cli/fleetConfig', () => ({
   loadStartPreparationFleetSettings: jest.fn(),
   loadWorkflowImprovementIssueUrl: jest.fn(),
   loadSilentNotificationEnabled: jest.fn(),
+  loadWorkerLaunchDispatchRepeatIntervalSeconds: jest.fn().mockReturnValue(60),
 }));
 jest.mock('./notifySilentTmuxSessions', () => ({
   notifySilentTmuxSessions: jest.fn().mockResolvedValue(undefined),
