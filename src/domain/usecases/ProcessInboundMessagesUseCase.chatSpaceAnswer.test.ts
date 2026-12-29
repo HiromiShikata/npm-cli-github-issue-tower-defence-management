@@ -63,26 +63,41 @@ const harness = (args: {
   candidateFailureSearchText?: string;
   triageCategory?: 'ignore' | 'action';
   triageCategoryOf?: (message: ChatMessage) => 'ignore' | 'action';
+  triageError?: Error | (() => Error | undefined);
+  triageRawText?: string | (() => string);
   candidateIssueUrl?: string;
   reserveNewTask?: () => boolean;
 }) => {
   const processed = new Set<string>();
   const recorded: InboundThreadAnswer[] = [];
-  const triage = jest.fn(async () => ({
-    rawText: JSON.stringify({
-      judgements: args.messages.map((message) =>
-        (args.triageCategoryOf?.(message) ?? args.triageCategory) === 'action'
-          ? {
-              messageId: message.messageId,
-              category: 'action',
-              candidateIssueUrl: args.candidateIssueUrl ?? 'new',
-            }
-          : { messageId: message.messageId, category: 'ignore' },
-      ),
-    }),
-    inputTokens: 1,
-    outputTokens: 1,
-  }));
+  const triageRawTextOf = () =>
+    typeof args.triageRawText === 'function'
+      ? args.triageRawText()
+      : (args.triageRawText ??
+        JSON.stringify({
+          judgements: args.messages.map((message) =>
+            (args.triageCategoryOf?.(message) ?? args.triageCategory) ===
+            'action'
+              ? {
+                  messageId: message.messageId,
+                  category: 'action',
+                  candidateIssueUrl: args.candidateIssueUrl ?? 'new',
+                }
+              : { messageId: message.messageId, category: 'ignore' },
+          ),
+        }));
+  const triage = jest.fn(async () => {
+    const triageError =
+      typeof args.triageError === 'function'
+        ? args.triageError()
+        : args.triageError;
+    if (triageError) throw triageError;
+    return {
+      rawText: triageRawTextOf(),
+      inputTokens: 1,
+      outputTokens: 1,
+    };
+  });
   const searchOpenTasksMentioning = jest.fn(
     async (
       _repository: { taskRepository: string; projectUrl: string },
@@ -549,6 +564,105 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     await expect(h.execute()).rejects.toThrow('simulated later cutoff');
 
     expect(h.commentOnTask).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    {
+      name: 'the task comment fails',
+      commentOnTaskError: (() => {
+        let attempts = 0;
+        return () =>
+          attempts++ === 0 ? new Error('comment failed') : undefined;
+      })(),
+      triageError: undefined,
+      expectedComments: 2,
+    },
+    {
+      name: 'triage rejects before the task comment',
+      commentOnTaskError: undefined,
+      triageError: (() => {
+        let attempts = 0;
+        return () =>
+          attempts++ === 0 ? new Error('triage failed') : undefined;
+      })(),
+      expectedComments: 1,
+    },
+  ])(
+    'does not mark an owner thread reply processed when $name, then retries it',
+    async ({ commentOnTaskError, triageError, expectedComments }) => {
+      const ownerReply = chatMessage({
+        messageId: 'OWNER_REPLY',
+        senderAddress: 'users/123',
+        chatSpaceName: 'spaces/A',
+      });
+      const messageKey = 'chat:spaces/A/messages/OWNER_REPLY';
+      const h = harness({
+        messages: [ownerReply, gmailMessage({ messageId: 'OTHER_MESSAGE' })],
+        spaceLookup: async () => false,
+        triageCategoryOf: (message) =>
+          message.messageId === ownerReply.messageId ? 'action' : 'ignore',
+        candidateIssueUrl: 'https://github.com/example/tasks/issues/11',
+        commentOnTaskError,
+        triageError,
+      });
+
+      await h.execute();
+
+      expect(h.recordAnswer).toHaveBeenCalledTimes(1);
+      expect(h.processed.has(messageKey)).toBe(false);
+
+      await h.execute();
+
+      expect(h.commentOnTask).toHaveBeenCalledTimes(expectedComments);
+    },
+  );
+
+  it('leaves an unjudged owner thread reply unprocessed and triages it again on the next run', async () => {
+    let triageAttempts = 0;
+    const h = harness({
+      messages: [
+        chatMessage({
+          messageId: 'UNJUDGED_OWNER_REPLY',
+          senderAddress: 'users/123',
+          chatSpaceName: 'spaces/A',
+        }),
+        gmailMessage({ messageId: 'OTHER_MESSAGE' }),
+      ],
+      spaceLookup: async () => false,
+      candidateIssueUrl: 'https://github.com/example/tasks/issues/12',
+      triageRawText: () => {
+        triageAttempts += 1;
+        return triageAttempts === 1
+          ? JSON.stringify({ judgements: [] })
+          : JSON.stringify({
+              judgements: [
+                {
+                  messageId: 'spaces/A/messages/UNJUDGED_OWNER_REPLY',
+                  category: 'action',
+                  candidateIssueUrl:
+                    'https://github.com/example/tasks/issues/12',
+                },
+                {
+                  messageId: 'gmail:OTHER_MESSAGE',
+                  category: 'ignore',
+                },
+              ],
+            });
+      },
+    });
+
+    await h.execute();
+
+    const triageCallsAfterFirstRun = h.triage.mock.calls.length;
+    expect(h.processed.has('chat:spaces/A/messages/UNJUDGED_OWNER_REPLY')).toBe(
+      false,
+    );
+
+    await h.execute();
+
+    expect(h.triage.mock.calls.length).toBeGreaterThan(
+      triageCallsAfterFirstRun,
+    );
   });
 
   it('does not save a trusted-counterparty message when its comment fails, then saves it on retry', async () => {
