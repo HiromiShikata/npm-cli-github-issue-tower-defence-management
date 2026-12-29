@@ -100,7 +100,9 @@ describe('failed Story skip-record target reads', () => {
       ]);
       const updateStoryList = jest.fn().mockResolvedValue(undefined);
       const updateIssueTitle = jest.fn().mockResolvedValue(undefined);
-      const createCommentByUrl = jest.fn().mockResolvedValue(undefined);
+      const createCommentByUrl = jest
+        .fn<Promise<void>, [string, string]>()
+        .mockResolvedValue(undefined);
       const resolveTarget = createQueuedWriteTargetResolver({
         resolveProjectTarget: () => ({ updateStoryList }),
         resolveRepositoryTarget: () => ({

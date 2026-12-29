@@ -420,8 +420,10 @@ describe('retryable console writes', () => {
       'exhausted',
       '2026-10-25T01:00:00.000Z',
     );
-    const target = {
-      [methodName]: jest.fn().mockRejectedValue(error),
+    const target: Record<string, (argument: string) => Promise<unknown>> = {
+      [methodName]: jest
+        .fn<Promise<unknown>, [string]>()
+        .mockRejectedValue(error),
     };
     const wrapped = wrapWithRateLimitWriteQueue({
       target,
@@ -431,9 +433,13 @@ describe('retryable console writes', () => {
       now: () => new Date('2026-10-25T00:00:00.000Z'),
       log: () => undefined,
     });
-    await expect(
-      invokeWithWriteContext(methodName, () => wrapped[methodName]('first')),
-    ).resolves.toEqual(expect.objectContaining({ ok: true, queued: true }));
+    const writeCall =
+      methodName === 'requestChangesWithInlineComment'
+        ? invokeWithWriteContext(methodName, () => wrapped[methodName]('first'))
+        : wrapped[methodName]('first');
+    await expect(writeCall).resolves.toEqual(
+      expect.objectContaining({ ok: true, queued: true }),
+    );
     const resendTarget = {
       [methodName]: jest.fn().mockResolvedValue(undefined),
     };
@@ -453,8 +459,10 @@ describe('retryable console writes', () => {
       'exhausted',
       '2026-10-25T01:00:00.000Z',
     );
-    const target = {
-      requestChangesWithInlineComment: jest.fn().mockRejectedValue(error),
+    const target: Record<string, (argument: string) => Promise<unknown>> = {
+      requestChangesWithInlineComment: jest
+        .fn<Promise<unknown>, [string]>()
+        .mockRejectedValue(error),
     };
     const wrapped = wrapWithRateLimitWriteQueue({
       target,
