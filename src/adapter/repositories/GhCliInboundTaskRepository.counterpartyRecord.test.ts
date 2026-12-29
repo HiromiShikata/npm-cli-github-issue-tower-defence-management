@@ -3,6 +3,10 @@ import { inboundCounterpartyKeyRulesTestFixture } from '../../domain/services/in
 import { GhCliInboundTaskRepository } from './GhCliInboundTaskRepository';
 
 const ownDomains = ['own-mailbox.example'];
+const projectScope = {
+  taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example/projects/1',
+};
 const taskUrl = (issueNumber: number) =>
   `https://github.com/example/tasks/issues/${issueNumber}`;
 
@@ -92,13 +96,14 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'emailDomain', value: 'sample-lights.example' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
     );
 
     expect(queries.join(' ')).toContain('sample-lights');
+    expect(queries[0]).toMatch(/^project:example\/1 /);
     expect(tasks[0]?.recordedCounterpartyKeys).toEqual([
       {
         key: { kind: 'emailDomain', value: 'sample-lights.example' },
@@ -145,7 +150,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'emailDomain', value: 'sample-housing.example' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -159,7 +164,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
     async (domain) => {
       const queries: string[] = [];
       await repositoryFor([], queries).searchOpenTasksRecordingCounterpartyKeys(
-        'example-owner/example-tasks',
+        projectScope,
         [{ kind: 'emailDomain', value: domain }],
         ownDomains,
         inboundCounterpartyKeyRulesTestFixture,
@@ -223,7 +228,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [
         { kind: 'emailDomain', value: 'company.example' },
         { kind: 'platformDealNumber', value: '12345' },
@@ -276,7 +281,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -330,7 +335,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'emailDomain', value: 'client.example' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -425,7 +430,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
         ],
         queries,
       ).searchOpenTasksRecordingCounterpartyKeys(
-        'example-owner/example-tasks',
+        projectScope,
         [{ kind: 'emailAddress', value: 'info@manufacturer.example' }],
         ownDomains,
         inboundCounterpartyKeyRulesTestFixture,
@@ -461,7 +466,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'emailDomain', value: 'client-a.example' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -495,7 +500,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [
         { kind: 'emailDomain', value: 'client-a.example' },
         { kind: 'emailDomain', value: 'client-b.example' },
@@ -540,7 +545,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'emailDomain', value: 'client.example' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -593,7 +598,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -642,7 +647,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -693,7 +698,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
         ],
         queries,
       ).searchOpenTasksRecordingCounterpartyKeys(
-        'example-owner/example-tasks',
+        projectScope,
         [{ kind: 'emailDomain', value: 'client-a.example' }],
         ownDomains,
         inboundCounterpartyKeyRulesTestFixture,
@@ -726,7 +731,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -758,7 +763,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -783,7 +788,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -811,7 +816,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'companyName', value: 'サンプル商事' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -839,7 +844,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       ],
       queries,
     ).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       [{ kind: 'emailDomain', value: 'company.example' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -919,7 +924,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
         ],
         queries,
       ).searchOpenTasksRecordingCounterpartyKeys(
-        'example-owner/example-tasks',
+        projectScope,
         [testCase.key],
         ownDomains,
         inboundCounterpartyKeyRulesTestFixture,
@@ -945,7 +950,7 @@ describe('GhCliInboundTaskRepository counterparty records', () => {
       value: `company-${index}-${'x'.repeat(30)}.example`,
     }));
     await repositoryFor([], queries).searchOpenTasksRecordingCounterpartyKeys(
-      'example-owner/example-tasks',
+      projectScope,
       keys,
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,
@@ -989,7 +994,7 @@ describe('counterparty record mentions of an open task', () => {
     );
 
     const tasks = await repository.searchOpenTasksRecordingCounterpartyKeys(
-      'example/tasks',
+      projectScope,
       [{ kind: 'platformRoomId', value: 'B000004' }],
       ownDomains,
       inboundCounterpartyKeyRulesTestFixture,

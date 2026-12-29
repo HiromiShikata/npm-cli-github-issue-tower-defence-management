@@ -4,7 +4,10 @@ import type {
 } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
-import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type {
+  InboundTaskRepository,
+  InboundTaskSearchScope,
+} from './adapter-interfaces/InboundTaskRepository';
 import type {
   InboundTriageRepository,
   InboundTriageRunResult,
@@ -14,6 +17,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example/projects/1',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -83,7 +87,7 @@ const makeTaskRepository = (
 
 test('does not add sent-record candidates when the inbound thread has no sent message', async () => {
   const searchOpenTasksMentioningSentMessages = jest.fn(
-    async (_repository: string, sentMessages: unknown[]) =>
+    async (_scope: InboundTaskSearchScope, sentMessages: unknown[]) =>
       sentMessages.length === 0 ? [] : [sentRecordTask],
   );
   const searchOpenTasksMentioningConversationAfterSentMessages = jest.fn(
@@ -114,7 +118,7 @@ test('does not add sent-record candidates when the inbound thread has no sent me
   });
 
   expect(searchOpenTasksMentioningSentMessages).toHaveBeenCalledWith(
-    project.taskRepository,
+    project,
     [],
   );
 });
@@ -155,10 +159,9 @@ test('includes an open task recorded for a non-root sent message in inbound cand
     reserveNewTask: () => true,
   });
 
-  expect(searchOpenTasksMentioningSentMessages).toHaveBeenCalledWith(
-    project.taskRepository,
-    [sentMessage],
-  );
+  expect(searchOpenTasksMentioningSentMessages).toHaveBeenCalledWith(project, [
+    sentMessage,
+  ]);
   expect(triage.runTriage.mock.calls[0]?.[0].prompt).toContain(
     sentRecordTask.issueUrl,
   );

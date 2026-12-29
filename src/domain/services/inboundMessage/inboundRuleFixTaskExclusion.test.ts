@@ -17,6 +17,10 @@ const ordinaryTask: CandidateTask = {
   title: '取引先の請求書を確認する',
   body: 'Thread: thread-m1',
 };
+const searchScope = {
+  taskRepository: 'o/r',
+  projectUrl: 'https://github.com/users/o/projects/7',
+};
 
 class FakeTaskRepository implements InboundTaskRepository {
   readonly calls: string[] = [];
@@ -26,6 +30,10 @@ class FakeTaskRepository implements InboundTaskRepository {
   ) {}
   async searchOpenTasksMentioning(): Promise<CandidateTask[]> {
     this.calls.push('searchOpenTasksMentioning');
+    return this.results;
+  }
+  async listOpenBoardTasks(): Promise<CandidateTask[]> {
+    this.calls.push('listOpenBoardTasks');
     return this.results;
   }
   async searchOpenTasksMentioningAny(): Promise<CandidateTask[]> {
@@ -74,35 +82,42 @@ const searchCalls: {
   ) => Promise<CandidateTask[]> | undefined;
 }[] = [
   {
+    name: 'listOpenBoardTasks',
+    search: (repository) => repository.listOpenBoardTasks?.(searchScope),
+  },
+  {
     name: 'searchOpenTasksMentioning',
     search: (repository) =>
-      repository.searchOpenTasksMentioning('o/r', 'thread-m1'),
+      repository.searchOpenTasksMentioning(searchScope, 'thread-m1'),
   },
   {
     name: 'searchOpenTasksMentioningAny',
     search: (repository) =>
-      repository.searchOpenTasksMentioningAny?.('o/r', ['thread-m1']),
+      repository.searchOpenTasksMentioningAny?.(searchScope, ['thread-m1']),
   },
   {
     name: 'searchOpenTasksRecordingConversation',
     search: (repository) =>
-      repository.searchOpenTasksRecordingConversation('o/r', 'thread-m1'),
+      repository.searchOpenTasksRecordingConversation(searchScope, 'thread-m1'),
   },
   {
     name: 'searchOpenTasksRecordingSender',
     search: (repository) =>
-      repository.searchOpenTasksRecordingSender?.('o/r', 'sender@example.com'),
+      repository.searchOpenTasksRecordingSender?.(
+        searchScope,
+        'sender@example.com',
+      ),
   },
   {
     name: 'searchOpenTasksMentioningSentMessages',
     search: (repository) =>
-      repository.searchOpenTasksMentioningSentMessages?.('o/r', []),
+      repository.searchOpenTasksMentioningSentMessages?.(searchScope, []),
   },
   {
     name: 'searchOpenTasksMentioningConversationAfterSentMessages',
     search: (repository) =>
       repository.searchOpenTasksMentioningConversationAfterSentMessages?.(
-        'o/r',
+        searchScope,
         'thread-m1',
         [],
       ),

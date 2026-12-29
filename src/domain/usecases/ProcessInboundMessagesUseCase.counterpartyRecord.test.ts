@@ -5,7 +5,10 @@ import type {
 import type { InboundTaskText } from '../entities/inboundMessage/InboundTaskText';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
-import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type {
+  InboundTaskRepository,
+  InboundTaskSearchScope,
+} from './adapter-interfaces/InboundTaskRepository';
 import type { InboundNextActionRepository } from './adapter-interfaces/InboundNextActionRepository';
 import type {
   InboundTriageRepository,
@@ -24,11 +27,16 @@ type CounterpartyRecordTaskFixture = CounterpartyRecordTask & {
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example/projects/1',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
   newTaskLabelRules: [],
   maxNewTasksPer10Minutes: 5,
+};
+const projectSearchScope: InboundTaskSearchScope = {
+  taskRepository: project.taskRepository,
+  projectUrl: project.projectUrl,
 };
 const ownerDomains = ['own-mailbox.example'];
 const inboundMessage: InboundMessage = {
@@ -121,7 +129,7 @@ const executeWith = async (options: {
           : [];
     }),
     searchOpenTasksMentioningAny: jest.fn(
-      async (_repository: string, terms: string[]) =>
+      async (_scope: InboundTaskSearchScope, terms: string[]) =>
         Array.from(
           new Map(
             terms.flatMap((term) =>
@@ -220,6 +228,44 @@ describe('counterparty-record use case routing', () => {
       expect.objectContaining({
         outcome: 'threadMatchedWoken',
         issueUrl: taskA.issueUrl,
+      }),
+    ]);
+  });
+
+  it('records a message on a send-record task in another board repository', async () => {
+    const otherRepositoryTask: CounterpartyRecordTask = {
+      issueUrl: 'https://github.com/example/other-tasks/issues/777',
+      title: 'Other repository task',
+      recordedCounterpartyKeys: [
+        {
+          key: { kind: 'emailDomain', value: 'company.example' },
+          recordedAtIso: '2026-12-24T07:00:00Z',
+          recipientAddress: 'sender@company.example',
+        },
+      ],
+      replies: [],
+    };
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      counterpartyRecordTasks: [otherRepositoryTask],
+      triageIssueUrl: null,
+    });
+
+    expect(actual.searchCounterparty).toHaveBeenCalledWith(
+      projectSearchScope,
+      expect.any(Array),
+      ownerDomains,
+      inboundCounterpartyKeyRulesTestFixture,
+    );
+    expect(actual.createTask).not.toHaveBeenCalled();
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      otherRepositoryTask.issueUrl,
+      expect.any(String),
+    );
+    expect(actual.result.outcomes).toEqual([
+      expect.objectContaining({
+        outcome: 'threadMatchedWoken',
+        issueUrl: otherRepositoryTask.issueUrl,
       }),
     ]);
   });
@@ -880,7 +926,7 @@ describe('counterparty-record use case routing', () => {
         triageIssueUrl: null,
       });
       expect(actual.searchCounterparty).toHaveBeenCalledWith(
-        project.taskRepository,
+        projectSearchScope,
         expect.any(Array),
         ownerDomains,
         inboundCounterpartyKeyRulesTestFixture,

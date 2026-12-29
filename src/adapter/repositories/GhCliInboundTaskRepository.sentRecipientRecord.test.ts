@@ -111,7 +111,13 @@ describe('GhCliInboundTaskRepository sent recipient records', () => {
     const result = await repository(
       comments,
       body,
-    ).searchOpenTasksMentioningSentMessages('example/tasks', [sentMessage]);
+    ).searchOpenTasksMentioningSentMessages(
+      {
+        taskRepository: 'example/tasks',
+        projectUrl: 'https://github.com/users/example/projects/1',
+      },
+      [sentMessage],
+    );
 
     expect(result).toEqual(
       expected
@@ -174,7 +180,13 @@ describe('GhCliInboundTaskRepository sent recipient record uniqueness', () => {
         spawnInteractive: () => undefined,
       } satisfies LocalCommandRunner,
       'hs-test-login',
-    ).searchOpenTasksMentioningSentMessages('example/tasks', [sentMessage]);
+    ).searchOpenTasksMentioningSentMessages(
+      {
+        taskRepository: 'example/tasks',
+        projectUrl: 'https://github.com/users/example/projects/1',
+      },
+      [sentMessage],
+    );
 
     expect(result).toEqual([]);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('sent-message'));
@@ -248,7 +260,13 @@ describe('GhCliInboundTaskRepository sent recipient record owner resolution', ()
         spawnInteractive: () => undefined,
       } satisfies LocalCommandRunner,
       'hs-test-login',
-    ).searchOpenTasksMentioningSentMessages('example/tasks', [sentMessage]);
+    ).searchOpenTasksMentioningSentMessages(
+      {
+        taskRepository: 'example/tasks',
+        projectUrl: 'https://github.com/users/example/projects/1',
+      },
+      [sentMessage],
+    );
 
   it('attributes the send to the task whose record was completed first and marks it as recipient-recorded', async () => {
     const result = await lookup([
@@ -347,7 +365,13 @@ describe('GhCliInboundTaskRepository sent record search query limits', () => {
         spawnInteractive: () => undefined,
       } satisfies LocalCommandRunner,
       'hs-test-login',
-    ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages);
+    ).searchOpenTasksMentioningSentMessages(
+      {
+        taskRepository: 'example/tasks',
+        projectUrl: 'https://github.com/users/example/projects/1',
+      },
+      sentMessages,
+    );
 
     expect(queries.length).toBeGreaterThan(1);
     for (const query of queries) {
