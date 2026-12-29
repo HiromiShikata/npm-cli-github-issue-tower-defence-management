@@ -132,4 +132,76 @@ describe('ApiV3CheerioRestIssueRepository deferred cache reads', () => {
       graphqlProjectItemRepository.fetchProjectItemByUrl,
     ).toHaveBeenCalledWith(issueUrl);
   });
+
+  it.each(['throws while reading', 'contains invalid JSON'])(
+    'skips a cache whose latest.json %s and finds another project cache',
+    async (failureMode) => {
+      const {
+        cache,
+        repository,
+        localStorageRepository,
+        graphqlProjectItemRepository,
+      } = buildRepository();
+      const cachedIssue = {
+        nameWithOwner: 'example-org/repo',
+        itemId: 'ITEM_1',
+        url: issueUrl,
+        number: 1,
+        title: 'Cached issue',
+        labels: [],
+        assignees: [],
+        status: 'Todo',
+        story: null,
+        dependedIssueUrls: [],
+        nextActionDate: null,
+        nextActionHour: null,
+        completionDate50PercentConfidence: null,
+        isPr: false,
+        isInProgress: false,
+        isClosed: false,
+        createdAt: '2026-06-01T00:00:00.000Z',
+        updatedAt: '2026-06-26T12:00:00.000Z',
+        author: '',
+        body: '',
+        closingIssueReferenceUrls: [],
+        plainCrossRepoIssueReferenceUrls: [],
+      };
+      await cache.setSingle('allIssues-broken', {
+        lastFetchedAt: '2026-06-26T12:05:00.000Z',
+        issues: [],
+      });
+      await cache.setSingle('allIssues-valid', {
+        lastFetchedAt: '2026-06-26T12:05:00.000Z',
+        issues: [cachedIssue],
+      });
+      const brokenLatestPath = path.join(
+        cacheHome,
+        'tdpm',
+        'cache',
+        'owner',
+        'allIssues-broken',
+        'latest.json',
+      );
+      if (failureMode === 'contains invalid JSON') {
+        fs.writeFileSync(brokenLatestPath, '{invalid', 'utf8');
+      } else {
+        const read = localStorageRepository.read.bind(localStorageRepository);
+        jest
+          .spyOn(localStorageRepository, 'read')
+          .mockImplementation((filePath: string) => {
+            if (filePath === brokenLatestPath) {
+              throw new Error('cache read failed');
+            }
+            return read(filePath);
+          });
+      }
+
+      const result = await repository.getIssueByUrl(issueUrl);
+
+      expect(result?.title).toBe('Cached issue');
+      expect(
+        graphqlProjectItemRepository.fetchProjectItemByUrl,
+      ).not.toHaveBeenCalled();
+    },
+  );
 });
