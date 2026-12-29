@@ -13,8 +13,6 @@ export const PROJECT_CACHE_LOCK_ACQUIRE_TIMEOUT_MS = 30_000;
 
 export const PROJECT_CACHE_LOCK_RETRY_DELAY_MS = 50;
 
-// The lock protocol uses the hard-link and process primitives when the storage
-// port provides them; test doubles that omit them use the exclusive-create path.
 export type LocalStorageCachePort = Omit<
   LocalStorageRepository,
   'tryHardLinkExclusive' | 'isProcessAlive' | 'readProcessStartTime'
@@ -272,8 +270,6 @@ export class LocalStorageCacheRepository {
         (markerMtime !== null &&
           now() - markerMtime >= PROJECT_CACHE_LOCK_STALE_TIMEOUT_MS);
       if (!markerIsLeftBehind) return false;
-      // A marker whose taker died (or has been stuck past the stale timeout)
-      // is cleared once, and the takeover is attempted again at once.
       this.localStorageRepository.remove(markerPath);
       return mayRetryAfterMarkerCleanup
         ? this.tryTakeover(lockPath, observedContent, record, now, false)

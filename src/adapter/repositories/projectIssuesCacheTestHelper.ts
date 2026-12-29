@@ -11,8 +11,6 @@ type PendingPatchStore = Pick<
   'appendPendingPatch' | 'listPendingPatches' | 'removePendingPatches'
 >;
 
-// An in-memory stand-in for the pending-patch directory of one cache key set.
-// Each store is independent, as each on-disk cache directory is.
 export const createInMemoryPendingPatchStore = (): PendingPatchStore => {
   const pendingByKey = new Map<string, Map<string, unknown>>();
   let sequence = 0;
@@ -38,9 +36,6 @@ export const createInMemoryPendingPatchStore = (): PendingPatchStore => {
   };
 };
 
-// Adds in-memory pending-patch methods to a test double that implements only
-// getSingle, setSingle and withLock. tryWithLock always acquires through the
-// base withLock, so it queues behind a holder instead of reporting not acquired.
 export const withInMemoryPendingPatches = (
   base: CacheStorageBase,
 ): ProjectIssuesCacheDependencies => ({

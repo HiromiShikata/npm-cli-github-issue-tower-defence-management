@@ -186,10 +186,6 @@ type PendingPatchEntry = Awaited<
   ReturnType<LocalStorageCacheRepository['listPendingPatches']>
 >[number];
 
-// Item ids of the issues persisted in the stored cache file itself, before any
-// pending patch is folded in. A refresh uses this set to tell which items it
-// already knew when it began reading, so a removal recorded after that point
-// is not undone by the refresh's own write.
 export const storedIssueItemIds = (raw: unknown): ReadonlySet<string> => {
   if (typeof raw !== 'object' || raw === null || !('issues' in raw))
     return new Set();
@@ -206,9 +202,6 @@ export const storedIssueItemIds = (raw: unknown): ReadonlySet<string> => {
   );
 };
 
-// A patch carries nextActionDate as its ISO string. The cache writer keeps the
-// Date that the issue type declares, so the folded issue is decoded before it
-// is written. Raw reads keep the string form that restoreIssueDateFields reads.
 const issueWithDecodedNextActionDate = (issue: Issue): Issue => {
   const nextActionDate: unknown = issue.nextActionDate;
   return typeof nextActionDate === 'string'
@@ -216,7 +209,6 @@ const issueWithDecodedNextActionDate = (issue: Issue): Issue => {
     : issue;
 };
 
-// The item id a pending patch targets, or null when the payload names none.
 const pendingPatchItemId = (payload: unknown): string | null =>
   typeof payload === 'object' &&
   payload !== null &&
@@ -225,15 +217,9 @@ const pendingPatchItemId = (payload: unknown): string | null =>
     ? payload.itemId
     : null;
 
-// Bounds the passes a single write makes to settle pending patches; each pass
-// folds everything listed at its start, so a second pass only handles patches
-// that were appended while the first one ran.
 const MAX_PENDING_SETTLE_PASSES = 10;
 
 export class ProjectIssuesCacheRepository {
-  // The session of the locked section the current async call chain runs in, by
-  // cache key. A nested locked call in that chain reuses it instead of waiting
-  // for the lock it already holds.
   private readonly lockedSessions = new AsyncLocalStorage<
     ReadonlyMap<string, ProjectIssuesCacheSession>
   >();
@@ -431,9 +417,6 @@ export class ProjectIssuesCacheRepository {
     });
   };
 
-  // Folds the pending patches once the lock is free. A patch appended while
-  // another process held the lock is folded here, after that holder released,
-  // so the change is not left behind until some later locked read.
   private settlePending = async (projectId: Project['id']): Promise<void> => {
     const key = this.cacheKey(projectId);
     for (let pass = 0; pass < MAX_PENDING_SETTLE_PASSES; pass += 1) {
@@ -451,8 +434,6 @@ export class ProjectIssuesCacheRepository {
     projectId: Project['id'],
     fn: (session: ProjectIssuesCacheSession) => Promise<T>,
   ): Promise<T> => {
-    // A read inside a locked section uses that section's session, so the
-    // pending patches it folds are removed by the section's own write.
     const held = this.lockedSessions.getStore()?.get(this.cacheKey(projectId));
     return fn(held ?? this.createSession(projectId));
   };
