@@ -20,7 +20,9 @@ const update = (
 const graphqlOk = () =>
   new Response(
     JSON.stringify({
-      data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: 'item-7' } } },
+      data: {
+        updateProjectV2ItemFieldValue: { projectV2Item: { id: 'item-7' } },
+      },
     }),
     { status: 200 },
   );
@@ -70,13 +72,11 @@ describe('GithubStoryGateIssueRepository.updateProjectItemSingleSelectValue stat
   });
 
   it('sends no notification when the GitHub write fails', async () => {
-    jest
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(
-        new Response(JSON.stringify({ errors: [{ message: 'boom' }] }), {
-          status: 500,
-        }),
-      );
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ errors: [{ message: 'boom' }] }), {
+        status: 500,
+      }),
+    );
     const repository = new GithubStoryGateIssueRepository(
       MADE_UP_TOKEN,
       async () => undefined,

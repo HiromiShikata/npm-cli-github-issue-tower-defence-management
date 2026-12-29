@@ -439,6 +439,7 @@ describe('HandleScheduledEventUseCaseHandler', () => {
       'test-token',
       undefined,
       expect.any(Function),
+      expect.anything(),
     );
   });
 

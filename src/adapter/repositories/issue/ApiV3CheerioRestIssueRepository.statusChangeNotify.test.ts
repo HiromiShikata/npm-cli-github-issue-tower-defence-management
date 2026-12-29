@@ -16,16 +16,16 @@ const STATUS_FIELD_ID = 'status-field';
 const STORY_FIELD_ID = 'story-field';
 const AWAITING_OWNER_ID = 'opt-awaiting-owner';
 
-const project = {
+const project = mock<Project>({
   id: 'project-1',
   status: {
     fieldId: STATUS_FIELD_ID,
     statuses: [{ id: AWAITING_OWNER_ID, name: 'Awaiting Owner' }],
   },
   story: { fieldId: STORY_FIELD_ID },
-} as unknown as Project & { story: NonNullable<Project['story']> };
+});
 
-const issue = { url: ISSUE_URL, itemId: 'item-7' } as unknown as Issue;
+const issue = mock<Issue>({ url: ISSUE_URL, itemId: 'item-7' });
 
 const build = (graphqlProjectItemRepository: GraphqlProjectItemRepository) => {
   const notifier = mock<StatusChangeNotifier>();
@@ -66,7 +66,9 @@ describe('ApiV3CheerioRestIssueRepository.updateStatus status-change notificatio
 
   it('sends no notification when the GitHub Status write fails', async () => {
     const graphql = mock<GraphqlProjectItemRepository>();
-    graphql.updateProjectField.mockRejectedValue(new Error('GitHub write failed'));
+    graphql.updateProjectField.mockRejectedValue(
+      new Error('GitHub write failed'),
+    );
     const { repository, notifier } = build(graphql);
 
     await expect(
@@ -90,7 +92,14 @@ describe('ApiV3CheerioRestIssueRepository.updateStatus status-change notificatio
     graphql.updateProjectField.mockResolvedValue('applied');
     const { repository, notifier } = build(graphql);
 
-    await repository.updateStoryByProjectItemId(project, 'item-7', 'story-opt');
+    await repository.updateStoryByProjectItemId(
+      mock<Project & { story: NonNullable<Project['story']> }>({
+        id: 'project-1',
+        story: { fieldId: STORY_FIELD_ID },
+      }),
+      'item-7',
+      'story-opt',
+    );
 
     expect(graphql.updateProjectField).toHaveBeenCalledTimes(1);
     expect(notifier.notifyStatusChanged).not.toHaveBeenCalled();
