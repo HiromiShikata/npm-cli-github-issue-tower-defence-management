@@ -55,19 +55,37 @@ const defaultStore: ImageUrlMemoStore = {
 export const createImageUrlMemo = (options: {
   extract: (markdown: string) => string[];
   store: ImageUrlMemoStore;
+  maxEntries?: number;
 }): ImageUrlMemo => {
-  const entries: ImageUrlMemoEntries = {};
+  const maxEntries = options.maxEntries ?? 50000;
+  const entries = new Map<string, string[]>();
   let hydrated = false;
   let hydration: Promise<void> | null = null;
   let dirty = false;
   let persistence: Promise<void> | null = null;
+  const markUsed = (signature: string, urls: string[]): string[] => {
+    entries.delete(signature);
+    entries.set(signature, urls);
+    return urls;
+  };
+  const trimEntries = (): void => {
+    while (entries.size > maxEntries) {
+      const oldest = entries.keys().next().value;
+      if (oldest === undefined) return;
+      entries.delete(oldest);
+    }
+  };
+  const entriesObject = (): ImageUrlMemoEntries =>
+    Object.fromEntries(entries.entries());
   const hydrate = async (): Promise<void> => {
     if (hydrated) return;
     if (hydration !== null) return hydration;
     hydration = options.store
       .load()
       .then((stored) => {
-        Object.assign(entries, stored);
+        for (const [signature, urls] of Object.entries(stored)) {
+          entries.set(signature, urls);
+        }
         hydrated = true;
       })
       .catch((cause: unknown) => {
@@ -80,27 +98,35 @@ export const createImageUrlMemo = (options: {
     hydrate,
     imageUrls: (markdown): string[] => {
       const signature = contentSignature(markdown);
-      const existing = entries[signature];
-      if (existing !== undefined) return existing;
+      const existing = entries.get(signature);
+      if (existing !== undefined) {
+        const urls = markUsed(signature, existing);
+        dirty = true;
+        return urls;
+      }
       const urls = options.extract(markdown);
-      entries[signature] = urls;
+      markUsed(signature, urls);
+      trimEntries();
       dirty = true;
       return urls;
     },
     persist: async (): Promise<void> => {
       if (!dirty) return;
       if (persistence !== null) return persistence;
-      persistence = options.store
-        .save({ ...entries })
-        .then(() => {
+      persistence = (async (): Promise<void> => {
+        while (dirty) {
           dirty = false;
-        })
-        .catch((cause: unknown) => {
-          console.warn('Failed to save the console image URL memo:', cause);
-        })
-        .finally(() => {
-          persistence = null;
-        });
+          try {
+            await options.store.save(entriesObject());
+          } catch (cause: unknown) {
+            dirty = true;
+            console.warn('Failed to save the console image URL memo:', cause);
+            return;
+          }
+        }
+      })().finally(() => {
+        persistence = null;
+      });
       await persistence;
     },
   };

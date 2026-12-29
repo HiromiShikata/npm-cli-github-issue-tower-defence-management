@@ -332,6 +332,7 @@ export const createItemDetailPrefetcher = (options: {
   >();
   let inFlight = 0;
   let inFlightWeight = 0;
+  let deliveredMarkdownCount = 0;
   const weightOf = (stage: ItemDetailPrefetchStage): number =>
     stage === 'essentials'
       ? Math.min(ESSENTIALS_REQUEST_COUNT, concurrency)
@@ -763,6 +764,7 @@ export const createItemDetailPrefetcher = (options: {
       ) {
         onOpenItemMarkdownFetched?.(itemUrl, markdownSources);
       }
+      deliveredMarkdownCount += 1;
       onMarkdownFetched?.(itemUrl, markdownSources);
       queueStoredItemImageWarmup(itemUrl, markdownSources);
     };
@@ -810,9 +812,15 @@ export const createItemDetailPrefetcher = (options: {
           (left.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) -
           (right.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN),
       );
+      const scanStartDeliveredCount = deliveredMarkdownCount;
+      let nextPersistenceCount = scanStartDeliveredCount + 100;
       for (const [targetIndex, target] of orderedTargets.entries()) {
         if (targetIndex > 0) await yieldIfSliceExhausted();
         await rememberLocalMarkdownSources(target, true);
+        if (deliveredMarkdownCount >= nextPersistenceCount) {
+          await imageUrlMemo.persist();
+          nextPersistenceCount += 100;
+        }
       }
       await imageUrlMemo.persist();
     },
@@ -923,6 +931,7 @@ const retainStoredItemImagesForImmediateDisplay = async (
   markdownSources: string[],
 ): Promise<void> => {
   for (const markdown of markdownSources) {
+    if (retainedImages.length >= RETAINED_IMAGE_LIMIT) return;
     for (const source of sharedConsoleImageUrlMemo.imageUrls(markdown)) {
       const proxyUrl = buildImageProxyUrl(source, itemUrl);
       if (retainedImageUrls.has(proxyUrl)) continue;
