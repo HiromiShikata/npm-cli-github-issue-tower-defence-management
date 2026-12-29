@@ -2092,19 +2092,24 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [zombieIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand
-      .mockResolvedValueOnce({
-        stdout: 'xfce4-terminal found',
-        stderr: '',
-        exitCode: 0,
-      })
-      .mockResolvedValueOnce({
-        stdout: '/home/user/logs-aw/myorg_myrepo_42_2024.log\n',
-        stderr: '',
-        exitCode: 0,
-      })
-      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 })
-      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string, args: string[]) => {
+        if (program === 'ps' && args.join(' ') === '-ww -eo args=') {
+          return { stdout: '', stderr: '', exitCode: 0 };
+        }
+        if (args[1]?.includes('Please handover')) {
+          return { stdout: '', stderr: '', exitCode: 0 };
+        }
+        if (args[1] === 'find "$1" -name "$2"') {
+          return {
+            stdout: '/home/user/logs-aw/myorg_myrepo_42_2024.log\n',
+            stderr: '',
+            exitCode: 0,
+          };
+        }
+        return { stdout: '', stderr: '', exitCode: 0 };
+      },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
     await useCase.run({
@@ -2116,8 +2121,8 @@ describe('RevertOrphanedPreparationUseCase', () => {
     });
 
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(5);
-    expect(mockLocalCommandRunner.runCommand.mock.calls[1]).toEqual([
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(6);
+    expect(mockLocalCommandRunner.runCommand.mock.calls[2]).toEqual([
       'sh',
       [
         '-c',
@@ -2127,7 +2132,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
         'myorg_myrepo_42_*',
       ],
     ]);
-    expect(mockLocalCommandRunner.runCommand.mock.calls[2]).toEqual([
+    expect(mockLocalCommandRunner.runCommand.mock.calls[3]).toEqual([
       'sh',
       [
         '-c',
@@ -2271,10 +2276,17 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand
-      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 })
-      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 })
-      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string, args: string[]) => {
+        if (program === 'ps' && args.join(' ') === '-ww -eo args=') {
+          return { stdout: '', stderr: '', exitCode: 0 };
+        }
+        if (args[1]?.includes('Please handover')) {
+          return { stdout: '', stderr: '', exitCode: 1 };
+        }
+        return { stdout: '', stderr: '', exitCode: 0 };
+      },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
     await useCase.run({
@@ -2286,7 +2298,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
     });
 
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(4);
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(5);
     expect(mockLocalCommandRunner.runCommand.mock.calls[3]).toEqual([
       'sh',
       [

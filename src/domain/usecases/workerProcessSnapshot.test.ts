@@ -1,3 +1,7 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawn, spawnSync, ChildProcess } from 'node:child_process';
 import {
   createWorkerProcessSnapshot,
   WorkerProcessListingResult,
@@ -20,9 +24,13 @@ const SSH_OPTIONS = [
   '9922',
 ];
 
+type MockRunner = LocalCommandRunner & {
+  runCommand: jest.MockedFunction<LocalCommandRunner['runCommand']>;
+};
+
 const createRunner = (
   responses: Record<string, { stdout: string; exitCode: number }>,
-): LocalCommandRunner => ({
+): MockRunner => ({
   runCommand: jest.fn(async (program: string, args: string[]) => {
     const key = [program, ...args].join('\u0000');
     const response = responses[key] ?? { stdout: '', exitCode: 0 };
@@ -65,11 +73,10 @@ describe('createWorkerProcessSnapshot', () => {
       await expect(snapshot.findWorker(SECOND_ISSUE_URL)).resolves.toBe(
         'notListed',
       );
-      expect(runner.runCommand).toHaveBeenCalledTimes(1);
-      expect(runner.runCommand).toHaveBeenCalledWith('ps', [
-        '-ww',
-        '-eo',
-        'args=',
+      expect(runner.runCommand.mock.calls).toHaveLength(1);
+      expect(runner.runCommand.mock.calls[0]).toEqual([
+        'ps',
+        ['-ww', '-eo', 'args='],
       ]);
     },
   );
@@ -92,11 +99,11 @@ describe('createWorkerProcessSnapshot', () => {
         snapshot.findWorker(SECOND_ISSUE_URL),
       ]),
     ).resolves.toEqual(['checkCommandMatched', 'checkCommandMatched']);
-    expect(runner.runCommand).toHaveBeenCalledTimes(1);
+    expect(runner.runCommand.mock.calls).toHaveLength(1);
   });
 
   it('uses one remote listing for shape D after the local alternatives miss', async () => {
-    const template = String.raw`u="{URL}"; pgrep -fa "Take ownership of $u" || ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -p 9922 worker@worker-host.example "pgrep -fa \"[T]ake ownership of $u([^0-9]|\\$)\""`;
+    const template = String.raw`u="{URL}"; pgrep -fa "Take ownership of $u" || ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -p 9922 worker@worker-host.example "pgrep -fa \"[T]ake ownership of $u([^0-9]|\\\$)\""`;
     const remotePsKey = [
       'ssh',
       ...SSH_OPTIONS,
@@ -118,11 +125,10 @@ describe('createWorkerProcessSnapshot', () => {
     await expect(snapshot.findWorker(`${ISSUE_URL}7`)).resolves.toBe(
       'notListed',
     );
-    expect(runner.runCommand).toHaveBeenCalledTimes(2);
-    expect(runner.runCommand).toHaveBeenCalledWith('ssh', [
-      ...SSH_OPTIONS,
-      'worker@worker-host.example',
-      'ps -ww -eo args=',
+    expect(runner.runCommand.mock.calls).toHaveLength(2);
+    expect(runner.runCommand.mock.calls[1]).toEqual([
+      'ssh',
+      [...SSH_OPTIONS, 'worker@worker-host.example', 'ps -ww -eo args='],
     ]);
   });
 
@@ -136,7 +142,7 @@ describe('createWorkerProcessSnapshot', () => {
     );
 
     await expect(snapshot.findWorker(ISSUE_URL)).resolves.toBe('notListed');
-    expect(runner.runCommand).not.toHaveBeenCalled();
+    expect(runner.runCommand.mock.calls).toHaveLength(0);
   });
 
   it('warns and treats a failed listing as unavailable', async () => {
@@ -156,16 +162,39 @@ describe('createWorkerProcessSnapshot', () => {
     warn.mockRestore();
   });
 
+  it('returns notListed when the remote listing fails despite a local aw launcher', async () => {
+    const runner = createRunner({
+      [localPsKey]: {
+        stdout: `/bin/bash /opt/aw ${ISSUE_URL} general\n`,
+        exitCode: 0,
+      },
+      [[
+        'ssh',
+        ...SSH_OPTIONS,
+        'worker@worker-host.example',
+        'ps -ww -eo args=',
+      ].join('\u0000')]: { stdout: '', exitCode: 1 },
+    });
+    const snapshot = createWorkerProcessSnapshot(
+      String.raw`u="{URL}"; pgrep -fa "Take ownership of $u" || ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -p 9922 worker@worker-host.example "pgrep -fa \"[T]ake ownership of $u([^0-9]|\\\$)\""`,
+      runner,
+    );
+
+    await expect(snapshot.findWorker(ISSUE_URL)).resolves.toBe('notListed');
+  });
+
   it.each([
     'echo {URL}',
     'pgrep -f "[c]laude-agent.*{URL}"',
     'pgrep -fa "[c]laude-agent.*{URL}"; echo unsafe',
+    'pgrep -fa "Take ownership of $(hostname) {URL}"',
+    'pgrep -fa "Take ownership of $HOME {URL}"',
   ])('does not run an unrecognized template: %s', async (template) => {
     const runner = createRunner({});
     const snapshot = createWorkerProcessSnapshot(template, runner);
 
     await expect(snapshot.findWorker(ISSUE_URL)).resolves.toBe('notListed');
-    expect(runner.runCommand).not.toHaveBeenCalled();
+    expect(runner.runCommand.mock.calls).toHaveLength(0);
   });
 
   it('does not run a recognized template for an unsafe issue URL', async () => {
@@ -180,6 +209,62 @@ describe('createWorkerProcessSnapshot', () => {
         'https://github.com/example-org/example-repo/issues/1?x=1',
       ),
     ).resolves.toBe('notListed');
-    expect(runner.runCommand).not.toHaveBeenCalled();
+    expect(runner.runCommand.mock.calls).toHaveLength(0);
+  });
+
+  it('agrees with the real shape D command for a spawned worker', async () => {
+    const temporaryDirectory = mkdtempSync(join(tmpdir(), 'worker-snapshot-'));
+    const fakeSshPath = join(temporaryDirectory, 'ssh');
+    writeFileSync(
+      fakeSshPath,
+      '#!/bin/sh\nlast=\nfor argument do last="$argument"; done\nsh -c "$last"\n',
+      'utf8',
+    );
+    chmodSync(fakeSshPath, 0o755);
+    const environment = {
+      ...process.env,
+      PATH: `${temporaryDirectory}:${process.env.PATH ?? ''}`,
+    };
+    const runner: LocalCommandRunner = {
+      runCommand: async (program, args) => {
+        const result = spawnSync(program, args, {
+          encoding: 'utf8',
+          env: environment,
+        });
+        return {
+          stdout: result.stdout,
+          stderr: result.stderr,
+          exitCode: result.status ?? 1,
+        };
+      },
+      spawnInteractive: () => undefined,
+    };
+    const template = String.raw`u="{URL}"; pgrep -fa "Take ownership of $u" || ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -p 9922 worker@worker-host.example "pgrep -fa \"[T]ake ownership of $u([^0-9]|\\\$)\""`;
+    const child: ChildProcess = spawn(
+      'sh',
+      ['-c', 'sleep 30', 'Take ownership of', ISSUE_URL],
+      { env: environment, stdio: 'ignore' },
+    );
+
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const commandResult = spawnSync(
+        'sh',
+        ['-c', template.replace('{URL}', '$1'), '--', ISSUE_URL],
+        { encoding: 'utf8', env: environment },
+      );
+      const snapshot = createWorkerProcessSnapshot(template, runner);
+
+      expect(commandResult.status).toBe(0);
+      await expect(snapshot.findWorker(ISSUE_URL)).resolves.toBe(
+        'checkCommandMatched',
+      );
+      await expect(snapshot.findWorker(`${ISSUE_URL}7`)).resolves.toBe(
+        'notListed',
+      );
+    } finally {
+      child.kill();
+      rmSync(temporaryDirectory, { recursive: true, force: true });
+    }
   });
 });
