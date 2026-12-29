@@ -49,7 +49,12 @@ describe('githubRateLimitWaitPolicy', () => {
   it('keeps REST retry waiting outside the pressed-operation context', async () => {
     const request = jest
       .fn()
-      .mockResolvedValueOnce(new Response('limited', { status: 429 }))
+      .mockResolvedValueOnce(
+        new Response('limited', {
+          status: 429,
+          headers: { 'retry-after': '1' },
+        }),
+      )
       .mockResolvedValueOnce(new Response('ok', { status: 200 }));
     const sleep = jest.fn(async () => undefined);
 
