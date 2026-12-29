@@ -309,6 +309,20 @@ const RELATED_OPEN_PULL_REQUEST_URLS_TIMELINE_PAGE_SIZE = 100;
 const ISSUE_EVENTS_PAGE_SIZE = 100;
 const ISSUE_EVENT_COUNT_AT_WHICH_GITHUB_STOPS_LISTING_ISSUE_EVENTS = 310;
 const REOPENED_TIMELINE_ITEM_COUNT_AT_WHICH_GITHUB_STOPS_LISTING_REOPENED_TIMELINE_ITEMS = 310;
+// Repository root entries that count as CI under the no-CI pull-request gate rule.
+const NON_GITHUB_CI_ROOT_ENTRY_NAMES: readonly string[] = [
+  '.gitlab-ci.yml',
+  '.circleci',
+  '.travis.yml',
+  'azure-pipelines.yml',
+  'Jenkinsfile',
+  'bitbucket-pipelines.yml',
+  '.drone.yml',
+  'appveyor.yml',
+  '.buildkite',
+  '.woodpecker.yml',
+  '.woodpecker',
+];
 
 type RelatedOpenPrUrlReference = {
   issueUrl: string;
@@ -3217,6 +3231,31 @@ export class ApiV3CheerioRestIssueRepository
     if (!ciContexts.isReadComplete || ciContexts.contexts.length > 0) {
       return false;
     }
+    const rootUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/?ref=${encodeURIComponent(headSha)}`;
+    const rootResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
+        fetch(rootUrl, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/vnd.github+json',
+          },
+        }),
+      { method: 'GET', path: sanitizeRestPath(rootUrl) },
+    );
+    if (!rootResponse.ok) return false;
+    const rootBody: unknown = await rootResponse.json();
+    if (!Array.isArray(rootBody)) return false;
+    if (
+      rootBody.some(
+        (entry) =>
+          isRecord(entry) &&
+          typeof entry.name === 'string' &&
+          NON_GITHUB_CI_ROOT_ENTRY_NAMES.includes(entry.name),
+      )
+    ) {
+      return false;
+    }
     const hasTrigger = await this.hasPullRequestTriggeredWorkflow(
       owner,
       repo,
@@ -3388,7 +3427,7 @@ export class ApiV3CheerioRestIssueRepository
       const body: unknown = await response.json();
       if (!isPullRequestFilesResponse(body)) return null;
       changedFiles.push(...body.map((file) => file.filename));
-      if (changedFiles.length > maximumChangedFileCount) return null;
+      if (changedFiles.length >= maximumChangedFileCount) return null;
       if (body.length < 100) return changedFiles;
     }
   };
