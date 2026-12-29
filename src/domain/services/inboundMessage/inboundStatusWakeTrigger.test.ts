@@ -203,16 +203,16 @@ describe('humanCounterpartyVerdictOf', () => {
       expected: { kind: 'notHuman', reason: 'bulkSender' },
     },
     {
-      name: 'a model answer that it was written to us overrides a list header',
+      name: 'a list header from another list stays bulk even with a model answer of yes',
       message: { originalHeaderText: NEWSLETTER_HEADERS },
       personToUs: true,
-      expected: { kind: 'human' },
+      expected: { kind: 'notHuman', reason: 'bulkSender' },
     },
     {
-      name: 'a model answer that it was written to us overrides a no-reply address',
+      name: 'a no-reply address stays automatic even with a model answer of yes',
       message: { senderAddress: 'noreply@vendor.test' },
       personToUs: true,
-      expected: { kind: 'human' },
+      expected: { kind: 'notHuman', reason: 'automaticSender' },
     },
     {
       name: 'a plain counterparty message with a model answer of yes is human',
@@ -359,5 +359,65 @@ describe('inboundStatusWakeDecisionOf', () => {
     expect(decisionOf({ issue, message, personToUs, commentedAt })).toEqual(
       expected,
     );
+  });
+});
+
+describe('automated, bulk and fleet mail on a model answer', () => {
+  const cases: {
+    name: string;
+    message: Partial<InboundMessage>;
+    personToUs: PersonToUsJudgement;
+    expectedVerdict: ReturnType<typeof humanCounterpartyVerdictOf>;
+    expectedDecision: ReturnType<typeof inboundStatusWakeDecisionOf>;
+  }[] = [
+    {
+      name: 'a no-reply automatic sender is not human even when the model says it is written to us',
+      message: { senderAddress: 'noreply@vendor.test' },
+      personToUs: true,
+      expectedVerdict: { kind: 'notHuman', reason: 'automaticSender' },
+      expectedDecision: { kind: 'skip', reason: 'notHumanCounterparty' },
+    },
+    {
+      name: 'bulk headers not relayed by a Google Group are not human even when the model says it is written to us',
+      message: { originalHeaderText: NEWSLETTER_HEADERS },
+      personToUs: true,
+      expectedVerdict: { kind: 'notHuman', reason: 'bulkSender' },
+      expectedDecision: { kind: 'skip', reason: 'notHumanCounterparty' },
+    },
+    {
+      name: 'a person writing through a Google Group with bulk headers stays human when the model says it is written to us',
+      message: { originalHeaderText: OWN_GROUP_HEADERS },
+      personToUs: true,
+      expectedVerdict: { kind: 'human' },
+      expectedDecision: { kind: 'wake' },
+    },
+    {
+      name: 'a plain counterparty message stays human when the model says it is written to us',
+      message: {},
+      personToUs: true,
+      expectedVerdict: { kind: 'human' },
+      expectedDecision: { kind: 'wake' },
+    },
+  ];
+
+  test('automated, bulk and fleet mail never moves an item, a counterparty message does', () => {
+    const actual = cases.map(({ name, message, personToUs }) => ({
+      name,
+      verdict: humanCounterpartyVerdictOf({
+        message: messageOf(message),
+        ownerSenderIds: [OWNER_ADDRESS],
+        ownMailboxDomains: [FLEET_DOMAIN],
+        personToUs,
+      }),
+      decision: decisionOf({ message, personToUs }),
+    }));
+    const expected = cases.map(
+      ({ name, expectedVerdict, expectedDecision }) => ({
+        name,
+        verdict: expectedVerdict,
+        decision: expectedDecision,
+      }),
+    );
+    expect(actual).toEqual(expected);
   });
 });
