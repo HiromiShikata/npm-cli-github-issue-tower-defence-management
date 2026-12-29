@@ -1345,6 +1345,39 @@ describe('work-need gate: notification platform sender is not a counterparty key
       outputTokens: 1,
     });
     fakes.mention.mockImplementation(async (_scope, text) =>
+      text === 'Fictional Updates Center' || text === 'notification@github.com'
+        ? [task]
+        : [],
+    );
+    fakes.recordingSender.mockResolvedValue([]);
+    const result = await useCaseWith(fakes, true).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [
+        {
+          ...message('m1'),
+          senderAddress: 'notification@github.com',
+          senderDisplayName: 'Fictional Updates Center',
+          subject: '(08000000002)さんから着信',
+          body: '(08000000002)さんから着信がありました。',
+        },
+      ],
+      reserveNewTask: () => true,
+    });
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]);
+  });
+
+  it('ignores a no-work call notice from a configured notification platform when only the platform name or address matches an open task', async () => {
+    const fakes = fakesWith({
+      text: '{"workNeeded":false,"duty":"none","reason":"No work","category":"ignore"}',
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+    fakes.mention.mockImplementation(async (_scope, text) =>
       text === 'Platform Notification Center' ||
       text === 'notification@platform.example'
         ? [task]
@@ -1369,39 +1402,6 @@ describe('work-need gate: notification platform sender is not a counterparty key
         ...inboundCounterpartyKeyRulesTestFixture,
         notificationPlatformDomains: ['platform.example'],
       },
-    });
-    expect(fakes.comment).not.toHaveBeenCalled();
-    expect(result.outcomes).toEqual([
-      { messageKey: 'gmail:m1', outcome: 'ignored' },
-    ]);
-  });
-
-  it('ignores a no-work call notice from a built-in notification platform when only the platform name or address matches an open task', async () => {
-    const fakes = fakesWith({
-      text: '{"workNeeded":false,"duty":"none","reason":"No work","category":"ignore"}',
-      inputTokens: 1,
-      outputTokens: 1,
-    });
-    fakes.mention.mockImplementation(async (_scope, text) =>
-      text === 'Fictional Updates Center' || text === 'notification@github.com'
-        ? [task]
-        : [],
-    );
-    fakes.recordingSender.mockResolvedValue([]);
-    const result = await useCaseWith(fakes, true).execute({
-      project,
-      triageModel: 'claude-haiku-5-5',
-      criteriaText: 'criteria',
-      messages: [
-        {
-          ...message('m1'),
-          senderAddress: 'notification@github.com',
-          senderDisplayName: 'Fictional Updates Center',
-          subject: '(08000000002)さんから着信',
-          body: '(08000000002)さんから着信がありました。',
-        },
-      ],
-      reserveNewTask: () => true,
     });
     expect(fakes.comment).not.toHaveBeenCalled();
     expect(fakes.recordingSender).not.toHaveBeenCalled();
