@@ -17,6 +17,7 @@ const escapeRegularExpressionCharacter = (character: string): string =>
 const globPatternToRegularExpression = (pattern: string): RegExp | null => {
   if (pattern.startsWith('./')) return /^(?!)$/;
   let expression = '^';
+  let lastAtom: string | null = null;
   for (let index = 0; index < pattern.length; index += 1) {
     const character = pattern[index];
     if (character === '*') {
@@ -31,14 +32,14 @@ const globPatternToRegularExpression = (pattern: string): RegExp | null => {
       } else {
         expression += '[^/]*';
       }
+      lastAtom = null;
       continue;
     }
-    if (character === '?') {
-      expression += '[^/]';
-      continue;
-    }
-    if (character === '+') {
-      expression += '[^/]+';
+    if (character === '?' || character === '+') {
+      if (lastAtom === null) return null;
+      expression = expression.slice(0, -lastAtom.length);
+      expression += `(?:${lastAtom})${character}`;
+      lastAtom = null;
       continue;
     }
     if (character === '[') {
@@ -48,11 +49,13 @@ const globPatternToRegularExpression = (pattern: string): RegExp | null => {
       if (characterClass.length === 0 || characterClass.includes('/')) {
         return null;
       }
-      expression += `[${characterClass}]`;
+      lastAtom = `[${characterClass}]`;
+      expression += lastAtom;
       index = closingBracket;
       continue;
     }
-    expression += escapeRegularExpressionCharacter(character);
+    lastAtom = escapeRegularExpressionCharacter(character);
+    expression += lastAtom;
   }
   expression += '$';
   try {
