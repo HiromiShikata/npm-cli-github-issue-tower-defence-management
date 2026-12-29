@@ -106,7 +106,7 @@ describe('owner-seen values captured when a write is queued', () => {
         id: 'project-1',
         url: 'https://github.com/orgs/acme/projects/1',
         story: {
-          options: [
+          stories: [
             { id: 'a', name: 'Alpha', color: 'RED' },
             { id: 'b', name: 'Beta', color: 'BLUE' },
           ],

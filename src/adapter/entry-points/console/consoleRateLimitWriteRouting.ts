@@ -139,7 +139,7 @@ export const guardedReplayFieldsOfMethod = (
 
 export const storyOptionsSnapshotOf = (project: unknown): string[] | null => {
   if (!isRecord(project) || !isRecord(project.story)) return null;
-  const options = project.story.options;
+  const options = project.story.stories;
   if (!isUnknownArray(options)) return null;
   return options.map((option: unknown) =>
     isRecord(option)

@@ -142,7 +142,7 @@ describe('storyOptionsSnapshotOf', () => {
       name: 'a project with story options',
       project: {
         story: {
-          options: [{ id: 'a', name: 'Alpha', color: 'RED' }],
+          stories: [{ id: 'a', name: 'Alpha', color: 'RED' }],
         },
       },
       expected: [JSON.stringify(['a', 'Alpha', 'RED'])],
