@@ -648,18 +648,19 @@ export const writeRemoteMachineStatus = async (params: {
         `remote machine ${host.name} subagent counts could not be measured: ${message}`,
       );
     }
+    const { workerUserUsec, logicalCpuCount, ...measuredMetrics } = metrics;
     const workerCpu = generateWorkerCpuUsage(
       previousByName.get(host.name)?.workerCpuSample ?? null,
       {
-        userUsec: metrics.workerUserUsec,
+        userUsec: workerUserUsec,
         capturedAtMs: Date.parse(machineCapturedAt),
-        logicalCpuCount: metrics.logicalCpuCount,
+        logicalCpuCount,
       },
     );
     machines.push({
       name: host.name,
       reachable: true,
-      ...metrics,
+      ...measuredMetrics,
       subagentCounts,
       unmeasuredClaudeIssueUrls,
       capturedAt: machineCapturedAt,
