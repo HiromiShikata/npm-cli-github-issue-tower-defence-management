@@ -106,7 +106,9 @@ const harnessOf = (params: {
   recentByRepository: Record<string, RecentComment[] | null | Error>;
   comments?: Record<string, Comment[]>;
   hasCache?: boolean;
+  failFirstStatusWrite?: boolean;
 }) => {
+  let statusAttempts = 0;
   const issues = new Map(params.issues.map((issue) => [issue.url, issue]));
   const comments = new Map(Object.entries(params.comments ?? {}));
   const listedRepositories: string[] = [];
@@ -125,6 +127,9 @@ const harnessOf = (params: {
     get: jest.fn(async (url: string) => issues.get(url) ?? null),
     getIssueByUrl,
     updateStatus: jest.fn(async (_project, issue: Issue) => {
+      statusAttempts += 1;
+      if (params.failFirstStatusWrite && statusAttempts === 1)
+        throw new Error('status write failed');
       statusWrites.push(issue.url);
       issues.set(issue.url, {
         ...issue,
@@ -257,6 +262,25 @@ describe('RecentlyUpdatedAgentCommentWakeUseCase', () => {
     });
     await harness.useCase.run();
     expect(harness.statusWrites).toEqual([]);
+  });
+
+  test('a wake that fails is retried on the next cycle even though the comment is older than the watermark', async () => {
+    const recentByRepository: Record<string, RecentComment[] | null | Error> = {
+      [REPOSITORY]: [recentCommentOf(ISSUE_URL, 30)],
+    };
+    const harness = harnessOf({
+      issues: [issueOf(ISSUE_URL)],
+      recentByRepository,
+      comments: {
+        [ISSUE_URL]: [agentComment(7, new Date(NOW_MS - 30_000))],
+      },
+      failFirstStatusWrite: true,
+    });
+    await expect(harness.useCase.run()).rejects.toThrow();
+    expect(harness.statusWrites).toEqual([]);
+    recentByRepository[REPOSITORY] = [];
+    await harness.useCase.run();
+    expect(harness.statusWrites).toEqual([ISSUE_URL]);
   });
 
   test('one failing repository is logged and does not stop the others', async () => {

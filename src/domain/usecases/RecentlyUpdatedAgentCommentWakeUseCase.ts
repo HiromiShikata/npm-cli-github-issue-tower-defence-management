@@ -34,6 +34,8 @@ const messageOf = (error: unknown): string =>
 
 export class RecentlyUpdatedAgentCommentWakeUseCase {
   private readonly watermarkMsByRepository = new Map<string, number>();
+  // Issues whose wake failed; they are woken again on the next cycle.
+  private readonly pendingIssueUrls = new Set<string>();
 
   constructor(
     readonly dependencies: {
@@ -72,7 +74,8 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
     const board = await readBoard();
     if (board === null) return;
     const startedMs = nowMs();
-    const issueUrls = new Set<string>();
+    const issueUrls = new Set<string>(this.pendingIssueUrls);
+    this.pendingIssueUrls.clear();
     for (const repository of waitingRepositoriesOf(board)) {
       const sinceMs =
         (this.watermarkMsByRepository.get(repository) ??
@@ -92,23 +95,29 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
           issueUrls.add(comment.issueUrl);
       }
     }
-    const issues: Issue[] = [];
-    for (const url of issueUrls) {
-      const issue = await issueRepository.getIssueByUrl(url, {
-        bypassCache: true,
+    try {
+      const issues: Issue[] = [];
+      for (const url of issueUrls) {
+        const issue = await issueRepository.getIssueByUrl(url, {
+          bypassCache: true,
+        });
+        if (issue !== null) issues.push(issue);
+      }
+      if (issues.length === 0) return;
+      await new IssueAgentCommentWakeUseCase({
+        issueRepository,
+        issueCommentRepository,
+        wakeLog: this.dependencies.wakeLog,
+        nowMs: this.dependencies.nowMs,
+      }).run({
+        project: board.project,
+        issues,
+        allowedIssueAuthors: this.dependencies.allowedIssueAuthors,
       });
-      if (issue !== null) issues.push(issue);
+    } catch (error) {
+      // The watermark has already moved past these comments, so keep them for a retry.
+      for (const url of issueUrls) this.pendingIssueUrls.add(url);
+      throw error;
     }
-    if (issues.length === 0) return;
-    await new IssueAgentCommentWakeUseCase({
-      issueRepository,
-      issueCommentRepository,
-      wakeLog: this.dependencies.wakeLog,
-      nowMs: this.dependencies.nowMs,
-    }).run({
-      project: board.project,
-      issues,
-      allowedIssueAuthors: this.dependencies.allowedIssueAuthors,
-    });
   };
 }
