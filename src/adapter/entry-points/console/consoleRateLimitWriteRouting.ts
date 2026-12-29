@@ -79,6 +79,9 @@ type LiveIssueFields = {
   agentOptionId?: string | null;
   dependedIssueUrls?: string[] | null;
   projectField?: string | number | string[] | null;
+  assignees?: string[] | null;
+  commentBody?: string | null;
+  storyOptions?: string[] | null;
 };
 
 export type ReplayField = Exclude<keyof OwnerSeenIssueFields, 'commentIds'>;
@@ -87,11 +90,14 @@ export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
   approvePullRequest: 'headSha',
   mergePullRequest: 'headSha',
   updateStatus: 'status',
-  updateIssue: 'title',
   updateIssueTitle: 'title',
   updateIssueBody: 'body',
+  updateIssueCommentBody: 'commentBody',
   updateLabels: 'labels',
   removeLabel: 'labels',
+  updateAssigneeList: 'assignees',
+  updateStoryList: 'storyOptions',
+  updateStoryOptionColor: 'storyOptions',
   closeIssueByUrl: 'state',
   reopenIssueByUrl: 'state',
   updateStory: 'story',
@@ -101,6 +107,45 @@ export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
   setDependedIssueUrl: 'dependedIssueUrls',
   replaceDependedIssueUrlField: 'dependedIssueUrls',
   clearProjectField: 'projectField',
+};
+
+export const issueUrlOfQueuedWrite = (item: RateLimitQueuedWrite): string => {
+  const issue = item.args[0];
+  if (
+    isRecord(issue) &&
+    typeof issue.org === 'string' &&
+    typeof issue.repo === 'string' &&
+    typeof issue.number === 'number'
+  ) {
+    return `https://github.com/${issue.org}/${issue.repo}/issues/${issue.number}`;
+  }
+  return item.tokenKey;
+};
+
+export const replayFieldsOfMethod: Readonly<
+  Record<string, readonly ReplayField[]>
+> = {
+  updateIssue: ['title', 'body', 'labels', 'assignees'],
+};
+
+export const guardedReplayFieldsOfMethod = (
+  method: string,
+): readonly ReplayField[] => {
+  const fields = replayFieldsOfMethod[method];
+  if (fields !== undefined) return fields;
+  const field = replayFieldOfMethod[method];
+  return field === undefined ? [] : [field];
+};
+
+export const storyOptionsSnapshotOf = (project: unknown): string[] | null => {
+  if (!isRecord(project) || !isRecord(project.story)) return null;
+  const options = project.story.options;
+  if (!isUnknownArray(options)) return null;
+  return options.map((option: unknown) =>
+    isRecord(option)
+      ? JSON.stringify([option.id, option.name, option.color])
+      : JSON.stringify(null),
+  );
 };
 
 const projectReplayFieldByName: Readonly<Record<string, ReplayField>> = {
@@ -141,12 +186,22 @@ const sameLabelSet = (
   return true;
 };
 
+const sameOrderedList = (
+  seen: readonly string[],
+  live: readonly string[],
+): boolean =>
+  seen.length === live.length &&
+  seen.every((entry, index) => entry === live[index]);
+
 const sameFieldValue = (
   field: ReplayField,
   seen: string | number | string[] | null,
   live: string | number | string[] | null,
 ): boolean => {
   if (seen === null || live === null) return seen === live;
+  if (field === 'storyOptions' && Array.isArray(seen) && Array.isArray(live)) {
+    return sameOrderedList(seen, live);
+  }
   if (Array.isArray(seen) || Array.isArray(live)) {
     return (
       Array.isArray(seen) && Array.isArray(live) && sameLabelSet(seen, live)
@@ -165,18 +220,77 @@ const sameFieldValue = (
 const describeValue = (value: unknown): string =>
   value === undefined ? 'unknown' : JSON.stringify(value);
 
+type LiveIssueReplayGuardParams = {
+  readLiveIssue: (
+    tokenKey: string,
+    item: RateLimitQueuedWrite,
+  ) => Promise<LiveIssueFields | null>;
+  resolveTarget?: (
+    tokenKey: string,
+  ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
+  log: (line: string) => void;
+};
+
+const commentOnSkippedWrite = async (
+  params: LiveIssueReplayGuardParams,
+  item: RateLimitQueuedWrite,
+  text: string,
+): Promise<void> => {
+  if (params.resolveTarget === undefined) {
+    throw new Error('changed-item comment target unavailable');
+  }
+  const createCommentByUrl = params.resolveTarget(
+    item.tokenKey,
+  )?.createCommentByUrl;
+  if (createCommentByUrl === undefined) {
+    throw new Error('changed-item comment target unavailable');
+  }
+  await createCommentByUrl(issueUrlOfQueuedWrite(item), text);
+};
+
+const guardMultipleFields = async (
+  params: LiveIssueReplayGuardParams,
+  item: RateLimitQueuedWrite,
+  fields: readonly ReplayField[],
+): Promise<boolean> => {
+  const seenFields = fields.filter(
+    (field) => item.ownerSeen?.[field] !== undefined,
+  );
+  if (seenFields.length === 0) return true;
+  const live = await params.readLiveIssue(item.tokenKey, item);
+  const changed = seenFields.flatMap((field) => {
+    const seen = item.ownerSeen?.[field];
+    const liveValue = live === null ? null : (live[field] ?? null);
+    if (seen === undefined || sameFieldValue(field, seen, liveValue)) return [];
+    return [{ field, seen, liveValue }];
+  });
+  if (changed.length === 0) return true;
+  params.log(
+    `[console-write-queue] id=${item.id} method=${item.method} issue=${item.tokenKey} field=${changed.map((entry) => entry.field).join(',')} skipped because changed`,
+  );
+  const details = changed
+    .map(
+      (entry) =>
+        `${entry.field}: before (value the owner saw): ${describeValue(entry.seen)}; live value now: ${describeValue(entry.liveValue)}`,
+    )
+    .join('; ');
+  await commentOnSkippedWrite(
+    params,
+    item,
+    `The ${item.method} write queued because of the GitHub rate limit was not sent because the item had already changed. ${details}; intended: ${JSON.stringify(item.args)}; owner's action time: ${item.enqueuedAt}.`,
+  );
+  return false;
+};
+
 export const createLiveIssueReplayGuard =
-  (params: {
-    readLiveIssue: (
-      tokenKey: string,
-      item: RateLimitQueuedWrite,
-    ) => Promise<LiveIssueFields | null>;
-    resolveTarget?: (
-      tokenKey: string,
-    ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
-    log: (line: string) => void;
-  }): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
+  (
+    params: LiveIssueReplayGuardParams,
+  ): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
   async (item) => {
+    const multipleFields = replayFieldsOfMethod[item.method];
+    if (multipleFields !== undefined) {
+      return guardMultipleFields(params, item, multipleFields);
+    }
     const field = replayFieldOfQueuedWrite(item);
     if (field === undefined) return true;
     const operationSeenState =

@@ -72,6 +72,8 @@ const ownerSeen = {
   title: 'T1',
   body: 'B1',
   labels: ['bug'],
+  assignees: ['alice'],
+  commentBody: 'comment body',
   state: 'OPEN',
   story: 'story-a',
   nextActionDate: '2026-10-25',
@@ -428,12 +430,7 @@ describe('retryable console writes', () => {
       now: () => new Date('2026-10-25T00:00:00.000Z'),
       log: () => undefined,
     });
-    const callWrapped: Record<
-      string,
-      (...args: unknown[]) => Promise<unknown>
-    > = wrapped;
-
-    await expect(callWrapped[methodName]('first')).resolves.toEqual(
+    await expect(wrapped[methodName]('first')).resolves.toEqual(
       expect.objectContaining({ ok: true, queued: true }),
     );
     const resendTarget = {
@@ -588,13 +585,9 @@ describe('all other console writes', () => {
       queue,
       now: () => new Date('2026-10-25T00:00:00.000Z'),
       log: () => undefined,
+      currentOwnerSeen: () => ({ assignees: ['alice'] }),
     });
-    const callWrapped: Record<
-      string,
-      (...args: unknown[]) => Promise<unknown>
-    > = wrapped;
-
-    await expect(callWrapped[methodName]('first')).resolves.toEqual(
+    await expect(wrapped[methodName]('first')).resolves.toEqual(
       expect.objectContaining({ ok: true, queued: true }),
     );
     const resendTarget = {

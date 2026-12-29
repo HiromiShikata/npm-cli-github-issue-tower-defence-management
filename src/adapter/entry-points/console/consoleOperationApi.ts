@@ -5170,6 +5170,10 @@ export const handleIssueCommentBodyUpdate = async (
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
+  const seenCommentBody =
+    (await issueRepository.getIssueOrPullRequestComments(issueUrl)).find(
+      (comment) => comment.id === commentId,
+    )?.body ?? null;
   let resolution =
     context.attachmentOutbox === undefined
       ? { pending: false, text: newBody }
@@ -5179,18 +5183,22 @@ export const handleIssueCommentBodyUpdate = async (
       await context.attachmentOutbox.resolveTextAfterUploads(newBody, 1_000);
     if (!boundedResolution.pending) resolution = boundedResolution;
   }
-  await issueRepository.updateIssueCommentBody(
-    { org: issue.org, repo: issue.repo, commentId },
-    resolution.text,
+  await runWithOwnerSeen({ commentBody: seenCommentBody }, () =>
+    issueRepository.updateIssueCommentBody(
+      { org: issue.org, repo: issue.repo, commentId },
+      resolution.text,
+    ),
   );
   if (resolution.pending && context.attachmentOutbox !== undefined) {
     void context.attachmentOutbox
       .resolveTextAfterUploads(newBody)
       .then((lateResolution) => {
         if (!lateResolution.pending && lateResolution.text !== newBody) {
-          return issueRepository.updateIssueCommentBody(
-            { org: issue.org, repo: issue.repo, commentId },
-            lateResolution.text,
+          return runWithOwnerSeen({ commentBody: seenCommentBody }, () =>
+            issueRepository.updateIssueCommentBody(
+              { org: issue.org, repo: issue.repo, commentId },
+              lateResolution.text,
+            ),
           );
         }
         return undefined;
@@ -5217,8 +5225,14 @@ const handleRenamedStoryIssueInBackground = async (
     if (storyIssue === null) {
       return;
     }
-    await runWithOwnerSeen({ title: storyIssue.title }, () =>
-      issueRepository.updateIssue({ ...storyIssue, title: newName }),
+    await runWithOwnerSeen(
+      {
+        title: storyIssue.title,
+        body: storyIssue.body,
+        labels: storyIssue.labels,
+        assignees: storyIssue.assignees,
+      },
+      () => issueRepository.updateIssue({ ...storyIssue, title: newName }),
     );
   } catch (e) {
     console.error('Background story issue rename failed:', e);

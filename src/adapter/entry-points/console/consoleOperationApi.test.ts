@@ -15722,6 +15722,10 @@ describe('consoleOperationApi', () => {
   });
 
   describe('handleIssueCommentBodyUpdate', () => {
+    beforeEach(() => {
+      issueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
+    });
+
     it('rewrites an already-posted placeholder comment when the item comments read endpoint is opened', async () => {
       const directory = await fs.promises.mkdtemp(
         path.join(os.tmpdir(), 'console-read-comment-rewrite-'),
@@ -16441,6 +16445,7 @@ describe('consoleOperationApi', () => {
     it.each(cases)(
       'PIN returns the existing success status for $name when the repository is configured',
       async (testCase) => {
+        issueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
         const response = await testCase.handler(
           contextForCase(testCase, () => true),
           testCase.body,

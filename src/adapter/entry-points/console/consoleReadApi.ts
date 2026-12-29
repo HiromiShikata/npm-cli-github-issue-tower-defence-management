@@ -11,6 +11,7 @@ import {
   parseProjectReadmeConfig,
 } from '../cli/projectConfig';
 import type { ConsoleAttachmentOutbox } from './consoleAttachmentOutbox';
+import { runWithOwnerSeen } from './consoleRateLimitWriteRouting';
 import { extractProjectOwner } from './consoleGithubTokenResolver';
 import type { ConsoleProjectResolver } from './consoleOperationApi';
 import { describeGithubReadFailure } from './readFailureLog';
@@ -297,9 +298,11 @@ export const handleComments = async (
               );
             }
             try {
-              await issueRepository.updateIssueCommentBody(
-                { org: match[1], repo: match[2], commentId: comment.id },
-                resolved.text,
+              await runWithOwnerSeen({ commentBody: comment.body }, () =>
+                issueRepository.updateIssueCommentBody(
+                  { org: match[1], repo: match[2], commentId: comment.id },
+                  resolved.text,
+                ),
               );
             } catch (error) {
               console.error(

@@ -16,8 +16,9 @@ import {
 import {
   currentExpectedStatusName,
   currentOwnerSeen as currentOwnerSeenContext,
+  guardedReplayFieldsOfMethod,
   hasExpectedStatusNameContext,
-  replayFieldOfMethod,
+  storyOptionsSnapshotOf,
 } from '../../entry-points/console/consoleRateLimitWriteRouting';
 
 export type OwnerSeenIssueFields = {
@@ -34,6 +35,9 @@ export type OwnerSeenIssueFields = {
   agentOptionId?: string | null;
   dependedIssueUrls?: string[] | null;
   projectField?: string | number | string[] | null;
+  assignees?: string[] | null;
+  commentBody?: string | null;
+  storyOptions?: string[] | null;
 };
 
 export type RateLimitQueuedWrite = {
@@ -217,6 +221,16 @@ const argsWithOwnerSeenReplayData = (
     return [args[0], ownerSeen.commentIds];
   }
   return args;
+};
+
+const implicitOwnerSeenOf = (
+  method: string,
+  args: unknown[],
+): OwnerSeenIssueFields | undefined => {
+  if (method === 'updateStoryList' || method === 'updateStoryOptionColor') {
+    return { storyOptions: storyOptionsSnapshotOf(args[0]) };
+  }
+  return undefined;
 };
 
 const withLegacyOwnerSeen = (
@@ -471,27 +485,34 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
             expectedStatusName = readCurrentExpectedStatusName();
           }
           const contextOwnerSeen = readCurrentOwnerSeen();
+          const implicitOwnerSeen = implicitOwnerSeenOf(property, args);
+          const seenContext =
+            implicitOwnerSeen === undefined
+              ? contextOwnerSeen
+              : { ...implicitOwnerSeen, ...contextOwnerSeen };
           const projectOwnerSeen = PROJECT_REPLAY_METHODS.has(property)
             ? projectOwnerSeenOf(property, args)
             : undefined;
           let ownerSeen: OwnerSeenIssueFields | undefined =
             expectedStatusName === undefined
-              ? (contextOwnerSeen ?? projectOwnerSeen)
+              ? (seenContext ?? projectOwnerSeen)
               : {
-                  ...contextOwnerSeen,
+                  ...seenContext,
                   ...projectOwnerSeen,
                   status: expectedStatusName,
                 };
-          const guardedField = replayFieldOfMethod[property];
+          const missingFields = guardedReplayFieldsOfMethod(property).filter(
+            (field) => field !== 'state' && ownerSeen?.[field] === undefined,
+          );
           if (
-            guardedField !== undefined &&
-            guardedField !== 'state' &&
-            ownerSeen?.[guardedField] === undefined &&
+            missingFields.length > 0 &&
             property !== 'approvePullRequest' &&
             property !== 'mergePullRequest'
           ) {
             if (PROJECT_REPLAY_METHODS.has(property)) {
-              ownerSeen = { ...ownerSeen, [guardedField]: null };
+              const withDefaults: OwnerSeenIssueFields = { ...ownerSeen };
+              for (const field of missingFields) withDefaults[field] = null;
+              ownerSeen = withDefaults;
             } else {
               throw error;
             }

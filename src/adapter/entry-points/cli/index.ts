@@ -130,6 +130,8 @@ import {
 } from '../console/consoleGithubTokenResolver';
 import {
   createLiveIssueReplayGuard,
+  issueUrlOfQueuedWrite,
+  storyOptionsSnapshotOf,
   createQueuedWriteTargetResolver,
   isProjectArgument,
   currentExpectedStatusName,
@@ -1920,6 +1922,36 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       shouldSend: createLiveIssueReplayGuard({
         readLiveIssue: async (tokenKey, item) => {
           const repository = rawResolveIssueRepository(tokenKey);
+          if (
+            item.method === 'updateStoryList' ||
+            item.method === 'updateStoryOptionColor'
+          ) {
+            const project = item.args[0];
+            if (!isProjectArgument(project)) {
+              throw new Error(`queued ${item.method} write has no project`);
+            }
+            const freshProject = await rawResolveProjectRepository(
+              project.url,
+            ).getProject(project.id);
+            return freshProject === null
+              ? null
+              : { storyOptions: storyOptionsSnapshotOf(freshProject) };
+          }
+          if (item.method === 'updateIssueCommentBody') {
+            const comment = item.args[0];
+            const commentId =
+              typeof comment === 'object' &&
+              comment !== null &&
+              'commentId' in comment
+                ? comment.commentId
+                : null;
+            const comments =
+              await repository.getIssueOrPullRequestComments(tokenKey);
+            const liveComment = comments.find(
+              (candidate) => candidate.id === commentId,
+            );
+            return { commentBody: liveComment?.body ?? null };
+          }
           if (item.method === 'updateStatus') {
             const project = item.args[0];
             if (!isProjectArgument(project)) {
@@ -1977,9 +2009,12 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
               ? null
               : { headSha: pullRequest.headSha ?? null };
           }
-          const issue = await repository.getIssueByUrl(tokenKey, {
-            bypassCache: true,
-          });
+          const issue = await repository.getIssueByUrl(
+            issueUrlOfQueuedWrite(item),
+            {
+              bypassCache: true,
+            },
+          );
           return issue === null
             ? null
             : {
@@ -1988,6 +2023,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
                 body: issue.body,
                 labels: issue.labels,
                 state: issue.state,
+                assignees: issue.assignees,
               };
         },
         log: console.log,
