@@ -58,7 +58,15 @@ const project: Project = {
   url: projectUrl,
   status: {
     ...mock<Project['status']>(),
-    statuses: [{ id: 'todo', name: 'Todo', color: 'GRAY', description: '' }],
+    statuses: [
+      { id: 'todo', name: 'Todo', color: 'GRAY', description: '' },
+      {
+        id: 'awaiting-workspace',
+        name: 'Awaiting Workspace',
+        color: 'BLUE',
+        description: '',
+      },
+    ],
   },
 };
 
