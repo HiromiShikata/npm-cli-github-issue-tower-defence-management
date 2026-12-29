@@ -145,6 +145,7 @@ import {
   CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
   CONSOLE_RATE_LIMIT_WRITE_METHODS,
 } from '../console/consoleRateLimitWriteMethods';
+import { createProjectSettingsWriteTarget } from '../console/projectSettingsWriteTarget';
 import { projectRepositoryListsByPjcodeLoad } from '../../repositories/projectRepositoryListsLoad';
 import { projectRepositoryScopeLoad } from '../../repositories/projectRepositoryScopeLoad';
 import { buildReadIssueRepositoryResolver } from '../console/readOnlyTokenRotator';
@@ -1782,6 +1783,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       rawResolveProjectRepository(projectUrl),
     resolveRepositoryTarget: (owner, repo) =>
       buildIssueRepositoryForToken(resolveGithubTokenByRepository(owner, repo)),
+    resolveProjectSettingsTarget: () =>
+      createProjectSettingsWriteTarget(resolveGithubToken),
     projectMethodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
     repositoryMethodNames: [
       ...CONSOLE_RATE_LIMIT_WRITE_METHODS,
@@ -1804,6 +1807,18 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   };
 
   const isPjcodeConfigured = createPjcodeConfigChecker(pjcodeToProjectUrl);
+  const unwrappedProjectSettingsTarget =
+    createProjectSettingsWriteTarget(resolveGithubToken);
+  const resolveProjectSettingsRepository = (project: Project) =>
+    wrapWithRateLimitWriteQueue({
+      target: unwrappedProjectSettingsTarget,
+      methodNames: ['updateMaxPreparingIssuesCount'],
+      tokenKey: project.url,
+      queue: rateLimitWriteQueue,
+      now: () => new Date(),
+      log: console.log,
+      currentExpectedStatusName,
+    });
   const resolvePjcodeForProjectUrl =
     createConsoleProjectUrlToPjcodeResolver(pjcodeToProjectUrl);
   const resolveProjectIssuesCacheRepositoryForPjcode =
@@ -1898,6 +1913,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     isRepositoryConfigured: (owner, repository) =>
       resolveProjectName(owner, repository) !== null,
     resolveProjectRepository,
+    resolveProjectSettingsRepository,
     resolveUnqueuedProjectRepository: rawResolveProjectRepository,
     invalidateProject,
     updateProjectCacheEntry,
@@ -1993,6 +2009,29 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
                   labels: boardIssue.labels,
                   state: boardIssue.state,
                 };
+          }
+          if (item.method === 'updateMaxPreparingIssuesCount') {
+            const project = item.args[0];
+            if (!isProjectArgument(project)) {
+              throw new Error('queued project settings write has no project');
+            }
+            const owner = extractProjectOwner(project.url);
+            if (owner === null) {
+              throw new Error(
+                `cannot determine project owner from project URL ${project.url}`,
+              );
+            }
+            const readme = await fetchProjectReadme(
+              project.url,
+              resolveGithubToken(owner),
+            );
+            return {
+              maxPreparingIssuesCount:
+                readme === null
+                  ? null
+                  : (parseProjectReadmeConfig(readme, project.url)
+                      .maximumPreparingIssuesCount ?? null),
+            };
           }
           if (CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS.includes(item.method)) {
             const projectArgumentIndex =

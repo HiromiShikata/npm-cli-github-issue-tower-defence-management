@@ -41,6 +41,7 @@ export type OwnerSeenIssueFields = {
   assignees?: string[] | null;
   commentBody?: string | null;
   storyOptions?: string[] | null;
+  maxPreparingIssuesCount?: number | null;
 };
 
 export type RateLimitQueuedWrite = {
@@ -107,6 +108,7 @@ const PROJECT_REPLAY_METHODS = new Set([
   'setDependedIssueUrl',
   'replaceDependedIssueUrlField',
   'clearProjectField',
+  'updateMaxPreparingIssuesCount',
 ]);
 const CREATE_METHODS = new Set([
   'createNewIssue',

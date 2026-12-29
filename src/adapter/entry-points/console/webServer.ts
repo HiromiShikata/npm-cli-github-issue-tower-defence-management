@@ -150,6 +150,7 @@ import {
   resumeConsoleElapsedCommentRetries,
   warmConsoleIssueCaches,
 } from './consoleOperationApi';
+import type { ProjectSettingsWriteTarget } from './projectSettingsWriteTarget';
 import { createProjectIssuesCacheRepositoryResolver } from './consoleProjectResolver';
 import {
   handleComments,
@@ -682,6 +683,9 @@ export type WebServerOptions = {
   isRepositoryConfigured?:
     ((owner: string, repository: string) => boolean) | null;
   resolveProjectRepository?: ConsoleProjectRepositoryResolver | null;
+  resolveProjectSettingsRepository?: (
+    project: Project,
+  ) => ProjectSettingsWriteTarget;
   resolveUnqueuedProjectRepository?: ConsoleProjectRepositoryResolver | null;
   invalidateProject?: ((pjcode: string) => void) | null;
   issueAttachmentRepository?: IssueAttachmentRepository | null;
@@ -2058,6 +2062,7 @@ const operationContextOf = (
     duplicateSweeper: resolveDuplicateSweeper(options),
     issueAttachmentRepository: options.issueAttachmentRepository ?? null,
     resolveProjectRepository: options.resolveProjectRepository ?? null,
+    resolveProjectSettingsRepository: options.resolveProjectSettingsRepository,
     invalidateProject: options.invalidateProject ?? null,
     updateProjectCacheEntry: options.updateProjectCacheEntry ?? null,
     patchItemIntoQueuedTab:

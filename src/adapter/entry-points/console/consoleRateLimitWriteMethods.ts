@@ -34,6 +34,7 @@ export const CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS: readonly string[] = [
   'replaceDependedIssueUrlField',
   'clearProjectField',
   'updateStoryList',
+  'updateMaxPreparingIssuesCount',
 ] as const;
 
 export const CONSOLE_NEVER_QUEUED_WRITE_METHODS: readonly string[] =

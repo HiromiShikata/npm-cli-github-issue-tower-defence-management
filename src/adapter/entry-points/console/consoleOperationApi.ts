@@ -46,8 +46,7 @@ import {
 } from './consoleProjectTimerStore';
 import {
   fetchProjectReadme,
-  setProjectReadmeMaxPreparingIssuesCount,
-  updateProjectV2Readme,
+  parseProjectReadmeConfig,
 } from '../cli/projectConfig';
 import { removeItemFromConsoleLists } from '../handlers/FileSystemConsoleTabsRepository';
 import {
@@ -81,6 +80,8 @@ import {
   runWithOwnerSeen,
 } from './consoleRateLimitWriteRouting';
 import { ConsoleAttachmentOutbox } from './consoleAttachmentOutbox';
+import type { ProjectSettingsWriteTarget } from './projectSettingsWriteTarget';
+import { createProjectSettingsWriteTarget } from './projectSettingsWriteTarget';
 
 export const AWAITING_WORKSPACE_STATUS_NAME = 'awaiting workspace';
 export const PREPARATION_STATUS_NAME = 'preparation';
@@ -139,6 +140,9 @@ export type ConsoleOperationContext = {
     (() => Promise<ConsoleProjectBinding | null>) | null;
   workflowRepositoryNameWithOwner: string | null;
   listProjectBindings?: (() => Promise<ConsoleProjectBinding[]>) | null;
+  resolveProjectSettingsRepository?: (
+    project: Project,
+  ) => ProjectSettingsWriteTarget;
   priorAttempt?: ConsoleActionRecord | null;
   actionOnceClaimed?: boolean;
 };
@@ -148,6 +152,13 @@ export type ConsoleOperationResponse = {
   body: unknown;
   backgroundTask?: Promise<void>;
 };
+
+const projectSettingsReadCountByUrl = new Map<string, number | null>();
+
+const createDefaultProjectSettingsWriteTarget = (
+  resolveGithubToken: (owner: string) => string,
+): ProjectSettingsWriteTarget =>
+  createProjectSettingsWriteTarget(resolveGithubToken);
 
 const ok = (): ConsoleOperationResponse => ({
   statusCode: 200,
@@ -5443,13 +5454,49 @@ export const handleProjectMaxPreparingUpdate = async (
     return badGateway('cannot determine project owner from project URL');
   }
   const githubToken = resolveGithubToken(projectOwner);
+  let seenCount: number | null;
   try {
     const existingReadme = await fetchProjectReadme(project.url, githubToken);
-    const updatedReadme = setProjectReadmeMaxPreparingIssuesCount(
-      existingReadme ?? '',
-      count,
+    seenCount =
+      existingReadme === null
+        ? null
+        : (parseProjectReadmeConfig(existingReadme, project.url)
+            .maximumPreparingIssuesCount ?? null);
+    projectSettingsReadCountByUrl.set(project.url, seenCount);
+  } catch (error) {
+    if (!(error instanceof GitHubRateLimitError)) {
+      return badGateway(
+        error instanceof Error
+          ? error.message
+          : 'failed to update project README',
+      );
+    }
+    const cachedCount = projectSettingsReadCountByUrl.get(project.url);
+    if (cachedCount === undefined) {
+      return badGateway(
+        error instanceof Error
+          ? error.message
+          : 'failed to update project README',
+      );
+    }
+    seenCount = cachedCount;
+  }
+  try {
+    const target =
+      context.resolveProjectSettingsRepository?.(project) ??
+      createDefaultProjectSettingsWriteTarget(resolveGithubToken);
+    return await runWithOwnerSeen(
+      { maxPreparingIssuesCount: seenCount },
+      async () => {
+        const result = await target.updateMaxPreparingIssuesCount(
+          project,
+          count,
+        );
+        return isQueuedRateLimitWriteResult(result)
+          ? { statusCode: 200, body: result }
+          : ok();
+      },
     );
-    await updateProjectV2Readme(project.id, updatedReadme, githubToken);
   } catch (error) {
     return badGateway(
       error instanceof Error
@@ -5457,5 +5504,4 @@ export const handleProjectMaxPreparingUpdate = async (
         : 'failed to update project README',
     );
   }
-  return ok();
 };

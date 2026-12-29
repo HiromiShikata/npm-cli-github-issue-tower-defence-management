@@ -1,6 +1,10 @@
 import YAML, { type YAMLError } from 'yaml';
 import * as fs from 'fs';
 import { fetchGithubGraphql } from '../../repositories/githubGraphqlClient';
+import {
+  GitHubRateLimitError,
+  hasRateLimitSignals,
+} from '../../repositories/issue/githubRateLimitRetry';
 
 export type ConfigFile = {
   projectUrl?: string;
@@ -682,6 +686,32 @@ const describeFailedResponseBody = async (
   return `: ${body.slice(0, FAILED_RESPONSE_BODY_MAX_LENGTH)}`;
 };
 
+const rateLimitResetAtOf = (response: Response): string | null => {
+  const reset = response.headers.get('x-ratelimit-reset');
+  if (reset !== null && /^\d+$/.test(reset)) {
+    return new Date(Number.parseInt(reset, 10) * 1000).toISOString();
+  }
+  const retryAfter = response.headers.get('retry-after');
+  if (retryAfter !== null && /^\d+$/.test(retryAfter)) {
+    return new Date(
+      Date.now() + Number.parseInt(retryAfter, 10) * 1000,
+    ).toISOString();
+  }
+  return null;
+};
+
+const throwIfProjectReadmeRateLimited = (
+  response: Response,
+  bodyText: string,
+): void => {
+  if (hasRateLimitSignals(response.status, response.headers, bodyText)) {
+    throw new GitHubRateLimitError(
+      `GraphQL request failed: HTTP ${response.status}${bodyText ? `: ${bodyText.slice(0, FAILED_RESPONSE_BODY_MAX_LENGTH)}` : ''}`,
+      rateLimitResetAtOf(response),
+    );
+  }
+};
+
 export const fetchProjectReadme = async (
   projectUrl: string,
   token: string,
@@ -712,6 +742,11 @@ export const fetchProjectReadme = async (
   });
 
   if (!response.ok) {
+    const bodyText = await response
+      .clone()
+      .text()
+      .catch(() => '');
+    throwIfProjectReadmeRateLimited(response, bodyText);
     const bodyDescription = await describeFailedResponseBody(response);
     throw new Error(
       `GraphQL request failed: HTTP ${response.status}${bodyDescription}`,
@@ -719,6 +754,17 @@ export const fetchProjectReadme = async (
   }
 
   const responseData: unknown = await response.json();
+
+  if (isRecord(responseData) && Array.isArray(responseData['errors'])) {
+    const rateLimitErrors = responseData['errors'].filter(
+      (error: unknown) => isRecord(error) && error['type'] === 'RATE_LIMITED',
+    );
+    if (rateLimitErrors.length > 0) {
+      throw new GitHubRateLimitError(
+        `GitHub GraphQL response has errors for the project README${describeGraphqlErrors(rateLimitErrors)}`,
+      );
+    }
+  }
 
   if (!isGraphqlProjectV2ReadmeResponse(responseData)) {
     throw new Error('GitHub GraphQL response has an unexpected shape');
@@ -818,12 +864,25 @@ export const updateProjectV2Readme = async (
     variables: { projectId, readme },
   });
   if (!response.ok) {
+    const bodyText = await response
+      .clone()
+      .text()
+      .catch(() => '');
+    throwIfProjectReadmeRateLimited(response, bodyText);
     throw new Error(`Failed to update project README: HTTP ${response.status}`);
   }
   const data: unknown = await response.json();
   if (isRecord(data)) {
     const errorsValue = data['errors'];
     if (Array.isArray(errorsValue) && errorsValue.length > 0) {
+      const rateLimitErrors = errorsValue.filter(
+        (error: unknown) => isRecord(error) && error['type'] === 'RATE_LIMITED',
+      );
+      if (rateLimitErrors.length > 0) {
+        throw new GitHubRateLimitError(
+          `Failed to update project README${describeGraphqlErrors(rateLimitErrors)}`,
+        );
+      }
       const firstError: unknown = errorsValue[0];
       const message =
         isRecord(firstError) && typeof firstError['message'] === 'string'

@@ -84,6 +84,7 @@ type LiveIssueFields = {
   assignees?: string[] | null;
   commentBody?: string | null;
   storyOptions?: string[] | null;
+  maxPreparingIssuesCount?: number | null;
 };
 
 export type ReplayField = Exclude<
@@ -114,6 +115,7 @@ export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
   setDependedIssueUrl: 'dependedIssueUrls',
   replaceDependedIssueUrlField: 'dependedIssueUrls',
   clearProjectField: 'projectField',
+  updateMaxPreparingIssuesCount: 'maxPreparingIssuesCount',
 };
 
 export type SkippedWriteRecord = {
@@ -160,7 +162,9 @@ export const issueUrlOfQueuedWrite = (
 };
 
 export const isStoryWriteMethod = (method: string): boolean =>
-  method === 'updateStoryList' || method === 'updateStoryOptionColor';
+  method === 'updateStoryList' ||
+  method === 'updateStoryOptionColor' ||
+  method === 'updateMaxPreparingIssuesCount';
 
 export const storyRecordOptionIdOf = (
   item: RateLimitQueuedWrite,
@@ -504,6 +508,7 @@ export const resolveQueuedWriteMethods = (
 export const createQueuedWriteTargetResolver =
   (params: {
     resolveProjectTarget: (projectUrl: string) => object;
+    resolveProjectSettingsTarget?: () => object;
     resolveRepositoryTarget: (
       owner: string,
       repo: string,
@@ -517,10 +522,21 @@ export const createQueuedWriteTargetResolver =
     const route = routeQueuedWriteTokenKey(tokenKey);
     if (route === null) return undefined;
     if (route.kind === 'project') {
-      return resolveQueuedWriteMethods(
-        params.resolveProjectTarget(tokenKey),
+      const projectTarget = params.resolveProjectTarget(tokenKey);
+      const settingsTarget = params.resolveProjectSettingsTarget?.();
+      const projectMethods = resolveQueuedWriteMethods(
+        projectTarget,
         params.projectMethodNames,
       );
+      return settingsTarget === undefined
+        ? projectMethods
+        : Object.assign(
+            projectMethods,
+            resolveQueuedWriteMethods(
+              settingsTarget,
+              params.projectMethodNames,
+            ),
+          );
     }
     const target = params.resolveRepositoryTarget(route.owner, route.repo);
     return target === undefined
