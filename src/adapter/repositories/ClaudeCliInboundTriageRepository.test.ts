@@ -46,6 +46,11 @@ const tokenProviderReturning = (token: string) => {
   return { tokenProvider, selectToken };
 };
 
+const requireDirectory = (value: unknown): string => {
+  if (typeof value !== 'string') throw new Error('cwd was not passed');
+  return value;
+};
+
 const repositoryWithToken = (
   runner: LocalCommandRunner,
   token = 'TEST-OAUTH-TOKEN',
@@ -100,11 +105,12 @@ describe('ClaudeCliInboundTriageRepository', () => {
       '--strict-mcp-config',
     ]);
     expect(args[args.indexOf('--system-prompt') + 1]).not.toBe('');
-    expect(options).toEqual({
+    const { cwd: commandCwd, ...commandOptionsWithoutCwd } = options ?? {};
+    expect(typeof commandCwd).toBe('string');
+    expect(commandOptionsWithoutCwd).toEqual({
       timeout: 120000,
       env: { CLAUDE_CODE_OAUTH_TOKEN: 'TEST-OAUTH-TOKEN' },
       unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
-      cwd: expect.any(String),
     });
     expect(run).toEqual({
       rawText: '{"judgements":[]}',
@@ -122,10 +128,11 @@ describe('ClaudeCliInboundTriageRepository', () => {
         options?: Parameters<LocalCommandRunner['runCommand']>[2],
       ) => {
         const cwd = Reflect.get(options ?? {}, 'cwd');
-        commandDirectory = typeof cwd === 'string' ? cwd : undefined;
+        const commandDirectoryPath = requireDirectory(cwd);
+        commandDirectory = commandDirectoryPath;
         expect(commandDirectory).toBeDefined();
-        expect(fs.existsSync(commandDirectory as string)).toBe(true);
-        expect(fs.readdirSync(commandDirectory as string)).toEqual([]);
+        expect(fs.existsSync(commandDirectoryPath)).toBe(true);
+        expect(fs.readdirSync(commandDirectoryPath)).toEqual([]);
         return {
           stdout: JSON.stringify({ result: '{"judgements":[]}' }),
           stderr: '',
@@ -141,7 +148,8 @@ describe('ClaudeCliInboundTriageRepository', () => {
     await repositoryWithToken(runner).runTriage({ model: 'm', prompt: 'p' });
 
     expect(commandDirectory).toBeDefined();
-    expect(fs.existsSync(commandDirectory as string)).toBe(false);
+    if (commandDirectory === undefined) throw new Error('cwd was not passed');
+    expect(fs.existsSync(commandDirectory)).toBe(false);
   });
 
   it('removes the claude directory when the runner throws', async () => {
@@ -154,10 +162,11 @@ describe('ClaudeCliInboundTriageRepository', () => {
           options?: Parameters<LocalCommandRunner['runCommand']>[2],
         ) => {
           const cwd = Reflect.get(options ?? {}, 'cwd');
-          commandDirectory = typeof cwd === 'string' ? cwd : undefined;
+          const commandDirectoryPath = requireDirectory(cwd);
+          commandDirectory = commandDirectoryPath;
           expect(commandDirectory).toBeDefined();
-          expect(fs.existsSync(commandDirectory as string)).toBe(true);
-          expect(fs.readdirSync(commandDirectory as string)).toEqual([]);
+          expect(fs.existsSync(commandDirectoryPath)).toBe(true);
+          expect(fs.readdirSync(commandDirectoryPath)).toEqual([]);
           throw new Error('runner failure');
         },
       ),
@@ -168,7 +177,8 @@ describe('ClaudeCliInboundTriageRepository', () => {
       repositoryWithToken(runner).runTriage({ model: 'm', prompt: 'p' }),
     ).rejects.toThrow('claude print mode did not finish');
     expect(commandDirectory).toBeDefined();
-    expect(fs.existsSync(commandDirectory as string)).toBe(false);
+    if (commandDirectory === undefined) throw new Error('cwd was not passed');
+    expect(fs.existsSync(commandDirectory)).toBe(false);
   });
 
   it('removes the claude directory after a non-zero exit', async () => {
@@ -181,9 +191,10 @@ describe('ClaudeCliInboundTriageRepository', () => {
           options?: Parameters<LocalCommandRunner['runCommand']>[2],
         ) => {
           const cwd = Reflect.get(options ?? {}, 'cwd');
-          commandDirectory = typeof cwd === 'string' ? cwd : undefined;
+          const commandDirectoryPath = requireDirectory(cwd);
+          commandDirectory = commandDirectoryPath;
           expect(commandDirectory).toBeDefined();
-          expect(fs.existsSync(commandDirectory as string)).toBe(true);
+          expect(fs.existsSync(commandDirectoryPath)).toBe(true);
           return { stdout: '', stderr: 'failure', exitCode: 1 };
         },
       ),
@@ -194,7 +205,8 @@ describe('ClaudeCliInboundTriageRepository', () => {
       repositoryWithToken(runner).runTriage({ model: 'm', prompt: 'p' }),
     ).rejects.toThrow('claude print mode exited with 1');
     expect(commandDirectory).toBeDefined();
-    expect(fs.existsSync(commandDirectory as string)).toBe(false);
+    if (commandDirectory === undefined) throw new Error('cwd was not passed');
+    expect(fs.existsSync(commandDirectory)).toBe(false);
   });
 
   it('throws without echoing the prompt when the process exits non-zero', async () => {

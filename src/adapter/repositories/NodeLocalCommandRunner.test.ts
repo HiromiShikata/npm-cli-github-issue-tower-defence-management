@@ -57,11 +57,11 @@ describe('NodeLocalCommandRunner', () => {
         ) => realExecFile(program, args, options),
       );
       try {
-        const result = await Reflect.apply(runner.runCommand, runner, [
+        const result = await runner.runCommand(
           process.execPath,
           ['-e', 'process.stdout.write(process.cwd())'],
           { cwd: temporaryDirectory },
-        ]);
+        );
         expect(result.stdout).toBe(temporaryDirectory);
       } finally {
         fs.rmSync(temporaryDirectory, { recursive: true, force: true });
