@@ -56,6 +56,7 @@ const harness = (args: {
   trustedCounterpartyOwnerUrl?: string;
   commentOnTaskError?: Error | (() => Error | undefined);
   onCommentOnTask?: () => void;
+  createTaskError?: Error | (() => Error | undefined);
   onBeforeProcessedMark?: (
     messageKey: string,
     outcomes: readonly InboundMessageOutcome[],
@@ -128,10 +129,17 @@ const harness = (args: {
     searchOpenTasksRecordingConversation,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask,
-    createTask: jest.fn(async () => ({
-      issueUrl: 'https://github.com/o/r/issues/9',
-      title: 'new',
-    })),
+    createTask: jest.fn(async () => {
+      const createTaskError =
+        typeof args.createTaskError === 'function'
+          ? args.createTaskError()
+          : args.createTaskError;
+      if (createTaskError) throw createTaskError;
+      return {
+        issueUrl: 'https://github.com/o/r/issues/9',
+        title: 'new',
+      };
+    }),
   };
   const triageRepository: InboundTriageRepository = {
     runTriage: withDistinctiveNameExtraction(triage),
@@ -534,26 +542,34 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
       senderAddress: 'users/123',
       chatSpaceName: 'spaces/A',
     });
-    const laterMessage = gmailMessage({ messageId: 'LATER' });
-    const ownerTaskUrl = 'https://github.com/example/tasks/issues/10';
+    const laterMessage = gmailMessage({
+      messageId: 'LATER',
+      sentAtIso: '2026-12-18T11:00:00Z',
+    });
+    let ownerOutcome: string | undefined;
     const h = harness({
       messages: [ownerReply, laterMessage],
       spaceLookup: async () => false,
       triageCategoryOf: (message) =>
         message.messageId === ownerReply.messageId ? 'action' : 'ignore',
-      candidateIssueUrl: ownerTaskUrl,
-      onBeforeProcessedMark: async (messageKey) => {
-        if (messageKey === 'gmail:LATER')
+      onBeforeProcessedMark: async (messageKey, outcomes) => {
+        const ownerResult = outcomes.find(
+          ({ messageKey: outcomeMessageKey }) =>
+            outcomeMessageKey === 'chat:OWNER_REPLY',
+        );
+        if (ownerResult !== undefined) ownerOutcome = ownerResult.outcome;
+        if (messageKey === 'gmail:LATER') {
           throw new Error('simulated later cutoff');
+        }
       },
     });
 
     await expect(h.execute()).rejects.toThrow('simulated later cutoff');
 
-    expect(h.commentOnTask).toHaveBeenCalledTimes(1);
-    expect(h.commentOnTask).toHaveBeenCalledWith(
-      ownerTaskUrl,
-      expect.any(String),
+    expect(ownerOutcome).toBe('taskCreated');
+    expect(h.taskRepository.createTask).toHaveBeenCalledTimes(1);
+    expect(h.taskRepository.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ body: expect.any(String) }),
     );
     expect(h.recordAnswer).toHaveBeenCalledWith({
       threadKey: 'spaces/A/threads/T1',
@@ -563,33 +579,33 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
 
     await expect(h.execute()).rejects.toThrow('simulated later cutoff');
 
-    expect(h.commentOnTask).toHaveBeenCalledTimes(1);
+    expect(h.taskRepository.createTask).toHaveBeenCalledTimes(1);
   });
 
   it.each([
     {
-      name: 'the task comment fails',
-      commentOnTaskError: (() => {
+      name: 'task creation fails',
+      createTaskError: (() => {
         let attempts = 0;
         return () =>
-          attempts++ === 0 ? new Error('comment failed') : undefined;
+          attempts++ === 0 ? new Error('create task failed') : undefined;
       })(),
       triageError: undefined,
-      expectedComments: 2,
+      expectedCreateTasks: 2,
     },
     {
-      name: 'triage rejects before the task comment',
-      commentOnTaskError: undefined,
+      name: 'triage rejects before task creation',
+      createTaskError: undefined,
       triageError: (() => {
         let attempts = 0;
         return () =>
           attempts++ === 0 ? new Error('triage failed') : undefined;
       })(),
-      expectedComments: 1,
+      expectedCreateTasks: 1,
     },
   ])(
     'does not mark an owner thread reply processed when $name, then retries it',
-    async ({ commentOnTaskError, triageError, expectedComments }) => {
+    async ({ createTaskError, triageError, expectedCreateTasks }) => {
       const ownerReply = chatMessage({
         messageId: 'OWNER_REPLY',
         senderAddress: 'users/123',
@@ -597,12 +613,17 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
       });
       const messageKey = 'chat:OWNER_REPLY';
       const h = harness({
-        messages: [ownerReply, gmailMessage({ messageId: 'OTHER_MESSAGE' })],
+        messages: [
+          ownerReply,
+          gmailMessage({
+            messageId: 'OTHER_MESSAGE',
+            sentAtIso: '2026-12-18T11:00:00Z',
+          }),
+        ],
         spaceLookup: async () => false,
         triageCategoryOf: (message) =>
           message.messageId === ownerReply.messageId ? 'action' : 'ignore',
-        candidateIssueUrl: 'https://github.com/example/tasks/issues/11',
-        commentOnTaskError,
+        createTaskError,
         triageError,
       });
 
@@ -613,7 +634,9 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
 
       await h.execute();
 
-      expect(h.commentOnTask).toHaveBeenCalledTimes(expectedComments);
+      expect(h.taskRepository.createTask).toHaveBeenCalledTimes(
+        expectedCreateTasks,
+      );
     },
   );
 
@@ -626,21 +649,22 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
           senderAddress: 'users/123',
           chatSpaceName: 'spaces/A',
         }),
-        gmailMessage({ messageId: 'OTHER_MESSAGE' }),
+        gmailMessage({
+          messageId: 'OTHER_MESSAGE',
+          sentAtIso: '2026-12-18T11:00:00Z',
+        }),
       ],
       spaceLookup: async () => false,
-      candidateIssueUrl: 'https://github.com/example/tasks/issues/12',
       triageRawText: () => {
         triageAttempts += 1;
-        return triageAttempts === 1
+        return triageAttempts <= 2
           ? JSON.stringify({ judgements: [] })
           : JSON.stringify({
               judgements: [
                 {
                   messageId: 'UNJUDGED_OWNER_REPLY',
                   category: 'action',
-                  candidateIssueUrl:
-                    'https://github.com/example/tasks/issues/12',
+                  candidateIssueUrl: 'new',
                 },
                 {
                   messageId: 'OTHER_MESSAGE',
@@ -658,9 +682,8 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
 
     await h.execute();
 
-    expect(h.triage.mock.calls.length).toBeGreaterThan(
-      triageCallsAfterFirstRun,
-    );
+    expect(h.triage.mock.calls.length).toBeGreaterThan(triageCallsAfterFirstRun);
+    expect(h.taskRepository.createTask).toHaveBeenCalledTimes(1);
   });
 
   it('does not save a trusted-counterparty message when its comment fails, then saves it on retry', async () => {
