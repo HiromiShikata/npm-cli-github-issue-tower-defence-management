@@ -64,6 +64,142 @@ describe('consoleAgentCommentWakeProjectsBuild', () => {
       logError: (message) => logErrors.push(message),
     });
 
+  const writeRawProjectConfig = (
+    projectName: string,
+    content: string,
+  ): void => {
+    fs.writeFileSync(
+      path.join(directory, `${projectName}.config.yaml`),
+      content,
+    );
+  };
+
+  const buildAcmeAndGlobex = () => {
+    writeProjectConfig('globex', { allowedIssueAuthors: 'owner-a' });
+    return build({ acme: projectUrlOf(1), globex: projectUrlOf(2) });
+  };
+
+  it.each([
+    { name: 'an empty file', content: '' },
+    { name: 'blank lines only', content: '\n  \n' },
+    { name: 'a comment only', content: '# nothing is configured\n' },
+    { name: 'an explicit null', content: 'null\n' },
+    { name: 'a plain string', content: 'just some text\n' },
+    { name: 'a number', content: '42\n' },
+    { name: 'a list', content: '- owner-a\n- owner-b\n' },
+  ])(
+    'logs a project whose config is $name and still checks the others',
+    ({ content }) => {
+      writeRawProjectConfig('acme', content);
+
+      const projects = buildAcmeAndGlobex();
+
+      expect(projects.map((project) => project.projectName)).toEqual([
+        'globex',
+      ]);
+      expect(logErrors).toHaveLength(1);
+      expect(logErrors[0]).toContain('[acme]');
+    },
+  );
+
+  it.each([
+    { name: 'a number', config: { allowedIssueAuthors: 42 } },
+    { name: 'a boolean', config: { allowedIssueAuthors: false } },
+    {
+      name: 'a mapping',
+      config: { allowedIssueAuthors: { login: 'owner-a' } },
+    },
+    {
+      name: 'a list holding a non-string',
+      config: { allowedIssueAuthors: ['owner-a', 42] },
+    },
+    {
+      name: 'a number under startPreparation',
+      config: { startPreparation: { allowedIssueAuthors: 42 } },
+    },
+    {
+      name: 'a mapping under startPreparation',
+      config: {
+        startPreparation: { allowedIssueAuthors: { login: 'owner-a' } },
+      },
+    },
+  ])(
+    'logs a project whose allowedIssueAuthors is $name and still checks the others',
+    ({ config }) => {
+      writeProjectConfig('acme', config);
+
+      const projects = buildAcmeAndGlobex();
+
+      expect(projects.map((project) => project.projectName)).toEqual([
+        'globex',
+      ]);
+      expect(logErrors).toHaveLength(1);
+      expect(logErrors[0]).toContain('[acme]');
+      expect(logErrors[0]).toContain('allowedIssueAuthors');
+    },
+  );
+
+  it.each([
+    { name: 'a list', authors: ['owner-b', 'owner-c'] },
+    { name: 'a comma-separated string', authors: 'owner-b, owner-c' },
+  ])(
+    'uses startPreparation.allowedIssueAuthors given as $name when there is no top-level key',
+    ({ authors }) => {
+      writeProjectConfig('acme', {
+        startPreparation: { allowedIssueAuthors: authors },
+      });
+
+      const projects = build({ acme: projectUrlOf(1) });
+
+      expect(projects.map((project) => project.allowedIssueAuthors)).toEqual([
+        ['owner-b', 'owner-c'],
+      ]);
+      expect(logErrors).toEqual([]);
+    },
+  );
+
+  const madeUpToken = 'madeUpTokenValue000111';
+
+  it.each([
+    {
+      name: 'an unterminated quoted value',
+      brokenLine: `githubToken: "${madeUpToken}`,
+    },
+    {
+      name: 'a nested mapping on one line',
+      brokenLine: `githubToken: key: ${madeUpToken}`,
+    },
+    {
+      name: 'text after a closed quoted value',
+      brokenLine: `githubToken: "a" ${madeUpToken}`,
+    },
+    {
+      name: 'an unresolved alias',
+      brokenLine: `githubToken: *${madeUpToken}`,
+    },
+    {
+      name: 'text after a block scalar indicator',
+      brokenLine: `githubToken: |${madeUpToken}`,
+    },
+  ])(
+    'logs a YAML parse error from $name without quoting the file and still checks the others',
+    ({ brokenLine }) => {
+      writeRawProjectConfig(
+        'acme',
+        `allowedIssueAuthors: owner-a\n${brokenLine}\n`,
+      );
+
+      const projects = buildAcmeAndGlobex();
+
+      expect(projects.map((project) => project.projectName)).toEqual([
+        'globex',
+      ]);
+      expect(logErrors).toHaveLength(1);
+      expect(logErrors[0]).toContain('[acme]');
+      expect(logErrors[0]).not.toContain(madeUpToken);
+    },
+  );
+
   it('logs a project without a config file and still checks the others', () => {
     writeProjectConfig('globex', { allowedIssueAuthors: 'owner-a' });
 
