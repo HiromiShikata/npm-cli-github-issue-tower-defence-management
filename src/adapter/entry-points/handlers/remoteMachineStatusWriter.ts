@@ -464,6 +464,53 @@ export type RemoteMachineStatusFile = {
   machines: RemoteMachineStatusEntry[];
 };
 
+type StoredRemoteMachineStatusEntry = Omit<
+  RemoteMachineStatusEntry,
+  'capturedAt'
+> & {
+  capturedAt: string | null;
+};
+
+const isRemoteMachineStatusEntry = (
+  value: unknown,
+): value is StoredRemoteMachineStatusEntry => {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.name === 'string' &&
+    typeof value.reachable === 'boolean' &&
+    (typeof value.memPct === 'number' || value.memPct === null) &&
+    (typeof value.cpuPct === 'number' || value.cpuPct === null) &&
+    (typeof value.diskPct === 'number' || value.diskPct === null) &&
+    (typeof value.diskWaitProcessCount === 'number' ||
+      value.diskWaitProcessCount === null) &&
+    (typeof value.swapUsedPercent === 'number' ||
+      value.swapUsedPercent === null) &&
+    (Array.isArray(value.load) || value.load === null) &&
+    (typeof value.capturedAt === 'string' || value.capturedAt === null) &&
+    (typeof value.hostname === 'string' ||
+      value.hostname === null ||
+      value.hostname === undefined) &&
+    (value.runqueue === undefined || isRecord(value.runqueue)) &&
+    (typeof value.ioPressureSome60 === 'number' ||
+      value.ioPressureSome60 === null ||
+      value.ioPressureSome60 === undefined) &&
+    (value.subagentCounts === undefined ||
+      value.subagentCounts === null ||
+      isRecord(value.subagentCounts)) &&
+    (value.unmeasuredClaudeIssueUrls === undefined ||
+      (Array.isArray(value.unmeasuredClaudeIssueUrls) &&
+        value.unmeasuredClaudeIssueUrls.every(
+          (issueUrl) => typeof issueUrl === 'string',
+        ))) &&
+    (typeof value.workerCpuPct === 'number' ||
+      value.workerCpuPct === null ||
+      value.workerCpuPct === undefined) &&
+    (value.workerCpuSample === undefined ||
+      value.workerCpuSample === null ||
+      isRecord(value.workerCpuSample))
+  );
+};
+
 const writeJsonAtomically = (
   outputPath: string,
   content: string,
@@ -526,13 +573,11 @@ export const writeRemoteMachineStatus = async (params: {
     reportError(`could not read or parse worker hosts: ${message}`);
     return;
   }
-  let previousMachines: RemoteMachineStatusEntry[] = [];
+  let previousMachines: StoredRemoteMachineStatusEntry[] = [];
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
     if (isRecord(parsed) && Array.isArray(parsed.machines)) {
-      previousMachines = parsed.machines.filter(
-        isRecord,
-      ) as RemoteMachineStatusEntry[];
+      previousMachines = parsed.machines.filter(isRemoteMachineStatusEntry);
     }
   } catch {
     previousMachines = [];
@@ -542,7 +587,7 @@ export const writeRemoteMachineStatus = async (params: {
   );
   const runRemoteCommand =
     params.runRemoteCommand ?? defaultRemoteCommandRunner;
-  const machines: RemoteMachineStatusEntry[] = [];
+  const machines: StoredRemoteMachineStatusEntry[] = [];
   for (const host of hosts) {
     let machineCapturedAt: string;
     let metrics: RemoteMachineMetrics;
@@ -559,9 +604,9 @@ export const writeRemoteMachineStatus = async (params: {
         `remote machine ${host.name} could not be measured: ${message}`,
       );
       const previous = previousByName.get(host.name);
-      const failureEntry: RemoteMachineStatusEntry = previous
+      const failureEntry: StoredRemoteMachineStatusEntry = previous
         ? { ...previous, reachable: false }
-        : ({
+        : {
             name: host.name,
             reachable: false,
             memPct: null,
@@ -577,7 +622,7 @@ export const writeRemoteMachineStatus = async (params: {
             ioPressureSome60: null,
             workerCpuPct: null,
             workerCpuSample: null,
-          } as unknown as RemoteMachineStatusEntry);
+          };
       machines.push(failureEntry);
       continue;
     }
@@ -626,20 +671,18 @@ export const writeRemoteMachineStatus = async (params: {
     });
   }
   fs.mkdirSync(params.dashboardDataDir, { recursive: true });
-  let currentMachines: RemoteMachineStatusEntry[] = [];
+  let currentMachines: StoredRemoteMachineStatusEntry[] = [];
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
     if (isRecord(parsed) && Array.isArray(parsed.machines))
-      currentMachines = parsed.machines.filter(
-        isRecord,
-      ) as RemoteMachineStatusEntry[];
+      currentMachines = parsed.machines.filter(isRemoteMachineStatusEntry);
   } catch {
     currentMachines = [];
   }
   const currentByName = new Map(
     currentMachines.map((entry) => [entry.name, entry]),
   );
-  const capturedAtMs = (entry: RemoteMachineStatusEntry): number => {
+  const capturedAtMs = (entry: StoredRemoteMachineStatusEntry): number => {
     const value =
       entry.capturedAt === null
         ? Number.NEGATIVE_INFINITY
@@ -657,7 +700,7 @@ export const writeRemoteMachineStatus = async (params: {
     JSON.stringify({
       capturedAt,
       machines: mergedMachines,
-    } satisfies RemoteMachineStatusFile),
+    }),
     reportError,
   );
 };

@@ -18,6 +18,14 @@ export type ToolCallState = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
+const isToolCallLogState = (value: unknown): value is ToolCallLogState =>
+  isRecord(value) &&
+  typeof value.offset === 'number' &&
+  (typeof value.hostname === 'string' || value.hostname === null);
+
+const isNumberArray = (value: unknown): value is number[] =>
+  Array.isArray(value) && value.every((time) => typeof time === 'number');
+
 export const parseToolCallLogHostname = (text: string): string | null => {
   const matches = [...text.matchAll(/^aw phase log-opened \S+ (\S+)\s*$/gm)];
   return matches.length === 0 ? null : matches[matches.length - 1][1];
@@ -51,25 +59,22 @@ export const readToolCallState = (
       return null;
     if (!isRecord(data.logs) || !isRecord(data.toolCallTimesMsByHostname))
       return null;
-    return {
-      capturedAt: data.capturedAt,
-      logs: Object.fromEntries(
-        Object.entries(data.logs).filter(
-          ([name, entry]) =>
-            typeof name === 'string' &&
-            isRecord(entry) &&
-            typeof entry.offset === 'number' &&
-            (typeof entry.hostname === 'string' || entry.hostname === null),
-        ),
-      ) as ToolCallState['logs'],
-      toolCallTimesMsByHostname: Object.fromEntries(
-        Object.entries(data.toolCallTimesMsByHostname).filter(
-          ([, times]) =>
-            Array.isArray(times) &&
-            times.every((time) => typeof time === 'number'),
-        ),
-      ) as ToolCallState['toolCallTimesMsByHostname'],
-    };
+    const logs: Record<string, ToolCallLogState> = {};
+    for (const [name, entry] of Object.entries(data.logs)) {
+      if (!isToolCallLogState(entry)) return null;
+      logs[name] = {
+        offset: entry.offset,
+        hostname: entry.hostname,
+      };
+    }
+    const toolCallTimesMsByHostname: Record<string, number[]> = {};
+    for (const [hostname, times] of Object.entries(
+      data.toolCallTimesMsByHostname,
+    )) {
+      if (!isNumberArray(times)) return null;
+      toolCallTimesMsByHostname[hostname] = [...times];
+    }
+    return { capturedAt: data.capturedAt, logs, toolCallTimesMsByHostname };
   } catch {
     return null;
   }
