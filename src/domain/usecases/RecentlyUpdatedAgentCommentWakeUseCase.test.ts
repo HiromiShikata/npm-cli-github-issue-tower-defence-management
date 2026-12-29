@@ -107,6 +107,7 @@ const harnessOf = (params: {
   comments?: Record<string, Comment[]>;
   hasCache?: boolean;
   failFirstStatusWrite?: boolean;
+  failIssueReadUrls?: string[];
 }) => {
   let statusAttempts = 0;
   const issues = new Map(params.issues.map((issue) => [issue.url, issue]));
@@ -115,7 +116,11 @@ const harnessOf = (params: {
   const createdComments: { issueUrl: string; body: string }[] = [];
   const statusWrites: string[] = [];
   const logErrors: string[] = [];
-  const getIssueByUrl = jest.fn(async (url: string) => issues.get(url) ?? null);
+  const getIssueByUrl = jest.fn(async (url: string) => {
+    if (params.failIssueReadUrls?.includes(url))
+      throw new Error('issue read failed');
+    return issues.get(url) ?? null;
+  });
   const issueRepository: Pick<
     IssueRepository,
     | 'get'
@@ -281,6 +286,28 @@ describe('RecentlyUpdatedAgentCommentWakeUseCase', () => {
     recentByRepository[REPOSITORY] = [];
     await harness.useCase.run();
     expect(harness.statusWrites).toEqual([ISSUE_URL]);
+  });
+
+  test('an issue that cannot be read is logged and does not stop the other issues', async () => {
+    const harness = harnessOf({
+      issues: [
+        issueOf(ISSUE_URL),
+        issueOf(OTHER_ISSUE_URL, { nameWithOwner: OTHER_REPOSITORY }),
+      ],
+      recentByRepository: {
+        [REPOSITORY]: [recentCommentOf(ISSUE_URL, 30)],
+        [OTHER_REPOSITORY]: [recentCommentOf(OTHER_ISSUE_URL, 30)],
+      },
+      comments: {
+        [ISSUE_URL]: [agentComment(7, new Date(NOW_MS - 30_000))],
+        [OTHER_ISSUE_URL]: [agentComment(8, new Date(NOW_MS - 30_000))],
+      },
+      failIssueReadUrls: [ISSUE_URL],
+    });
+    await harness.useCase.run();
+    expect(harness.logErrors).toHaveLength(1);
+    expect(harness.logErrors[0]).toContain(ISSUE_URL);
+    expect(harness.statusWrites).toEqual([OTHER_ISSUE_URL]);
   });
 
   test('one failing repository is logged and does not stop the others', async () => {

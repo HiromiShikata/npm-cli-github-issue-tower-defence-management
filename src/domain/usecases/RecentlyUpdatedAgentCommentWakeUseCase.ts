@@ -97,9 +97,18 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
     try {
       const issues: Issue[] = [];
       for (const url of issueUrls) {
-        const issue = await issueRepository.getIssueByUrl(url, {
-          bypassCache: true,
-        });
+        let issue: Issue | null;
+        try {
+          issue = await issueRepository.getIssueByUrl(url, {
+            bypassCache: true,
+          });
+        } catch (error) {
+          logError(
+            `reading ${url} for an agent comment wake failed: ${messageOf(error)}`,
+          );
+          this.pendingIssueUrls.add(url);
+          continue;
+        }
         if (issue !== null) issues.push(issue);
       }
       if (issues.length === 0) return;
