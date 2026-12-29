@@ -105,12 +105,12 @@ describe('ClaudeCliInboundTriageRepository', () => {
       '--strict-mcp-config',
     ]);
     expect(args[args.indexOf('--system-prompt') + 1]).not.toBe('');
-    const { cwd: commandCwd, ...commandOptionsWithoutCwd } = options ?? {};
-    expect(typeof commandCwd).toBe('string');
-    expect(commandOptionsWithoutCwd).toEqual({
+    expect(typeof options?.cwd).toBe('string');
+    expect(options).toEqual({
       timeout: 120000,
       env: { CLAUDE_CODE_OAUTH_TOKEN: 'TEST-OAUTH-TOKEN' },
       unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+      cwd: options?.cwd,
     });
     expect(run).toEqual({
       rawText: '{"judgements":[]}',

@@ -71,12 +71,12 @@ describe('ClaudeCliInboundWorkNeedGateRepository', () => {
         request.systemPrompt,
       ]),
     );
-    const { cwd: commandCwd, ...commandOptionsWithoutCwd } = options ?? {};
-    expect(typeof commandCwd).toBe('string');
-    expect(commandOptionsWithoutCwd).toEqual({
+    expect(typeof options?.cwd).toBe('string');
+    expect(options).toEqual({
       timeout: 120000,
       env: { CLAUDE_CODE_OAUTH_TOKEN: token },
       unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+      cwd: options?.cwd,
     });
     expect(reply).toEqual({
       text: '{"workNeeded":true,"duty":"Duty","reason":"Reason"}',
