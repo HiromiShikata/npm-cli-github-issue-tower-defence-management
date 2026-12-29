@@ -1378,7 +1378,6 @@ export class NotifyFinishedIssuePreparationUseCase {
       statusAtRunStart,
       isTrustedAuthor,
       decisionReport,
-      decisionComments,
     });
     if (decision === 'writeNothingBecauseStatusChanged') {
       return false;
@@ -1394,6 +1393,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         issue,
         awaitingWorkspaceStatusOption.id,
       );
+      await this.patchConsoleTab(issue);
       return false;
     }
     issue.status = AWAITING_OWNER_STATUS_NAME;

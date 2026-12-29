@@ -27,7 +27,6 @@ type ResolveAwaitingOwnerWriteParams = {
   statusAtRunStart: string | null;
   isTrustedAuthor: (author: string) => boolean;
   decisionReport: Comment | null;
-  decisionComments: Comment[];
 };
 
 const isSendBackComment = (
@@ -50,7 +49,6 @@ export const resolveAwaitingOwnerWrite = async ({
   statusAtRunStart,
   isTrustedAuthor,
   decisionReport,
-  decisionComments,
 }: ResolveAwaitingOwnerWriteParams): Promise<AwaitingOwnerWriteDecision> => {
   const freshComments =
     await repositories.issueCommentRepository.getCommentsFromIssue(issue);
@@ -59,15 +57,7 @@ export const resolveAwaitingOwnerWrite = async ({
     return 'writeNothingBecauseStatusChanged';
   }
 
-  const anchor =
-    decisionReport?.createdAt ??
-    decisionComments.reduce<Date | null>(
-      (newest, comment) =>
-        newest === null || comment.createdAt > newest
-          ? comment.createdAt
-          : newest,
-      null,
-    );
+  const anchor = decisionReport?.createdAt ?? null;
   return freshComments.some((comment) =>
     isSendBackComment(comment, anchor, isTrustedAuthor),
   )

@@ -271,11 +271,22 @@ export class RevertOrphanedPreparationUseCase {
           }
         }
         if (outcome === 'advanceClosedIssueToQualityCheck') {
-          await this.issueRepository.updateStatus(
-            project,
-            issue,
-            advanceToQualityCheckStatusOptionId,
-          );
+          if (awaitingOwnerStatusOption) {
+            await this.writeAwaitingOwnerStatus(
+              project,
+              issue,
+              awaitingWorkspaceStatusOption,
+              awaitingOwnerStatusOption,
+              lastAgentReport,
+              isTrustedAuthor,
+            );
+          } else {
+            await this.issueRepository.updateStatus(
+              project,
+              issue,
+              advanceToQualityCheckStatusOptionId,
+            );
+          }
           continue;
         }
         if (
@@ -298,7 +309,6 @@ export class RevertOrphanedPreparationUseCase {
               awaitingWorkspaceStatusOption,
               awaitingOwnerStatusOption,
               lastAgentReport,
-              comments,
               isTrustedAuthor,
             );
           }
@@ -373,7 +383,6 @@ export class RevertOrphanedPreparationUseCase {
               awaitingWorkspaceStatusOption,
               awaitingOwnerStatusOption,
               lastAgentReport,
-              comments,
               isTrustedAuthor,
             );
           } else {
@@ -459,7 +468,6 @@ export class RevertOrphanedPreparationUseCase {
     awaitingWorkspaceStatusOption: { id: string },
     awaitingOwnerStatusOption: { id: string },
     decisionReport: Comment | null,
-    decisionComments: Comment[],
     isTrustedAuthor: (author: string) => boolean,
   ): Promise<void> => {
     const decision = await resolveAwaitingOwnerWrite({
@@ -472,7 +480,6 @@ export class RevertOrphanedPreparationUseCase {
       statusAtRunStart: PREPARATION_STATUS_NAME,
       isTrustedAuthor,
       decisionReport,
-      decisionComments,
     });
     if (decision === 'writeNothingBecauseStatusChanged') {
       return;
