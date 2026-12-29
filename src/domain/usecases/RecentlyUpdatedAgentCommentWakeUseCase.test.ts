@@ -13,6 +13,10 @@ import {
   RecentComment,
   RecentlyUpdatedAgentCommentWakeUseCase,
 } from './RecentlyUpdatedAgentCommentWakeUseCase';
+import {
+  AgentCommentWakeClaim,
+  AgentCommentWakeLogRepository,
+} from './adapter-interfaces/AgentCommentWakeLogRepository';
 
 const OWNER_LOGIN = 'example-owner';
 const REPOSITORY = 'example-org/example-repo';
@@ -108,6 +112,8 @@ const harnessOf = (params: {
   hasCache?: boolean;
   failFirstStatusWrite?: boolean;
   failIssueReadUrls?: string[];
+  wakeLog?: AgentCommentWakeLogRepository;
+  nowMs?: () => number;
 }) => {
   let statusAttempts = 0;
   const issues = new Map(params.issues.map((issue) => [issue.url, issue]));
@@ -175,7 +181,8 @@ const harnessOf = (params: {
     issueRepository,
     issueCommentRepository,
     logError: (message) => logErrors.push(message),
-    nowMs: () => NOW_MS,
+    nowMs: params.nowMs ?? (() => NOW_MS),
+    wakeLog: params.wakeLog,
   });
   return {
     useCase,
@@ -340,5 +347,46 @@ describe('RecentlyUpdatedAgentCommentWakeUseCase', () => {
     await harness.useCase.run();
     expect(harness.listedRepositories).toEqual([]);
     expect(harness.statusWrites).toEqual([]);
+  });
+
+  const rateLimitedUntil = (
+    retryAtMs: number,
+    nowMs: () => number,
+  ): AgentCommentWakeLogRepository => ({
+    claimWake: async (): Promise<AgentCommentWakeClaim> =>
+      nowMs() < retryAtMs
+        ? { kind: 'rateLimited', retryAtMs }
+        : { kind: 'claimed' },
+    releaseWake: async () => undefined,
+  });
+
+  test('a rate limited issue is processed again, without a new comment, only once its retry time has passed', async () => {
+    const retryAtMs = NOW_MS + 20 * 60 * 1000;
+    let currentMs = NOW_MS;
+    const recentByRepository: Record<string, RecentComment[] | null | Error> = {
+      [REPOSITORY]: [recentCommentOf(ISSUE_URL, 30)],
+    };
+    const harness = harnessOf({
+      issues: [issueOf(ISSUE_URL)],
+      recentByRepository,
+      comments: {
+        [ISSUE_URL]: [agentComment(7, new Date(NOW_MS - 30_000))],
+      },
+      wakeLog: rateLimitedUntil(retryAtMs, () => currentMs),
+      nowMs: () => currentMs,
+    });
+    await harness.useCase.run();
+    expect(harness.statusWrites).toEqual([]);
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(1);
+
+    recentByRepository[REPOSITORY] = [];
+    currentMs = retryAtMs - 1;
+    await harness.useCase.run();
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(1);
+    expect(harness.statusWrites).toEqual([]);
+
+    currentMs = retryAtMs + 1;
+    await harness.useCase.run();
+    expect(harness.statusWrites).toEqual([ISSUE_URL]);
   });
 });

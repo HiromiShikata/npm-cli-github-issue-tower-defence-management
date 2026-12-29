@@ -77,6 +77,9 @@ const SNOOZE_COMMENT = formatConsoleElapsedTimeLine({
 });
 const TDPM_REASON_COMMENT = `${AGENT_COMMENT_WAKE_COMMENT_HEAD}\n\n- https://github.com/example-org/example-repo/issues/1#issuecomment-900`;
 
+const resultJsonReportOf = (agentName: string): string =>
+  `From: :robot: ${agentName} (example-model)\n\nRecorded new facts.\n\n\`\`\`json\n{"status":"done"}\n\`\`\``;
+
 type Expected =
   | { kind: 'wake'; triggeringCommentId: string }
   | { kind: 'skip'; reason: string };
@@ -249,6 +252,61 @@ describe('agentCommentWakeDecisionOf', () => {
         }),
       ],
       expected: { kind: 'skip', reason: 'noAgentCommentAfterOwnerAction' },
+    },
+    {
+      name: 'wakes on a result JSON report of another task agent with the same name as the issue Agent, posted after Awaiting Owner was entered',
+      issue: { status: AWAITING_OWNER_STATUS_NAME, agent: 'general' },
+      comments: [
+        commentOf({
+          id: '40',
+          content: resultJsonReportOf('general'),
+          createdAt: at(5),
+        }),
+      ],
+      expected: { kind: 'wake', triggeringCommentId: '40' },
+    },
+    {
+      name: 'does not wake on the worker own report posted before Awaiting Owner was entered',
+      issue: { status: AWAITING_OWNER_STATUS_NAME, agent: 'general' },
+      comments: [
+        commentOf({
+          id: '41',
+          content: resultJsonReportOf('general'),
+          createdAt: at(-1),
+        }),
+      ],
+      expected: { kind: 'skip', reason: 'noAgentCommentAfterOwnerAction' },
+    },
+    {
+      name: 'does not wake on records written before and at the time of the owner ok',
+      issue: { status: AWAITING_OWNER_STATUS_NAME, agent: 'general' },
+      comments: [
+        commentOf({
+          id: '42',
+          content: resultJsonReportOf('general'),
+          createdAt: at(5),
+        }),
+        commentOf({ id: '43', content: 'ok', createdAt: at(10) }),
+        commentOf({
+          id: '44',
+          content: resultJsonReportOf('general'),
+          createdAt: at(10),
+        }),
+      ],
+      expected: { kind: 'skip', reason: 'noAgentCommentAfterOwnerAction' },
+    },
+    {
+      name: 'wakes on a record written after the owner ok while the issue is still waiting',
+      issue: { status: AWAITING_OWNER_STATUS_NAME, agent: 'general' },
+      comments: [
+        commentOf({ id: '45', content: 'ok', createdAt: at(10) }),
+        commentOf({
+          id: '46',
+          content: resultJsonReportOf('general'),
+          createdAt: at(11),
+        }),
+      ],
+      expected: { kind: 'wake', triggeringCommentId: '46' },
     },
   ])('$name', ({ issue, comments, targetStatusNames, expected }) => {
     const decision = agentCommentWakeDecisionOf({

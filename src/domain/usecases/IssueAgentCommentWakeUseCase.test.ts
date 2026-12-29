@@ -8,6 +8,7 @@ import {
   TODO_STATUS_NAME,
 } from '../entities/WorkflowStatus';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
+import { AgentCommentWakeClaim } from './adapter-interfaces/AgentCommentWakeLogRepository';
 import { IssueAgentCommentWakeUseCase } from './IssueAgentCommentWakeUseCase';
 import {
   AGENT_COMMENT_WAKE_COMMENT_HEAD,
@@ -312,7 +313,7 @@ describe('IssueAgentCommentWakeUseCase', () => {
         issues: [issue],
         allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ rateLimited: [] });
   });
 
   it('keeps processing other issues and then throws every collected failure', async () => {
@@ -397,20 +398,72 @@ describe('IssueAgentCommentWakeUseCase trigger exclusions', () => {
     };
   };
 
-  it('does not wake on a report written by the issue’s assigned worker', async () => {
+  it('does not wake on the worker own report posted before the Status was entered', async () => {
     const { issueRepository, issueCommentRepository, useCase } = build();
     issueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       createComment({
         id: '601',
         content:
-          'From: :robot: developer (example-model)\n\nRecorded the owner ok.',
+          'From: :robot: general (example-model)\n\n```json\n{"status":"done"}\n```',
+        createdAt: at(-1),
+      }),
+    ]);
+
+    await useCase.run({
+      project: createProject(),
+      issues: [createIssue({ agent: 'general' })],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(issueCommentRepository.createComment).not.toHaveBeenCalled();
+  });
+
+  it('wakes on a same-named agent result JSON comment posted after the Status was entered', async () => {
+    const { issueRepository, issueCommentRepository, useCase } = build();
+    issueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createComment({
+        id: '603',
+        content:
+          'From: :robot: general (example-model)\n\n```json\n{"status":"done"}\n```',
         createdAt: at(5),
       }),
     ]);
 
     await useCase.run({
       project: createProject(),
-      issues: [createIssue({ agent: 'developer' })],
+      issues: [createIssue({ agent: 'general' })],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wake again on the wake notice the use case itself posted', async () => {
+    const { issueRepository, issueCommentRepository, useCase } = build();
+    issueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createComment({ id: '604', content: AGENT_REPORT, createdAt: at(5) }),
+    ]);
+    await useCase.run({
+      project: createProject(),
+      issues: [createIssue()],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+    const postedNotice: unknown =
+      issueCommentRepository.createComment.mock.calls[0][1];
+    if (typeof postedNotice !== 'string') throw new Error('no wake notice');
+    expect(postedNotice).toContain(
+      'Woken to re-evaluate the Status because an agent commented',
+    );
+    issueRepository.updateStatus.mockClear();
+    issueCommentRepository.createComment.mockClear();
+    issueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createComment({ id: '605', content: postedNotice, createdAt: at(5) }),
+    ]);
+
+    await useCase.run({
+      project: createProject(),
+      issues: [createIssue()],
       allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
     });
 
@@ -438,11 +491,11 @@ describe('IssueAgentCommentWakeUseCase trigger exclusions', () => {
   });
 });
 
-describe('IssueAgentCommentWakeUseCase wake rate limit', () => {
+describe('IssueAgentCommentWakeUseCase wake claim', () => {
   const NOW_MS = Date.parse('2026-12-29T12:00:00Z');
-  const MINUTE_MS = 60_000;
+  const RETRY_AT_MS = NOW_MS + 30 * 60_000;
 
-  const build = (recentWakeTimesMs: number[]) => {
+  const build = (claim: AgentCommentWakeClaim) => {
     const issueRepository = {
       get: jest
         .fn()
@@ -464,8 +517,15 @@ describe('IssueAgentCommentWakeUseCase wake rate limit', () => {
       createComment: jest.fn().mockResolvedValue(undefined),
     };
     const wakeLog = {
-      recentWakeTimesMs: jest.fn().mockResolvedValue(recentWakeTimesMs),
-      recordWake: jest.fn().mockResolvedValue(undefined),
+      claimWake: jest
+        .fn<
+          Promise<AgentCommentWakeClaim>,
+          [{ issueUrl: string; commentKey: string; atMs: number }]
+        >()
+        .mockResolvedValue(claim),
+      releaseWake: jest
+        .fn<Promise<void>, [{ issueUrl: string; commentKey: string }]>()
+        .mockResolvedValue(undefined),
     };
     const useCase = new IssueAgentCommentWakeUseCase({
       issueRepository,
@@ -473,41 +533,68 @@ describe('IssueAgentCommentWakeUseCase wake rate limit', () => {
       wakeLog,
       nowMs: () => NOW_MS,
     });
-    return { issueRepository, issueCommentRepository, wakeLog, useCase };
+    const run = () =>
+      useCase.run({
+        project: createProject(),
+        issues: [createIssue()],
+        allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+      });
+    return { issueRepository, issueCommentRepository, wakeLog, run };
   };
 
-  it('wakes and records the wake while fewer than two wakes are in the last 60 minutes', async () => {
-    const { issueRepository, wakeLog, useCase } = build([
-      NOW_MS - 10 * MINUTE_MS,
-    ]);
+  it('claims the wake before changing the Status and keeps the claim', async () => {
+    const { issueRepository, wakeLog, run } = build({ kind: 'claimed' });
 
-    await useCase.run({
-      project: createProject(),
-      issues: [createIssue()],
-      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    await expect(run()).resolves.toEqual({ rateLimited: [] });
+
+    expect(wakeLog.claimWake).toHaveBeenCalledWith({
+      issueUrl: ISSUE_URL,
+      commentKey: expect.any(String),
+      atMs: NOW_MS,
     });
-
-    expect(wakeLog.recentWakeTimesMs).toHaveBeenCalledWith(
-      ISSUE_URL,
-      NOW_MS - 60 * MINUTE_MS,
-    );
     expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
-    expect(wakeLog.recordWake).toHaveBeenCalledWith(ISSUE_URL, NOW_MS);
+    expect(wakeLog.claimWake.mock.invocationCallOrder[0]).toBeLessThan(
+      issueRepository.updateStatus.mock.invocationCallOrder[0],
+    );
+    expect(wakeLog.releaseWake).not.toHaveBeenCalled();
   });
 
-  it('does not wake a third time within 60 minutes', async () => {
-    const { issueRepository, issueCommentRepository, wakeLog, useCase } = build(
-      [NOW_MS - 30 * MINUTE_MS, NOW_MS - 10 * MINUTE_MS],
-    );
+  it('does not wake on a comment already claimed', async () => {
+    const { issueRepository, issueCommentRepository, run } = build({
+      kind: 'alreadyClaimed',
+    });
 
-    await useCase.run({
-      project: createProject(),
-      issues: [createIssue()],
-      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    await expect(run()).resolves.toEqual({ rateLimited: [] });
+
+    expect(issueCommentRepository.createComment).not.toHaveBeenCalled();
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('does not wake a rate limited issue and returns when to retry it', async () => {
+    const { issueRepository, issueCommentRepository, run } = build({
+      kind: 'rateLimited',
+      retryAtMs: RETRY_AT_MS,
+    });
+
+    await expect(run()).resolves.toEqual({
+      rateLimited: [{ issueUrl: ISSUE_URL, retryAtMs: RETRY_AT_MS }],
     });
 
     expect(issueCommentRepository.createComment).not.toHaveBeenCalled();
     expect(issueRepository.updateStatus).not.toHaveBeenCalled();
-    expect(wakeLog.recordWake).not.toHaveBeenCalled();
+  });
+
+  it('releases the claim when the Status update fails', async () => {
+    const { issueRepository, wakeLog, run } = build({ kind: 'claimed' });
+    issueRepository.updateStatus.mockRejectedValue(
+      new Error('status write failed'),
+    );
+
+    await expect(run()).rejects.toThrow(/status write failed/);
+
+    expect(wakeLog.releaseWake).toHaveBeenCalledWith({
+      issueUrl: ISSUE_URL,
+      commentKey: wakeLog.claimWake.mock.calls[0][0].commentKey,
+    });
   });
 });

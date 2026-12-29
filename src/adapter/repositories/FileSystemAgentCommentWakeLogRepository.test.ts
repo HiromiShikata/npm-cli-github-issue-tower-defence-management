@@ -21,40 +21,74 @@ describe('FileSystemAgentCommentWakeLogRepository', () => {
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
-  it('returns no wakes when the file does not exist yet', async () => {
-    const repository = new FileSystemAgentCommentWakeLogRepository(filePath);
-    expect(
-      await repository.recentWakeTimesMs(ISSUE_URL, NOW - 60 * MINUTE),
-    ).toEqual([]);
+  const claim = (commentKey: string, atMs: number, issueUrl = ISSUE_URL) =>
+    new FileSystemAgentCommentWakeLogRepository(filePath).claimWake({
+      issueUrl,
+      commentKey,
+      atMs,
+    });
+
+  it('returns alreadyClaimed to a later process claiming the same comment of the same issue', async () => {
+    expect(await claim('comment-1', NOW)).toEqual({ kind: 'claimed' });
+    expect(await claim('comment-1', NOW + MINUTE)).toEqual({
+      kind: 'alreadyClaimed',
+    });
+    expect(await claim('comment-1', NOW + MINUTE, OTHER_ISSUE_URL)).toEqual({
+      kind: 'claimed',
+    });
   });
 
-  it('keeps recorded wakes visible to a new instance, as a later process would see them', async () => {
-    await new FileSystemAgentCommentWakeLogRepository(filePath).recordWake(
-      ISSUE_URL,
-      NOW - 20 * MINUTE,
-    );
-    await new FileSystemAgentCommentWakeLogRepository(filePath).recordWake(
-      ISSUE_URL,
-      NOW - 5 * MINUTE,
-    );
-    const later = new FileSystemAgentCommentWakeLogRepository(filePath);
-    expect(await later.recentWakeTimesMs(ISSUE_URL, NOW - 60 * MINUTE)).toEqual(
-      [NOW - 20 * MINUTE, NOW - 5 * MINUTE],
-    );
-    expect(
-      await later.recentWakeTimesMs(OTHER_ISSUE_URL, NOW - 60 * MINUTE),
-    ).toEqual([]);
+  it('gives exactly one claim to concurrent processes claiming the same comment', async () => {
+    const results = await Promise.all([
+      claim('comment-1', NOW),
+      claim('comment-1', NOW),
+    ]);
+    expect(results.map((result) => result.kind).sort()).toEqual([
+      'alreadyClaimed',
+      'claimed',
+    ]);
   });
 
-  it('filters out wakes before the requested time and drops them when recording', async () => {
+  it('allows only two of three concurrent claims of one issue', async () => {
+    const results = await Promise.all([
+      claim('comment-1', NOW),
+      claim('comment-2', NOW),
+      claim('comment-3', NOW),
+    ]);
+    expect(results.map((result) => result.kind).sort()).toEqual([
+      'claimed',
+      'claimed',
+      'rateLimited',
+    ]);
+  });
+
+  it('stops a third wake within 60 minutes and allows it again from the returned retry time', async () => {
+    expect(await claim('comment-1', NOW)).toEqual({ kind: 'claimed' });
+    expect(await claim('comment-2', NOW + 10 * MINUTE)).toEqual({
+      kind: 'claimed',
+    });
+
+    const third = await claim('comment-3', NOW + 20 * MINUTE);
+    if (third.kind !== 'rateLimited') throw new Error(`got ${third.kind}`);
+    expect(third.retryAtMs).toBeGreaterThanOrEqual(NOW + 60 * MINUTE);
+    expect(third.retryAtMs).toBeLessThanOrEqual(NOW + 60 * MINUTE + 1);
+    expect(await claim('comment-3', third.retryAtMs - 1)).toEqual(third);
+    expect(await claim('comment-3', third.retryAtMs)).toEqual({
+      kind: 'claimed',
+    });
+  });
+
+  it('lets a released claim be claimed again without counting against the limit', async () => {
     const repository = new FileSystemAgentCommentWakeLogRepository(filePath);
-    await repository.recordWake(ISSUE_URL, NOW - 3 * 60 * MINUTE);
-    await repository.recordWake(ISSUE_URL, NOW - 10 * MINUTE);
-    expect(
-      await repository.recentWakeTimesMs(ISSUE_URL, NOW - 60 * MINUTE),
-    ).toEqual([NOW - 10 * MINUTE]);
-    expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual({
-      wakes: { [ISSUE_URL]: [NOW - 10 * MINUTE] },
+    await claim('comment-1', NOW);
+    await claim('comment-2', NOW + MINUTE);
+    await repository.releaseWake({
+      issueUrl: ISSUE_URL,
+      commentKey: 'comment-2',
+    });
+
+    expect(await claim('comment-2', NOW + 2 * MINUTE)).toEqual({
+      kind: 'claimed',
     });
   });
 });
