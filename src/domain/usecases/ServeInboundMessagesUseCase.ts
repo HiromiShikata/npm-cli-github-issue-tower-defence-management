@@ -1074,35 +1074,6 @@ export class ServeInboundMessagesUseCase {
             };
             try {
               await this.persistIngestRecord(ingestRecord);
-              await this.removePendingIngestRecordsForMarkedMessageKeys(
-                new Set(unitOutcomes.map((outcome) => outcome.messageKey)),
-              );
-              const retryableMessageKeys = new Set(
-                unitOutcomes
-                  .filter(
-                    (outcome) =>
-                      outcome.outcome === 'rateLimited' ||
-                      outcome.outcome === 'searchRateLimited' ||
-                      outcome.outcome === 'failed' ||
-                      outcome.outcome === 'unjudged',
-                  )
-                  .map((outcome) => outcome.messageKey),
-              );
-              for (const outcome of unitOutcomes) {
-                if (
-                  source === 'gmail' &&
-                  !retryableMessageKeys.has(outcome.messageKey) &&
-                  outcome.messageKey.startsWith('gmail:') &&
-                  unit.messages.some(
-                    (message) =>
-                      `${message.channel}:${message.messageId}` ===
-                      outcome.messageKey,
-                  )
-                )
-                  cycleFinishedMessageIds.add(
-                    outcome.messageKey.slice('gmail:'.length),
-                  );
-              }
             } catch (error) {
               cyclePersistedIngestFailure.value = true;
               await this.removePendingIngestRecordsForMarkedMessageKeys(
@@ -1112,6 +1083,35 @@ export class ServeInboundMessagesUseCase {
               await this.savePendingIngestRecords();
               throw error;
             }
+            const retryableMessageKeys = new Set(
+              unitOutcomes
+                .filter(
+                  (outcome) =>
+                    outcome.outcome === 'rateLimited' ||
+                    outcome.outcome === 'searchRateLimited' ||
+                    outcome.outcome === 'failed' ||
+                    outcome.outcome === 'unjudged',
+                )
+                .map((outcome) => outcome.messageKey),
+            );
+            for (const outcome of unitOutcomes) {
+              if (
+                source === 'gmail' &&
+                !retryableMessageKeys.has(outcome.messageKey) &&
+                outcome.messageKey.startsWith('gmail:') &&
+                unit.messages.some(
+                  (message) =>
+                    `${message.channel}:${message.messageId}` ===
+                    outcome.messageKey,
+                )
+              )
+                cycleFinishedMessageIds.add(
+                  outcome.messageKey.slice('gmail:'.length),
+                );
+            }
+            await this.removePendingIngestRecordsForMarkedMessageKeys(
+              new Set(unitOutcomes.map((outcome) => outcome.messageKey)),
+            );
           }
           for (const o of unitOutcomes) {
             const attemptKey = o.messageKey;
