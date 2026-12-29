@@ -238,6 +238,8 @@ Remote hosts are tried first, in the order of the host list. The main machine is
 
 The fleet config file holds the `workerLaunch` section. When the file or the section is absent, only the main machine is a candidate and the built-in values above apply.
 
+
+`workerLaunch` keys are: `workerHostsFilePath` (string, default unset), `runQueueStateFilePath` (string, default `${XDG_RUNTIME_DIR:-/run/user/<uid>}/cpu-runqueue.state`), `launchRecordDirectoryPath` (string, default `${XDG_STATE_HOME:-$HOME/.local/state}/tdpm/worker-launches`), `maximumMeanWaitingTasksPerCpu` (number, default `600`), `minimumAvailableMemoryMib` (number, default `36864`), `minimumRootAvailableBytes` (number, default `5368709120`), `minimumRemoteHomeAvailableBytes` (number, default `1073741824`), and `localHost.liveSessionCountCommand` (string, default unset), `localHost.reservedMemoryMibPerLiveSession` (number, default `5120`), and `localHost.maximumReservedMemoryMib` (number, default `10240`).
 ```yaml
 workerLaunch:
   workerHostsFilePath: ./worker-hosts.yaml # hosts[]: name, address, port, user

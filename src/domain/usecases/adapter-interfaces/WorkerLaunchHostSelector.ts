@@ -5,6 +5,7 @@ export type WorkerLaunchHostRefusal = {
 
 export type WorkerLaunchHostSelection = {
   launchHost: string | null;
+  launchHostBootId?: string | null;
   refusals: WorkerLaunchHostRefusal[];
 };
 

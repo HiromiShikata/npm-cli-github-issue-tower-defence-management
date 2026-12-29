@@ -21,6 +21,7 @@ const shellSingleQuoted = (value: string): string =>
 
 export const buildWorkerHostStateScript = (
   runQueueStateFilePath: string | null,
+  tdpmBin?: string,
 ): string =>
   [
     `rq=${runQueueStateFilePath === null ? DEFAULT_RUN_QUEUE_STATE_PATH_EXPRESSION : shellSingleQuoted(runQueueStateFilePath)}`,
@@ -28,6 +29,8 @@ export const buildWorkerHostStateScript = (
     `printf 'rootAvailableKib=%s\\n' "$(df -Pk / 2>/dev/null | awk 'NR==2{print $4}')"`,
     `printf 'homeAvailableKib=%s\\n' "$(df -Pk "$HOME" 2>/dev/null | awk 'NR==2{print $4}')"`,
     `printf 'runQueueStateLine=%s\\n' "$(head -n 1 "$rq" 2>/dev/null)"`,
+    `printf 'bootId=%s\\n' "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)"`,
+    `printf 'tdpmVersion=%s\\n' "$(basename "$(readlink -f "${tdpmBin?.split('/node_modules/.bin/')[0] ?? '$HOME/.local/share/tdpm'}/current" 2>/dev/null)" 2>/dev/null)"`,
   ].join('\n');
 
 const parseKeyValueLines = (stdout: string): Map<string, string> => {
@@ -58,6 +61,8 @@ export const parseWorkerHostStateOutput = (
     homeAvailableKib: numberOrNull(values.get('homeAvailableKib')),
     runQueueStateLine: runQueueStateLine === '' ? null : runQueueStateLine,
     liveSessionCount: null,
+    bootId: values.get('bootId')?.trim() || null,
+    tdpmVersion: values.get('tdpmVersion')?.trim() || null,
   };
 };
 
@@ -68,6 +73,8 @@ const UNREACHABLE: WorkerHostStateReading = {
   homeAvailableKib: null,
   runQueueStateLine: null,
   liveSessionCount: null,
+  bootId: null,
+  tdpmVersion: null,
 };
 
 export class CommandWorkerHostStateRepository implements WorkerHostStateRepository {
@@ -88,7 +95,7 @@ export class CommandWorkerHostStateRepository implements WorkerHostStateReposito
   private readLocal = async (
     target: LocalWorkerLaunchHostTarget,
   ): Promise<WorkerHostStateReading> => {
-    const script = buildWorkerHostStateScript(target.runQueueStateFilePath);
+    const script = buildWorkerHostStateScript(target.runQueueStateFilePath, target.tdpmBin);
     const state = await this.localCommandRunner.runCommand(
       'sh',
       ['-c', script],
@@ -119,7 +126,7 @@ export class CommandWorkerHostStateRepository implements WorkerHostStateReposito
   private readRemote = async (
     target: RemoteWorkerLaunchHostTarget,
   ): Promise<WorkerHostStateReading> => {
-    const script = buildWorkerHostStateScript(null);
+    const script = buildWorkerHostStateScript(null, target.tdpmBin);
     const state = await this.localCommandRunner.runCommand(
       'ssh',
       [

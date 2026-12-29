@@ -474,3 +474,5 @@ export const loadErrorReportingRepository = (
   }
   return value;
 };
+
+export { loadWorkerLaunchFleetConfig } from './workerLaunchHostWiring';

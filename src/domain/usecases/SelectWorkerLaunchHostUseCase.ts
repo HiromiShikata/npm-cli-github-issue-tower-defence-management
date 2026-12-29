@@ -22,6 +22,8 @@ export class SelectWorkerLaunchHostUseCase implements WorkerLaunchHostSelector {
       stateRepository: WorkerHostStateRepository;
       nowEpochSeconds: () => number;
       priorityDispatch: boolean;
+      pauseStore?: { pausedHostNames(nowEpochSeconds: number): string[] };
+      tdpmVersion?: string;
     },
   ) {}
 
@@ -37,6 +39,10 @@ export class SelectWorkerLaunchHostUseCase implements WorkerLaunchHostSelector {
       const hostName =
         target.kind === 'local' ? LOCAL_WORKER_LAUNCH_HOST_NAME : target.name;
       if (params.excludedHostNames.includes(hostName)) continue;
+      if (target.kind === 'remote' && this.params.pauseStore?.pausedHostNames(this.params.nowEpochSeconds()).includes(hostName)) {
+        refusals.push({ host: hostName, reasons: ['paused'] });
+        continue;
+      }
       const reading =
         await this.params.stateRepository.readWorkerHostState(target);
       const reasons = evaluateWorkerLaunchHost({
@@ -46,11 +52,12 @@ export class SelectWorkerLaunchHostUseCase implements WorkerLaunchHostSelector {
         settings: this.params.settings,
         priorityDispatch: this.params.priorityDispatch,
       });
+      if (target.kind === 'remote' && this.params.tdpmVersion !== undefined && reading.tdpmVersion !== this.params.tdpmVersion) reasons.push('tdpmVersion');
       if (reasons.length === 0) {
-        return { launchHost: hostName, refusals };
+        return { launchHost: hostName, launchHostBootId: reading.bootId, refusals };
       }
       refusals.push({ host: hostName, reasons });
     }
-    return { launchHost: null, refusals };
+    return { launchHost: null, launchHostBootId: null, refusals };
   };
 }

@@ -1,5 +1,7 @@
 export const WORKER_LAUNCH_REFUSAL_REASONS = [
   'unreachable',
+  'paused',
+  'tdpmVersion',
   'cpu',
   'memory',
   'disk',
@@ -39,6 +41,8 @@ export type WorkerHostStateReading = {
   homeAvailableKib: number | null;
   runQueueStateLine: string | null;
   liveSessionCount: number | null;
+  bootId?: string | null;
+  tdpmVersion?: string | null;
 };
 
 export type RunQueueSample = {

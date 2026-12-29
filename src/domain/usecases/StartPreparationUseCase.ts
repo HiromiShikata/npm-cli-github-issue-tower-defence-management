@@ -90,7 +90,7 @@ export type WorkerLaunchHostPreview =
   | { type: 'refused'; refusals: WorkerLaunchHostRefusal[] };
 
 export type WorkerLaunchHostAdmission =
-  | { type: 'admitted'; launchHost: string; release: () => void }
+  | { type: 'admitted'; launchHost: string; launchHostBootId: string | null; release: () => void }
   | { type: 'refused'; refusals: WorkerLaunchHostRefusal[] };
 
 export const WORKER_LAUNCH_HOST_PAUSE_MILLISECONDS = 60 * 1000;
@@ -188,13 +188,15 @@ export class StartPreparationUseCase {
     launchId: string;
     issueUrl: string;
     oauthTokenName: string | null;
+    hostName?: string | null;
+    hostBootId?: string | null;
   }): Promise<void> => {
     if (this.workerLaunchRecordRepository === null) return;
     await this.workerLaunchRecordRepository.createRecord({
       launchId: params.launchId,
       issueUrl: params.issueUrl,
-      hostName: null,
-      hostBootId: null,
+      hostName: params.hostName ?? null,
+      hostBootId: params.hostBootId ?? null,
       launchedAt: new Date().toISOString(),
       oauthTokenName: params.oauthTokenName,
       settlement: null,
@@ -695,6 +697,7 @@ export class StartPreparationUseCase {
         return {
           type: 'admitted',
           launchHost: preview.launchHost,
+          launchHostBootId: preview.launchHostBootId ?? null,
           release,
         };
       }
@@ -756,7 +759,7 @@ export class StartPreparationUseCase {
         result = await this.localCommandRunner.runCommand('aw', params.awArgs, {
           env: {
             ...(params.spawnEnv ?? {}),
-            AW_LAUNCH_ID: globalThis.crypto.randomUUID(),
+            ...(params.spawnEnv?.AW_LAUNCH_ID ? {} : {}),
             AW_LAUNCH_HOST: admitted.launchHost,
           },
         });
@@ -1833,8 +1836,12 @@ export class StartPreparationUseCase {
       if (issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)) {
         spawnEnv = { ...spawnEnv, AW_RUN_LOCAL_ONLY: '1' };
       }
-      const awLaunchId = randomUUID();
-      spawnEnv = { ...spawnEnv, AW_LAUNCH_ID: awLaunchId };
+      const awLaunchId =
+        this.workerLaunchRecordRepository !== null ||
+        this.workerLaunchHostAdmission !== null
+          ? randomUUID()
+          : null;
+      if (awLaunchId !== null) spawnEnv = { ...spawnEnv, AW_LAUNCH_ID: awLaunchId };
       startedInThisRunCount++;
       if (selectedTokenName !== null) {
         reservedInThisRunByToken[selectedTokenName] =
@@ -1845,10 +1852,18 @@ export class StartPreparationUseCase {
         let workerLaunchRecordCreated = false;
         try {
           if (this.workerLaunchRecordRepository !== null) {
+            const selectedLaunchHost = this.workerLaunchHostAdmission === null
+              ? null
+              : await this.workerLaunchHostAdmission.selector.select({
+                  localOnly,
+                  excludedHostNames: [],
+                });
             await this.createWorkerLaunchRecord({
-              launchId: awLaunchId,
+              launchId: awLaunchId ?? randomUUID(),
               issueUrl: issue.url,
               oauthTokenName: selectedTokenName,
+              hostName: selectedLaunchHost?.launchHost ?? null,
+              hostBootId: selectedLaunchHost?.launchHostBootId ?? null,
             });
             workerLaunchRecordCreated = true;
           }
@@ -1868,14 +1883,14 @@ export class StartPreparationUseCase {
             reservedInThisRunByToken[selectedTokenName]--;
           }
           startedInThisRunCount--;
-          if (workerLaunchRecordCreated) {
+          if (workerLaunchRecordCreated && awLaunchId !== null) {
             await this.settleWorkerLaunchRecord(awLaunchId, 'notStarted');
           }
           await revertToAwaitingWorkspace(`aw failed: ${String(error)}`);
           return;
         }
         if (spawnResult.exitCode !== 0) {
-          if (this.workerLaunchRecordRepository !== null) {
+          if (this.workerLaunchRecordRepository !== null && awLaunchId !== null) {
             await this.settleWorkerLaunchRecord(awLaunchId, 'notStarted');
           }
           if (

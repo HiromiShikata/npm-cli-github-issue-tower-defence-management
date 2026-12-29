@@ -6,6 +6,7 @@ export type RemoteWorkerLaunchHostTarget = {
   address: string;
   port: number;
   user: string;
+  tdpmBin?: string;
 };
 
 export type LocalWorkerLaunchHostTarget = {
@@ -13,6 +14,7 @@ export type LocalWorkerLaunchHostTarget = {
   name: 'local';
   liveSessionCountCommand: string | null;
   runQueueStateFilePath: string | null;
+  tdpmBin?: string;
 };
 
 export type WorkerLaunchHostTarget =

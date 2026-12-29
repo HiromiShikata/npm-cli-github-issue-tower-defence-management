@@ -16,6 +16,7 @@ import { SelectWorkerLaunchHostUseCase } from '../../../domain/usecases/SelectWo
 import { CommandWorkerHostStateRepository } from '../../repositories/CommandWorkerHostStateRepository';
 import { FileSystemWorkerLaunchHostLock } from '../../repositories/FileSystemWorkerLaunchHostLock';
 import { FileSystemWorkerLaunchHostPauseStore } from '../../repositories/FileSystemWorkerLaunchHostPauseStore';
+import { defaultWorkerLaunchRecordDirectoryPath } from '../../repositories/FileSystemWorkerLaunchRecordRepository';
 import { parseWorkerHostsYaml } from '../handlers/remoteMachineStatusWriter';
 
 export const WORKER_LAUNCH_SECTION_KEY = 'workerLaunch';
@@ -28,6 +29,7 @@ export type WorkerLaunchFleetConfig = {
   settings: WorkerLaunchSettings;
   remoteTargets: RemoteWorkerLaunchHostTarget[];
   localTarget: LocalWorkerLaunchHostTarget;
+  workerLaunchRecordDirectoryPath: string;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -73,6 +75,7 @@ export const defaultWorkerLaunchFleetConfig = (): WorkerLaunchFleetConfig => ({
     liveSessionCountCommand: null,
     runQueueStateFilePath: null,
   },
+  workerLaunchRecordDirectoryPath: defaultWorkerLaunchRecordDirectoryPath(),
 });
 
 export const loadWorkerLaunchFleetConfig = (
@@ -125,6 +128,7 @@ export const loadWorkerLaunchFleetConfig = (
       fleetConfigFilePath,
     ),
   };
+  const workerLaunchRecordDirectoryPath = stringFrom(section, 'launchRecordDirectoryPath', fleetConfigFilePath) ?? defaultWorkerLaunchRecordDirectoryPath();
   const hostsFilePath = stringFrom(
     section,
     'workerHostsFilePath',
@@ -142,6 +146,7 @@ export const loadWorkerLaunchFleetConfig = (
   return {
     settings,
     remoteTargets,
+    workerLaunchRecordDirectoryPath,
     localTarget: {
       kind: 'local',
       name: 'local',
@@ -175,6 +180,8 @@ export const createWorkerLaunchHostSelection = (params: {
       ),
       nowEpochSeconds: () => Math.floor(Date.now() / 1000),
       priorityDispatch: params.priorityDispatch,
+      tdpmVersion: path.basename(fs.realpathSync(path.join(process.env.TDPM_INSTALL_ROOT ?? path.join(os.homedir(), '.local', 'share', 'tdpm'), 'current'), { encoding: 'utf8' })),
+      pauseStore: new FileSystemWorkerLaunchHostPauseStore(path.join(process.env.AW_REMOTE_STATE_DIR ?? path.join(process.env.XDG_STATE_HOME ?? path.join(os.homedir(), '.local', 'state'), 'aw-remote'))),
     }),
     lock: new FileSystemWorkerLaunchHostLock(
       WORKER_LAUNCH_HOST_LOCK_DIRECTORY_PATH,
