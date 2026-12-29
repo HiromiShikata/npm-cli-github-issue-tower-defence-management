@@ -1,5 +1,3 @@
-import type { Project } from '../../../domain/entities/Project';
-import type { Issue } from '../../../domain/entities/Issue';
 import { writeConsoleLists } from '../handlers/consoleListsWriter';
 import {
   consoleListsProjectConfigPath,
