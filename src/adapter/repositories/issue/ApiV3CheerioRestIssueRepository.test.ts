@@ -21821,7 +21821,7 @@ describe('CI gate for pull requests in repositories without CI', () => {
   type Workflow = { path: string; state?: string; content?: string };
   type GateOptions = {
     workflowList?: Workflow[] | Response | object;
-    workflowDirectory?: Response | object;
+    workflowDirectory?: Response | object | ((url: string) => Response | object);
     rootEntries?: unknown[] | Response | object;
     workflows?: Workflow[];
     branchRules?: Response | object;
@@ -21829,7 +21829,10 @@ describe('CI gate for pull requests in repositories without CI', () => {
     checkRuns?: Response | object;
     checkSuites?: Response | object;
     statuses?: Response | object;
-    workflowFileRead?: Response | object;
+    workflowFileRead?:
+      | Response
+      | object
+      | ((url: string) => Response | object);
     changedFiles?: Response | object | ((url: string) => Response | object);
   };
   const mockGateRest = (options: GateOptions = {}): string[] => {
@@ -21907,10 +21910,13 @@ describe('CI gate for pull requests in repositories without CI', () => {
             options.workflowFileRead &&
             /\/contents\/\.github\/workflows\/[^?]+/.test(url)
           ) {
+            const workflowFileRead = options.workflowFileRead;
+            const response =
+              typeof workflowFileRead === 'function'
+                ? workflowFileRead(url)
+                : workflowFileRead;
             return Promise.resolve(
-              options.workflowFileRead instanceof Response
-                ? options.workflowFileRead
-                : jsonResponse(options.workflowFileRead),
+              response instanceof Response ? response : jsonResponse(response),
             );
           }
           if (/\/contents\/\.github\/workflows\/[^?]+/.test(url)) {
@@ -21932,7 +21938,15 @@ describe('CI gate for pull requests in repositories without CI', () => {
             return Promise.resolve(options.workflowDirectory);
           }
           if (options.workflowDirectory) {
-            return Promise.resolve(jsonResponse(options.workflowDirectory));
+            const workflowDirectory =
+              typeof options.workflowDirectory === 'function'
+                ? options.workflowDirectory(url)
+                : options.workflowDirectory;
+            return Promise.resolve(
+              workflowDirectory instanceof Response
+                ? workflowDirectory
+                : jsonResponse(workflowDirectory),
+            );
           }
           return Promise.resolve(
             jsonResponse(
@@ -21942,13 +21956,6 @@ describe('CI gate for pull requests in repositories without CI', () => {
                 type: 'file',
               })),
             ),
-          );
-        }
-        if (options.workflowFileRead) {
-          return Promise.resolve(
-            options.workflowFileRead instanceof Response
-              ? options.workflowFileRead
-              : jsonResponse(options.workflowFileRead),
           );
         }
         if (/\/contents\/[^?]+/.test(url)) {
@@ -22311,5 +22318,154 @@ describe('CI gate for pull requests in repositories without CI', () => {
     expect(
       requestedUrls.filter((url) => url.includes('/pulls/42/files')),
     ).toHaveLength(1);
+  });
+
+  it('does not count a listed workflow that is absent from both head and base', async () => {
+    const requestedUrls = mockGateRest({
+      workflowList: [
+        { path: '.github/workflows/removed.yml', state: 'active' },
+      ],
+      workflowDirectory: [],
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(true);
+    expect(
+      requestedUrls.some((url) => url.includes('removed.yml?ref=main')),
+    ).toBe(false);
+  });
+
+  it('evaluates a workflow deleted at head from base content', async () => {
+    const requestedUrls = mockGateRest({
+      workflowList: [
+        { path: '.github/workflows/deleted.yml', state: 'active' },
+      ],
+      workflowDirectory: (url) =>
+        url.includes('ref=sha-1')
+          ? []
+          : [{ path: '.github/workflows/deleted.yml', type: 'file' }],
+      workflowFileRead: (url) =>
+        url.includes('ref=main')
+          ? {
+              path: '.github/workflows/deleted.yml',
+              content: Buffer.from('on: pull_request\n').toString('base64'),
+              encoding: 'base64',
+            }
+          : jsonResponse({}, 404),
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(false);
+    expect(
+      requestedUrls.some((url) => url.includes('deleted.yml?ref=main')),
+    ).toBe(true);
+  });
+
+  it('evaluates pull_request_target from base content', async () => {
+    const requestedUrls = mockGateRest({
+      workflowList: [
+        { path: '.github/workflows/target.yml', state: 'active' },
+      ],
+      workflowDirectory: (url) =>
+        url.includes('ref=sha-1')
+          ? []
+          : [{ path: '.github/workflows/target.yml', type: 'file' }],
+      workflowFileRead: (url) =>
+        url.includes('ref=main')
+          ? {
+              path: '.github/workflows/target.yml',
+              content: Buffer.from('on: pull_request_target\n').toString(
+                'base64',
+              ),
+              encoding: 'base64',
+            }
+          : jsonResponse({}, 404),
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(false);
+    expect(
+      requestedUrls.some((url) => url.includes('target.yml?ref=main')),
+    ).toBe(true);
+  });
+
+  it('treats a 404 branch detail as no required checks like main', async () => {
+    mockGateRest({ branchDetail: jsonResponse({}, 404) });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(true);
+  });
+
+  it('passes when required checks, CI contexts, and pull request workflows are all absent', async () => {
+    mockGateRest({
+      branchDetail: {},
+      checkRuns: { total_count: 0, check_runs: [] },
+      statuses: { statuses: [] },
+      workflowList: [],
+      workflowDirectory: [],
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(true);
+  });
+
+  it.each([403, 404, 500])(
+    'rejects when workflow content cannot be read with HTTP %s',
+    async (statusCode) => {
+      mockGateRest({
+        workflowList: [
+          { path: '.github/workflows/ci.yml', state: 'active' },
+        ],
+        workflows: [
+          { path: '.github/workflows/ci.yml', content: 'on: pull_request\n' },
+        ],
+        workflowFileRead: jsonResponse({}, statusCode),
+      });
+      const { repository } = createRepository();
+
+      const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+      expect(status?.isPassedAllCiJob).toBe(false);
+    },
+  );
+
+  it('does not make workflow API calls when checks already exist', async () => {
+    const requestedUrls = mockGateRest({
+      checkRuns: {
+        total_count: 1,
+        check_runs: [{ id: 1, name: 'ci', conclusion: 'success' }],
+      },
+      workflowList: jsonResponse({}, 500),
+    });
+    const { repository } = createRepository();
+
+    await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(
+      requestedUrls.filter((url) => url.includes('/actions/workflows')),
+    ).toHaveLength(0);
+  });
+
+  it('ignores a non-GitHub-Actions CI file when the three CI absence conditions hold', async () => {
+    mockGateRest({
+      rootEntries: [{ name: '.gitlab-ci.yml', type: 'file' }],
+      workflowList: [],
+      workflowDirectory: [],
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(true);
   });
 });

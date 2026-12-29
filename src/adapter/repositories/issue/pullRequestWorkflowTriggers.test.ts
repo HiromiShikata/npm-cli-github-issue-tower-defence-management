@@ -263,4 +263,43 @@ describe('isPullRequestWorkflowTriggered', () => {
       ).toBe(expected);
     },
   );
+
+  it.each([
+    {
+      name: 'string form',
+      workflowYaml: 'on: pull_request',
+      expected: true,
+    },
+    {
+      name: 'array form',
+      workflowYaml: 'on: [push, pull_request]',
+      expected: true,
+    },
+    {
+      name: 'map form with types, branches, and paths',
+      workflowYaml:
+        'on:\n  pull_request:\n    types: [synchronize]\n    branches: [main]\n    paths: [src/**]',
+      baseBranch: 'main',
+      changedFiles: ['src/index.ts'],
+      expected: true,
+    },
+    {
+      name: 'map form filters out a nonmatching branch and path',
+      workflowYaml:
+        'on:\n  pull_request:\n    types: [synchronize]\n    branches: [main]\n    paths: [src/**]',
+      baseBranch: 'develop',
+      changedFiles: ['docs/README.md'],
+      expected: false,
+    },
+  ])(
+    'evaluates $name pull request workflow configuration',
+    ({ workflowYaml, baseBranch, changedFiles, expected }) => {
+      expect(
+        isPullRequestWorkflowTriggered(workflowYaml, {
+          baseBranch: baseBranch ?? 'main',
+          changedFiles: changedFiles ?? [],
+        }),
+      ).toBe(expected);
+    },
+  );
 });
