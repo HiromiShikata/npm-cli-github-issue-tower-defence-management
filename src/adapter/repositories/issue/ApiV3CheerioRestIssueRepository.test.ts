@@ -21900,6 +21900,21 @@ describe('CI gate for pull requests in repositories without CI', () => {
                 : jsonResponse(options.workflowFileRead),
             );
           }
+          if (/\/contents\/\.github\/workflows\/[^?]+/.test(url)) {
+            const workflow = (options.workflows ?? []).find((entry) =>
+              url.includes(entry.path),
+            );
+            if (!workflow) return Promise.resolve(jsonResponse({}, 404));
+            return Promise.resolve(
+              jsonResponse({
+                path: workflow.path,
+                content: Buffer.from(workflow.content ?? 'on: push\n').toString(
+                  'base64',
+                ),
+                encoding: 'base64',
+              }),
+            );
+          }
           if (options.workflowDirectory instanceof Response) {
             return Promise.resolve(options.workflowDirectory);
           }
