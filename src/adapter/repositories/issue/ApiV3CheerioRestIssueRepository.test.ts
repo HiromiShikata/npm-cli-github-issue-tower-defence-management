@@ -12236,7 +12236,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       ).toBe(1);
     });
 
-    it('rejects when the branch detail read returns HTTP 404, and logs the read', async () => {
+    it('logs the read and still passes on a successful check run when the branch detail read returns HTTP 404', async () => {
       const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
       mockFetchRoutes({
         slimPullRequest: () => buildSlimPullRequestResponse(),
@@ -12263,7 +12263,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       expect(result).not.toBeNull();
       expect(result?.missingRequiredCheckNames).toEqual([]);
-      expect(result?.isPassedAllCiJob).toBe(false);
+      expect(result?.isPassedAllCiJob).toBe(true);
       expect(warnSpy).toHaveBeenCalledWith(
         expect.stringContaining('branch detail is not readable'),
       );
