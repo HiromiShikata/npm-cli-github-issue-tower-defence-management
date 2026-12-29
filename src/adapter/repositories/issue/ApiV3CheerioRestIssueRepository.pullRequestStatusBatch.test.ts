@@ -19,6 +19,7 @@ type FetchRoutes = {
   branchRules?: () => FetchRoute;
   checkRuns?: () => FetchRoute;
   combinedStatus?: () => FetchRoute;
+  changedFiles?: () => FetchRoute;
 };
 
 type FetchSpy = ReturnType<typeof mockFetchRoutes>;
@@ -235,6 +236,8 @@ const mockFetchRoutes = (routes: FetchRoutes) =>
           );
         if (url.includes('/status?'))
           return toResponse(routes.combinedStatus?.() ?? { statuses: [] });
+        if (/\/pulls\/\d+\/files\?/.test(url))
+          return toResponse(routes.changedFiles?.() ?? []);
         if (url.includes('/actions/workflows'))
           return toResponse({ workflows: [] });
         if (url.includes('/contents/.github/workflows'))
