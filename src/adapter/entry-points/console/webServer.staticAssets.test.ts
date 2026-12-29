@@ -191,7 +191,7 @@ describe('static asset headers', () => {
         ],
       );
       expect(policy).toMatch(
-        /script-src 'self' https:\/\/cdn\.jsdelivr\.net 'sha256-[A-Za-z0-9+/]{43}='; style-src/,
+        /script-src 'self' 'sha256-[A-Za-z0-9+/]{43}='; style-src/,
       );
       expect(
         String(
@@ -199,7 +199,7 @@ describe('static asset headers', () => {
             'content-security-policy'
           ],
         ),
-      ).toContain("script-src 'self' https://cdn.jsdelivr.net;");
+      ).toContain("script-src 'self';");
     } finally {
       await disposeAssetServer(withFrame.server, withFrame.tmpDir);
       await disposeAssetServer(withoutFrame.server, withoutFrame.tmpDir);

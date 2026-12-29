@@ -8131,7 +8131,7 @@ describe('webServer security headers', () => {
   const expectedSecurityHeaders = {
     contentSecurityPolicyDirectives: [
       "default-src 'self'",
-      "script-src 'self' https://cdn.jsdelivr.net",
+      "script-src 'self'",
       "style-src 'self'",
       "img-src 'self' data: blob: https://github.com https://*.githubusercontent.com",
       "media-src 'self' blob: https://github.com https://*.githubusercontent.com",

@@ -85,7 +85,33 @@ describe('console index script Content-Security-Policy', () => {
         `'sha256-${createHash('sha256').update(inlineScript, 'utf8').digest('base64')}'`,
       ]);
       expect(policy).not.toContain("'unsafe-inline'");
-      expect(policy).toContain("script-src 'self' https://cdn.jsdelivr.net");
+      expect(policy).toContain("script-src 'self'");
+    } finally {
+      await disposeAssetServer(server, tmpDir);
+    }
+  });
+
+  it('does not allow external hosts in script-src', async () => {
+    const { server, tmpDir } = await startAssetServer(
+      '<script>window.consolePreview = true;</script>',
+    );
+    try {
+      const policy = String(
+        (await requestServer(server, '/')).headers['content-security-policy'],
+      );
+      const scriptSourceTokens = policy
+        .split(';')
+        .find((directive) => directive.trim().startsWith('script-src '))
+        ?.trim()
+        .split(/\s+/)
+        .slice(1);
+
+      expect(
+        scriptSourceTokens?.filter(
+          (token) => token !== "'self'" && !/^'sha256-[^']+'$/.test(token),
+        ),
+      ).toEqual([]);
+      expect(policy).not.toContain('https://cdn.jsdelivr.net');
     } finally {
       await disposeAssetServer(server, tmpDir);
     }
