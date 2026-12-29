@@ -32,7 +32,7 @@ describe('console GitHub rate-limit pause', () => {
   });
 
   it('uses x-ratelimit-reset for a zero-quota response but ignores remaining quota', () => {
-    let now = 1_700_000_000_000;
+    const now = 1_700_000_000_000;
     const pause = createConsoleGithubRateLimitPause(() => now);
     pause.recordFailure('acme', {
       response: {

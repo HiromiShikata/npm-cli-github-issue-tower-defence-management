@@ -38,7 +38,7 @@ export const createConsoleStatusChangeProcessor = (
       repeat: false,
     };
     const operation = (async () => {
-      let succeeded = false;
+      let succeeded: boolean;
       do {
         entry.repeat = false;
         const started = deps.now();
