@@ -1659,6 +1659,31 @@ body {
   font-size: inherit;
 }
 
+.console-markdown pre > code.language-diff {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+
+.console-markdown-diff-line-added,
+.console-markdown-diff-line-removed {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+  padding: 0 12px;
+}
+
+.console-markdown-diff-line-added {
+  background: rgba(46, 160, 67, 0.15);
+  color: #aff5b4;
+}
+
+.console-markdown-diff-line-removed {
+  background: rgba(248, 81, 73, 0.15);
+  color: #ffdcd7;
+}
+
 .console-markdown-code-block {
   display: flex;
   flex-direction: column;

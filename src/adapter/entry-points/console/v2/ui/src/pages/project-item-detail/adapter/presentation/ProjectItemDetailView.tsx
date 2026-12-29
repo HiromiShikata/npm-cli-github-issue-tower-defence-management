@@ -171,6 +171,52 @@ const inlineMarkdown = (text: string): ReactNode[] => {
   });
 };
 
+const diffCodeChildren = (code: string[]): ReactNode[] => {
+  let offset = 0;
+  return code.flatMap((line, lineIndex) => {
+    const text = lineIndex === code.length - 1 ? line : `${line}\n`;
+    if (text === '') return [];
+    const key = `diff-line-${offset}`;
+    offset += text.length;
+    const className = line.startsWith('+')
+      ? 'console-markdown-diff-line-added'
+      : line.startsWith('-')
+        ? 'console-markdown-diff-line-removed'
+        : null;
+    return [
+      className === null ? (
+        text
+      ) : (
+        <span className={className} key={key}>
+          {text}
+        </span>
+      ),
+    ];
+  });
+};
+
+const diffCodeBlock = (code: string[], key: string): ReactNode => (
+  <pre className="console-markdown-diff-block" key={key}>
+    <code className="language-diff">{diffCodeChildren(code)}</code>
+  </pre>
+);
+
+const readIndentedDiffFence = (
+  lines: string[],
+  start: number,
+): { block: ReactNode; next: number } | null => {
+  const opening = lines[start].match(/^(\s+)```diff\s*$/);
+  if (opening === null) return null;
+  const indent = opening[1].length;
+  const code: string[] = [];
+  let index = start + 1;
+  while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) {
+    code.push(lines[index].replace(new RegExp(`^ {0,${indent}}`), ''));
+    index += 1;
+  }
+  return { block: diffCodeBlock(code, `diff-${start}`), next: index + 1 };
+};
+
 const markdown = (body: string): ReactNode => {
   const lines = body.replace(/\r/g, '').split('\n');
   const blocks: ReactNode[] = [];
@@ -191,12 +237,23 @@ const markdown = (body: string): ReactNode => {
       }
       index += 1;
       blocks.push(
-        <pre key={`code-${index}`}>
+        <pre
+          className={
+            language === 'diff' ? 'console-markdown-diff-block' : undefined
+          }
+          key={`code-${index}`}
+        >
           <code className={language ? `language-${language}` : undefined}>
-            {code.join('\n')}
+            {language === 'diff' ? diffCodeChildren(code) : code.join('\n')}
           </code>
         </pre>,
       );
+      continue;
+    }
+    const indentedDiffFence = readIndentedDiffFence(lines, index);
+    if (indentedDiffFence !== null) {
+      blocks.push(indentedDiffFence.block);
+      index = indentedDiffFence.next;
       continue;
     }
     const heading = line.match(/^(#{1,6})\s+(.+)$/);
@@ -275,23 +332,37 @@ const markdown = (body: string): ReactNode => {
     if (/^\s*[-*+]\s+/.test(line) || /^\s*\d+\.\s+/.test(line)) {
       const ordered = /^\s*\d+\.\s+/.test(line);
       const List = ordered ? 'ol' : 'ul';
-      const items: ReactNode[] = [];
-      while (
-        index < lines.length &&
-        (ordered
-          ? /^\s*\d+\.\s+/.test(lines[index])
-          : /^\s*[-*+]\s+/.test(lines[index]))
-      ) {
-        items.push(
-          <li key={`${index}-${lines[index]}`}>
-            {inlineMarkdown(
-              lines[index].replace(/^\s*(?:[-*+]\s+|\d+\.\s+)/, ''),
-            )}
-          </li>,
-        );
-        index += 1;
+      const items: { key: string; text: string; nested: ReactNode[] }[] = [];
+      while (index < lines.length) {
+        if (
+          ordered
+            ? /^\s*\d+\.\s+/.test(lines[index])
+            : /^\s*[-*+]\s+/.test(lines[index])
+        ) {
+          items.push({
+            key: `${index}-${lines[index]}`,
+            text: lines[index].replace(/^\s*(?:[-*+]\s+|\d+\.\s+)/, ''),
+            nested: [],
+          });
+          index += 1;
+          continue;
+        }
+        const indentedDiffFence =
+          items.length > 0 ? readIndentedDiffFence(lines, index) : null;
+        if (indentedDiffFence === null) break;
+        items[items.length - 1].nested.push(indentedDiffFence.block);
+        index = indentedDiffFence.next;
       }
-      blocks.push(<List key={`list-${index}`}>{items}</List>);
+      blocks.push(
+        <List key={`list-${index}`}>
+          {items.map((item) => (
+            <li key={item.key}>
+              {inlineMarkdown(item.text)}
+              {item.nested}
+            </li>
+          ))}
+        </List>,
+      );
       continue;
     }
     const paragraph: string[] = [line];
@@ -299,7 +370,9 @@ const markdown = (body: string): ReactNode => {
     while (
       index < lines.length &&
       lines[index].trim() &&
-      !/^(#{1,6})\s|^```|^> |^\s*[-*+]\s+|^\s*\d+\.\s+/.test(lines[index])
+      !/^(#{1,6})\s|^```|^\s+```diff\s*$|^> |^\s*[-*+]\s+|^\s*\d+\.\s+/.test(
+        lines[index],
+      )
     ) {
       paragraph.push(lines[index]);
       index += 1;

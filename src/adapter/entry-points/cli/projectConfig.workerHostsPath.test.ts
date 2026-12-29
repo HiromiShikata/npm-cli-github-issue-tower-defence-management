@@ -27,6 +27,15 @@ describe('workerHostsPath configuration', () => {
     );
   });
 
+  it('parses localHostName from the config file and leaves it undefined when absent', () => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(filePath, "localHostName: 'local.example.test'\n");
+    expect(loadConfigFile(filePath).localHostName).toBe('local.example.test');
+
+    fs.writeFileSync(filePath, "projectName: 'demo'\n");
+    expect(loadConfigFile(filePath).localHostName).toBeUndefined();
+  });
+
   it('merges the CLI workerHostsPath over the config file value', () => {
     expect(
       mergeConfigs(
@@ -42,5 +51,22 @@ describe('workerHostsPath configuration', () => {
       mergeConfigs({ workerHostsPath: '/tmp/config-hosts.yml' }, {}, {})
         .workerHostsPath,
     ).toBe('/tmp/config-hosts.yml');
+  });
+
+  it('merges the CLI localHostName over the config file value', () => {
+    expect(
+      mergeConfigs(
+        { localHostName: 'config.example.test' },
+        { localHostName: 'cli.example.test' },
+        {},
+      ).localHostName,
+    ).toBe('cli.example.test');
+  });
+
+  it('falls back to the config file localHostName', () => {
+    expect(
+      mergeConfigs({ localHostName: 'config.example.test' }, {}, {})
+        .localHostName,
+    ).toBe('config.example.test');
   });
 });

@@ -152,6 +152,15 @@ describe('dashboard emitter filename matches composer lookup key', () => {
         diskPct: 93,
         load: [16, 23, 40],
         cycleMinutes: 13,
+        hostname: '202603.example.com',
+        capturedAtMs: Date.parse('2026-11-29T13:17:00Z'),
+        runqueue: {
+          epochSeconds: Date.parse('2026-11-29T13:17:00Z') / 1000 - 1,
+          minPerCpu: 0,
+          avgPerCpu: 1,
+        },
+        ioPressureSome60: 1,
+        capturedAt: '2026-11-29T13:17:00Z',
       }),
     );
     fs.writeFileSync(
@@ -170,24 +179,24 @@ describe('dashboard emitter filename matches composer lookup key', () => {
       `<tt>${line.replace(/ /g, '&nbsp;')}</tt><br>`;
     const expected =
       [
-        '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dw&nbsp;sw</tt><br>',
-        wrap('🔴main   55 62 93  - 13 16 23 40  ?  ?'),
-        wrap('     1  1  2   1  1  0  0  0  0  0  0'),
-        wrap('  pjtd ao fl  pp ws dp 🔴 🟡 1h 3h 5h'),
+        '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io</tt><br>',
+        wrap('🔴2603 55 93  -  16  23  40  0  1  1'),
+        wrap('      1  1  2   1  1  0  0  0  0  0  0'),
+        wrap('  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h'),
         wrap(
-          `🟢${toDashboardDisplayLabel('acme')} 0  0  2   0  0  0  0  0  0  0  0`,
+          `🟢${toDashboardDisplayLabel('acme')}  0  0  2   0  0  0  0  0  0  0  0`,
         ),
         wrap(
-          `🟢${toDashboardDisplayLabel('globex')} 0  1  0   0  0  0  0  0  0  0  0`,
+          `🟢${toDashboardDisplayLabel('globex')}  0  1  0   0  0  0  0  0  0  0  0`,
         ),
         wrap(
-          `🟢${toDashboardDisplayLabel('initech')} 0  0  0   0  1  0  0  0  0  0  0`,
+          `🟢${toDashboardDisplayLabel('initech')}  0  0  0   0  1  0  0  0  0  0  0`,
         ),
         wrap(
-          `🟢${toDashboardDisplayLabel('umbrella')} 1  0  0   0  0  0  0  0  0  0  0`,
+          `🟢${toDashboardDisplayLabel('umbrella')}  1  0  0   0  0  0  0  0  0  0  0`,
         ),
         wrap(
-          `🟢${toDashboardDisplayLabel('soylent')} 0  0  0   1  0  0  0  0  0  0  0`,
+          `🟢${toDashboardDisplayLabel('soylent')}  0  0  0   1  0  0  0  0  0  0  0`,
         ),
         wrap(''),
       ].join('\n') + '\n';

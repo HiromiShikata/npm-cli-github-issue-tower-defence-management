@@ -93,6 +93,7 @@ import {
 import {
   inboundDigestIssueBody,
   inboundDigestIssueTitleOf,
+  isInboundDigestIssueTitle,
 } from '../services/inboundMessage/inboundDigestIssue';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type {
@@ -742,7 +743,11 @@ export class ProcessInboundMessagesUseCase {
         const isOwnerSideMessage =
           message.isSentByMailbox ||
           (input.ownerSenderIds ?? []).includes(message.senderAddress);
-        if (workNeedGate !== undefined && !isOwnerSideMessage) {
+        if (
+          workNeedGate !== undefined &&
+          !isOwnerSideMessage &&
+          message.origin !== 'calendarDecline'
+        ) {
           const timestamp = (
             this.dependencies.clock ?? (() => new Date())
           )().toISOString();
@@ -1160,7 +1165,10 @@ export class ProcessInboundMessagesUseCase {
           );
           if (partyResult.usage !== null) triageUsages.push(partyResult.usage);
 
-          if (candidateResult.trustedCounterpartyOwnerUrl !== undefined) {
+          if (
+            candidateResult.trustedCounterpartyOwnerUrl !== undefined &&
+            message.origin !== 'calendarDecline'
+          ) {
             await this.dependencies.taskRepository.commentOnTask(
               candidateResult.trustedCounterpartyOwnerUrl,
               inboundTaskCommentBodyOf(message),
@@ -3262,20 +3270,70 @@ export class ProcessInboundMessagesUseCase {
                   },
                 }
               : judgement;
+        const effectiveIssueUrl =
+          'destination' in effectiveJudgement &&
+          effectiveJudgement.destination.kind === 'existingTask'
+            ? effectiveJudgement.destination.issueUrl
+            : null;
+        const declineCandidate =
+          message.origin === 'calendarDecline'
+            ? (candidateItem?.candidates ?? []).find(
+                (candidate) =>
+                  candidate.issueUrl === effectiveIssueUrl &&
+                  !isInboundDigestIssueTitle(candidate.title),
+              )
+            : undefined;
+        const declineSameEventIssueUrl =
+          message.origin === 'calendarDecline' &&
+          'destination' in judgement &&
+          judgement.destination.kind === 'sameEventMessage' &&
+          !(candidateItem?.candidates ?? []).some(
+            (candidate) =>
+              candidate.issueUrl === effectiveIssueUrl &&
+              isInboundDigestIssueTitle(candidate.title),
+          )
+            ? effectiveIssueUrl
+            : null;
+        const declineIssueUrl =
+          declineCandidate?.issueUrl ?? declineSameEventIssueUrl;
+        const normalizedJudgement =
+          message.origin === 'calendarDecline'
+            ? {
+                messageId: message.messageId,
+                category: 'action' as const,
+                destination:
+                  declineIssueUrl === null
+                    ? { kind: 'newTask' as const }
+                    : {
+                        kind: 'existingTask' as const,
+                        issueUrl: declineIssueUrl,
+                      },
+              }
+            : effectiveJudgement;
         const body = await this.act(
           message,
-          effectiveJudgement,
+          normalizedJudgement,
           input.project,
           createdBySameMatter,
           createdByIdenticalMessage,
-          linkedTaskIssueUrl !== undefined &&
-            effectiveJudgement.category === 'ignore'
+          message.origin === 'calendarDecline'
             ? null
-            : (threadTaskByMessageKey.get(messageKey) ?? null),
-          threadMatchIsActualByMessageKey.get(messageKey) ?? false,
-          trustedSentThreadMatchByMessageKey.get(messageKey) ?? false,
-          phoneTaskUrlsByMessageKey.get(messageKey) ?? [],
-          rankedCounterpartyTasksByMessageKey.get(messageKey) ?? [],
+            : linkedTaskIssueUrl !== undefined &&
+                effectiveJudgement.category === 'ignore'
+              ? null
+              : (threadTaskByMessageKey.get(messageKey) ?? null),
+          message.origin === 'calendarDecline'
+            ? false
+            : (threadMatchIsActualByMessageKey.get(messageKey) ?? false),
+          message.origin === 'calendarDecline'
+            ? false
+            : (trustedSentThreadMatchByMessageKey.get(messageKey) ?? false),
+          message.origin === 'calendarDecline'
+            ? []
+            : (phoneTaskUrlsByMessageKey.get(messageKey) ?? []),
+          message.origin === 'calendarDecline'
+            ? []
+            : (rankedCounterpartyTasksByMessageKey.get(messageKey) ?? []),
           ownerReplyTaskUrlByThread,
           reserveNewTask,
           releaseNewTaskReservation,

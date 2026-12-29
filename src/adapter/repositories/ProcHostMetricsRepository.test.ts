@@ -12,6 +12,8 @@ import {
   parseLoadAverages,
   parseMemoryUsedPercent,
   parseSwapUsedPercent,
+  parseCpuRunqueueStateLine,
+  parseIoPressureSome60,
 } from './ProcHostMetricsRepository';
 
 describe('parseMemoryUsedPercent', () => {
@@ -27,6 +29,37 @@ describe('parseMemoryUsedPercent', () => {
     expect(() =>
       parseMemoryUsedPercent('MemTotal: 0 kB\nMemAvailable: 0 kB\n'),
     ).toThrow();
+  });
+});
+
+describe('parseCpuRunqueueStateLine', () => {
+  it('parses the kernel state line fields from the contract sample', () => {
+    expect(
+      parseCpuRunqueueStateLine(
+        '1798455643 12 0 30.41 1156 3 0 0 24.13 21 1798455622 1 33681776640 1000000 0.40 78',
+      ),
+    ).toEqual({ epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 });
+  });
+
+  it.each(['', '1 2', '1 2 nope 4', '1 2 3 nope'])(
+    'returns null for malformed state text %j',
+    (text) => {
+      expect(parseCpuRunqueueStateLine(text)).toBeNull();
+    },
+  );
+});
+
+describe('parseIoPressureSome60', () => {
+  it('parses the some avg60 value', () => {
+    expect(
+      parseIoPressureSome60(
+        'some avg10=41.73 avg60=32.95 avg300=33.76 total=17568765422',
+      ),
+    ).toBe(32.95);
+  });
+
+  it('returns null when some avg60 is absent', () => {
+    expect(parseIoPressureSome60('full avg10=1 avg60=2 avg300=3')).toBeNull();
   });
 });
 

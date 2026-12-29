@@ -1,4 +1,3 @@
-import { performance } from 'node:perf_hooks';
 import { extractProxyableImageUrlsFromMarkdown } from './consoleImagePrefetch';
 
 const SMALL_LENGTH = 50_000;
@@ -125,9 +124,10 @@ const minimumExtractionMilliseconds = (markdown: string): number => {
   extractProxyableImageUrlsFromMarkdown(markdown);
   let minimum = Number.POSITIVE_INFINITY;
   for (let run = 0; run < TIMING_RUNS; run += 1) {
-    const startedAt = performance.now();
+    const startedAt = process.cpuUsage();
     extractProxyableImageUrlsFromMarkdown(markdown);
-    minimum = Math.min(minimum, performance.now() - startedAt);
+    const elapsed = process.cpuUsage(startedAt);
+    minimum = Math.min(minimum, (elapsed.user + elapsed.system) / 1000);
   }
   return minimum;
 };

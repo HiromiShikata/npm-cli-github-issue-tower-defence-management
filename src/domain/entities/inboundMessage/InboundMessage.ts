@@ -20,6 +20,7 @@ export type InboundMessage = {
   threadHeaders?: InboundThreadHeaders;
   directMessageSpaceName?: string;
   chatSpaceName?: string;
+  origin?: 'calendarDecline';
 };
 
 export type CounterpartySendRecordRank =

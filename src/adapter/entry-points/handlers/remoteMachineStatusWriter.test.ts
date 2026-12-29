@@ -93,7 +93,15 @@ const metricsOutput = [
   '1000 200 200',
   '#TDPM-SEP',
   'procs_blocked 7',
+  '#TDPM-SEP',
+  '1798455643 12 0 30.41 1156 3 0 0 24.13 21 1798455622 1 33681776640 1000000 0.40 78',
+  '#TDPM-SEP',
+  'some avg10=41.73 avg60=32.95 avg300=33.76 total=17568765422',
+  '#TDPM-SEP',
+  '202603.example.com',
 ].join('\n');
+
+const metricsOutputWithServerFields = metricsOutput;
 
 const encodedMetadata = (content: string): string =>
   Buffer.from(content).toString('base64');
@@ -149,6 +157,9 @@ describe('remote machine status writer parsing', () => {
       diskWaitProcessCount: 7,
       swapUsedPercent: 25,
       load: [3.5, 2.5, 1.5],
+      hostname: '202603.example.com',
+      runqueue: { epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 },
+      ioPressureSome60: 32.95,
     });
   });
 
@@ -217,7 +228,7 @@ describe('remote machine status writer parsing', () => {
 
   it('includes the procs_blocked read as the fifth remote metrics section', () => {
     expect(REMOTE_METRICS_COMMAND).toBe(
-      "cat /proc/meminfo; echo '#TDPM-SEP'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '#TDPM-SEP'; cat /proc/loadavg; echo '#TDPM-SEP'; stat -f -c '%b %f %a' /; echo '#TDPM-SEP'; grep '^procs_blocked ' /proc/stat",
+      "cat /proc/meminfo; echo '#TDPM-SEP'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '#TDPM-SEP'; cat /proc/loadavg; echo '#TDPM-SEP'; stat -f -c '%b %f %a' /; echo '#TDPM-SEP'; grep '^procs_blocked ' /proc/stat; echo '#TDPM-SEP'; cat \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cpu-runqueue.state\" 2>/dev/null; echo '#TDPM-SEP'; cat /proc/pressure/io 2>/dev/null; echo '#TDPM-SEP'; hostname",
     );
   });
 
@@ -243,6 +254,7 @@ describe('writeRemoteMachineStatus', () => {
   let workerHostsPath = '';
 
   afterEach(() => {
+    jest.useRealTimers();
     jest.restoreAllMocks();
     for (const temporaryPath of temporaryPaths.splice(0)) {
       fs.rmSync(temporaryPath, { recursive: true, force: true });
@@ -304,6 +316,13 @@ describe('writeRemoteMachineStatus', () => {
           diskWaitProcessCount: 7,
           swapUsedPercent: 25,
           load: [3.5, 2.5, 1.5],
+          hostname: '202603.example.com',
+          runqueue: {
+            epochSeconds: 1798455643,
+            minPerCpu: 0,
+            avgPerCpu: 30.41,
+          },
+          ioPressureSome60: 32.95,
           subagentCounts: {
             claudeByIssueUrl: {
               'https://github.com/example-org/example-repo/issues/101': 2,
@@ -317,6 +336,70 @@ describe('writeRemoteMachineStatus', () => {
         },
       ],
     });
+  });
+
+  it('writes hostname, runqueue, and io pressure from sections 5, 6, and 7', async () => {
+    dashboardDataDir = makeTempDirectory();
+    workerHostsPath = makeTempFile(
+      'hosts:\n  - name: worker-a\n    address: 192.0.2.10\n    port: 2222\n    user: worker-user\n',
+    );
+    const runner = jest.fn((invocation: { args: string[] }) =>
+      Promise.resolve(
+        invocation.args[invocation.args.length - 1] ===
+          REMOTE_SUBAGENT_FACTS_COMMAND
+          ? factsOutput
+          : metricsOutputWithServerFields,
+      ),
+    );
+
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      runRemoteCommand: runner,
+      now: new Date('2026-11-25T00:00:00.000Z'),
+    });
+
+    const written = parseStatusFile(
+      fs.readFileSync(
+        path.join(dashboardDataDir, 'remote-machine-status.json'),
+        'utf8',
+      ),
+    );
+    expect(written.machines[0]).toMatchObject({
+      hostname: '202603.example.com',
+      runqueue: { epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 },
+      ioPressureSome60: 32.95,
+      capturedAt: '2026-11-25T00:00:00.000Z',
+    });
+  });
+
+  it('rejects the old five-section metrics output for a host', async () => {
+    dashboardDataDir = makeTempDirectory();
+    workerHostsPath = makeTempFile(
+      'hosts:\n  - name: worker-a\n    address: 192.0.2.10\n    port: 2222\n    user: worker-user\n',
+    );
+    const reportError = jest.fn<void, [string]>();
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      runRemoteCommand: jest
+        .fn()
+        .mockResolvedValue(
+          metricsOutput
+            .split('\n#TDPM-SEP\n')
+            .slice(0, 5)
+            .join('\n#TDPM-SEP\n'),
+        ),
+      reportError,
+    });
+    const written = parseStatusFile(
+      fs.readFileSync(
+        path.join(dashboardDataDir, 'remote-machine-status.json'),
+        'utf8',
+      ),
+    );
+    expect(written.machines[0].reachable).toBe(false);
+    expect(reportError).toHaveBeenCalled();
   });
 
   it('keeps the host metrics and marks its subagent counts unavailable when the facts scan fails', async () => {
@@ -442,6 +525,73 @@ describe('writeRemoteMachineStatus', () => {
       'remote machine worker-a could not be measured: connection refused',
     );
     expect(runner).toHaveBeenCalledTimes(3);
+  });
+
+  it('captures each host when its metrics command settles for runqueue age checks', async () => {
+    dashboardDataDir = makeTempDirectory();
+    workerHostsPath = makeTempFile(
+      'hosts:\n  - name: worker-a\n    address: 209901.example.com\n    port: 2222\n    user: worker-user\n  - name: worker-b\n    address: 209902.example.com\n    port: 2222\n    user: worker-user\n',
+    );
+    const start = new Date('2026-12-28T11:00:00.000Z');
+    const startEpochSeconds = Math.floor(start.getTime() / 1000);
+    const metricsOutputWithStartEpoch = metricsOutput.replace(
+      '1798455643',
+      String(startEpochSeconds),
+    );
+    const reportError = jest.fn<void, [string]>();
+    const runner = jest.fn(
+      async (invocation: { args: string[] }): Promise<string> => {
+        if (
+          invocation.args[invocation.args.length - 1] ===
+          REMOTE_SUBAGENT_FACTS_COMMAND
+        ) {
+          return factsOutput;
+        }
+        if (invocation.args.includes('worker-user@209901.example.com')) {
+          jest.advanceTimersByTime(6000);
+          return metricsOutputWithStartEpoch;
+        }
+        jest.advanceTimersByTime(2000);
+        throw new Error('connection refused');
+      },
+    );
+
+    jest.useFakeTimers();
+    jest.setSystemTime(start);
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      runRemoteCommand: runner,
+      reportError,
+    });
+
+    const written = parseStatusFile(
+      fs.readFileSync(
+        path.join(dashboardDataDir, 'remote-machine-status.json'),
+        'utf8',
+      ),
+    );
+    expect(written.capturedAt).toBe('2026-12-28T11:00:00.000Z');
+    expect(written.machines).toMatchObject([
+      {
+        name: 'worker-a',
+        reachable: true,
+        capturedAt: '2026-12-28T11:00:06.000Z',
+        runqueue: { epochSeconds: startEpochSeconds },
+      },
+      {
+        name: 'worker-b',
+        reachable: false,
+        capturedAt: '2026-12-28T11:00:08.000Z',
+        runqueue: null,
+      },
+    ]);
+    expect(
+      Date.parse(written.machines[0].capturedAt) / 1000 - startEpochSeconds,
+    ).toBeGreaterThan(5);
+    expect(reportError).toHaveBeenCalledWith(
+      'remote machine worker-b could not be measured: connection refused',
+    );
   });
 
   it('writes previous hosts as unreachable when the YAML cannot be read', async () => {
@@ -719,5 +869,20 @@ describe('writeRemoteMachineStatus', () => {
             ),
         ),
     ).toEqual([]);
+  });
+});
+
+describe('REMOTE_METRICS_COMMAND', () => {
+  it('prints exactly eight sections and a non-empty hostname section', async () => {
+    const { execFile } = await import('child_process');
+    const stdout = await new Promise<string>((resolve, reject) => {
+      execFile('sh', ['-c', REMOTE_METRICS_COMMAND], (error, output) => {
+        if (error) reject(new Error(error.message, { cause: error }));
+        else resolve(output);
+      });
+    });
+    const sections = stdout.split(/^(?:#TDPM-SEP)\s*$/m);
+    expect(sections).toHaveLength(8);
+    expect(sections[7].trim()).not.toBe('');
   });
 });

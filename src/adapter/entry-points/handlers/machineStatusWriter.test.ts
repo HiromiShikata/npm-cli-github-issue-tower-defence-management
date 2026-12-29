@@ -58,6 +58,16 @@ describe('writeMachineStatus', () => {
 
   it('writes machine-status.json with mem, cpu, disk, load and cycle minutes derived from lastFetchedAt', async () => {
     const { repository } = buildHostMetricsRepository(procDirectory);
+    Object.assign(repository, {
+      readHostname: jest.fn(() => '202603.example.com'),
+      readCpuRunqueueStateText: jest.fn(
+        () =>
+          '1798455643 12 0 30.41 1156 3 0 0 24.13 21 1798455622 1 33681776640 1000000 0.40 78',
+      ),
+      readIoPressureText: jest.fn(
+        () => 'some avg10=41.73 avg60=32.95 avg300=33.76 total=17568765422',
+      ),
+    });
     const cacheDir = path.join(dir, 'allIssues-PVT');
     fs.mkdirSync(cacheDir, { recursive: true });
     fs.writeFileSync(
@@ -92,8 +102,28 @@ describe('writeMachineStatus', () => {
       swapUsedPercent: 63,
       lastFetchedAt: '2026-06-26T12:00:00.000Z',
       capturedAt: '2026-06-26T12:00:00.000Z',
+      hostname: '202603.example.com',
+      configuredName: null,
+      runqueue: { epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 },
+      ioPressureSome60: 32.95,
     };
     expect(written).toEqual(expected);
+  });
+
+  it('writes the configured local host name', async () => {
+    const { repository } = buildHostMetricsRepository(procDirectory);
+
+    await writeMachineStatus({
+      dashboardDataDir: dir,
+      allIssuesCacheDir: null,
+      configuredName: 'local.example.test',
+      hostMetricsRepository: repository,
+      now: new Date('2026-06-26T12:00:00.000Z'),
+    });
+
+    expect(readJson(path.join(dir, 'machine-status.json'))).toMatchObject({
+      configuredName: 'local.example.test',
+    });
   });
 
   it('writes a per-mountpoint disks array when a disks list is configured', async () => {

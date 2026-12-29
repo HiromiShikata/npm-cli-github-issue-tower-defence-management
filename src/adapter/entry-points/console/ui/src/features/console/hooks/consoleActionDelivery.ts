@@ -9,13 +9,17 @@ import {
 } from '../lib/clientDiagnostics';
 import {
   announceServerReachable,
+  CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   ConsoleAttachmentPermanentFailureError,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
   CREATE_ISSUE_OPERATION_PATH,
+  clearConsoleActionAcceptance,
   notifyElapsedCommentFailure,
+  subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
 import {
+  durableAcceptedConsoleActionStore,
   durableSubmitQueueStore,
   migrateLegacySubmitStorage,
 } from '../lib/durableSubmitQueueStore';
@@ -33,6 +37,7 @@ import {
 import { isBlockedByHeldUploadWait } from '../logic/heldUploadWait';
 import {
   createPersistentSubmitQueue,
+  deliveryKeyOf,
   type PersistentSubmitFailureKind,
   type PersistentSubmitFlushOutcome,
 } from '../logic/persistentSubmitQueue';
@@ -55,6 +60,7 @@ export { CREATE_ISSUE_OPERATION_PATH } from '../lib/consoleApi';
 
 const inFlightActionIds = new Set<string>();
 const inFlightDeliveries = new Map<string, Promise<unknown>>();
+const deliveryControllers = new Map<string, AbortController>();
 const persistSourceByActionId = new Map<string, ClientDiagnosticSource>();
 const LEGACY_DELIVERY_STORAGE_KEY = 'console-action-delivery-queue';
 const LEGACY_OFFLINE_STORAGE_KEY = 'console-offline-action-queue';
@@ -66,6 +72,9 @@ const errorFieldsOf = (cause: unknown): ClientDiagnosticFields => {
     errorMessage: cause instanceof Error ? cause.message : String(cause),
   };
 };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
 
 export const actionDiagnosticFields = (
   action: ConsoleOfflineQueuedAction,
@@ -145,6 +154,28 @@ export const notifyConsolePersistedSubmitFailure = (
     listener(action, cause);
 };
 
+const acceptedActions = new Map<string, ConsoleOfflineQueuedAction>();
+const consoleActionQueueChangedListeners = new Set<() => void>();
+
+export const subscribeConsoleActionQueueChanged = (
+  listener: () => void,
+): (() => void) => {
+  consoleActionQueueChangedListeners.add(listener);
+  for (const action of acceptedActions.values())
+    startAcceptedActionPolling(action);
+  return () => {
+    consoleActionQueueChangedListeners.delete(listener);
+    if (consoleActionQueueChangedListeners.size === 0) {
+      for (const controller of acceptedActionPolls.values()) controller.abort();
+      acceptedActionPolls.clear();
+    }
+  };
+};
+
+const notifyConsoleActionQueueChanged = (): void => {
+  for (const listener of consoleActionQueueChangedListeners) listener();
+};
+
 export type PersistedSubmitFailureHandler = (
   action: ConsoleOfflineQueuedAction,
   cause: unknown,
@@ -158,6 +189,12 @@ export const setPersistedSubmitFailureHandler = (
   persistedSubmitFailureHandler = handler;
 };
 
+const persistedWriteComplete = (id: string, write: Promise<void>): void => {
+  inFlightPersistedWrites.delete(write);
+  if (committedWriteByActionId.get(id) === write)
+    committedWriteByActionId.delete(id);
+};
+
 const trackPersistedWrite = (
   action: ConsoleOfflineQueuedAction,
   write: Promise<void>,
@@ -169,7 +206,7 @@ const trackPersistedWrite = (
   const source = persistSourceByActionId.get(action.id) ?? 'unspecified';
   write.then(
     () => {
-      inFlightPersistedWrites.delete(write);
+      persistedWriteComplete(action.id, write);
       if (kind === 'put') {
         recordClientDiagnostic({
           type: 'submit_persisted',
@@ -213,7 +250,7 @@ const trackPersistedRemoval = (id: string, write: Promise<void>): void => {
   committedWriteByActionId.set(id, write);
   inFlightPersistedWrites.add(write);
   write.then(
-    () => inFlightPersistedWrites.delete(write),
+    () => persistedWriteComplete(id, write),
     () => inFlightPersistedWrites.delete(write),
   );
   write.catch((cause: unknown) => {
@@ -243,7 +280,15 @@ export const savePersistedConsoleActions = (
     ) {
       continue;
     }
-    trackPersistedWrite(action, durableSubmitQueueStore.putAction(action));
+    const previousWrite = committedWriteByActionId.get(action.id);
+    const putAction = (): Promise<void> =>
+      durableSubmitQueueStore.putAction(action);
+    trackPersistedWrite(
+      action,
+      previousWrite === undefined
+        ? putAction()
+        : previousWrite.then(putAction, putAction),
+    );
   }
   persistedActions = [...actions];
 };
@@ -261,7 +306,9 @@ const refreshPersistedConsoleActions = async (): Promise<void> => {
     const versionBeforeRead = queueVersion;
     const stored = await durableSubmitQueueStore.listActions();
     if (versionBeforeRead === queueVersion) {
-      persistedActions = stored;
+      persistedActions = stored.filter(
+        (action) => !acceptedActions.has(action.id),
+      );
       return;
     }
   }
@@ -341,8 +388,11 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
       throw cause;
     }
     const storedIds = new Set(stored.map((action) => action.id));
+    for (const action of await durableAcceptedConsoleActionStore.listActions()) {
+      acceptedActions.set(action.id, action);
+    }
     persistedActions = [
-      ...stored,
+      ...stored.filter((action) => !acceptedActions.has(action.id)),
       ...persistedActions.filter((action) => !storedIds.has(action.id)),
     ];
     recordClientDiagnostic({
@@ -354,6 +404,9 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
       actionIds: persistedActions.map((action) => action.id),
       ...queueCountFields(persistedActions),
     });
+    for (const action of acceptedActions.values())
+      startAcceptedActionPolling(action);
+    notifyConsoleActionQueueChanged();
     if (migrationFailure !== null) {
       throw migrationFailure.cause;
     }
@@ -377,28 +430,43 @@ export const releasePersistedConsoleActions = (
 };
 
 export const sendableSubmitsInPressOrder = (): ConsoleOfflineQueuedAction[] => {
-  const persisted = loadPersistedConsoleActions();
-  const firstHeldIndex = persisted.findIndex((action) =>
-    heldSubmitIds.has(action.id),
-  );
-  return firstHeldIndex === -1 ? persisted : persisted.slice(0, firstHeldIndex);
+  const heldKeys = new Set<string>();
+  return loadPersistedConsoleActions().filter((action) => {
+    const key = deliveryKeyOf(action);
+    if (heldSubmitIds.has(action.id)) {
+      heldKeys.add(key);
+      return false;
+    }
+    return !acceptedActions.has(action.id) && !heldKeys.has(key);
+  });
 };
 
 const releasedPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] =>
   loadPersistedConsoleActions().filter(
-    (action) => !heldSubmitIds.has(action.id),
+    (action) =>
+      !heldSubmitIds.has(action.id) && !acceptedActions.has(action.id),
   );
 
 export const setPersistedConsoleActionsForStory = (
   actions: ConsoleOfflineQueuedAction[],
 ): void => {
+  const keptIds = new Set(actions.map((action) => action.id));
+  for (const id of heldSubmitIds) {
+    if (!keptIds.has(id)) heldSubmitIds.delete(id);
+  }
+  for (const [id, controller] of deliveryControllers) {
+    if (!keptIds.has(id)) controller.abort();
+  }
+  for (const id of acceptedActions.keys()) {
+    if (!keptIds.has(id)) removePersistedConsoleAction(id, 'discarded');
+  }
   savePersistedConsoleActions(actions);
 };
 
 export const replacePersistedConsoleActionsForStory = async (
   actions: ConsoleOfflineQueuedAction[],
 ): Promise<void> => {
-  savePersistedConsoleActions(actions);
+  setPersistedConsoleActionsForStory(actions);
   await whenConsoleActionQueueHydrated().catch(() => undefined);
   await whenPersistedWritesSettled();
   const keptIds = new Set(actions.map((action) => action.id));
@@ -424,7 +492,9 @@ const mergeSaveWithHeldSubmits = (
   const merged: ConsoleOfflineQueuedAction[] = [];
   for (const current of loadPersistedConsoleActions()) {
     if (!shownIds.has(current.id)) {
-      merged.push(current);
+      const nextEntry = nextById.get(current.id);
+      merged.push(nextEntry ?? current);
+      nextById.delete(current.id);
     } else if (nextById.has(current.id)) {
       merged.push(nextById.get(current.id) as ConsoleOfflineQueuedAction);
       nextById.delete(current.id);
@@ -457,12 +527,41 @@ export const persistConsoleActionAndWait = (
 };
 
 export const markPersistedSubmitFailed = (id: string, reason: string): void => {
+  const accepted = acceptedActions.get(id);
   const existing = loadPersistedConsoleActions();
+  if (accepted !== undefined && !existing.some((action) => action.id === id))
+    existing.push(accepted);
   const failed = existing.find((action) => action.id === id);
   const next = existing.map((action) =>
     action.id === id ? { ...action, failedReason: reason } : action,
   );
-  savePersistedConsoleActions(next);
+  if (accepted === undefined) {
+    savePersistedConsoleActions(next);
+  } else {
+    const acceptanceWrite = awaitPersistedConsoleAction(id);
+    persistedActions = next;
+    const failedAction = { ...accepted, failedReason: reason };
+    trackPersistedWrite(
+      failedAction,
+      acceptanceWrite.then(() =>
+        durableSubmitQueueStore.putAction(failedAction),
+      ),
+    );
+    acceptedActions.delete(id);
+    clearConsoleActionAcceptance(id);
+    acceptedActionPolls.get(id)?.abort();
+    acceptedActionPolls.delete(id);
+    const failedWrite = awaitPersistedConsoleAction(id);
+    trackPersistedRemoval(
+      id,
+      failedWrite.then(() =>
+        durableAcceptedConsoleActionStore.removeAction(
+          id,
+          createSubmitRemovalAuditRecord(id, 'write_failed'),
+        ),
+      ),
+    );
+  }
   recordClientDiagnostic({
     type: 'submit_marked_failed',
     reason,
@@ -537,11 +636,34 @@ export const removePersistedConsoleAction = (
   id: string,
   reason: PersistedSubmitRemovalReason = 'unspecified',
 ): void => {
+  heldSubmitIds.delete(id);
+  if (reason !== 'delivered') deliveryControllers.get(id)?.abort();
+  if (acceptedActions.delete(id)) {
+    clearConsoleActionAcceptance(id);
+    acceptedActionPolls.get(id)?.abort();
+    acceptedActionPolls.delete(id);
+    const previousWrite = awaitPersistedConsoleAction(id);
+    trackPersistedRemoval(
+      id,
+      previousWrite.then(() =>
+        durableAcceptedConsoleActionStore.removeAction(
+          id,
+          createSubmitRemovalAuditRecord(id, reason),
+        ),
+      ),
+    );
+  }
   const existing = loadPersistedConsoleActions();
   const removed = existing.find((action) => action.id === id);
   const next = existing.filter((action) => action.id !== id);
   savePersistedConsoleActions(next);
-  const removal = removeSubmitRowWithAudit(id, reason);
+  const previousWrite = committedWriteByActionId.get(id);
+  const removeAction = (): Promise<void> =>
+    removeSubmitRowWithAudit(id, reason);
+  const removal =
+    previousWrite === undefined
+      ? removeAction()
+      : previousWrite.then(removeAction, removeAction);
   if (removed === undefined) trackPersistedRemoval(id, removal);
   else trackPersistedWrite(removed, removal, 'remove');
   recordClientDiagnostic({
@@ -691,11 +813,21 @@ const readResponsePayload = async (response: Response): Promise<unknown> => {
   return {};
 };
 
+type ConsoleActionStateResponse = {
+  state: 'in_progress' | 'completed' | 'failed' | 'unknown';
+  result?: unknown;
+  error?: string;
+  statusCode?: number;
+};
+
 const askServerActionState = async (
   actionId: string,
-): Promise<'in_progress' | 'completed' | 'unknown'> => {
+  signal?: AbortSignal,
+): Promise<ConsoleActionStateResponse> => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SUBMIT_REQUEST_TIMEOUT_MS);
+  const abort = (): void => controller.abort();
+  signal?.addEventListener('abort', abort, { once: true });
   let response: Response;
   let requestStartedAt: number;
   try {
@@ -712,6 +844,7 @@ const askServerActionState = async (
     );
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener('abort', abort);
   }
   announceServerReachable(requestStartedAt);
   const payload = await readResponsePayload(response);
@@ -720,7 +853,7 @@ const askServerActionState = async (
     typeof payload !== 'object' ||
     payload === null ||
     (payload as { ok?: unknown }).ok !== true ||
-    !['in_progress', 'completed', 'unknown'].includes(
+    !['in_progress', 'completed', 'failed', 'unknown'].includes(
       (payload as { state?: unknown }).state as string,
     )
   ) {
@@ -728,8 +861,16 @@ const askServerActionState = async (
       `The console could not confirm the submit status (HTTP ${response.status}).`,
     );
   }
-  return (payload as { state: 'in_progress' | 'completed' | 'unknown' }).state;
+  return payload as ConsoleActionStateResponse;
 };
+
+const isAcceptedActionResponse = (
+  payload: unknown,
+): payload is { state: 'in_progress'; actionId: string } =>
+  typeof payload === 'object' &&
+  payload !== null &&
+  (payload as { state?: unknown }).state === 'in_progress' &&
+  typeof (payload as { actionId?: unknown }).actionId === 'string';
 
 const deliverConsoleActionRequest = async (
   action: ConsoleOfflineQueuedAction,
@@ -746,6 +887,9 @@ const deliverConsoleActionRequest = async (
       body: JSON.stringify({
         ...action.requestBody,
         actionId: action.id,
+        ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath)
+          ? { acceptsInProgress: true }
+          : {}),
         ...(action.apiPath === CREATE_ISSUE_OPERATION_PATH
           ? { enqueuedAgeMs: Date.now() - action.enqueuedAt }
           : {}),
@@ -767,15 +911,23 @@ const deliverConsoleActionRequest = async (
         : typeof payload === 'string' && payload.length > 0
           ? payload
           : `HTTP ${response.status}`;
+    const rateLimitSuffix =
+      typeof payload === 'object' &&
+      payload !== null &&
+      typeof (payload as { rateLimitResetAt?: unknown }).rateLimitResetAt ===
+        'string'
+        ? `; Rate limit resets at ${(payload as Record<string, unknown>).rateLimitResetAt as string}.`
+        : '';
     throw new ConsoleOperationRejectedError(
-      reason,
+      `${reason}${rateLimitSuffix}`,
       typeof payload === 'object' &&
         payload !== null &&
         typeof (payload as { commentPosted?: unknown }).commentPosted ===
           'boolean'
-        ? (payload as { commentPosted: boolean }).commentPosted
+        ? ((payload as Record<string, unknown>).commentPosted as boolean)
         : null,
       response.status,
+      isRecord(payload) ? payload : null,
     );
   }
   if (
@@ -792,18 +944,45 @@ const deliverConsoleActionRequest = async (
     );
   }
   if ('ok' in payload && (payload as { ok: unknown }).ok === false) {
+    const errorPayload: Record<string, unknown> | null = isRecord(payload)
+      ? payload
+      : null;
+    const reason =
+      errorPayload !== null && typeof errorPayload.error === 'string'
+        ? errorPayload.error
+        : `HTTP ${response.status}`;
+    const rateLimitSuffix =
+      errorPayload !== null && typeof errorPayload.rateLimitResetAt === 'string'
+        ? `; Rate limit resets at ${errorPayload.rateLimitResetAt}.`
+        : '';
     throw new ConsoleOperationRejectedError(
-      'error' in payload
-        ? String((payload as { error: unknown }).error)
-        : 'Action failed',
-      (payload as { commentPosted?: unknown }).commentPosted === false
-        ? false
+      `${reason}${rateLimitSuffix}`,
+      typeof (payload as { commentPosted?: unknown }).commentPosted ===
+        'boolean'
+        ? ((payload as Record<string, unknown>).commentPosted as boolean)
         : null,
       response.status,
+      isRecord(payload) ? payload : null,
     );
   }
   notifyElapsedCommentFailure(payload, action.itemUrl);
   return payload;
+};
+
+const recordConsoleActionResult = (
+  action: ConsoleOfflineQueuedAction,
+  payload: unknown,
+): void => {
+  overlayCloseSuccessRecord(action.requestBody, payload);
+  if (
+    action.apiPath === CREATE_ISSUE_OPERATION_PATH &&
+    typeof payload === 'object' &&
+    payload !== null &&
+    (payload as { ok?: unknown }).ok === true &&
+    typeof (payload as { issueUrl?: unknown }).issueUrl === 'string'
+  ) {
+    publishConsoleCreatedTaskUrl((payload as { issueUrl: string }).issueUrl);
+  }
 };
 
 export const deliverConsoleAction = async (
@@ -831,16 +1010,26 @@ export const deliverConsoleAction = async (
     const deliveredAction =
       held === null ? action : { ...action, requestBody: held.requestBody };
     const controller = new AbortController();
+    deliveryControllers.set(action.id, controller);
     const timer = setTimeout(() => {
       controller.abort();
     }, SUBMIT_REQUEST_TIMEOUT_MS);
     let payload: unknown;
     try {
-      payload = await deliverConsoleActionRequest(
-        deliveredAction,
-        keepalive,
-        controller.signal,
-      );
+      payload = await Promise.race([
+        deliverConsoleActionRequest(
+          deliveredAction,
+          keepalive,
+          controller.signal,
+        ),
+        new Promise<never>((_resolve, reject) => {
+          controller.signal.addEventListener(
+            'abort',
+            () => reject(new ConsoleSubmitTimeoutError()),
+            { once: true },
+          );
+        }),
+      ]);
     } catch (cause: unknown) {
       if (controller.signal.aborted) {
         throw new ConsoleSubmitTimeoutError();
@@ -848,20 +1037,13 @@ export const deliverConsoleAction = async (
       throw cause;
     } finally {
       clearTimeout(timer);
+      if (deliveryControllers.get(action.id) === controller)
+        deliveryControllers.delete(action.id);
     }
     if (held !== null) {
       await discardHeldAttachments(held.heldIds, attachmentBlobStore);
     }
-    overlayCloseSuccessRecord(action.requestBody, payload);
-    if (
-      action.apiPath === CREATE_ISSUE_OPERATION_PATH &&
-      typeof payload === 'object' &&
-      payload !== null &&
-      (payload as { ok?: unknown }).ok === true &&
-      typeof (payload as { issueUrl?: unknown }).issueUrl === 'string'
-    ) {
-      publishConsoleCreatedTaskUrl((payload as { issueUrl: string }).issueUrl);
-    }
+    recordConsoleActionResult(action, payload);
     return payload;
   })();
   inFlightDeliveries.set(action.id, delivery);
@@ -875,6 +1057,103 @@ export const deliverConsoleAction = async (
   return delivery;
 };
 
+const acceptPersistedConsoleAction = async (id: string): Promise<void> => {
+  const action = persistedActions.find((entry) => entry.id === id);
+  if (
+    action === undefined ||
+    action.apiPath === CREATE_TASK_WITH_ATTACHMENTS_PATH ||
+    acceptedActions.has(id)
+  )
+    return;
+  acceptedActions.set(id, action);
+  persistedActions = persistedActions.filter((entry) => entry.id !== id);
+  const write = durableAcceptedConsoleActionStore
+    .putAction(action)
+    .then(() => removeSubmitRowWithAudit(id, 'delivered'));
+  trackPersistedWrite(action, write, 'remove');
+  notifyConsoleActionQueueChanged();
+  try {
+    await write;
+    startAcceptedActionPolling(action);
+  } catch (cause: unknown) {
+    acceptedActions.delete(id);
+    if (!persistedActions.some((entry) => entry.id === id))
+      persistedActions.push(action);
+    notifyConsoleActionQueueChanged();
+    throw cause;
+  }
+};
+
+subscribeConsoleActionAccepted((id) => {
+  void acceptPersistedConsoleAction(id).catch((cause: unknown) => {
+    console.error('Failed to save an accepted action:', cause);
+  });
+});
+
+const acceptedActionPolls = new Map<string, AbortController>();
+
+const waitForAcceptedActionPoll = (
+  signal: AbortSignal,
+  delayMs = SUBMIT_STATUS_POLL_INTERVAL_MS,
+): Promise<void> =>
+  new Promise((resolve) => {
+    const finish = (): void => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, delayMs);
+    signal.addEventListener('abort', finish, { once: true });
+    if (signal.aborted) finish();
+  });
+
+const startAcceptedActionPolling = (
+  action: ConsoleOfflineQueuedAction,
+): void => {
+  if (
+    acceptedActionPolls.has(action.id) ||
+    consoleActionQueueChangedListeners.size === 0
+  )
+    return;
+  const controller = new AbortController();
+  acceptedActionPolls.set(action.id, controller);
+  const poll = async (): Promise<void> => {
+    await waitForAcceptedActionPoll(controller.signal, 0);
+    while (acceptedActions.has(action.id) && !controller.signal.aborted) {
+      try {
+        await deliverUntilAnsweredOrOffline(
+          action,
+          false,
+          true,
+          controller.signal,
+        );
+      } catch (error: unknown) {
+        if (controller.signal.aborted || !acceptedActions.has(action.id))
+          return;
+        if (error instanceof ConsoleNetworkError) {
+          await waitForAcceptedActionPoll(controller.signal);
+          continue;
+        }
+        markPersistedSubmitFailed(
+          action.id,
+          error instanceof Error ? error.message : String(error),
+        );
+        notifyConsoleActionQueueChanged();
+        notifyConsolePersistedSubmitFailure(action, error);
+        return;
+      }
+      if (controller.signal.aborted || !acceptedActions.has(action.id)) return;
+      removePersistedConsoleAction(action.id, 'delivered');
+      notifyConsoleActionDelivered(action);
+      notifyConsoleActionQueueChanged();
+    }
+  };
+  void poll().finally(() => {
+    if (acceptedActionPolls.get(action.id) === controller)
+      acceptedActionPolls.delete(action.id);
+  });
+};
+
 export const deliverPersistedConsoleAction = async (
   action: ConsoleOfflineQueuedAction,
   keepalive = false,
@@ -886,10 +1165,22 @@ export const deliverPersistedConsoleAction = async (
     submitKeepalive = keepalive;
     const result = await deliverUntilAnsweredOrOffline(action);
     removePersistedConsoleAction(action.id, 'delivered');
+    notifyConsoleActionQueueChanged();
     return result;
   } catch (error) {
-    inFlightActionIds.delete(action.id);
+    if (
+      acceptedActions.has(action.id) &&
+      !(error instanceof ConsoleNetworkError)
+    ) {
+      markPersistedSubmitFailed(
+        action.id,
+        error instanceof Error ? error.message : String(error),
+      );
+      notifyConsoleActionQueueChanged();
+    }
     throw error;
+  } finally {
+    inFlightActionIds.delete(action.id);
   }
 };
 
@@ -907,17 +1198,34 @@ let submitKeepalive = false;
 
 const deliverUntilAnsweredOrOffline = async (
   action: ConsoleOfflineQueuedAction,
+  returnWhenAccepted = false,
+  acceptedOnly = false,
+  signal?: AbortSignal,
 ): Promise<unknown> => {
   let unansweredSends = 0;
   let inProgressWaitedMs = 0;
-  let sendNeeded = true;
+  let sendNeeded = !acceptedActions.has(action.id);
   for (;;) {
+    if (signal?.aborted || (acceptedOnly && !acceptedActions.has(action.id)))
+      return undefined;
     if (sendNeeded) {
       try {
         const result = await deliverConsoleAction(action, submitKeepalive);
+        if (isAcceptedActionResponse(result)) {
+          await acceptPersistedConsoleAction(action.id);
+          notifyConsoleActionQueueChanged();
+          if (returnWhenAccepted) return result;
+          sendNeeded = false;
+          continue;
+        }
         return result;
       } catch (error: unknown) {
         if (!(error instanceof ConsoleSubmitTimeoutError)) throw error;
+        if (
+          !persistedActions.some((entry) => entry.id === action.id) &&
+          !acceptedActions.has(action.id)
+        )
+          throw error;
       }
       try {
         await probeConsoleOnline();
@@ -927,11 +1235,10 @@ const deliverUntilAnsweredOrOffline = async (
         );
       }
     }
-    const state = await askServerActionState(action.id);
-    if (state === 'in_progress') {
-      if (inProgressWaitedMs >= SUBMIT_IN_PROGRESS_MAX_WAIT_MS) {
-        throw new ConsoleSubmitStillInProgressError();
-      }
+    const status = await askServerActionState(action.id, signal);
+    if (status.state === 'in_progress') {
+      const remainingWaitMs =
+        SUBMIT_IN_PROGRESS_MAX_WAIT_MS - inProgressWaitedMs;
       const waitResult = await new Promise<'poll' | 'limit'>((resolve) => {
         let settled = false;
         let pollTimer: ReturnType<typeof setTimeout>;
@@ -941,15 +1248,18 @@ const deliverUntilAnsweredOrOffline = async (
           settled = true;
           clearTimeout(pollTimer);
           clearTimeout(limitTimer);
+          signal?.removeEventListener('abort', abort);
           resolve(result);
         };
+        const abort = (): void => settle('poll');
+        signal?.addEventListener('abort', abort, { once: true });
         pollTimer = setTimeout(
           () => settle('poll'),
           SUBMIT_STATUS_POLL_INTERVAL_MS,
         );
         limitTimer = setTimeout(
           () => settle('limit'),
-          SUBMIT_IN_PROGRESS_MAX_WAIT_MS - inProgressWaitedMs,
+          Math.max(0, remainingWaitMs),
         );
       });
       if (waitResult === 'limit') {
@@ -959,8 +1269,43 @@ const deliverUntilAnsweredOrOffline = async (
       sendNeeded = false;
       continue;
     }
+    if (status.state === 'failed') {
+      const result = isRecord(status.result) ? status.result : null;
+      const statusCode =
+        typeof status.statusCode === 'number' ? status.statusCode : 500;
+      const error =
+        typeof result?.error === 'string' ? result.error : status.error;
+      const rateLimitSuffix =
+        typeof result?.rateLimitResetAt === 'string'
+          ? `; Rate limit resets at ${result.rateLimitResetAt}.`
+          : '';
+      throw new ConsoleOperationRejectedError(
+        `${error ?? 'Action failed'}${rateLimitSuffix}`,
+        typeof result?.commentPosted === 'boolean'
+          ? result.commentPosted
+          : null,
+        statusCode,
+        result,
+      );
+    }
+    if (status.state === 'completed') {
+      if (status.result !== undefined) {
+        notifyElapsedCommentFailure(status.result, action.itemUrl);
+        recordConsoleActionResult(action, status.result);
+        return status.result;
+      }
+      if (acceptedOnly) return undefined;
+      sendNeeded = true;
+      continue;
+    }
+    if (acceptedActions.has(action.id))
+      throw new ConsoleOperationRejectedError(
+        'The server no longer has the accepted action result.',
+        null,
+        409,
+      );
     sendNeeded = true;
-    if (state === 'unknown') {
+    if (status.state === 'unknown') {
       unansweredSends += 1;
       if (unansweredSends >= SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE) {
         throw new ConsoleSubmitUnansweredError();
@@ -1002,14 +1347,18 @@ const persistedSubmitQueue =
     },
     deliver: async (action) => {
       await awaitPersistedConsoleAction(action.id);
-      await deliverUntilAnsweredOrOffline(action);
-      removePersistedConsoleAction(action.id, 'delivered');
-      try {
-        await awaitPersistedConsoleAction(action.id);
-      } catch (error) {
-        console.error('Failed to await delivered console action:', error);
+      const result = await deliverUntilAnsweredOrOffline(action, true);
+      if (!isAcceptedActionResponse(result)) {
+        removePersistedConsoleAction(action.id, 'delivered');
+        try {
+          await awaitPersistedConsoleAction(action.id);
+        } catch (error) {
+          console.error('Failed to await delivered console action:', error);
+        }
+        notifyConsoleActionDelivered(action);
+        return;
       }
-      notifyConsoleActionDelivered(action);
+      startAcceptedActionPolling(action);
     },
     isDeferral: (cause: unknown): boolean =>
       cause instanceof HeldUploadWaitingError,
@@ -1051,6 +1400,8 @@ export const flushPersistedConsoleActions = async (
   options: PersistedSubmitFlushOptions = {},
 ): Promise<PersistentSubmitFlushOutcome> => {
   await refreshPersistedConsoleActions();
+  for (const action of acceptedActions.values())
+    startAcceptedActionPolling(action);
   submitKeepalive = options.keepalive ?? false;
   return persistedSubmitQueue.flush({
     onDelivered: options.onDelivered,
@@ -1088,18 +1439,27 @@ export const hasPendingPersistedConsoleActionsAhead = (
   ids: ReadonlyArray<string>,
 ): boolean => {
   const persisted = loadPersistedConsoleActions();
-  const ownIndex = persisted.findIndex((action) => ids.includes(action.id));
-  const ahead = ownIndex === -1 ? persisted : persisted.slice(0, ownIndex);
-  const nowEpochMs = Date.now();
-  return ahead.some(
-    (action) =>
-      action.failedReason === undefined &&
-      !isBlockedByHeldUploadWait(
-        heldAttachmentIdsInRequestBody(action.requestBody),
-        loadHeldAttachmentRetryTime,
-        nowEpochMs,
-      ),
+  const ownKeys = new Set(
+    persisted
+      .filter((action) => ids.includes(action.id))
+      .map((action) => deliveryKeyOf(action)),
   );
+  if (ownKeys.size === 0) return false;
+  const ownIndex = persisted.findIndex((action) => ids.includes(action.id));
+  if (ownIndex <= 0) return false;
+  const nowEpochMs = Date.now();
+  return persisted
+    .slice(0, ownIndex)
+    .some(
+      (action) =>
+        action.failedReason === undefined &&
+        ownKeys.has(deliveryKeyOf(action)) &&
+        !isBlockedByHeldUploadWait(
+          heldAttachmentIdsInRequestBody(action.requestBody),
+          loadHeldAttachmentRetryTime,
+          nowEpochMs,
+        ),
+    );
 };
 
 export const retryFailedPersistedConsoleAction = (id: string): void => {

@@ -16,10 +16,12 @@ jest.mock('ky', () => ({
 
 import { mock } from 'jest-mock-extended';
 import {
+  ProjectIssuesCacheDependencies,
   ProjectIssuesCacheRepository,
   deserializeItemUpdatedAtByItemId,
   deserializeStoryOptions,
 } from './ProjectIssuesCacheRepository';
+import { withInMemoryPendingPatches } from './projectIssuesCacheTestHelper';
 import { Issue } from '../../domain/entities/Issue';
 import { GraphqlProjectRepository } from './GraphqlProjectRepository';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
@@ -76,30 +78,30 @@ const savedStoryOptions: FieldOption[] = [
 
 const buildSharedCache = (): Pick<
   LocalStorageCacheRepository,
-  'getLatest' | 'set' | 'getSingle' | 'setSingle' | 'withLock'
-> => {
+  'getLatest' | 'set'
+> &
+  ProjectIssuesCacheDependencies => {
   const store = new Map<string, unknown>();
   return {
     getLatest: async () => null,
     set: async () => undefined,
-    getSingle: async (key: string) => store.get(key) ?? null,
-    setSingle: async (key: string, value: unknown) => {
-      store.set(key, value);
-    },
-    withLock: async (_key, fn) => fn(),
+    ...withInMemoryPendingPatches({
+      getSingle: async (key: string) => store.get(key) ?? null,
+      setSingle: async (key: string, value: unknown) => {
+        store.set(key, value);
+      },
+      withLock: async (_key, fn) => fn(),
+    }),
   };
 };
 
 const wait = (milliseconds: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-const buildRacyCacheWithRealLock = (): Pick<
-  LocalStorageCacheRepository,
-  'getSingle' | 'setSingle' | 'withLock'
-> => {
+const buildRacyCacheWithRealLock = (): ProjectIssuesCacheDependencies => {
   const store = new Map<string, string>();
   const lockTailByKey = new Map<string, Promise<unknown>>();
-  return {
+  return withInMemoryPendingPatches({
     getSingle: async (key: string) => {
       await wait(20);
       const stored = store.get(key);
@@ -123,14 +125,11 @@ const buildRacyCacheWithRealLock = (): Pick<
       );
       return runResult;
     },
-  };
+  });
 };
 
 const buildIssueRepository = (
-  cache: Pick<
-    LocalStorageCacheRepository,
-    'getSingle' | 'setSingle' | 'withLock'
-  >,
+  cache: ProjectIssuesCacheDependencies,
   localStorageRepository: LocalStorageRepository,
 ): ApiV3CheerioRestIssueRepository =>
   new ApiV3CheerioRestIssueRepository(
@@ -145,20 +144,22 @@ const buildIssueRepository = (
   );
 
 const seedCache = async (
-  cache: Pick<
-    LocalStorageCacheRepository,
-    'getSingle' | 'setSingle' | 'withLock'
-  >,
+  cache: ProjectIssuesCacheDependencies,
 ): Promise<void> => {
-  await new ProjectIssuesCacheRepository(cache).write(projectId, {
-    lastFetchedAt: '2026-01-01T00:00:00.000Z',
-    lastFullFetchAt: '2026-01-01T00:00:00.000Z',
-    project: cachedProject,
-    issues: [],
-    storyIssueUrlByOptionName: {},
-    storyOptions: [],
-    itemUpdatedAtByItemId: {},
-  });
+  await new ProjectIssuesCacheRepository(cache).withLock(
+    projectId,
+    async (session) => {
+      await session.write({
+        lastFetchedAt: '2026-01-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: {},
+      });
+    },
+  );
 };
 
 describe('project issues cache shared by the project repository and the issue repository', () => {
@@ -280,14 +281,16 @@ describe('ProjectIssuesCacheRepository storyIssueUrlByOptionName', () => {
         'https://github.com/HiromiShikata/test-secretary-repo/issues/200',
     };
 
-    await repo.write(projectId, {
-      lastFetchedAt: '2026-01-01T00:00:00.000Z',
-      lastFullFetchAt: '2026-01-01T00:00:00.000Z',
-      project: cachedProject,
-      issues: [],
-      storyIssueUrlByOptionName: map,
-      storyOptions: [],
-      itemUpdatedAtByItemId: {},
+    await repo.withLock(projectId, async (session) => {
+      await session.write({
+        lastFetchedAt: '2026-01-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [],
+        storyIssueUrlByOptionName: map,
+        storyOptions: [],
+        itemUpdatedAtByItemId: {},
+      });
     });
 
     const result = await repo.read(projectId);
@@ -313,7 +316,9 @@ describe('ProjectIssuesCacheRepository storyIssueUrlByOptionName', () => {
       },
       withLock: async (_key, fn) => fn(),
     };
-    const repo = new ProjectIssuesCacheRepository(legacyCache);
+    const repo = new ProjectIssuesCacheRepository(
+      withInMemoryPendingPatches(legacyCache),
+    );
 
     const result = await repo.read(projectId);
 
@@ -330,14 +335,16 @@ describe('ProjectIssuesCacheRepository itemUpdatedAtByItemId', () => {
       PVTI_second: '2026-07-07T00:10:00.000Z',
     };
 
-    await repo.write(projectId, {
-      lastFetchedAt: '2026-01-01T00:00:00.000Z',
-      lastFullFetchAt: '2026-01-01T00:00:00.000Z',
-      project: cachedProject,
-      issues: [],
-      storyIssueUrlByOptionName: {},
-      storyOptions: [],
-      itemUpdatedAtByItemId,
+    await repo.withLock(projectId, async (session) => {
+      await session.write({
+        lastFetchedAt: '2026-01-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId,
+      });
     });
 
     const result = await repo.read(projectId);
@@ -365,7 +372,9 @@ describe('ProjectIssuesCacheRepository itemUpdatedAtByItemId', () => {
       },
       withLock: async (_key, fn) => fn(),
     };
-    const repo = new ProjectIssuesCacheRepository(legacyCache);
+    const repo = new ProjectIssuesCacheRepository(
+      withInMemoryPendingPatches(legacyCache),
+    );
 
     const result = await repo.read(projectId);
 
@@ -447,14 +456,16 @@ describe('ProjectIssuesCacheRepository storyOptions', () => {
       { name: 'regular / workflow improvement', description: 'Workflow tasks' },
     ];
 
-    await repo.write(projectId, {
-      lastFetchedAt: '2026-01-01T00:00:00.000Z',
-      lastFullFetchAt: '2026-01-01T00:00:00.000Z',
-      project: cachedProject,
-      issues: [],
-      storyIssueUrlByOptionName: {},
-      storyOptions: options,
-      itemUpdatedAtByItemId: {},
+    await repo.withLock(projectId, async (session) => {
+      await session.write({
+        lastFetchedAt: '2026-01-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [],
+        storyIssueUrlByOptionName: {},
+        storyOptions: options,
+        itemUpdatedAtByItemId: {},
+      });
     });
 
     const result = await repo.read(projectId);
@@ -480,7 +491,9 @@ describe('ProjectIssuesCacheRepository storyOptions', () => {
       },
       withLock: async (_key, fn) => fn(),
     };
-    const repo = new ProjectIssuesCacheRepository(legacyCache);
+    const repo = new ProjectIssuesCacheRepository(
+      withInMemoryPendingPatches(legacyCache),
+    );
 
     const result = await repo.read(projectId);
 
@@ -490,14 +503,16 @@ describe('ProjectIssuesCacheRepository storyOptions', () => {
   it('syncs storyOptions when updateFieldOptions is called for the story field', async () => {
     const cache = buildSharedCache();
     const repo = new ProjectIssuesCacheRepository(cache);
-    await repo.write(projectId, {
-      lastFetchedAt: '2026-01-01T00:00:00.000Z',
-      lastFullFetchAt: '2026-01-01T00:00:00.000Z',
-      project: cachedProject,
-      issues: [],
-      storyIssueUrlByOptionName: {},
-      storyOptions: [{ name: 'First Story', description: '' }],
-      itemUpdatedAtByItemId: {},
+    await repo.withLock(projectId, async (session) => {
+      await session.write({
+        lastFetchedAt: '2026-01-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [{ name: 'First Story', description: '' }],
+        itemUpdatedAtByItemId: {},
+      });
     });
     const updatedOptions: FieldOption[] = [
       {
@@ -529,14 +544,16 @@ describe('ProjectIssuesCacheRepository storyOptions', () => {
     const originalStoryOptions = [
       { name: 'First Story', description: 'original' },
     ];
-    await repo.write(projectId, {
-      lastFetchedAt: '2026-01-01T00:00:00.000Z',
-      lastFullFetchAt: '2026-01-01T00:00:00.000Z',
-      project: cachedProject,
-      issues: [],
-      storyIssueUrlByOptionName: {},
-      storyOptions: originalStoryOptions,
-      itemUpdatedAtByItemId: {},
+    await repo.withLock(projectId, async (session) => {
+      await session.write({
+        lastFetchedAt: '2026-01-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [],
+        storyIssueUrlByOptionName: {},
+        storyOptions: originalStoryOptions,
+        itemUpdatedAtByItemId: {},
+      });
     });
     const newStatusOptions: FieldOption[] = [
       { id: 'st1', name: 'Todo', color: 'GRAY', description: '' },
@@ -597,14 +614,16 @@ describe('ProjectIssuesCacheRepository removeIssueByItemId', () => {
       'PVTI_stale',
       'https://github.com/o/r/issues/2',
     );
-    await repo.write(projectId, {
-      lastFetchedAt: '2026-01-01T00:00:00.000Z',
-      lastFullFetchAt: '2026-01-01T00:00:00.000Z',
-      project: cachedProject,
-      issues: [issue1, issue2],
-      storyIssueUrlByOptionName: {},
-      storyOptions: [],
-      itemUpdatedAtByItemId: {},
+    await repo.withLock(projectId, async (session) => {
+      await session.write({
+        lastFetchedAt: '2026-01-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [issue1, issue2],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: {},
+      });
     });
 
     await repo.removeIssueByItemId(projectId, 'PVTI_stale');
@@ -621,14 +640,16 @@ describe('ProjectIssuesCacheRepository removeIssueByItemId', () => {
       'PVTI_keep',
       'https://github.com/o/r/issues/1',
     );
-    await repo.write(projectId, {
-      lastFetchedAt: '2026-01-01T00:00:00.000Z',
-      lastFullFetchAt: '2026-01-01T00:00:00.000Z',
-      project: cachedProject,
-      issues: [issue1],
-      storyIssueUrlByOptionName: {},
-      storyOptions: [],
-      itemUpdatedAtByItemId: {},
+    await repo.withLock(projectId, async (session) => {
+      await session.write({
+        lastFetchedAt: '2026-01-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [issue1],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: {},
+      });
     });
 
     await repo.removeIssueByItemId(projectId, 'PVTI_not_here');
@@ -658,16 +679,18 @@ describe('ProjectIssuesCacheRepository removeIssueByItemId', () => {
       'https://github.com/o/r/issues/2',
     );
     const storyOptions = [{ name: 'My Story', description: 'desc' }];
-    await repo.write(projectId, {
-      lastFetchedAt: '2026-06-01T00:00:00.000Z',
-      lastFullFetchAt: '2026-05-01T00:00:00.000Z',
-      project: cachedProject,
-      issues: [issue1, issue2],
-      storyIssueUrlByOptionName: {
-        'My Story': 'https://github.com/o/r/issues/10',
-      },
-      storyOptions,
-      itemUpdatedAtByItemId: {},
+    await repo.withLock(projectId, async (session) => {
+      await session.write({
+        lastFetchedAt: '2026-06-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-05-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [issue1, issue2],
+        storyIssueUrlByOptionName: {
+          'My Story': 'https://github.com/o/r/issues/10',
+        },
+        storyOptions,
+        itemUpdatedAtByItemId: {},
+      });
     });
 
     await repo.removeIssueByItemId(projectId, 'PVTI_stale');
@@ -745,14 +768,16 @@ describe('ProjectIssuesCacheRepository concurrent writes on the same on-disk cac
       'PVTI_race_keep',
       'https://github.com/o/r/issues/103',
     );
-    await repo.write(projectId, {
-      lastFetchedAt: '2026-01-01T00:00:00.000Z',
-      lastFullFetchAt: '2026-01-01T00:00:00.000Z',
-      project: cachedProject,
-      issues: [issueA, issueB, issueKeep],
-      storyIssueUrlByOptionName: {},
-      storyOptions: [],
-      itemUpdatedAtByItemId: {},
+    await repo.withLock(projectId, async (session) => {
+      await session.write({
+        lastFetchedAt: '2026-01-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [issueA, issueB, issueKeep],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: {},
+      });
     });
 
     await Promise.all([
@@ -768,14 +793,16 @@ describe('ProjectIssuesCacheRepository concurrent writes on the same on-disk cac
   it('two concurrent updateFieldOptions calls for the same project but different fieldIds both take effect', async () => {
     const cache = buildRacyCacheWithRealLock();
     const repo = new ProjectIssuesCacheRepository(cache);
-    await repo.write(projectId, {
-      lastFetchedAt: '2026-01-01T00:00:00.000Z',
-      lastFullFetchAt: '2026-01-01T00:00:00.000Z',
-      project: cachedProject,
-      issues: [],
-      storyIssueUrlByOptionName: {},
-      storyOptions: [],
-      itemUpdatedAtByItemId: {},
+    await repo.withLock(projectId, async (session) => {
+      await session.write({
+        lastFetchedAt: '2026-01-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: {},
+      });
     });
     const newStoryOptions: FieldOption[] = [
       { id: 'story1', name: 'First Story', color: 'BLUE', description: '' },

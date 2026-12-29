@@ -510,7 +510,7 @@ describe('gmailMessageToInboundMessage', () => {
   it('scales HTML parsing linearly for an unterminated tag sequence', () => {
     const elapsedFor = (size: number): number => {
       const body = '<'.repeat(size);
-      const startedAt = performance.now();
+      const startedAt = process.cpuUsage();
       gmailMessageToInboundMessage({
         id: `html-scale-${size}`,
         threadId: `thread-html-scale-${size}`,
@@ -520,7 +520,8 @@ describe('gmailMessageToInboundMessage', () => {
           body: { data: Buffer.from(body).toString('base64url') },
         },
       });
-      return performance.now() - startedAt;
+      const elapsed = process.cpuUsage(startedAt);
+      return (elapsed.user + elapsed.system) / 1000;
     };
     const median = (values: number[]): number => {
       const sorted = [...values].sort((left, right) => left - right);
