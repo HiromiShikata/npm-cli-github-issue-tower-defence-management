@@ -8,16 +8,18 @@ import type { IssueRepository } from '../../../domain/usecases/adapter-interface
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import { startWebServer } from './webServer';
 
+const optionRows: [string, string, FieldOption['color']][] = [
+  ['option-a', 'Story A', 'BLUE'],
+  ['option-b', 'Story B', 'GRAY'],
+  ['option-c', 'Story C', 'GREEN'],
+  ['option-d', 'Story D', 'RED'],
+];
+
 const options = (): FieldOption[] =>
-  [
-    ['option-a', 'Story A', 'BLUE'],
-    ['option-b', 'Story B', 'GRAY'],
-    ['option-c', 'Story C', 'GREEN'],
-    ['option-d', 'Story D', 'RED'],
-  ].map(([id, name, color]) => ({
+  optionRows.map(([id, name, color]) => ({
     id,
     name,
-    color: color as FieldOption['color'],
+    color,
     description: '',
   }));
 
@@ -74,7 +76,7 @@ const post = (
         response.on('end', () =>
           resolve({
             statusCode: response.statusCode ?? 0,
-            body: JSON.parse(text) as Record<string, unknown>,
+            body: JSON.parse(text),
           }),
         );
       },
@@ -316,11 +318,13 @@ describe('story reorder HTTP contract', () => {
         'completed',
       );
       expect(
-        (await Promise.all(
-          ['reject-second', 'reject-third'].map((id) =>
-            waitForResult(port(), id),
-          ),
-        )).map((response) => response.body.state),
+        (
+          await Promise.all(
+            ['reject-second', 'reject-third'].map((id) =>
+              waitForResult(port(), id),
+            ),
+          )
+        ).map((response) => response.body.state),
       ).toEqual(['failed', 'failed']);
       const later = await post(
         port(),
@@ -373,11 +377,13 @@ describe('story reorder HTTP contract', () => {
         'completed',
       );
       expect(
-        (await Promise.all(
-          ['rebuild-second', 'rebuild-third'].map((id) =>
-            waitForResult(port(), id),
-          ),
-        )).map((response) => response.body.state),
+        (
+          await Promise.all(
+            ['rebuild-second', 'rebuild-third'].map((id) =>
+              waitForResult(port(), id),
+            ),
+          )
+        ).map((response) => response.body.state),
       ).toEqual(['failed', 'failed']);
       expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
     } finally {

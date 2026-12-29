@@ -197,13 +197,11 @@ const measurePress = async (
     { name: storyName, moveDirection: direction },
   );
   const storyRow = page.locator('.console-story-list-row').filter({
-    has: page
-      .locator('.console-storytag')
-      .filter({
-        hasText: new RegExp(
-          `^${storyName.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')}$`,
-        ),
-      }),
+    has: page.locator('.console-storytag').filter({
+      hasText: new RegExp(
+        `^${storyName.replace(/[.*+?^${}()|[\\]\\]/g, '\\$&')}$`,
+      ),
+    }),
   });
   await storyRow
     .getByRole('button', { name: direction === 'up' ? 'Move up' : 'Move down' })
