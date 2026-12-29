@@ -2771,7 +2771,7 @@ const sendInternalServerError = (response: http.ServerResponse): void => {
 
 const CONSOLE_CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
-  "script-src 'self' https://cdn.jsdelivr.net",
+  "script-src 'self'",
   "style-src 'self'",
   "img-src 'self' data: blob: https://github.com https://*.githubusercontent.com",
   "media-src 'self' blob: https://github.com https://*.githubusercontent.com",
@@ -2798,7 +2798,7 @@ const CONSOLE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Cross-Origin-Resource-Policy': 'same-origin',
 };
 
-const CONSOLE_SCRIPT_SOURCES = "script-src 'self' https://cdn.jsdelivr.net";
+const CONSOLE_SCRIPT_SOURCES = "script-src 'self'";
 
 const buildConsoleContentSecurityPolicy = (uiDistDir: string): string => {
   const mermaidFrameScriptSource = readMermaidFrameScriptHashSource(uiDistDir);
