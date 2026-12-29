@@ -23,11 +23,16 @@ export type ProjectIssuesCacheSession = {
   readRawWithStoredItemIds(): Promise<{
     raw: object | null;
     storedItemIds: ReadonlySet<string>;
+    pendingFileNames: ReadonlySet<string>;
   }>;
   lastReadChangesStoredItem(): boolean;
   read(): Promise<CachedProjectIssues | null>;
   write(cached: CachedProjectIssues): Promise<void>;
   writeRaw(raw: object): Promise<void>;
+  reapplyChangesMadeSince(
+    cached: CachedProjectIssues,
+    pendingFileNamesBeforeFetch: ReadonlySet<string>,
+  ): CachedProjectIssues;
   discardPending(): Promise<void>;
 };
 
@@ -228,6 +233,7 @@ export class ProjectIssuesCacheRepository {
   ): ProjectIssuesCacheSession => {
     const key = this.cacheKey(projectId);
     const pendingFileNames = new Set<string>();
+    let pendingPatches: readonly PendingPatchEntry[] = [];
     let lastReadPendingChangesStoredItem = false;
     const foldPendingPatches = (
       raw: unknown,
@@ -307,10 +313,12 @@ export class ProjectIssuesCacheRepository {
     const readRawWithStoredItemIds = async (): Promise<{
       raw: object | null;
       storedItemIds: ReadonlySet<string>;
+      pendingFileNames: ReadonlySet<string>;
     }> => {
       const stored = await this.localStorageCacheRepository.getSingle(key);
       const pending =
         await this.localStorageCacheRepository.listPendingPatches(key);
+      pendingPatches = pending;
       for (const { fileName } of pending) pendingFileNames.add(fileName);
       const storedItemIds = storedIssueItemIds(stored);
       lastReadPendingChangesStoredItem = pending.some(({ payload }) => {
@@ -320,6 +328,7 @@ export class ProjectIssuesCacheRepository {
       return {
         raw: foldPendingPatches(stored, pending),
         storedItemIds,
+        pendingFileNames: new Set(pending.map(({ fileName }) => fileName)),
       };
     };
     const readRaw = async (): Promise<object | null> =>
@@ -361,6 +370,52 @@ export class ProjectIssuesCacheRepository {
     };
     const write = (cached: CachedProjectIssues): Promise<void> =>
       writeRaw(cached);
+    const reapplyChangesMadeSince = (
+      cached: CachedProjectIssues,
+      pendingFileNamesBeforeFetch: ReadonlySet<string>,
+    ): CachedProjectIssues => {
+      const pendingChangesMadeSinceFetchStarted = pendingPatches.filter(
+        ({ fileName }) => !pendingFileNamesBeforeFetch.has(fileName),
+      );
+      const raw = foldPendingPatches(
+        { ...cached, issues: cached.issues },
+        pendingChangesMadeSinceFetchStarted,
+      );
+      if (
+        typeof raw !== 'object' ||
+        raw === null ||
+        !('issues' in raw) ||
+        !isIssueArray(raw.issues)
+      ) {
+        return cached;
+      }
+      const issues = raw.issues.map(issueWithDecodedNextActionDate);
+      return {
+        ...cached,
+        issues,
+        storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
+          issues,
+          cached.project.story?.stories ?? [],
+        ),
+        ...(pendingChangesMadeSinceFetchStarted.some(
+          ({ payload }) =>
+            typeof payload === 'object' &&
+            payload !== null &&
+            'patch' in payload &&
+            typeof payload.patch === 'object' &&
+            payload.patch !== null &&
+            'story' in payload.patch,
+        )
+          ? {
+              storyOptions:
+                cached.project.story?.stories.map((option) => ({
+                  name: option.name,
+                  description: option.description ?? '',
+                })) ?? [],
+            }
+          : {}),
+      };
+    };
     const discardPending = async (): Promise<void> => {
       await this.localStorageCacheRepository.removePendingPatches(key, [
         ...pendingFileNames,
@@ -376,6 +431,7 @@ export class ProjectIssuesCacheRepository {
       read,
       write,
       writeRaw,
+      reapplyChangesMadeSince,
       discardPending,
     };
   };

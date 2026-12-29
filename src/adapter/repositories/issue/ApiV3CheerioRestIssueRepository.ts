@@ -1664,11 +1664,14 @@ export class ApiV3CheerioRestIssueRepository
   ): Promise<{
     cache: CachedProjectIssues | null;
     storedItemIds: ReadonlySet<string>;
+    pendingFileNames: ReadonlySet<string>;
   }> => {
-    const { raw, storedItemIds } = await session.readRawWithStoredItemIds();
+    const { raw, storedItemIds, pendingFileNames } =
+      await session.readRawWithStoredItemIds();
     return {
       cache: this.parseCachedProjectIssues(projectId, raw),
       storedItemIds,
+      pendingFileNames,
     };
   };
 
@@ -1838,12 +1841,15 @@ export class ApiV3CheerioRestIssueRepository
     generation: number,
   ): Promise<{ issues: Issue[]; project: Project; cacheUsed: boolean }> => {
     const now = await this.dateRepository.now();
-    const { cache, storedItemIds: itemIdsKnownBeforeFetch } =
-      await this.projectIssuesCacheRepository.withoutLock(
-        projectId,
-        (session) =>
-          this.readCachedProjectIssuesWithStoredItemIds(projectId, session),
-      );
+    const {
+      cache,
+      storedItemIds: itemIdsKnownBeforeFetch,
+      pendingFileNames: pendingFileNamesBeforeFetch,
+    } = await this.projectIssuesCacheRepository.withoutLock(
+      projectId,
+      (session) =>
+        this.readCachedProjectIssuesWithStoredItemIds(projectId, session),
+    );
     const isFullFetch =
       cache === null ||
       now.getTime() - new Date(cache.lastFullFetchAt).getTime() >=
@@ -1961,28 +1967,35 @@ export class ApiV3CheerioRestIssueRepository
                 cache?.project ?? null,
                 project,
               );
-            await session.write({
-              lastFetchedAt: nowIso,
-              lastFullFetchAt:
-                fullFetchInconsistencyMessage === null
-                  ? nowIso
-                  : (cache?.lastFullFetchAt ?? '1970-01-01T00:00:00.000Z'),
-              project: mergedProject,
-              issues: reconciledIssues,
-              storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
-                reconciledIssues,
-                project.story?.stories ?? [],
-              ),
-              storyOptions: buildStoryOptions(project),
-              itemUpdatedAtByItemId:
-                buildItemUpdatedAtByItemIdOfResultingIssues(reconciledIssues, [
-                  ...items,
-                  ...[
-                    ...liveProjectItemsByItemIdAbsentFromFetchResult.values(),
-                  ].flatMap((liveProjectItem) => liveProjectItem ?? []),
-                ]),
-            });
-            return { mergedIssues: reconciledIssues, mergedProject };
+            const written = session.reapplyChangesMadeSince(
+              {
+                lastFetchedAt: nowIso,
+                lastFullFetchAt:
+                  fullFetchInconsistencyMessage === null
+                    ? nowIso
+                    : (cache?.lastFullFetchAt ?? '1970-01-01T00:00:00.000Z'),
+                project: mergedProject,
+                issues: reconciledIssues,
+                storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
+                  reconciledIssues,
+                  project.story?.stories ?? [],
+                ),
+                storyOptions: buildStoryOptions(project),
+                itemUpdatedAtByItemId:
+                  buildItemUpdatedAtByItemIdOfResultingIssues(
+                    reconciledIssues,
+                    [
+                      ...items,
+                      ...[
+                        ...liveProjectItemsByItemIdAbsentFromFetchResult.values(),
+                      ].flatMap((liveProjectItem) => liveProjectItem ?? []),
+                    ],
+                  ),
+              },
+              pendingFileNamesBeforeFetch,
+            );
+            await session.write(written);
+            return { mergedIssues: written.issues, mergedProject };
           },
         );
       if (
@@ -2054,6 +2067,11 @@ export class ApiV3CheerioRestIssueRepository
               cache.project,
               project,
             );
+          const issuesWithChangesMadeSinceFetchStarted =
+            session.reapplyChangesMadeSince(
+              { ...(freshCache ?? cache), issues: mergedIssues },
+              pendingFileNamesBeforeFetch,
+            ).issues;
           await session.write({
             lastFetchedAt:
               lightFetchInconsistencyMessage === null
@@ -2062,9 +2080,9 @@ export class ApiV3CheerioRestIssueRepository
             lastFullFetchAt:
               freshCache?.lastFullFetchAt ?? cache.lastFullFetchAt,
             project: mergedProject,
-            issues: mergedIssues,
+            issues: issuesWithChangesMadeSinceFetchStarted,
             storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
-              mergedIssues,
+              issuesWithChangesMadeSinceFetchStarted,
               project.story?.stories ?? [],
             ),
             storyOptions: buildStoryOptions(project),
@@ -2073,7 +2091,10 @@ export class ApiV3CheerioRestIssueRepository
               ...observedUpdatedAtByDetailFetchedItemId,
             },
           });
-          return { mergedIssues, mergedProject };
+          return {
+            mergedIssues: issuesWithChangesMadeSinceFetchStarted,
+            mergedProject,
+          };
         },
       );
     if (
