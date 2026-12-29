@@ -879,6 +879,32 @@ test('edits title within 50 ms under CPU throttling', async ({ page }) => {
   await assertSubmit(page, 'Save', 'IssueRename', 'Edited fictional title');
 });
 
+test('title editor takes the title row at 1280 px as V1 does', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        serverDetailAfterEdit({ title: 'Fictional pull request' }),
+      ),
+    });
+  });
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await page.getByRole('button', { name: 'Edit title', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Edit title', exact: true });
+  const inputBox = await input.boundingBox();
+  const headerBox = await page.locator('.console-detail-header').boundingBox();
+  expect(inputBox).not.toBeNull();
+  expect(headerBox).not.toBeNull();
+  expect(inputBox?.width ?? 0).toBeGreaterThanOrEqual(
+    (headerBox?.width ?? 0) * 0.5,
+  );
+});
+
 const installCheckboxMeasurement = async (page: Page) => {
   await page.evaluate(() => {
     const measurements: number[] = [];
