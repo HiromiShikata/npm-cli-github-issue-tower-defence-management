@@ -41,6 +41,9 @@ const project = (stories: FieldOption[]): Project => ({
 
 type JsonResponse = { statusCode: number; body: Record<string, unknown> };
 
+const waitDeadlineMs = 20_000;
+const waitPollIntervalMs = 5;
+
 const post = (
   port: number,
   body: Record<string, unknown>,
@@ -79,20 +82,28 @@ const waitForResult = async (
   port: number,
   actionId: string,
 ): Promise<JsonResponse> => {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
+  const deadline = Date.now() + waitDeadlineMs;
+  while (Date.now() < deadline) {
     const response = await post(port, { actionId }, '/api/actionstatus');
     if (response.body.state !== 'in_progress') return response;
-    await new Promise((resolve) => setTimeout(resolve, 1));
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(waitPollIntervalMs, deadline - Date.now())),
+    );
   }
-  throw new Error(`action did not finish: ${actionId}`);
+  throw new Error(
+    `action did not finish within ${waitDeadlineMs}ms: ${actionId}`,
+  );
 };
 
 const waitFor = async (condition: () => boolean): Promise<void> => {
-  for (let attempt = 0; attempt < 200; attempt += 1) {
+  const deadline = Date.now() + waitDeadlineMs;
+  while (Date.now() < deadline) {
     if (condition()) return;
-    await new Promise((resolve) => setImmediate(resolve));
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(waitPollIntervalMs, deadline - Date.now())),
+    );
   }
-  throw new Error('condition did not become true');
+  throw new Error(`condition did not become true within ${waitDeadlineMs}ms`);
 };
 
 const move = (
@@ -216,6 +227,7 @@ describe('story reorder HTTP contract', () => {
     try {
       const first = post(port(), move('group-first', 'option-a', 'down'));
       await waitFor(() => writeStarted === 1);
+      await first;
       const accepted = await Promise.all([
         post(port(), move('group-second', 'option-b', 'down')),
         post(port(), move('group-third', 'option-d', 'up')),
@@ -256,6 +268,7 @@ describe('story reorder HTTP contract', () => {
     try {
       const first = post(port(), move('reject-first', 'option-a', 'down'));
       await waitFor(() => writeStarted === 1);
+      await first;
       const grouped = await Promise.all([
         post(port(), move('reject-second', 'option-b', 'down')),
         post(port(), move('reject-third', 'option-d', 'up')),
@@ -309,6 +322,7 @@ describe('story reorder HTTP contract', () => {
     try {
       const first = post(port(), move('rebuild-first', 'option-a', 'down'));
       await waitFor(() => writeStarted === 1);
+      await first;
       const grouped = await Promise.all([
         post(port(), move('rebuild-second', 'option-b', 'down')),
         post(port(), move('rebuild-third', 'option-d', 'up')),
@@ -347,6 +361,7 @@ describe('story reorder HTTP contract', () => {
     try {
       const first = post(port(), move('rename-first', 'option-a', 'down'));
       await waitFor(() => writeStarted === 1);
+      await first;
       const second = post(port(), move('rename-second', 'option-b', 'down'));
       const rename = post(
         port(),
@@ -388,6 +403,7 @@ describe('story reorder HTTP contract', () => {
     try {
       const first = post(port(), move('failure-first', 'option-a', 'down'));
       await waitFor(() => writeStarted === 1);
+      await first;
       await Promise.all([
         post(port(), move('failure-valid', 'option-b', 'down')),
         post(port(), move('failure-invalid', 'missing-option', 'down')),
@@ -426,6 +442,7 @@ describe('story reorder HTTP contract', () => {
     try {
       const first = post(port(), move('fresh-first', 'option-a', 'down'));
       await waitFor(() => writeStarted === 1);
+      await first;
       release?.();
       await first;
       await waitForResult(port(), 'fresh-first');
