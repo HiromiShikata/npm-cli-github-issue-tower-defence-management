@@ -2,7 +2,6 @@ import {
   createLiveIssueReplayGuard as createRawLiveIssueReplayGuard,
   createSkippedWriteRecordPoster,
   SkippedWriteNotice,
-  type SkippedWriteRecord,
   currentExpectedStatusName,
   currentOwnerSeen,
   routeQueuedWriteTokenKey,
@@ -111,21 +110,6 @@ const createLiveIssueReplayGuardTyped = (params: {
       return false;
     }
   };
-};
-
-type ReplayGuard = ReturnType<typeof createRawLiveIssueReplayGuard>;
-
-const skippedRecordOf = async (
-  guard: ReplayGuard,
-  item: Parameters<ReplayGuard>[0],
-): Promise<SkippedWriteRecord> => {
-  try {
-    await guard(item);
-  } catch (error) {
-    if (error instanceof SkippedWriteNotice) return error.record;
-    throw error;
-  }
-  throw new Error('expected the queued write to be skipped');
 };
 
 describe('routeQueuedWriteTokenKey', () => {

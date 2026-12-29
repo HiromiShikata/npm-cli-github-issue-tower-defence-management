@@ -184,7 +184,9 @@ describe('failed Story skip-record target reads', () => {
       });
 
       expect(createCommentByUrl).toHaveBeenCalledTimes(1);
-      const [issueUrl, commentBody] = createCommentByUrl.mock.calls[0] ?? [];
+      const call: unknown[] = createCommentByUrl.mock.calls[0] ?? [];
+      const issueUrl = call[0];
+      const commentBody = call[1];
       expect(issueUrl).toBe(storyIssue.url);
       expect(commentBody).toContain('updateStoryList');
       expect(commentBody).toContain(storyItem().enqueuedAt);
