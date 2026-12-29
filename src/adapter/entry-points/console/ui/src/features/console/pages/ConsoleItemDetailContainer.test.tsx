@@ -2129,12 +2129,27 @@ describe('ConsoleItemDetailContainer', () => {
       );
 
       const replayFetch = jest.fn<Promise<Response>, [string, RequestInit?]>(
-        async () =>
-          ({
+        async (url) => {
+          if (url === '/api/actionstatus') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ ok: true, state: 'unknown' }),
+            } as Response;
+          }
+          if (url === '/api/connectivity') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({}),
+            } as Response;
+          }
+          return {
             ok: true,
             status: 200,
             json: async () => ({}),
-          }) as Response,
+          } as Response;
+        },
       );
       global.fetch = replayFetch as unknown as typeof fetch;
       await flushPersistedConsoleActions();
@@ -5270,12 +5285,20 @@ describe('ConsoleItemDetailContainer Reactivation Trigger modal', () => {
       );
 
       global.fetch = jest.fn(
-        async () =>
-          ({
+        async (url) => {
+          if (url === '/api/actionstatus') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ ok: true, state: 'unknown' }),
+            } as Response;
+          }
+          return {
             ok: false,
             status: 422,
             json: async () => ({ error: 'GitHub rejected the write' }),
-          }) as Response,
+          } as Response;
+        },
       ) as unknown as typeof fetch;
       fireEvent(window, new Event('online'));
 

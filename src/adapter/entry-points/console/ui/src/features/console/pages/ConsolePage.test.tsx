@@ -221,6 +221,13 @@ describe('ConsolePage queued story writes', () => {
           json: async () => ({ pjcodes: ['acme'] }),
         } as Response;
       }
+      if (url === '/api/actionstatus') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, state: 'unknown' }),
+        } as Response;
+      }
       if (init?.method === 'POST') {
         return postResponse;
       }
@@ -15651,6 +15658,13 @@ describe('ConsolePage operation bar status buttons', () => {
           if (init?.method === 'POST' && !online) {
             throw new TypeError('Failed to fetch');
           }
+          if (url === '/api/actionstatus') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ ok: true, state: 'unknown' }),
+            } as Response;
+          }
           return { ok: true, status: 200, json: async () => ({}) } as Response;
         });
         global.fetch = fetchMock as unknown as typeof fetch;
@@ -17096,6 +17110,13 @@ describe('ConsolePage story task row story pulldown', () => {
           json: async () => ({ maximumPreparingIssuesCount: 3 }),
         };
       }
+      if (url === '/api/actionstatus') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, state: 'unknown' }),
+        };
+      }
       if (url.endsWith('/api/triage')) {
         return respondToTriage(url, init);
       }
@@ -17523,6 +17544,13 @@ describe('ConsolePage story task row story pulldown', () => {
           ok: true,
           status: 200,
           json: async () => ({ maximumPreparingIssuesCount: 3 }),
+        };
+      }
+      if (url === '/api/actionstatus' && online) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, state: 'unknown' }),
         };
       }
       if (url.endsWith('/api/triage')) {

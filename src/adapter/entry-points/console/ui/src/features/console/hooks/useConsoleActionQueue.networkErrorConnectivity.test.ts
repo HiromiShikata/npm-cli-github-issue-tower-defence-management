@@ -74,24 +74,41 @@ const jsonResponse = (status: number, body: unknown) => ({
 type SubmitSend = { actionId: unknown; sentAt: number };
 
 const installFetch = (options: {
-  probeAnswers: boolean;
+  probeAnswers: boolean | (() => boolean);
   submitAnswer: (sendNumber: number) => Promise<unknown>;
+  actionStatusAnswer?: (actionId: string) => Promise<unknown>;
 }) => {
   const submitSends: SubmitSend[] = [];
+  const actionStatusRequests: string[] = [];
+  const requestLog: string[] = [];
   global.fetch = jest.fn((url: string, init?: RequestInit) => {
     if (url === CONSOLE_CONNECTIVITY_PROBE_PATH) {
-      return options.probeAnswers
+      const probeAnswers =
+        typeof options.probeAnswers === 'function'
+          ? options.probeAnswers()
+          : options.probeAnswers;
+      return probeAnswers
         ? Promise.resolve(jsonResponse(200, {}))
         : Promise.reject(new TypeError(PROBE_ERROR_MESSAGE));
+    }
+    if (url === '/api/actionstatus') {
+      const body = JSON.parse(String(init?.body)) as { actionId: string };
+      actionStatusRequests.push(body.actionId);
+      requestLog.push('actionstatus');
+      return (
+        options.actionStatusAnswer?.(body.actionId) ??
+        Promise.resolve(jsonResponse(200, { ok: true, state: 'unknown' }))
+      );
     }
     if (url === TRIAGE_PATH) {
       const body = JSON.parse(String(init?.body)) as { actionId: unknown };
       submitSends.push({ actionId: body.actionId, sentAt: Date.now() });
+      requestLog.push('submit');
       return options.submitAnswer(submitSends.length);
     }
     return Promise.reject(new Error(`unexpected request to ${url}`));
   }) as unknown as typeof fetch;
-  return { submitSends };
+  return { submitSends, actionStatusRequests, requestLog };
 };
 
 const resetOnFirstSendThenDeliver = (sendNumber: number): Promise<unknown> =>
@@ -158,6 +175,213 @@ const enqueueTriageSubmit = (queue: () => ConsoleActionQueue): void => {
   });
 };
 
+describe('useConsoleActionQueue action state recovery', () => {
+  let originalFetch: typeof fetch;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+    jest.useFakeTimers();
+    localStorage.clear();
+    setPersistedConsoleActionsForStory([]);
+    mockRecordClientDiagnostic.mockClear();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.useRealTimers();
+    localStorage.clear();
+  });
+
+  it('asks for an action state within one second after a reachable connection cut and resends an unknown action', async () => {
+    const { submitSends, actionStatusRequests } = installFetch({
+      probeAnswers: true,
+      submitAnswer: resetOnFirstSendThenDeliver,
+    });
+    const { queue } = mountQueue();
+    await settle();
+    enqueueTriageSubmit(queue);
+    await settle();
+    await advanceByMs(ACTION_TOAST_DELAY_MS * 2, 100);
+    await advanceByMs(SECOND_MS, 100);
+
+    expect({
+      actionStatusRequests,
+      submitActionIds: submitSends.map((send) => send.actionId),
+      resendWithinOneSecond:
+        (submitSends[1]?.sentAt ?? Number.POSITIVE_INFINITY) -
+          (submitSends[0]?.sentAt ?? 0) <=
+        SECOND_MS,
+      failedAtEnd: queue().consoleFailedSubmits.map((submit) => submit.id),
+    }).toEqual({
+      actionStatusRequests: [ACTION_ID],
+      submitActionIds: [ACTION_ID, ACTION_ID],
+      resendWithinOneSecond: true,
+      failedAtEnd: [],
+    });
+  });
+
+  it.each(['in_progress', 'completed'] as const)(
+    'does not resend when the server reports the action is %s',
+    async (state) => {
+      const { submitSends, actionStatusRequests } = installFetch({
+        probeAnswers: true,
+        submitAnswer: resetOnEverySend,
+        actionStatusAnswer: () =>
+          Promise.resolve(
+            jsonResponse(
+              200,
+              state === 'completed'
+                ? { ok: true, state, statusCode: 200, result: { ok: true } }
+                : { ok: true, state, statusCode: 200 },
+            ),
+          ),
+      });
+      const { queue } = mountQueue();
+      await settle();
+      enqueueTriageSubmit(queue);
+      await settle();
+      await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + SECOND_MS, 100);
+
+      expect(actionStatusRequests.length).toBeGreaterThanOrEqual(1);
+      expect(actionStatusRequests.every((actionId) => actionId === ACTION_ID)).toBe(
+        true,
+      );
+      expect({
+        submitActionIds: submitSends.map((send) => send.actionId),
+        queuedAtEnd: queue().consoleQueuedSubmits.map((submit) => submit.id),
+      }).toEqual({
+        submitActionIds: [ACTION_ID],
+        queuedAtEnd: state === 'in_progress' ? [ACTION_ID] : [],
+      });
+    },
+  );
+
+  it('waits during an outage and asks for state before resending after reachability returns', async () => {
+    let probeAnswers = false;
+    const { submitSends, actionStatusRequests } = installFetch({
+      probeAnswers: () => probeAnswers,
+      submitAnswer: () =>
+        probeAnswers
+          ? Promise.resolve(jsonResponse(200, { ok: true }))
+          : Promise.reject(new TypeError(CONNECTION_RESET_MESSAGE)),
+    });
+    const { queue } = mountQueue();
+    await settle();
+    enqueueTriageSubmit(queue);
+    await settle();
+    await advanceByMs(MINUTE_MS, SECOND_MS);
+    expect(submitSends).toHaveLength(1);
+
+    probeAnswers = true;
+    act(() => window.dispatchEvent(new Event('online')));
+    await settle();
+    await advanceByMs(SECOND_MS, 100);
+
+    expect({
+      actionStatusRequests,
+      submitActionIds: submitSends.map((send) => send.actionId),
+    }).toEqual({
+      actionStatusRequests: [ACTION_ID],
+      submitActionIds: [ACTION_ID, ACTION_ID],
+    });
+  });
+
+  it.each(['unknown', 'completed'] as const)(
+    'asks for state before sending a previously submitted action after reload when the server reports %s',
+    async (state) => {
+      const { submitSends, actionStatusRequests, requestLog } = installFetch({
+        probeAnswers: true,
+        submitAnswer: (sendNumber) =>
+          sendNumber === 1
+            ? new Promise<unknown>(() => {})
+            : Promise.resolve(jsonResponse(200, { ok: true })),
+        actionStatusAnswer: () =>
+          Promise.resolve(
+            jsonResponse(
+              200,
+              state === 'completed'
+                ? { ok: true, state, statusCode: 200, result: { ok: true } }
+                : { ok: true, state },
+            ),
+          ),
+      });
+      const firstMount = mountQueue();
+      await settle();
+      enqueueTriageSubmit(firstMount.queue);
+      await settle();
+      await advanceByMs(ACTION_TOAST_DELAY_MS, 100);
+      expect(submitSends).toHaveLength(1);
+      firstMount.unmount();
+
+      const { queue } = mountQueue();
+      await settle();
+
+      expect({
+        actionStatusRequests,
+        submitActionIds: submitSends.map((send) => send.actionId),
+        requestLog,
+        queuedAtEnd: queue().consoleQueuedSubmits.map((submit) => submit.id),
+      }).toEqual({
+        actionStatusRequests: [ACTION_ID],
+        submitActionIds:
+          state === 'unknown' ? [ACTION_ID, ACTION_ID] : [ACTION_ID],
+        requestLog:
+          state === 'unknown'
+            ? ['submit', 'actionstatus', 'submit']
+            : ['submit', 'actionstatus'],
+        queuedAtEnd: [],
+      });
+    },
+  );
+
+  it('stops after three reachable sends, stays failed without automatic retries, and starts a fresh bound on manual retry', async () => {
+    const { submitSends } = installFetch({
+      probeAnswers: true,
+      submitAnswer: resetOnEverySend,
+    });
+    const { queue } = mountQueue();
+    await settle();
+    enqueueTriageSubmit(queue);
+    await settle();
+    await advanceByMs(10 * MINUTE_MS, MINUTE_MS);
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await settle();
+    await advanceByMs(10 * MINUTE_MS, MINUTE_MS);
+
+    const failedReason = queue().consoleFailedSubmits[0]?.failedReason;
+    expect({
+      sendCountBeforeRetry: submitSends.length,
+      failedReason,
+    }).toEqual({
+      sendCountBeforeRetry: 3,
+      failedReason: CONNECTION_RESET_MESSAGE,
+    });
+
+    act(() => {
+      queue().retryFailedSubmit(ACTION_ID);
+    });
+    await settle();
+    await advanceByMs(10 * MINUTE_MS, MINUTE_MS);
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await settle();
+    await advanceByMs(10 * MINUTE_MS, MINUTE_MS);
+
+    expect({
+      sendCountAfterRetry: submitSends.length,
+      failedReasonAfterRetry: queue().consoleFailedSubmits[0]?.failedReason,
+    }).toEqual({
+      sendCountAfterRetry: 6,
+      failedReasonAfterRetry: CONNECTION_RESET_MESSAGE,
+    });
+  }, 60_000);
+});
+
 type Trigger = {
   name: string;
   seedPersistedBeforeMount: boolean;
@@ -204,9 +428,10 @@ const mountQueue = (): {
   queue: () => ConsoleActionQueue;
   onlineHistory: boolean[];
   prefetchNetworkFailure: () => void;
+  unmount: () => void;
 } => {
   const onlineHistory: boolean[] = [];
-  const { result } = renderHook(() => {
+  const { result, unmount } = renderHook(() => {
     const queue = useConsoleActionQueue();
     onlineHistory.push(queue.consoleOnline);
     return queue;
@@ -221,7 +446,12 @@ const mountQueue = (): {
     }
     handler();
   };
-  return { queue: () => result.current, onlineHistory, prefetchNetworkFailure };
+  return {
+    queue: () => result.current,
+    onlineHistory,
+    prefetchNetworkFailure,
+    unmount,
+  };
 };
 
 describe('useConsoleActionQueue when a request fails with a network error but the probe answers', () => {
@@ -348,7 +578,7 @@ describe('useConsoleActionQueue when a submit keeps failing with a network error
     localStorage.clear();
   });
 
-  it('sends the submit at most 3 times in the first 60 seconds after the first failure, and never moves it to failed', async () => {
+  it('sends the submit at most 3 times in the first 60 seconds after the first failure, then shows a failed entry', async () => {
     const { submitSends } = installFetch({
       probeAnswers: true,
       submitAnswer: resetOnEverySend,
@@ -370,10 +600,13 @@ describe('useConsoleActionQueue when a submit keeps failing with a network error
     ).length;
     expect({
       withinBound: sendsInFirstMinute <= FIRST_MINUTE_MAX_SENDS,
-      failedAtEnd: queue().consoleFailedSubmits.map((submit) => submit.id),
+      failedAtEnd: queue().consoleFailedSubmits.map((submit) => ({
+        id: submit.id,
+        reason: submit.failedReason,
+      })),
     }).toEqual({
       withinBound: true,
-      failedAtEnd: [],
+      failedAtEnd: [{ id: ACTION_ID, reason: CONNECTION_RESET_MESSAGE }],
     });
   }, 60_000);
 });
