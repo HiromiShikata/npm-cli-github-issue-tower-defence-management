@@ -31,6 +31,20 @@ export const Default: Story = {
   },
 };
 
+export const BodyParts: Story = {
+  args: {
+    body: [
+      'Fictional note with a shortcode :rocket: and :+1:.',
+      '',
+      'See #12 and example-org/sample-repo#34 for the fictional work.',
+      '',
+      '![Fictional chart](https://example.com/chart.png)',
+      '',
+      '[Fictional link](https://example.com/page)',
+    ].join('\n'),
+  },
+};
+
 export const Comment: Story = {
   args: {
     body: 'A short comment with a [link](https://example.com).',
