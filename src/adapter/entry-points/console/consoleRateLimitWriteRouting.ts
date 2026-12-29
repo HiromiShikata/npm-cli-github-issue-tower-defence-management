@@ -316,7 +316,7 @@ type LiveIssueReplayGuardParams = {
 };
 
 const recordTargetUrlOf = async (
-  params: LiveIssueReplayGuardParams,
+  params: Pick<LiveIssueReplayGuardParams, 'readProjectIssues'>,
   item: RateLimitQueuedWrite,
 ): Promise<string | null> => {
   if (!isStoryWriteMethod(item.method)) return issueUrlOfQueuedWrite(item);
@@ -331,15 +331,38 @@ const recordTargetUrlOf = async (
   });
 };
 
+export const createSkippedWriteRecordTargetResolver =
+  (params: {
+    readProjectIssues?: (project: Project) => Promise<readonly Issue[]>;
+    log: (line: string) => void;
+  }): ((item: RateLimitQueuedWrite) => Promise<string | null>) =>
+  async (item) => {
+    try {
+      return await recordTargetUrlOf(params, item);
+    } catch (error) {
+      params.log(
+        `[console-write-queue] id=${item.id} method=${item.method} skip record target read failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw error;
+    }
+  };
+
 const skippedWriteNoticeOf = async (
   params: LiveIssueReplayGuardParams,
   item: RateLimitQueuedWrite,
   text: string,
-): Promise<SkippedWriteNotice> =>
-  new SkippedWriteNotice({
-    issueUrl: await recordTargetUrlOf(params, item),
-    text,
-  });
+): Promise<SkippedWriteNotice> => {
+  let issueUrl: string | null;
+  try {
+    issueUrl = await recordTargetUrlOf(params, item);
+  } catch (error) {
+    params.log(
+      `[console-write-queue] id=${item.id} method=${item.method} skip record target read failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    issueUrl = null;
+  }
+  return new SkippedWriteNotice({ issueUrl, text });
+};
 
 const guardMultipleFields = async (
   params: LiveIssueReplayGuardParams,

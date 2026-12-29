@@ -17,6 +17,8 @@ export {
 } from './projectConfig';
 
 import * as path from 'path';
+import type { Issue } from '../../../domain/entities/Issue';
+import type { Project } from '../../../domain/entities/Project';
 import { workerRequestTextOf } from '../../../domain/entities/WorkerRequestText';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { CheckIssueReviewReadinessUseCase } from '../../../domain/usecases/CheckIssueReviewReadinessUseCase';
@@ -132,6 +134,7 @@ import {
 import {
   createLiveIssueReplayGuard,
   createSkippedWriteRecordPoster,
+  createSkippedWriteRecordTargetResolver,
   issueUrlOfQueuedWrite,
   storyOptionsSnapshotOf,
   createQueuedWriteTargetResolver,
@@ -1785,6 +1788,20 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       ...CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
     ],
   });
+  const readProjectIssues = async (
+    project: Project,
+  ): Promise<readonly Issue[]> => {
+    const projectOwner = extractProjectOwner(project.url);
+    if (projectOwner === null) {
+      throw new Error(
+        `cannot determine project owner from project URL ${project.url}`,
+      );
+    }
+    const { issues } = await rawResolveIssueRepository(
+      `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
+    ).getAllIssues(project.id, { refresh: true });
+    return issues;
+  };
 
   const isPjcodeConfigured = createPjcodeConfigChecker(pjcodeToProjectUrl);
   const resolvePjcodeForProjectUrl =
@@ -1920,6 +1937,10 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       postSkippedWriteRecord: createSkippedWriteRecordPoster(
         resolveQueuedWriteTarget,
       ),
+      resolveSkippedWriteRecordTarget: createSkippedWriteRecordTargetResolver({
+        readProjectIssues,
+        log: console.log,
+      }),
       confirmAcceptedBeforeRestart: (item) =>
         confirmAcceptedConsoleCreate(item, rawResolveIssueRepository),
       now: () => new Date(),
@@ -2031,18 +2052,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
                 assignees: issue.assignees,
               };
         },
-        readProjectIssues: async (project) => {
-          const projectOwner = extractProjectOwner(project.url);
-          if (projectOwner === null) {
-            throw new Error(
-              `cannot determine project owner from project URL ${project.url}`,
-            );
-          }
-          const { issues } = await rawResolveIssueRepository(
-            `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
-          ).getAllIssues(project.id, { refresh: true });
-          return issues;
-        },
+        readProjectIssues,
         log: console.log,
       }),
     }).then(() => undefined),

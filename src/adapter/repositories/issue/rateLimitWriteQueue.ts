@@ -569,6 +569,9 @@ export const resendQueuedRateLimitWrites = async (params: {
   ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
   shouldSend?: (item: RateLimitQueuedWrite) => Promise<boolean>;
   postSkippedWriteRecord?: (record: SkippedWriteRecord) => Promise<void>;
+  resolveSkippedWriteRecordTarget?: (
+    item: RateLimitQueuedWrite,
+  ) => Promise<string | null>;
   confirmAcceptedBeforeRestart?: (
     item: RateLimitQueuedWrite,
   ) => Promise<boolean>;
@@ -585,7 +588,15 @@ export const resendQueuedRateLimitWrites = async (params: {
   ): Promise<boolean> => {
     if (params.postSkippedWriteRecord === undefined) return false;
     try {
-      await params.postSkippedWriteRecord(record);
+      const recordToPost =
+        record.issueUrl === null &&
+        params.resolveSkippedWriteRecordTarget !== undefined
+          ? {
+              ...record,
+              issueUrl: await params.resolveSkippedWriteRecordTarget(item),
+            }
+          : record;
+      await params.postSkippedWriteRecord(recordToPost);
       return true;
     } catch (error) {
       params.log(
