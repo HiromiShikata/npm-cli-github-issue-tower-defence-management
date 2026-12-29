@@ -291,9 +291,11 @@ describe('console owner move records used by console operations', () => {
       '.console-list-write.lock',
     );
     const originalOpenSync = fs.openSync;
-    const openSync = jest.spyOn(fs, 'openSync').mockImplementation(
-      (filePath, flags, mode) => originalOpenSync(filePath, flags, mode),
-    );
+    const openSync = jest
+      .spyOn(fs, 'openSync')
+      .mockImplementation((filePath, flags, mode) =>
+        originalOpenSync(filePath, flags, mode),
+      );
 
     try {
       await handleTriage(operationContext(issueRepository, nextProject), {
