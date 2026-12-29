@@ -74,13 +74,23 @@ test('stores every image of 1,324 production-sized tasks within the 10-minute wi
       STORE_WINDOW_MS,
       Math.max(0, testInfo.timeout - (Date.now() - testStartedAt)),
     );
+    const storeDeadlineMs = Date.now() + storePollTimeoutMs;
+    await expect
+      .poll(
+        () => harness.loadStats().githubImageFetches,
+        { timeout: storePollTimeoutMs, intervals: [1000] },
+      )
+      .toBeGreaterThanOrEqual(imageUrls.length);
     await expect
       .poll(
         async () => {
           const storedImageUrls = new Set(await readStoredImageUrls(page));
           return imageUrls.filter((url) => storedImageUrls.has(url)).length;
         },
-        { timeout: storePollTimeoutMs, intervals: [1000] },
+        {
+          timeout: Math.max(0, storeDeadlineMs - Date.now()),
+          intervals: [1000],
+        },
       )
       .toBe(imageUrls.length);
   } finally {
