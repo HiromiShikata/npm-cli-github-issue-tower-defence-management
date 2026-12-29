@@ -285,15 +285,10 @@ const itemIdOf = (item: unknown): string | null => {
   return typeof item.itemId === 'string' ? item.itemId : null;
 };
 
-const isConsoleListItem = (item: unknown): item is ConsoleListItem =>
-  isRecord(item) && itemIdOf(item) !== null;
-
 const filterMovedItems = (
   lists: ConsoleLists,
   moves: ConsoleOwnerMove[],
   generatedAt: string,
-  consoleDataOutputDir: string,
-  pjcode: string,
 ): ConsoleLists => {
   const generatedAtMs = generatedAtMsOf(generatedAt);
   const movedByTab = new Map<string, Set<string>>();
@@ -315,7 +310,7 @@ const filterMovedItems = (
           return itemId === null || !movedIds.has(itemId);
         });
   };
-  const filtered: ConsoleLists = {
+  return {
     'workflow-blocker': {
       ...lists['workflow-blocker'],
       items: removeItems(lists['workflow-blocker'].items, 'workflow-blocker'),
@@ -344,28 +339,6 @@ const filterMovedItems = (
       })),
     },
   };
-  const existingQueued = readTabListJson(
-    path.join(consoleDataOutputDir, pjcode, 'queued', 'list.json'),
-  );
-  if (existingQueued !== null && Array.isArray(existingQueued.items)) {
-    const queuedIds = new Set(filtered.queued.items.map(itemIdOf));
-    const preservedQueuedItems = existingQueued.items.filter(
-      (item): item is ConsoleListItem => {
-        const itemId = itemIdOf(item);
-        return (
-          isConsoleListItem(item) &&
-          itemId !== null &&
-          movedByTab.get('queued')?.has(itemId) === true &&
-          !queuedIds.has(itemId)
-        );
-      },
-    );
-    filtered.queued = {
-      ...filtered.queued,
-      items: [...filtered.queued.items, ...preservedQueuedItems],
-    };
-  }
-  return filtered;
 };
 
 export const writeConsoleLists = (
@@ -442,8 +415,6 @@ export const writeConsoleLists = (
       lists,
       listConsoleOwnerMoves(consoleDataOutputDir, pjcode),
       generatedAt,
-      consoleDataOutputDir,
-      pjcode,
     );
     recordNewlyClosedItems(consoleDataOutputDir, pjcode, params.issues, nowMs);
     writeLists(consoleDataOutputDir, pjcode, listsWithOwnerMoves);

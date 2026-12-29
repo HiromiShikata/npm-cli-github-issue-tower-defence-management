@@ -60,12 +60,13 @@ export const syncStatusLabelsOfProject = async (
     `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
   );
   const readStartedAt = new Date();
-  const { issues, project, cacheUsed } = await issueRepository.getAllIssues(
+  const { issues, project } = await issueRepository.getAllIssues(
     binding.project.id,
     { refresh: true },
   );
+  const readDurationMs = Math.max(0, Date.now() - readStartedAt.getTime());
   let listsResult: 'wrote' | 'skipped' | 'failed' = 'skipped';
-  if (context.writeConsoleListsFromRead !== undefined && !cacheUsed) {
+  if (context.writeConsoleListsFromRead !== undefined) {
     try {
       listsResult = context.writeConsoleListsFromRead({
         pjcode,
@@ -81,7 +82,7 @@ export const syncStatusLabelsOfProject = async (
     }
   }
   console.log(
-    `project=${pjcode} readDurationMs=${Math.max(0, Date.now() - readStartedAt.getTime())} lists=${listsResult}`,
+    `project=${pjcode} readDurationMs=${readDurationMs} lists=${listsResult}`,
   );
   const issuesNotOwnedByDispatch = issues.filter(
     (issue) => issue.status !== PREPARATION_STATUS_NAME,

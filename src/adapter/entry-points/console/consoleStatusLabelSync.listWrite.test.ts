@@ -85,6 +85,36 @@ describe('syncStatusLabelsOfProject list writing', () => {
     expect(repository.removeLabel).toHaveBeenCalledTimes(1);
   });
 
+  it('writes lists when the refreshing read reports cacheUsed true', async () => {
+    const refreshedIssue = issue('Preparation', []);
+    const writeConsoleListsFromRead = jest.fn(() => true);
+    const repository: ConsoleStatusLabelSyncIssueRepository = {
+      getAllIssues: jest.fn(async () => ({
+        issues: [refreshedIssue],
+        project,
+        cacheUsed: true,
+      })),
+      getIssueByUrl: jest.fn(),
+      updateStatus: jest.fn(),
+      removeLabel: jest.fn(),
+    };
+    const context: ConsoleStatusLabelSyncContext = {
+      resolveProject: async () => ({ pjcode: 'example', project }),
+      resolveIssueRepository: () => repository,
+      writeConsoleListsFromRead,
+    };
+
+    await syncStatusLabelsOfProject(context, 'example');
+
+    expect(writeConsoleListsFromRead).toHaveBeenCalledWith({
+      pjcode: 'example',
+      project,
+      issues: [refreshedIssue],
+      generatedAt: '2026-01-02T03:04:05Z',
+    });
+    expect(repository.getAllIssues).toHaveBeenCalledTimes(1);
+  });
+
   it('logs one sync line with project, read duration, and write result', async () => {
     const consoleLog = jest
       .spyOn(console, 'log')

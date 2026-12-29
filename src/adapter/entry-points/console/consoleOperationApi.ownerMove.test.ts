@@ -194,7 +194,7 @@ describe('console owner move records used by console operations', () => {
     issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     issueRepository.clearProjectField.mockResolvedValue(undefined);
     projectRepository.getProject.mockResolvedValue(nextProject);
-    projectRepository.updateStoryList.mockResolvedValue(undefined);
+    projectRepository.updateStoryList.mockResolvedValue([]);
 
     const response = await handleDeleteStory(
       operationContext(issueRepository, nextProject, projectRepository),
@@ -299,6 +299,7 @@ describe('console owner move records used by console operations', () => {
         }),
       ].join('\n'),
     );
+    const fileBeforeList = fs.readFileSync(recordPath, 'utf8');
     const error = jest
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
@@ -308,8 +309,26 @@ describe('console owner move records used by console operations', () => {
         {
           projectItemId: 'current-item',
           tabs: ['queued'],
-          movedAtMs: Date.parse('2026-01-02T00:00:00Z'),
+          movedAtMs: Date.parse('2026-01-02T00:00:02Z'),
         },
+      ]);
+      expect(fs.readFileSync(recordPath, 'utf8')).toBe(fileBeforeList);
+      appendConsoleOwnerMove(outputDirectory, 'example', {
+        projectItemId: 'appended-item',
+        tabs: ['prs'],
+        movedAtMs: Date.parse('2026-01-03T00:00:01Z'),
+      });
+      expect(fs.readFileSync(recordPath, 'utf8').split('\n')).toEqual([
+        JSON.stringify({
+          projectItemId: 'current-item',
+          tabs: ['queued'],
+          movedAtMs: Date.parse('2026-01-02T00:00:02Z'),
+        }),
+        JSON.stringify({
+          projectItemId: 'appended-item',
+          tabs: ['prs'],
+          movedAtMs: Date.parse('2026-01-03T00:00:01Z'),
+        }),
       ]);
       expect(error).toHaveBeenCalled();
     } finally {
