@@ -48,12 +48,12 @@ type RequestRecord = {
   at: number;
 };
 
-const response = (): Response =>
+const response = (payload: Record<string, unknown> = {}): Response =>
   ({
     ok: true,
     status: 200,
-    json: async () => ({}),
-    text: async () => '{}',
+    json: async () => payload,
+    text: async () => JSON.stringify(payload),
   }) as Response;
 
 const installFetch = (reachable: () => boolean) => {
@@ -64,6 +64,11 @@ const installFetch = (reachable: () => boolean) => {
       probes.push(Date.now());
       return reachable()
         ? Promise.resolve(response())
+        : Promise.reject(new TypeError('Failed to fetch'));
+    }
+    if (url === '/api/actionstatus') {
+      return reachable()
+        ? Promise.resolve(response({ ok: true, state: 'unknown' }))
         : Promise.reject(new TypeError('Failed to fetch'));
     }
     if (url === OPERATION_PATH) {

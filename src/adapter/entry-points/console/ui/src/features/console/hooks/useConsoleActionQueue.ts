@@ -687,16 +687,6 @@ export const useConsoleActionQueue = (
         });
       };
       if (
-        !connectivityRef.current.isOnline &&
-        offlinePayloads[sentStepCount]?.requestBody.actionId !== undefined
-      ) {
-        releaseReloadHoldFor(action);
-        releasePersistedConsoleActions(failedActionIds);
-        setWriteState({ status: 'offline', attempt });
-        action.onUncommitted?.({ status: 'held_offline' });
-        return;
-      }
-      if (
         sentStepCount === 0 &&
         offlinePayloads.length > 0 &&
         action.allowConcurrentCommit !== true &&
