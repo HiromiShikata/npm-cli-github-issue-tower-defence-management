@@ -171,6 +171,7 @@ describe('ProjectItemDetailView', () => {
       strong = [],
       code = [],
       links = [],
+      images = [],
     }) => {
       const markup = renderToStaticMarkup(
         <ProjectItemDetailView
@@ -189,7 +190,7 @@ describe('ProjectItemDetailView', () => {
       expect(markdown?.querySelectorAll('strong')).toHaveLength(strong.length);
       expect(markdown?.querySelectorAll('code')).toHaveLength(code.length);
       expect(markdown?.querySelectorAll('a')).toHaveLength(links.length);
-      expect(markdown?.querySelectorAll('img')).toHaveLength(0);
+      expect(markdown?.querySelectorAll('img')).toHaveLength(images.length);
       expect(
         Array.from(markdown?.querySelectorAll('em') ?? []).map(
           (element) => element.textContent,
@@ -211,6 +212,12 @@ describe('ProjectItemDetailView', () => {
           href: element.getAttribute('href'),
         })),
       ).toEqual(links);
+      expect(
+        Array.from(markdown?.querySelectorAll('img') ?? []).map((element) => ({
+          alt: element.getAttribute('alt'),
+          src: element.getAttribute('src'),
+        })),
+      ).toEqual(images);
     },
   );
 
@@ -502,6 +509,15 @@ describe('ProjectItemDetailView', () => {
       },
     },
     {
+      name: 'https image from an allowed host, served by the console',
+      body: '![alt](https://github.com/user-attachments/assets/a1)',
+      expected: {
+        kind: 'image',
+        alt: 'alt',
+        src: '/v2/api/img?url=https%3A%2F%2Fgithub.com%2Fuser-attachments%2Fassets%2Fa1&itemUrl=https%3A%2F%2Fgithub.com%2Fexample%2Fitem',
+      },
+    },
+    {
       name: 'bold',
       body: '**bold**',
       expected: { html: '<strong>bold</strong>' },
@@ -568,6 +584,11 @@ describe('ProjectItemDetailView', () => {
       expect(link?.getAttribute('href')).toBe(expected.href);
       expect(link?.getAttribute('target')).toBe('_blank');
       expect(link?.getAttribute('rel')).toBe('noreferrer');
+    }
+    if ('kind' in expected && expected.kind === 'image') {
+      const image = renderedBody.querySelector('img');
+      expect(image?.getAttribute('src')).toBe(expected.src);
+      expect(image?.getAttribute('alt')).toBe(expected.alt);
     }
     if ('noLinkLabel' in expected) {
       expect(

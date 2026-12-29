@@ -1,7 +1,5 @@
 import http from 'node:http';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
-import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
+import { once } from 'node:events';
 import { readBoundedRequestBody } from '../../../../../../http/boundedRequestBody';
 import {
   isClientDisconnect,
@@ -15,6 +13,29 @@ import type {
   ConsoleV2HttpRequest,
   ConsoleV2HttpResponse,
 } from './consoleV2HttpRequest';
+
+const writeStreamToResponse = async (
+  body: ReadableStream<Uint8Array>,
+  response: http.ServerResponse,
+): Promise<void> => {
+  const reader = body.getReader();
+  const cancelOnClose = (): void => {
+    void reader.cancel();
+  };
+  response.once('close', cancelOnClose);
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done || response.destroyed) break;
+      if (!response.write(chunk.value)) {
+        await Promise.race([once(response, 'drain'), once(response, 'close')]);
+      }
+    }
+    response.end();
+  } finally {
+    response.off('close', cancelOnClose);
+  }
+};
 
 export const consoleV2WaitMilliseconds = (
   milliseconds: number,
@@ -114,10 +135,7 @@ export const handleConsoleV2NodeHttpRequest = async (
     }
     if (result.kind === 'stream') {
       response.writeHead(result.statusCode, result.headers);
-      await pipeline(
-        Readable.fromWeb(result.body as NodeWebReadableStream<Uint8Array>),
-        response,
-      );
+      await writeStreamToResponse(result.body, response);
       return;
     }
     const streamController = new AbortController();
