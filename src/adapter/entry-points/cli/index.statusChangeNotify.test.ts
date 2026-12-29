@@ -3,6 +3,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
+import { mock } from 'jest-mock-extended';
+import type { Issue } from '../../../domain/entities/Issue';
 import { loadConfigFile, mergeConfigs, program } from './index';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { Project } from '../../../domain/entities/Project';
@@ -29,7 +31,7 @@ const updateStatus = async (issueRepository: {
 }) =>
   issueRepository.updateStatus(
     {
-      id: 'project',
+      ...project,
       status: {
         name: 'Status',
         fieldId: 'status-field',
@@ -38,7 +40,7 @@ const updateStatus = async (issueRepository: {
         ],
       },
     },
-    { itemId: 'item', url: issueUrl },
+    { ...mock<Issue>(), itemId: 'item', url: issueUrl },
     'next',
   );
 
@@ -273,6 +275,52 @@ describe('CLI status-change notification wiring', () => {
       expect(server.requests).toHaveLength(2);
     } finally {
       await server.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('ends notifyFinishedIssuePreparation the same way with the console up and down', async () => {
+    const server = await loopbackServer(true);
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'status-change-exit-'),
+    );
+    const exitSpy = jest
+      .spyOn(process, 'exit')
+      .mockImplementation(jest.fn<never, Parameters<typeof process.exit>>());
+    const errorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const run = async () => {
+      exitSpy.mockClear();
+      const file = configFile(directory, {
+        projectUrl: 'https://github.com/example/projects/1',
+        inTmuxConsoleBaseUrl: server.url,
+        inTmuxConsoleToken: 'test-console-token',
+      });
+      await program.parseAsync([
+        'node',
+        'test',
+        'notifyFinishedIssuePreparation',
+        '--configFilePath',
+        file,
+        '--issueUrl',
+        issueUrl,
+      ]);
+      return { exitCalls: exitSpy.mock.calls, exitCode: process.exitCode };
+    };
+    try {
+      const resultWithServerUp = structuredClone(await run());
+      expect(server.requests).toHaveLength(2);
+      expect(errorSpy).not.toHaveBeenCalled();
+      await server.close();
+
+      const resultWithServerDown = await run();
+
+      expect(resultWithServerDown).toEqual(resultWithServerUp);
+      expect(errorSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      exitSpy.mockRestore();
+      errorSpy.mockRestore();
       fs.rmSync(directory, { recursive: true, force: true });
     }
   });

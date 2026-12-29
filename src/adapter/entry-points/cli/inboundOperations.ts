@@ -147,15 +147,24 @@ const inboundIssueCycleSnapshots = new Map<
   GraphqlProjectInboundIssueCycleSnapshot
 >();
 
+const inboundStatusChangeNotifiers = new Map<string, StatusChangeNotifier>();
+
 export const cycleSnapshotOf = (
   projectUrl: string,
   readTokenSource?: ReadTokenSource,
+  statusChangeNotifier?: StatusChangeNotifier,
 ): GraphqlProjectInboundIssueCycleSnapshot => {
+  if (statusChangeNotifier !== undefined)
+    inboundStatusChangeNotifiers.set(projectUrl, statusChangeNotifier);
   let snapshot = inboundIssueCycleSnapshots.get(projectUrl);
   if (snapshot === undefined) {
     snapshot = new GraphqlProjectInboundIssueCycleSnapshot({
       projectUrl,
-      githubRepositories: () => inboundGithubRepositories(readTokenSource),
+      githubRepositories: () =>
+        inboundGithubRepositories(
+          readTokenSource,
+          inboundStatusChangeNotifiers.get(projectUrl),
+        ),
     });
     inboundIssueCycleSnapshots.set(projectUrl, snapshot);
   }
@@ -171,7 +180,11 @@ export const issueStatusRepositoryOf = (
     projectUrl,
     githubRepositories: () =>
       inboundGithubRepositories(readTokenSource, statusChangeNotifier),
-    snapshot: cycleSnapshotOf(projectUrl, readTokenSource),
+    snapshot: cycleSnapshotOf(
+      projectUrl,
+      readTokenSource,
+      statusChangeNotifier,
+    ),
   });
 
 export const nextActionRepositoryOf = (

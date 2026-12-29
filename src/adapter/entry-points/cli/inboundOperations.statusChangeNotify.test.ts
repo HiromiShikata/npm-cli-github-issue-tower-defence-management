@@ -3,6 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
+import { program } from './index';
 
 const issueUrl = 'https://github.com/example/repo/issues/1';
 
@@ -75,6 +76,30 @@ jest.mock('../../repositories/issue/RestIssueRepository', () => ({
 jest.mock('../../repositories/issue/GraphqlProjectItemRepository', () => ({
   GraphqlProjectItemRepository: jest.fn().mockImplementation(() => ({
     updateProjectField: jest.fn().mockResolvedValue('updated'),
+    fetchProjectItems: jest.fn().mockResolvedValue({
+      issues: [
+        {
+          id: 'item',
+          nameWithOwner: 'example/repo',
+          number: 1,
+          title: 'Task',
+          state: 'OPEN',
+          url: 'https://github.com/example/repo/issues/1',
+          body: '',
+          labels: [],
+          assignees: [],
+          createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z',
+          author: 'author',
+          closingIssueReferenceUrls: [],
+          plainCrossRepoIssueReferenceUrls: [],
+          isRepoArchived: false,
+          stateReason: null,
+          customFields: [],
+        },
+      ],
+      inconsistencyMessage: null,
+    }),
   })),
 }));
 jest.mock('../../repositories/LocalStorageRepository', () => ({
@@ -154,7 +179,6 @@ describe('wakeInboundRecordedIssues status-change notification', () => {
     );
     const file = configOf(directory, `http://127.0.0.1:${address.port}`);
     process.env.GH_TOKEN = 'test-github-token';
-    const { program } = await import('./index');
     try {
       await program.parseAsync([
         'node',
