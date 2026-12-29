@@ -26,6 +26,42 @@ describe('isPullRequestWorkflowTriggered', () => {
       expected: true,
     },
     {
+      name: 'on map runs pull_request_target when pull_request paths do not match',
+      workflowYaml:
+        'on:\n  pull_request:\n    paths: [docs/**]\n  pull_request_target: {}',
+      changedFiles: ['src/a.ts'],
+      expected: true,
+    },
+    {
+      name: 'on map runs pull_request_target regardless of trigger key order',
+      workflowYaml:
+        'on:\n  pull_request_target: {}\n  pull_request:\n    paths: [docs/**]',
+      changedFiles: ['src/a.ts'],
+      expected: true,
+    },
+    {
+      name: 'on map runs pull_request_target when pull_request branches do not match',
+      workflowYaml:
+        'on:\n  pull_request:\n    branches: [develop]\n  pull_request_target: {}',
+      baseBranch: 'main',
+      changedFiles: ['src/a.ts'],
+      expected: true,
+    },
+    {
+      name: 'on map runs when either pull request trigger paths match',
+      workflowYaml:
+        'on:\n  pull_request:\n    paths: [docs/**]\n  pull_request_target:\n    paths: [src/**]',
+      changedFiles: ['src/a.ts'],
+      expected: true,
+    },
+    {
+      name: 'on map does not run when neither pull request trigger paths match',
+      workflowYaml:
+        'on:\n  pull_request:\n    paths: [docs/**]\n  pull_request_target:\n    paths: [src/**]',
+      changedFiles: ['README.md'],
+      expected: false,
+    },
+    {
       name: 'workflow_call and push are not pull request triggers',
       workflowYaml: 'on: [workflow_call, push]',
       expected: false,
