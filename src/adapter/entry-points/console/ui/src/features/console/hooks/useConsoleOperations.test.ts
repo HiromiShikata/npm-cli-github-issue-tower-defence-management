@@ -747,6 +747,22 @@ describe('useConsoleOperations', () => {
     });
   });
 
+  it('sends the rendered head commit with a request-changes review', () => {
+    expect(
+      reviewRequest(
+        'acme',
+        prItem,
+        prItem.url,
+        'request_changes',
+        [],
+        undefined,
+        undefined,
+        undefined,
+        'rendered-head',
+      ),
+    ).toMatchObject({ action: 'request_changes', headSha: 'rendered-head' });
+  });
+
   it('aggregates multiple entered inline comments into the request-changes body', async () => {
     const fetchMock = captureFetch();
     const { result } = setup();

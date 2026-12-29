@@ -72,6 +72,7 @@ import {
   handleTriage,
 } from './consoleOperationApi';
 import { createConsoleProjectResolver } from './consoleProjectResolver';
+import { handleProjectReadmeConfig } from './consoleReadApi';
 import { readProjectTimer } from './consoleProjectTimerStore';
 import {
   createLiveIssueReplayGuard,
@@ -15521,6 +15522,146 @@ describe('consoleOperationApi', () => {
   });
 
   describe('rate-limited console writes whose pre-read is exhausted', () => {
+    it('queues request_changes from the owner-seen head and sends it exactly once after an unchanged replay', async () => {
+      const pullRequestUrl = 'https://github.com/o/r/pull/1';
+      const { queue, items } = queueForReplay();
+      issueRepository.getProjectItemById.mockResolvedValue({
+        projectId: project.id,
+        itemId: 'PVTI_request_changes_owner_seen',
+        url: pullRequestUrl,
+        isPr: true,
+      });
+      issueRepository.getPullRequestDetail.mockRejectedValue(
+        new GitHubRateLimitError('pull request detail is rate limited'),
+      );
+      issueRepository.updateStatus.mockResolvedValue(undefined);
+      const queuedRepository = wrapWithRateLimitWriteQueue({
+        target: issueRepository,
+        methodNames: ['requestChangesWithInlineComment'],
+        tokenKey: pullRequestUrl,
+        queue,
+        now: () => new Date('2026-12-20T00:00:00.000Z'),
+        log: () => undefined,
+      });
+
+      const response = await handleReview(
+        { ...context, resolveIssueRepository: () => queuedRepository },
+        {
+          pjcode: 'acme',
+          action: 'request_changes',
+          prUrl: pullRequestUrl,
+          projectItemId: 'PVTI_request_changes_owner_seen',
+          commentBody: 'please fix',
+          headSha: 'owner-seen-head',
+        },
+      );
+
+      expect(response.statusCode).toBe(200);
+      expect(items).toHaveLength(1);
+      expect(items[0]?.ownerSeen).toEqual({ headSha: 'owner-seen-head' });
+
+      const replayTarget = {
+        requestChangesWithInlineComment: jest.fn(),
+      };
+      const replayParameters = {
+        queue,
+        resolveTarget: () => replayTarget,
+        shouldSend: createLiveIssueReplayGuard({
+          readLiveIssue: async () => ({ headSha: 'owner-seen-head' }),
+          log: () => undefined,
+        }),
+        now: () => new Date('2026-12-20T01:00:00.000Z'),
+        log: () => undefined,
+      };
+
+      await expect(
+        resendQueuedRateLimitWrites(replayParameters),
+      ).resolves.toEqual(expect.objectContaining({ sent: 1 }));
+      await expect(
+        resendQueuedRateLimitWrites(replayParameters),
+      ).resolves.toEqual(expect.objectContaining({ sent: 0 }));
+      expect(
+        replayTarget.requestChangesWithInlineComment,
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    it('queues a settings save after the earlier README read and sends it exactly once after an unchanged replay', async () => {
+      const uniqueProject: Project = {
+        ...project,
+        id: 'PVT_settings_owner_seen_rate_limited',
+        url: 'https://github.com/orgs/acme/projects/987654323',
+      };
+      const { queue, items } = queueForReplay();
+      const updateMaxPreparingIssuesCount = jest.fn();
+      const queuedSettingsTarget = wrapWithRateLimitWriteQueue({
+        target: { updateMaxPreparingIssuesCount },
+        methodNames: ['updateMaxPreparingIssuesCount'],
+        tokenKey: uniqueProject.url,
+        queue,
+        now: () => new Date('2026-12-20T00:00:00.000Z'),
+        log: () => undefined,
+      });
+      const settingsContext: ConsoleOperationContext = {
+        ...context,
+        resolveProject: async () => ({
+          pjcode: 'acme',
+          project: uniqueProject,
+        }),
+        resolveProjectSettingsRepository: () => queuedSettingsTarget,
+      };
+      const fetchProjectReadmeSpy = jest
+        .spyOn(projectConfig, 'fetchProjectReadme')
+        .mockResolvedValueOnce(
+          '# Project\n<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 7\n</details>',
+        )
+        .mockRejectedValueOnce(
+          new GitHubRateLimitError('README is rate limited'),
+        );
+
+      const readResponse = await handleProjectReadmeConfig(
+        settingsContext.resolveProject,
+        () => 'token',
+        'acme',
+      );
+      expect(readResponse).toEqual({
+        statusCode: 200,
+        body: { maximumPreparingIssuesCount: 7 },
+      });
+
+      const response = await handleProjectMaxPreparingUpdate(
+        settingsContext,
+        () => 'token',
+        { pjcode: 'acme', maximumPreparingIssuesCount: 9 },
+      );
+
+      fetchProjectReadmeSpy.mockRestore();
+      expect(response.statusCode).toBe(200);
+      expect(items).toHaveLength(1);
+      expect(items[0]?.ownerSeen).toEqual({ maxPreparingIssuesCount: 7 });
+
+      const replayTarget = { updateMaxPreparingIssuesCount: jest.fn() };
+      const replayParameters = {
+        queue,
+        resolveTarget: () => replayTarget,
+        shouldSend: createLiveIssueReplayGuard({
+          readLiveIssue: async () => ({ maxPreparingIssuesCount: 7 }),
+          log: () => undefined,
+        }),
+        now: () => new Date('2026-12-20T01:00:00.000Z'),
+        log: () => undefined,
+      };
+
+      await expect(
+        resendQueuedRateLimitWrites(replayParameters),
+      ).resolves.toEqual(expect.objectContaining({ sent: 1 }));
+      await expect(
+        resendQueuedRateLimitWrites(replayParameters),
+      ).resolves.toEqual(expect.objectContaining({ sent: 0 }));
+      expect(replayTarget.updateMaxPreparingIssuesCount).toHaveBeenCalledTimes(
+        1,
+      );
+    });
+
     it('queues request_changes when pull request detail is rate limited and skips a changed head on replay', async () => {
       const pullRequestUrl = 'https://github.com/o/r/pull/1';
       const { queue, items } = queueForReplay();
