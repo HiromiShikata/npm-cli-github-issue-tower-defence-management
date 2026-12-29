@@ -227,6 +227,24 @@ const logSummaries = (
   }
 };
 
+const expectAllMeasurementsUnder100Ms = (
+  values: StoryReorderMeasurement[],
+): void => {
+  expect(values.filter((value) => value.domMs >= 100)).toHaveLength(0);
+  expect(values.filter((value) => value.paintMs >= 100)).toHaveLength(0);
+};
+
+const waitForAtLeast = async (
+  readValue: () => number,
+  minimum: number,
+  timeoutMs: number,
+): Promise<void> => {
+  const deadline = Date.now() + timeoutMs;
+  while (readValue() < minimum && Date.now() < deadline) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+  }
+};
+
 const installStoryOrderRecorder = async (
   page: import('@playwright/test').Page,
 ): Promise<void> => {
@@ -355,11 +373,8 @@ test('plain presses stay under the phone CPU budget', async ({
     }
     logSummaries('plain-down', down);
     logSummaries('plain-up', up);
-    for (const result of [...down, ...up]) {
-      expect(result.domMs).toBeLessThan(100);
-      expect(result.paintMs).toBeLessThan(100);
-    }
     logSummaries('existing', [...down, ...up]);
+    expectAllMeasurementsUnder100Ms([...down, ...up]);
   } finally {
     await harness.stop();
   }
@@ -373,19 +388,39 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
     productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
     reorderStoryDelayMs: 4000,
   });
-  const answerTimes: number[] = [];
+  let stubHarnessRequestCount = 0;
+  const stubHarnessAnswerTimes: number[] = [];
+  const isStoryMoveHarnessRequest = (url: string): boolean =>
+    url.includes('/api/reorderstory') || url.includes('/api/actionstatus');
   page.on('response', (response) => {
-    response.url().includes('/api/reorderstory') &&
-      answerTimes.push(Date.now());
+    isStoryMoveHarnessRequest(response.url()) &&
+      stubHarnessAnswerTimes.push(Date.now());
+  });
+  page.on('request', (request) => {
+    const isStoryMoveRequest =
+      request.method() === 'POST' && isStoryMoveHarnessRequest(request.url());
+    stubHarnessRequestCount += Number(isStoryMoveRequest);
   });
   try {
     await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
-    await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    const storiesTab = page.locator('.console-tab', { hasText: 'Stories' });
+    await expect(storiesTab).not.toHaveAttribute('aria-busy', 'true');
+    await storiesTab.click();
     await expect(page.locator('.console-story-list-row')).toHaveCount(65);
     const client = await context.newCDPSession(page);
     await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await installPressMeasurement(page);
     await installStoryOrderRecorder(page);
+    const firstReorderRequest = new Promise<void>((resolve) => {
+      const onRequest = (request: import('@playwright/test').Request): void => {
+        if (!request.url().includes('/api/reorderstory')) return;
+        page.off('request', onRequest);
+        resolve();
+      };
+      page.on('request', onRequest);
+    });
+    await measurePress(page, 'Production scale story 1', 'down', 0);
+    await firstReorderRequest;
     const pressStart = Date.now();
     const measurements: StoryReorderMeasurement[] = [];
     for (let index = 0; index < 20; index += 1) {
@@ -394,25 +429,22 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
       );
     }
     const lastPressAt = Date.now();
-    await expect
-      .poll(() => harness.reorderStoryCalls.length, { timeout: 15_000 })
-      .toBe(2);
-    await expect
-      .poll(() => answerTimes.length, { timeout: 15_000 })
-      .toBeGreaterThan(0);
+    await waitForAtLeast(() => harness.reorderStoryCalls.length, 2, 15_000);
+    await waitForAtLeast(() => stubHarnessAnswerTimes.length, 1, 15_000);
     const orders = await readStoryOrderSamples(page);
-    expect(orders).toHaveLength(21);
-    expect(answerTimes.at(-1)! - lastPressAt).toBeGreaterThanOrEqual(0);
-    expect(harness.reorderStoryCalls.length).toBeLessThan(20);
-    expect(Date.now() - pressStart).toBeGreaterThanOrEqual(0);
-    for (const result of measurements) {
-      expect(result.domMs).toBeLessThan(100);
-      expect(result.paintMs).toBeLessThan(100);
-    }
+    const lastStubHarnessAnswerAt = stubHarnessAnswerTimes.at(-1);
     logSummaries('C1', measurements);
     console.log(
-      `reorder-github-writes=${harness.reorderStoryCalls.length} last-press-to-last-write-ms=${answerTimes.at(-1)! - lastPressAt}`,
+      `stub-harness-requests=${stubHarnessRequestCount} last-press-to-last-stub-answer-ms=${lastStubHarnessAnswerAt === undefined ? 'unavailable' : lastStubHarnessAnswerAt - lastPressAt}`,
     );
+    expect(orders).toHaveLength(22);
+    expect(lastStubHarnessAnswerAt).toBeDefined();
+    expect(
+      (lastStubHarnessAnswerAt ?? lastPressAt) - lastPressAt,
+    ).toBeGreaterThanOrEqual(0);
+    expect(harness.reorderStoryCalls.length).toBe(2);
+    expect(Date.now() - pressStart).toBeGreaterThanOrEqual(0);
+    expectAllMeasurementsUnder100Ms(measurements);
   } finally {
     await harness.stop();
   }
@@ -489,12 +521,9 @@ test('presses during post-reload prefetch stay under the phone CPU budget', asyn
         (time) => time >= scanStart && time <= scanEnd,
       ).length;
     });
-    expect(scanWindow).toBeGreaterThan(0);
-    for (const result of measurements) {
-      expect(result.domMs).toBeLessThan(100);
-      expect(result.paintMs).toBeLessThan(100);
-    }
     logSummaries('C2', measurements);
+    expect(scanWindow).toBeGreaterThan(0);
+    expectAllMeasurementsUnder100Ms(measurements);
   } finally {
     await harness.stop();
   }

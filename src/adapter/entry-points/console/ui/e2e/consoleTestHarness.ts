@@ -951,7 +951,9 @@ const buildE2eIssues = (
       )),
 ];
 
-const buildE2eProject = (): Project => ({
+const buildE2eProject = (
+  storyOptions: readonly ConsoleFixtureFieldOption[] = STORY_OPTIONS,
+): Project => ({
   id: 'PVT_console_e2e',
   url: `https://github.com/orgs/HiromiShikata/projects/1`,
   databaseId: 1,
@@ -976,7 +978,7 @@ const buildE2eProject = (): Project => ({
     name: 'Story',
     fieldId: 'PVTSSF_story',
     databaseId: 2,
-    stories: STORY_OPTIONS.map((option) => ({
+    stories: storyOptions.map((option) => ({
       id: option.id,
       name: option.name,
       color: option.color as Project['status']['statuses'][number]['color'],
@@ -1259,6 +1261,7 @@ const createStubIssueRepository = (
     error?: Error;
     order?: ConsoleE2eGithubWrite[];
   },
+  reorderStoryDelayMs = 0,
 ): IssueRepository => ({
   listRecentlyUpdatedIssues: async (_repositoryNameWithOwner, since) => {
     if (commentSync === undefined || commentSync.latestUpdatedAt === null) {
@@ -1306,7 +1309,8 @@ const createStubIssueRepository = (
         }
       : null;
   },
-  getLastIssuesFetchedAt: (): string => '2026-11-30T00:00:00.000Z',
+  getLastIssuesFetchedAt: (): string | null =>
+    reorderStoryDelayMs > 0 ? null : '2026-11-30T00:00:00.000Z',
   readCachedIssues: async (): Promise<{
     issues: Issue[];
     lastFetchedAt: string;
@@ -1930,6 +1934,14 @@ export const startConsoleE2eHarness = async (options?: {
     options?.offlineFirstListLayout === true,
   );
   const productionScale = options?.productionScaleTaskDetail;
+  const projectStoryOptions =
+    productionScale === undefined
+      ? STORY_OPTIONS
+      : Array.from({ length: productionScale.storyCount }, (_, index) => ({
+          id: `prodscale${String(index).padStart(3, '0')}`,
+          name: productionScaleStoryName(index),
+          color: 'BLUE',
+        }));
   const openedItemPriorityLoad =
     options?.openedItemPriorityLoad ??
     (productionScale === undefined
@@ -2082,7 +2094,7 @@ export const startConsoleE2eHarness = async (options?: {
     options?.relatedPullRequestBodyImage === true;
   const uiDistDir = path.resolve(__dirname, '..', '..', 'ui-dist');
 
-  const project = buildE2eProject();
+  const project = buildE2eProject(projectStoryOptions);
   const resolveProject = async (
     pjcode: string,
   ): Promise<ConsoleProjectBinding | null> =>
@@ -2112,6 +2124,7 @@ export const startConsoleE2eHarness = async (options?: {
           latestUpdatedAt: null as Date | null,
         };
   const reorderStoryCalls: ConsoleE2eReorderStoryCall[] = [];
+  let storyListWriteQueue: Promise<void> = Promise.resolve();
   const addStoryCalls: ConsoleE2eAddStoryCall[] = [];
   const deleteStoryCalls: ConsoleE2eDeleteStoryCall[] = [];
   const renameStoryCalls: ConsoleE2eRenameStoryCall[] = [];
@@ -2306,6 +2319,7 @@ export const startConsoleE2eHarness = async (options?: {
         options?.relatedPullRequestBodyImage === true,
         commentSync,
         githubWriteControl,
+        options?.reorderStoryDelayMs ?? 0,
       ),
       ...(options?.mergePullRequest !== undefined
         ? { mergePullRequest: options.mergePullRequest }
@@ -2326,51 +2340,58 @@ export const startConsoleE2eHarness = async (options?: {
     }),
     resolveProjectRepository: (_projectUrl) => ({
       getProject: async (_projectId) => project,
-      updateStoryList: async (_updatedProject, stories) => {
-        const currentStories = project.story?.stories ?? [];
-        const currentCount = currentStories.length;
-        if (stories.length > currentCount) {
-          const newStory = stories.find((s) => s.id === null);
-          if (newStory !== undefined) {
-            addStoryCalls.push({ storyName: newStory.name });
-          }
-        } else if (stories.length < currentCount) {
-          const deleted = currentStories.find(
-            (s) => !stories.some((ns) => ns.id === s.id),
-          );
-          if (deleted !== undefined && deleted.id !== null) {
-            deleteStoryCalls.push({ storyOptionId: deleted.id });
-          }
-        } else {
-          const isRename =
-            stories.every((s, i) => s.id === currentStories[i]?.id) &&
-            stories.some((s, i) => s.name !== currentStories[i]?.name);
-          if (isRename) {
-            const changed = stories.find(
-              (s, i) => s.name !== currentStories[i]?.name,
+      updateStoryList: (_updatedProject, stories) => {
+        const write = storyListWriteQueue.then(async () => {
+          const currentStories = project.story?.stories ?? [];
+          const currentCount = currentStories.length;
+          if (stories.length > currentCount) {
+            const newStory = stories.find((s) => s.id === null);
+            if (newStory !== undefined) {
+              addStoryCalls.push({ storyName: newStory.name });
+            }
+          } else if (stories.length < currentCount) {
+            const deleted = currentStories.find(
+              (s) => !stories.some((ns) => ns.id === s.id),
             );
-            if (changed !== undefined && changed.id !== null) {
-              renameStoryCalls.push({
-                storyOptionId: changed.id,
-                newName: changed.name,
-              });
+            if (deleted !== undefined && deleted.id !== null) {
+              deleteStoryCalls.push({ storyOptionId: deleted.id });
             }
           } else {
-            await new Promise<void>((resolve) =>
-              setTimeout(resolve, options?.reorderStoryDelayMs ?? 0),
-            );
-            reorderStoryCalls.push({
-              storyOptionIds: stories
-                .map((s) => s.id)
-                .filter((id): id is string => id !== null),
-            });
+            const isRename =
+              stories.every((s, i) => s.id === currentStories[i]?.id) &&
+              stories.some((s, i) => s.name !== currentStories[i]?.name);
+            if (isRename) {
+              const changed = stories.find(
+                (s, i) => s.name !== currentStories[i]?.name,
+              );
+              if (changed !== undefined && changed.id !== null) {
+                renameStoryCalls.push({
+                  storyOptionId: changed.id,
+                  newName: changed.name,
+                });
+              }
+            } else {
+              await new Promise<void>((resolve) =>
+                setTimeout(resolve, options?.reorderStoryDelayMs ?? 0),
+              );
+              reorderStoryCalls.push({
+                storyOptionIds: stories
+                  .map((s) => s.id)
+                  .filter((id): id is string => id !== null),
+              });
+            }
           }
-        }
-        const result = stories as FieldOption[];
-        if (project.story !== null) {
-          project.story.stories = result;
-        }
-        return result;
+          const result = stories as FieldOption[];
+          if (project.story !== null) {
+            project.story.stories = result;
+          }
+          return result;
+        });
+        storyListWriteQueue = write.then(
+          () => undefined,
+          () => undefined,
+        );
+        return write;
       },
     }),
     resolveProject,
