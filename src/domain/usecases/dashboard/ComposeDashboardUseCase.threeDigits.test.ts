@@ -115,17 +115,17 @@ describe('three-digit project preparation layout', () => {
     expect([...row].length).toBeLessThanOrEqual(PROJECT_ROW_WIDTH_BUDGET);
   });
 
-  it('aligns the project pp right edge and keeps every project line within 40 columns', () => {
+  it('aligns the project pp right edge and keeps every project line within 41 columns', () => {
     const header = formatProjectHeaderLine();
     const row = formatProjectRowLine({
       code: 'ac',
       row: projectRow({ pr: 999 }),
       closeEventCounts: { h1: 999, h3: 999, h5: 999 },
     });
-    expect(rightEdgeOf(header, 'pp')).toBe(16);
-    expect(rightEdgeOf(row, '999')).toBe(16);
-    expect(displayWidth(header)).toBeLessThanOrEqual(40);
-    expect(displayWidth(row)).toBeLessThanOrEqual(40);
+    expect(rightEdgeOf(header, 'pp')).toBe(17);
+    expect(rightEdgeOf(row, '999')).toBe(17);
+    expect(displayWidth(header)).toBeLessThanOrEqual(41);
+    expect(displayWidth(row)).toBeLessThanOrEqual(41);
   });
 });
 

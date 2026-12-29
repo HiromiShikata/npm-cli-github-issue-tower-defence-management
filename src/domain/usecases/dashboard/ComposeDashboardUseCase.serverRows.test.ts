@@ -149,7 +149,7 @@ describe('server row layout', () => {
       '🟠um 29 99 12  43  1 53 94 89  9  9  9',
     );
     expect(formatProjectTotalLine([project])).toBe(
-      '      29 99 12  43  1 53 94 89  9  9  9',
+      '     29 99 12  43  1 53 94 89  9  9  9',
     );
   });
 

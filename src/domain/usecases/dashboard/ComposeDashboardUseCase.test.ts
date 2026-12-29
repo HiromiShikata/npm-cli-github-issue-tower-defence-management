@@ -400,7 +400,7 @@ describe('formatProjectHeaderLine', () => {
       PROJECT_ROW_WIDTH_BUDGET,
     );
   });
-  it('renders the same 11 value columns in the header, project rows, and totals, with no blue column', () => {
+  it('renders 11 value columns after the pj code heading in the header, project rows, and totals, with no blue column', () => {
     const noCloseEvents = { h1: 0, h3: 0, h5: 0 };
     const row = formatProjectRowLine({
       code: 'ac',
@@ -415,9 +415,13 @@ describe('formatProjectHeaderLine', () => {
       },
     ]);
     const header = formatProjectHeaderLine();
-    expect(header.split(/\s+/).filter((t) => t !== '')).toHaveLength(11);
-    expect(row.split(/\s+/).filter((t) => t !== '')).toHaveLength(12);
-    expect(total.split(/\s+/).filter((t) => t !== '')).toHaveLength(11);
+    const headerValues = header.split(/\s+/).filter((t) => t !== '');
+    const rowValues = row.split(/\s+/).filter((t) => t !== '');
+    const totalValues = total.split(/\s+/).filter((t) => t !== '');
+    expect(headerValues[0]).toBe('pj');
+    expect(headerValues.slice(1)).toHaveLength(11);
+    expect(rowValues.slice(1)).toHaveLength(11);
+    expect(totalValues).toHaveLength(11);
     expect(header).not.toContain('🔵');
     expect(row).not.toContain('🔵');
   });
@@ -735,9 +739,21 @@ describe('formatProjectTotalLine', () => {
       },
     ]);
     const header = formatProjectHeaderLine();
+    const row = formatProjectRowLine({
+      code: 'ac',
+      row: projectRow({
+        todo: 1,
+        qc: 18,
+        fail: 6,
+        pr: 123,
+        ws: 4,
+        dep: 7,
+        humanPendingRed: 8,
+        humanPendingYellow: 9,
+      }),
+      closeEventCounts: { h1: 10, h3: 11, h5: 12 },
+    });
     expect(total.length).toBe(header.replace(/🔴|🟡/g, '  ').length);
-    const rightEdge = (line: string, value: string): number =>
-      line.lastIndexOf(value) + value.length;
     [
       ['td', '1'],
       ['ao', '18'],
@@ -751,7 +767,10 @@ describe('formatProjectTotalLine', () => {
       ['3h', '11'],
       ['5h', '12'],
     ].forEach(([heading, value]) => {
-      expect(rightEdge(total, value)).toBe(rightEdge(header, heading));
+      const rightEdge = header.indexOf(heading) + heading.length;
+      expect(header.slice(0, rightEdge)).toMatch(new RegExp(`${heading}$`));
+      expect(row.slice(0, rightEdge)).toMatch(new RegExp(`${value}$`));
+      expect(total.slice(0, rightEdge)).toMatch(new RegExp(`${value}$`));
     });
   });
 });
