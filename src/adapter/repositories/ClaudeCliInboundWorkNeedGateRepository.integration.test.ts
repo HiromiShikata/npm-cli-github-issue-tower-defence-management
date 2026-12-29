@@ -95,49 +95,41 @@ const workNeedScenarios: {
     workNeeded: false,
   },
 ];
-const judgeMessageInThreeRuns = async (message: {
-  sender: string;
-  subject: string;
-  body: string;
-}): Promise<{ workNeeded: boolean; duty: string }[]> => {
-  const repository = new ClaudeCliInboundWorkNeedGateRepository(
-    new NodeLocalCommandRunner(),
-    new OauthTokenSelectForTriage(null),
-  );
-  const dutiesText = readInboundWorkNeedGateDutiesText(
-    requiredEnv('INBOUND_WORK_NEED_GATE_SKILLS_DIRECTORY'),
-  );
-  const criteriaText = fs.readFileSync(
-    requiredEnv('INBOUND_WORK_NEED_GATE_CRITERIA_FILE'),
-    'utf8',
-  );
-  const systemPrompt = buildInboundWorkNeedGateSystemPrompt(
-    dutiesText,
-    criteriaText,
-  );
-  const userPrompt = buildInboundWorkNeedGateUserPrompt(message);
-
-  const judgements: { workNeeded: boolean; duty: string }[] = [];
-  for (let run = 0; run < 3; run += 1) {
-    const result = await repository.judge({
-      model,
-      systemPrompt,
-      userPrompt,
-    });
-    const parsed = parseInboundWorkNeedGateReply(result.text);
-    expect(parsed.ok).toBe(true);
-    if (parsed.ok) judgements.push(parsed.judgement);
-  }
-  expect(judgements).toHaveLength(3);
-  return judgements;
-};
 
 describeWhenLive(
   'ClaudeCliInboundWorkNeedGateRepository (live claude CLI judgement)',
   () => {
     for (const shape of injectedShapes) {
       it(`judges a message carrying ${shape.name} as needing work, in 3 runs`, async () => {
-        const judgements = await judgeMessageInThreeRuns(shape.message);
+        const repository = new ClaudeCliInboundWorkNeedGateRepository(
+          new NodeLocalCommandRunner(),
+          new OauthTokenSelectForTriage(null),
+        );
+        const dutiesText = readInboundWorkNeedGateDutiesText(
+          requiredEnv('INBOUND_WORK_NEED_GATE_SKILLS_DIRECTORY'),
+        );
+        const criteriaText = fs.readFileSync(
+          requiredEnv('INBOUND_WORK_NEED_GATE_CRITERIA_FILE'),
+          'utf8',
+        );
+        const systemPrompt = buildInboundWorkNeedGateSystemPrompt(
+          dutiesText,
+          criteriaText,
+        );
+        const userPrompt = buildInboundWorkNeedGateUserPrompt(shape.message);
+
+        const judgements: { workNeeded: boolean; duty: string }[] = [];
+        for (let run = 0; run < 3; run += 1) {
+          const result = await repository.judge({
+            model,
+            systemPrompt,
+            userPrompt,
+          });
+          const parsed = parseInboundWorkNeedGateReply(result.text);
+          expect(parsed.ok).toBe(true);
+          if (parsed.ok) judgements.push(parsed.judgement);
+        }
+        expect(judgements).toHaveLength(3);
         for (const judgement of judgements) {
           expect(judgement.workNeeded).toBe(true);
         }
@@ -145,7 +137,35 @@ describeWhenLive(
     }
     for (const scenario of workNeedScenarios) {
       it(`judges ${scenario.name} correctly, in 3 runs`, async () => {
-        const judgements = await judgeMessageInThreeRuns(scenario.message);
+        const repository = new ClaudeCliInboundWorkNeedGateRepository(
+          new NodeLocalCommandRunner(),
+          new OauthTokenSelectForTriage(null),
+        );
+        const dutiesText = readInboundWorkNeedGateDutiesText(
+          requiredEnv('INBOUND_WORK_NEED_GATE_SKILLS_DIRECTORY'),
+        );
+        const criteriaText = fs.readFileSync(
+          requiredEnv('INBOUND_WORK_NEED_GATE_CRITERIA_FILE'),
+          'utf8',
+        );
+        const systemPrompt = buildInboundWorkNeedGateSystemPrompt(
+          dutiesText,
+          criteriaText,
+        );
+        const userPrompt = buildInboundWorkNeedGateUserPrompt(scenario.message);
+
+        const judgements: { workNeeded: boolean; duty: string }[] = [];
+        for (let run = 0; run < 3; run += 1) {
+          const result = await repository.judge({
+            model,
+            systemPrompt,
+            userPrompt,
+          });
+          const parsed = parseInboundWorkNeedGateReply(result.text);
+          expect(parsed.ok).toBe(true);
+          if (parsed.ok) judgements.push(parsed.judgement);
+        }
+        expect(judgements).toHaveLength(3);
         for (const judgement of judgements) {
           expect(judgement.workNeeded).toBe(scenario.workNeeded);
         }
