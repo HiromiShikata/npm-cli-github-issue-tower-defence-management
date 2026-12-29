@@ -254,6 +254,7 @@ describe('writeRemoteMachineStatus', () => {
   let workerHostsPath = '';
 
   afterEach(() => {
+    jest.useRealTimers();
     jest.restoreAllMocks();
     for (const temporaryPath of temporaryPaths.splice(0)) {
       fs.rmSync(temporaryPath, { recursive: true, force: true });
@@ -524,6 +525,74 @@ describe('writeRemoteMachineStatus', () => {
       'remote machine worker-a could not be measured: connection refused',
     );
     expect(runner).toHaveBeenCalledTimes(3);
+  });
+
+  it('captures each host when its metrics command settles for runqueue age checks', async () => {
+    dashboardDataDir = makeTempDirectory();
+    workerHostsPath = makeTempFile(
+      'hosts:\n  - name: worker-a\n    address: 209901.example.com\n    port: 2222\n    user: worker-user\n  - name: worker-b\n    address: 209902.example.com\n    port: 2222\n    user: worker-user\n',
+    );
+    const start = new Date('2026-12-28T11:00:00.000Z');
+    const startEpochSeconds = Math.floor(start.getTime() / 1000);
+    const metricsOutputWithStartEpoch = metricsOutput.replace(
+      '1798455643',
+      String(startEpochSeconds),
+    );
+    const reportError = jest.fn<void, [string]>();
+    const runner = jest.fn(
+      async (invocation: { args: string[] }): Promise<string> => {
+        if (
+          invocation.args[invocation.args.length - 1] ===
+          REMOTE_SUBAGENT_FACTS_COMMAND
+        ) {
+          return factsOutput;
+        }
+        if (invocation.args.includes('worker-user@209901.example.com')) {
+          jest.advanceTimersByTime(6000);
+          return metricsOutputWithStartEpoch;
+        }
+        jest.advanceTimersByTime(2000);
+        throw new Error('connection refused');
+      },
+    );
+
+    jest.useFakeTimers();
+    jest.setSystemTime(start);
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      runRemoteCommand: runner,
+      reportError,
+    });
+
+    const written = parseStatusFile(
+      fs.readFileSync(
+        path.join(dashboardDataDir, 'remote-machine-status.json'),
+        'utf8',
+      ),
+    );
+    expect(written.capturedAt).toBe('2026-12-28T11:00:00.000Z');
+    expect(written.machines).toMatchObject([
+      {
+        name: 'worker-a',
+        reachable: true,
+        capturedAt: '2026-12-28T11:00:06.000Z',
+        runqueue: { epochSeconds: startEpochSeconds },
+      },
+      {
+        name: 'worker-b',
+        reachable: false,
+        capturedAt: '2026-12-28T11:00:08.000Z',
+        runqueue: null,
+      },
+    ]);
+    expect(
+      Date.parse(written.machines[0].capturedAt) / 1000 -
+        written.machines[0].runqueue!.epochSeconds,
+    ).toBeGreaterThan(5);
+    expect(reportError).toHaveBeenCalledWith(
+      'remote machine worker-b could not be measured: connection refused',
+    );
   });
 
   it('writes previous hosts as unreachable when the YAML cannot be read', async () => {
