@@ -137,6 +137,70 @@ describe('service worker media send priority', () => {
     expect(harness.fetchMock).toHaveBeenCalledTimes(6);
   });
 
+  it('releases a media slot when the page cancels the response body', async () => {
+    const harness = createHarness();
+    const sourceCancelled = jest.fn();
+    const controls = Array.from({ length: 6 }, () => {
+      const pageStream = new ReadableStream<Uint8Array>({
+        pull() {},
+      });
+      const networkStream = new ReadableStream<Uint8Array>({
+        pull() {},
+        cancel: sourceCancelled,
+      });
+      return {
+        response: {
+          body: pageStream,
+          clone: () => ({ body: networkStream }),
+        } as unknown as Response,
+      };
+    });
+    const pending = [...controls];
+    const signals: AbortSignal[] = [];
+    harness.fetchMock.mockImplementation((_request, options) => {
+      if (options?.signal !== undefined) signals.push(options.signal);
+      return Promise.resolve(pending.shift()?.response as Response);
+    });
+
+    const events = Array.from({ length: 6 }, (_, index) =>
+      dispatch(harness, requestFor('/api/media', `prefetch-${index}`)),
+    );
+    await macrotask();
+    expect(harness.fetchMock).toHaveBeenCalledTimes(5);
+
+    const firstResponse = (await events[0]?.respondWith.mock
+      .calls[0]?.[0]) as Response;
+    await firstResponse.body?.cancel();
+    await macrotask();
+
+    expect(harness.fetchMock).toHaveBeenCalledTimes(6);
+    expect(signals[0]?.aborted || sourceCancelled.mock.calls.length > 0).toBe(
+      true,
+    );
+  });
+
+  it('delivers every byte when the page reads a media response normally', async () => {
+    const harness = createHarness();
+    let closeStream!: () => void;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2]));
+        controller.enqueue(new Uint8Array([3, 4]));
+        closeStream = () => controller.close();
+      },
+    });
+    harness.fetchMock.mockResolvedValue(new Response(stream));
+
+    const event = dispatch(harness, requestFor('/api/media'));
+    await macrotask();
+    const response = (await event.respondWith.mock.calls[0]?.[0]) as Response;
+    closeStream();
+
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+      new Uint8Array([1, 2, 3, 4]),
+    );
+  });
+
   it('starts an unmarked media request before a queued prefetch', async () => {
     const harness = createHarness();
     const bodies = Array.from({ length: 7 }, controlledResponse);
