@@ -1,5 +1,6 @@
 import { RevertOrphanedPreparationUseCase } from './RevertOrphanedPreparationUseCase';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
+import { Comment } from '../entities/Comment';
 import { IssueCommentRepository } from './adapter-interfaces/IssueCommentRepository';
 import { ProjectRepository } from './adapter-interfaces/ProjectRepository';
 import { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
@@ -206,7 +207,9 @@ describe('RevertOrphanedPreparationUseCase', () => {
       createComment: jest.fn().mockResolvedValue(undefined),
     };
     mockLocalCommandRunner = {
-      runCommand: jest.fn(),
+      runCommand: jest
+        .fn()
+        .mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 }),
       spawnInteractive: jest.fn(),
     };
     useCase = new RevertOrphanedPreparationUseCase(
@@ -227,11 +230,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
     await useCase.run({
@@ -244,8 +252,9 @@ describe('RevertOrphanedPreparationUseCase', () => {
     expect(mockIssueRepository.updateStatus.mock.calls[0][0]).toBe(mockProject);
     expect(mockIssueRepository.updateStatus.mock.calls[0][1]).toBe(stuckIssue);
     expect(mockIssueRepository.updateStatus.mock.calls[0][2]).toBe('1');
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(2);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][0]).toBe('sh');
+    expect(mockLocalCommandRunner.runCommand.mock.calls[1][0]).toBe('ps');
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][1]).toEqual([
       '-c',
       'pgrep -fa "claude-agent.*$1"',
@@ -264,11 +273,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -306,11 +320,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckPrIssue, stuckTaskIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -358,11 +377,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -398,11 +422,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -438,11 +467,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -478,11 +512,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -513,11 +552,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'agent-bot',
@@ -561,11 +605,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -598,11 +647,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'agent-bot',
@@ -638,11 +692,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'agent-bot',
@@ -679,11 +738,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'agent-bot',
@@ -725,11 +789,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'agent-bot',
@@ -765,11 +834,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'agent-bot',
@@ -804,11 +878,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     const namesReviewer = {
       author: 'bot',
       content: 'From: :robot: systems-analyst\n```json\n{"nextStep":null}\n```',
@@ -864,11 +943,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'bot',
@@ -922,11 +1006,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'agent-bot',
@@ -973,11 +1062,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'agent-bot',
@@ -1020,11 +1114,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -1062,11 +1161,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -1105,11 +1209,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -1143,11 +1252,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -1182,11 +1296,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -1221,11 +1340,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -1258,11 +1382,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -1296,11 +1425,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -1340,11 +1474,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -1376,11 +1515,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -1419,11 +1563,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -1456,11 +1605,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -1491,11 +1645,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
     await useCase.run({
@@ -1525,11 +1684,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [inFlightIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: 'claude-agent process found',
-      stderr: '',
-      exitCode: 0,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: 'claude-agent process found',
+              stderr: '',
+              exitCode: 0,
+            },
+    );
 
     await useCase.run({
       projectUrl: 'https://github.com/user/repo',
@@ -1557,11 +1721,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [preparationIssue, awaitingIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
     await useCase.run({
@@ -1570,8 +1739,9 @@ describe('RevertOrphanedPreparationUseCase', () => {
       thresholdForAutoReject: 3,
     });
 
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(2);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][0]).toBe('sh');
+    expect(mockLocalCommandRunner.runCommand.mock.calls[1][0]).toBe('ps');
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][1]).toEqual([
       '-c',
       'check $1',
@@ -1597,6 +1767,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
     });
     mockLocalCommandRunner.runCommand
       .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 })
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 })
       .mockResolvedValueOnce({
         stdout: 'found',
         stderr: '',
@@ -1661,11 +1832,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [preparationIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
 
     await useCase.run({
       projectUrl: 'https://github.com/user/repo',
@@ -1720,6 +1896,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
         stderr: '',
         exitCode: 0,
       })
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 })
       .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
@@ -1732,7 +1909,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
     });
 
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(3);
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(5);
     expect(mockLocalCommandRunner.runCommand.mock.calls[1]).toEqual([
       'sh',
       [
@@ -1752,6 +1929,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         '/home/user/logs-aw',
         'myorg_myrepo_42_*',
         '15',
+      ],
+    ]);
+    expect(mockLocalCommandRunner.runCommand.mock.calls[4]).toEqual([
+      'sh',
+      [
+        '-c',
+        'find "$1/" -maxdepth 1 -name "$2"',
+        '--',
+        '/home/user/logs-aw',
+        'myorg_myrepo_42_*',
       ],
     ]);
   });
@@ -1843,11 +2030,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [inFlightIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: 'claude-agent process found',
-      stderr: '',
-      exitCode: 0,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: 'claude-agent process found',
+              stderr: '',
+              exitCode: 0,
+            },
+    );
 
     await useCase.run({
       projectUrl: 'https://github.com/user/repo',
@@ -1872,11 +2064,10 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValueOnce({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 })
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 })
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
     await useCase.run({
@@ -1888,7 +2079,17 @@ describe('RevertOrphanedPreparationUseCase', () => {
     });
 
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(4);
+    expect(mockLocalCommandRunner.runCommand.mock.calls[3]).toEqual([
+      'sh',
+      [
+        '-c',
+        'find "$1/" -maxdepth 1 -name "$2"',
+        '--',
+        '/home/user/logs-aw',
+        'myorg_myrepo_42_*',
+      ],
+    ]);
   });
 
   it('should substitute {URL} placeholder with the issue URL in the check command', async () => {
@@ -1901,11 +2102,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [issue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 0,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 0,
+            },
+    );
 
     await useCase.run({
       projectUrl: 'https://github.com/user/repo',
@@ -1934,11 +2140,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [closedIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
 
     await useCase.run({
       projectUrl: 'https://github.com/user/repo',
@@ -1962,11 +2173,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [closedIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockRejectedValue(
       new GitHubRateLimitError(
         'HTTP 403 GitHub API primary rate limit exceeded',
@@ -1996,11 +2212,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [closedIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockRejectedValue(
       new Error('Failed to fetch comments from GitHub REST API: 404 Not Found'),
     );
@@ -2026,11 +2247,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -2065,6 +2291,67 @@ describe('RevertOrphanedPreparationUseCase', () => {
     );
   });
 
+  it('should return a signal-terminated dispatch to Awaiting Workspace without counting an orphan rejection', async () => {
+    const interruptedIssue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/10',
+      status: 'Preparation',
+      org: 'user',
+      repo: 'repo',
+      number: 10,
+    });
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [interruptedIssue],
+      cacheUsed: false,
+    });
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      {
+        author: 'bot',
+        content: 'Auto Status Check: REJECTED\n- ORPHANED_PREPARATION',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      {
+        author: 'bot',
+        content: 'Auto Status Check: REJECTED\n- ORPHANED_PREPARATION',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string, args: string[]) => {
+        if (program === 'sh' && args[1]?.includes('pgrep'))
+          return { stdout: '', stderr: '', exitCode: 1 };
+        if (program === 'grep') return { stdout: '', stderr: '', exitCode: 1 };
+        if (program === 'tail')
+          return {
+            stdout: 'Worker scope unit ended with exit code 143\n',
+            stderr: '',
+            exitCode: 0,
+          };
+        return {
+          stdout: '/home/user/logs-aw/user_repo_10_20261227_101814\n',
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+    );
+
+    await useCase.run({
+      projectUrl: 'https://github.com/user/repo',
+      preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
+      thresholdForAutoReject: 3,
+      awLogDirectoryPath: '/home/user/logs-aw',
+    });
+
+    expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+      mockProject,
+      interruptedIssue,
+      '1',
+    );
+    expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+  });
+
   it('should not escalate to Failed Preparation when the pre-existing REJECTED-comment count meets the rejection threshold but dependedIssueUrls is set, and should post an informational comment naming the dependency URL instead', async () => {
     const stuckIssue = createMockIssue({
       url: 'https://github.com/user/repo/issues/10',
@@ -2076,11 +2363,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -2126,11 +2418,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -2164,11 +2461,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -2215,11 +2517,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -2265,11 +2572,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'bot',
@@ -2315,11 +2627,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'agent-bot',
@@ -2494,11 +2811,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
               status: liveStatus,
             }),
       );
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
         comments,
       );
@@ -2641,11 +2963,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         }
         return createMockIssue({ url: issueUrl, status: 'Preparation' });
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
       const consoleErrorSpy = jest
         .spyOn(console, 'error')
@@ -2725,11 +3052,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
           agent: 'chore',
         }),
       );
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'bot',
@@ -2780,11 +3112,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'bot',
@@ -2820,11 +3157,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'bot',
@@ -2858,11 +3200,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'bot',
@@ -2903,11 +3250,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'bot',
@@ -2967,11 +3319,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
             agent: 'chore',
           }),
         );
-        mockLocalCommandRunner.runCommand.mockResolvedValue({
-          stdout: '',
-          stderr: '',
-          exitCode: 1,
-        });
+        mockLocalCommandRunner.runCommand.mockImplementation(
+          async (program: string) =>
+            program === 'ps'
+              ? { stdout: '', stderr: '', exitCode: 0 }
+              : {
+                  stdout: '',
+                  stderr: '',
+                  exitCode: 1,
+                },
+        );
         mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
           {
             author: 'bot',
@@ -3032,11 +3389,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
           agent: 'pr-reviewer',
         }),
       );
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'bot',
@@ -3081,11 +3443,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'bot',
@@ -3125,11 +3492,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'bot',
@@ -3190,11 +3562,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
           agent: 'chore',
         }),
       );
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'bot',
@@ -3233,11 +3610,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockRejectedValue(
       new Error('Failed to fetch comments from GitHub REST API: 404 Not Found'),
     );
@@ -3266,11 +3648,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockRejectedValue(
       buildGitHubCommentFetchHttpError(403),
     );
@@ -3295,11 +3682,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockRejectedValue(
       new GitHubRateLimitError(
         'HTTP 403 GitHub API primary rate limit exceeded',
@@ -3327,11 +3719,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockRejectedValue(
       new GitHubRateLimitError(
         'HTTP 403 GitHub API secondary rate limit exceeded',
@@ -3382,11 +3779,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'bot',
@@ -3446,11 +3848,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       const comments = [
         {
           author: 'bot',
@@ -3560,11 +3967,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [closedIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueRepository.get.mockResolvedValue(
         createMockIssue({
           url: 'https://github.com/user/repo/issues/10',
@@ -3598,11 +4010,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [stuckIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'bot',
@@ -3682,11 +4099,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       mockIssueRepository.get.mockImplementation(async (issueUrl: string) =>
         createMockIssue({ url: issueUrl, ...orphanIssueFields }),
       );
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
         scenario.comments,
       );
@@ -3877,11 +4299,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         mockIssueRepository.get.mockImplementation(async (issueUrl: string) =>
           createMockIssue({ url: issueUrl, ...closedOrphanIssueFields }),
         );
-        mockLocalCommandRunner.runCommand.mockResolvedValue({
-          stdout: '',
-          stderr: '',
-          exitCode: 1,
-        });
+        mockLocalCommandRunner.runCommand.mockImplementation(
+          async (program: string) =>
+            program === 'ps'
+              ? { stdout: '', stderr: '', exitCode: 0 }
+              : {
+                  stdout: '',
+                  stderr: '',
+                  exitCode: 1,
+                },
+        );
         mockIssueCommentRepository.getCommentsFromIssue.mockRejectedValue(
           commentReadError,
         );
@@ -4060,11 +4487,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [staleIssue, remainingIssue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockImplementation(
         async (issue) =>
           issue.url === staleIssue.url ? staleIssueComments : [],
@@ -4195,11 +4627,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: targetIssues,
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
       return useCase.run({
         projectUrl: 'https://github.com/user/repo',
@@ -4303,11 +4740,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
         issues: [issue],
         cacheUsed: false,
       });
-      mockLocalCommandRunner.runCommand.mockResolvedValue({
-        stdout: '',
-        stderr: '',
-        exitCode: 1,
-      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         {
           author: 'agent-bot',
@@ -4356,11 +4798,16 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [issue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockResolvedValue({
-      stdout: '',
-      stderr: '',
-      exitCode: 1,
-    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       {
         author: 'agent-bot',
@@ -4384,5 +4831,185 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issue,
       '4',
     );
+  });
+
+  describe('a Preparation issue with no claude worker process', () => {
+    const issueUrl = 'https://github.com/user/repo/issues/10';
+    const logDirectory = '/home/user/logs-aw';
+    const logFile = (timestamp: string) =>
+      `${logDirectory}/user_repo_10_${timestamp}.log`;
+    const refusedLine =
+      'CPU load average (58.74) above ceiling (nproc=12 x threshold=3); retry after 30 s; exiting without starting a worker';
+    const finishedLine = 'Claude command finished with exit code: 1';
+
+    const dispatchingRunner = (params: {
+      configuredCheckExitCode: number;
+      processTable: string;
+      logs: Record<string, string>;
+    }) => {
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        (program: string, args: string[]) => {
+          if (program === 'ps') {
+            return Promise.resolve({
+              stdout: params.processTable,
+              stderr: '',
+              exitCode: 0,
+            });
+          }
+          if (program === 'grep') {
+            const pattern = new RegExp(args[1]);
+            const path = args[2];
+            const matchingLines = params.logs[path]
+              .split('\n')
+              .filter((line) => line !== '' && pattern.test(line));
+            return Promise.resolve({
+              stdout:
+                matchingLines.length > 0 ? `${matchingLines.join('\n')}\n` : '',
+              stderr: '',
+              exitCode: matchingLines.length > 0 ? 0 : 1,
+            });
+          }
+          if (program === 'tail') {
+            const path = args[args.length - 1];
+            const lines = params.logs[path].split('\n').filter(Boolean);
+            return Promise.resolve({
+              stdout: `${lines[lines.length - 1]}\n`,
+              stderr: '',
+              exitCode: 0,
+            });
+          }
+          if (args[1].includes('find')) {
+            return Promise.resolve({
+              stdout: Object.keys(params.logs).join('\n'),
+              stderr: '',
+              exitCode: 0,
+            });
+          }
+          return Promise.resolve({
+            stdout: '',
+            stderr: '',
+            exitCode: params.configuredCheckExitCode,
+          });
+        },
+      );
+    };
+
+    const runWithStuckIssue = async (
+      comments: Comment[],
+      thresholdForAutoReject: number,
+    ) => {
+      const stuckIssue = createMockIssue({
+        url: issueUrl,
+        status: 'Preparation',
+      });
+      mockIssueRepository.getAllIssues.mockResolvedValue({
+        project: mockProject,
+        issues: [stuckIssue],
+        cacheUsed: false,
+      });
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+        comments,
+      );
+      await useCase.run({
+        projectUrl: 'https://github.com/user/repo',
+        preparationProcessCheckCommand: 'pgrep -fa "Take ownership of {URL}"',
+        thresholdForAutoReject,
+        awLogDirectoryPath: logDirectory,
+        awLogStaleThresholdMinutes: 30,
+      });
+    };
+
+    it('leaves the issue in Preparation and writes no rejection while an aw launcher for the issue is alive waiting for admission', async () => {
+      dispatchingRunner({
+        configuredCheckExitCode: 1,
+        processTable: `/bin/bash /home/user/git/secretary/machine/sk/aw ${issueUrl} general claude-opus-5-6\n`,
+        logs: {
+          [logFile('20261227_101814')]: `Dispatch started\n${refusedLine}\n`,
+        },
+      });
+
+      await runWithStuckIssue([], 3);
+
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+    });
+
+    it('reverts to Awaiting Workspace without writing any rejection when the newest launch of the issue was refused', async () => {
+      dispatchingRunner({
+        configuredCheckExitCode: 1,
+        processTable: '',
+        logs: {
+          [logFile('20261227_101814')]: `Dispatch started\n${refusedLine}\n`,
+        },
+      });
+
+      await runWithStuckIssue([], 3);
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.updateStatus.mock.calls[0][2]).toBe('1');
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+    });
+
+    it('advances a finished-and-reported issue after its newest launch was refused', async () => {
+      dispatchingRunner({
+        configuredCheckExitCode: 1,
+        processTable: '',
+        logs: {
+          [logFile('20261227_101814')]: `Dispatch started\n${refusedLine}\n`,
+        },
+      });
+      mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([
+        createPassingPr(),
+      ]);
+
+      await runWithStuckIssue(
+        [
+          {
+            author: 'bot',
+            content: '```json\n{"nextStep": null}\n```',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        ],
+        3,
+      );
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ url: issueUrl }),
+        '4',
+      );
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+    });
+
+    it('still moves a real orphan to Failed Preparation at the threshold when its newest launch ended with a finished worker', async () => {
+      dispatchingRunner({
+        configuredCheckExitCode: 1,
+        processTable: '',
+        logs: {
+          [logFile('20261227_083111')]: `Dispatch started\n${finishedLine}\n`,
+        },
+      });
+      const priorRejection = (content: string): Comment => ({
+        author: 'umino-bot',
+        content,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      await runWithStuckIssue(
+        [
+          priorRejection('Auto Status Check: REJECTED\n- ORPHANED_PREPARATION'),
+          priorRejection('Auto Status Check: REJECTED\n- ORPHANED_PREPARATION'),
+        ],
+        3,
+      );
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ url: issueUrl }),
+        '5',
+      );
+    });
   });
 });

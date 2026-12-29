@@ -23,6 +23,16 @@ describe('parseInboundIngestConfig', () => {
       stateFilePath: '/var/lib/example/inbound-state.json',
       triageModel: 'claude-haiku-5-5',
       projects: [validProject],
+      counterpartyKeyRules: {
+        serviceDomains: [],
+        portalRelayDomains: [],
+        dealNumberSubjectPatterns: [],
+        dealNumberTextPattern: null,
+        dealCodePattern: null,
+        platformRoomNoticeSubjectPattern: null,
+        platformRoomIdTextPattern: null,
+        platformRoomIdBodyPattern: null,
+      },
     });
   });
 
@@ -47,6 +57,89 @@ describe('parseInboundIngestConfig', () => {
         ],
       }),
     ).toThrow('inboundMessageIngest.projects[0].projectUrl');
+  });
+
+  it('defaults absent counterparty key rules to the empty value', () => {
+    expect(parseInboundIngestConfig(validRaw).counterpartyKeyRules).toEqual({
+      serviceDomains: [],
+      portalRelayDomains: [],
+      dealNumberSubjectPatterns: [],
+      dealNumberTextPattern: null,
+      dealCodePattern: null,
+      platformRoomNoticeSubjectPattern: null,
+      platformRoomIdTextPattern: null,
+      platformRoomIdBodyPattern: null,
+    });
+  });
+
+  it('parses every counterparty key rule field', () => {
+    expect(
+      parseInboundIngestConfig({
+        ...validRaw,
+        counterpartyKeyRules: {
+          serviceDomains: ['service-a.example'],
+          portalRelayDomains: ['portal-relay.example'],
+          dealNumberSubjectPatterns: ['案件No\\.?\\s*(\\d+)'],
+          dealNumberTextPattern:
+            '(?:売り案件\\s*No\\.?|案件\\s*No\\.?)\\s*(\\d+)',
+          dealCodePattern: '(?<![A-Za-z0-9])[A-Z]{2,4}\\d{5,8}',
+          platformRoomNoticeSubjectPattern:
+            '^【SERVICE-B】.*交渉ルームに新着メッセージがあります$',
+          platformRoomIdTextPattern:
+            '(?:交渉ルーム|トークルーム|ルーム)\\s*(?:ID\\s*[:：]?\\s*)?([A-Z]\\d{5,8})',
+          platformRoomIdBodyPattern: 'ルーム\\s*([A-Z]\\d{5,8})',
+        },
+      }),
+    ).toEqual({
+      stateFilePath: '/var/lib/example/inbound-state.json',
+      triageModel: 'claude-haiku-5-5',
+      projects: [validProject],
+      counterpartyKeyRules: {
+        serviceDomains: ['service-a.example'],
+        portalRelayDomains: ['portal-relay.example'],
+        dealNumberSubjectPatterns: [/案件No\.?\s*(\d+)/],
+        dealNumberTextPattern: /(?:売り案件\s*No\.?|案件\s*No\.?)\s*(\d+)/g,
+        dealCodePattern: /(?<![A-Za-z0-9])[A-Z]{2,4}\d{5,8}/,
+        platformRoomNoticeSubjectPattern:
+          /^【SERVICE-B】.*交渉ルームに新着メッセージがあります$/,
+        platformRoomIdTextPattern:
+          /(?:交渉ルーム|トークルーム|ルーム)\s*(?:ID\s*[:：]?\s*)?([A-Z]\d{5,8})/g,
+        platformRoomIdBodyPattern: /ルーム\s*([A-Z]\d{5,8})/,
+      },
+    });
+  });
+
+  it.each([
+    'dealNumberSubjectPatterns',
+    'dealNumberTextPattern',
+    'dealCodePattern',
+    'platformRoomNoticeSubjectPattern',
+    'platformRoomIdTextPattern',
+    'platformRoomIdBodyPattern',
+  ])('rejects an invalid regex source for %s with its full path', (key) => {
+    expect(() =>
+      parseInboundIngestConfig({
+        ...validRaw,
+        counterpartyKeyRules: {
+          [key]: key === 'dealNumberSubjectPatterns' ? ['['] : '[',
+        },
+      }),
+    ).toThrow(
+      `inboundMessageIngest.counterpartyKeyRules.${key} must be a valid regular expression`,
+    );
+  });
+
+  it.each([
+    'serviceDomains',
+    'portalRelayDomains',
+    'dealNumberSubjectPatterns',
+  ])('rejects a non-string counterparty rule item in %s', (key) => {
+    expect(() =>
+      parseInboundIngestConfig({
+        ...validRaw,
+        counterpartyKeyRules: { [key]: ['service-a.example', 1] },
+      }),
+    ).toThrow(`inboundMessageIngest.counterpartyKeyRules.${key}`);
   });
 
   it('omits the work-need gate when its section is absent', () => {

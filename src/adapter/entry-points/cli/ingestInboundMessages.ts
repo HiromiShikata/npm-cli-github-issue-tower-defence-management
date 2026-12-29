@@ -139,6 +139,7 @@ export const ingestInboundMessages = async (
   );
   const messages = parseInboundMessages(messagesDocument);
   const useCase = new ProcessInboundMessagesUseCase({
+    counterpartyKeyRules: config.counterpartyKeyRules,
     triageRepository: new ClaudeCliInboundTriageRepository(
       commandRunner,
       new OauthTokenSelectForTriage(tokenListJsonPath),

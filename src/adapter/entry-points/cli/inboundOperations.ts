@@ -729,6 +729,7 @@ export const runIngestSlackInboundMessages = async (
     reservationState = nextState.recentNewTaskCreatedAtIso;
   };
   const result = await new ProcessInboundMessagesUseCase({
+    counterpartyKeyRules: config.ingest.counterpartyKeyRules,
     triageRepository: new ClaudeCliInboundTriageRepository(
       deps.commandRunner,
       new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),

@@ -144,6 +144,10 @@ import {
   isRoleSenderAddress,
   type CounterpartyRecordTask,
 } from '../services/inboundMessage/inboundCounterpartyKey';
+import {
+  EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+  type InboundCounterpartyKeyRules,
+} from '../entities/inboundMessage/InboundCounterpartyKeyRules';
 
 type InboundMessageLock = {
   release: () => void;
@@ -277,6 +281,7 @@ export type ProcessInboundMessagesDependencies = {
   errorSink?: (error: unknown) => void;
   ownerReplyTask?: { bodyNote: string };
   ownMailboxDomains?: readonly string[];
+  counterpartyKeyRules?: InboundCounterpartyKeyRules;
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
   threadIdOfRfcMessageId: (rfcMessageId: string) => Promise<string | null>;
   workNeedGate?: {
@@ -400,6 +405,7 @@ export type ProcessInboundMessagesInput = {
   ownerSenderIds?: readonly string[];
   ownDomains?: readonly string[];
   ownMailboxDomains?: readonly string[];
+  counterpartyKeyRules?: InboundCounterpartyKeyRules;
   pendingRetryMessageKeys?: ReadonlySet<string>;
   onBeforeProcessedMark?: (
     messageKey: string,
@@ -668,6 +674,9 @@ export class ProcessInboundMessagesUseCase {
                     input.ownDomains ??
                     this.dependencies.ownMailboxDomains ??
                     [],
+                  input.counterpartyKeyRules ??
+                    this.dependencies.counterpartyKeyRules ??
+                    EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
                 );
                 const distinctNames =
                   await this.appendDistinctiveNameCandidates(
@@ -1090,6 +1099,9 @@ export class ProcessInboundMessagesUseCase {
                     input.ownDomains ??
                     this.dependencies.ownMailboxDomains ??
                     [],
+                  input.counterpartyKeyRules ??
+                    this.dependencies.counterpartyKeyRules ??
+                    EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
                 );
                 const distinctNames =
                   await this.appendDistinctiveNameCandidates(
@@ -1799,6 +1811,7 @@ export class ProcessInboundMessagesUseCase {
     message: InboundMessage,
     project: InboundIngestProjectConfig,
     ownMailboxDomains: readonly string[],
+    counterpartyKeyRules: InboundCounterpartyKeyRules,
   ): Promise<InboundCandidateResult> {
     const terms = candidateSearchTermsOf(message);
     const isCallNotice = isCallNoticeInboundMessage(message);
@@ -1857,6 +1870,7 @@ export class ProcessInboundMessagesUseCase {
     const counterpartyKeys = counterpartyKeysOfInboundMessage(
       message,
       ownMailboxDomains,
+      counterpartyKeyRules,
     );
     const counterpartyTasks: CounterpartyRecordTask[] =
       counterpartyKeys.length > 0 &&
@@ -1869,6 +1883,7 @@ export class ProcessInboundMessagesUseCase {
             },
             counterpartyKeys,
             ownMailboxDomains,
+            counterpartyKeyRules,
           )
         : [];
     const recordedCounterpartyTasks = counterpartyTasks.filter(
@@ -1879,8 +1894,11 @@ export class ProcessInboundMessagesUseCase {
         (task) =>
           task.recordedCounterpartyKeys === undefined &&
           (task.body === undefined ||
-            counterpartyKeysInRecordText(task.body, ownMailboxDomains).length >
-              0),
+            counterpartyKeysInRecordText(
+              task.body,
+              ownMailboxDomains,
+              counterpartyKeyRules,
+            ).length > 0),
       )
       .map((task) => task.issueUrl);
     const hasRegularRecordedCounterpartyTask = recordedCounterpartyTasks.some(
@@ -1904,6 +1922,7 @@ export class ProcessInboundMessagesUseCase {
           message,
           ownerSelectableRecordedCounterpartyTasks,
           ownMailboxDomains,
+          counterpartyKeyRules,
         ),
       ]),
     ].sort();
@@ -1911,6 +1930,7 @@ export class ProcessInboundMessagesUseCase {
       message,
       recordedCounterpartyTasks,
       ownMailboxDomains,
+      counterpartyKeyRules,
     );
     const rankedCounterpartyIssueUrls = new Set(
       rankedCounterpartyRecords.map((candidate) => candidate.issueUrl),
@@ -2647,6 +2667,7 @@ export class ProcessInboundMessagesUseCase {
             message,
             candidateTaskText,
             ownMailboxDomains,
+            counterpartyKeyRules,
           )
         ) {
           gatedTasks.push(task);
@@ -2662,6 +2683,7 @@ export class ProcessInboundMessagesUseCase {
             message,
             taskText,
             ownMailboxDomains,
+            counterpartyKeyRules,
           )
         )
           gatedTasks.push(task);

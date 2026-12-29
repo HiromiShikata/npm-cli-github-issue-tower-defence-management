@@ -9,6 +9,7 @@ import type {
   CounterpartyRecordTask,
 } from '../../services/inboundMessage/inboundCounterpartyKey';
 import type { InboundTaskText } from '../../entities/inboundMessage/InboundTaskText';
+import type { InboundCounterpartyKeyRules } from '../../entities/inboundMessage/InboundCounterpartyKeyRules';
 
 export type InboundTaskSearchScope = {
   taskRepository: string;
@@ -57,6 +58,7 @@ export interface InboundTaskRepository {
     searchScope: InboundTaskSearchScope,
     keys: readonly CounterpartyKey[],
     ownDomains: readonly string[],
+    rules: InboundCounterpartyKeyRules,
   ): Promise<CounterpartyRecordTask[]>;
   searchOpenTasksMentioningSentMessages?(
     searchScope: InboundTaskSearchScope,

@@ -3,6 +3,10 @@ import type {
   ServerOperationSubmitInput,
 } from '../../usecase/adapter-interface/serverGateway';
 import {
+  ServerGatewayContractError,
+  ServerOperationUnsupportedKindError,
+} from '../../usecase/adapter-interface/serverGateway';
+import {
   httpServerChangeDtoSchema,
   httpServerSnapshotBodySchema,
   mapHttpServerProjectDto,
@@ -10,12 +14,7 @@ import {
   mapHttpServerStoryDto,
 } from './httpServerGatewayDto';
 
-export class ServerGatewayContractError extends Error {
-  public constructor(message: string) {
-    super(message);
-    this.name = 'ServerGatewayContractError';
-  }
-}
+export { ServerGatewayContractError };
 
 type HttpServerGatewayDependencies = { baseUrl: string; fetch: typeof fetch };
 
@@ -214,6 +213,14 @@ export const createHttpServerGateway = ({
       }
       throw new ServerGatewayContractError(
         'Invalid operation rejection response',
+      );
+    }
+    if (response.status === 501) {
+      const body = await readJsonContract(response);
+      if (isRecord(body) && body.kind === 'unsupportedKind')
+        throw new ServerOperationUnsupportedKindError();
+      throw new ServerGatewayContractError(
+        'Invalid unsupported operation response',
       );
     }
     if (response.status === 200) {

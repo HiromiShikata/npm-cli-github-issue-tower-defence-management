@@ -301,6 +301,7 @@ type NotifyFinishedSessionEndFlags = {
   promptTooLongOnResume: boolean | null;
   moveToFailedPreparation: boolean | null;
   turnNotCompleted: boolean | null;
+  sessionTerminatedBySignal: boolean | null;
 };
 
 const notifyFinishedSessionEndFlagsResolve = async (
@@ -312,6 +313,7 @@ const notifyFinishedSessionEndFlagsResolve = async (
     promptTooLongOnResume: options.promptTooLongOnResume ?? null,
     moveToFailedPreparation: options.moveToFailedPreparation ?? null,
     turnNotCompleted: null,
+    sessionTerminatedBySignal: null,
   };
   if (options.sessionLogFilePath === undefined) {
     return explicitSessionEndFlags;
@@ -348,6 +350,8 @@ const notifyFinishedSessionEndFlagsResolve = async (
     turnNotCompleted: workerSessionEndClassification.turnNotCompleted
       ? true
       : explicitSessionEndFlags.turnNotCompleted,
+    sessionTerminatedBySignal:
+      workerSessionEndClassification.terminatedBySignal,
   };
 };
 
@@ -1259,6 +1263,8 @@ program
             promptTooLongOnResume: sessionEndFlags.promptTooLongOnResume,
             moveToFailedPreparation: sessionEndFlags.moveToFailedPreparation,
             sessionEndedWithoutCompletingTurn: sessionEndFlags.turnNotCompleted,
+            sessionTerminatedBySignal:
+              sessionEndFlags.sessionTerminatedBySignal,
             tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
             projectName: config.projectName ?? null,
             dispatchStartedAt,

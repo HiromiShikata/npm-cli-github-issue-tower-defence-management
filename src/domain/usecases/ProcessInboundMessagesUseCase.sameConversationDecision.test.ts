@@ -318,10 +318,10 @@ describe('ProcessInboundMessagesUseCase same-conversation decision', () => {
       message: message({
         messageId: 'transaction',
         conversationId: 'different-thread',
-        body: '案件番号は104220です。',
+        body: '案件番号は80012です。',
       }),
       judgement: { category: 'record', candidateIssueUrl: issueUrl },
-      task: openTask('案件No 104220'),
+      task: openTask('案件No 80012'),
     });
 
     const prompt = result.runTriage.mock.calls[0]?.[0].prompt ?? '';

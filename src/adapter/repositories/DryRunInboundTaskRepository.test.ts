@@ -1,6 +1,50 @@
 import { DryRunInboundTaskRepository } from './DryRunInboundTaskRepository';
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 describe('DryRunInboundTaskRepository', () => {
+  it('forwards counterparty rules to the observable counterparty search', async () => {
+    const rules = {
+      serviceDomains: ['service-a.example'],
+      portalRelayDomains: ['portal-relay.example'],
+      dealNumberSubjectPatterns: [/^Deal No\. (\d+)$/],
+      dealNumberTextPattern: null,
+      dealCodePattern: null,
+      platformRoomNoticeSubjectPattern: null,
+      platformRoomIdTextPattern: null,
+      platformRoomIdBodyPattern: null,
+    };
+    const reader: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      searchOpenTasksRecordingCounterpartyKeys: jest.fn(
+        async (_repository, _keys, _ownDomains, forwardedRules) =>
+          forwardedRules.serviceDomains.includes('service-a.example')
+            ? [{ issueUrl: 'dry-run://counterparty', title: 'Deal No. 42' }]
+            : [],
+      ),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const repository = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+
+    await expect(
+      repository.searchOpenTasksRecordingCounterpartyKeys(
+        {
+          taskRepository: 'example-owner/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
+        [{ kind: 'platformDealNumber', value: '42' }],
+        ['example.com'],
+        rules,
+      ),
+    ).resolves.toEqual([
+      { issueUrl: 'dry-run://counterparty', title: 'Deal No. 42' },
+    ]);
+  });
+
   it('delegates sender searches and returns the reader candidates', async () => {
     const candidates = [
       {

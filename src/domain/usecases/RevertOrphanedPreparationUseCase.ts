@@ -36,6 +36,8 @@ import {
 } from '../services/commentCreateWithDedupRetry';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { isOrphanedWorkerProcess } from './isOrphanedWorkerProcess';
+import { isRefusedLaunchAttempt } from './isRefusedLaunchAttempt';
+import { isSignalTerminatedSession } from './isSignalTerminatedSession';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 
 const ORPHANED_PREPARATION_REJECTION_DETAIL = 'ORPHANED_PREPARATION';
@@ -190,6 +192,36 @@ export class RevertOrphanedPreparationUseCase {
           'orphaned preparation',
         );
         if (!isStillInPreparation) {
+          continue;
+        }
+        if (
+          outcome === 'reject' &&
+          (await isSignalTerminatedSession(
+            issue,
+            this.localCommandRunner,
+            params.awLogDirectoryPath ?? null,
+          ))
+        ) {
+          await this.issueRepository.updateStatus(
+            project,
+            issue,
+            awaitingWorkspaceStatusOption.id,
+          );
+          continue;
+        }
+        if (
+          outcome === 'reject' &&
+          (await isRefusedLaunchAttempt(
+            issue,
+            this.localCommandRunner,
+            params.awLogDirectoryPath ?? null,
+          ))
+        ) {
+          await this.issueRepository.updateStatus(
+            project,
+            issue,
+            awaitingWorkspaceStatusOption.id,
+          );
           continue;
         }
         const isTrustedAuthor = (author: string) =>
