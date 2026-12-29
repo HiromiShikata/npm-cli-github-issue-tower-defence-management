@@ -9,14 +9,19 @@ import {
 import { AGENT_COMMENT_WAKE_COMMENT_HEAD } from './dependencyNotificationCommentHeads';
 import { IssueCommentRepository } from './adapter-interfaces/IssueCommentRepository';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
-import { RecentlyUpdatedAgentCommentWakeUseCase } from './RecentlyUpdatedAgentCommentWakeUseCase';
+import {
+  RecentComment,
+  RecentlyUpdatedAgentCommentWakeUseCase,
+} from './RecentlyUpdatedAgentCommentWakeUseCase';
 
 const OWNER_LOGIN = 'example-owner';
+const REPOSITORY = 'example-org/example-repo';
+const OTHER_REPOSITORY = 'example-org/other-repo';
 const ISSUE_URL = 'https://github.com/example-org/example-repo/issues/1';
-const OTHER_ISSUE_URL = 'https://github.com/example-org/example-repo/issues/2';
+const OTHER_ISSUE_URL = 'https://github.com/example-org/other-repo/issues/7';
 const AWAITING_WORKSPACE_OPTION_ID = 'awaiting-workspace-option-id';
+const NOW_MS = Date.parse('2026-12-29T02:00:00Z');
 const STATUS_ENTERED_AT = new Date('2026-12-29T01:00:00Z');
-const SINCE_ISO = '2026-12-29T01:59:00.000Z';
 
 const option = (id: string, name: string): FieldOption => ({
   id,
@@ -49,7 +54,7 @@ const projectOf = (): Project => ({
 });
 
 const issueOf = (url: string, overrides: Partial<Issue> = {}): Issue => ({
-  nameWithOwner: 'example-org/example-repo',
+  nameWithOwner: REPOSITORY,
   number: Number(url.split('/').at(-1)),
   title: 'Ordinary task',
   state: 'OPEN',
@@ -64,7 +69,7 @@ const issueOf = (url: string, overrides: Partial<Issue> = {}): Issue => ({
   assignees: [],
   labels: [],
   org: 'example-org',
-  repo: 'example-repo',
+  repo: url.split('/')[4],
   body: '',
   itemId: `item-${url.split('/').at(-1)}`,
   isPr: false,
@@ -88,26 +93,26 @@ const agentComment = (id: number, createdAt: Date): Comment => ({
   updatedAt: createdAt,
 });
 
-type Harness = {
-  useCase: RecentlyUpdatedAgentCommentWakeUseCase;
-  urlsBySince: string[];
-  createdComments: { issueUrl: string; body: string }[];
-  statusWrites: string[];
-  getIssueByUrl: jest.Mock;
-  search: { error: Error | null };
-};
+const recentCommentOf = (
+  issueUrl: string,
+  secondsAgo: number,
+): RecentComment => ({
+  issueUrl,
+  updatedAt: new Date(NOW_MS - secondsAgo * 1000),
+});
 
 const harnessOf = (params: {
-  searchedUrls: string[];
   issues: Issue[];
-  comments: Record<string, Comment[]>;
-}): Harness => {
+  recentByRepository: Record<string, RecentComment[] | null | Error>;
+  comments?: Record<string, Comment[]>;
+  hasCache?: boolean;
+}) => {
   const issues = new Map(params.issues.map((issue) => [issue.url, issue]));
-  const comments = new Map(Object.entries(params.comments));
-  const urlsBySince: string[] = [];
+  const comments = new Map(Object.entries(params.comments ?? {}));
+  const listedRepositories: string[] = [];
   const createdComments: { issueUrl: string; body: string }[] = [];
   const statusWrites: string[] = [];
-  const search: { error: Error | null } = { error: null };
+  const logErrors: string[] = [];
   const getIssueByUrl = jest.fn(async (url: string) => issues.get(url) ?? null);
   const issueRepository: Pick<
     IssueRepository,
@@ -141,122 +146,148 @@ const harnessOf = (params: {
       const existing = comments.get(issue.url) ?? [];
       comments.set(issue.url, [
         ...existing,
-        agentComment(existing.length + 1000, new Date()),
+        agentComment(existing.length + 1000, new Date(NOW_MS)),
       ]);
     }),
   };
   const useCase = new RecentlyUpdatedAgentCommentWakeUseCase({
-    listRecentlyCommentedIssueUrls: async (sinceIso: string) => {
-      urlsBySince.push(sinceIso);
-      if (search.error !== null) throw search.error;
-      return params.searchedUrls;
+    readBoard: async () =>
+      params.hasCache === false
+        ? null
+        : { project: projectOf(), issues: [...issues.values()] },
+    listRecentComments: async (repository: string) => {
+      listedRepositories.push(repository);
+      const recent = params.recentByRepository[repository];
+      if (recent instanceof Error) throw recent;
+      return recent ?? null;
     },
-    projectOf: async () => projectOf(),
     allowedIssueAuthors: [OWNER_LOGIN],
     issueRepository,
     issueCommentRepository,
+    logError: (message) => logErrors.push(message),
+    nowMs: () => NOW_MS,
   });
   return {
     useCase,
-    urlsBySince,
+    listedRepositories,
     createdComments,
     statusWrites,
+    logErrors,
     getIssueByUrl,
-    search,
   };
 };
 
 describe('RecentlyUpdatedAgentCommentWakeUseCase', () => {
-  test('reads only the issues the search returned, not the whole board', async () => {
+  test('lists only the repositories that have an open item in a target status', async () => {
     const harness = harnessOf({
-      searchedUrls: [ISSUE_URL],
-      issues: [issueOf(ISSUE_URL), issueOf(OTHER_ISSUE_URL)],
-      comments: {
-        [ISSUE_URL]: [agentComment(1, new Date('2026-12-29T01:30:00Z'))],
-      },
+      issues: [
+        issueOf(ISSUE_URL),
+        issueOf(OTHER_ISSUE_URL, {
+          nameWithOwner: OTHER_REPOSITORY,
+          isClosed: true,
+        }),
+        issueOf('https://github.com/example-org/third-repo/issues/3', {
+          nameWithOwner: 'example-org/third-repo',
+          status: 'In Tmux by human',
+        }),
+      ],
+      recentByRepository: {},
     });
-    await harness.useCase.run(SINCE_ISO);
-    expect(harness.urlsBySince).toEqual([SINCE_ISO]);
-    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(1);
-    expect(harness.getIssueByUrl).toHaveBeenCalledWith(ISSUE_URL, {
-      bypassCache: true,
-    });
+    await harness.useCase.run();
+    expect(harness.listedRepositories).toEqual([REPOSITORY]);
   });
 
-  test('moves an item in Awaiting Owner after an agent comment, with a reason comment', async () => {
-    const triggerTime = new Date('2026-12-29T01:30:00Z');
+  test('a 304 response wakes nothing', async () => {
     const harness = harnessOf({
-      searchedUrls: [ISSUE_URL],
       issues: [issueOf(ISSUE_URL)],
-      comments: { [ISSUE_URL]: [agentComment(7, triggerTime)] },
+      recentByRepository: { [REPOSITORY]: null },
     });
-    await harness.useCase.run(SINCE_ISO);
-    expect(harness.statusWrites).toEqual([ISSUE_URL]);
-    expect(harness.createdComments).toHaveLength(1);
-    expect(harness.createdComments[0].body).toContain(
-      AGENT_COMMENT_WAKE_COMMENT_HEAD,
-    );
-    expect(harness.createdComments[0].body).toContain(
-      `${ISSUE_URL}#issuecomment-7`,
-    );
-  });
-
-  test('does not write a second reason comment when run again for the same trigger', async () => {
-    const harness = harnessOf({
-      searchedUrls: [ISSUE_URL],
-      issues: [issueOf(ISSUE_URL)],
-      comments: {
-        [ISSUE_URL]: [agentComment(7, new Date('2026-12-29T01:30:00Z'))],
-      },
-    });
-    await harness.useCase.run(SINCE_ISO);
-    await harness.useCase.run(SINCE_ISO);
-    expect(harness.createdComments).toHaveLength(1);
-    expect(harness.statusWrites).toHaveLength(1);
-  });
-
-  test('does nothing when the search returns no issue', async () => {
-    const harness = harnessOf({ searchedUrls: [], issues: [], comments: {} });
-    await harness.useCase.run(SINCE_ISO);
+    await harness.useCase.run();
     expect(harness.getIssueByUrl).not.toHaveBeenCalled();
     expect(harness.statusWrites).toEqual([]);
   });
 
-  test('an item in In Tmux by human is not woken', async () => {
+  test('wakes an item in another repository of the board after an agent comment', async () => {
     const harness = harnessOf({
-      searchedUrls: [ISSUE_URL],
-      issues: [issueOf(ISSUE_URL, { status: 'In Tmux by human' })],
+      issues: [
+        issueOf(ISSUE_URL),
+        issueOf(OTHER_ISSUE_URL, { nameWithOwner: OTHER_REPOSITORY }),
+      ],
+      recentByRepository: {
+        [REPOSITORY]: [],
+        [OTHER_REPOSITORY]: [recentCommentOf(OTHER_ISSUE_URL, 30)],
+      },
       comments: {
-        [ISSUE_URL]: [agentComment(7, new Date('2026-12-29T01:30:00Z'))],
+        [OTHER_ISSUE_URL]: [agentComment(7, new Date(NOW_MS - 30_000))],
       },
     });
-    await harness.useCase.run(SINCE_ISO);
-    expect(harness.statusWrites).toEqual([]);
-    expect(harness.createdComments).toEqual([]);
+    await harness.useCase.run();
+    expect(harness.statusWrites).toEqual([OTHER_ISSUE_URL]);
+    expect(harness.createdComments[0].body).toContain(
+      AGENT_COMMENT_WAKE_COMMENT_HEAD,
+    );
   });
 
   test('a meeting-titled issue is woken by an agent comment like any other issue', async () => {
     const harness = harnessOf({
-      searchedUrls: [ISSUE_URL],
       issues: [
         issueOf(ISSUE_URL, {
           title: '相手との面談の準備と記録: 初回',
           status: TODO_STATUS_NAME,
         }),
       ],
-      comments: {
-        [ISSUE_URL]: [agentComment(9, new Date('2026-12-29T01:30:00Z'))],
+      recentByRepository: {
+        [REPOSITORY]: [recentCommentOf(ISSUE_URL, 30)],
       },
+      comments: { [ISSUE_URL]: [agentComment(9, new Date(NOW_MS - 30_000))] },
     });
-    await harness.useCase.run(SINCE_ISO);
+    await harness.useCase.run();
     expect(harness.statusWrites).toEqual([ISSUE_URL]);
   });
 
-  test('a failing search surfaces as a rejection', async () => {
-    const harness = harnessOf({ searchedUrls: [], issues: [], comments: {} });
-    harness.search.error = new Error('search rate limited');
-    await expect(harness.useCase.run(SINCE_ISO)).rejects.toThrow(
-      'search rate limited',
-    );
+  test('a comment older than the lookback window on the first cycle does not wake', async () => {
+    const harness = harnessOf({
+      issues: [issueOf(ISSUE_URL)],
+      recentByRepository: {
+        [REPOSITORY]: [recentCommentOf(ISSUE_URL, 10 * 60)],
+      },
+      comments: {
+        [ISSUE_URL]: [agentComment(7, new Date(NOW_MS - 10 * 60 * 1000))],
+      },
+    });
+    await harness.useCase.run();
+    expect(harness.statusWrites).toEqual([]);
+  });
+
+  test('one failing repository is logged and does not stop the others', async () => {
+    const harness = harnessOf({
+      issues: [
+        issueOf(ISSUE_URL),
+        issueOf(OTHER_ISSUE_URL, { nameWithOwner: OTHER_REPOSITORY }),
+      ],
+      recentByRepository: {
+        [REPOSITORY]: new Error('HTTP 502'),
+        [OTHER_REPOSITORY]: [recentCommentOf(OTHER_ISSUE_URL, 30)],
+      },
+      comments: {
+        [OTHER_ISSUE_URL]: [agentComment(7, new Date(NOW_MS - 30_000))],
+      },
+    });
+    await harness.useCase.run();
+    expect(harness.logErrors).toHaveLength(1);
+    expect(harness.logErrors[0]).toContain(REPOSITORY);
+    expect(harness.logErrors[0]).toContain('HTTP 502');
+    expect(harness.statusWrites).toEqual([OTHER_ISSUE_URL]);
+  });
+
+  test('does not list anything when the board has no cache yet', async () => {
+    const harness = harnessOf({
+      issues: [issueOf(ISSUE_URL)],
+      recentByRepository: { [REPOSITORY]: [recentCommentOf(ISSUE_URL, 30)] },
+      hasCache: false,
+    });
+    await harness.useCase.run();
+    expect(harness.listedRepositories).toEqual([]);
+    expect(harness.statusWrites).toEqual([]);
   });
 });

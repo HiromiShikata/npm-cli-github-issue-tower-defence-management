@@ -3,12 +3,43 @@ import { Project } from '../entities/Project';
 import { IssueCommentRepository } from './adapter-interfaces/IssueCommentRepository';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { IssueAgentCommentWakeUseCase } from './IssueAgentCommentWakeUseCase';
+import { agentCommentWakeTargetStatusNamesOf } from './IssueAgentCommentWakeUseCase';
+
+export type RecentComment = { issueUrl: string; updatedAt: Date };
+
+export type WaitingBoard = { project: Project; issues: Issue[] };
+
+const LOOKBACK_MILLISECONDS = 5 * 60 * 1000;
+const OVERLAP_MILLISECONDS = 60 * 1000;
+
+export const waitingRepositoriesOf = (board: WaitingBoard): string[] => {
+  const targetStatuses = agentCommentWakeTargetStatusNamesOf(board.project);
+  return [
+    ...new Set(
+      board.issues
+        .filter(
+          (issue) =>
+            !issue.isClosed &&
+            !issue.isPr &&
+            targetStatuses.includes(issue.status ?? ''),
+        )
+        .map((issue) => issue.nameWithOwner),
+    ),
+  ];
+};
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 export class RecentlyUpdatedAgentCommentWakeUseCase {
+  private readonly watermarkMsByRepository = new Map<string, number>();
+
   constructor(
     readonly dependencies: {
-      listRecentlyCommentedIssueUrls: (sinceIso: string) => Promise<string[]>;
-      projectOf: () => Promise<Project>;
+      readBoard: () => Promise<WaitingBoard | null>;
+      listRecentComments: (
+        repository: string,
+      ) => Promise<RecentComment[] | null>;
       allowedIssueAuthors: string[] | null;
       issueRepository: Pick<
         IssueRepository,
@@ -22,16 +53,45 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
         IssueCommentRepository,
         'getCommentsFromIssue' | 'createComment'
       >;
+      logError: (message: string) => void;
+      nowMs: () => number;
     },
   ) {}
 
-  run = async (sinceIso: string): Promise<void> => {
-    const { issueRepository, issueCommentRepository } = this.dependencies;
-    const urls =
-      await this.dependencies.listRecentlyCommentedIssueUrls(sinceIso);
-    if (urls.length === 0) return;
+  run = async (): Promise<void> => {
+    const {
+      readBoard,
+      listRecentComments,
+      issueRepository,
+      issueCommentRepository,
+      logError,
+      nowMs,
+    } = this.dependencies;
+    const board = await readBoard();
+    if (board === null) return;
+    const startedMs = nowMs();
+    const issueUrls = new Set<string>();
+    for (const repository of waitingRepositoriesOf(board)) {
+      const sinceMs =
+        (this.watermarkMsByRepository.get(repository) ??
+          startedMs - LOOKBACK_MILLISECONDS) - OVERLAP_MILLISECONDS;
+      let comments: RecentComment[] | null;
+      try {
+        comments = await listRecentComments(repository);
+      } catch (error) {
+        logError(
+          `listing agent comment wake candidates of ${repository} failed: ${messageOf(error)}`,
+        );
+        continue;
+      }
+      this.watermarkMsByRepository.set(repository, startedMs);
+      for (const comment of comments ?? []) {
+        if (comment.updatedAt.getTime() >= sinceMs)
+          issueUrls.add(comment.issueUrl);
+      }
+    }
     const issues: Issue[] = [];
-    for (const url of urls) {
+    for (const url of issueUrls) {
       const issue = await issueRepository.getIssueByUrl(url, {
         bypassCache: true,
       });
@@ -42,7 +102,7 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
       issueRepository,
       issueCommentRepository,
     }).run({
-      project: await this.dependencies.projectOf(),
+      project: board.project,
       issues,
       allowedIssueAuthors: this.dependencies.allowedIssueAuthors,
     });

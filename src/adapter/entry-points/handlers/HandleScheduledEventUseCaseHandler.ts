@@ -116,6 +116,13 @@ import { ClosedStoryIssueReopenUseCase } from '../../../domain/usecases/ClosedSt
 import { ConflictedIssueRevertUseCase } from '../../../domain/usecases/ConflictedIssueRevertUseCase';
 import { OwnerRepliedIssueRevertUseCase } from '../../../domain/usecases/OwnerRepliedIssueRevertUseCase';
 import { IssueAgentCommentWakeUseCase } from '../../../domain/usecases/IssueAgentCommentWakeUseCase';
+import { RecentlyUpdatedAgentCommentWakeUseCase } from '../../../domain/usecases/RecentlyUpdatedAgentCommentWakeUseCase';
+import { GitHubRecentCommentListingRepository } from '../../repositories/GitHubRecentCommentListingRepository';
+import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
+import {
+  AGENT_COMMENT_WAKE_INTERVAL_MILLISECONDS,
+  startAgentCommentWakeLoop,
+} from './agentCommentWakeLoop';
 import { ClosedAwaitingOwnerIssueRevertUseCase } from '../../../domain/usecases/ClosedAwaitingOwnerIssueRevertUseCase';
 import { KyHttpRepository } from '../../repositories/KyHttpRepository';
 import { FileSystemKevReportWatermarkRepository } from '../../repositories/FileSystemKevReportWatermarkRepository';
@@ -185,8 +192,31 @@ export class HandleScheduledEventUseCaseHandler {
 
   handle = async (
     configFilePath: string,
-    _verbose: boolean,
+    verbose: boolean,
     inTmuxProjectOrderOverride: string[] | null = null,
+  ) => {
+    const agentCommentWakeStop: { current: (() => Promise<void>) | null } = {
+      current: null,
+    };
+    try {
+      return await this.handleScheduled(
+        configFilePath,
+        verbose,
+        inTmuxProjectOrderOverride,
+        (stop) => {
+          agentCommentWakeStop.current = stop;
+        },
+      );
+    } finally {
+      await agentCommentWakeStop.current?.();
+    }
+  };
+
+  private handleScheduled = async (
+    configFilePath: string,
+    _verbose: boolean,
+    inTmuxProjectOrderOverride: string[] | null,
+    onAgentCommentWakeStarted: (stop: () => Promise<void>) => void,
   ): Promise<{
     project: Project;
     issues: Issue[];
@@ -617,6 +647,50 @@ export class HandleScheduledEventUseCaseHandler {
     const issueCommentRepository = new GitHubIssueCommentRepository(
       input.credentials.bot.github.token,
       localStorageCacheRepository,
+    );
+    let projectIdLoad: Promise<string> | null = null;
+    const projectIdOf = (): Promise<string> => {
+      if (projectIdLoad === null) {
+        projectIdLoad = projectRepository
+          .findProjectIdByUrl(input.projectUrl)
+          .then((projectId) => {
+            if (projectId === null)
+              throw new Error(`project not found: ${input.projectUrl}`);
+            return projectId;
+          })
+          .catch((error: unknown) => {
+            projectIdLoad = null;
+            throw error;
+          });
+      }
+      return projectIdLoad;
+    };
+    const agentCommentWakeUseCase = new RecentlyUpdatedAgentCommentWakeUseCase({
+      readBoard: async () => {
+        const cached = await new ProjectIssuesCacheRepository(
+          localStorageCacheRepository,
+        ).read(await projectIdOf());
+        return cached === null
+          ? null
+          : { project: cached.project, issues: cached.issues };
+      },
+      listRecentComments: new GitHubRecentCommentListingRepository(
+        input.credentials.bot.github.token,
+      ).listRecentComments,
+      allowedIssueAuthors: normalizeAllowedIssueAuthors(
+        input.allowedIssueAuthors,
+      ),
+      issueRepository,
+      issueCommentRepository,
+      logError: (message) => console.error(message),
+      nowMs: () => Date.now(),
+    });
+    onAgentCommentWakeStarted(
+      startAgentCommentWakeLoop({
+        run: agentCommentWakeUseCase.run,
+        intervalMilliseconds: AGENT_COMMENT_WAKE_INTERVAL_MILLISECONDS,
+        logError: (message) => console.error(message),
+      }),
     );
     const setupTowerDefenceProjectUseCase = new SetupTowerDefenceProjectUseCase(
       projectRepository,

@@ -19,7 +19,9 @@ import {
 import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 
-const agentCommentWakeTargetStatusNamesOf = (project: Project): string[] => [
+export const agentCommentWakeTargetStatusNamesOf = (
+  project: Project,
+): string[] => [
   TODO_STATUS_NAME,
   AWAITING_OWNER_STATUS_NAME,
   ...(project.status.statuses.some(
