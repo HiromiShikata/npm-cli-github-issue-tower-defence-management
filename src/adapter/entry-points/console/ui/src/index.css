@@ -3926,11 +3926,6 @@ body {
   gap: 6px;
 }
 
-.console-story-list-row:not(:has(.console-story-overflow-menu)) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 58px;
-}
-
 .console-story-list-row-main {
   display: flex;
   align-items: center;
