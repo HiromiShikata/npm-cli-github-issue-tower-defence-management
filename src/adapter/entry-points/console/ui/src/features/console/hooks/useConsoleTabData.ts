@@ -639,8 +639,6 @@ export const useConsoleTabData = (
       prefetchChangedTabs(stored, changedTabs);
     };
 
-    // The stream opens a while after the first list response of this project, so
-    // the long-lived request leaves the network idle once the page has loaded.
     let streamOpenTimer: ReturnType<typeof setTimeout> | null = null;
     const streamController = new AbortController();
     const openListStream = (): void => {
