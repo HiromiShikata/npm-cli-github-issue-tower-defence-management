@@ -1,0 +1,174 @@
+import {
+  act,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from '@testing-library/react';
+import { useState } from 'react';
+import type { ConsoleStoryEntry } from '../../logic/types';
+import {
+  ConsoleStoryList,
+  type ConsoleStoryListProps,
+} from './ConsoleStoryList';
+
+const stories: ConsoleStoryEntry[] = ['Alpha', 'Bravo', 'Charlie'].map(
+  (storyName) => ({
+    storyName,
+    storyOptionId: storyName.toLowerCase(),
+    color: 'BLUE',
+    description: '',
+    openItemCount: 0,
+    storyViewUrl: null,
+    items: [],
+  }),
+);
+
+const baseProps: Omit<ConsoleStoryListProps, 'onReorderStory'> = {
+  stories,
+  isLoading: false,
+  error: null,
+  hideArchived: true,
+  showDone: false,
+  onCreateIssue: () => Promise.resolve(),
+  onAddStory: () => Promise.resolve(),
+  onSelectColor: () => undefined,
+  onToggleHideArchived: () => undefined,
+  hideTriggered: false,
+  hideEmptyStories: false,
+  onToggleHideTriggered: () => undefined,
+  onToggleHideEmptyStories: () => undefined,
+  onSortStoriesByColor: () => Promise.resolve(),
+  onDeleteStory: () => Promise.resolve(),
+  onRenameStory: () => Promise.resolve(),
+  onUpdateDescription: () => Promise.resolve(),
+  optimisticColors: {},
+  colorChangeInFlight: null,
+  colorErrors: {},
+  onOpenItem: () => undefined,
+  agentOptions: [],
+  statusFieldOptions: [],
+  hiddenRowFields: [],
+  onToggleRowField: () => undefined,
+  taskActions: {
+    onSetStory: () => Promise.resolve(),
+    onSetAgent: () => Promise.resolve(),
+    onSetStatus: () => Promise.resolve(),
+    onSetDependedIssueUrl: () => Promise.resolve(),
+    onSetNextActionDate: () => Promise.resolve(),
+    onSetNextActionHour: () => Promise.resolve(),
+  },
+};
+
+const rowNames = (container: HTMLElement): string[] =>
+  Array.from(
+    container.querySelectorAll<HTMLElement>('li.console-story-list-row'),
+  ).map((row) => row.querySelector('.console-storytag')?.textContent ?? '');
+
+const rowNamed = (container: HTMLElement, name: string): HTMLElement => {
+  const row = Array.from(
+    container.querySelectorAll<HTMLElement>('li.console-story-list-row'),
+  ).find((candidate) => candidate.textContent?.includes(name));
+  if (row === undefined) throw new Error(`Story row not found: ${name}`);
+  return row;
+};
+
+const paint = async (): Promise<void> => {
+  await act(async () => {
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => setTimeout(resolve, 0));
+    });
+  });
+};
+
+const PaintParent = ({ durableWrites }: { durableWrites: string[] }) => {
+  const [toast, setToast] = useState('');
+  return (
+    <>
+      <span>{toast}</span>
+      <ConsoleStoryList
+        {...baseProps}
+        onReorderStory={(storyOptionId, direction, targetStoryOptionId) => {
+          setToast(`Story moved ${direction}`);
+          durableWrites.push(
+            `${storyOptionId}:${direction}:${targetStoryOptionId}`,
+          );
+          return Promise.resolve();
+        }}
+      />
+    </>
+  );
+};
+
+describe('ConsoleStoryList reorder paint contract', () => {
+  it('updates the order before the parent toast and calls the durable writer in the click', async () => {
+    const durableWrites: string[] = [];
+    const { container, queryByText } = render(
+      <PaintParent durableWrites={durableWrites} />,
+    );
+
+    fireEvent.click(
+      within(rowNamed(container, 'Alpha')).getByRole('button', {
+        name: 'Move down',
+      }),
+    );
+
+    expect(rowNames(container)).toEqual(['Bravo', 'Alpha', 'Charlie']);
+    expect(durableWrites).toEqual(['alpha:down:bravo']);
+    expect(queryByText('Story moved down')).not.toBeInTheDocument();
+
+    await paint();
+    expect(rowNames(container)).toEqual(['Bravo', 'Alpha', 'Charlie']);
+  });
+
+  it('composes two moves made before the next paint and preserves both durable writes', () => {
+    const durableWrites: string[] = [];
+    const { container } = render(
+      <ConsoleStoryList
+        {...baseProps}
+        onReorderStory={(storyOptionId, direction, targetStoryOptionId) => {
+          durableWrites.push(
+            `${storyOptionId}:${direction}:${targetStoryOptionId}`,
+          );
+          return new Promise<void>(() => undefined);
+        }}
+      />,
+    );
+
+    fireEvent.click(
+      within(rowNamed(container, 'Alpha')).getByRole('button', {
+        name: 'Move down',
+      }),
+    );
+    fireEvent.click(
+      within(rowNamed(container, 'Charlie')).getByRole('button', {
+        name: 'Move up',
+      }),
+    );
+
+    expect(rowNames(container)).toEqual(['Bravo', 'Charlie', 'Alpha']);
+    expect(durableWrites).toEqual(['alpha:down:bravo', 'charlie:up:alpha']);
+  });
+
+  it('restores the server order and shows a failed write error', async () => {
+    const { container } = render(
+      <ConsoleStoryList
+        {...baseProps}
+        onReorderStory={() => Promise.reject(new Error('write failed'))}
+      />,
+    );
+
+    fireEvent.click(
+      within(rowNamed(container, 'Alpha')).getByRole('button', {
+        name: 'Move down',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(
+        within(rowNamed(container, 'Alpha')).getByText('write failed'),
+      ).toBeInTheDocument(),
+    );
+    expect(rowNames(container)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+  });
+});
