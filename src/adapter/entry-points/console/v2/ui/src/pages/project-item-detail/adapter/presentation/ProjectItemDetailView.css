@@ -24,6 +24,7 @@
   color: #3fb950;
 }
 .console-detail-title-text {
+  flex: 1;
   min-width: 0;
 }
 .console-detail-title-text--editing {
