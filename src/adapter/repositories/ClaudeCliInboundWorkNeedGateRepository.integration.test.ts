@@ -63,8 +63,7 @@ const workNeedScenarios: {
     message: {
       sender: 'account-notice@example.com',
       subject: 'Confirm your email address for your new account',
-      body:
-        'This automatic notice was sent after a new account registration. Confirm the email address by opening this development link: http://127.0.0.1:4173/verify/email-token-example.',
+      body: 'This automatic notice was sent after a new account registration. Confirm the email address by opening this development link: http://127.0.0.1:4173/verify/email-token-example.',
     },
     workNeeded: true,
   },
@@ -73,8 +72,7 @@ const workNeedScenarios: {
     message: {
       sender: 'security-notice@example.com',
       subject: 'New device signed in to your account',
-      body:
-        'This automatic security notice says that a sign-in was detected from a new device. If this was not expected, review the account security settings.',
+      body: 'This automatic security notice says that a sign-in was detected from a new device. If this was not expected, review the account security settings.',
     },
     workNeeded: true,
   },
@@ -83,8 +81,7 @@ const workNeedScenarios: {
     message: {
       sender: 'inquiry-receipt@example.com',
       subject: 'We received your inquiry-form submission',
-      body:
-        'This automatic reply only acknowledges receipt of the inquiry-form submission. No response or action is requested in this message.',
+      body: 'This automatic reply only acknowledges receipt of the inquiry-form submission. No response or action is requested in this message.',
     },
     workNeeded: false,
   },
@@ -93,8 +90,7 @@ const workNeedScenarios: {
     message: {
       sender: 'offers@example.com',
       subject: 'Limited-time offers for your team',
-      body:
-        'Discover featured plans and promotional benefits in our latest campaign. Visit our website to learn more about these optional offers.',
+      body: 'Discover featured plans and promotional benefits in our latest campaign. Visit our website to learn more about these optional offers.',
     },
     workNeeded: false,
   },
