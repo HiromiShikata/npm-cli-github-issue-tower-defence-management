@@ -22,12 +22,34 @@ type WakeProjectSettings =
   | { kind: 'disabled' }
   | { kind: 'enabled'; allowedIssueAuthors: string[] | null };
 
+type ProjectConfigParseResult =
+  { kind: 'parsed'; value: unknown } | { kind: 'unparsable'; reason: string };
+
+const projectConfigParse = (content: string): ProjectConfigParseResult => {
+  const lineCounter = new YAML.LineCounter();
+  try {
+    return {
+      kind: 'parsed',
+      value: YAML.parse(content, { prettyErrors: false, lineCounter }),
+    };
+  } catch (error) {
+    if (!(error instanceof YAML.YAMLParseError))
+      return { kind: 'unparsable', reason: 'YAML parse failure' };
+    const { line, col } = lineCounter.linePos(error.pos[0]);
+    return {
+      kind: 'unparsable',
+      reason: `YAML parse failure ${error.code} at line ${line}, column ${col}`,
+    };
+  }
+};
+
 const wakeProjectSettingsRead = (
   configFilePath: string,
 ): WakeProjectSettings => {
-  const parsed: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf-8'), {
-    prettyErrors: false,
-  });
+  const result = projectConfigParse(fs.readFileSync(configFilePath, 'utf-8'));
+  if (result.kind === 'unparsable')
+    throw new Error(`${result.reason} in ${configFilePath}`);
+  const parsed = result.value;
   if (!isRecord(parsed))
     throw new Error(`configuration is not a mapping in ${configFilePath}`);
   if (parsed.disabled) return { kind: 'disabled' };
