@@ -1407,12 +1407,12 @@ describe('work-need gate: notification platform sender is not a counterparty key
     expect(fakes.recordingSender).not.toHaveBeenCalled();
     expect(fakes.mention).not.toHaveBeenCalledWith(
       expect.anything(),
-      'Fictional Updates Center',
+      'Platform Notification Center',
       expect.anything(),
     );
     expect(fakes.mention).not.toHaveBeenCalledWith(
       expect.anything(),
-      'notification@github.com',
+      'notification@platform.example',
       expect.anything(),
     );
     expect(result.outcomes).toEqual([
