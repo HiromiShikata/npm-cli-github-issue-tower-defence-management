@@ -101,7 +101,9 @@ describe('createSliceYield', () => {
     await yieldIfSliceExhausted();
     expect(yieldNow).toHaveBeenCalledTimes(1);
     currentTime = 20;
-    await yieldIfSliceExhausted();
+    const secondYield = yieldIfSliceExhausted();
     expect(yieldNow).toHaveBeenCalledTimes(2);
+    resolveYield?.();
+    await secondYield;
   });
 });
