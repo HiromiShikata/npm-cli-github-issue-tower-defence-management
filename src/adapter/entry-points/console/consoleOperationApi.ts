@@ -4593,13 +4593,24 @@ const runStoryReorderGroup = async (
   group: StoryReorderGroup,
 ): Promise<void> => {
   if (openStoryReorderGroup === group) openStoryReorderGroup = null;
+  const resolveAll = (response: ConsoleOperationResponse): void => {
+    for (const entry of group.entries) entry.resolve(response);
+  };
   try {
     if (context.resolveProjectRepository === null) {
-      throw new Error('project repository is not configured');
+      resolveAll(badGateway('project repository is not configured'));
+      return;
     }
     const binding = await context.resolveProject(group.pjcode);
     if (binding === null) {
-      throw new Error(`no project configured for pjcode "${group.pjcode}"`);
+      resolveAll(
+        badRequest(`no project configured for pjcode "${group.pjcode}"`),
+      );
+      return;
+    }
+    if (binding.project.story === null) {
+      resolveAll(badRequest('project does not have a story field'));
+      return;
     }
     const projectRepository = context.resolveProjectRepository(
       binding.project.url,
@@ -4608,9 +4619,11 @@ const runStoryReorderGroup = async (
       await projectRepository.getProject(binding.project.id),
     );
     if (isOperationResponse(freshProject)) {
-      throw new Error(String(freshProject.body));
+      resolveAll(freshProject);
+      return;
     }
     let stories = freshProject.story.stories;
+    let finishedResponse: ConsoleOperationResponse | null = null;
     const results = new Map<
       StoryReorderEntry,
       { ok: boolean; error?: string }
@@ -4633,19 +4646,20 @@ const runStoryReorderGroup = async (
     }
     if (changed) {
       await projectRepository.updateStoryList(freshProject, stories);
-      const finished = await finishStoryWrite(
+      finishedResponse = await finishStoryWrite(
         context,
         group.pjcode,
         binding.project,
         stories,
       );
       if (
-        finished.statusCode >= 400 ||
-        (isRecord(finished.body) && finished.body.ok === false)
+        finishedResponse.statusCode >= 400 ||
+        (isRecord(finishedResponse.body) && finishedResponse.body.ok === false)
       ) {
         throw new Error(
-          isRecord(finished.body) && typeof finished.body.error === 'string'
-            ? finished.body.error
+          isRecord(finishedResponse.body) &&
+            typeof finishedResponse.body.error === 'string'
+            ? finishedResponse.body.error
             : 'story list rebuild failed',
         );
       }
@@ -4655,7 +4669,9 @@ const runStoryReorderGroup = async (
       if (result?.ok === false) {
         entry.resolve(badRequest(result.error ?? 'story move failed'));
       } else {
-        entry.resolve({ statusCode: 200, body: { ok: true, stories } });
+        entry.resolve(
+          finishedResponse ?? { statusCode: 200, body: { ok: true, stories } },
+        );
       }
     }
   } catch (error) {
