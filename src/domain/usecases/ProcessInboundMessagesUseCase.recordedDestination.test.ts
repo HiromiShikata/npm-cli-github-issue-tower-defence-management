@@ -1,0 +1,289 @@
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../entities/inboundMessage/InboundMessage';
+import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
+import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+import { inboundOwnerReplyMarkerOf } from '../services/inboundMessage/inboundOwnerReplyTask';
+
+const project = {
+  projectCode: 'example',
+  taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
+  criteriaFilePath: '/unused',
+  skipLabelIds: [],
+  newTaskLabelNames: [],
+  newTaskLabelRules: [],
+  maxNewTasksPer10Minutes: 5,
+};
+
+const phoneMessage: InboundMessage = {
+  messageId: 'partial-phone-record-1',
+  channel: 'gmail',
+  conversationId: 'phone-thread-1',
+  senderAddress: 'notifications@example.test',
+  senderDisplayName: null,
+  sentAtIso: '2026-12-28T00:00:00Z',
+  subject: '(09000000001)さんから着信',
+  body: '(09000000001)さんから着信がありました。',
+  labelIds: [],
+  isSentByMailbox: false,
+};
+
+const ownerMessage: InboundMessage = {
+  messageId: 'partial-owner-record-1',
+  channel: 'gmail',
+  conversationId: 'owner-thread-1',
+  senderAddress: 'sender@example.test',
+  senderDisplayName: null,
+  sentAtIso: '2026-12-28T00:00:00Z',
+  subject: 'Owner follow-up',
+  body: 'Owner follow-up body',
+  labelIds: [],
+  isSentByMailbox: false,
+};
+
+const phoneTasks: CandidateTask[] = [
+  {
+    issueUrl: 'https://github.com/example-owner/example-tasks/issues/10',
+    title: 'First phone destination',
+  },
+  {
+    issueUrl: 'https://github.com/example-owner/example-tasks/issues/11',
+    title: 'Second phone destination',
+  },
+];
+
+const ownerHeldTask: CandidateTask = {
+  issueUrl: 'https://github.com/example-owner/example-tasks/issues/20',
+  title: 'Owner-held task',
+};
+const ownerReplyTask: CandidateTask = {
+  issueUrl: 'https://github.com/example-owner/example-tasks/issues/21',
+  title: 'Existing owner reply task',
+  summary: inboundOwnerReplyMarkerOf('owner-thread-1'),
+};
+
+type DestinationScenario = {
+  name: string;
+  message: InboundMessage;
+  firstDestination: CandidateTask;
+  laterDestination: CandidateTask;
+  build: (commentOnTask: jest.Mock) => ProcessInboundMessagesUseCase;
+};
+
+const scenarios: DestinationScenario[] = [
+  {
+    name: 'phone-record destinations',
+    message: phoneMessage,
+    firstDestination: phoneTasks[0],
+    laterDestination: phoneTasks[1],
+    build: (commentOnTask) => {
+      const triageRepository: InboundTriageRepository = {
+        runTriage: jest.fn(async () => ({
+          rawText: JSON.stringify({
+            judgements: [
+              {
+                messageId: phoneMessage.messageId,
+                category: 'record',
+                candidateIssueUrl: null,
+              },
+            ],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      };
+      const taskRepository: InboundTaskRepository = {
+        searchOpenTasksMentioning: jest.fn(async () => phoneTasks),
+        searchOpenTasksRecordingConversation: jest.fn(async () => []),
+        findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+        commentOnTask,
+        createTask: jest.fn(async () => phoneTasks[0]),
+      };
+      const processedStateRepository: InboundProcessedStateRepository = {
+        isProcessed: jest.fn(async () => false),
+        markProcessed: jest.fn(async () => undefined),
+      };
+      return new ProcessInboundMessagesUseCase({
+        taskRepository,
+        triageRepository,
+        processedStateRepository,
+        threadIdOfRfcMessageId: jest.fn(async () => null),
+      });
+    },
+  },
+  {
+    name: 'owner-held two-comment routing',
+    message: ownerMessage,
+    firstDestination: ownerReplyTask,
+    laterDestination: ownerHeldTask,
+    build: (commentOnTask) => {
+      const triageRepository: InboundTriageRepository = {
+        runTriage: jest.fn(async () => ({
+          rawText: JSON.stringify({
+            judgements: [
+              {
+                messageId: ownerMessage.messageId,
+                category: 'action',
+                candidateIssueUrl: ownerHeldTask.issueUrl,
+              },
+            ],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      };
+      const taskRepository: InboundTaskRepository = {
+        searchOpenTasksMentioning: jest.fn(async (_scope, text) =>
+          text.includes('inbound-owner-reply-thread') ? [ownerReplyTask] : [],
+        ),
+        searchOpenTasksRecordingConversation: jest.fn(async () => [
+          ownerHeldTask,
+        ]),
+        findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+        commentOnTask,
+        createTask: jest.fn(async () => ownerReplyTask),
+      };
+      const processedStateRepository: InboundProcessedStateRepository = {
+        isProcessed: jest.fn(async () => false),
+        markProcessed: jest.fn(async () => undefined),
+      };
+      const issueStatusRepository: InboundIssueStatusRepository = {
+        readIssueStatus: jest.fn(async () => ({
+          status: 'Todo by human',
+          isClosed: false,
+        })),
+        updateIssueStatus: jest.fn(async () => undefined),
+      };
+      return new ProcessInboundMessagesUseCase({
+        taskRepository,
+        triageRepository,
+        processedStateRepository,
+        threadIdOfRfcMessageId: jest.fn(async () => null),
+        issueStatusRepository,
+        ownerReplyTask: { bodyNote: 'Example owner reply note' },
+      });
+    },
+  },
+];
+
+describe('ProcessInboundMessagesUseCase recorded destinations', () => {
+  it.each(scenarios)(
+    'does not repeat a destination already written when the later destination fails: $name',
+    async ({ message, firstDestination, laterDestination, build }) => {
+      let failLaterDestination = true;
+      const commentOnTask = jest.fn(async (issueUrl: string) => {
+        if (issueUrl === laterDestination.issueUrl && failLaterDestination) {
+          failLaterDestination = false;
+          throw new Error('later destination failed');
+        }
+      });
+      const useCase = build(commentOnTask);
+      const input = {
+        project,
+        triageModel: 'triage-model',
+        criteriaText: 'criteria',
+        messages: [message],
+        reserveNewTask: () => true,
+      };
+
+      const firstResult = await useCase.execute(input);
+      expect(firstResult.outcomes).toContainEqual(
+        expect.objectContaining({
+          messageKey: `gmail:${message.messageId}`,
+          outcome: 'failed',
+        }),
+      );
+
+      await useCase.execute(input);
+
+      expect(
+        commentOnTask.mock.calls.filter(
+          ([issueUrl]) => issueUrl === firstDestination.issueUrl,
+        ),
+      ).toHaveLength(1);
+      expect(
+        commentOnTask.mock.calls.filter(
+          ([issueUrl]) => issueUrl === laterDestination.issueUrl,
+        ),
+      ).toHaveLength(2);
+    },
+  );
+
+  it('rejects when markProcessed fails on the sent-record retry path', async () => {
+    const message: InboundMessage = {
+      messageId: 'sent-record-mark-failure-1',
+      channel: 'gmail',
+      conversationId: 'sent-record-thread-1',
+      senderAddress: 'sender@example.test',
+      senderDisplayName: null,
+      sentAtIso: '2026-12-28T01:00:00Z',
+      subject: 'Sent record retry',
+      body: 'Sent record retry body',
+      labelIds: [],
+      isSentByMailbox: false,
+    };
+    const messageKey = `gmail:${message.messageId}`;
+    const sentRecordTask: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/30',
+      title: 'Sent record destination',
+    };
+    const processedMarkers = new Set([
+      messageKey,
+      `inbound-body-done:${messageKey}`,
+    ]);
+    const markProcessed = jest.fn(async () => {
+      throw new Error('processed state write failed');
+    });
+    const commentOnTask = jest.fn(async () => undefined);
+    const taskRepository: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      searchOpenTasksMentioningSentMessages: jest.fn(async () => [
+        sentRecordTask,
+      ]),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask,
+      createTask: jest.fn(async () => sentRecordTask),
+    };
+    const useCase = new ProcessInboundMessagesUseCase({
+      taskRepository,
+      triageRepository: {
+        runTriage: jest.fn(async () => {
+          throw new Error('triage must not run on sent-record retry');
+        }),
+      },
+      processedStateRepository: {
+        isProcessed: jest.fn(async (key: string) => processedMarkers.has(key)),
+        markProcessed,
+      },
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+      sentMessagesOfThread: jest.fn(async () => [
+        {
+          sentMessageId: 'sent-record-message-1',
+          sentAtIso: '2026-12-28T00:59:00Z',
+        },
+      ]),
+    });
+
+    await expect(
+      useCase.execute({
+        project,
+        triageModel: 'triage-model',
+        criteriaText: 'criteria',
+        messages: [message],
+        pendingRetryMessageKeys: new Set([messageKey]),
+        reserveNewTask: () => true,
+      }),
+    ).rejects.toThrow('processed state write failed');
+    expect(commentOnTask).toHaveBeenCalledWith(
+      sentRecordTask.issueUrl,
+      expect.any(String),
+    );
+    expect(markProcessed).toHaveBeenCalledWith([messageKey]);
+  });
+});
