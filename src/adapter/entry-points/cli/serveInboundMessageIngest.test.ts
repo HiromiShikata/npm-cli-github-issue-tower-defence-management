@@ -555,7 +555,7 @@ describe('serveInboundMessageIngest', () => {
         first.factory,
       ),
     ).rejects.toThrow(/consecutive authentication failures/);
-    expect(first.triageRun).toHaveBeenCalledTimes(1);
+    expect(first.triageRun).not.toHaveBeenCalled();
     expect(first.commentOnTask).toHaveBeenCalledTimes(1);
 
     let secondGmailPulls = 0;
