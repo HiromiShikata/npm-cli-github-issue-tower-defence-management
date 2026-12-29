@@ -167,7 +167,9 @@ describe('SelectWorkerLaunchHostUseCase', () => {
       nowEpochSeconds: () => NOW,
       priorityDispatch: false,
       pauseStore: { pausedHostNames: () => ['remote-a'] },
-    } as unknown as ConstructorParameters<typeof SelectWorkerLaunchHostUseCase>[0]);
+    } as unknown as ConstructorParameters<
+      typeof SelectWorkerLaunchHostUseCase
+    >[0]);
 
     await expect(
       useCase.select({ localOnly: false, excludedHostNames: [] }),
@@ -195,7 +197,9 @@ describe('SelectWorkerLaunchHostUseCase', () => {
       nowEpochSeconds: () => NOW,
       priorityDispatch: false,
       tdpmVersion: '2.312.0',
-    } as unknown as ConstructorParameters<typeof SelectWorkerLaunchHostUseCase>[0]);
+    } as unknown as ConstructorParameters<
+      typeof SelectWorkerLaunchHostUseCase
+    >[0]);
 
     await expect(
       useCase.select({ localOnly: false, excludedHostNames: [] }),

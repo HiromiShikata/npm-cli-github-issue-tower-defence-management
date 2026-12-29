@@ -192,7 +192,6 @@ const expectSameLaunch = (
   expect(actual.awCalls.map((call) => call.args[2])).toEqual(
     expected.awCalls.map((call) => call.args[2]),
   );
-  // AW_LAUNCH_ID is unique per launch by design, so it is checked for presence and compared without its value.
   const withoutLaunchId = (env: Record<string, string> | undefined) => {
     const { AW_LAUNCH_ID: launchId, ...rest } = env ?? {};
     expect(launchId).toEqual(expect.any(String));

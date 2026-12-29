@@ -7,28 +7,23 @@ import {
 export const LAUNCH_RECORD_GRACE_SECONDS = 30 * 60;
 
 export type FleetLaunchJudgement =
-  // alive, unknown, or already settled: the caller changes nothing
   | {
       kind: 'noAction';
       hostName?: string;
       hostBootId?: string;
     }
-  // the worker was stopped by the fleet, not by the task: back to Awaiting Workspace, not counted
   | {
       kind: 'fleetInterrupted';
       launchId: string;
     }
-  // the launch never started a worker: back to Awaiting Workspace, not counted
   | {
       kind: 'notStarted';
       launchId: string;
     }
-  // the worker ended by itself or stalled: counted once as a task failure
   | {
       kind: 'workerFailed';
       launchId: string;
     }
-  // no launch record anywhere and every host answered: the legacy orphan path applies
   | { kind: 'legacyOrphan' };
 
 export const judgeWorkerLaunchFleetState = (params: {

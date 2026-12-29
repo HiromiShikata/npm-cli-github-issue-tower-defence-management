@@ -49,7 +49,13 @@ export const parseWorkerHostsYaml = (text: string): WorkerHost[] => {
     ) {
       throw new Error('invalid worker host');
     }
-    return { ...(typeof tdpmBin === 'string' ? { tdpmBin } : {}), name, address, port, user };
+    return {
+      ...(typeof tdpmBin === 'string' ? { tdpmBin } : {}),
+      name,
+      address,
+      port,
+      user,
+    };
   });
 };
 
