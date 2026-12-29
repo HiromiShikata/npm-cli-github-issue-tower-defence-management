@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'async_hooks';
 import { Issue } from '../../domain/entities/Issue';
 import { FieldOption, Project } from '../../domain/entities/Project';
 import { isStoryUnset } from '../../domain/usecases/storyGate/storyValueClassify';
@@ -224,7 +225,19 @@ const pendingPatchItemId = (payload: unknown): string | null =>
     ? payload.itemId
     : null;
 
+// Bounds the passes a single write makes to settle pending patches; each pass
+// folds everything listed at its start, so a second pass only handles patches
+// that were appended while the first one ran.
+const MAX_PENDING_SETTLE_PASSES = 10;
+
 export class ProjectIssuesCacheRepository {
+  // The session of the locked section the current async call chain runs in, by
+  // cache key. A nested locked call in that chain reuses it instead of waiting
+  // for the lock it already holds.
+  private readonly lockedSessions = new AsyncLocalStorage<
+    ReadonlyMap<string, ProjectIssuesCacheSession>
+  >();
+
   constructor(
     private readonly localStorageCacheRepository: ProjectIssuesCacheDependencies,
   ) {}
@@ -391,25 +404,58 @@ export class ProjectIssuesCacheRepository {
   withLock = <T>(
     projectId: Project['id'],
     fn: (session: ProjectIssuesCacheSession) => Promise<T>,
-  ): Promise<T> =>
-    this.localStorageCacheRepository.withLock(
-      this.cacheKey(projectId),
-      async () => fn(this.createSession(projectId)),
-    );
+  ): Promise<T> => {
+    const key = this.cacheKey(projectId);
+    const held = this.lockedSessions.getStore()?.get(key);
+    if (held !== undefined) return fn(held);
+    return this.localStorageCacheRepository.withLock(key, () => {
+      const session = this.createSession(projectId);
+      return this.lockedSessions.run(new Map([[key, session]]), () =>
+        fn(session),
+      );
+    });
+  };
 
-  tryWithLock = <T>(
+  tryWithLock = async <T>(
     projectId: Project['id'],
     fn: (session: ProjectIssuesCacheSession) => Promise<T>,
-  ): Promise<{ acquired: false } | { acquired: true; value: T }> =>
-    this.localStorageCacheRepository.tryWithLock(
-      this.cacheKey(projectId),
-      async () => fn(this.createSession(projectId)),
-    );
+  ): Promise<{ acquired: false } | { acquired: true; value: T }> => {
+    const key = this.cacheKey(projectId);
+    const held = this.lockedSessions.getStore()?.get(key);
+    if (held !== undefined) return { acquired: true, value: await fn(held) };
+    return this.localStorageCacheRepository.tryWithLock(key, () => {
+      const session = this.createSession(projectId);
+      return this.lockedSessions.run(new Map([[key, session]]), () =>
+        fn(session),
+      );
+    });
+  };
+
+  // Folds the pending patches once the lock is free. A patch appended while
+  // another process held the lock is folded here, after that holder released,
+  // so the change is not left behind until some later locked read.
+  private settlePending = async (projectId: Project['id']): Promise<void> => {
+    const key = this.cacheKey(projectId);
+    for (let pass = 0; pass < MAX_PENDING_SETTLE_PASSES; pass += 1) {
+      const listed =
+        await this.localStorageCacheRepository.listPendingPatches(key);
+      if (listed.length === 0) return;
+      const result = await this.tryWithLock(projectId, (session) =>
+        this.foldPending(session),
+      );
+      if (!result.acquired) return;
+    }
+  };
 
   withoutLock = <T>(
     projectId: Project['id'],
     fn: (session: ProjectIssuesCacheSession) => Promise<T>,
-  ): Promise<T> => fn(this.createSession(projectId));
+  ): Promise<T> => {
+    // A read inside a locked section uses that section's session, so the
+    // pending patches it folds are removed by the section's own write.
+    const held = this.lockedSessions.getStore()?.get(this.cacheKey(projectId));
+    return fn(held ?? this.createSession(projectId));
+  };
 
   write = (
     projectId: Project['id'],
@@ -478,7 +524,7 @@ export class ProjectIssuesCacheRepository {
       itemId,
       patch: serializedPatch,
     });
-    await this.tryWithLock(projectId, (session) => this.foldPending(session));
+    await this.settlePending(projectId);
   };
 
   removeIssueByItemId = async (
@@ -490,7 +536,7 @@ export class ProjectIssuesCacheRepository {
       kind: 'removeIssue',
       itemId,
     });
-    await this.tryWithLock(projectId, (session) => this.foldPending(session));
+    await this.settlePending(projectId);
   };
 
   updateFieldOptions = async (
