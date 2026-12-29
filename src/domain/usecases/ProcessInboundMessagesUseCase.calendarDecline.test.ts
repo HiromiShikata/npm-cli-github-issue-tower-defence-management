@@ -12,6 +12,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/1',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -71,11 +72,12 @@ type TriageJudgement = {
     | { kind: 'existingTask'; issueUrl: string }
     | { kind: 'withoutDestination' };
   candidateIssueUrl?: string | null;
+  sameEventMessageId?: string;
 };
 
-type RunOptions = {
-  message?: InboundMessage;
-  judgement: TriageJudgement;
+type BatchItem = { message: InboundMessage; judgement: TriageJudgement };
+
+type SharedRunOptions = {
   candidates?: CandidateTask[];
   recordingTasks?: CandidateTask[];
   digest?: CandidateTask | null;
@@ -84,7 +86,18 @@ type RunOptions = {
   triageError?: Error;
 };
 
+type RunOptions = SharedRunOptions & {
+  message?: InboundMessage;
+  judgement: TriageJudgement;
+};
+
 const triageWireJudgementOf = (judgement: TriageJudgement) => {
+  if (judgement.sameEventMessageId !== undefined)
+    return {
+      messageId: judgement.messageId,
+      category: judgement.category,
+      sameEventMessageId: judgement.sameEventMessageId,
+    };
   if (judgement.destination === undefined)
     return {
       messageId: judgement.messageId,
@@ -104,16 +117,17 @@ const triageWireJudgementOf = (judgement: TriageJudgement) => {
   };
 };
 
-const run = async ({
-  message = declineMessage(),
-  judgement,
-  candidates = [],
-  recordingTasks = [],
-  digest = null,
-  gateWorkNeeded = false,
-  processed = new Set<string>(),
-  triageError,
-}: RunOptions) => {
+const runBatch = async (
+  items: BatchItem[],
+  {
+    candidates = [],
+    recordingTasks = [],
+    digest = null,
+    gateWorkNeeded = false,
+    processed = new Set<string>(),
+    triageError,
+  }: SharedRunOptions,
+) => {
   const triage = jest.fn<
     ReturnType<InboundTriageRepository['runTriage']>,
     Parameters<InboundTriageRepository['runTriage']>
@@ -121,7 +135,9 @@ const run = async ({
     if (triageError) throw triageError;
     return {
       rawText: JSON.stringify({
-        judgements: [triageWireJudgementOf(judgement)],
+        judgements: items.map(({ judgement }) =>
+          triageWireJudgementOf(judgement),
+        ),
       }),
       inputTokens: 1,
       outputTokens: 1,
@@ -173,7 +189,7 @@ const run = async ({
     project,
     triageModel: 'triage-model',
     criteriaText: 'criteria',
-    messages: [message],
+    messages: items.map(({ message }) => message),
     reserveNewTask: () => true,
   });
   return {
@@ -186,6 +202,12 @@ const run = async ({
     markProcessed,
   };
 };
+
+const run = ({
+  message = declineMessage(),
+  judgement,
+  ...options
+}: RunOptions) => runBatch([{ message, judgement }], options);
 
 const destination = (
   kind: 'newTask' | 'existingTask' | 'withoutDestination',
@@ -400,5 +422,53 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
     expect(useCase.markProcessed).toHaveBeenCalledWith([
       `gmail:${declineMessage().messageId}`,
     ]);
+  });
+
+  it('routes a second decline of the same meeting in one batch as an action to the task the first decline created', async () => {
+    const firstDecline = declineMessage();
+    const secondDecline: InboundMessage & { origin: 'calendarDecline' } = {
+      ...declineMessage(),
+      messageId: 'calendar-decline:event-1:sam.example@example.com',
+      senderAddress: 'sam.example@example.com',
+      senderDisplayName: 'Sam Lee',
+    };
+    const fakes = await runBatch(
+      [
+        {
+          message: firstDecline,
+          judgement: {
+            messageId: firstDecline.messageId,
+            category: 'action',
+            destination: destination('newTask'),
+          },
+        },
+        {
+          message: secondDecline,
+          judgement: {
+            messageId: secondDecline.messageId,
+            category: 'record',
+            sameEventMessageId: firstDecline.messageId,
+          },
+        },
+      ],
+      {},
+    );
+
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.commentOnTask).toHaveBeenCalledTimes(1);
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      createdTask.issueUrl,
+      expect.stringContaining(secondDecline.body),
+    );
+    expect(
+      fakes.result.outcomes.find(
+        ({ messageKey }) => messageKey === `gmail:${firstDecline.messageId}`,
+      )?.outcome,
+    ).toBe('taskCreated');
+    expect(
+      fakes.result.outcomes.find(
+        ({ messageKey }) => messageKey === `gmail:${secondDecline.messageId}`,
+      )?.outcome,
+    ).toBe('actionOnExistingTask');
   });
 });
