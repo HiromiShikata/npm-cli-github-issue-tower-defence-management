@@ -69,6 +69,7 @@ const allRateLimitMethods = [
 ];
 
 const ownerSeen = {
+  headSha: 'head-1',
   title: 'T1',
   body: 'B1',
   labels: ['bug'],
@@ -430,9 +431,9 @@ describe('retryable console writes', () => {
       now: () => new Date('2026-10-25T00:00:00.000Z'),
       log: () => undefined,
     });
-    await expect(wrapped[methodName]('first')).resolves.toEqual(
-      expect.objectContaining({ ok: true, queued: true }),
-    );
+    await expect(
+      invokeWithWriteContext(methodName, () => wrapped[methodName]('first')),
+    ).resolves.toEqual(expect.objectContaining({ ok: true, queued: true }));
     const resendTarget = {
       [methodName]: jest.fn().mockResolvedValue(undefined),
     };
@@ -443,6 +444,32 @@ describe('retryable console writes', () => {
       log: () => undefined,
     });
     expect(resendTarget[methodName]).toHaveBeenCalledWith('first');
+    expect(queue.list()).toEqual([]);
+  });
+
+  it('rethrows a rate-limited requestChangesWithInlineComment call without headSha', async () => {
+    const queue = inMemoryQueue();
+    const error = new GitHubRateLimitError(
+      'exhausted',
+      '2026-10-25T01:00:00.000Z',
+    );
+    const target = {
+      requestChangesWithInlineComment: jest.fn().mockRejectedValue(error),
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: CONSOLE_RATE_LIMIT_WRITE_METHODS,
+      tokenKey: 'https://github.com/acme/portal/issues/1',
+      queue,
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: () => undefined,
+    });
+
+    await expect(
+      runWithOwnerSeen({ title: ownerSeen.title }, () =>
+        wrapped.requestChangesWithInlineComment('first'),
+      ),
+    ).rejects.toBe(error);
     expect(queue.list()).toEqual([]);
   });
 });
