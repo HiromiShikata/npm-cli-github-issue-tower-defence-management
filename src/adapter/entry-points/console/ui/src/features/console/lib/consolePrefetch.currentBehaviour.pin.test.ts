@@ -1,5 +1,5 @@
-import { extractProxyableImageUrlsFromMarkdown } from './consoleImagePrefetch';
 import type { ConsoleApiClient } from './consoleApi';
+import { extractProxyableImageUrlsFromMarkdown } from './consoleImagePrefetch';
 import {
   createItemDetailPrefetcher,
   type ItemDetailPrefetchTarget,

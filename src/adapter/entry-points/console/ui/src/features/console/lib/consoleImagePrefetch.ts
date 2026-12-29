@@ -6,13 +6,13 @@ import {
   sendConsoleImageProtectionAdditionToServiceWorker,
   sendConsoleImageProtectionToServiceWorker,
 } from './consoleImageProtection';
+import { createDefaultImageUrlMemo } from './consoleImageUrlMemo';
 import { fetchConsolePrefetch } from './consolePrefetchAbort';
 import {
   type ConsoleRequestPriorityGate,
   sharedConsoleRequestPriorityGate,
 } from './consoleRequestPriorityGate';
 import { buildImageProxyUrl, isProxyableImageUrl } from './imageProxy';
-import { createDefaultImageUrlMemo } from './consoleImageUrlMemo';
 
 const referenceDefinitionPattern =
   /^ {0,3}\[[^\][\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))/gm;

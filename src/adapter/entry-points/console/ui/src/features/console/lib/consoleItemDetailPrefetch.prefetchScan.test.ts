@@ -1,10 +1,10 @@
 import type { ConsoleApiClient } from './consoleApi';
+import type { ImageUrlMemo } from './consoleImageUrlMemo';
 import {
   createItemDetailPrefetcher,
   type ItemDetailPrefetchTarget,
   type ItemDetailSignatureStore,
 } from './consoleItemDetailPrefetch';
-import type { ImageUrlMemo } from './consoleImageUrlMemo';
 
 const createClient = (): ConsoleApiClient => ({
   fetchItemBody: async () => '',
