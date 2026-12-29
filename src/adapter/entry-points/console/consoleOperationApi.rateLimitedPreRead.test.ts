@@ -1,4 +1,4 @@
-import { mkdtempSync, promises as fs, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, type MockProxy } from 'jest-mock-extended';
@@ -15,7 +15,6 @@ import {
 } from '../../repositories/issue/rateLimitWriteQueue';
 import * as projectConfig from '../cli/projectConfig';
 import {
-  createConsoleRequestReplayTarget,
   createLiveIssueReplayGuard,
   SkippedWriteNotice,
 } from './consoleRateLimitWriteRouting';
@@ -28,9 +27,13 @@ import {
   handleProjectMaxPreparingUpdate,
   handleStoryColor,
   handleStoryRename,
+  createConsoleRequestReplayTarget,
   type ConsoleOperationContext,
 } from './consoleOperationApi';
-import { setProjectSettingsReadCountFilePath } from './consoleReadApi';
+import {
+  recordProjectSettingsReadCount,
+  setProjectSettingsReadCountFilePath,
+} from './consoleReadApi';
 
 const issueUrl = 'https://github.com/acme/portal/issues/1';
 const projectUrl = 'https://github.com/orgs/acme/projects/1';
@@ -165,7 +168,8 @@ describe('console writes with a rate-limited pre-read', () => {
       'counts.json',
     );
     setProjectSettingsReadCountFilePath(settingsReadCountPath);
-    await fs.writeFile(settingsReadCountPath, JSON.stringify({ acme: 7 }));
+    recordProjectSettingsReadCount(projectUrl, 7);
+    setProjectSettingsReadCountFilePath(settingsReadCountPath);
     const updateMaxPreparingIssuesCount = jest
       .fn()
       .mockRejectedValue(rateLimitError());
@@ -264,7 +268,7 @@ describe('console writes with a rate-limited pre-read', () => {
     repository.getPullRequestDetail.mockRejectedValue(rateLimitError());
     const deferred = jest.fn();
     const response = await handleReview(
-      contextFor(repository, { deferRateLimitedRequest: deferred }),
+      contextFor(repository, { deferRateLimitedRequest: deferred } as never),
       {
         action: 'approve_and_merge',
         prUrl: 'https://github.com/acme/portal/pull/1',
@@ -296,7 +300,7 @@ describe('console writes with a rate-limited pre-read', () => {
     };
 
     const response = await handleCreateIssue(
-      contextFor(repository, { deferRateLimitedRequest: deferred }),
+      contextFor(repository, { deferRateLimitedRequest: deferred } as never),
       body,
     );
 
@@ -435,25 +439,412 @@ describe('console writes with a rate-limited pre-read', () => {
     expect(items[0]?.method).toBe('createNewIssue');
   });
 
-  it('queues a story write when project refresh is rate limited', async () => {
+  it('queues a story list write when project refresh is rate limited', async () => {
     const items: RateLimitQueuedWrite[] = [];
+    const projectWithStory = {
+      ...project,
+      story: {
+        name: 'Story',
+        fieldId: 'story-field',
+        databaseId: 1,
+        stories: [
+          { id: 'todo', name: 'Todo', color: 'GRAY' as const, description: '' },
+        ],
+        workflowManagementStory: { id: 'todo', name: 'Todo' },
+      },
+    };
     const projectRepository = {
       getProject: jest.fn().mockRejectedValue(rateLimitError()),
-      updateStoryList: jest.fn(),
+      updateStoryList: jest.fn().mockRejectedValue(rateLimitError()),
     };
-    const response = await handleStoryColor(
+    const queuedProjectRepository = wrapWithRateLimitWriteQueue({
+      target: projectRepository,
+      methodNames: ['updateStoryList'],
+      tokenKey: projectUrl,
+      queue: queueFor(items),
+      now: () => new Date('2026-12-20T00:00:00.000Z'),
+      log: () => undefined,
+    });
+    const response = await handleStoryRename(
       contextFor(mock<IssueRepository>(), {
-        resolveProjectRepository: () => projectRepository,
+        resolveProject: async () => ({
+          pjcode: 'acme',
+          project: projectWithStory,
+        }),
+        resolveProjectRepository: () => queuedProjectRepository,
       }),
       {
         pjcode: 'acme',
         nameWithOwner: 'acme/portal',
         storyOptionId: 'todo',
-        newColor: 'BLUE',
+        newName: 'Renamed',
       },
     );
 
     expect(response.statusCode).toBe(200);
-    expect(projectRepository.updateStoryList).not.toHaveBeenCalled();
+    expect(items).toHaveLength(1);
+    expect(items[0]?.method).toBe('updateStoryList');
+  });
+
+  it('replays a comment edit when comments have not changed since enqueue', async () => {
+    const items: RateLimitQueuedWrite[] = [];
+    const repository = mock<IssueRepository>();
+    repository.getIssueByUrl.mockResolvedValue(issue);
+    repository.getIssueOrPullRequestComments.mockRejectedValue(
+      rateLimitError(),
+    );
+    repository.updateIssueCommentBody.mockRejectedValue(rateLimitError());
+    const queuedRepository = wrapWithRateLimitWriteQueue({
+      target: repository,
+      methodNames: ['updateIssueCommentBody'],
+      tokenKey: issueUrl,
+      queue: queueFor(items),
+      now: () => new Date('2026-12-20T00:00:00.000Z'),
+      log: () => undefined,
+    });
+
+    await handleIssueCommentBodyUpdate(contextFor(queuedRepository), {
+      issueUrl,
+      commentId: 7,
+      body: 'new comment body',
+    });
+    repository.updateIssueCommentBody.mockResolvedValue(undefined);
+    const replay = {
+      queue: queueFor(items),
+      resolveTarget: () =>
+        repository as unknown as Record<
+          string,
+          (...args: unknown[]) => Promise<unknown>
+        >,
+      shouldSend: createLiveIssueReplayGuard({
+        readLiveIssue: async () =>
+          ({
+            commentsChangedAt: '2026-12-20T00:00:00.000Z',
+          }) as never,
+        log: () => undefined,
+      }),
+      now: () => new Date('2026-12-20T01:00:00.000Z'),
+      log: () => undefined,
+    };
+
+    await expect(resendQueuedRateLimitWrites(replay)).resolves.toEqual(
+      expect.objectContaining({ sent: 1 }),
+    );
+    await expect(resendQueuedRateLimitWrites(replay)).resolves.toEqual(
+      expect.objectContaining({ sent: 0 }),
+    );
+    expect(repository.updateIssueCommentBody).toHaveBeenCalledTimes(2);
+  });
+
+  it('records a changed comment edit without sending it', async () => {
+    const items: RateLimitQueuedWrite[] = [];
+    const repository = mock<IssueRepository>();
+    repository.getIssueByUrl.mockResolvedValue(issue);
+    repository.getIssueOrPullRequestComments.mockRejectedValue(
+      rateLimitError(),
+    );
+    repository.updateIssueCommentBody.mockRejectedValue(rateLimitError());
+    const queuedRepository = wrapWithRateLimitWriteQueue({
+      target: repository,
+      methodNames: ['updateIssueCommentBody'],
+      tokenKey: issueUrl,
+      queue: queueFor(items),
+      now: () => new Date('2026-12-20T00:00:00.000Z'),
+      log: () => undefined,
+    });
+    await handleIssueCommentBodyUpdate(contextFor(queuedRepository), {
+      issueUrl,
+      commentId: 7,
+      body: 'new comment body',
+    });
+    const postSkippedWriteRecord = jest.fn().mockResolvedValue(undefined);
+    const replay = {
+      queue: queueFor(items),
+      resolveTarget: () =>
+        repository as unknown as Record<
+          string,
+          (...args: unknown[]) => Promise<unknown>
+        >,
+      shouldSend: createLiveIssueReplayGuard({
+        readLiveIssue: async () =>
+          ({
+            commentsChangedAt: '2026-12-20T00:00:01.000Z',
+          }) as never,
+        log: () => undefined,
+      }),
+      postSkippedWriteRecord,
+      now: () => new Date('2026-12-20T01:00:00.000Z'),
+      log: () => undefined,
+    };
+
+    await expect(resendQueuedRateLimitWrites(replay)).resolves.toEqual(
+      expect.objectContaining({ sent: 0 }),
+    );
+    expect(repository.updateIssueCommentBody).toHaveBeenCalledTimes(1);
+    expect(postSkippedWriteRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ issueUrl }),
+    );
+  });
+
+  it('replays an id-less delete-all when comments have not changed since enqueue', async () => {
+    const items: RateLimitQueuedWrite[] = [];
+    const repository = mock<IssueRepository>();
+    repository.getIssueOrPullRequestComments.mockRejectedValue(
+      rateLimitError(),
+    );
+    repository.deleteAllCommentsByUrl.mockRejectedValue(rateLimitError());
+    const queuedRepository = wrapWithRateLimitWriteQueue({
+      target: repository,
+      methodNames: ['deleteAllCommentsByUrl'],
+      tokenKey: issueUrl,
+      queue: queueFor(items),
+      now: () => new Date('2026-12-20T00:00:00.000Z'),
+      log: () => undefined,
+    });
+    await handleDeleteAllComments(contextFor(queuedRepository), { issueUrl });
+    repository.deleteAllCommentsByUrl.mockResolvedValue(undefined);
+    const replay = {
+      queue: queueFor(items),
+      resolveTarget: () =>
+        repository as unknown as Record<
+          string,
+          (...args: unknown[]) => Promise<unknown>
+        >,
+      shouldSend: createLiveIssueReplayGuard({
+        readLiveIssue: async () => ({ commentsChangedAt: null }) as never,
+        log: () => undefined,
+      }),
+      now: () => new Date('2026-12-20T01:00:00.000Z'),
+      log: () => undefined,
+    };
+    await expect(resendQueuedRateLimitWrites(replay)).resolves.toEqual(
+      expect.objectContaining({ sent: 1 }),
+    );
+    await expect(resendQueuedRateLimitWrites(replay)).resolves.toEqual(
+      expect.objectContaining({ sent: 0 }),
+    );
+    expect(repository.deleteAllCommentsByUrl).toHaveBeenCalledTimes(2);
+    expect(repository.deleteAllCommentsByUrl).toHaveBeenLastCalledWith(
+      issueUrl,
+    );
+  });
+
+  it('records a changed id-less delete-all without sending it', async () => {
+    const items: RateLimitQueuedWrite[] = [];
+    const repository = mock<IssueRepository>();
+    repository.getIssueOrPullRequestComments.mockRejectedValue(
+      rateLimitError(),
+    );
+    repository.deleteAllCommentsByUrl.mockRejectedValue(rateLimitError());
+    const queuedRepository = wrapWithRateLimitWriteQueue({
+      target: repository,
+      methodNames: ['deleteAllCommentsByUrl'],
+      tokenKey: issueUrl,
+      queue: queueFor(items),
+      now: () => new Date('2026-12-20T00:00:00.000Z'),
+      log: () => undefined,
+    });
+    await handleDeleteAllComments(contextFor(queuedRepository), { issueUrl });
+    const postSkippedWriteRecord = jest.fn().mockResolvedValue(undefined);
+    const replay = {
+      queue: queueFor(items),
+      resolveTarget: () =>
+        repository as unknown as Record<
+          string,
+          (...args: unknown[]) => Promise<unknown>
+        >,
+      shouldSend: createLiveIssueReplayGuard({
+        readLiveIssue: async () =>
+          ({
+            commentsChangedAt: '2026-12-20T00:00:01.000Z',
+          }) as never,
+        log: () => undefined,
+      }),
+      postSkippedWriteRecord,
+      now: () => new Date('2026-12-20T01:00:00.000Z'),
+      log: () => undefined,
+    };
+    await expect(resendQueuedRateLimitWrites(replay)).resolves.toEqual(
+      expect.objectContaining({ sent: 0 }),
+    );
+    expect(repository.deleteAllCommentsByUrl).toHaveBeenCalledTimes(1);
+    expect(postSkippedWriteRecord).toHaveBeenCalledWith(
+      expect.objectContaining({ issueUrl }),
+    );
+  });
+
+  it('replays an unchanged approve and merge request exactly once', async () => {
+    const repository = mock<IssueRepository>();
+    const prUrl = 'https://github.com/acme/portal/pull/1';
+    repository.getProjectItemById.mockResolvedValue({
+      itemId: 'PVTI_item',
+      projectId: project.id,
+      url: prUrl,
+      isPr: true,
+    });
+    repository.getOpenPullRequest.mockResolvedValue({
+      url: prUrl,
+      branchName: 'feature',
+      createdAt: new Date(),
+      isDraft: false,
+      isConflicted: false,
+      mergeable: 'MERGEABLE',
+      isPassedAllCiJob: true,
+      isCiStateSuccess: true,
+      isResolvedAllReviewComments: true,
+      isBranchOutOfDate: false,
+      missingRequiredCheckNames: [],
+      reviewDecision: null,
+      ciStatusAvailability: 'AVAILABLE',
+    });
+    repository.getPullRequestDetail.mockResolvedValue({
+      title: 'PR',
+      state: 'OPEN',
+      merged: false,
+      isDraft: false,
+      additions: 1,
+      deletions: 1,
+      changedFiles: 1,
+      headRefName: 'feature',
+      baseRefName: 'main',
+      headSha: 'head-1',
+      author: 'contributor',
+      files: [],
+    });
+    repository.getAuthenticatedUserLogin.mockResolvedValue('owner');
+    repository.approvePullRequest.mockResolvedValue(undefined);
+    repository.mergePullRequest.mockResolvedValue(undefined);
+    repository.getIssueByUrl.mockResolvedValue(issue);
+    const target = createConsoleRequestReplayTarget(contextFor(repository));
+    const body = {
+      action: 'approve_and_merge',
+      prUrl,
+      issueUrl,
+      projectItemId: 'PVTI_item',
+      expectedStatusName: 'Todo',
+      headSha: 'head-1',
+      actionAt: '2026-12-20T00:00:00.000Z',
+    };
+
+    await expect(
+      target.replayConsoleRequest('review', body),
+    ).resolves.toBeUndefined();
+    expect(repository.approvePullRequest).toHaveBeenCalledTimes(1);
+    expect(repository.mergePullRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips an approve and merge request whose head changed', async () => {
+    const repository = mock<IssueRepository>();
+    repository.getIssueByUrl.mockResolvedValue({ ...issue, status: 'Todo' });
+    repository.getProjectItemById.mockResolvedValue({
+      itemId: 'PVTI_item',
+      projectId: project.id,
+      url: 'https://github.com/acme/portal/pull/1',
+      isPr: true,
+    });
+    repository.getOpenPullRequest.mockResolvedValue({
+      url: 'https://github.com/acme/portal/pull/1',
+      branchName: 'feature',
+      createdAt: new Date(),
+      isDraft: false,
+      isConflicted: false,
+      mergeable: 'MERGEABLE',
+      isPassedAllCiJob: true,
+      isCiStateSuccess: true,
+      isResolvedAllReviewComments: true,
+      isBranchOutOfDate: false,
+      missingRequiredCheckNames: [],
+      reviewDecision: null,
+      ciStatusAvailability: 'AVAILABLE',
+    });
+    repository.getPullRequestDetail.mockResolvedValue({
+      title: 'PR',
+      state: 'OPEN',
+      merged: false,
+      isDraft: false,
+      additions: 1,
+      deletions: 1,
+      changedFiles: 1,
+      headRefName: 'feature',
+      baseRefName: 'main',
+      headSha: 'head-2',
+      author: 'contributor',
+      files: [],
+    });
+    const target = createConsoleRequestReplayTarget(contextFor(repository));
+    await expect(
+      target.replayConsoleRequest('review', {
+        action: 'approve_and_merge',
+        prUrl: 'https://github.com/acme/portal/pull/1',
+        issueUrl,
+        projectItemId: 'PVTI_item',
+        expectedStatusName: 'Todo',
+        headSha: 'head-1',
+        actionAt: '2026-12-20T00:00:00.000Z',
+      }),
+    ).rejects.toEqual(expect.any(SkippedWriteNotice));
+    expect(repository.approvePullRequest).not.toHaveBeenCalled();
+  });
+
+  it('keeps a console replay queued while the rate limit is still exhausted', async () => {
+    const repository = mock<IssueRepository>();
+    repository.getPullRequestDetail.mockRejectedValue(rateLimitError());
+    const target = createConsoleRequestReplayTarget(contextFor(repository));
+    await expect(
+      target.replayConsoleRequest('review', {
+        action: 'approve_and_merge',
+        prUrl: 'https://github.com/acme/portal/pull/1',
+        issueUrl,
+        projectItemId: 'PVTI_item',
+        headSha: 'head-1',
+      }),
+    ).rejects.toEqual(expect.any(GitHubRateLimitError));
+  });
+
+  it('queues a rate-limited create write once and replays the whole creation', async () => {
+    const items: RateLimitQueuedWrite[] = [];
+    const repository = mock<IssueRepository>();
+    repository.getAuthenticatedUserLogin.mockResolvedValue('owner');
+    repository.listIssuesCreatedSince.mockResolvedValue([]);
+    repository.createNewIssue.mockRejectedValue(rateLimitError());
+    const queuedRepository = wrapWithRateLimitWriteQueue({
+      target: repository,
+      methodNames: ['createNewIssue'],
+      tokenKey: 'https://github.com/acme/portal',
+      queue: queueFor(items),
+      now: () => new Date('2026-12-20T00:00:00.000Z'),
+      log: () => undefined,
+    });
+    const body = {
+      actionId: 'action-create',
+      pjcode: 'acme',
+      nameWithOwner: 'acme/portal',
+      title: 'Queued issue',
+      body: 'Issue body',
+      storyName: '',
+    };
+    const deferred = jest.fn();
+    const response = await handleCreateIssue(
+      contextFor(queuedRepository, {
+        deferRateLimitedRequest: deferred,
+      } as never),
+      body,
+    );
+    expect(response.body).toMatchObject({ ok: false });
+    expect(items).toHaveLength(1);
+    expect(items[0]?.method).toBe('replayConsoleRequest');
+    const replayRepository = mock<IssueRepository>();
+    replayRepository.getAuthenticatedUserLogin.mockResolvedValue('owner');
+    replayRepository.listIssuesCreatedSince.mockResolvedValue([]);
+    replayRepository.createNewIssue.mockResolvedValue(42);
+    replayRepository.addIssueToProject.mockResolvedValue('PVTI_created');
+    const replayTarget = createConsoleRequestReplayTarget(
+      contextFor(replayRepository),
+    );
+    await expect(
+      replayTarget.replayConsoleRequest('create_issue', body),
+    ).resolves.toBeUndefined();
+    expect(replayRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    expect(replayRepository.addIssueToProject).toHaveBeenCalledTimes(1);
   });
 });
