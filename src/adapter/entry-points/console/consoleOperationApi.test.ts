@@ -28,6 +28,7 @@ import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRe
 import { GraphqlRateLimitError } from '../../repositories/issue/throwIfGraphqlRateLimitError';
 import {
   wrapWithRateLimitWriteQueue,
+  resendQueuedRateLimitWrites,
   type RateLimitQueuedWrite,
   type RateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
@@ -73,6 +74,7 @@ import {
 import { createConsoleProjectResolver } from './consoleProjectResolver';
 import { readProjectTimer } from './consoleProjectTimerStore';
 import {
+  createLiveIssueReplayGuard,
   currentExpectedStatusName,
   currentOwnerSeen,
   hasExpectedStatusNameContext,
@@ -108,6 +110,29 @@ const errorMessageOf = (body: unknown): string => {
     throw new Error('response body does not carry a string error message');
   }
   return body.error;
+};
+
+const queueForReplay = (): {
+  queue: RateLimitWriteQueue;
+  items: RateLimitQueuedWrite[];
+} => {
+  const items: RateLimitQueuedWrite[] = [];
+  return {
+    items,
+    queue: {
+      append: (item) => items.push(item),
+      list: () => [...items],
+      update: () => undefined,
+      remove: (id) => {
+        const index = items.findIndex((item) => item.id === id);
+        if (index >= 0) items.splice(index, 1);
+      },
+      deadLetter: (id) => {
+        const index = items.findIndex((item) => item.id === id);
+        if (index >= 0) items.splice(index, 1);
+      },
+    },
+  };
 };
 
 describe('consoleOperationApi', () => {
@@ -15492,6 +15517,136 @@ describe('consoleOperationApi', () => {
           ownerSeen: { maxPreparingIssuesCount: 9 },
         }),
       );
+    });
+  });
+
+  describe('rate-limited console writes whose pre-read is exhausted', () => {
+    it('queues request_changes when pull request detail is rate limited and skips a changed head on replay', async () => {
+      const pullRequestUrl = 'https://github.com/o/r/pull/1';
+      const { queue, items } = queueForReplay();
+      issueRepository.getProjectItemById.mockResolvedValue({
+        projectId: project.id,
+        itemId: 'PVTI_request_changes_rate_limited',
+        url: pullRequestUrl,
+        isPr: true,
+      });
+      issueRepository.getPullRequestDetail.mockRejectedValue(
+        new GitHubRateLimitError('pull request detail is rate limited'),
+      );
+      issueRepository.updateStatus.mockResolvedValue(undefined);
+      const queuedRepository = wrapWithRateLimitWriteQueue({
+        target: issueRepository,
+        methodNames: ['requestChangesWithInlineComment'],
+        tokenKey: pullRequestUrl,
+        queue,
+        now: () => new Date('2026-12-20T00:00:00.000Z'),
+        log: () => undefined,
+      });
+
+      const response = await handleReview(
+        { ...context, resolveIssueRepository: () => queuedRepository },
+        {
+          pjcode: 'acme',
+          action: 'request_changes',
+          prUrl: pullRequestUrl,
+          projectItemId: 'PVTI_request_changes_rate_limited',
+          commentBody: 'please fix',
+        },
+      );
+
+      expect(response.statusCode).toBe(200);
+      expect(items).toHaveLength(1);
+      expect(items[0]?.ownerSeen).toEqual({ headSha: null });
+
+      const skippedComment = jest.fn().mockResolvedValue(undefined);
+      const replayTarget = {
+        requestChangesWithInlineComment: jest.fn(),
+      };
+      const replay = await resendQueuedRateLimitWrites({
+        queue,
+        resolveTarget: () => replayTarget,
+        shouldSend: createLiveIssueReplayGuard({
+          readLiveIssue: async () => ({ headSha: 'changed-head' }),
+          log: () => undefined,
+        }),
+        postSkippedWriteRecord: async (record) => {
+          await skippedComment(record.issueUrl, record.text);
+        },
+        now: () => new Date('2026-12-20T01:00:00.000Z'),
+        log: () => undefined,
+      });
+
+      expect(replay.sent).toBe(0);
+      expect(
+        replayTarget.requestChangesWithInlineComment,
+      ).not.toHaveBeenCalled();
+      expect(skippedComment).toHaveBeenCalledTimes(1);
+      expect(items).toHaveLength(0);
+    });
+
+    it('queues a settings save when the README read is rate limited without a cached count and skips a changed count on replay', async () => {
+      const uniqueProject: Project = {
+        ...project,
+        id: 'PVT_settings_restart_rate_limited',
+        url: 'https://github.com/orgs/acme/projects/987654322',
+      };
+      const { queue, items } = queueForReplay();
+      const updateMaxPreparingIssuesCount = jest.fn();
+      const queuedSettingsTarget = wrapWithRateLimitWriteQueue({
+        target: { updateMaxPreparingIssuesCount },
+        methodNames: ['updateMaxPreparingIssuesCount'],
+        tokenKey: uniqueProject.url,
+        queue,
+        now: () => new Date('2026-12-20T00:00:00.000Z'),
+        log: () => undefined,
+      });
+      const settingsContext: ConsoleOperationContext = {
+        ...context,
+        resolveProject: async () => ({
+          pjcode: 'acme',
+          project: uniqueProject,
+        }),
+        resolveProjectSettingsRepository: () => queuedSettingsTarget,
+      };
+      const fetchProjectReadmeSpy = jest
+        .spyOn(projectConfig, 'fetchProjectReadme')
+        .mockRejectedValueOnce(
+          new GitHubRateLimitError('README is rate limited'),
+        );
+
+      const response = await handleProjectMaxPreparingUpdate(
+        settingsContext,
+        () => 'token',
+        { pjcode: 'acme', maximumPreparingIssuesCount: 9 },
+      );
+
+      fetchProjectReadmeSpy.mockRestore();
+      expect(response.statusCode).toBe(200);
+      expect(items).toHaveLength(1);
+      expect(items[0]?.ownerSeen).toEqual({ maxPreparingIssuesCount: null });
+
+      const skippedComment = jest.fn().mockResolvedValue(undefined);
+      const replayTarget = {
+        updateMaxPreparingIssuesCount: jest.fn(),
+      };
+      const replay = await resendQueuedRateLimitWrites({
+        queue,
+        resolveTarget: () => replayTarget,
+        shouldSend: createLiveIssueReplayGuard({
+          readLiveIssue: async () => ({ maxPreparingIssuesCount: 7 }),
+          log: () => undefined,
+        }),
+        postSkippedWriteRecord: async (record) => {
+          await skippedComment(record.issueUrl, record.text);
+        },
+        now: () => new Date('2026-12-20T01:00:00.000Z'),
+        log: () => undefined,
+      });
+
+      expect(replay.sent).toBe(0);
+      expect(replayTarget.updateMaxPreparingIssuesCount).not.toHaveBeenCalled();
+      expect(skippedComment).toHaveBeenCalledTimes(1);
+      expect(items).toHaveLength(0);
     });
   });
 

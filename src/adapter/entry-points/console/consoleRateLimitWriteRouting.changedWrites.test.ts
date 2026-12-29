@@ -199,6 +199,66 @@ describe('storyOptionsSnapshotOf', () => {
   ])('reads the ordered options of $name', ({ project, expected }) => {
     expect(storyOptionsSnapshotOf(project)).toEqual(expected);
   });
+
+  it('includes each option description in the replay snapshot', () => {
+    expect(
+      storyOptionsSnapshotOf({
+        story: {
+          stories: [
+            {
+              id: 'a',
+              name: 'Alpha',
+              color: 'RED',
+              description: 'Description seen when the action was chosen',
+            },
+          ],
+        },
+      }),
+    ).toEqual([
+      JSON.stringify([
+        'a',
+        'Alpha',
+        'RED',
+        'Description seen when the action was chosen',
+      ]),
+    ]);
+  });
+});
+
+it('skips a story-list replay when another writer changed a story description', async () => {
+  const seenProject = {
+    story: {
+      stories: [
+        { id: 'a', name: 'Alpha', color: 'RED', description: 'before' },
+        { id: 'b', name: 'Beta', color: 'BLUE', description: 'unchanged' },
+      ],
+    },
+  };
+  const changedProject = {
+    story: {
+      stories: [
+        { id: 'a', name: 'Alpha', color: 'RED', description: 'changed' },
+        { id: 'b', name: 'Beta', color: 'BLUE', description: 'unchanged' },
+      ],
+    },
+  };
+  const seenStoryOptions = storyOptionsSnapshotOf(seenProject);
+  const liveStoryOptions = storyOptionsSnapshotOf(changedProject);
+  if (seenStoryOptions === null || liveStoryOptions === null) {
+    throw new Error('story snapshots should be available');
+  }
+  const changedResult = await runGuard(
+    queuedWrite({
+      method: 'updateStoryList',
+      ownerSeen: { storyOptions: seenStoryOptions },
+    }),
+    {
+      storyOptions: liveStoryOptions,
+    },
+  );
+
+  expect(changedResult.sent).toBe(false);
+  expect(changedResult.skipped).toBe(true);
 });
 
 describe('a skipped issue write names the issue it wrote to', () => {
