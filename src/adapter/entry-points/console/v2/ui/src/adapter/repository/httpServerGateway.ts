@@ -203,14 +203,6 @@ export const createHttpServerGateway = ({
       return { kind: 'notReached' };
     }
     if (response.status === 503) return { kind: 'notReached' };
-    if (response.status === 501) {
-      const body = await readJsonContract(response);
-      if (isRecord(body) && body.kind === 'unsupportedKind')
-        return { kind: 'rejected', reason: 'unsupportedKind' };
-      throw new ServerGatewayContractError(
-        'Invalid operation rejection response',
-      );
-    }
     if ([400, 404, 409].includes(response.status)) {
       const body = await readJsonContract(response);
       if (isRecord(body)) {
