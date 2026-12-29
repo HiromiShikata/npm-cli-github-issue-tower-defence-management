@@ -79,13 +79,41 @@ const waitForResult = async (
   port: number,
   actionId: string,
 ): Promise<JsonResponse> => {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
     const response = await post(port, { actionId }, '/api/actionstatus');
     if (response.body.state !== 'in_progress') return response;
     await new Promise((resolve) => setTimeout(resolve, 1));
   }
   throw new Error(`action did not finish: ${actionId}`);
 };
+
+const waitFor = async (condition: () => boolean): Promise<void> => {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    if (condition()) return;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  throw new Error('condition did not become true');
+};
+
+const move = (
+  actionId: string,
+  storyOptionId: string,
+  direction: 'up' | 'down',
+) => ({
+  pjcode: 'demo',
+  storyOptionId,
+  direction,
+  actionId,
+  acceptsInProgress: true,
+});
+
+const cloneStories = (
+  stories: readonly (Omit<FieldOption, 'id'> & { id: string | null })[],
+): FieldOption[] =>
+  stories.map((story): FieldOption => {
+    if (story.id === null) throw new Error('story option id is required');
+    return { ...story, id: story.id };
+  });
 
 describe('story reorder HTTP contract', () => {
   let repository: MockProxy<ProjectRepository>;
@@ -101,12 +129,8 @@ describe('story reorder HTTP contract', () => {
       project(currentStories),
     );
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
-      const updatedStories = stories.map((story): FieldOption => {
-        if (story.id === null) throw new Error('story option id is required');
-        return { ...story, id: story.id };
-      });
-      currentStories = updatedStories;
-      return updatedStories;
+      currentStories = cloneStories(stories);
+      return currentStories;
     });
     issueRepository.getAllIssues.mockResolvedValue({
       issues: [],
@@ -143,20 +167,19 @@ describe('story reorder HTTP contract', () => {
     return address.port;
   };
 
-  it('accepts one move, reports in_progress, and exposes its final result', async () => {
-    const accepted = await post(port(), {
-      pjcode: 'demo',
-      storyOptionId: 'option-a',
-      direction: 'down',
-      actionId: 'action-one',
-      acceptsInProgress: true,
-    });
+  it('accepts a single move and exposes its final result', async () => {
+    const accepted = await post(
+      port(),
+      move('single-action', 'option-a', 'down'),
+    );
     expect(accepted).toMatchObject({
       statusCode: 200,
-      body: { state: 'in_progress', actionId: 'action-one' },
+      body: { state: 'in_progress', actionId: 'single-action' },
     });
-    const result = await waitForResult(port(), 'action-one');
-    expect(result).toMatchObject({ statusCode: 200, body: { ok: true } });
+    expect(await waitForResult(port(), 'single-action')).toMatchObject({
+      statusCode: 200,
+      body: { state: 'completed', result: { ok: true } },
+    });
     expect(currentStories.map((story) => story.id)).toEqual([
       'option-b',
       'option-a',
@@ -172,7 +195,7 @@ describe('story reorder HTTP contract', () => {
         {
           storyOptionId: 'option-a',
           direction: 'down',
-          actionId: 'action-list',
+          actionId: 'list-action',
         },
       ],
     });
@@ -180,112 +203,218 @@ describe('story reorder HTTP contract', () => {
     expect(repository.updateStoryList).not.toHaveBeenCalled();
   });
 
-  it('coalesces moves accepted while the first GitHub write is running', async () => {
+  it('coalesces accepted moves behind a running write in press order', async () => {
     let release: (() => void) | undefined;
+    let writeStarted = 0;
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writeStarted += 1;
       if (release === undefined)
         await new Promise<void>((resolve) => (release = resolve));
-      const updatedStories = stories.map((story): FieldOption => {
-        if (story.id === null) throw new Error('story option id is required');
-        return { ...story, id: story.id };
-      });
-      currentStories = updatedStories;
-      return updatedStories;
+      currentStories = cloneStories(stories);
+      return currentStories;
     });
-    const first = post(port(), {
-      pjcode: 'demo',
-      storyOptionId: 'option-a',
-      direction: 'down',
-      actionId: 'action-first',
-      acceptsInProgress: true,
-    });
-    await new Promise((resolve) => setImmediate(resolve));
-    const second = post(port(), {
-      pjcode: 'demo',
-      storyOptionId: 'option-b',
-      direction: 'down',
-      actionId: 'action-second',
-      acceptsInProgress: true,
-    });
-    release?.();
-    await Promise.all([first, second]);
-    await Promise.all([
-      waitForResult(port(), 'action-first'),
-      waitForResult(port(), 'action-second'),
-    ]);
-    expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
-    expect(currentStories.map((story) => story.id)).toEqual([
-      'option-c',
-      'option-a',
-      'option-b',
-      'option-d',
-    ]);
+    try {
+      const first = post(port(), move('group-first', 'option-a', 'down'));
+      await waitFor(() => writeStarted === 1);
+      const accepted = await Promise.all([
+        post(port(), move('group-second', 'option-b', 'down')),
+        post(port(), move('group-third', 'option-d', 'up')),
+      ]);
+      expect(
+        accepted.every((response) => response.body.state === 'in_progress'),
+      ).toBe(true);
+      release?.();
+      await first;
+      await Promise.all([
+        waitForResult(port(), 'group-first'),
+        waitForResult(port(), 'group-second'),
+        waitForResult(port(), 'group-third'),
+      ]);
+      expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
+      expect(currentStories.map((story) => story.id)).toEqual([
+        'option-a',
+        'option-b',
+        'option-d',
+        'option-c',
+      ]);
+    } finally {
+      release?.();
+    }
   });
 
-  it('keeps a rename between move groups and never uses a stale snapshot', async () => {
-    const first = await post(port(), {
-      pjcode: 'demo',
-      storyOptionId: 'option-a',
-      direction: 'down',
-      actionId: 'action-move',
+  it('keeps a rename between moves and does not overwrite the rename', async () => {
+    let release: (() => void) | undefined;
+    let writeStarted = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writeStarted += 1;
+      if (release === undefined)
+        await new Promise<void>((resolve) => (release = resolve));
+      currentStories = cloneStories(stories);
+      return currentStories;
     });
-    expect(first.statusCode).toBe(200);
-    const rename = await post(
-      port(),
-      { pjcode: 'demo', storyOptionId: 'option-b', newName: 'Renamed story' },
-      '/api/renamestory',
-    );
-    expect(rename.statusCode).toBe(200);
-    const second = await post(port(), {
-      pjcode: 'demo',
-      storyOptionId: 'option-c',
-      direction: 'down',
-      actionId: 'action-later',
-    });
-    expect(second.statusCode).toBe(200);
-    expect(currentStories.find((story) => story.id === 'option-b')?.name).toBe(
-      'Renamed story',
-    );
+    try {
+      const first = post(port(), move('rename-first', 'option-a', 'down'));
+      await waitFor(() => writeStarted === 1);
+      const second = post(port(), move('rename-second', 'option-b', 'down'));
+      const rename = post(
+        port(),
+        {
+          pjcode: 'demo',
+          storyOptionId: 'option-c',
+          newName: 'Renamed story',
+          actionId: 'rename-action',
+          acceptsInProgress: true,
+        },
+        '/api/renamestory',
+      );
+      const third = post(port(), move('rename-third', 'option-d', 'up'));
+      release?.();
+      await Promise.all([first, second, rename, third]);
+      await Promise.all(
+        ['rename-first', 'rename-second', 'rename-third', 'rename-action'].map(
+          (id) => waitForResult(port(), id),
+        ),
+      );
+      expect(
+        currentStories.find((story) => story.id === 'option-c')?.name,
+      ).toBe('Renamed story');
+    } finally {
+      release?.();
+    }
   });
 
-  it('returns the old single-move request successfully without actionId', async () => {
-    const response = await post(port(), {
-      pjcode: 'demo',
-      storyOptionId: 'option-a',
-      direction: 'down',
+  it('applies valid grouped moves while reporting one invalid move only', async () => {
+    let release: (() => void) | undefined;
+    let writeStarted = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writeStarted += 1;
+      if (release === undefined)
+        await new Promise<void>((resolve) => (release = resolve));
+      currentStories = cloneStories(stories);
+      return currentStories;
     });
-    expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
+    try {
+      const first = post(port(), move('failure-first', 'option-a', 'down'));
+      await waitFor(() => writeStarted === 1);
+      await Promise.all([
+        post(port(), move('failure-valid', 'option-b', 'down')),
+        post(port(), move('failure-invalid', 'missing-option', 'down')),
+        post(port(), move('failure-valid-later', 'option-d', 'up')),
+      ]);
+      release?.();
+      await first;
+      const results = await Promise.all(
+        [
+          'failure-first',
+          'failure-valid',
+          'failure-invalid',
+          'failure-valid-later',
+        ].map((id) => waitForResult(port(), id)),
+      );
+      expect(results[0].body.state).toBe('completed');
+      expect(results[1].body.state).toBe('completed');
+      expect(results[2].body.state).toBe('failed');
+      expect(results[3].body.state).toBe('completed');
+      expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
+    } finally {
+      release?.();
+    }
   });
 
-  it('serializes two tabs and does not overlap writes', async () => {
+  it('reads the project again for a later group after an external change', async () => {
+    let release: (() => void) | undefined;
+    let writeStarted = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writeStarted += 1;
+      if (release === undefined)
+        await new Promise<void>((resolve) => (release = resolve));
+      currentStories = cloneStories(stories);
+      return currentStories;
+    });
+    try {
+      const first = post(port(), move('fresh-first', 'option-a', 'down'));
+      await waitFor(() => writeStarted === 1);
+      release?.();
+      await first;
+      await waitForResult(port(), 'fresh-first');
+      currentStories = [
+        currentStories[0],
+        currentStories[2],
+        currentStories[1],
+        currentStories[3],
+      ];
+      const second = await post(
+        port(),
+        move('fresh-second', 'option-b', 'down'),
+      );
+      expect(second.body.state).toBe('in_progress');
+      await waitForResult(port(), 'fresh-second');
+      expect(currentStories.map((story) => story.id)).toEqual([
+        'option-c',
+        'option-b',
+        'option-a',
+        'option-d',
+      ]);
+    } finally {
+      release?.();
+    }
+  });
+
+  it('serializes two tabs without overlapping writes', async () => {
     let activeWrites = 0;
     let maximumActiveWrites = 0;
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       activeWrites += 1;
       maximumActiveWrites = Math.max(maximumActiveWrites, activeWrites);
       await new Promise((resolve) => setImmediate(resolve));
-      const updatedStories = stories.map((story): FieldOption => {
-        if (story.id === null) throw new Error('story option id is required');
-        return { ...story, id: story.id };
-      });
-      currentStories = updatedStories;
+      currentStories = cloneStories(stories);
       activeWrites -= 1;
-      return updatedStories;
+      return currentStories;
     });
-    const first = post(port(), {
+    await Promise.all([
+      post(port(), move('tab-one', 'option-a', 'down')),
+      post(port(), move('tab-two', 'option-d', 'up')),
+    ]);
+    await Promise.all(
+      ['tab-one', 'tab-two'].map((id) => waitForResult(port(), id)),
+    );
+    expect(maximumActiveWrites).toBe(1);
+    expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
+  });
+
+  it('applies an actionId at most once when the request is resent', async () => {
+    let release: (() => void) | undefined;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      if (release === undefined)
+        await new Promise<void>((resolve) => (release = resolve));
+      currentStories = cloneStories(stories);
+      return currentStories;
+    });
+    const first = await post(port(), move('resend-action', 'option-a', 'down'));
+    await waitFor(() => repository.updateStoryList.mock.calls.length === 1);
+    const second = await post(
+      port(),
+      move('resend-action', 'option-a', 'down'),
+    );
+    expect(first.body.state).toBe('in_progress');
+    expect(second.body.state).toBe('in_progress');
+    release?.();
+    await waitForResult(port(), 'resend-action');
+    expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
+    expect(currentStories.map((story) => story.id)).toEqual([
+      'option-b',
+      'option-a',
+      'option-c',
+      'option-d',
+    ]);
+  });
+
+  it('keeps the legacy single move request working without an actionId', async () => {
+    const response = await post(port(), {
       pjcode: 'demo',
       storyOptionId: 'option-a',
       direction: 'down',
-      actionId: 'tab-one',
     });
-    const second = post(port(), {
-      pjcode: 'demo',
-      storyOptionId: 'option-d',
-      direction: 'up',
-      actionId: 'tab-two',
-    });
-    await Promise.all([first, second]);
-    expect(maximumActiveWrites).toBe(1);
-    expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
+    expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
   });
 });
