@@ -42,7 +42,7 @@
       "glob": "15.0.20"
     },
     "js-yaml": {
-      "argparse": "3.0.5"
+      "argparse": "2.0.1"
     },
     "test-exclude": {
       "glob": "15.0.20",
