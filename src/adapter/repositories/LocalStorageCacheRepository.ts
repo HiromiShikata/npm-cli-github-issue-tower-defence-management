@@ -13,21 +13,10 @@ export const PROJECT_CACHE_LOCK_ACQUIRE_TIMEOUT_MS = 30_000;
 
 export const PROJECT_CACHE_LOCK_RETRY_DELAY_MS = 50;
 
-export type LocalStorageCachePort = Omit<
-  LocalStorageRepository,
-  'tryHardLinkExclusive' | 'isProcessAlive' | 'readProcessStartTime'
-> &
-  Partial<
-    Pick<
-      LocalStorageRepository,
-      'tryHardLinkExclusive' | 'isProcessAlive' | 'readProcessStartTime'
-    >
-  >;
-
 export class LocalStorageCacheRepository {
   private pendingPatchCounter = 0;
   constructor(
-    readonly localStorageRepository: LocalStorageCachePort,
+    readonly localStorageRepository: LocalStorageRepository,
     readonly cachePath = localStorageCacheBaseDirectory(),
   ) {}
 
@@ -143,38 +132,33 @@ export class LocalStorageCacheRepository {
       this.localStorageRepository.remove(`${dirPath}/${fileName}`);
     }
   };
-  private createExclusiveLink = (
-    sourcePath: string,
-    targetPath: string,
+  private writeExclusiveRecord = (
+    path: string,
+    record: Record<string, unknown>,
   ): boolean => {
-    const tryHardLinkExclusive =
-      this.localStorageRepository.tryHardLinkExclusive;
-    if (tryHardLinkExclusive)
-      return tryHardLinkExclusive(sourcePath, targetPath);
-    return this.localStorageRepository.tryCreateExclusive(targetPath);
+    const tempPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
+    this.localStorageRepository.write(tempPath, JSON.stringify(record));
+    const linked = this.localStorageRepository.tryHardLinkExclusive(
+      tempPath,
+      path,
+    );
+    this.localStorageRepository.remove(tempPath);
+    return linked;
   };
-  private usesHardLinks = (): boolean =>
-    typeof this.localStorageRepository.tryHardLinkExclusive === 'function';
+  private ownerRecord = (token: string): Record<string, unknown> => ({
+    token,
+    pid: process.pid,
+    processStartTime: this.localStorageRepository.readProcessStartTime(
+      process.pid,
+    ),
+    commandName: process.argv[1] ?? process.argv[0] ?? 'unknown',
+    acquiredAt: new Date().toISOString(),
+  });
   private writeLockRecord = (lockPath: string): string => {
     const token = randomUUID();
-    const record = JSON.stringify({
-      token,
-      pid: process.pid,
-      processStartTime:
-        this.localStorageRepository.readProcessStartTime?.(process.pid) ?? null,
-      commandName: process.argv[1] ?? process.argv[0] ?? 'unknown',
-      acquiredAt: new Date().toISOString(),
-    });
-    if (!this.usesHardLinks()) {
-      if (!this.localStorageRepository.tryCreateExclusive(lockPath)) return '';
-      this.localStorageRepository.write(lockPath, record);
-      return token;
-    }
-    const tempPath = `${lockPath}.${process.pid}.${randomUUID()}.tmp`;
-    this.localStorageRepository.write(tempPath, record);
-    const linked = this.createExclusiveLink(tempPath, lockPath);
-    this.localStorageRepository.remove(tempPath);
-    return linked ? token : '';
+    return this.writeExclusiveRecord(lockPath, this.ownerRecord(token))
+      ? token
+      : '';
   };
   private parseLockRecord = (
     content: string | null,
@@ -216,11 +200,6 @@ export class LocalStorageCacheRepository {
     record: ReturnType<LocalStorageCacheRepository['parseLockRecord']>,
   ): boolean => {
     if (record === null) return false;
-    if (
-      !this.localStorageRepository.isProcessAlive ||
-      !this.localStorageRepository.readProcessStartTime
-    )
-      return false;
     if (!this.localStorageRepository.isProcessAlive(record.pid)) return true;
     const currentStart = this.localStorageRepository.readProcessStartTime(
       record.pid,
@@ -240,43 +219,18 @@ export class LocalStorageCacheRepository {
   private tryTakeover = (
     lockPath: string,
     observedContent: string,
-    record: ReturnType<LocalStorageCacheRepository['parseLockRecord']>,
     now: () => number,
-    mayRetryAfterMarkerCleanup = true,
   ): boolean => {
     const markerPath = `${lockPath}.takeover`;
-    const markerTemp = `${markerPath}.${process.pid}.${randomUUID()}.tmp`;
-    const usesHardLink = this.usesHardLinks();
-    if (usesHardLink)
-      this.localStorageRepository.write(
-        markerTemp,
-        JSON.stringify({
-          token: randomUUID(),
-          pid: process.pid,
-          processStartTime:
-            this.localStorageRepository.readProcessStartTime?.(process.pid) ??
-            null,
-          acquiredAt: new Date().toISOString(),
-        }),
-      );
-    if (!this.createExclusiveLink(markerTemp, markerPath)) {
-      this.localStorageRepository.remove(markerTemp);
-      const marker = this.parseLockRecord(
-        this.localStorageRepository.readOrNull(markerPath),
-      );
-      const markerMtime = this.localStorageRepository.statMtimeMs(markerPath);
-      const markerIsLeftBehind =
-        (marker !== null && this.isDead(marker)) ||
-        (markerMtime !== null &&
-          now() - markerMtime >= PROJECT_CACHE_LOCK_STALE_TIMEOUT_MS);
-      if (!markerIsLeftBehind) return false;
-      this.localStorageRepository.remove(markerPath);
-      return mayRetryAfterMarkerCleanup
-        ? this.tryTakeover(lockPath, observedContent, record, now, false)
-        : false;
+    const markerRecord = this.ownerRecord(randomUUID());
+    if (!this.writeExclusiveRecord(markerPath, markerRecord)) {
+      const markerContent = this.localStorageRepository.readOrNull(markerPath);
+      if (markerContent === null) return false;
+      const marker = this.parseLockRecord(markerContent);
+      if (!this.isDead(marker) && !this.isStale(markerPath, now)) return false;
+      if (!this.tryTakeover(markerPath, markerContent, now)) return false;
+      if (!this.writeExclusiveRecord(markerPath, markerRecord)) return false;
     }
-    if (!usesHardLink) this.localStorageRepository.remove(markerPath);
-    this.localStorageRepository.remove(markerTemp);
     try {
       if (this.localStorageRepository.readOrNull(lockPath) !== observedContent)
         return false;
@@ -310,7 +264,7 @@ export class LocalStorageCacheRepository {
       const holderContent = this.localStorageRepository.readOrNull(lockPath);
       const holder = this.parseLockRecord(holderContent);
       if (holderContent !== null && holder !== null && this.isDead(holder)) {
-        if (this.tryTakeover(lockPath, holderContent, holder, now)) continue;
+        if (this.tryTakeover(lockPath, holderContent, now)) continue;
       } else if (this.isStale(lockPath, now)) {
         this.localStorageRepository.remove(lockPath);
         continue;
@@ -333,10 +287,7 @@ export class LocalStorageCacheRepository {
       const currentLockContent =
         this.localStorageRepository.readOrNull(lockPath);
       const currentRecord = this.parseLockRecord(currentLockContent);
-      if (
-        currentRecord?.token === fencingToken ||
-        currentLockContent === fencingToken
-      ) {
+      if (currentRecord?.token === fencingToken) {
         this.localStorageRepository.remove(lockPath);
       }
     }
@@ -353,7 +304,7 @@ export class LocalStorageCacheRepository {
       const content = this.localStorageRepository.readOrNull(lockPath);
       const record = this.parseLockRecord(content);
       if (content !== null && record !== null && this.isDead(record)) {
-        if (this.tryTakeover(lockPath, content, record, Date.now))
+        if (this.tryTakeover(lockPath, content, Date.now))
           token = this.writeLockRecord(lockPath);
       } else if (this.isStale(lockPath, Date.now)) {
         this.localStorageRepository.remove(lockPath);
@@ -365,7 +316,7 @@ export class LocalStorageCacheRepository {
       return { acquired: true, value: await fn() };
     } finally {
       const current = this.localStorageRepository.readOrNull(lockPath);
-      if (this.parseLockRecord(current)?.token === token || current === token)
+      if (this.parseLockRecord(current)?.token === token)
         this.localStorageRepository.remove(lockPath);
     }
   };

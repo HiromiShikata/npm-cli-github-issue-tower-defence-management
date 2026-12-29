@@ -14,10 +14,8 @@ jest.mock('./issue/githubSecondaryRateLimitBreaker', () => ({
 }));
 
 import { GitHubIssueCommentRepository } from './GitHubIssueCommentRepository';
-import {
-  LocalStorageCachePort,
-  LocalStorageCacheRepository,
-} from './LocalStorageCacheRepository';
+import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
+import { LocalStorageRepository } from './LocalStorageRepository';
 import { Issue } from '../../domain/entities/Issue';
 
 type AcceptedCommentCacheRepository = NonNullable<
@@ -67,7 +65,7 @@ const buildIssue = (url: string): Issue => ({
   stateReason: null,
 });
 
-const buildInMemoryLocalStorageRepository = (): LocalStorageCachePort => {
+const buildInMemoryLocalStorageRepository = (): LocalStorageRepository => {
   const files = new Map<string, string>();
   const directoryOf = (path: string): string =>
     path.split('/').slice(0, -1).join('/');
@@ -107,6 +105,15 @@ const buildInMemoryLocalStorageRepository = (): LocalStorageCachePort => {
     },
     statMtimeMs: (path) => (files.has(path) ? Date.now() : null),
     readOrNull: (path) => files.get(path) ?? null,
+    tryHardLinkExclusive: (sourcePath, targetPath) => {
+      if (files.has(targetPath)) {
+        return false;
+      }
+      files.set(targetPath, files.get(sourcePath) ?? '');
+      return true;
+    },
+    isProcessAlive: () => true,
+    readProcessStartTime: () => null,
   };
 };
 

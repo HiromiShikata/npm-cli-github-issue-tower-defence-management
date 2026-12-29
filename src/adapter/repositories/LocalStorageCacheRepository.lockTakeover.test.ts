@@ -263,4 +263,34 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
     expect(result).toEqual({ acquired: false });
     expect(files.has(markerPath)).toBe(true);
   });
+
+  test('leaves a dead takeover marker to the live process that is already replacing it', async () => {
+    const { repository, localStorageRepository, files } = buildRepository();
+    const lockPath = './tmp/cache/marker-race-key/.write.lock';
+    const markerPath = `${lockPath}.takeover`;
+    const deadRecord = (token: string, pid: number) =>
+      JSON.stringify({ token, pid, processStartTime: 'old-start' });
+    files.set(lockPath, deadRecord('dead-token', 987654));
+    files.set(markerPath, deadRecord('dead-marker', 987655));
+    files.set(
+      `${markerPath}.takeover`,
+      JSON.stringify({
+        token: 'replacing-marker',
+        pid: process.pid,
+        processStartTime: 'start-time',
+      }),
+    );
+    localStorageRepository.isProcessAlive.mockImplementation(
+      (pid: number) => pid === process.pid,
+    );
+
+    const result = await repository.tryWithLock(
+      'marker-race-key',
+      async () => 'never',
+    );
+
+    expect(result).toEqual({ acquired: false });
+    expect(files.get(markerPath)).toBe(deadRecord('dead-marker', 987655));
+    expect(files.get(lockPath)).toBe(deadRecord('dead-token', 987654));
+  });
 });
