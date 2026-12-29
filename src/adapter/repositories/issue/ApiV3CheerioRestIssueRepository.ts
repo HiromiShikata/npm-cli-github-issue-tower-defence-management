@@ -3549,6 +3549,11 @@ export class ApiV3CheerioRestIssueRepository
     );
     if (!branchResponse.ok) {
       isRequiredCheckNamesReadComplete = false;
+      if (branchResponse.status === 404) {
+        console.warn(
+          `ApiV3CheerioRestIssueRepository: branch detail is not readable for ${owner}/${repo}/${branch}, treating the branch CI status as unknown, so the pull request is rejected.`,
+        );
+      }
     }
     if (branchResponse.ok) {
       const branchBody: unknown = await branchResponse.json();
