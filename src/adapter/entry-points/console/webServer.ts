@@ -663,14 +663,7 @@ export type WebServerOptions = {
   projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
   projectIssuesCacheRepositoryResolver?: (
     pjcode: string,
-  ) => Pick<
-    ProjectIssuesCacheRepository,
-    | 'read'
-    | 'readProject'
-    | 'replaceIssue'
-    | 'removeIssueByItemId'
-    | 'patchIssueFields'
-  >;
+  ) => Pick<ProjectIssuesCacheRepository, 'read'>;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   consoleWebPush?: ConsoleWebPushOptions | null;
   consoleActionStoreDir?: string | null;
@@ -728,7 +721,10 @@ export type WebServerOptions = {
   statusWatchFetch?: typeof fetch;
   recordConsoleListRequest?: (pjcode: string) => void;
   statusChangeProcessor?: {
-    submit: (urls: string[], trigger: 'api' | 'watch') => Promise<void>;
+    submit: (
+      urls: string[],
+      trigger: 'api' | 'watch',
+    ) => Promise<boolean | void>;
   };
 };
 
@@ -3849,9 +3845,20 @@ export const startWebServer = async (
   let statusChangeProcessor = options.statusChangeProcessor;
   const recentListRequests = new Map<string, number>();
   if (options.consoleDataOutputDir !== null) {
+    const statusChangeCacheResolver =
+      options.projectIssuesCacheRepositoryResolver ??
+      ((pjcode: string) =>
+        options.projectIssuesCacheRepository ??
+        new ProjectIssuesCacheRepository(
+          new LocalStorageCacheRepository(
+            new LocalStorageRepository(),
+            projectCacheDirectory(pjcode),
+          ),
+        ));
     const wiring = createConsoleStatusChangeWiring({
       ...options,
       consoleDataOutputDir: options.consoleDataOutputDir,
+      projectIssuesCacheRepositoryResolver: statusChangeCacheResolver,
       hasOpenListStream: (pjcode) =>
         (options.hasOpenListStream?.(pjcode) ?? false) ||
         Date.now() - (recentListRequests.get(pjcode) ?? -Infinity) < 60_000,

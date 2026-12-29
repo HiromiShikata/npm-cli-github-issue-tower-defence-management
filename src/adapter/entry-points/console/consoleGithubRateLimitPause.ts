@@ -26,6 +26,21 @@ const resetFromError = (error: unknown, now: number): number | null => {
     response instanceof Response
       ? response.headers
       : (response as { headers: Headers }).headers;
+  const status =
+    response instanceof Response
+      ? response.status
+      : 'status' in response && typeof response.status === 'number'
+        ? response.status
+        : null;
+  if (
+    status !== 429 &&
+    !(
+      status === 403 &&
+      (headers.get('retry-after') !== null ||
+        headers.get('x-ratelimit-remaining') === '0')
+    )
+  )
+    return null;
   const retryAfter = headers.get('retry-after');
   if (retryAfter !== null) {
     const seconds = Number(retryAfter);

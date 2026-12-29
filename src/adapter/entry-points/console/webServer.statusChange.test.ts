@@ -27,7 +27,11 @@ const testProject = (): Project => ({
   agent: null,
 });
 
-const testIssue = (url: string, itemId: string, status: string | null): Issue => ({
+const testIssue = (
+  url: string,
+  itemId: string,
+  status: string | null,
+): Issue => ({
   nameWithOwner: 'acme/repo',
   number: Number(url.split('/').pop()),
   title: 'Issue',
@@ -61,19 +65,49 @@ const testIssue = (url: string, itemId: string, status: string | null): Issue =>
   lastCommentBodies: ['cached comment'],
 });
 
-const request = (server: http.Server, method: string, path: string, body?: unknown, token?: string) => new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
-  const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('server is not listening');
-  const payload = body === undefined ? undefined : JSON.stringify(body);
-  const request = http.request({ host: '127.0.0.1', port: address.port, path, method, headers: { ...(payload === undefined ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) }), ...(token === undefined ? {} : { 'x-pv-token': token }) } }, (response) => {
-    const chunks: Uint8Array[] = [];
-    response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
-    response.on('end', () => resolve({ statusCode: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+const request = (
+  server: http.Server,
+  method: string,
+  path: string,
+  body?: unknown,
+  token?: string,
+) =>
+  new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server is not listening');
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const request = http.request(
+      {
+        host: '127.0.0.1',
+        port: address.port,
+        path,
+        method,
+        headers: {
+          ...(payload === undefined
+            ? {}
+            : {
+                'content-type': 'application/json',
+                'content-length': Buffer.byteLength(payload),
+              }),
+          ...(token === undefined ? {} : { 'x-pv-token': token }),
+        },
+      },
+      (response) => {
+        const chunks: Uint8Array[] = [];
+        response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+        response.on('end', () =>
+          resolve({
+            statusCode: response.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+          }),
+        );
+      },
+    );
+    request.on('error', reject);
+    if (payload !== undefined) request.write(payload);
+    request.end();
   });
-  request.on('error', reject);
-  if (payload !== undefined) request.write(payload);
-  request.end();
-});
 
 describe('web server status change endpoint', () => {
   it('answers 202 and accepted count, 400 for malformed body, and the existing unauthorized status without a token', async () => {
@@ -90,36 +124,82 @@ describe('web server status change endpoint', () => {
       isPjcodeConfigured: () => false,
     });
     try {
-      await expect(request(server, 'POST', '/api/statuschange', { urls: ['https://github.com/acme/repo/issues/1'] }, 'auth-value')).resolves.toEqual({ statusCode: 202, body: JSON.stringify({ accepted: 1 }) });
-      expect((await request(server, 'POST', '/api/statuschange', {}, 'auth-value')).statusCode).toBe(400);
-      expect((await request(server, 'POST', '/api/statuschange', { urls: [] }, 'auth-value')).statusCode).toBe(400);
-      expect((await request(server, 'POST', '/api/statuschange', { urls: [] })).statusCode).toBe(401);
+      await expect(
+        request(
+          server,
+          'POST',
+          '/api/statuschange',
+          { urls: ['https://github.com/acme/repo/issues/1'] },
+          'auth-value',
+        ),
+      ).resolves.toEqual({
+        statusCode: 202,
+        body: JSON.stringify({ accepted: 1 }),
+      });
+      expect(
+        (await request(server, 'POST', '/api/statuschange', {}, 'auth-value'))
+          .statusCode,
+      ).toBe(400);
+      expect(
+        (
+          await request(
+            server,
+            'POST',
+            '/api/statuschange',
+            { urls: [] },
+            'auth-value',
+          )
+        ).statusCode,
+      ).toBe(400);
+      expect(
+        (await request(server, 'POST', '/api/statuschange', { urls: [] }))
+          .statusCode,
+      ).toBe(401);
     } finally {
       await stopWebServer(server);
     }
   });
 
   it('runs the status watch after a recent lists request and stops it with the server', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-status-watch-server-'));
+    const root = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-status-watch-server-'),
+    );
     const dataDir = path.join(root, 'data');
     const cacheDir = path.join(root, 'cache');
     const configDir = path.join(root, 'config');
     fs.mkdirSync(configDir, { recursive: true });
-    fs.writeFileSync(path.join(configDir, 'acme.config.yaml'), 'manager: alice\n');
+    fs.writeFileSync(
+      path.join(configDir, 'acme.config.yaml'),
+      'manager: alice\n',
+    );
     const cachedProject = testProject();
-    const cache = new ProjectIssuesCacheRepository(new LocalStorageCacheRepository(new LocalStorageRepository(), cacheDir));
-    await cache.withLock(cachedProject.id, async (session) => session.write({
-      lastFetchedAt: new Date(0).toISOString(),
-      lastFullFetchAt: new Date(0).toISOString(),
-      project: cachedProject,
-      issues: [],
-      storyIssueUrlByOptionName: {},
-      storyOptions: [],
-      itemUpdatedAtByItemId: {},
-    }));
+    const cache = new ProjectIssuesCacheRepository(
+      new LocalStorageCacheRepository(new LocalStorageRepository(), cacheDir),
+    );
+    await cache.withLock(cachedProject.id, async (session) =>
+      session.write({
+        lastFetchedAt: new Date(0).toISOString(),
+        lastFullFetchAt: new Date(0).toISOString(),
+        project: cachedProject,
+        issues: [],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: {},
+      }),
+    );
     const projectRepository = mock<ProjectRepository>();
-    projectRepository.getProject.mockRejectedValue(new Error('getProject must not be called'));
-    const statusWatchFetch = jest.fn(async () => new Response(null, { status: 304 }));
+    projectRepository.getProject.mockRejectedValue(
+      new Error('getProject must not be called'),
+    );
+    const statusWatchFetch = jest.fn(async (input: string | URL | Request) =>
+      String(input).includes('/fields?')
+        ? new Response(
+            JSON.stringify([
+              { id: 12, node_id: 'status-field', name: 'Status' },
+            ]),
+          )
+        : new Response(null, { status: 304 }),
+    );
     const server = await startWebServer({
       accessToken: 'auth-value',
       port: 0,
@@ -133,22 +213,26 @@ describe('web server status change endpoint', () => {
       isPjcodeConfigured: (pjcode) => pjcode === 'acme',
       resolveProject: async () => ({ pjcode: 'acme', project: cachedProject }),
       resolveProjectRepository: () => projectRepository,
-      resolveGithubToken: async () => 'token',
+      resolveGithubToken: () => 'token',
       projectIssuesCacheRepositoryResolver: () => cache,
       statusWatchFetch,
     });
     try {
       await request(server, 'GET', '/projects/acme/lists');
       await new Promise((resolve) => setTimeout(resolve, 5_500));
-      expect(statusWatchFetch).toHaveBeenCalledTimes(1);
-      const [url] = statusWatchFetch.mock.calls[0];
-      expect(url).toEqual(expect.stringContaining('/users/acme/projects/1/items'));
-      expect(url).toEqual(expect.stringContaining('q=status%3A%22Awaiting%20Owner%22'));
-      expect(url).toEqual(expect.stringContaining('fields=status-field'));
+      expect(statusWatchFetch).toHaveBeenCalledTimes(2);
+      const url = statusWatchFetch.mock.calls[1]?.[0];
+      expect(url).toEqual(
+        expect.stringContaining('/users/acme/projects/1/items'),
+      );
+      expect(url).toEqual(
+        expect.stringContaining('q=status%3A%22Awaiting%20Owner%22'),
+      );
+      expect(url).toEqual(expect.stringContaining('fields=12'));
       expect(url).toEqual(expect.stringContaining('per_page=100'));
       await stopWebServer(server);
       await new Promise((resolve) => setTimeout(resolve, 5_500));
-      expect(statusWatchFetch).toHaveBeenCalledTimes(1);
+      expect(statusWatchFetch).toHaveBeenCalledTimes(2);
     } finally {
       await stopWebServer(server);
       fs.rmSync(root, { recursive: true, force: true });
@@ -156,30 +240,45 @@ describe('web server status change endpoint', () => {
   });
 
   it('updates real cached lists without fetching the project, drops unconfigured URLs, and preserves comments after a failed read', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-status-change-'));
+    const root = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-status-change-'),
+    );
     const dataDir = path.join(root, 'data');
     const cacheDir = path.join(root, 'cache');
     const configDir = path.join(root, 'config');
     fs.mkdirSync(configDir, { recursive: true });
-    fs.writeFileSync(path.join(configDir, 'acme.config.yaml'), 'manager: alice\n');
+    fs.writeFileSync(
+      path.join(configDir, 'acme.config.yaml'),
+      'manager: alice\n',
+    );
     const cachedProject = testProject();
     const leavingUrl = 'https://github.com/acme/repo/issues/1';
     const enteringUrl = 'https://github.com/acme/repo/issues/2';
     const cachedIssue = testIssue(leavingUrl, 'item-1', 'Todo by human');
-    const cache = new ProjectIssuesCacheRepository(new LocalStorageCacheRepository(new LocalStorageRepository(), cacheDir));
-    await cache.withLock(cachedProject.id, async (session) => session.write({
-      lastFetchedAt: new Date(0).toISOString(),
-      lastFullFetchAt: new Date(0).toISOString(),
-      project: cachedProject,
-      issues: [cachedIssue],
-      storyIssueUrlByOptionName: {},
-      storyOptions: [],
-      itemUpdatedAtByItemId: {},
-    }));
+    const cache = new ProjectIssuesCacheRepository(
+      new LocalStorageCacheRepository(new LocalStorageRepository(), cacheDir),
+    );
+    await cache.withLock(cachedProject.id, async (session) =>
+      session.write({
+        lastFetchedAt: new Date(0).toISOString(),
+        lastFullFetchAt: new Date(0).toISOString(),
+        project: cachedProject,
+        issues: [cachedIssue],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: {},
+      }),
+    );
     const issueRepository = mock<IssueRepository>();
-    issueRepository.getIssueByUrl.mockImplementation(async (url) => url === enteringUrl ? testIssue(enteringUrl, 'item-2', 'Awaiting Owner') : null);
+    issueRepository.getIssueByUrl.mockImplementation(async (url) =>
+      url === enteringUrl
+        ? testIssue(enteringUrl, 'item-2', 'Awaiting Owner')
+        : null,
+    );
     const projectRepository = mock<ProjectRepository>();
-    projectRepository.getProject.mockRejectedValue(new Error('getProject must not be called'));
+    projectRepository.getProject.mockRejectedValue(
+      new Error('getProject must not be called'),
+    );
     const server = await startWebServer({
       accessToken: 'auth-value',
       port: 0,
@@ -197,20 +296,57 @@ describe('web server status change endpoint', () => {
       projectIssuesCacheRepositoryResolver: () => cache,
     });
     try {
-      const before = fs.existsSync(path.join(dataDir, 'acme', 'todo-by-human', 'list.json')) ? fs.readFileSync(path.join(dataDir, 'acme', 'todo-by-human', 'list.json'), 'utf8') : '';
-      const response = await request(server, 'POST', '/api/statuschange', { urls: [leavingUrl, enteringUrl, 'https://github.com/unknown/repo/issues/3'] }, 'auth-value');
+      const before = fs.existsSync(
+        path.join(dataDir, 'acme', 'todo-by-human', 'list.json'),
+      )
+        ? fs.readFileSync(
+            path.join(dataDir, 'acme', 'todo-by-human', 'list.json'),
+            'utf8',
+          )
+        : '';
+      const response = await request(
+        server,
+        'POST',
+        '/api/statuschange',
+        {
+          urls: [
+            leavingUrl,
+            enteringUrl,
+            'https://github.com/unknown/repo/issues/3',
+          ],
+        },
+        'auth-value',
+      );
       expect(response.statusCode).toBe(202);
       await new Promise((resolve) => setTimeout(resolve, 100));
       expect(projectRepository.getProject).not.toHaveBeenCalled();
-      expect(issueRepository.getIssueByUrl).toHaveBeenCalledWith(enteringUrl, { bypassCache: true });
+      expect(issueRepository.getIssueByUrl).toHaveBeenCalledWith(enteringUrl, {
+        bypassCache: true,
+      });
       expect(fs.existsSync(path.join(dataDir, 'acme'))).toBe(true);
-      const after = fs.readFileSync(path.join(dataDir, 'acme', 'awaiting-owner', 'list.json'), 'utf8');
+      const after = fs.readFileSync(
+        path.join(dataDir, 'acme', 'awaiting-owner', 'list.json'),
+        'utf8',
+      );
       expect(after).toContain(enteringUrl);
       expect(after).toContain('cached comment');
-      issueRepository.getIssueByUrl.mockRejectedValueOnce(new Error('read failed'));
-      await request(server, 'POST', '/api/statuschange', { urls: [enteringUrl] }, 'auth-value');
+      issueRepository.getIssueByUrl.mockRejectedValueOnce(
+        new Error('read failed'),
+      );
+      await request(
+        server,
+        'POST',
+        '/api/statuschange',
+        { urls: [enteringUrl] },
+        'auth-value',
+      );
       await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(fs.readFileSync(path.join(dataDir, 'acme', 'awaiting-owner', 'list.json'), 'utf8')).toBe(after);
+      expect(
+        fs.readFileSync(
+          path.join(dataDir, 'acme', 'awaiting-owner', 'list.json'),
+          'utf8',
+        ),
+      ).toBe(after);
       expect(before).not.toBe(after);
     } finally {
       await stopWebServer(server);
@@ -219,27 +355,82 @@ describe('web server status change endpoint', () => {
   });
 
   it('uses the default per-project cache resolver when the CLI supplies no cache option', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-status-change-default-cache-'));
+    const root = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-status-change-default-cache-'),
+    );
     const previousCacheHome = process.env.XDG_CACHE_HOME;
     process.env.XDG_CACHE_HOME = root;
     const dataDir = path.join(root, 'data');
     const configDir = path.join(root, 'config');
     fs.mkdirSync(configDir, { recursive: true });
-    fs.writeFileSync(path.join(configDir, 'acme.config.yaml'), 'manager: alice\n');
+    fs.writeFileSync(
+      path.join(configDir, 'acme.config.yaml'),
+      'manager: alice\n',
+    );
     const cachedProject = testProject();
-    cachedProject.status.statuses = ['Todo by human'];
+    cachedProject.status.statuses = [
+      { id: 'todo', name: 'Todo by human', color: 'GRAY', description: '' },
+    ];
     const enteringUrl = 'https://github.com/acme/repo/issues/9';
-    const cache = new ProjectIssuesCacheRepository(new LocalStorageCacheRepository(new LocalStorageRepository(), path.join(root, 'tdpm', 'cache', 'acme')));
-    await cache.withLock(cachedProject.id, async (session) => session.write({ lastFetchedAt: new Date(0).toISOString(), lastFullFetchAt: new Date(0).toISOString(), project: cachedProject, issues: [], storyIssueUrlByOptionName: {}, storyOptions: [], itemUpdatedAtByItemId: {} }));
+    const cache = new ProjectIssuesCacheRepository(
+      new LocalStorageCacheRepository(
+        new LocalStorageRepository(),
+        path.join(root, 'tdpm', 'cache', 'acme'),
+      ),
+    );
+    await cache.withLock(cachedProject.id, async (session) =>
+      session.write({
+        lastFetchedAt: new Date(0).toISOString(),
+        lastFullFetchAt: new Date(0).toISOString(),
+        project: cachedProject,
+        issues: [],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: {},
+      }),
+    );
     const issueRepository = mock<IssueRepository>();
-    issueRepository.getIssueByUrl.mockResolvedValue(testIssue(enteringUrl, 'item-9', 'Todo by human'));
+    issueRepository.getIssueByUrl.mockResolvedValue(
+      testIssue(enteringUrl, 'item-9', 'Todo by human'),
+    );
     const projectRepository = mock<ProjectRepository>();
-    projectRepository.getProject.mockRejectedValue(new Error('getProject must not be called'));
-    const server = await startWebServer({ accessToken: 'auth-value', port: 0, uiDistDir: process.cwd(), consoleDataOutputDir: dataDir, dashboardProjectConfigDirectory: configDir, inTmuxDataDir: null, dashboardDir: null, dashboardDataDir: null, dashboardProjectNames: ['acme'], isPjcodeConfigured: () => true, resolveProject: async () => ({ pjcode: 'acme', project: cachedProject }), resolveIssueRepository: () => issueRepository, resolveProjectRepository: () => projectRepository });
+    projectRepository.getProject.mockRejectedValue(
+      new Error('getProject must not be called'),
+    );
+    const server = await startWebServer({
+      accessToken: 'auth-value',
+      port: 0,
+      uiDistDir: process.cwd(),
+      consoleDataOutputDir: dataDir,
+      dashboardProjectConfigDirectory: configDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['acme'],
+      isPjcodeConfigured: () => true,
+      resolveProject: async () => ({ pjcode: 'acme', project: cachedProject }),
+      resolveIssueRepository: () => issueRepository,
+      resolveProjectRepository: () => projectRepository,
+    });
     try {
-      expect((await request(server, 'POST', '/api/statuschange', { urls: [enteringUrl] }, 'auth-value')).statusCode).toBe(202);
+      expect(
+        (
+          await request(
+            server,
+            'POST',
+            '/api/statuschange',
+            { urls: [enteringUrl] },
+            'auth-value',
+          )
+        ).statusCode,
+      ).toBe(202);
       await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(fs.readFileSync(path.join(dataDir, 'acme', 'todo-by-human', 'list.json'), 'utf8')).toContain(enteringUrl);
+      expect(
+        fs.readFileSync(
+          path.join(dataDir, 'acme', 'todo-by-human', 'list.json'),
+          'utf8',
+        ),
+      ).toContain(enteringUrl);
     } finally {
       await stopWebServer(server);
       if (previousCacheHome === undefined) delete process.env.XDG_CACHE_HOME;
