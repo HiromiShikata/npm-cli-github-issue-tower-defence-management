@@ -555,15 +555,17 @@ export const writeRemoteMachineStatus = async (params: {
     params.runRemoteCommand ?? defaultRemoteCommandRunner;
   const machines: RemoteMachineStatusEntry[] = [];
   for (const host of hosts) {
+    let machineCapturedAt: string;
     let metrics: RemoteMachineMetrics;
     try {
-      metrics = parseRemoteMetricsOutput(
-        await runRemoteCommand(
-          buildSshInvocation(host, REMOTE_METRICS_COMMAND),
-          REMOTE_COMMAND_TIMEOUT_MS,
-        ),
+      const metricsOutput = await runRemoteCommand(
+        buildSshInvocation(host, REMOTE_METRICS_COMMAND),
+        REMOTE_COMMAND_TIMEOUT_MS,
       );
+      machineCapturedAt = (params.now ?? new Date()).toISOString();
+      metrics = parseRemoteMetricsOutput(metricsOutput);
     } catch (error) {
+      machineCapturedAt = (params.now ?? new Date()).toISOString();
       const message = error instanceof Error ? error.message : String(error);
       reportError(
         `remote machine ${host.name} could not be measured: ${message}`,
@@ -578,7 +580,7 @@ export const writeRemoteMachineStatus = async (params: {
         swapUsedPercent: null,
         load: null,
         subagentCounts: null,
-        capturedAt,
+        capturedAt: machineCapturedAt,
         hostname: null,
         runqueue: null,
         ioPressureSome60: null,
@@ -613,7 +615,7 @@ export const writeRemoteMachineStatus = async (params: {
       ...metrics,
       subagentCounts,
       unmeasuredClaudeIssueUrls,
-      capturedAt,
+      capturedAt: machineCapturedAt,
       hostname: metrics.hostname,
       runqueue: metrics.runqueue,
       ioPressureSome60: metrics.ioPressureSome60,
