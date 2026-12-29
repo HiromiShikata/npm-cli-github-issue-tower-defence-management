@@ -4131,7 +4131,7 @@ describe('ServeInboundMessagesUseCase', () => {
     );
   });
 
-  it('does not re-queue a recorded message when the outcome loop throws after the batch is persisted', async () => {
+  it('does not re-queue a recorded message when an outcome write fails after the batch is persisted', async () => {
     const processMessages = {
       execute: jest.fn(
         async ({
@@ -4154,10 +4154,14 @@ describe('ServeInboundMessagesUseCase', () => {
                   outcome: 'recordedToDigest',
                   issueUrl: 'https://example.invalid/tasks/1',
                 },
+                {
+                  messageKey: 'gmail:m2',
+                  outcome: 'recordedToDigest',
+                  issueUrl: 'https://example.invalid/tasks/1',
+                },
               ],
               triageUsages: [],
             });
-            throw new Error('the outcome loop should have thrown');
           }
           return {
             outcomes: messages.map((currentMessage) => ({
@@ -4196,15 +4200,15 @@ describe('ServeInboundMessagesUseCase', () => {
       },
     });
     const originalUpdate = state.update.bind(state);
-    let throwOnFirstMessagePendingRetryUpdate = true;
+    let throwOnFirstPendingRetryUpdate = true;
     state.update = (change) => {
       const next = change(state.state);
       if (
-        throwOnFirstMessagePendingRetryUpdate &&
+        throwOnFirstPendingRetryUpdate &&
         next.gmailPendingRetries !== undefined
       ) {
-        throwOnFirstMessagePendingRetryUpdate = false;
-        throw new Error('first message state update failed');
+        throwOnFirstPendingRetryUpdate = false;
+        throw new Error('first outcome state update failed');
       }
       return originalUpdate(change);
     };
@@ -4214,7 +4218,7 @@ describe('ServeInboundMessagesUseCase', () => {
       useCase.handleGmailDeliveries([
         delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
       ]),
-    ).rejects.toThrow('first message state update failed');
+    ).rejects.toThrow('first outcome state update failed');
 
     expect(state.state.gmailPendingRetries).not.toContainEqual(
       expect.objectContaining({ messageId: 'm1' }),
@@ -4230,7 +4234,12 @@ describe('ServeInboundMessagesUseCase', () => {
           outcome.messageKey.slice('gmail:'.length),
         ),
     );
-    expect(recordedMessageIds).toEqual(['m1', 'm2']);
+    expect(
+      recordedMessageIds.filter((messageId) => messageId === 'm1'),
+    ).toHaveLength(1);
+    expect(
+      recordedMessageIds.filter((messageId) => messageId === 'm2'),
+    ).toHaveLength(1);
     expect(processMessages.execute).toHaveBeenCalledTimes(2);
     expect(processMessages.execute).toHaveBeenNthCalledWith(
       2,
