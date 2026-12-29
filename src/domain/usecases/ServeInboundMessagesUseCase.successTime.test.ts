@@ -110,6 +110,7 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
   const labels: string[] = [];
   const logs: string[] = [];
   const processMessages = {
+    isProcessed: jest.fn().mockResolvedValue(false),
     execute: jest.fn().mockResolvedValue({
       outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
       triageUsages: [],
@@ -248,6 +249,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     async ({ source, key, deferredOutcome }) => {
       const { deps, state } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn().mockResolvedValue({
             outcomes: [
               {
@@ -287,6 +289,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     let onMessageSucceeded: ((messageKey: string) => void) | undefined;
     const { deps, state } = dependencies({
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn((input: ProcessInputWithSuccessCallback) => {
           onMessageSucceeded = input.onMessageSucceeded;
           input.onMessageSucceeded?.('gmail:m1');
@@ -320,6 +323,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     let secondOnMessageSucceeded: ((messageKey: string) => void) | undefined;
     const { deps, state } = dependencies({
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest
           .fn()
           .mockImplementationOnce((input: ProcessInputWithSuccessCallback) => {
@@ -364,6 +368,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
       }>();
       const { deps, state } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn().mockReturnValue(processing.promise),
         },
       });
@@ -396,6 +401,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     async (source) => {
       const { deps, state } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn((input: ProcessInputWithSuccessCallback) => {
             input.onMessageSucceeded?.(`${source}:m1`);
             throw new Error('processing failed');
@@ -429,6 +435,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     async (source) => {
       const { deps, state } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn((input: ProcessInputWithSuccessCallback) => {
             input.onMessageSucceeded?.(`${source}:m1`);
             return Promise.resolve({
@@ -474,6 +481,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     async ({ source, key }) => {
       const { deps, state } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn().mockResolvedValue({
             outcomes: [
               { messageKey: `${source}:m1`, outcome: 'ignored' },
@@ -535,6 +543,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     const labelOperation = deferred<void>();
     const { deps, state } = dependencies({
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest
           .fn()
           .mockResolvedValueOnce({
@@ -605,6 +614,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     }>();
     const { deps, state } = dependencies({
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest
           .fn()
           .mockResolvedValueOnce({
@@ -662,6 +672,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
       const { deps, state } = dependencies({
         clock: { nowIso: jest.fn().mockReturnValue(clockIso) },
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn().mockResolvedValue({
             outcomes: [
               { messageKey: `${source}:m1`, outcome: 'ignored' },
@@ -706,6 +717,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     async ({ source, key }) => {
       const { deps, state } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn().mockResolvedValue({
             outcomes: [{ messageKey: `${source}:m1`, outcome: 'ignored' }],
             triageUsages: [],
@@ -737,6 +749,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
   it('advances the Gmail history cursor when a failure-free cycle has no deferred message', async () => {
     const { deps, state } = dependencies({
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn().mockResolvedValue({
           outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
           triageUsages: [],
@@ -776,6 +789,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
       const { deps, state } = dependencies({
         clock: { nowIso: jest.fn().mockReturnValue(clockIso) },
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn().mockResolvedValue({
             outcomes: [
               { messageKey: `${source}:m1`, outcome: 'ignored' },
@@ -850,6 +864,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
   it('keeps gmailMessagesListedAtIso and lastSweepAtIso when a Gmail cycle is deferred by the search rate limit', async () => {
     const { deps, state } = dependencies({
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn().mockResolvedValue({
           outcomes: [
             {
@@ -925,6 +940,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
               }
             : config,
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest
             .fn()
             .mockImplementationOnce(
@@ -1042,6 +1058,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     }>();
     const { deps, state } = dependencies({
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest
           .fn()
           .mockImplementationOnce((input: ProcessInputWithSuccessCallback) => {
@@ -1085,6 +1102,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
       const { deps, state } = dependencies({
         dryRun: true,
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn().mockRejectedValue(new Error('processing failed')),
         },
       });
@@ -1136,6 +1154,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     async ({ outcome, throws, gmailLabelFailure }) => {
       const { deps, state } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest
             .fn()
             .mockImplementationOnce(() => {
@@ -1183,6 +1202,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     async ({ source, key }) => {
       const { deps, state } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn().mockResolvedValue({
             outcomes: [
               {
@@ -1226,6 +1246,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
     async ({ source }) => {
       const { deps, state } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn().mockResolvedValue({
             outcomes: [{ messageKey: `${source}:m1`, outcome: 'rateLimited' }],
             triageUsages: [],
@@ -1269,6 +1290,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
       const resetAtEpochSeconds = Date.parse('2026-12-13T00:03:00Z') / 1000;
       const { deps, state } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest
             .fn()
             .mockResolvedValueOnce({

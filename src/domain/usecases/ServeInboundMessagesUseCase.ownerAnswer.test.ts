@@ -154,7 +154,10 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
     }),
   };
   const deps = {
-    processMessages: { execute: jest.fn() },
+    processMessages: {
+      isProcessed: jest.fn().mockResolvedValue(false),
+      execute: jest.fn(),
+    },
     project: {
       projectCode: 'example',
       taskRepository: 'example/tasks',
