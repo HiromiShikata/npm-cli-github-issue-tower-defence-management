@@ -33,6 +33,10 @@ import {
   writeConsoleLastRefreshAt,
 } from '../lib/consoleLastRefresh';
 import {
+  applyConsoleListStreamPatch,
+  runConsoleListStream,
+} from '../lib/consoleListStream';
+import {
   buildConsoleTabPayload,
   type ConsoleListsApplyResult,
   type ConsoleStoredLists,
@@ -313,10 +317,11 @@ const acquireListRequestSlot = (
 /** One list sync per project at a time; every caller shares its result. */
 const refreshProjectListsOnce = (
   pjcode: string,
-  options: { afterWrite: boolean } = { afterWrite: false },
+  options: { afterWrite: boolean; full?: boolean } = { afterWrite: false },
 ): Promise<ConsoleListsApplyResult> => {
   const existing = listSyncInFlight.get(pjcode);
-  if (existing !== undefined && !options.afterWrite) return existing;
+  if (existing !== undefined && !options.afterWrite && !options.full)
+    return existing;
   const previous = existing ?? Promise.resolve(undefined);
   const started = previous
     .catch(() => undefined)
@@ -327,7 +332,7 @@ const refreshProjectListsOnce = (
       try {
         const applied = await syncConsoleProjectLists({
           pjcode,
-          knownStored: newestStoredConsoleLists(pjcode),
+          knownStored: options.full ? null : newestStoredConsoleLists(pjcode),
           writeStored: writeStoredConsoleLists,
           fetchLists: fetchListsResponse,
           signal: new AbortController().signal,
@@ -661,7 +666,10 @@ export const useConsoleTabData = (
       }
     };
 
-    const syncFromServer = async (forceRefresh = false): Promise<void> => {
+    const syncFromServer = async (
+      forceRefresh = false,
+      full = false,
+    ): Promise<void> => {
       try {
         const previousSnapshots =
           snapshotRegistry.current.get(activeProjectCode);
@@ -669,6 +677,7 @@ export const useConsoleTabData = (
           publishedRevisions.current.get(activeProjectCode);
         const applied = await refreshProjectListsOnce(activeProjectCode, {
           afterWrite: forceRefresh,
+          full,
         });
         if (cancelled) return;
         const outcome = publish(
@@ -752,8 +761,55 @@ export const useConsoleTabData = (
     window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
+    const streamController = new AbortController();
+    const applyStreamPatch = async (body: unknown): Promise<void> => {
+      const outcome = applyConsoleListStreamPatch({
+        pjcode: activeProjectCode,
+        stored: newestStoredConsoleLists(activeProjectCode),
+        body,
+      });
+      if (outcome.kind === 'ignored' || cancelled) return;
+      if (outcome.kind === 'resync') {
+        await syncFromServer(true, true);
+        return;
+      }
+      const { stored, changedTabs } = outcome.result;
+      await writeStoredConsoleLists(stored);
+      rememberStoredConsoleLists(stored);
+      publish(snapshotsFromStored(stored, false), stored.revision);
+      if (changedTabs.length > 0) prefetchRevision(stored, changedTabs);
+    };
+    void runConsoleListStream({
+      pjcode: activeProjectCode,
+      readSinceRevision: () =>
+        newestStoredConsoleLists(activeProjectCode)?.revision ?? null,
+      onPatch: applyStreamPatch,
+      onResync: () => syncFromServer(true, true),
+      onUnsupported: () => undefined,
+      fetchStream: (url, signal) =>
+        fetch(url, {
+          credentials: 'same-origin',
+          headers: { Accept: 'text/event-stream' },
+          signal,
+        }),
+      wait: (ms, signal) =>
+        new Promise<void>((resolve) => {
+          const timeout = setTimeout(resolve, ms);
+          signal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timeout);
+              resolve();
+            },
+            { once: true },
+          );
+        }),
+      signal: streamController.signal,
+    });
+
     return () => {
       cancelled = true;
+      streamController.abort();
       clearInterval(timer);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibilityChange);
