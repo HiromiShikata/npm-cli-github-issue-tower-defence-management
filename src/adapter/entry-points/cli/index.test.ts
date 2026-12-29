@@ -116,6 +116,9 @@ jest.mock('../../repositories/NodeLocalCommandRunner', () => ({
 type ServeWebReplayOptions = {
   resolveSkippedWriteRecordTarget: unknown;
   postSkippedWriteRecord: unknown;
+  resolveTarget: (
+    tokenKey: string,
+  ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
 };
 const mockResendQueuedRateLimitWrites = jest.fn(
   (input: ServeWebReplayOptions) => {
@@ -204,6 +207,7 @@ import * as ensureConsoleRunningModule from '../console/ensureConsoleRunning';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 
 import type { StartWebServerOptions } from '../console/webServer';
+import type { RateLimitedConsoleRequest } from '../../repositories/issue/rateLimitWriteQueue';
 import { LETS_ENCRYPT_PRODUCTION_DIRECTORY_URL } from '../console/dockerLegoCertificate';
 
 const mockStartWebServer = jest
@@ -5972,6 +5976,61 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           .readProjectIssues,
       ).toBe(readProjectIssues);
       expect(readProjectIssues).toBeDefined();
+    });
+
+    it('should pass a console request deferrer that appends to the rate limit queue', async () => {
+      const consoleDataOutputDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'serve-web-console-actions-'),
+      );
+      try {
+        await runServeWebWithConfig({ consoleDataOutputDir });
+
+        const deferrer = Object.entries(
+          mockStartWebServer.mock.calls[0][0],
+        ).find(([key]) => key === 'deferRateLimitedRequest')?.[1];
+        const isDeferrer = (
+          value: unknown,
+        ): value is (request: RateLimitedConsoleRequest) => void =>
+          typeof value === 'function';
+        if (!isDeferrer(deferrer)) {
+          throw new Error('serveWeb did not pass a console request deferrer');
+        }
+        const body = {
+          actionId: 'deferred-create-1',
+          nameWithOwner: 'org/repo',
+          title: 'Deferred issue',
+        };
+        deferrer({
+          operation: 'create_issue',
+          body,
+          rateLimitResetAt: '2026-12-29T01:00:00.000Z',
+        });
+
+        const queuePath = path.join(
+          consoleDataOutputDir,
+          'rate-limit-write-queue.json',
+        );
+        const queueItems: unknown = JSON.parse(
+          fs.readFileSync(queuePath, 'utf8'),
+        );
+        expect(queueItems).toEqual([
+          expect.objectContaining({
+            tokenKey: 'console-request',
+            method: 'replayConsoleRequest',
+            args: ['create_issue', body],
+          }),
+        ]);
+      } finally {
+        fs.rmSync(consoleDataOutputDir, { recursive: true, force: true });
+      }
+    });
+
+    it('should resolve console request queue entries to the replay target', async () => {
+      await runServeWebWithConfig({});
+
+      const resendOptions = mockResendQueuedRateLimitWrites.mock.calls[0][0];
+      const target = resendOptions.resolveTarget('console-request');
+      expect(typeof target?.replayConsoleRequest).toBe('function');
     });
 
     it('should pass no app private key paths to the console read issue repository resolver when only the top-level githubAppPrivateKeyPaths is set', async () => {
