@@ -855,12 +855,12 @@ export const useConsoleActionQueue = (
             ? payload.requestBody.actionId
             : generateId();
         const descriptor: ConsoleOfflineQueuedAction = {
-          id: persistedId,
-          actionId: persistedId,
           message: action.message,
           color: action.color,
           enqueuedAt: createdAt,
           ...payload,
+          id: persistedId,
+          actionId: persistedId,
           requestBody:
             action.commitWithActionId !== undefined ||
             typeof payload.requestBody.actionId === 'string'
