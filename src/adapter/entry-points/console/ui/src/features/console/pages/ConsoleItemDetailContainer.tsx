@@ -1399,6 +1399,7 @@ export const ConsoleItemDetailContainer = ({
               ),
           ],
           sentStepCount,
+          [commentActionId, closeActionId],
         ),
       offline: [
         withConsoleActionTiming(
@@ -1459,6 +1460,7 @@ export const ConsoleItemDetailContainer = ({
               ),
           ],
           sentStepCount,
+          [commentActionId, closeActionId],
         ),
       offline: [
         withConsoleActionTiming(
@@ -1626,6 +1628,7 @@ export const ConsoleItemDetailContainer = ({
           await consoleActionStepsRun(
             planned.map((step) => step.run),
             sentStepCount,
+            planned.map((step) => step.offline.actionId),
           );
         } catch (caught: unknown) {
           if (

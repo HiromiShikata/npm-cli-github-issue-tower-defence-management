@@ -126,6 +126,7 @@ import {
   type ConsoleOperationContext,
   type ConsoleOperationResponse,
   readStoredActionRecordFor,
+  consoleOperationAfterPredecessor,
   type ConsoleProjectBinding,
   type ConsolePjcodeValidator,
   type ConsoleProjectRepositoryResolver,
@@ -1874,21 +1875,26 @@ const itemOperationIdentifiersOf = (
   return identifiers;
 };
 
-const queueConsoleItemOperation = <T>(
+const queueConsoleItemOperation = (
   context: ConsoleOperationContext,
   requestPath: string,
   body: Record<string, unknown>,
-  operation: () => Promise<T>,
-): Promise<T> => {
+  operation: () => Promise<ConsoleOperationResponse>,
+): Promise<ConsoleOperationResponse> => {
+  const execute = consoleOperationAfterPredecessor(
+    context,
+    body.afterActionId,
+    operation,
+  );
   const identifiers = itemOperationIdentifiersOf(requestPath, body);
-  if (identifiers.length === 0) return operation();
+  if (identifiers.length === 0) return execute();
   const previous = identifiers.map(
     (identifier) =>
       consoleItemOperationQueues.get(
         `${context.operationQueueNamespace ?? 'memory'}:${identifier}`,
       ) ?? Promise.resolve(),
   );
-  const queued = Promise.all(previous).then(operation);
+  const queued = Promise.all(previous).then(execute);
   const lane = queued.then(
     () => undefined,
     () => undefined,

@@ -2719,6 +2719,35 @@ const duplicateResponse = (
 
 type ConsoleOperationOnceOptions = { markDuplicate: boolean };
 
+export const consoleOperationAfterPredecessor = (
+  context: ConsoleOperationContext,
+  afterActionId: unknown,
+  operation: () => Promise<ConsoleOperationResponse>,
+): (() => Promise<ConsoleOperationResponse>) => {
+  if (!isNonEmptyString(afterActionId)) return operation;
+  const pending = pendingActionResults.get(afterActionId);
+  return async () => {
+    const predecessor =
+      pending === undefined
+        ? readStoredActionRecordFor(context, afterActionId)
+        : await pending.catch(() => null);
+    const body = predecessor?.body;
+    if (
+      predecessor === null ||
+      predecessor.statusCode < 200 ||
+      predecessor.statusCode >= 300 ||
+      (isRecord(body) &&
+        (body.ok === false || body.elapsedCommentFailed === true))
+    ) {
+      return {
+        statusCode: 409,
+        body: { ok: false, error: 'The preceding action failed.' },
+      };
+    }
+    return operation();
+  };
+};
+
 export const runConsoleOperationOnce = async (
   context: ConsoleOperationContext,
   actionId: unknown,
