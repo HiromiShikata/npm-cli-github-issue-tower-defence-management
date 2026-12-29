@@ -213,7 +213,7 @@ describe('consolePressedOperationQueue', () => {
     expect(lost).toBe(0);
     expect(createFileRateLimitWriteQueue(queuePath).list()).toEqual([]);
   });
-  it('stops replaying a permanently failed reply without removing it or blocking later operations', async () => {
+  it('stops replaying a permanently failed reply and lists it as failed alongside a waiting reply', async () => {
     const queuePath = join(directory, 'pressed-operation-queue.json');
     const pressedQueue = createFileRateLimitWriteQueue(queuePath);
     const route = '/api/comment';
@@ -280,6 +280,16 @@ describe('consolePressedOperationQueue', () => {
     const attemptsAtLimit = dispatch.mock.calls.slice(0, -1);
     dispatch.mockClear();
     const reopened = createFileRateLimitWriteQueue(queuePath);
+    const listUnwritten = () =>
+      listConsoleUnwrittenOperations({
+        pressed: reopened,
+        writes: writeQueue,
+        running: [],
+        nowMs: now.getTime(),
+      });
+    now = new Date(now.getTime() + 60_000);
+    const waitingEntry = reopened.list().find((item) => item.id !== entry.id);
+    const beforeResend = listUnwritten();
     await createQueue(reopened).resend();
 
     expect(attemptsAtLimit).toHaveLength(RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS);
@@ -289,13 +299,22 @@ describe('consolePressedOperationQueue', () => {
     expect(JSON.parse(readFileSync(queuePath, 'utf8'))).toEqual([
       expect.objectContaining({ id: entry.id, args: entry.args }),
     ]);
-    expect(
-      listConsoleUnwrittenOperations({
-        pressed: reopened,
-        writes: writeQueue,
-        running: [],
-        nowMs: now.getTime(),
-      }),
-    ).toEqual([{ id: entry.id, issueUrl, acceptedAt: entry.enqueuedAt }]);
+    expect(beforeResend).toHaveLength(2);
+    expect(beforeResend).toEqual(
+      expect.arrayContaining([
+        {
+          id: entry.id,
+          issueUrl,
+          acceptedAt: entry.enqueuedAt,
+          failed: true,
+        },
+        {
+          id: waitingEntry?.id,
+          issueUrl: laterReply.issueUrl,
+          acceptedAt: waitingEntry?.enqueuedAt,
+          failed: false,
+        },
+      ]),
+    );
   });
 });

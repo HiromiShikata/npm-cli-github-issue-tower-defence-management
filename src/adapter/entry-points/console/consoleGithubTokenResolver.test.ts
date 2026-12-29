@@ -1,3 +1,8 @@
+import { mock } from 'jest-mock-extended';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { runWithoutRateLimitWait } from '../../repositories/issue/githubRateLimitWaitPolicy';
+import { createReadOnlyTokenRotatingIssueRepository } from './readOnlyTokenRotator';
 import {
   createConsoleGithubTokenResolver,
   createConsoleGithubTokenCandidatesResolver,
@@ -8,6 +13,7 @@ import {
   createConsoleProjectRepositoryResolver,
   extractProjectOwner,
   extractRepositoryOwner,
+  withConsoleGithubTokenFallback,
 } from './consoleGithubTokenResolver';
 
 describe('extractProjectOwner', () => {
@@ -393,5 +399,131 @@ describe('createConsoleProjectNameResolver', () => {
         resolveProjectName(repositoryOwner),
       ),
     ).toEqual([null, null]);
+  });
+});
+
+describe('withConsoleGithubTokenFallback', () => {
+  const owner = 'example-owner';
+  const issueUrl = 'https://github.com/example-owner/repository/issues/1';
+  const reply = 'Example reply';
+  const primaryToken = 'primary-write-token';
+  const fallbackToken = 'fallback-write-token';
+
+  const createCandidates = () =>
+    createConsoleGithubTokenCandidatesResolver(
+      primaryToken,
+      {
+        primary: 'https://github.com/orgs/example-owner/projects/1',
+        fallback: 'https://github.com/orgs/example-owner/projects/2',
+      },
+      { primary: primaryToken, fallback: fallbackToken },
+    );
+
+  it('sends a pressed reply exactly once with the second write token', async () => {
+    const primaryWrite = jest
+      .fn()
+      .mockRejectedValue(new GitHubRateLimitError('Primary exhausted'));
+    const sent = { id: 'sent-comment' };
+    const fallbackWrite = jest.fn().mockResolvedValue(sent);
+    const build = jest.fn(() => ({ createCommentByUrl: fallbackWrite }));
+    const repository = withConsoleGithubTokenFallback(
+      { createCommentByUrl: primaryWrite },
+      () => primaryToken,
+      owner,
+      createCandidates(),
+      build,
+    );
+
+    await expect(
+      runWithoutRateLimitWait(() =>
+        repository.createCommentByUrl(issueUrl, reply),
+      ),
+    ).resolves.toBe(sent);
+    expect(primaryWrite.mock.calls).toEqual([[issueUrl, reply]]);
+    expect(build.mock.calls).toEqual([[fallbackToken]]);
+    expect(fallbackWrite.mock.calls).toEqual([[issueUrl, reply]]);
+  });
+
+  it('rethrows the error with the earliest reset when all write tokens are exhausted', async () => {
+    const later = new GitHubRateLimitError(
+      'Primary exhausted',
+      '2030-01-01T00:02:00.000Z',
+    );
+    const earlier = new GitHubRateLimitError(
+      'Fallback exhausted',
+      '2030-01-01T00:01:00.000Z',
+    );
+    const primaryWrite = jest.fn().mockRejectedValue(later);
+    const fallbackWrite = jest.fn().mockRejectedValue(earlier);
+    const repository = withConsoleGithubTokenFallback(
+      { createCommentByUrl: primaryWrite },
+      () => primaryToken,
+      owner,
+      createCandidates(),
+      () => ({ createCommentByUrl: fallbackWrite }),
+    );
+
+    await expect(
+      runWithoutRateLimitWait(() =>
+        repository.createCommentByUrl(issueUrl, reply),
+      ),
+    ).rejects.toBe(earlier);
+    expect(primaryWrite.mock.calls).toEqual([[issueUrl, reply]]);
+    expect(fallbackWrite.mock.calls).toEqual([[issueUrl, reply]]);
+  });
+
+  it('returns the original promise and does not try another token outside a pressed operation', async () => {
+    const exhausted = new GitHubRateLimitError('Primary exhausted');
+    const primaryResult = Promise.reject(exhausted);
+    const primaryWrite = jest.fn<Promise<never>, [string, string]>(
+      () => primaryResult,
+    );
+    const resolveCandidates = jest.fn(createCandidates());
+    const build = jest.fn(() => ({ createCommentByUrl: primaryWrite }));
+    const repository = withConsoleGithubTokenFallback(
+      { createCommentByUrl: primaryWrite },
+      () => primaryToken,
+      owner,
+      resolveCandidates,
+      build,
+    );
+
+    const result = repository.createCommentByUrl(issueUrl, reply);
+
+    await expect(result).rejects.toBe(exhausted);
+    expect(result).toBe(primaryResult);
+    expect(resolveCandidates).not.toHaveBeenCalled();
+    expect(build).not.toHaveBeenCalled();
+  });
+
+  it('does not send writes with a GitHub App read token even when all write tokens are exhausted', async () => {
+    const exhausted = new GitHubRateLimitError('Writes exhausted');
+    const primary = mock<IssueRepository>();
+    const fallback = mock<IssueRepository>();
+    const app = mock<IssueRepository>();
+    primary.createCommentByUrl.mockRejectedValue(exhausted);
+    fallback.createCommentByUrl.mockRejectedValue(exhausted);
+    const readRotatingRepository = createReadOnlyTokenRotatingIssueRepository(
+      [app],
+      primary,
+    );
+    const build = jest.fn(() => fallback);
+    const repository = withConsoleGithubTokenFallback(
+      readRotatingRepository,
+      () => primaryToken,
+      owner,
+      createCandidates(),
+      build,
+    );
+
+    await expect(
+      runWithoutRateLimitWait(() =>
+        repository.createCommentByUrl(issueUrl, reply),
+      ),
+    ).rejects.toBe(exhausted);
+    expect(primary.createCommentByUrl.mock.calls).toEqual([[issueUrl, reply]]);
+    expect(build.mock.calls).toEqual([[fallbackToken]]);
+    expect(fallback.createCommentByUrl.mock.calls).toEqual([[issueUrl, reply]]);
+    expect(app.createCommentByUrl).not.toHaveBeenCalled();
   });
 });

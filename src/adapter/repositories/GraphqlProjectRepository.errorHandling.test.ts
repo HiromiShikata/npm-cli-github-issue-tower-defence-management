@@ -2,6 +2,7 @@ const mockGet = jest.fn();
 const mockPost = jest.fn();
 
 jest.mock('ky', () => ({
+  HTTPError: jest.requireActual<typeof import('ky')>('ky').HTTPError,
   default: {
     post: mockPost,
     get: mockGet,
@@ -15,6 +16,8 @@ jest.mock('ky', () => ({
   __esModule: true,
 }));
 
+import { HTTPError, type NormalizedOptions } from 'ky';
+import { runWithoutRateLimitWait } from './issue/githubRateLimitWaitPolicy';
 import { GraphqlProjectRepository } from './GraphqlProjectRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
 import { Project } from '../../domain/entities/Project';
@@ -167,6 +170,56 @@ describe('GraphqlProjectRepository error handling', () => {
       expect(consoleWarnSpy).toHaveBeenCalledWith(
         expect.stringContaining('403'),
       );
+    });
+
+    it('retries a transient non-rate-limit 403 after three seconds in a pressed operation', async () => {
+      jest.useFakeTimers();
+      const forbidden = new HTTPError(
+        new Response(null, { status: 403 }),
+        new Request('https://api.github.com/orgs/example/projectsV2/7/fields'),
+        {} as NormalizedOptions,
+      );
+      mockGet
+        .mockReturnValueOnce({ json: jest.fn().mockRejectedValue(forbidden) })
+        .mockReturnValueOnce(mockJsonResponse(fieldsRestResponse));
+
+      const result = runWithoutRateLimitWait(() =>
+        repository.listFieldNames(minimalProject),
+      );
+      const names = expect(result).resolves.toEqual(['Status', 'Story']);
+      await Promise.all([
+        names,
+        (async () => {
+          await jest.advanceTimersByTimeAsync(2999);
+          expect(mockGet).toHaveBeenCalledTimes(1);
+          await jest.advanceTimersByTimeAsync(1);
+          expect(mockGet).toHaveBeenCalledTimes(2);
+        })(),
+      ]);
+    });
+
+    it('rethrows a rate-limit 403 without waiting or retrying in a pressed operation', async () => {
+      jest.useFakeTimers();
+      const rateLimited = new HTTPError(
+        new Response(null, {
+          status: 403,
+          headers: { 'x-ratelimit-remaining': '0' },
+        }),
+        new Request('https://api.github.com/orgs/example/projectsV2/7/fields'),
+        {} as NormalizedOptions,
+      );
+      mockGet.mockReturnValue({
+        json: jest.fn().mockRejectedValue(rateLimited),
+      });
+
+      const result = runWithoutRateLimitWait(() =>
+        repository.listFieldNames(minimalProject),
+      );
+      const rejection = expect(result).rejects.toBe(rateLimited);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(jest.getTimerCount()).toBe(0);
+      await rejection;
+      expect(mockGet).toHaveBeenCalledTimes(1);
     });
 
     it('should rethrow when both the initial call and the retry receive a 403', async () => {
