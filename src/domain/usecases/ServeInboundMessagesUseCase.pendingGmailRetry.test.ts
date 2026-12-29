@@ -251,8 +251,10 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
       processMessages: {
         isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn(
-          async (input: { onAlreadyProcessed?: (key: string) => void }) => {
-            input.onAlreadyProcessed?.('gmail:m1');
+          async (input: {
+            onAlreadyProcessed?: (key: string) => void | Promise<void>;
+          }) => {
+            await input.onAlreadyProcessed?.('gmail:m1');
             return { outcomes: [], triageUsages: [] };
           },
         ),
@@ -541,7 +543,7 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
             async (
               input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
             ) => {
-              input.onBeforeProcessedMark?.('gmail:m1', [
+              await input.onBeforeProcessedMark?.('gmail:m1', [
                 { messageKey: 'gmail:m1', outcome: 'ignored' },
               ]);
               return {
@@ -591,7 +593,7 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
             async (
               input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
             ) => {
-              input.onBeforeProcessedMark?.('gmail:m1', [
+              await input.onBeforeProcessedMark?.('gmail:m1', [
                 { messageKey: 'gmail:m1', outcome: 'ignored' },
               ]);
               throw new Error('process stopped');

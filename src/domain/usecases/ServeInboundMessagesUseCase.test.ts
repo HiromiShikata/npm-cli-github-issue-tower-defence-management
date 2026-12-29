@@ -6172,7 +6172,7 @@ describe('ServeInboundMessagesUseCase messages skipped as already processed', ()
         for (const message of input.messages) {
           const messageKey = `gmail:${message.messageId}`;
           if (processedKeys.has(messageKey)) {
-            input.onAlreadyProcessed?.(messageKey);
+            await input.onAlreadyProcessed?.(messageKey);
             continue;
           }
           if (message.messageId === 'm2' && failSecondMessage)
@@ -6247,7 +6247,7 @@ describe('ServeInboundMessagesUseCase messages skipped as already processed', ()
     const processMessages = {
       isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn(async (input: ProcessInput) => {
-        input.onAlreadyProcessed?.('gmail:m1');
+        await input.onAlreadyProcessed?.('gmail:m1');
         if (input.messages.some((message) => message.messageId === 'm2'))
           throw new Error('unit failed');
         return { outcomes: [], triageUsages: [] };
@@ -6343,10 +6343,10 @@ describe('ServeInboundMessagesUseCase durable ingest records', () => {
       ),
       execute: jest.fn(async (input: ProcessInput) => {
         if (processedKeys.has('gmail:m1')) {
-          input.onAlreadyProcessed?.('gmail:m1');
+          await input.onAlreadyProcessed?.('gmail:m1');
           return { outcomes: [], triageUsages: [] };
         }
-        input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        await input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
         githubWrites.push('m1');
         processedKeys.add('gmail:m1');
         throw new Error('processing stopped after mark');
@@ -6376,10 +6376,10 @@ describe('ServeInboundMessagesUseCase durable ingest records', () => {
       ),
       execute: jest.fn(async (input: ProcessInput) => {
         if (processedKeys.has('gmail:m1')) {
-          input.onAlreadyProcessed?.('gmail:m1');
+          await input.onAlreadyProcessed?.('gmail:m1');
           return { outcomes: [], triageUsages: [] };
         }
-        input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        await input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
         githubWrites.push('m1');
         processedKeys.add('gmail:m1');
         throw new Error('processing stopped after mark');
@@ -6408,7 +6408,7 @@ describe('ServeInboundMessagesUseCase durable ingest records', () => {
       execute: jest.fn(async (input: ProcessInput) => {
         attempts += 1;
         if (attempts > 1) return { outcomes: [], triageUsages: [] };
-        input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        await input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
         throw new Error('processing stopped before mark');
       }),
     };
@@ -6432,10 +6432,10 @@ describe('ServeInboundMessagesUseCase durable ingest records', () => {
       ),
       execute: jest.fn(async (input: ProcessInput) => {
         if (processedKeys.has('gmail:m1')) {
-          input.onAlreadyProcessed?.('gmail:m1');
+          await input.onAlreadyProcessed?.('gmail:m1');
           return { outcomes: [], triageUsages: [] };
         }
-        input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        await input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
         processedKeys.add('gmail:m1');
         return { outcomes: [outcome], triageUsages: [] };
       }),
@@ -6450,5 +6450,80 @@ describe('ServeInboundMessagesUseCase durable ingest records', () => {
     expect(recordIngestResult).toHaveBeenCalledWith(
       expect.objectContaining({ outcomes: [outcome] }),
     );
+  });
+
+  it('serializes concurrent pending ingest record saves for messages in one cycle', async () => {
+    const pendingRecords: PendingRecord[] = [];
+    const savedRecords: PendingRecord[][] = [];
+    let saveInProgress = false;
+    const pendingIngestRecordRepository = {
+      records: pendingRecords,
+      load: jest.fn(async (): Promise<PendingRecord[]> => pendingRecords),
+      save: jest.fn(async (records: PendingRecord[]): Promise<void> => {
+        if (saveInProgress) throw new Error('concurrent pending record save');
+        saveInProgress = true;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        savedRecords.push(records);
+        pendingRecords.splice(0, pendingRecords.length, ...records);
+        saveInProgress = false;
+      }),
+    };
+    const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
+      execute: jest.fn(async (input: ProcessInput) => {
+        await Promise.all(
+          input.messages.map(async (currentMessage) => {
+            const messageKey = `gmail:${currentMessage.messageId}`;
+            await input.onBeforeProcessedMark?.(messageKey, [
+              {
+                messageKey,
+                outcome: 'recordedToDigest',
+                issueUrl: 'https://example.invalid/tasks/1',
+              },
+            ]);
+          }),
+        );
+        return {
+          outcomes: input.messages.map((currentMessage) => ({
+            messageKey: `gmail:${currentMessage.messageId}`,
+            outcome: 'recordedToDigest' as const,
+            issueUrl: 'https://example.invalid/tasks/1',
+          })),
+          triageUsages: [],
+        };
+      }),
+    };
+    const { deps, state, acked } = dependencies({
+      processMessages,
+      pendingIngestRecordRepository,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
+        }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            gmailResource({ id, threadId: `thread-${id}` }),
+          ),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    const savedMessageKeys = savedRecords
+      .flatMap((records) => records)
+      .map((record) => record.outcomes[0]?.messageKey);
+    expect(savedMessageKeys).toEqual(
+      expect.arrayContaining(['gmail:m1', 'gmail:m2']),
+    );
+    expect(pendingRecords).toEqual([]);
+    expect(acked).toEqual(['ack-1']);
   });
 });
