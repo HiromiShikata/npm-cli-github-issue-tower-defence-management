@@ -19,7 +19,11 @@ const mainMachine: ComposeDashboardMachineStatus = {
   hostname: null,
   configuredName: '2603',
   capturedAtMs: composedAtMs,
-  runqueue: { epochSeconds: composedAtMs / 1000 - 1, minPerCpu: 0, avgPerCpu: 14 },
+  runqueue: {
+    epochSeconds: composedAtMs / 1000 - 1,
+    minPerCpu: 0,
+    avgPerCpu: 14,
+  },
   ioPressureSome60: 43,
   workerCpuPct: 65,
   toolCallCount60m: 5062,
@@ -36,7 +40,11 @@ const remoteMachine: ComposeDashboardRemoteMachine = {
   load: [680, 742, 660],
   hostname: null,
   capturedAtMs: composedAtMs,
-  runqueue: { epochSeconds: composedAtMs / 1000 - 1, minPerCpu: 0, avgPerCpu: 53 },
+  runqueue: {
+    epochSeconds: composedAtMs / 1000 - 1,
+    minPerCpu: 0,
+    avgPerCpu: 53,
+  },
   ioPressureSome60: 30,
   workerCpuPct: 47,
   toolCallCount60m: 10462,
@@ -44,7 +52,9 @@ const remoteMachine: ComposeDashboardRemoteMachine = {
 
 describe('dashboard sample layout', () => {
   it('renders the approved server sample character for character', () => {
-    expect(formatMachineStatusLines(mainMachine, [remoteMachine], composedAtMs)).toEqual([
+    expect(
+      formatMachineStatusLines(mainMachine, [remoteMachine], composedAtMs),
+    ).toEqual([
       '09:00   M  D  S  LA        rn ra io wk  tl',
       '🔴2603 64 88 91 199 191 205 0 14 43 65  5K',
       '🟡2610 55 83  - 680 742 660 0 53 30 47 10K',
@@ -69,7 +79,8 @@ describe('dashboard sample layout', () => {
       },
       closeEventCounts: { h1: 999, h3: 999, h5: 999 },
     };
-    expect(Array.from(formatProjectRowLine(project)).length).toBeLessThanOrEqual(42);
+    expect(
+      Array.from(formatProjectRowLine(project)).length,
+    ).toBeLessThanOrEqual(42);
   });
 });
-

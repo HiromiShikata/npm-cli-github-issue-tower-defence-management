@@ -103,9 +103,9 @@ describe('server row layout', () => {
     );
 
     expect(lines).toEqual([
-      '08:38   M  D  S  LA         rn ra io',
-      '🔴2603 66 86 90 181 151 144  0 14  9',
-      '🔴2610 26 95  - 100  80  74  0  7 12',
+      '08:38   M  D  S  LA        rn ra io wk  tl',
+      '🔴2603 66 86 90 181 151 144 0 14  9  ?   ?',
+      '🔴2610 26 95  - 100  80  74 0  7 12  ?   ?',
     ]);
   });
 
@@ -213,18 +213,18 @@ describe('server row colours and freshness', () => {
   });
 
   it.each([
-    ['memPct', 79, '🟢2603 79 10 10   1   1   1  0  1  1'],
-    ['memPct', 80, '🟡2603 80 10 10   1   1   1  0  1  1'],
-    ['memPct', 89, '🟡2603 89 10 10   1   1   1  0  1  1'],
-    ['memPct', 90, '🔴2603 90 10 10   1   1   1  0  1  1'],
-    ['diskPct', 79, '🟢2603 10 79 10   1   1   1  0  1  1'],
-    ['diskPct', 80, '🟡2603 10 80 10   1   1   1  0  1  1'],
-    ['diskPct', 89, '🟡2603 10 89 10   1   1   1  0  1  1'],
-    ['diskPct', 90, '🔴2603 10 90 10   1   1   1  0  1  1'],
-    ['disk', 79, '🟢2603 10 10 79   1   1   1  0  1  1'],
-    ['disk', 80, '🟡2603 10 10 80   1   1   1  0  1  1'],
-    ['disk', 89, '🟡2603 10 10 89   1   1   1  0  1  1'],
-    ['disk', 90, '🔴2603 10 10 90   1   1   1  0  1  1'],
+    ['memPct', 79, '🟢2603 79 10 10   1   1   1 0  1  1  ?   ?'],
+    ['memPct', 80, '🟡2603 80 10 10   1   1   1 0  1  1  ?   ?'],
+    ['memPct', 89, '🟡2603 89 10 10   1   1   1 0  1  1  ?   ?'],
+    ['memPct', 90, '🔴2603 90 10 10   1   1   1 0  1  1  ?   ?'],
+    ['diskPct', 79, '🟢2603 10 79 10   1   1   1 0  1  1  ?   ?'],
+    ['diskPct', 80, '🟡2603 10 80 10   1   1   1 0  1  1  ?   ?'],
+    ['diskPct', 89, '🟡2603 10 89 10   1   1   1 0  1  1  ?   ?'],
+    ['diskPct', 90, '🔴2603 10 90 10   1   1   1 0  1  1  ?   ?'],
+    ['disk', 79, '🟢2603 10 10 79   1   1   1 0  1  1  ?   ?'],
+    ['disk', 80, '🟡2603 10 10 80   1   1   1 0  1  1  ?   ?'],
+    ['disk', 89, '🟡2603 10 10 89   1   1   1 0  1  1  ?   ?'],
+    ['disk', 90, '🔴2603 10 10 90   1   1   1 0  1  1  ?   ?'],
   ])('renders exact %s=%p boundary row', (field, value, expected) => {
     const status =
       field === 'disk'
@@ -249,7 +249,7 @@ describe('server row colours and freshness', () => {
       null,
       composedAtMs,
     ).slice(1);
-    expect(redRow).toBe('🔴2603 10 10 10 999 999 999 99 99 99');
+    expect(redRow).toBe('🔴2603 10 10 10 999 999 999 9 99 99  ?   ?');
   });
 
   it('rounds LA half to even and never colours a high LA', () => {
@@ -259,7 +259,7 @@ describe('server row colours and freshness', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟢2603 10 10 10   4   6   6  0  1  1');
+    ).toBe('🟢2603 10 10 10   4   6   6 0  1  1  ?   ?');
     expect(
       formatMachineStatusLines(
         machineStatus({
@@ -274,7 +274,7 @@ describe('server row colours and freshness', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟢2603 10 10 10 999 999 999  0  0  0');
+    ).toBe('🟢2603 10 10 10 999 999 999 0  0  0  ?   ?');
   });
 
   it('keeps high rn and io green and colours only an uncapped high average queue', () => {
@@ -291,7 +291,7 @@ describe('server row colours and freshness', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟢2603 10 10 10   1   1   1 99  1 99');
+    ).toBe('🟢2603 10 10 10   1   1   1 9  1 99  ?   ?');
     expect(
       formatMachineStatusLines(
         machineStatus({
@@ -304,7 +304,7 @@ describe('server row colours and freshness', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟡2603 10 10 10   1   1   1  0 99  1');
+    ).toBe('🟡2603 10 10 10   1   1   1 0 99  1  ?   ?');
   });
 
   it.each([
@@ -356,13 +356,14 @@ describe('server row colours and freshness', () => {
         remoteMachine({
           reachable: false,
           hostname: null,
+          capturedAtMs: composedAtMs - 11 * 60_000,
           runqueue: null,
           ioPressureSome60: null,
         }),
       ],
       composedAtMs,
     ).slice(2);
-    expect(row).toBe('🔴work  ?  ?  ?   ?   ?   ?  -  -  -');
+    expect(row).toBe('🔴work  ?  ?  ?   ?   ?   ? -  -  -  ?   ?');
   });
 
   it('renders missing io pressure as a dash for reachable and absent status', () => {
@@ -373,12 +374,12 @@ describe('server row colours and freshness', () => {
         composedAtMs,
       ),
     ).toEqual([
-      '08:38   M  D  S  LA         rn ra io',
-      '🟢2603 10 10 10   1   1   1  0  1  -',
+      '08:38   M  D  S  LA        rn ra io wk  tl',
+      '🟢2603 10 10 10   1   1   1 0  1  -  ?   ?',
     ]);
     expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
-      '08:38   M  D  S  LA         rn ra io',
-      '🔴-     ?  ?  ?   ?   ?   ?  -  -  -',
+      '08:38   M  D  S  LA        rn ra io wk  tl',
+      '🔴-     ?  ?  ?   ?   ?   ? -  -  -  ?   ?',
     ]);
   });
 });
@@ -401,14 +402,14 @@ describe('server row labels', () => {
     [
       'devbox01.internal',
       'local.example.test',
-      '🟢loca 10 10 10   1   1   1  0  1  1',
+      '🟢loca 10 10 10   1   1   1 0  1  1  ?   ?',
     ],
     [
       '202603.example.com',
       'configured.example.test',
-      '🟢2603 10 10 10   1   1   1  0  1  1',
+      '🟢2603 10 10 10   1   1   1 0  1  1  ?   ?',
     ],
-    ['devbox01.internal', '', '🟢-    10 10 10   1   1   1  0  1  1'],
+    ['devbox01.internal', '', '🟢-    10 10 10   1   1   1 0  1  1  ?   ?'],
   ])(
     'formats the first machine row for hostname %s and configured name %s',
     (hostname, configuredName, expected) => {
@@ -418,7 +419,7 @@ describe('server row labels', () => {
           null,
           composedAtMs,
         ),
-      ).toEqual(['08:38   M  D  S  LA         rn ra io', expected]);
+      ).toEqual(['08:38   M  D  S  LA        rn ra io wk  tl', expected]);
     },
   );
 });

@@ -161,8 +161,8 @@ describe('formatMachineStatusLines', () => {
         composedAtMs,
       ),
     ).toEqual([
-      '13:17   M  D  S  LA         rn ra io',
-      '🔴2611 55 93  -  16  23  40  0  1  1',
+      '13:17   M  D  S  LA        rn ra io wk  tl',
+      '🔴2611 55 93  -  16  23  40 0  1  1  ?   ?',
     ]);
   });
 
@@ -182,15 +182,15 @@ describe('formatMachineStatusLines', () => {
         composedAtMs,
       ),
     ).toEqual([
-      '13:17   M  D  S  LA         rn ra io',
-      '🟢2611 62  7  -   1   1   1  0  1  1',
+      '13:17   M  D  S  LA        rn ra io wk  tl',
+      '🟢2611 62  7  -   1   1   1 0  1  1  ?   ?',
     ]);
   });
 
   it('falls back to placeholders when the machine status is absent', () => {
     expect(formatMachineStatusLines(null, null, composedAtMs)).toEqual([
-      '13:17   M  D  S  LA         rn ra io',
-      '🔴-     ?  ?  ?   ?   ?   ?  -  -  -',
+      '13:17   M  D  S  LA        rn ra io wk  tl',
+      '🔴-     ?  ?  ?   ?   ?   ? -  -  -  ?   ?',
     ]);
   });
 
@@ -210,8 +210,8 @@ describe('formatMachineStatusLines', () => {
         composedAtMs,
       ),
     ).toEqual([
-      '13:17   M  D  S  LA         rn ra io',
-      '🟢2611 55  ?  -  16  23  40  0  1  1',
+      '13:17   M  D  S  LA        rn ra io wk  tl',
+      '🟢2611 55  ?  -  16  23  40 0  1  1  ?   ?',
     ]);
   });
 
@@ -238,7 +238,7 @@ describe('formatMachineStatusLines', () => {
       null,
       composedAtMs,
     );
-    expect(lines[0]).toBe('13:17   M  D  S  LA         rn ra io');
+    expect(lines[0]).toBe('13:17   M  D  S  LA        rn ra io wk  tl');
     expect(lines.length).toBe(2);
     for (const line of lines.slice(1)) {
       expect(codePointLength(line)).toBeLessThanOrEqual(
@@ -263,8 +263,8 @@ describe('formatMachineStatusLines', () => {
         composedAtMs,
       ),
     ).toEqual([
-      '13:17   M  D  S  LA         rn ra io',
-      '🟡2611 55 89  -  16  23  40  0  1  1',
+      '13:17   M  D  S  LA        rn ra io wk  tl',
+      '🟡2611 55 89  -  16  23  40 0  1  1  ?   ?',
     ]);
   });
 
@@ -283,7 +283,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟢2611 79  0  -   0   0   0  0  1  1');
+    ).toBe('🟢2611 79  0  -   0   0   0 0  1  1  ?   ?');
     expect(
       formatMachineStatusLines(
         {
@@ -298,7 +298,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟡2611 80  0  -   0   0   0  0  1  1');
+    ).toBe('🟡2611 80  0  -   0   0   0 0  1  1  ?   ?');
     expect(
       formatMachineStatusLines(
         {
@@ -313,7 +313,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🔴2611 90  0  -   0   0   0  0  1  1');
+    ).toBe('🔴2611 90  0  -   0   0   0 0  1  1  ?   ?');
   });
 
   it('prefixes disk with yellow dot at 80% and red dot at 90%', () => {
@@ -331,7 +331,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟢2611  0 79  -   0   0   0  0  1  1');
+    ).toBe('🟢2611  0 79  -   0   0   0 0  1  1  ?   ?');
     expect(
       formatMachineStatusLines(
         {
@@ -346,7 +346,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🟡2611  0 80  -   0   0   0  0  1  1');
+    ).toBe('🟡2611  0 80  -   0   0   0 0  1  1  ?   ?');
     expect(
       formatMachineStatusLines(
         {
@@ -361,7 +361,7 @@ describe('formatMachineStatusLines', () => {
         null,
         composedAtMs,
       )[1],
-    ).toBe('🔴2611  0 90  -   0   0   0  0  1  1');
+    ).toBe('🔴2611  0 90  -   0   0   0 0  1  1  ?   ?');
   });
 
   it('renders worst-case host metrics as a single line', () => {
@@ -379,8 +379,8 @@ describe('formatMachineStatusLines', () => {
       composedAtMs,
     );
     expect(lines).toEqual([
-      '13:17   M  D  S  LA         rn ra io',
-      '🔴2611 99 99  - 108 120  95  0  1  1',
+      '13:17   M  D  S  LA        rn ra io wk  tl',
+      '🔴2611 99 99  - 108 120  95 0  1  1  ?   ?',
     ]);
     expect(codePointLength(lines[1])).toBeLessThanOrEqual(
       PROJECT_ROW_WIDTH_BUDGET,
@@ -965,8 +965,8 @@ describe('ComposeDashboardUseCase', () => {
   };
 
   const expectedBody =
-    '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io</tt><br>\n' +
-    '<tt>🟡2611&nbsp;55&nbsp;89&nbsp;&nbsp;-&nbsp;&nbsp;16&nbsp;&nbsp;23&nbsp;&nbsp;40&nbsp;&nbsp;0&nbsp;&nbsp;1&nbsp;&nbsp;1</tt><br>\n' +
+    '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io&nbsp;wk&nbsp;&nbsp;tl</tt><br>\n' +
+    '<tt>🟡2611&nbsp;55&nbsp;89&nbsp;&nbsp;-&nbsp;&nbsp;16&nbsp;&nbsp;23&nbsp;&nbsp;40&nbsp;0&nbsp;&nbsp;1&nbsp;&nbsp;1&nbsp;&nbsp;?&nbsp;&nbsp;&nbsp;?</tt><br>\n' +
     '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;18&nbsp;&nbsp;6&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>&nbsp;&nbsp;pj&nbsp;td&nbsp;ao&nbsp;fl&nbsp;&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
     '<tt>🟢ac&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
@@ -974,10 +974,10 @@ describe('ComposeDashboardUseCase', () => {
     '<tt>&nbsp;&nbsp;in&nbsp;--&nbsp;--&nbsp;--&nbsp;&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>🟣um&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt></tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;&nbsp;pp&nbsp;h&nbsp;&nbsp;sa&nbsp;&nbsp;sx</tt><br>\n' +
     '<tt>' +
     '&nbsp;'.repeat(TOKEN_SESSION_COLUMN_START) +
     '&nbsp;&nbsp;3&nbsp;1&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;&nbsp;pp&nbsp;h&nbsp;&nbsp;sa&nbsp;&nbsp;sx</tt><br>\n' +
     '<tt>⚪ob&nbsp;95&nbsp;0d02h00&nbsp;&nbsp;&nbsp;0&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>🟡xx&nbsp;&nbsp;?&nbsp;?' +
@@ -1116,7 +1116,7 @@ describe('ComposeDashboardUseCase', () => {
     });
     expect(
       output.startsWith(
-        '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io</tt><br>\n<tt>🔴-&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;-&nbsp;&nbsp;-&nbsp;&nbsp;-</tt><br>\n',
+        '<tt>13:17&nbsp;&nbsp;&nbsp;M&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rn&nbsp;ra&nbsp;io&nbsp;wk&nbsp;&nbsp;tl</tt><br>\n<tt>🔴-&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;?&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;&nbsp;?&nbsp;&nbsp;&nbsp;?&nbsp;-&nbsp;&nbsp;-&nbsp;&nbsp;-&nbsp;&nbsp;?&nbsp;&nbsp;&nbsp;?</tt><br>\n',
       ),
     ).toBe(true);
   });
@@ -1330,15 +1330,15 @@ describe('ComposeDashboardUseCase seven day window aggregate line', () => {
       line.startsWith(aggregatePart),
     );
     expect(combinedIndex).toBeGreaterThan(-1);
-    expect(lines[combinedIndex - 2]).toBe(
+    expect(lines[combinedIndex - 1]).toBe(
       formatProjectRowLine({
         code: 'ac',
         row: projectRow({ todo: 1 }),
         closeEventCounts: noCloseEvents,
       }),
     );
-    expect(lines[combinedIndex - 1]).toBe('     7d   reset  pp h  sa  sx');
-    expect(lines[combinedIndex + 1]).toContain('ce');
+    expect(lines[combinedIndex + 1]).toBe('     7d   reset  pp h  sa  sx');
+    expect(lines[combinedIndex + 2]).toContain('ce');
   });
 
   it('shows the seven-day aggregate percentage on the same line as the session total', () => {
@@ -1567,7 +1567,7 @@ describe('per-token subagent dashboard columns', () => {
     ).toBe(' '.repeat(TOKEN_SESSION_COLUMN_START) + '  5 0 152   7');
   });
 
-  it('places the header immediately above a non-empty aggregate block', () => {
+  it('places the aggregate block immediately above the token header', () => {
     const output = new ComposeDashboardUseCase().run({
       projects: [],
       machineStatus: null,
@@ -1588,7 +1588,7 @@ describe('per-token subagent dashboard columns', () => {
     const totalIndex = lines.findIndex(
       (line) => line.includes('43') && line.includes(' 1 0   0   0'),
     );
-    expect(lines[totalIndex - 1]).toBe('     7d   reset  pp h  sa  sx');
+    expect(lines[totalIndex + 1]).toBe('     7d   reset  pp h  sa  sx');
   });
 
   it('omits the header when the aggregate block is empty', () => {

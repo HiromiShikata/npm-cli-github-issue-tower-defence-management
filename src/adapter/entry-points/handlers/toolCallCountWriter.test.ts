@@ -40,7 +40,10 @@ describe('tool call count writer contracts', () => {
 
   it('does not change state when the dashboard data directory is absent', async () => {
     await expect(
-      writeToolCallCounts({ dashboardDataDir: null, logDirectory: os.tmpdir() }),
+      writeToolCallCounts({
+        dashboardDataDir: null,
+        logDirectory: os.tmpdir(),
+      }),
     ).resolves.toBeUndefined();
   });
 });

@@ -67,6 +67,8 @@ describe('writeMachineStatus', () => {
       readIoPressureText: jest.fn(
         () => 'some avg10=41.73 avg60=32.95 avg300=33.76 total=17568765422',
       ),
+      readWorkerCpuUserUsec: jest.fn(() => null),
+      readLogicalCpuCount: jest.fn(() => null),
     });
     const cacheDir = path.join(dir, 'allIssues-PVT');
     fs.mkdirSync(cacheDir, { recursive: true });
@@ -106,6 +108,8 @@ describe('writeMachineStatus', () => {
       configuredName: null,
       runqueue: { epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 },
       ioPressureSome60: 32.95,
+      workerCpuPct: null,
+      workerCpuSample: null,
     };
     expect(written).toEqual(expected);
   });

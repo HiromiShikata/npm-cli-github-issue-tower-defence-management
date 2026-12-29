@@ -1,4 +1,7 @@
-import { parseLogicalCpuCount, parseWorkerCpuUserUsec } from './ProcHostMetricsRepository';
+import {
+  parseLogicalCpuCount,
+  parseWorkerCpuUserUsec,
+} from './ProcHostMetricsRepository';
 
 describe('worker CPU proc metrics', () => {
   it.each([

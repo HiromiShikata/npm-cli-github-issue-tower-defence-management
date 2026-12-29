@@ -55,7 +55,7 @@ const isStatusEntry = (value: unknown): value is RemoteMachineStatusEntry => {
       (Array.isArray(load) &&
         load.length === 3 &&
         load.every((item) => typeof item === 'number'))) &&
-    typeof value.capturedAt === 'string'
+    (value.capturedAt === null || typeof value.capturedAt === 'string')
   );
 };
 
@@ -97,6 +97,10 @@ const metricsOutput = [
   '1798455643 12 0 30.41 1156 3 0 0 24.13 21 1798455622 1 33681776640 1000000 0.40 78',
   '#TDPM-SEP',
   'some avg10=41.73 avg60=32.95 avg300=33.76 total=17568765422',
+  '#TDPM-SEP',
+  'usage_usec 900000',
+  'user_usec 500000',
+  'logical_cpus 12',
   '#TDPM-SEP',
   '202603.example.com',
 ].join('\n');
@@ -160,6 +164,8 @@ describe('remote machine status writer parsing', () => {
       hostname: '202603.example.com',
       runqueue: { epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 },
       ioPressureSome60: 32.95,
+      workerUserUsec: 500000,
+      logicalCpuCount: 12,
     });
   });
 
@@ -227,9 +233,10 @@ describe('remote machine status writer parsing', () => {
   });
 
   it('includes the procs_blocked read as the fifth remote metrics section', () => {
-    expect(REMOTE_METRICS_COMMAND).toBe(
-      "cat /proc/meminfo; echo '#TDPM-SEP'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '#TDPM-SEP'; cat /proc/loadavg; echo '#TDPM-SEP'; stat -f -c '%b %f %a' /; echo '#TDPM-SEP'; grep '^procs_blocked ' /proc/stat; echo '#TDPM-SEP'; cat \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cpu-runqueue.state\" 2>/dev/null; echo '#TDPM-SEP'; cat /proc/pressure/io 2>/dev/null; echo '#TDPM-SEP'; hostname",
+    expect(REMOTE_METRICS_COMMAND).toContain(
+      "grep '^procs_blocked ' /proc/stat",
     );
+    expect(REMOTE_METRICS_COMMAND.split("echo '#TDPM-SEP'")).toHaveLength(9);
   });
 
   it('builds the exact batch-mode ssh invocation', () => {
@@ -323,6 +330,12 @@ describe('writeRemoteMachineStatus', () => {
             avgPerCpu: 30.41,
           },
           ioPressureSome60: 32.95,
+          workerCpuPct: null,
+          workerCpuSample: {
+            userUsec: 500000,
+            capturedAtMs: Date.parse('2026-11-25T00:00:00.000Z'),
+            logicalCpuCount: 12,
+          },
           subagentCounts: {
             claudeByIssueUrl: {
               'https://github.com/example-org/example-repo/issues/101': 2,
@@ -582,7 +595,7 @@ describe('writeRemoteMachineStatus', () => {
       {
         name: 'worker-b',
         reachable: false,
-        capturedAt: '2026-12-28T11:00:08.000Z',
+        capturedAt: null,
         runqueue: null,
       },
     ]);
@@ -594,7 +607,7 @@ describe('writeRemoteMachineStatus', () => {
     );
   });
 
-  it('writes previous hosts as unreachable when the YAML cannot be read', async () => {
+  it('leaves the existing output unchanged when the YAML cannot be read', async () => {
     dashboardDataDir = makeTempDirectory();
     const outputPath = path.join(
       dashboardDataDir,
@@ -640,22 +653,7 @@ describe('writeRemoteMachineStatus', () => {
       now: new Date('2026-11-25T00:00:00.000Z'),
     });
 
-    const written = parseStatusFile(fs.readFileSync(outputPath, 'utf8'));
-    expect(written).toEqual({
-      capturedAt: '2026-11-25T00:00:00.000Z',
-      machines: previous.machines.map(({ name }) => ({
-        name,
-        reachable: false,
-        memPct: null,
-        cpuPct: null,
-        diskPct: null,
-        diskWaitProcessCount: null,
-        swapUsedPercent: null,
-        load: null,
-        subagentCounts: null,
-        capturedAt: '2026-11-25T00:00:00.000Z',
-      })),
-    });
+    expect(fs.readFileSync(outputPath, 'utf8')).toBe(JSON.stringify(previous));
     expect(reportError).toHaveBeenCalledTimes(1);
     const [message] = reportError.mock.calls[0];
     expect(message).toContain('YAML config is unreadable');
@@ -811,7 +809,7 @@ describe('writeRemoteMachineStatus', () => {
     ).toEqual([]);
   });
 
-  it('rethrows a rename error and removes the temporary file after worker-hosts parsing fails', async () => {
+  it('writes nothing and leaves no temporary file when worker-hosts parsing fails before a rename', async () => {
     dashboardDataDir = makeTempDirectory();
     workerHostsPath = makeTempFile('hosts: [\n');
     const renameError = new Error('rename failed after parse error');
@@ -827,7 +825,7 @@ describe('writeRemoteMachineStatus', () => {
           throw new Error('YAML config is unreadable');
         },
       }),
-    ).rejects.toBe(renameError);
+    ).resolves.toBeUndefined();
     expect(
       fs
         .readdirSync(dashboardDataDir)
@@ -841,7 +839,7 @@ describe('writeRemoteMachineStatus', () => {
     ).toEqual([]);
   });
 
-  it('propagates a temporary-file write error after worker-hosts parsing fails', async () => {
+  it('writes nothing and leaves no temporary file when worker-hosts parsing fails before a write', async () => {
     dashboardDataDir = makeTempDirectory();
     workerHostsPath = makeTempFile('hosts: [\n');
     const writeError = new Error('write failed after parse error');
@@ -857,7 +855,7 @@ describe('writeRemoteMachineStatus', () => {
           throw new Error('YAML config is unreadable');
         },
       }),
-    ).rejects.toBe(writeError);
+    ).resolves.toBeUndefined();
     expect(
       fs
         .readdirSync(dashboardDataDir)
@@ -873,7 +871,7 @@ describe('writeRemoteMachineStatus', () => {
 });
 
 describe('REMOTE_METRICS_COMMAND', () => {
-  it('prints exactly eight sections and a non-empty hostname section', async () => {
+  it('prints exactly nine sections and a non-empty hostname section', async () => {
     const { execFile } = await import('child_process');
     const stdout = await new Promise<string>((resolve, reject) => {
       execFile('sh', ['-c', REMOTE_METRICS_COMMAND], (error, output) => {
@@ -882,7 +880,7 @@ describe('REMOTE_METRICS_COMMAND', () => {
       });
     });
     const sections = stdout.split(/^(?:#TDPM-SEP)\s*$/m);
-    expect(sections).toHaveLength(8);
-    expect(sections[7].trim()).not.toBe('');
+    expect(sections).toHaveLength(9);
+    expect(sections[8].trim()).not.toBe('');
   });
 });

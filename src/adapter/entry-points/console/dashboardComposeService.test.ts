@@ -268,6 +268,8 @@ describe('buildComposeDashboardInput', () => {
         capturedAtMs: null,
         runqueue: null,
         ioPressureSome60: null,
+        workerCpuPct: null,
+        toolCallCount60m: null,
       });
     } finally {
       fs.rmSync(dataDir, { recursive: true, force: true });

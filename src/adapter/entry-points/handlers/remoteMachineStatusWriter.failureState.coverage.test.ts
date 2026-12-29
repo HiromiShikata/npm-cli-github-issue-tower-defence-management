@@ -15,6 +15,17 @@ const metricsOutput = [
   '202603.example.com',
 ].join('\n#TDPM-SEP\n');
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const readStatusMachines = (filePath: string): Record<string, unknown>[] => {
+  const parsed: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  if (!isRecord(parsed) || !Array.isArray(parsed.machines)) {
+    throw new Error(`invalid remote machine status file: ${filePath}`);
+  }
+  return parsed.machines.filter(isRecord);
+};
+
 describe('remote measurement failure state', () => {
   let dashboardDataDir: string;
   let workerHostsPath: string;
@@ -22,7 +33,10 @@ describe('remote measurement failure state', () => {
   beforeEach(() => {
     dashboardDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'remote-data-'));
     workerHostsPath = path.join(dashboardDataDir, 'worker-hosts.yml');
-    fs.writeFileSync(workerHostsPath, 'hosts:\n  - name: worker-a\n    address: example.com\n    port: 2222\n    user: worker-user\n');
+    fs.writeFileSync(
+      workerHostsPath,
+      'hosts:\n  - name: worker-a\n    address: example.com\n    port: 2222\n    user: worker-user\n',
+    );
   });
 
   afterEach(() => {
@@ -32,37 +46,94 @@ describe('remote measurement failure state', () => {
   it('keeps the hostname, values, and capture time after a failed attempt', async () => {
     const successTime = new Date('2026-12-29T09:00:00.000Z');
     const runner = jest.fn().mockResolvedValue(metricsOutput);
-    await writeRemoteMachineStatus({ dashboardDataDir, workerHostsPath, runRemoteCommand: runner, now: successTime });
-    const first = JSON.parse(fs.readFileSync(path.join(dashboardDataDir, 'remote-machine-status.json'), 'utf8'));
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      runRemoteCommand: runner,
+      now: successTime,
+    });
+    const firstMachine = readStatusMachines(
+      path.join(dashboardDataDir, 'remote-machine-status.json'),
+    )[0];
 
     runner.mockRejectedValue(new Error('example timeout'));
-    await writeRemoteMachineStatus({ dashboardDataDir, workerHostsPath, runRemoteCommand: runner, now: new Date('2026-12-29T09:03:00.000Z') });
-    const second = JSON.parse(fs.readFileSync(path.join(dashboardDataDir, 'remote-machine-status.json'), 'utf8'));
-    expect(second.machines[0]).toMatchObject({
-      name: 'worker-a', reachable: false, hostname: first.machines[0].hostname,
-      memPct: first.machines[0].memPct, diskPct: first.machines[0].diskPct,
-      load: first.machines[0].load, capturedAt: first.machines[0].capturedAt,
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      runRemoteCommand: runner,
+      now: new Date('2026-12-29T09:03:00.000Z'),
+    });
+    const secondMachine = readStatusMachines(
+      path.join(dashboardDataDir, 'remote-machine-status.json'),
+    )[0];
+    expect(secondMachine).toMatchObject({
+      name: 'worker-a',
+      reachable: false,
+      hostname: firstMachine?.hostname,
+      memPct: firstMachine?.memPct,
+      diskPct: firstMachine?.diskPct,
+      load: firstMachine?.load,
+      capturedAt: firstMachine?.capturedAt,
     });
   });
 
   it('leaves the existing output byte-for-byte unchanged when hosts cannot be read', async () => {
-    const outputPath = path.join(dashboardDataDir, 'remote-machine-status.json');
+    const outputPath = path.join(
+      dashboardDataDir,
+      'remote-machine-status.json',
+    );
     fs.writeFileSync(outputPath, '{"existing":true}\n');
     const before = fs.readFileSync(outputPath);
     const reportError = jest.fn();
-    await writeRemoteMachineStatus({ dashboardDataDir, workerHostsPath, readFile: () => { throw new Error('example hosts unavailable'); }, reportError });
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      readFile: () => {
+        throw new Error('example hosts unavailable');
+      },
+      reportError,
+    });
     expect(fs.readFileSync(outputPath)).toEqual(before);
     expect(reportError).toHaveBeenCalled();
   });
 
-  it('does not replace a newer entry when a later failing call has stale output', async () => {
-    const outputPath = path.join(dashboardDataDir, 'remote-machine-status.json');
-    fs.writeFileSync(outputPath, JSON.stringify({
+  it('does not replace a newer entry written by another process during a failing call', async () => {
+    const outputPath = path.join(
+      dashboardDataDir,
+      'remote-machine-status.json',
+    );
+    const newerSuccessFile = JSON.stringify({
       capturedAt: '2026-12-29T09:05:00.000Z',
-      machines: [{ name: 'worker-a', reachable: true, hostname: '202603.example.com', memPct: 20, cpuPct: 1, diskPct: 2, diskWaitProcessCount: 3, swapUsedPercent: 4, load: [1, 2, 3], capturedAt: '2026-12-29T09:05:00.000Z' }],
-    }));
-    await writeRemoteMachineStatus({ dashboardDataDir, workerHostsPath, runRemoteCommand: jest.fn().mockRejectedValue(new Error('example timeout')), now: new Date('2026-12-29T09:04:00.000Z') });
-    const final = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
-    expect(final.machines[0]).toMatchObject({ reachable: true, capturedAt: '2026-12-29T09:05:00.000Z', memPct: 20 });
+      machines: [
+        {
+          name: 'worker-a',
+          reachable: true,
+          hostname: '202603.example.com',
+          memPct: 20,
+          cpuPct: 1,
+          diskPct: 2,
+          diskWaitProcessCount: 3,
+          swapUsedPercent: 4,
+          load: [1, 2, 3],
+          capturedAt: '2026-12-29T09:05:00.000Z',
+        },
+      ],
+    });
+    const runner = jest.fn().mockImplementation(() => {
+      fs.writeFileSync(outputPath, newerSuccessFile);
+      return Promise.reject(new Error('example timeout'));
+    });
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      runRemoteCommand: runner,
+      now: new Date('2026-12-29T09:04:00.000Z'),
+    });
+    const finalMachine = readStatusMachines(outputPath)[0];
+    expect(finalMachine).toMatchObject({
+      reachable: true,
+      capturedAt: '2026-12-29T09:05:00.000Z',
+      memPct: 20,
+    });
   });
 });

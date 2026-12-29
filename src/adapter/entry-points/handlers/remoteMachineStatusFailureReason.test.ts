@@ -43,6 +43,10 @@ const metricsOutput = [
   '#TDPM-SEP',
   'some avg10=41.73 avg60=32.95 avg300=33.76 total=17568765422',
   '#TDPM-SEP',
+  'usage_usec 900000',
+  'user_usec 500000',
+  'logical_cpus 12',
+  '#TDPM-SEP',
   '202603.example.com',
 ].join('\n');
 

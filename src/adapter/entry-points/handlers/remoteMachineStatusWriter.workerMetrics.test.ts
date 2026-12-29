@@ -23,7 +23,12 @@ describe('remote worker metrics contract', () => {
       hostname: '202603.example.com',
     });
     expect(() =>
-      parseRemoteMetricsOutput(metricsWithWorkerFields.split('\n#TDPM-SEP\n').slice(0, 8).join('\n#TDPM-SEP\n')),
+      parseRemoteMetricsOutput(
+        metricsWithWorkerFields
+          .split('\n#TDPM-SEP\n')
+          .slice(0, 8)
+          .join('\n#TDPM-SEP\n'),
+      ),
     ).toThrow();
   });
 

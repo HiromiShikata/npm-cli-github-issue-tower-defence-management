@@ -9,7 +9,12 @@ describe('tool-call window', () => {
     const nowMs = Date.UTC(2026, 11, 29, 9, 0);
     expect(
       countToolCallsInWindow(
-        [nowMs - TOOL_CALL_WINDOW_MS - 1, nowMs - TOOL_CALL_WINDOW_MS, nowMs, nowMs + 1],
+        [
+          nowMs - TOOL_CALL_WINDOW_MS - 1,
+          nowMs - TOOL_CALL_WINDOW_MS,
+          nowMs,
+          nowMs + 1,
+        ],
         nowMs,
       ),
     ).toBe(3);

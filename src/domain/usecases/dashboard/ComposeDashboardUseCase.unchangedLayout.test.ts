@@ -47,9 +47,15 @@ describe('unchanged dashboard layouts', () => {
       row: row({ pr: 123 }),
       closeEventCounts: { h1: 0, h3: 0, h5: 0 },
     };
-    expect(formatProjectHeaderLine()).toBe('  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h');
-    expect(formatProjectRowLine(project)).toBe('🟢example  0  0  0 123  0  0  0  0  0  0  0');
-    expect(formatProjectTotalLine([project])).toBe('      0  0  0 123  0  0  0  0  0  0  0');
+    expect(formatProjectHeaderLine()).toBe(
+      '  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
+    );
+    expect(formatProjectRowLine(project)).toBe(
+      '🟢example  0  0  0 123  0  0  0  0  0  0  0',
+    );
+    expect(formatProjectTotalLine([project])).toBe(
+      '      0  0  0 123  0  0  0  0  0  0  0',
+    );
   });
 
   it.each([
@@ -57,7 +63,13 @@ describe('unchanged dashboard layouts', () => {
     [80, '🟡'],
     [90, '🔴'],
   ])('keeps memory status colour at %p percent', (memPct, expected) => {
-    expect(formatMachineStatusLines({ ...machineStatus, memPct }, null, composedAtMs)[1].startsWith(expected)).toBe(true);
+    expect(
+      formatMachineStatusLines(
+        { ...machineStatus, memPct },
+        null,
+        composedAtMs,
+      )[1].startsWith(expected),
+    ).toBe(true);
   });
 
   it('keeps capped project values', () => {
