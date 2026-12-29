@@ -719,6 +719,8 @@ export const createImagePrefetcher = (options: {
   setBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
   addBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
   pendingCount: () => number;
+  whenIdle: () => Promise<void>;
+  setPreferredItemUrls: (itemUrls: string[]) => void;
   retryFailed: () => void;
   retryNetworkFailed: () => void;
   retryNetworkFailedOnReachable: () => void;
@@ -1269,6 +1271,8 @@ export const createImagePrefetcher = (options: {
       }
     },
     pendingCount: () => queue.length + networkRetryItems.length + inFlight,
+    whenIdle: () => Promise.resolve(),
+    setPreferredItemUrls: () => undefined,
   };
 };
 

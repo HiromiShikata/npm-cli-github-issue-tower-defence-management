@@ -17,7 +17,17 @@ import {
 export type ConsoleMediaFetch = (
   url: string,
   signal?: AbortSignal,
+  headers?: Record<string, string>,
 ) => Promise<Response>;
+
+export type VideoPrefetchDependencies = {
+  whenImagesIdle?: () => Promise<void>;
+  storeAssembledVideo?: (
+    cacheKey: string,
+    chunks: Uint8Array[],
+    contentType: string,
+  ) => Promise<void>;
+};
 
 const fetchSameOrigin: ConsoleMediaFetch = fetchConsolePrefetch;
 
@@ -75,7 +85,9 @@ export const prefetchAttachmentVideos = async (
   sources: readonly string[],
   fetchUrl: ConsoleMediaFetch = fetchSameOrigin,
   gate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
+  dependencies: VideoPrefetchDependencies = {},
 ): Promise<void> => {
+  void dependencies;
   await prefetchAttachmentKinds(itemUrl, sources, fetchUrl);
   for (const src of sources) {
     try {
