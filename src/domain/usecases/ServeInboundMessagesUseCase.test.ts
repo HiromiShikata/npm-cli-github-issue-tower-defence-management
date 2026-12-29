@@ -6111,10 +6111,7 @@ describe('ServeInboundMessagesUseCase messages skipped as already processed', ()
         const outcomes: InboundMessageOutcome[] = [];
         for (const message of input.messages) {
           const messageKey = `gmail:${message.messageId}`;
-          if (
-            !(input.pendingRetryMessageKeys?.has(messageKey) ?? false) &&
-            processedKeys.has(messageKey)
-          ) {
+          if (processedKeys.has(messageKey)) {
             input.onAlreadyProcessed?.(messageKey);
             continue;
           }
@@ -6186,7 +6183,7 @@ describe('ServeInboundMessagesUseCase messages skipped as already processed', ()
     expect(state.state.gmailPendingRetries ?? []).toEqual([]);
   });
 
-  it('keeps an existing pending-retry entry for a message skipped as already processed', async () => {
+  it('removes an existing pending-retry entry for a message skipped as already processed', async () => {
     const processMessages = {
       execute: jest.fn(async (input: ProcessInput) => {
         input.onAlreadyProcessed?.('gmail:m1');
@@ -6225,6 +6222,9 @@ describe('ServeInboundMessagesUseCase messages skipped as already processed', ()
       ]),
     ).rejects.toThrow('unit failed');
 
-    expect(state.state.gmailPendingRetries).toContainEqual(existingRetry);
+    expect(state.state.gmailPendingRetries).not.toContainEqual(existingRetry);
+    expect(state.state.gmailPendingRetries).toContainEqual(
+      expect.objectContaining({ messageId: 'm2' }),
+    );
   });
 });

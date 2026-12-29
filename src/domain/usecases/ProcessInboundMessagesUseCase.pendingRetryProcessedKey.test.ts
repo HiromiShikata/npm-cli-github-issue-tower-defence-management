@@ -85,11 +85,12 @@ const repositoriesOf = (processed: Set<string>) => {
   };
 };
 
-describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is already processed', () => {
-  it('triages and acts on a pending retry even though its key is already processed, without creating a duplicate task', async () => {
+describe('ProcessInboundMessagesUseCase processed-key skips', () => {
+  it('skips a pending retry whose key is already processed', async () => {
     const processed = new Set([retriedKey]);
     const repositories = repositoriesOf(processed);
     const triage = actionOnExistingTaskTriage();
+    const onAlreadyProcessed = jest.fn();
 
     const result = await new ProcessInboundMessagesUseCase({
       taskRepository: repositories.taskRepository,
@@ -103,21 +104,16 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
       triageModel: 'claude-haiku-5-5',
       criteriaText: 'criteria',
       messages: [retriedMessage],
-      pendingRetryMessageKeys: new Set([retriedKey]),
       reserveNewTask: () => true,
+      onAlreadyProcessed,
     });
 
-    expect(triage).toHaveBeenCalledTimes(1);
+    expect(triage).not.toHaveBeenCalled();
     expect(repositories.createTask).not.toHaveBeenCalled();
-    expect(repositories.commentOnTask).toHaveBeenCalledWith(
-      existingTask.issueUrl,
-      expect.any(String),
-    );
-    expect(result.outcomes.map((outcome) => outcome.messageKey)).toEqual([
-      retriedKey,
-    ]);
-    expect(result.outcomes[0].outcome).toBe('actionOnExistingTask');
-    expect(repositories.markProcessed).toHaveBeenCalledWith([retriedKey]);
+    expect(repositories.commentOnTask).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([]);
+    expect(onAlreadyProcessed).toHaveBeenCalledWith(retriedKey);
+    expect(repositories.markProcessed).not.toHaveBeenCalled();
   });
 
   it('still skips a processed message that is not a pending retry, with no triage and no outcome', async () => {
@@ -137,72 +133,11 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
       triageModel: 'claude-haiku-5-5',
       criteriaText: 'criteria',
       messages: [retriedMessage],
-      pendingRetryMessageKeys: new Set(),
       reserveNewTask: () => true,
     });
 
     expect(triage).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([]);
-  });
-
-  it('gives a body-done pending retry a terminal outcome when every sent-record comment was already posted by an earlier attempt', async () => {
-    const sentRecordTasks: CandidateTask[] = [
-      { issueUrl: 'https://github.com/example/tasks/issues/1', title: 'A' },
-      { issueUrl: 'https://github.com/example/tasks/issues/2', title: 'B' },
-    ];
-    const replyMessage: InboundMessage = {
-      ...retriedMessage,
-      subject: 'Reply',
-      body: 'Reply body',
-    };
-    const processed = new Set([
-      retriedKey,
-      `inbound-body-done:${retriedKey}`,
-      `inbound-sent-record:${retriedKey}:${sentRecordTasks[0].issueUrl}`,
-      `inbound-sent-record:${retriedKey}:${sentRecordTasks[1].issueUrl}`,
-    ]);
-    const repositories = repositoriesOf(processed);
-    const triage = jest.fn<
-      Promise<InboundTriageRunResult>,
-      [{ model: string; prompt: string }]
-    >(async () => {
-      throw new Error('triage must not run on the body-done retry path');
-    });
-
-    const result = await new ProcessInboundMessagesUseCase({
-      taskRepository: {
-        ...repositories.taskRepository,
-        searchOpenTasksMentioningSentMessages: jest.fn(
-          async () => sentRecordTasks,
-        ),
-      },
-      triageRepository: { runTriage: triage },
-      processedStateRepository: repositories.processedStateRepository,
-      threadIdOfRfcMessageId: jest.fn(async () => null),
-      sentMessagesOfThread: jest.fn(async () => [
-        {
-          sentMessageId: 'message0000000001',
-          sentAtIso: '2026-12-20T00:00:00Z',
-        },
-      ]),
-    }).execute({
-      project,
-      triageModel: 'claude-haiku-5-5',
-      criteriaText: 'criteria',
-      messages: [replyMessage],
-      pendingRetryMessageKeys: new Set([retriedKey]),
-      reserveNewTask: () => true,
-    });
-
-    expect(repositories.commentOnTask).not.toHaveBeenCalled();
-    expect(result.outcomes).toEqual([
-      {
-        messageKey: retriedKey,
-        outcome: 'recorded',
-        issueUrl: sentRecordTasks[0].issueUrl,
-      },
-    ]);
-    expect(repositories.markProcessed).toHaveBeenCalledWith([retriedKey]);
   });
 
   it('hands each message its outcomes through onBeforeProcessedMark before committing the message processed key', async () => {
@@ -285,7 +220,7 @@ describe('ProcessInboundMessagesUseCase onAlreadyProcessed callback', () => {
     expect(result.outcomes).toEqual([]);
   });
 
-  it('does not call onAlreadyProcessed for a pending retry whose key is already processed', async () => {
+  it('calls onAlreadyProcessed for a pending retry whose key is already processed', async () => {
     const processed = new Set([retriedKey]);
     const repositories = repositoriesOf(processed);
     const triage = actionOnExistingTaskTriage();
@@ -302,13 +237,12 @@ describe('ProcessInboundMessagesUseCase onAlreadyProcessed callback', () => {
       triageModel: 'claude-haiku-5-5',
       criteriaText: 'criteria',
       messages: [retriedMessage],
-      pendingRetryMessageKeys: new Set([retriedKey]),
       reserveNewTask: () => true,
       onAlreadyProcessed,
     });
 
-    expect(triage).toHaveBeenCalledTimes(1);
-    expect(onAlreadyProcessed).not.toHaveBeenCalled();
+    expect(triage).not.toHaveBeenCalled();
+    expect(onAlreadyProcessed).toHaveBeenCalledWith(retriedKey);
   });
 
   it('calls onAlreadyProcessed when a message becomes processed during triage and is left unjudged', async () => {
@@ -338,7 +272,6 @@ describe('ProcessInboundMessagesUseCase onAlreadyProcessed callback', () => {
       triageModel: 'claude-haiku-5-5',
       criteriaText: 'criteria',
       messages: [retriedMessage],
-      pendingRetryMessageKeys: new Set(),
       reserveNewTask: () => true,
       onAlreadyProcessed,
     });

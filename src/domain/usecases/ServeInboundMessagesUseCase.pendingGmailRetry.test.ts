@@ -243,6 +243,36 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
     expect(test.state.gmailPendingRetries).toEqual([]);
   });
 
+  it('removes a processed pending retry and still applies its owed Gmail label', async () => {
+    const test = setup({
+      processMessages: {
+        execute: jest.fn(async (input: { onAlreadyProcessed?: (key: string) => void }) => {
+          input.onAlreadyProcessed?.('gmail:m1');
+          return { outcomes: [], triageUsages: [] };
+        }),
+      },
+      gmailApi: {
+        ...setup().gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValue({ kind: 'ok', historyId: 'h1', messageIds: [] }),
+        ensureLabelIds: jest.fn().mockResolvedValue({ 'no-action': 'label-no-action' }),
+      },
+    });
+    test.state.gmailPendingRetries = [
+      { messageId: 'm1', firstFailedAtIso: '2026-12-13T00:01:00Z' },
+    ];
+    test.state.gmailPendingLabels = [
+      { messageId: 'm1', labelName: 'no-action', firstFailedAtIso: '2026-12-13T00:01:00Z' },
+    ];
+
+    await new ServeInboundMessagesUseCase(test.deps).sweepGmail();
+
+    expect(test.state.gmailPendingRetries).toEqual([]);
+    expect(test.gmailApi.addLabel).toHaveBeenCalledWith('m1', 'label-no-action');
+    expect(test.state.gmailPendingLabels).toEqual([]);
+  });
+
   it('removes a pending message when its retry is skipped', async () => {
     const test = setup({
       gmailApi: {
@@ -417,7 +447,7 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
     expect(test.logs.join('\n')).toContain('network down');
   });
 
-  it('hands the pending retry message keys to the process use case so a retry whose key is already processed is not skipped', async () => {
+  it('keeps an unfinished pending retry until its own processing succeeds', async () => {
     const test = setup({
       gmailApi: {
         ...setup().gmailApi,
@@ -429,13 +459,53 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
     test.state.gmailPendingRetries = [
       { messageId: 'm1', firstFailedAtIso: '2026-12-13T00:01:00Z' },
     ];
-    await new ServeInboundMessagesUseCase(test.deps).sweepGmail();
-    expect(test.processMessages.execute).toHaveBeenCalledWith(
-      expect.objectContaining({
-        pendingRetryMessageKeys: new Set(['gmail:m1']),
-      }),
+    test.processMessages.execute.mockResolvedValueOnce({
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'failed', reason: 'boom' }],
+      triageUsages: [],
+    });
+    await expect(new ServeInboundMessagesUseCase(test.deps).sweepGmail()).rejects.toThrow(
+      'triage failed for message gmail:m1',
     );
+    expect(test.state.gmailPendingRetries).toEqual([
+      { messageId: 'm1', firstFailedAtIso: '2026-12-13T00:01:00Z' },
+    ]);
   });
+
+  it.each([
+    ['successful outcome first', [
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+      { messageKey: 'gmail:m1', outcome: 'failed', reason: 'boom' },
+    ]],
+    ['failed outcome first', [
+      { messageKey: 'gmail:m1', outcome: 'failed', reason: 'boom' },
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]],
+  ])(
+    'keeps a pending retry when the same message has a successful and failed outcome, with %s',
+    async (_order, outcomes) => {
+      const test = setup({
+        processMessages: {
+          execute: jest.fn().mockResolvedValue({ outcomes, triageUsages: [] }),
+        },
+        gmailApi: {
+          ...setup().gmailApi,
+          listHistoryMessageIds: jest
+            .fn()
+            .mockResolvedValue({ kind: 'ok', historyId: 'h1', messageIds: [] }),
+        },
+      });
+      test.state.gmailPendingRetries = [
+        { messageId: 'm1', firstFailedAtIso: '2026-12-13T00:01:00Z' },
+      ];
+
+      await expect(new ServeInboundMessagesUseCase(test.deps).sweepGmail()).rejects.toThrow(
+        'triage failed for message gmail:m1',
+      );
+      expect(test.state.gmailPendingRetries).toEqual([
+        { messageId: 'm1', firstFailedAtIso: '2026-12-13T00:01:00Z' },
+      ]);
+    },
+  );
 
   it('applies the outcome label on the redelivered pass when the ingest record persistence failed before labelling', async () => {
     const test = setup({
