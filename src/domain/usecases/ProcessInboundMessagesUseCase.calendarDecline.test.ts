@@ -84,8 +84,6 @@ type RunOptions = {
   triageError?: Error;
 };
 
-// The triage prompt asks the model for candidateIssueUrl (not destination),
-// so the fake triage output uses that production wire format.
 const triageWireJudgementOf = (judgement: TriageJudgement) => {
   if (judgement.destination === undefined)
     return {
