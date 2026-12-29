@@ -657,6 +657,11 @@ describe('counterpartyDomainSearchTermOf with configured notification platform d
 describe('isNotificationPlatformSenderOf', () => {
   it.each<{ name: string; senderAddress: string; expected: boolean }>([
     {
+      name: 'a notification platform sender address',
+      senderAddress: 'notification@github.com',
+      expected: true,
+    },
+    {
       name: 'a notification platform sender subdomain',
       senderAddress: 'noreply@news.amazon.co.jp',
       expected: true,
