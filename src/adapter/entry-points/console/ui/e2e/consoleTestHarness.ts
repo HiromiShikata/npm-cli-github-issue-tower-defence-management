@@ -564,6 +564,8 @@ export type ConsoleE2eProductionScaleTaskDetailOptions = {
   commentDelayMs: number;
   imageDelayMs: number;
   imageBytes: number;
+  bodyBytes?: number;
+  commentBytes?: number;
 };
 
 const productionScaleStoryName = (index: number): string =>
@@ -1119,6 +1121,20 @@ const buildDeterministicCommentBody = (
   }).join(' ');
 };
 
+const buildProductionScaleMarkdown = (
+  issueNumber: number,
+  imageUrls: string[],
+  targetBytes: number,
+): string =>
+  [
+    ...Array.from({ length: Math.ceil(targetBytes / 1000) + 1 }, (_, index) =>
+      buildDeterministicCommentBody(issueNumber, index),
+    ),
+    ...imageUrls.map(
+      (imageUrl, index) => `![production-scale-${index}](${imageUrl})`,
+    ),
+  ].join('\n');
+
 type ConsoleE2eOpenedItemPriorityLoad = {
   itemCount: number;
   commentDelayMs: number;
@@ -1130,12 +1146,28 @@ type ConsoleE2eOpenedItemPriorityLoad = {
   slowCommentsIssueNumber?: number;
   slowCommentsDelayMs?: number;
   slowCommentsCount?: number;
+  bodyBytes?: number;
+  commentBytes?: number;
 };
 
 const buildE2eCommentBodies = (
   issueNumber: number,
   openedItemPriorityLoad: ConsoleE2eOpenedItemPriorityLoad | undefined,
 ): string[] => {
+  if (openedItemPriorityLoad?.commentBytes !== undefined) {
+    const issueNumberImages = Array.from(
+      { length: openedItemPriorityLoad.imagesPerItem },
+      (_, index) =>
+        `https://github.com/user-attachments/assets/comment-${issueNumber}-${index}`,
+    );
+    return [
+      buildProductionScaleMarkdown(
+        issueNumber,
+        issueNumberImages,
+        openedItemPriorityLoad.commentBytes,
+      ),
+    ];
+  }
   const isSlowCommentsIssue =
     openedItemPriorityLoad?.slowCommentsIssueNumber === issueNumber;
   const hasRealisticCommentsPayload =
@@ -1185,6 +1217,8 @@ const createStubIssueRepository = (
     slowCommentsIssueNumber?: number;
     slowCommentsDelayMs?: number;
     slowCommentsCount?: number;
+    bodyBytes?: number;
+    commentBytes?: number;
   },
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
   relatedPullRequestBodyImage = false,
@@ -1466,6 +1500,13 @@ const createStubIssueRepository = (
     );
     if (openedItemPriorityLoad?.compactBody === true) {
       return ['Production scale task body.', ...images].join('\n');
+    }
+    if (openedItemPriorityLoad?.bodyBytes !== undefined) {
+      return buildProductionScaleMarkdown(
+        parseIssueOrPullNumberFromUrl(url),
+        images.map((image) => image.match(/\(([^)]+)\)/)?.[1] ?? image),
+        openedItemPriorityLoad.bodyBytes,
+      );
     }
     if (itemBody !== undefined) return itemBody;
     return [
@@ -1849,7 +1890,10 @@ export const startConsoleE2eHarness = async (options?: {
           imagesPerItem: productionScale.imagesPerItem,
           imageDelayMs: productionScale.imageDelayMs,
           imageBytes: productionScale.imageBytes,
-          compactBody: true,
+          compactBody: productionScale.bodyBytes === undefined,
+          bodyBytes: productionScale.bodyBytes,
+          commentBytes: productionScale.commentBytes,
+          backgroundTabItemCount: undefined,
         });
   const openedItemBodyDelayMs = {
     value: openedItemPriorityLoad?.bodyDelayMs ?? 0,
