@@ -9,7 +9,9 @@ const parseHtml = (html: string): HTMLElement => {
 describe('renderMarkdownToSafeHtml diff code blocks', () => {
   it('marks removed and added lines and leaves context lines without a span', () => {
     const container = parseHtml(
-      renderMarkdownToSafeHtml('```diff\n-old line\n+new line\n unchanged\n```'),
+      renderMarkdownToSafeHtml(
+        '```diff\n-old line\n+new line\n unchanged\n```',
+      ),
     );
     const removed = container.querySelectorAll(
       'pre > code.language-diff > span.console-markdown-diff-line-removed',
@@ -34,13 +36,15 @@ describe('renderMarkdownToSafeHtml diff code blocks', () => {
     );
     const code = container.querySelector('li pre > code.language-diff');
     expect(code).not.toBeNull();
-    expect(code?.textContent).toBe('-old value\n+new value\n unchanged value\n');
+    expect(code?.textContent).toBe(
+      '-old value\n+new value\n unchanged value\n',
+    );
     expect(
       code?.querySelectorAll('.console-markdown-diff-line-removed'),
     ).toHaveLength(1);
-    expect(code?.querySelectorAll('.console-markdown-diff-line-added')).toHaveLength(
-      1,
-    );
+    expect(
+      code?.querySelectorAll('.console-markdown-diff-line-added'),
+    ).toHaveLength(1);
   });
 
   it('keeps diff line text escaped', () => {
