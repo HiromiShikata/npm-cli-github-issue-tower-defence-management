@@ -190,8 +190,32 @@ const fakes = (
   messageOverrides: Partial<typeof gmailMessage> = {},
   processedKeys: Set<string> = new Set<string>(),
   chatSpaceLookup?: (spaceName: string) => Promise<boolean>,
+  messageIds: string[] = ['m1'],
+  messageBodies: Record<string, string> = { m1: 'body' },
+  markProcessed: (keys: string[]) => Promise<void> = async (keys) => {
+    keys.forEach((key) => processedKeys.add(key));
+  },
 ) => {
   const message = { ...gmailMessage, ...messageOverrides };
+  const messages = new Map(
+    messageIds.map((messageId) => [
+      messageId,
+      {
+        ...gmailMessage,
+        ...messageOverrides,
+        id: messageId,
+        payload: {
+          ...gmailMessage.payload,
+          ...messageOverrides.payload,
+          body: {
+            data: Buffer.from(messageBodies[messageId] ?? 'body').toString(
+              'base64url',
+            ),
+          },
+        },
+      },
+    ]),
+  );
   const logs: string[] = [];
   const acked: Array<{ name: string; ids: string[] }> = [];
   const labels: string[] = [];
@@ -252,12 +276,15 @@ const fakes = (
         listHistoryMessageIds: async () => ({
           kind: 'ok',
           historyId: 'h2',
-          messageIds: ['m1'],
+          messageIds,
         }),
         listMessageIdsSince: async () => [],
         findThreadIdByRfcMessageId: async () => null,
         currentHistoryId: async () => 'h1',
-        getMessage: async () => message,
+        getMessage: async (messageId) =>
+          messageIds.length === 1
+            ? message
+            : (messages.get(messageId) ?? message),
         ensureLabelIds: async (names) =>
           Object.fromEntries(names.map((n) => [n, `id-${n}`])),
         addLabel: async (_id, labelId) => {
@@ -301,9 +328,7 @@ const fakes = (
       },
       processedStateRepository: {
         isProcessed: async (key) => processedKeys.has(key),
-        markProcessed: async (keys) => {
-          keys.forEach((key) => processedKeys.add(key));
-        },
+        markProcessed,
       },
       triageRepository: {
         runTriage: withDistinctiveNameExtraction(triageRun),
@@ -595,6 +620,149 @@ describe('serveInboundMessageIngest', () => {
     ).rejects.toThrow(/consecutive authentication failures/);
     expect(second.triageRun).not.toHaveBeenCalled();
     expect(second.commentOnTask).not.toHaveBeenCalled();
+  }, 120000);
+
+  it('does not repost a trusted-counterparty message saved before a later batch cutoff', async () => {
+    const processedKeys = new Set<string>();
+    let firstPull = true;
+    const first = fakes(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        if (firstPull) {
+          firstPull = false;
+          return [notification('h-cutoff')];
+        }
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async () => [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/7',
+          title: 'Example counterparty task',
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailAddress', value: 'person@company.example' },
+              recordedAtIso: '2026-12-12T00:00:00Z',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      {
+        payload: {
+          ...gmailMessage.payload,
+          headers: [{ name: 'From', value: 'person@company.example' }],
+        },
+      },
+      processedKeys,
+      undefined,
+      ['m1', 'm2'],
+      { m1: 'first body', m2: 'second body' },
+      async (keys) => {
+        if (keys.includes('gmail:m2'))
+          throw new Error('simulated later cutoff');
+        keys.forEach((key) => processedKeys.add(key));
+      },
+    );
+    first.triageRun.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'action' },
+          { messageId: 'm2', category: 'action' },
+        ],
+      }),
+      inputTokens: 3,
+      outputTokens: 1,
+    });
+
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        first.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+
+    expect(first.commentOnTask).toHaveBeenCalledTimes(2);
+    expect(processedKeys).toContain('gmail:m1');
+
+    let secondPull = true;
+    const second = fakes(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        if (secondPull) {
+          secondPull = false;
+          return [notification('h-cutoff')];
+        }
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async () => [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/7',
+          title: 'Example counterparty task',
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailAddress', value: 'person@company.example' },
+              recordedAtIso: '2026-12-12T00:00:00Z',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      {
+        payload: {
+          ...gmailMessage.payload,
+          headers: [{ name: 'From', value: 'person@company.example' }],
+        },
+      },
+      processedKeys,
+      undefined,
+      ['m1', 'm2'],
+      { m1: 'first body', m2: 'second body' },
+    );
+    second.triageRun.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'action' },
+          { messageId: 'm2', category: 'action' },
+        ],
+      }),
+      inputTokens: 3,
+      outputTokens: 1,
+    });
+
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        second.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+
+    expect(second.commentOnTask).toHaveBeenCalledTimes(1);
   }, 120000);
 
   it('waits for the rate-limit window when Gmail batch handling is rate limited', async () => {
