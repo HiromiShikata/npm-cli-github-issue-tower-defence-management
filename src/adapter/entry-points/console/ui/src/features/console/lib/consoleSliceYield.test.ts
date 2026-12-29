@@ -1,6 +1,38 @@
 import { createSliceYield } from './consoleSliceYield';
 
 describe('createSliceYield', () => {
+  it('keeps a single exhausted caller pending until the yield finishes', async () => {
+    let currentTime = 0;
+    let resolveYield: (() => void) | undefined;
+    let resolved = false;
+    const yieldNow = jest.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveYield = resolve;
+        }),
+    );
+    const yieldIfSliceExhausted = createSliceYield({
+      budgetMs: 10,
+      now: () => currentTime,
+      yieldNow,
+    });
+
+    await yieldIfSliceExhausted();
+    currentTime = 10;
+    const pending = yieldIfSliceExhausted().then(() => {
+      resolved = true;
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+    expect(yieldNow).toHaveBeenCalledTimes(1);
+
+    resolveYield?.();
+    await pending;
+    expect(resolved).toBe(true);
+  });
+
   it('keeps every exhausted caller pending until the yield finishes', async () => {
     let currentTime = 0;
     let resolveYield: (() => void) | undefined;
