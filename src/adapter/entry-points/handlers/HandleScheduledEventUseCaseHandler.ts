@@ -118,6 +118,7 @@ import { OwnerRepliedIssueRevertUseCase } from '../../../domain/usecases/OwnerRe
 import { IssueAgentCommentWakeUseCase } from '../../../domain/usecases/IssueAgentCommentWakeUseCase';
 import { RecentlyUpdatedAgentCommentWakeUseCase } from '../../../domain/usecases/RecentlyUpdatedAgentCommentWakeUseCase';
 import { GitHubRecentCommentListingRepository } from '../../repositories/GitHubRecentCommentListingRepository';
+import { FileSystemAgentCommentWakeLogRepository } from '../../repositories/FileSystemAgentCommentWakeLogRepository';
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import {
   AGENT_COMMENT_WAKE_INTERVAL_MILLISECONDS,
@@ -684,6 +685,7 @@ export class HandleScheduledEventUseCaseHandler {
       issueCommentRepository,
       logError: (message) => console.error(message),
       nowMs: () => Date.now(),
+      wakeLog: new FileSystemAgentCommentWakeLogRepository(),
     });
     onAgentCommentWakeStarted(
       startAgentCommentWakeLoop({
@@ -793,6 +795,7 @@ export class HandleScheduledEventUseCaseHandler {
     const issueAgentCommentWakeUseCase = new IssueAgentCommentWakeUseCase({
       issueRepository,
       issueCommentRepository,
+      wakeLog: new FileSystemAgentCommentWakeLogRepository(),
     });
     const closedAwaitingOwnerIssueRevertUseCase =
       new ClosedAwaitingOwnerIssueRevertUseCase(

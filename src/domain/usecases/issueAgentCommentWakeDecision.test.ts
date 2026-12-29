@@ -69,7 +69,7 @@ const commentOf = (params: {
   updatedAt: params.createdAt,
 });
 
-const AGENT_REPORT = 'From: :robot: developer (example-model)\n\nNew facts.';
+const AGENT_REPORT = 'From: :robot: reviewer (example-model)\n\nNew facts.';
 const OWNER_COMMENT = 'Please look at this again.';
 const SNOOZE_COMMENT = formatConsoleElapsedTimeLine({
   openedToActionMs: 1000,

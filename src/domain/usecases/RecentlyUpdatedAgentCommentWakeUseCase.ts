@@ -4,6 +4,7 @@ import { IssueCommentRepository } from './adapter-interfaces/IssueCommentReposit
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { IssueAgentCommentWakeUseCase } from './IssueAgentCommentWakeUseCase';
 import { agentCommentWakeTargetStatusNamesOf } from './IssueAgentCommentWakeUseCase';
+import { AgentCommentWakeLogRepository } from './adapter-interfaces/AgentCommentWakeLogRepository';
 
 export type RecentComment = { issueUrl: string; updatedAt: Date };
 
@@ -55,6 +56,7 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
       >;
       logError: (message: string) => void;
       nowMs: () => number;
+      wakeLog?: AgentCommentWakeLogRepository;
     },
   ) {}
 
@@ -101,6 +103,8 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
     await new IssueAgentCommentWakeUseCase({
       issueRepository,
       issueCommentRepository,
+      wakeLog: this.dependencies.wakeLog,
+      nowMs: this.dependencies.nowMs,
     }).run({
       project: board.project,
       issues,

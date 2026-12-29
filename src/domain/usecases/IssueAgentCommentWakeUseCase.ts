@@ -17,6 +17,11 @@ import {
   AgentCommentWakeDecision,
 } from './issueAgentCommentWakeDecision';
 import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
+import { AgentCommentWakeLogRepository } from './adapter-interfaces/AgentCommentWakeLogRepository';
+import {
+  AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS,
+  isAgentCommentWakeRateLimited,
+} from './agentCommentWakeRateLimit';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 
 export const agentCommentWakeTargetStatusNamesOf = (
@@ -67,6 +72,8 @@ export class IssueAgentCommentWakeUseCase {
         IssueCommentRepository,
         'getCommentsFromIssue' | 'createComment'
       >;
+      wakeLog?: AgentCommentWakeLogRepository;
+      nowMs?: () => number;
     },
   ) {}
 
@@ -124,6 +131,20 @@ export class IssueAgentCommentWakeUseCase {
         });
         if (staleness.type !== 'current') continue;
         const liveIssue = staleness.liveIssue;
+        const wakeLog = this.dependencies.wakeLog;
+        const wakeAtMs = (this.dependencies.nowMs ?? Date.now)();
+        if (wakeLog) {
+          const recentWakeTimesMs = await wakeLog.recentWakeTimesMs(
+            liveIssue.url,
+            wakeAtMs - AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS,
+          );
+          if (isAgentCommentWakeRateLimited(recentWakeTimesMs, wakeAtMs)) {
+            console.warn(
+              `IssueAgentCommentWakeUseCase: ${liveIssue.url} already woke twice within the last hour, not waking it again.`,
+            );
+            continue;
+          }
+        }
 
         const triggeringCommentUrl = commentUrlOf(
           liveIssue,
@@ -170,6 +191,7 @@ export class IssueAgentCommentWakeUseCase {
           }
           throw error;
         }
+        if (wakeLog) await wakeLog.recordWake(liveIssue.url, wakeAtMs);
       } catch (error) {
         failures.push({ issueUrl: issue.url, error });
       }

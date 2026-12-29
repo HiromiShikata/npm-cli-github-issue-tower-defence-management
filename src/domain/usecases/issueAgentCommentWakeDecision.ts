@@ -2,6 +2,8 @@ import { Comment } from '../entities/Comment';
 import { Issue } from '../entities/Issue';
 import { isConsoleElapsedTimeCommentBody } from './consoleElapsedTimeComment';
 import { isAgentComment, TrustedAuthorCheck } from './isAgentComment';
+import { extractAgentNameFromReportBody } from './isAgentReportBody';
+import { isTdpmNotificationCommentBody } from './isTdpmNotificationCommentBody';
 import { isOwnerAnswerComment } from './isOwnerAnswerComment';
 
 export type AgentCommentWakeSkipReason =
@@ -24,6 +26,18 @@ const isOwnerActionComment = (
   !isAgentComment(comment, isTrustedAuthor) &&
   (isOwnerAnswerComment(comment, isTrustedAuthor) ||
     isConsoleElapsedTimeCommentBody(comment.content));
+
+const isWakeTriggerComment = (
+  comment: Comment,
+  issue: Issue,
+  isTrustedAuthor: TrustedAuthorCheck,
+): boolean =>
+  isAgentComment(comment, isTrustedAuthor) &&
+  !isTdpmNotificationCommentBody(comment.content) &&
+  !(
+    issue.agent !== null &&
+    extractAgentNameFromReportBody(comment.content) === issue.agent
+  );
 
 const latestOwnerActionTimeMsOf = (
   comments: Comment[],
@@ -61,8 +75,8 @@ export const agentCommentWakeDecisionOf = (params: {
   const triggeringComment = comments
     .filter(
       (comment) =>
-        isAgentComment(comment, isTrustedAuthor) &&
-        comment.createdAt.getTime() > thresholdMs,
+        comment.createdAt.getTime() > thresholdMs &&
+        isWakeTriggerComment(comment, issue, isTrustedAuthor),
     )
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
   if (triggeringComment === undefined) {

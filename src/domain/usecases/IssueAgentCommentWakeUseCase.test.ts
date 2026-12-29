@@ -9,7 +9,10 @@ import {
 } from '../entities/WorkflowStatus';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { IssueAgentCommentWakeUseCase } from './IssueAgentCommentWakeUseCase';
-import { AGENT_COMMENT_WAKE_COMMENT_HEAD } from './dependencyNotificationCommentHeads';
+import {
+  AGENT_COMMENT_WAKE_COMMENT_HEAD,
+  REACTIVATION_TRIGGER_COMMENT_HEAD,
+} from './dependencyNotificationCommentHeads';
 
 const OWNER_LOGIN = 'HiromiShikata';
 const ALLOWED_ISSUE_AUTHORS = [OWNER_LOGIN];
@@ -19,7 +22,7 @@ const STATUS_ENTERED_AT = new Date('2026-12-05T18:00:00Z');
 const at = (minutes: number): Date =>
   new Date(STATUS_ENTERED_AT.getTime() + minutes * 60_000);
 const ISSUE_URL = 'https://github.com/example-org/example-repo/issues/1';
-const AGENT_REPORT = 'From: :robot: developer (example-model)\n\nNew facts.';
+const AGENT_REPORT = 'From: :robot: reviewer (example-model)\n\nNew facts.';
 
 const option = (id: string, name: string): FieldOption => ({
   id,
@@ -365,5 +368,146 @@ describe('IssueAgentCommentWakeUseCase', () => {
 
     expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
     expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('IssueAgentCommentWakeUseCase trigger exclusions', () => {
+  const build = () => {
+    const issueRepository = {
+      get: jest
+        .fn()
+        .mockImplementation((url: string) =>
+          Promise.resolve(createIssue({ url })),
+        ),
+      removeIssueFromProjectCache: jest.fn().mockResolvedValue(undefined),
+      updateStatus: jest.fn().mockResolvedValue(undefined),
+      clearProjectField: jest.fn().mockResolvedValue(undefined),
+    };
+    const issueCommentRepository = {
+      getCommentsFromIssue: jest.fn(),
+      createComment: jest.fn().mockResolvedValue(undefined),
+    };
+    return {
+      issueRepository,
+      issueCommentRepository,
+      useCase: new IssueAgentCommentWakeUseCase({
+        issueRepository,
+        issueCommentRepository,
+      }),
+    };
+  };
+
+  it('does not wake on a report written by the issue’s assigned worker', async () => {
+    const { issueRepository, issueCommentRepository, useCase } = build();
+    issueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createComment({
+        id: '601',
+        content:
+          'From: :robot: developer (example-model)\n\nRecorded the owner ok.',
+        createdAt: at(5),
+      }),
+    ]);
+
+    await useCase.run({
+      project: createProject(),
+      issues: [createIssue({ agent: 'developer' })],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(issueCommentRepository.createComment).not.toHaveBeenCalled();
+  });
+
+  it('does not wake on an automated TDPM notice', async () => {
+    const { issueRepository, issueCommentRepository, useCase } = build();
+    issueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createComment({
+        id: '602',
+        content: `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n\n\`\`\`json\n{"status":"done"}\n\`\`\``,
+        createdAt: at(5),
+      }),
+    ]);
+
+    await useCase.run({
+      project: createProject(),
+      issues: [createIssue({ agent: 'developer' })],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('IssueAgentCommentWakeUseCase wake rate limit', () => {
+  const NOW_MS = Date.parse('2026-12-29T12:00:00Z');
+  const MINUTE_MS = 60_000;
+
+  const build = (recentWakeTimesMs: number[]) => {
+    const issueRepository = {
+      get: jest
+        .fn()
+        .mockImplementation((url: string) =>
+          Promise.resolve(createIssue({ url })),
+        ),
+      removeIssueFromProjectCache: jest.fn().mockResolvedValue(undefined),
+      updateStatus: jest.fn().mockResolvedValue(undefined),
+      clearProjectField: jest.fn().mockResolvedValue(undefined),
+    };
+    const issueCommentRepository = {
+      getCommentsFromIssue: jest.fn().mockResolvedValue([
+        createComment({
+          id: '701',
+          content: AGENT_REPORT,
+          createdAt: at(5),
+        }),
+      ]),
+      createComment: jest.fn().mockResolvedValue(undefined),
+    };
+    const wakeLog = {
+      recentWakeTimesMs: jest.fn().mockResolvedValue(recentWakeTimesMs),
+      recordWake: jest.fn().mockResolvedValue(undefined),
+    };
+    const useCase = new IssueAgentCommentWakeUseCase({
+      issueRepository,
+      issueCommentRepository,
+      wakeLog,
+      nowMs: () => NOW_MS,
+    });
+    return { issueRepository, issueCommentRepository, wakeLog, useCase };
+  };
+
+  it('wakes and records the wake while fewer than two wakes are in the last 60 minutes', async () => {
+    const { issueRepository, wakeLog, useCase } = build([
+      NOW_MS - 10 * MINUTE_MS,
+    ]);
+
+    await useCase.run({
+      project: createProject(),
+      issues: [createIssue()],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+
+    expect(wakeLog.recentWakeTimesMs).toHaveBeenCalledWith(
+      ISSUE_URL,
+      NOW_MS - 60 * MINUTE_MS,
+    );
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
+    expect(wakeLog.recordWake).toHaveBeenCalledWith(ISSUE_URL, NOW_MS);
+  });
+
+  it('does not wake a third time within 60 minutes', async () => {
+    const { issueRepository, issueCommentRepository, wakeLog, useCase } = build(
+      [NOW_MS - 30 * MINUTE_MS, NOW_MS - 10 * MINUTE_MS],
+    );
+
+    await useCase.run({
+      project: createProject(),
+      issues: [createIssue()],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+
+    expect(issueCommentRepository.createComment).not.toHaveBeenCalled();
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(wakeLog.recordWake).not.toHaveBeenCalled();
   });
 });
