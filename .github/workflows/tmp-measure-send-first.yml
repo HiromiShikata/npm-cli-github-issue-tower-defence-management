@@ -30,7 +30,7 @@ jobs:
       - run: npm ci
       - name: Use unfixed console UI
         if: matrix.variant == 'before'
-        run: git checkout origin/main -- src/adapter/entry-points/console/ui/src src/adapter/entry-points/console/ui/public
+        run: git checkout "$(git merge-base HEAD origin/main)" -- src/adapter/entry-points/console/ui/src src/adapter/entry-points/console/ui/public
       - run: npm run build:console-ui
       - run: node scripts/copyConsoleUiDist.mjs
       - run: bash scripts/ensureUbuntuAptArchiveSource.sh
@@ -42,7 +42,7 @@ jobs:
           p = 'src/adapter/entry-points/console/ui/e2e/consoleCachedProductionMediaFirstFrame.spec.ts'
           s = open(p).read()
           marker = "    harness.setMediaResponseDelayMs(2_000);"
-          head = s[: s.index(marker)]
+          head = s[: s.index(marker, s.index("test('shows every cached production-size list video within 200 ms'"))]
           cut = head.rindex("    await expect\n      .poll(() =>\n        page.evaluate(async (sources)")
           probe = """    for (let second = 0; second < 8; second += 1) {
                 console.log('CACHE', second, await page.evaluate(async (sources) => {

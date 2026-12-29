@@ -1259,6 +1259,15 @@ const createStubIssueRepository = (
     cacheUsed: false,
   }),
   getProjectItemById: async (projectItemId: string) => {
+    const priorityMatch = /zgPRI(\d{5})$/.exec(projectItemId);
+    if (openedItemPriorityLoad !== undefined && priorityMatch !== null) {
+      return {
+        itemId: projectItemId,
+        projectId: buildE2eProject().id,
+        url: `https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/${4000 + Number(priorityMatch[1])}`,
+        isPr: false,
+      };
+    }
     const issue = buildE2eIssues(
       openedItemPriorityLoad,
       offlineNeverOpenedTaskDetail,
