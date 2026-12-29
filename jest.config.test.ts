@@ -21,6 +21,71 @@ describe('jest.config', () => {
       '<rootDir>/src/**/*.test.{ts,tsx}',
     ]);
   });
+
+  it('executes a backend test containing a type error without type diagnostics', () => {
+    const fixturePath = path.join(
+      __dirname,
+      'src',
+      'adapter',
+      'repositories',
+      'typecheck-transpile-only-fixture.test.ts',
+    );
+    fs.writeFileSync(
+      fixturePath,
+      "const typeErrorFixture: string = 42; test('executes', () => expect(typeErrorFixture).toBe(42));\n",
+    );
+    try {
+      const result = spawnSync(
+        'npx',
+        [
+          'jest',
+          '--selectProjects',
+          'backend',
+          fixturePath,
+          '--runInBand',
+          '--coverage=false',
+        ],
+        { cwd: __dirname, encoding: 'utf8', timeout: 60000 },
+      );
+      expect(result.status).toBe(0);
+    } finally {
+      fs.rmSync(fixturePath, { force: true });
+    }
+  });
+
+  it('typechecks backend sources and tests without emitting files', () => {
+    const fixturePath = path.join(
+      __dirname,
+      'src',
+      'adapter',
+      'repositories',
+      'typecheck-script-fixture.test.ts',
+    );
+    const emittedPath = fixturePath.replace(/\.ts$/, '.js');
+    fs.writeFileSync(
+      fixturePath,
+      "const typecheckFixtureValue: string = 'valid';\n",
+    );
+    const cleanResult = spawnSync(
+      'npm',
+      ['run', 'typecheck:backend', '--', '--pretty', 'false'],
+      { cwd: __dirname, encoding: 'utf8', timeout: 60000 },
+    );
+    expect(cleanResult.status).toBe(0);
+    expect(fs.existsSync(emittedPath)).toBe(false);
+    fs.writeFileSync(fixturePath, 'const typeErrorFixture: string = 42;\n');
+    try {
+      const failingResult = spawnSync(
+        'npm',
+        ['run', 'typecheck:backend', '--', '--pretty', 'false'],
+        { cwd: __dirname, encoding: 'utf8', timeout: 60000 },
+      );
+      expect(failingResult.status).not.toBe(0);
+    } finally {
+      fs.rmSync(fixturePath, { force: true });
+      fs.rmSync(emittedPath, { force: true });
+    }
+  });
 });
 
 describe('console/ui/e2e tsconfig.json', () => {
