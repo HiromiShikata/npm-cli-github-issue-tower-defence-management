@@ -17565,6 +17565,130 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(urls).toContain(newIssueUrl);
       expect(urls).toContain(untouchedIssueUrl);
     });
+
+    it('full-fetch write path: a pending single-item FIELD patch survives the writer lock and is applied once', async () => {
+      const projectId = 'proj-full-fetch-field-patch-race';
+      const cacheKey = `allIssues-${projectId}`;
+      const project = buildTestProject(projectId);
+      const itemId = 'item-field-patch-race';
+      const issueUrl = 'https://github.com/o/r/issues/550';
+      const cacheStore = new Map<string, string>();
+      const lockTailByKey = new Map<string, Promise<unknown>>();
+      let getSingleCallCount = 0;
+      let signalWriterRead!: () => void;
+      let releaseWriterRead!: () => void;
+      const writerRead = new Promise<void>((resolve) => {
+        signalWriterRead = resolve;
+      });
+      const releaseRead = new Promise<void>((resolve) => {
+        releaseWriterRead = resolve;
+      });
+      const cache = withInMemoryPendingPatches({
+        getSingle: async (key: string) => {
+          getSingleCallCount += 1;
+          const stored = cacheStore.get(key);
+          const parsed: unknown =
+            stored === undefined ? null : JSON.parse(stored);
+          if (getSingleCallCount === 2) {
+            signalWriterRead();
+            await releaseRead;
+          }
+          return parsed;
+        },
+        setSingle: async (key: string, value: unknown) => {
+          cacheStore.set(key, JSON.stringify(value));
+        },
+        withLock: <T>(key: string, fn: () => Promise<T>): Promise<T> => {
+          const previousTail = lockTailByKey.get(key) ?? Promise.resolve();
+          const runResult = previousTail.then(fn, fn);
+          lockTailByKey.set(
+            key,
+            runResult.then(
+              () => undefined,
+              () => undefined,
+            ),
+          );
+          return runResult;
+        },
+      });
+      await cache.setSingle(cacheKey, {
+        lastFetchedAt: '2026-07-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-07-01T00:00:00.000Z',
+        project,
+        issues: [
+          {
+            ...buildCachedIssueRecord(issueUrl, 'old issue'),
+            itemId,
+            status: 'OLD',
+          },
+        ],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+      });
+
+      const {
+        repository,
+        graphqlProjectItemRepository,
+        projectRepository,
+        dateRepository,
+      } = buildProcessRepository(cache);
+      dateRepository.now.mockResolvedValue(
+        new Date('2026-07-01T02:00:00.000Z'),
+      );
+      projectRepository.getProject.mockResolvedValue(project);
+      let signalFetchStarted!: () => void;
+      let resolveFetch!: (value: {
+        issues: ProjectItem[];
+        inconsistencyMessage: null;
+      }) => void;
+      const fetchStarted = new Promise<void>((resolve) => {
+        signalFetchStarted = resolve;
+      });
+      const fetchResult = new Promise<{
+        issues: ProjectItem[];
+        inconsistencyMessage: null;
+      }>((resolve) => {
+        resolveFetch = resolve;
+      });
+      graphqlProjectItemRepository.fetchProjectItems.mockImplementation(() => {
+        signalFetchStarted();
+        return fetchResult;
+      });
+
+      const refreshPromise = repository.getAllIssues(projectId);
+      await fetchStarted;
+      resolveFetch({
+        issues: [
+          {
+            ...buildProjectItem(issueUrl, 'old issue from full fetch'),
+            id: itemId,
+            customFields: [{ name: 'status', value: 'OLD', optionId: null }],
+          },
+        ],
+        inconsistencyMessage: null,
+      });
+      await writerRead;
+
+      const patchPromise = new ProjectIssuesCacheRepository(
+        cache,
+      ).patchIssueFields(projectId, itemId, { status: 'NEW' });
+      await cache.listPendingPatches(cacheKey);
+      releaseWriterRead();
+
+      await refreshPromise;
+      const cacheAfterRefresh = await new ProjectIssuesCacheRepository(
+        cache,
+      ).read(projectId);
+      expect(cacheAfterRefresh?.issues).toHaveLength(1);
+      expect(cacheAfterRefresh?.issues[0].status).toBe('NEW');
+
+      await patchPromise;
+      const cacheAfterFold = await new ProjectIssuesCacheRepository(cache).read(
+        projectId,
+      );
+      expect(cacheAfterFold?.issues).toHaveLength(1);
+      expect(cacheAfterFold?.issues[0].status).toBe('NEW');
+    });
   });
 
   describe('getAllIssues full-fetch reconciliation racing against appendIssueToProjectCache for the same project (issue 2889 — cache lock)', () => {
