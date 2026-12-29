@@ -54,11 +54,6 @@ const alreadyWokenByTrigger = (
       comment.content.split('\n').includes(`- ${triggeringCommentUrl}`),
   );
 
-export type RateLimitedAgentCommentWake = {
-  issueUrl: string;
-  retryAtMs: number;
-};
-
 export class IssueAgentCommentWakeUseCase {
   constructor(
     readonly dependencies: {
@@ -75,6 +70,7 @@ export class IssueAgentCommentWakeUseCase {
       >;
       wakeLog?: AgentCommentWakeLogRepository;
       nowMs?: () => number;
+      onRateLimited?: (wake: { issueUrl: string; retryAtMs: number }) => void;
     },
   ) {}
 
@@ -82,9 +78,8 @@ export class IssueAgentCommentWakeUseCase {
     project: Project;
     issues: Issue[];
     allowedIssueAuthors?: string[] | null;
-  }): Promise<{ rateLimited: RateLimitedAgentCommentWake[] }> => {
+  }): Promise<void> => {
     const { project, allowedIssueAuthors } = params;
-    const rateLimited: RateLimitedAgentCommentWake[] = [];
     const awaitingWorkspaceStatusOption = project.status.statuses.find(
       (statusOption) => statusOption.name === AWAITING_WORKSPACE_STATUS_NAME,
     );
@@ -92,10 +87,10 @@ export class IssueAgentCommentWakeUseCase {
       console.error(
         `IssueAgentCommentWakeUseCase: status option '${AWAITING_WORKSPACE_STATUS_NAME}' not found in project ${project.url}.`,
       );
-      return { rateLimited };
+      return;
     }
     if (!allowedIssueAuthors || allowedIssueAuthors.length === 0) {
-      return { rateLimited };
+      return;
     }
     const isTrustedAuthor: TrustedAuthorCheck = (author) =>
       isAuthorAuthorizedForAutoStatusCheck(author, allowedIssueAuthors);
@@ -152,7 +147,7 @@ export class IssueAgentCommentWakeUseCase {
             console.warn(
               `IssueAgentCommentWakeUseCase: ${liveIssue.url} already woke twice within the last hour, not waking it again before ${new Date(claim.retryAtMs).toISOString()}.`,
             );
-            rateLimited.push({
+            this.dependencies.onRateLimited?.({
               issueUrl: liveIssue.url,
               retryAtMs: claim.retryAtMs,
             });
@@ -216,6 +211,5 @@ export class IssueAgentCommentWakeUseCase {
         `IssueAgentCommentWakeUseCase: failed to wake ${failures.length} issue(s) on an agent comment: ${failureDescriptions.join(', ')}`,
       );
     }
-    return { rateLimited };
   };
 }

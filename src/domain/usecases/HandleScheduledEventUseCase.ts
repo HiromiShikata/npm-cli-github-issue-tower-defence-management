@@ -909,13 +909,12 @@ ${JSON.stringify(error)}
     );
     await this.runOperationIsolated(
       `wake owner-facing issues on an agent comment after the owner action for project ${project.url}`,
-      async () => {
-        await this.issueAgentCommentWakeUseCase.run({
+      () =>
+        this.issueAgentCommentWakeUseCase.run({
           project,
           issues,
           allowedIssueAuthors,
-        });
-      },
+        }),
       failures,
     );
     await this.runOperationIsolated(

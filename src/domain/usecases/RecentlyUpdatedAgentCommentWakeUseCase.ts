@@ -123,19 +123,19 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
         if (issue !== null) issues.push(issue);
       }
       if (issues.length === 0) return;
-      const { rateLimited } = await new IssueAgentCommentWakeUseCase({
+      await new IssueAgentCommentWakeUseCase({
         issueRepository,
         issueCommentRepository,
         wakeLog: this.dependencies.wakeLog,
         nowMs: this.dependencies.nowMs,
+        onRateLimited: ({ issueUrl, retryAtMs }) => {
+          this.retryNotBeforeMsByPendingIssueUrl.set(issueUrl, retryAtMs);
+        },
       }).run({
         project: board.project,
         issues,
         allowedIssueAuthors: this.dependencies.allowedIssueAuthors,
       });
-      for (const { issueUrl, retryAtMs } of rateLimited) {
-        this.retryNotBeforeMsByPendingIssueUrl.set(issueUrl, retryAtMs);
-      }
     } catch (error) {
       for (const url of issueUrls) {
         this.retryNotBeforeMsByPendingIssueUrl.set(url, startedMs);
