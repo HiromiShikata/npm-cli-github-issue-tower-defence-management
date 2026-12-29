@@ -10,6 +10,16 @@ const ITEM_TITLE = 'Priority issue 40';
 const ACTION_BODY = 'send-first acceptance comment';
 const UNDO_WINDOW_SECONDS = 5;
 
+const showDescription = async (
+  page: import('@playwright/test').Page,
+): Promise<void> => {
+  const toggle = page.locator('.console-detail .console-panel-toggle', {
+    hasText: 'Description',
+  });
+  const isCollapsed = (await toggle.getAttribute('aria-expanded')) !== 'true';
+  await (isCollapsed ? toggle.click() : Promise.resolve());
+};
+
 const openPriorityItem = async (
   page: import('@playwright/test').Page,
   harness: ConsoleE2eHarness,
@@ -24,6 +34,12 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
 }) => {
   test.setTimeout(180_000);
   const harness = await startConsoleE2eHarness({
+    mediaResponse: {
+      body: fs.readFileSync(
+        path.join(__dirname, 'fixtures', 'csp-sample.webm'),
+      ),
+      contentType: 'video/webm',
+    },
     mediaResponseDelayMs: 9_000,
     mediaTcpProxy: { bytesPerSecond: 16_000 },
     commentBody:
@@ -48,6 +64,8 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
       }
     });
     await openPriorityItem(page, harness);
+    await showDescription(page);
+    await expect(page.locator('.console-detail img')).toHaveCount(8);
     await expect
       .poll(() => harness.loadStats().githubPeakInFlightImageFetches, {
         timeout: 20_000,
@@ -85,29 +103,31 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
       harness.loadStats().consoleProxyMediaRequestsAtLastCommentPost,
     ).toBeGreaterThan(0);
 
+    await showDescription(page);
     await expect(page.locator('.console-detail img')).toHaveCount(8);
     await expect(page.locator('.console-detail video')).toHaveCount(1);
     await expect
-      .poll(() =>
-        page
-          .locator('.console-detail img')
-          .evaluateAll((images) =>
-            images.every(
-              (image) => (image as HTMLImageElement).naturalWidth > 0,
+      .poll(
+        () =>
+          page
+            .locator('.console-detail img')
+            .evaluateAll((images) =>
+              images.every(
+                (image) => (image as HTMLImageElement).naturalWidth > 0,
+              ),
             ),
-          ),
+        { timeout: 90_000 },
       )
       .toBe(true);
-    const video = page.locator('.console-detail video');
-    if (
-      await video.evaluate(
-        (element) => (element as HTMLVideoElement).readyState > 0,
+    await expect
+      .poll(
+        () =>
+          page
+            .locator('.console-detail video')
+            .evaluate((element) => (element as HTMLVideoElement).readyState),
+        { timeout: 60_000 },
       )
-    ) {
-      await expect(video).toHaveJSProperty('readyState', expect.any(Number));
-    } else {
-      await expect(video).toBeVisible();
-    }
+      .toBeGreaterThan(0);
 
     await page.goto(harness.appUrl);
     await expect(
@@ -143,6 +163,9 @@ test('keeps a held action hidden when a post-press snapshot still contains the i
     await page
       .getByRole('button', { name: 'Comment & Awaiting Workspace' })
       .click();
+    await expect(
+      page.locator('.console-tab', { hasText: 'Awaiting Owner' }),
+    ).toContainText('75');
     const snapshotPath = path.join(
       harness.consoleDataOutputDir,
       'acme',
