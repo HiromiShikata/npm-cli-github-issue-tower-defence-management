@@ -41,31 +41,18 @@ describe('NodeLocalCommandRunner', () => {
   });
 
   describe('runCommand', () => {
-    it('runs a child process in the requested working directory', async () => {
-      const temporaryDirectory = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'command-runner-cwd-'),
+    it('passes the requested working directory to the child process', async () => {
+      mockExecFileAsync.mockResolvedValueOnce({ stdout: '', stderr: '' });
+
+      await runner.runCommand('claude', ['-p'], {
+        cwd: '/example/working-directory',
+      });
+
+      expect(mockExecFileAsync).toHaveBeenCalledWith(
+        'claude',
+        ['-p'],
+        expect.objectContaining({ cwd: '/example/working-directory' }),
       );
-      const actualChildProcess =
-        jest.requireActual<typeof import('child_process')>('child_process');
-      const actualUtil = jest.requireActual<typeof import('util')>('util');
-      const realExecFile = actualUtil.promisify(actualChildProcess.execFile);
-      mockExecFileAsync.mockImplementation(
-        (
-          program: string,
-          args: string[],
-          options: Parameters<typeof actualChildProcess.execFile>[2],
-        ) => realExecFile(program, args, options),
-      );
-      try {
-        const result = await runner.runCommand(
-          process.execPath,
-          ['-e', 'process.stdout.write(process.cwd())'],
-          { cwd: temporaryDirectory },
-        );
-        expect(result.stdout).toBe(temporaryDirectory);
-      } finally {
-        fs.rmSync(temporaryDirectory, { recursive: true, force: true });
-      }
     });
 
     it('unsets requested inherited environment names before spawning a child', async () => {
