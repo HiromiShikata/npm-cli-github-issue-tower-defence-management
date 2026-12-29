@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   createFileRateLimitWriteQueue,
+  RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
   resendQueuedRateLimitWrites,
   type RateLimitWriteQueue,
   wrapWithRateLimitWriteQueue,
@@ -10,6 +11,7 @@ import {
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import {
   createConsolePressedOperationQueue,
+  listConsoleUnwrittenOperations,
   type ConsoleOperationResponse,
 } from './consolePressedOperationQueue';
 
@@ -210,5 +212,90 @@ describe('consolePressedOperationQueue', () => {
     expect(successfulReads).toBe(1);
     expect(lost).toBe(0);
     expect(createFileRateLimitWriteQueue(queuePath).list()).toEqual([]);
+  });
+  it('stops replaying a permanently failed reply without removing it or blocking later operations', async () => {
+    const queuePath = join(directory, 'pressed-operation-queue.json');
+    const pressedQueue = createFileRateLimitWriteQueue(queuePath);
+    const route = '/api/comment';
+    const issueUrl = 'https://github.com/example/repository/issues/1';
+    const reply = { issueUrl, text: 'Reply to deleted issue' };
+    const replayResetAt = '2026-12-29T00:02:00.000Z';
+    const log = jest.fn<void, [string]>();
+    const dispatch = jest.fn(
+      async (
+        _requestPath: string,
+        body: Record<string, unknown>,
+      ): Promise<ConsoleOperationResponse> => {
+        if (limited) throw new GitHubRateLimitError('exhausted', resetAt);
+        if (now.getTime() < Date.parse(replayResetAt)) {
+          throw new GitHubRateLimitError('exhausted', replayResetAt);
+        }
+        return body.issueUrl === issueUrl
+          ? { statusCode: 404, body: { ok: false } }
+          : { statusCode: 200, body: { ok: true } };
+      },
+    );
+    const createQueue = (queue: RateLimitWriteQueue) =>
+      createConsolePressedOperationQueue({
+        queue,
+        now: () => now,
+        log,
+        dispatch,
+      });
+    const queue = createQueue(pressedQueue);
+    await queue.run(route, reply);
+    const [entry] = pressedQueue.list();
+    log.mockClear();
+    dispatch.mockClear();
+    limited = false;
+    now = new Date(resetAt);
+    await queue.resend();
+    await queue.resend();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(pressedQueue.list()[0].resendAttempts).toBe(0);
+
+    now = new Date(replayResetAt);
+    dispatch.mockClear();
+    log.mockClear();
+    for (
+      let attempt = 0;
+      attempt < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS;
+      attempt += 1
+    ) {
+      await queue.resend();
+    }
+
+    const failureLines = () =>
+      log.mock.calls.filter(
+        ([line]) => /fail/i.test(line) && line.includes(entry.id),
+      );
+    const failuresAtLimit = failureLines();
+    limited = true;
+    const laterReply = {
+      issueUrl: 'https://github.com/example/repository/issues/2',
+      text: 'Reply to open issue',
+    };
+    await queue.run(route, laterReply);
+    limited = false;
+    const attemptsAtLimit = dispatch.mock.calls.slice(0, -1);
+    dispatch.mockClear();
+    const reopened = createFileRateLimitWriteQueue(queuePath);
+    await createQueue(reopened).resend();
+
+    expect(attemptsAtLimit).toHaveLength(RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS);
+    expect(dispatch.mock.calls).toEqual([[route, laterReply]]);
+    expect(failuresAtLimit).toEqual([[expect.stringContaining(route)]]);
+    expect(failureLines()).toEqual(failuresAtLimit);
+    expect(JSON.parse(readFileSync(queuePath, 'utf8'))).toEqual([
+      expect.objectContaining({ id: entry.id, args: entry.args }),
+    ]);
+    expect(
+      listConsoleUnwrittenOperations({
+        pressed: reopened,
+        writes: writeQueue,
+        running: [],
+        nowMs: now.getTime(),
+      }),
+    ).toEqual([{ id: entry.id, issueUrl, acceptedAt: entry.enqueuedAt }]);
   });
 });
