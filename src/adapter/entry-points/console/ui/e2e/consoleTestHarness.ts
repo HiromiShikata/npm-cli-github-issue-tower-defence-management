@@ -2451,7 +2451,7 @@ export const startConsoleE2eHarness = async (options?: {
     proxyServer = createServer((request, response) => {
       if (
         request.method === 'POST' &&
-        request.url?.startsWith('/api/comment')
+        /^\/api\/(comment|triage)\b/.test(request.url ?? '')
       ) {
         proxyConnectionsAtLastCommentPost = proxyInFlightRequests;
         proxyMediaRequestsAtLastCommentPost = proxyInFlightMediaRequests;

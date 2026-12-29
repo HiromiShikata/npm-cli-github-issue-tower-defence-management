@@ -241,4 +241,16 @@ describe('service worker media send priority', () => {
     await macrotask();
     expect(harness.fetchMock).toHaveBeenCalledTimes(4);
   });
+
+  it('keeps the Range header of a short media range request', async () => {
+    const harness = createHarness();
+    const body = controlledResponse();
+    harness.fetchMock.mockResolvedValue(body.response);
+    dispatch(harness, requestFor('/api/media', undefined, 'bytes=100-200'));
+    await macrotask();
+    const forwardedInit = harness.fetchMock.mock.calls[0]?.[1];
+    expect(forwardedInit?.headers).toEqual({ Range: 'bytes=100-200' });
+    expect(forwardedInit?.mode).toBe('same-origin');
+    body.close();
+  });
 });

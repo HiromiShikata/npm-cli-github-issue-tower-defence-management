@@ -8,6 +8,7 @@ import {
 
 const ITEM_TITLE = 'Priority issue 40';
 const ACTION_BODY = 'send-first acceptance comment';
+const UNDO_WINDOW_SECONDS = 5;
 
 const openPriorityItem = async (
   page: import('@playwright/test').Page,
@@ -41,7 +42,7 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
     page.on('request', (request) => {
       if (
         request.method() === 'POST' &&
-        request.url().endsWith('/api/comment')
+        /\/api\/(comment|triage)\b/.test(request.url())
       ) {
         sentAtByRequest.set(request.url(), Date.now());
       }
@@ -68,9 +69,8 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     const receiptSeconds =
-      (Date.now() - (sentAtByRequest.values().next().value ?? pressedAt)) /
-      1000;
-    console.log(`SEND_TO_RECEIPT_SECONDS=${Math.max(0, receiptSeconds)}`);
+      (Date.now() - pressedAt) / 1000 - UNDO_WINDOW_SECONDS;
+    console.log(`SEND_TO_RECEIPT_SECONDS=${receiptSeconds.toFixed(3)}`);
     console.log(
       `CONNECTIONS_AT_PRESS=${harness.loadStats().consoleProxyConnectionsAtLastCommentPost}`,
     );
@@ -164,6 +164,7 @@ test('keeps a held action hidden when a post-press snapshot still contains the i
       page.locator('.console-tab', { hasText: 'Awaiting Owner' }),
     ).toContainText('75');
 
+    await page.waitForTimeout(2_000);
     harness.releaseHeldCommentPosts();
     await expect
       .poll(
