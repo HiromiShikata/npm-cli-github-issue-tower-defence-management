@@ -80,4 +80,75 @@ describe('createImageUrlMemo', () => {
     expect(warning).toHaveBeenCalledTimes(2);
     warning.mockRestore();
   });
+
+  it('persists entries extracted while an earlier save is pending', async () => {
+    let resolveSave: (() => void) | undefined;
+    let storedEntries: ImageUrlMemoEntries = {};
+    const store: ImageUrlMemoStore = {
+      load: async () => storedEntries,
+      save: async (entries) => {
+        await new Promise<void>((resolve) => {
+          resolveSave = resolve;
+        });
+        storedEntries = { ...entries };
+      },
+    };
+    const memo = createImageUrlMemo({
+      extract: (markdown) => [`url:${markdown}`],
+      store,
+    });
+
+    memo.imageUrls('first');
+    const persist = memo.persist();
+    await Promise.resolve();
+    memo.imageUrls('second');
+    resolveSave?.();
+
+    await persist;
+    expect(Object.keys(storedEntries)).toHaveLength(2);
+  });
+
+  it('bounds persisted entries while retaining recently used hydrated entries', async () => {
+    const store = createMemoryStore();
+    const seedMemo = createImageUrlMemo({
+      extract: (markdown) => [`url:${markdown}`],
+      store,
+    });
+    seedMemo.imageUrls('old');
+    seedMemo.imageUrls('keep');
+    seedMemo.imageUrls('evict');
+    await seedMemo.persist();
+
+    const extract = jest.fn((markdown: string): string[] => [
+      `new:${markdown}`,
+    ]);
+    const options: Parameters<typeof createImageUrlMemo>[0] & {
+      maxEntries: number;
+    } = { extract, store, maxEntries: 2 };
+    const memo = createImageUrlMemo(options);
+    await memo.hydrate();
+    memo.imageUrls('old');
+    memo.imageUrls('new');
+    await memo.persist();
+
+    expect(store.saves.at(-1)).toBeDefined();
+    expect(Object.keys(store.saves.at(-1) ?? {})).toHaveLength(2);
+
+    const reloadedExtract = jest.fn((markdown: string): string[] => [
+      `reloaded:${markdown}`,
+    ]);
+    const reloadedOptions: Parameters<typeof createImageUrlMemo>[0] & {
+      maxEntries: number;
+    } = {
+      extract: reloadedExtract,
+      store,
+      maxEntries: 2,
+    };
+    const reloaded = createImageUrlMemo(reloadedOptions);
+    await reloaded.hydrate();
+    expect(reloaded.imageUrls('old')).toEqual(['url:old']);
+    expect(reloaded.imageUrls('new')).toEqual(['new:new']);
+    reloaded.imageUrls('keep');
+    expect(reloadedExtract).toHaveBeenCalledTimes(1);
+  });
 });

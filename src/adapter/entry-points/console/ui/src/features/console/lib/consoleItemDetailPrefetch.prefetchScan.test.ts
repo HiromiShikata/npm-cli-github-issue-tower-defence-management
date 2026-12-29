@@ -131,4 +131,56 @@ describe('stored item detail prefetch scanning', () => {
 
     expect(extract).toHaveBeenCalledTimes(1);
   });
+
+  it('persists during long scans before more than 100 items are delivered', async () => {
+    const events: string[] = [];
+    let deliveredCount = 0;
+    const memo: ImageUrlMemo = {
+      hydrate: async () => {
+        events.push('hydrate');
+      },
+      imageUrls: () => [],
+      persist: async () => {
+        events.push(`persist-after-${deliveredCount}`);
+      },
+    };
+    const targets = Array.from({ length: 201 }, (_value, index) =>
+      target(`item-${index}`),
+    );
+    const prefetcher = createItemDetailPrefetcher({
+      client: createClient(),
+      signatureStore,
+      hasLocalCopy: async () => true,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+      readLocalMarkdownSources: async (item) => [`${item.url}-body`],
+      onMarkdownFetched: () => {
+        deliveredCount += 1;
+        events.push(`deliver-${deliveredCount}`);
+      },
+      imageUrlMemo: memo,
+      yieldIfSliceExhausted: async () => undefined,
+    });
+
+    await prefetcher.warmStored(targets);
+
+    const persistEvents = events.filter((event) =>
+      event.startsWith('persist-after-'),
+    );
+    const persistCounts = persistEvents.map((event) =>
+      Number(event.replace('persist-after-', '')),
+    );
+    expect(persistCounts.at(-1)).toBe(201);
+    expect(
+      persistCounts.every(
+        (count, index) => count - (persistCounts[index - 1] ?? 0) <= 100,
+      ),
+    ).toBe(true);
+    persistCounts.forEach((count) => {
+      expect(events.indexOf(`persist-after-${count}`)).toBeGreaterThan(
+        events.indexOf(`deliver-${count}`),
+      );
+    });
+    expect(events.at(-1)).toBe('persist-after-201');
+  });
 });
