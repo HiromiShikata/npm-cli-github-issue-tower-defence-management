@@ -24,7 +24,6 @@ export const useConsoleUnwrittenOperations =
           polling = false;
         }
       };
-      void poll();
       const timer = setInterval(() => void poll(), 5000);
       return () => {
         active = false;

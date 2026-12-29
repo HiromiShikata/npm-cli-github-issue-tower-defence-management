@@ -2,7 +2,6 @@ import { runWithoutRateLimitWait } from '../../repositories/issue/githubRateLimi
 import {
   consoleOperationIssueUrlOf,
   createPressedOperationRuntime,
-  defaultConsoleActionsDir,
 } from './consolePressedOperationQueue';
 import { readBoundedRequestBody } from '../../http/boundedRequestBody';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
@@ -2262,15 +2261,16 @@ const handleOperationApi = async (
             requestPath,
             body,
           );
-        const dispatched =
-          pressed !== undefined && pressedOperationPaths.has(requestPath)
-            ? pressed.run(requestPath, body, async () => {
+        const dispatched = pressedOperationPaths.has(requestPath)
+          ? pressed === undefined
+            ? runWithoutRateLimitWait(dispatch)
+            : pressed.run(requestPath, body, async () => {
                 const pending = dispatch();
                 if (pending === null)
                   throw new Error('Pressed operation is unavailable');
                 return pending;
               })
-            : dispatch();
+          : dispatch();
         return (
           dispatched
             ?.catch((error: unknown) =>
@@ -3525,28 +3525,25 @@ export const createWebServer = (
     http.createServer(createRequestHandler(options, false)),
     { consoleSyncService },
   );
-  const pressed = createPressedOperationRuntime(
-    options.consoleActionStoreDir ??
-      options.consoleDataOutputDir ??
-      defaultConsoleActionsDir(),
-    (requestPath, body) =>
-      dispatchPressedOperationReplay(options, requestPath, body),
-  );
-  pressedOperationsByServerOptions.set(options, pressed);
-  const pressedOperationTimer =
-    options.issueRepository == null
-      ? null
-      : setInterval(() => {
-          void pressed.resend().catch((error: unknown) => {
-            console.error(
-              '[console-pressed-operation-queue] resend failed:',
-              error,
-            );
-          });
-        }, options.pressedOperationResendIntervalMs ?? 30_000);
-  if (pressedOperationTimer !== null) {
-    pressedOperationTimer.unref();
-    server.once('close', () => clearInterval(pressedOperationTimer));
+  if (syncStateParent !== null) {
+    const pressed = createPressedOperationRuntime(
+      syncStateParent,
+      (requestPath, body) =>
+        dispatchPressedOperationReplay(options, requestPath, body),
+    );
+    pressedOperationsByServerOptions.set(options, pressed);
+    if (options.issueRepository != null) {
+      const pressedOperationTimer = setInterval(() => {
+        void pressed.resend().catch((error: unknown) => {
+          console.error(
+            '[console-pressed-operation-queue] resend failed:',
+            error,
+          );
+        });
+      }, options.pressedOperationResendIntervalMs ?? 30_000);
+      pressedOperationTimer.unref();
+      server.once('close', () => clearInterval(pressedOperationTimer));
+    }
   }
   webServerResources.set(server, {
     httpsServer: null,
