@@ -2,9 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { MessageChannel, MessagePort } from 'node:worker_threads';
-import { Response } from 'undici';
 
 Object.assign(globalThis, { MessageChannel, MessagePort });
+const { Response: UndiciResponse } = jest.requireActual<
+  typeof import('undici')
+>('undici');
+const Response = UndiciResponse as unknown as typeof globalThis.Response;
 
 type RequestHeaders = { get: (name: string) => string | null };
 type FetchRequest = {
@@ -13,6 +16,7 @@ type FetchRequest = {
   url: string;
   headers: RequestHeaders;
 };
+type FetchOptions = { signal?: AbortSignal };
 type FetchEvent = {
   request: FetchRequest;
   respondWith: jest.Mock;
@@ -22,19 +26,29 @@ type FetchEvent = {
 const source = fs.readFileSync(path.join(__dirname, '../public/sw.js'), 'utf8');
 const origin = 'http://localhost';
 
-const requestFor = (endpoint: '/api/img' | '/api/media', id?: string): FetchRequest => ({
+const requestFor = (
+  endpoint: '/api/img' | '/api/media' | '/api/other',
+  id?: string,
+  range?: string,
+): FetchRequest => ({
   method: 'GET',
   mode: 'cors',
   url: `${origin}${endpoint}?url=${encodeURIComponent('https://github.com/user-attachments/assets/slow')}&itemUrl=${encodeURIComponent('https://github.com/owner/repo/issues/1')}`,
   headers: {
     get: (name: string) =>
-      name.toLowerCase() === 'x-console-prefetch-id' ? (id ?? null) : null,
+      name.toLowerCase() === 'x-console-prefetch-id'
+        ? (id ?? null)
+        : name.toLowerCase() === 'range'
+          ? (range ?? null)
+          : null,
   },
 });
 
-const createHarness = () => {
+const createHarness = (timers = { setTimeout, clearTimeout }) => {
   const listeners: Record<string, (event: unknown) => void> = {};
-  const fetchMock = jest.fn(() => new Promise<Response>(() => undefined));
+  const fetchMock = jest.fn<Promise<Response>, [FetchRequest, FetchOptions?]>(
+    () => new Promise<Response>(() => undefined),
+  );
   const context = vm.createContext({
     self: {
       location: { origin },
@@ -53,13 +67,32 @@ const createHarness = () => {
     fetch: fetchMock,
     URL,
     Response,
+    ReadableStream,
     console,
     AbortController,
-    setTimeout,
-    clearTimeout,
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
   });
   vm.runInContext(source, context);
   return { listeners, fetchMock };
+};
+
+const macrotask = async (): Promise<void> => {
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
+};
+
+const controlledResponse = (): {
+  response: Response;
+  close: () => void;
+} => {
+  let closeStream!: () => void;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1]));
+      closeStream = () => controller.close();
+    },
+  });
+  return { response: new Response(stream), close: closeStream };
 };
 
 const dispatch = (harness: ReturnType<typeof createHarness>, request: FetchRequest): FetchEvent => {
@@ -75,27 +108,30 @@ const dispatch = (harness: ReturnType<typeof createHarness>, request: FetchReque
 describe('service worker media send priority', () => {
   it('starts no more than four media network fetches and starts the next after a body is consumed', async () => {
     const harness = createHarness();
-    const responses = Array.from({ length: 5 }, () => new Response('media'));
+    const controls = Array.from({ length: 5 }, controlledResponse);
     harness.fetchMock.mockImplementation(
-      () => Promise.resolve(responses.shift() as Response),
+      () => Promise.resolve(controls.shift()?.response as Response),
     );
 
     const events = Array.from({ length: 5 }, (_, index) =>
       dispatch(harness, requestFor('/api/media', `prefetch-${index}`)),
     );
-    await Promise.resolve();
+    await macrotask();
 
     expect(harness.fetchMock).toHaveBeenCalledTimes(4);
-    await events[0]?.respondWith.mock.calls[0]?.[0];
-    await Promise.resolve();
+    const firstResponse = (await events[0]?.respondWith.mock.calls[0]?.[0]) as Response;
+    const firstBody = firstResponse.body?.getReader();
+    await firstBody?.read();
+    await firstBody?.read();
+    await macrotask();
     expect(harness.fetchMock).toHaveBeenCalledTimes(5);
   });
 
   it('starts an unmarked media request before queued prefetch requests', async () => {
     const harness = createHarness();
-    const responses = Array.from({ length: 6 }, () => new Response('media'));
+    const bodies = Array.from({ length: 6 }, controlledResponse);
     harness.fetchMock.mockImplementation(
-      () => Promise.resolve(responses.shift() as Response),
+      () => Promise.resolve(bodies.shift()?.response as Response),
     );
 
     for (let index = 0; index < 4; index += 1) {
@@ -103,26 +139,27 @@ describe('service worker media send priority', () => {
     }
     dispatch(harness, requestFor('/api/img', 'prefetch-queued'));
     dispatch(harness, requestFor('/api/img'));
-    await Promise.resolve();
+    await macrotask();
 
-    expect(harness.fetchMock.mock.calls[4]?.[0]).toMatchObject({
+    const foregroundRequest = harness.fetchMock.mock.calls[4]?.[0];
+    expect(foregroundRequest).toMatchObject({
       url: expect.stringContaining('/api/img'),
     });
-    expect(harness.fetchMock.mock.calls[4]?.[0]).toMatchObject({
+    expect(foregroundRequest).toMatchObject({
       headers: expect.objectContaining({
         get: expect.any(Function),
       }),
     });
     expect(
-      harness.fetchMock.mock.calls[4]?.[0]?.headers.get('x-console-prefetch-id'),
+      foregroundRequest?.headers.get('x-console-prefetch-id'),
     ).toBeNull();
   });
 
   it('rejects a queued prefetch when its abort message arrives', async () => {
     const harness = createHarness();
-    const responses = Array.from({ length: 4 }, () => new Response('media'));
+    const bodies = Array.from({ length: 4 }, controlledResponse);
     harness.fetchMock.mockImplementation(
-      () => Promise.resolve(responses.shift() as Response),
+      () => Promise.resolve(bodies.shift()?.response as Response),
     );
     for (let index = 0; index < 4; index += 1) {
       dispatch(harness, requestFor('/api/media', `prefetch-${index}`));
@@ -137,5 +174,53 @@ describe('service worker media send priority', () => {
 
     await expect(queuedResponse).rejects.toThrow();
     expect(harness.fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('starts the network timeout at the start of an admitted request', async () => {
+    jest.useFakeTimers();
+    try {
+      const harness = createHarness({ setTimeout, clearTimeout });
+      const signals: AbortSignal[] = [];
+      harness.fetchMock.mockImplementation((_request, options) => {
+        if (options?.signal !== undefined) signals.push(options.signal);
+        return new Promise<Response>(() => undefined);
+      });
+      for (let index = 0; index < 5; index += 1) {
+        dispatch(harness, requestFor('/api/media', `prefetch-${index}`));
+      }
+
+      jest.advanceTimersByTime(19_999);
+      expect(signals).toHaveLength(4);
+      expect(signals.every((signal) => !signal.aborted)).toBe(true);
+      jest.advanceTimersByTime(1);
+      expect(signals.every((signal) => signal.aborted)).toBe(true);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('bounds an open-ended media range before forwarding it', async () => {
+    const harness = createHarness();
+    const body = controlledResponse();
+    harness.fetchMock.mockResolvedValue(body.response);
+    dispatch(harness, requestFor('/api/media', undefined, 'bytes=0-'));
+    await macrotask();
+    const forwardedRequest = harness.fetchMock.mock.calls[0]?.[0];
+    expect(forwardedRequest?.headers.get('Range')).toBe('bytes=0-2097151');
+    body.close();
+  });
+
+  it('does not queue a non-media request behind media slots', async () => {
+    const harness = createHarness();
+    const bodies = Array.from({ length: 4 }, controlledResponse);
+    harness.fetchMock.mockImplementation(
+      () => Promise.resolve(bodies.shift()?.response as Response),
+    );
+    for (let index = 0; index < 4; index += 1) {
+      dispatch(harness, requestFor('/api/media', `prefetch-${index}`));
+    }
+    dispatch(harness, requestFor('/api/other'));
+    await macrotask();
+    expect(harness.fetchMock).toHaveBeenCalledTimes(0);
   });
 });

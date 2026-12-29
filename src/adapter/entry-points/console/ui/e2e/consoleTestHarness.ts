@@ -1694,6 +1694,8 @@ export type ConsoleE2eLoadStats = {
   githubPeakInFlightImageFetches: number;
   githubRepositoryCallsByMethod: Record<string, number>;
   githubRepositoryPeakInFlightCalls: number;
+  consoleProxyConnectionsAtLastCommentPost: number;
+  consoleProxyMediaRequestsAtLastCommentPost: number;
 };
 
 const createConsoleE2eLoadCounter = () => {
@@ -1748,6 +1750,8 @@ const createConsoleE2eLoadCounter = () => {
       githubPeakInFlightImageFetches: peakInFlightImageFetches,
       githubRepositoryCallsByMethod: { ...githubRepositoryCallsByMethod },
       githubRepositoryPeakInFlightCalls: peakInFlightGithubRepositoryCalls,
+      consoleProxyConnectionsAtLastCommentPost: 0,
+      consoleProxyMediaRequestsAtLastCommentPost: 0,
     }),
   };
 };
@@ -1826,6 +1830,7 @@ export type ConsoleE2eHarness = {
   expireProjectTimer: () => void;
   clearProjectTimer: () => void;
   releaseUploadAttachment: () => void;
+  releaseHeldCommentPosts: () => void;
   stop: () => Promise<void>;
 };
 
@@ -1835,6 +1840,7 @@ export const startConsoleE2eHarness = async (options?: {
   mediaResponse?: { body: Buffer; contentType: string };
   mediaResponseDelayMs?: number;
   mediaTcpProxy?: { bytesPerSecond: number };
+  holdCommentPosts?: boolean;
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
   getIssueOrPullRequestComments?: (url?: string) => Promise<IssueComment[]>;
@@ -2378,9 +2384,31 @@ export const startConsoleE2eHarness = async (options?: {
   const baseUrl = `http://127.0.0.1:${address.port}`;
   let proxyServer: ReturnType<typeof createServer> | null = null;
   let appBaseUrl = baseUrl;
+  let proxyInFlightRequests = 0;
+  let proxyInFlightMediaRequests = 0;
+  let proxyConnectionsAtLastCommentPost = 0;
+  let proxyMediaRequestsAtLastCommentPost = 0;
+  const heldCommentPosts: {
+    request: IncomingMessage;
+    response: ServerResponse;
+    body: Buffer;
+  }[] = [];
   if (options?.mediaTcpProxy !== undefined) {
     const mediaTcpProxy = options.mediaTcpProxy;
-    proxyServer = createServer((request, response) => {
+    const forwardProxyRequest = (
+      request: IncomingMessage,
+      response: ServerResponse,
+      body?: Buffer,
+    ): void => {
+      proxyInFlightRequests += 1;
+      const isMedia =
+        request.url?.startsWith('/api/img') === true ||
+        request.url?.startsWith('/api/media') === true;
+      if (isMedia) proxyInFlightMediaRequests += 1;
+      response.once('close', () => {
+        proxyInFlightRequests -= 1;
+        if (isMedia) proxyInFlightMediaRequests -= 1;
+      });
       const upstream = createHttpRequest(
         {
           hostname: '127.0.0.1',
@@ -2391,9 +2419,6 @@ export const startConsoleE2eHarness = async (options?: {
         },
         (upstreamResponse) => {
           response.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
-          const isMedia =
-            request.url?.startsWith('/api/img') === true ||
-            request.url?.startsWith('/api/media') === true;
           if (!isMedia) {
             upstreamResponse.pipe(response);
             return;
@@ -2409,8 +2434,36 @@ export const startConsoleE2eHarness = async (options?: {
         },
       );
       upstream.once('error', () => response.destroy());
-      request.pipe(upstream);
+      if (body === undefined) request.pipe(upstream);
+      else upstream.end(body);
+    };
+    proxyServer = createServer((request, response) => {
+      if (request.method === 'POST' && request.url?.startsWith('/api/comment')) {
+        proxyConnectionsAtLastCommentPost = proxyInFlightRequests;
+        proxyMediaRequestsAtLastCommentPost = proxyInFlightMediaRequests;
+        if (options.holdCommentPosts === true) {
+          const chunks: Buffer[] = [];
+          request.on('data', (chunk: Buffer) => chunks.push(chunk));
+          request.on('end', () => {
+            heldCommentPosts.push({
+              request,
+              response,
+              body: Buffer.concat(chunks),
+            });
+          });
+          return;
+        }
+      }
+      forwardProxyRequest(request, response);
     });
+    const releaseHeldCommentPosts = (): void => {
+      while (heldCommentPosts.length > 0) {
+        const held = heldCommentPosts.shift();
+        if (held !== undefined) {
+          forwardProxyRequest(held.request, held.response, held.body);
+        }
+      }
+    };
     await new Promise<void>((resolve, reject) => {
       proxyServer?.once('error', reject);
       proxyServer?.listen(0, '127.0.0.1', () => resolve());
@@ -2422,6 +2475,9 @@ export const startConsoleE2eHarness = async (options?: {
       throw new Error('console E2E media proxy is not listening on a TCP port');
     }
     appBaseUrl = `http://127.0.0.1:${proxyAddress.port}`;
+    (proxyServer as ReturnType<typeof createServer> & {
+      releaseHeldCommentPosts?: () => void;
+    }).releaseHeldCommentPosts = releaseHeldCommentPosts;
   }
   const appUrl = `${appBaseUrl}/projects/${CONSOLE_E2E_PJCODE}/prs?k=${CONSOLE_E2E_TOKEN}`;
   const appRootUrl = `${appBaseUrl}/projects/${CONSOLE_E2E_PJCODE}?k=${CONSOLE_E2E_TOKEN}`;
@@ -2529,7 +2585,16 @@ export const startConsoleE2eHarness = async (options?: {
       deleteProjectTimer(consoleDataOutputDir, CONSOLE_E2E_PJCODE);
     },
     releaseUploadAttachment,
-    loadStats: (): ConsoleE2eLoadStats => load.snapshot(),
+    loadStats: (): ConsoleE2eLoadStats => ({
+      ...load.snapshot(),
+      consoleProxyConnectionsAtLastCommentPost: proxyConnectionsAtLastCommentPost,
+      consoleProxyMediaRequestsAtLastCommentPost: proxyMediaRequestsAtLastCommentPost,
+    }),
+    releaseHeldCommentPosts: (): void => {
+      (proxyServer as (ReturnType<typeof createServer> & {
+        releaseHeldCommentPosts?: () => void;
+      }) | null)?.releaseHeldCommentPosts?.();
+    },
     stop: async (): Promise<void> => {
       if (proxyServer !== null) {
         await new Promise<void>((resolve) => proxyServer?.close(() => resolve()));

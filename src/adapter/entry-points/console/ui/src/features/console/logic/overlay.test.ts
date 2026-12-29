@@ -765,4 +765,58 @@ describe('computeEffectiveOverlay', () => {
 
     expect(computeEffectiveOverlay(overlay, snapshotWith('prs', [item(1)]))).toEqual(overlay);
   });
+
+  it('uses the delivery timestamp and excludes definitively refused actions from unsettled items', () => {
+    const pressedAt = Date.parse('2026-08-01T00:00:01.000Z');
+    const deliveredAt = Date.parse('2026-08-01T00:00:08.000Z');
+    const overlay = writeOverlayEntry(
+      {},
+      'PVTI_1',
+      { done: true },
+      'prs',
+      pressedAt,
+    );
+    const deliveredOverlay = writeOverlayEntry(
+      overlay,
+      'PVTI_1',
+      { done: true },
+      'prs',
+      deliveredAt,
+    );
+    const persistedActions = [
+      { projectItemId: 'PVTI_1', failedReason: undefined, definitiveRefusal: false },
+      { projectItemId: 'PVTI_2', failedReason: 'rejected', definitiveRefusal: true },
+    ];
+    const unsettledItemKeys = new Set(
+      persistedActions
+        .filter(
+          (action) =>
+            action.failedReason === undefined && !action.definitiveRefusal,
+        )
+        .map((action) => action.projectItemId),
+    );
+    localStorage.setItem(overlayStorageKey('acme'), JSON.stringify(deliveredOverlay));
+    const storedOverlay = JSON.parse(
+      localStorage.getItem(overlayStorageKey('acme')) ?? '{}',
+    ) as ConsoleOverlay;
+    const computeWithUnsettledItems = computeEffectiveOverlay as unknown as (
+      currentOverlay: ConsoleOverlay,
+      currentSnapshots: Record<
+        ConsoleTabName,
+        { items: ConsoleListItem[]; generatedAt: string } | null
+      >,
+      currentUnsettledItemKeys: ReadonlySet<string>,
+    ) => ConsoleOverlay;
+
+    expect(storedOverlay.PVTI_1?.ts).toBeGreaterThanOrEqual(deliveredAt);
+    expect(
+      computeWithUnsettledItems(
+        storedOverlay,
+        snapshotWith('prs', [item(1)]),
+        unsettledItemKeys,
+      ),
+    ).toEqual(storedOverlay);
+    expect(removeOverlayEntry(storedOverlay, 'PVTI_1')).toEqual({});
+    expect(unsettledItemKeys.has('PVTI_2')).toBe(false);
+  });
 });

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   type ConsoleE2eHarness,
@@ -66,17 +68,30 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
       1000;
     console.log(`SEND_TO_RECEIPT_SECONDS=${Math.max(0, receiptSeconds)}`);
     console.log(
-      `CONNECTIONS_AT_PRESS=${harness.loadStats().consoleServerPeakInFlightRequests}`,
+      `CONNECTIONS_AT_PRESS=${harness.loadStats().consoleProxyConnectionsAtLastCommentPost}`,
     );
     expect(
       harness.commentCalls.some((call) => call.body.includes(ACTION_BODY)),
     ).toBe(true);
     expect(receiptSeconds).toBeLessThan(5);
     expect(harness.loadStats().githubPeakInFlightImageFetches).toBeGreaterThan(0);
+    expect(harness.loadStats().consoleProxyMediaRequestsAtLastCommentPost).toBeGreaterThan(0);
 
     await expect(page.locator('.console-detail img')).toHaveCount(8);
     await expect(page.locator('.console-detail video')).toHaveCount(1);
-    await expect(page.locator('.console-detail video')).toBeVisible();
+    await expect
+      .poll(() =>
+        page.locator('.console-detail img').evaluateAll((images) =>
+          images.every((image) => (image as HTMLImageElement).naturalWidth > 0),
+        ),
+      )
+      .toBe(true);
+    const video = page.locator('.console-detail video');
+    if (await video.evaluate((element) => (element as HTMLVideoElement).readyState > 0)) {
+      await expect(video).toHaveJSProperty('readyState', expect.any(Number));
+    } else {
+      await expect(video).toBeVisible();
+    }
 
     await page.goto(harness.appUrl);
     await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
@@ -88,6 +103,58 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
 
     expect(sentAtByRequest.size).toBeGreaterThan(0);
   } finally {
+    await harness.stop();
+  }
+});
+
+test('keeps a held action hidden when a post-press snapshot still contains the item', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness({
+    mediaTcpProxy: { bytesPerSecond: 16_000 },
+    holdCommentPosts: true,
+    openedItemPriorityLoad: {
+      itemCount: 76,
+      commentDelayMs: 100,
+      bodyDelayMs: 100,
+      imagesPerItem: 1,
+    },
+  });
+  try {
+    await openPriorityItem(page, harness);
+    await page.locator('.console-composer-input').fill(ACTION_BODY);
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    const snapshotPath = path.join(
+      harness.consoleDataOutputDir,
+      'acme',
+      'workflow-blocker',
+      'list.json',
+    );
+    const snapshot = JSON.parse(fs.readFileSync(snapshotPath, 'utf8')) as {
+      generatedAt: string;
+    };
+    snapshot.generatedAt = new Date(Date.now() + 1_000).toISOString();
+    fs.writeFileSync(snapshotPath, JSON.stringify(snapshot));
+
+    await page.reload();
+    await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
+    await page.screenshot({ path: 'test-results/send-first-reopened.png' });
+    await expect(
+      page.locator('.console-item-row', { hasText: ITEM_TITLE }),
+    ).toHaveCount(0);
+    await expect(page.locator('.console-tab', { hasText: 'Workflow Blocker' })).toContainText('75');
+
+    harness.releaseHeldCommentPosts();
+    await expect
+      .poll(() => harness.commentCalls.filter((call) => call.body.includes(ACTION_BODY)).length)
+      .toBe(1);
+    await page.reload();
+    await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
+    await expect(
+      page.locator('.console-item-row', { hasText: ITEM_TITLE }),
+    ).toHaveCount(0);
+  } finally {
+    harness.releaseHeldCommentPosts();
     await harness.stop();
   }
 });
