@@ -559,7 +559,7 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
       threadKey: 'spaces/A/threads/T1',
       answeredAtIso: '2026-12-18T10:00:00Z',
     });
-    expect(h.processed.has('chat:spaces/A/messages/OWNER_REPLY')).toBe(true);
+    expect(h.processed.has('chat:OWNER_REPLY')).toBe(true);
 
     await expect(h.execute()).rejects.toThrow('simulated later cutoff');
 
@@ -595,7 +595,7 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
         senderAddress: 'users/123',
         chatSpaceName: 'spaces/A',
       });
-      const messageKey = 'chat:spaces/A/messages/OWNER_REPLY';
+      const messageKey = 'chat:OWNER_REPLY';
       const h = harness({
         messages: [ownerReply, gmailMessage({ messageId: 'OTHER_MESSAGE' })],
         spaceLookup: async () => false,
@@ -637,13 +637,13 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
           : JSON.stringify({
               judgements: [
                 {
-                  messageId: 'spaces/A/messages/UNJUDGED_OWNER_REPLY',
+                  messageId: 'UNJUDGED_OWNER_REPLY',
                   category: 'action',
                   candidateIssueUrl:
                     'https://github.com/example/tasks/issues/12',
                 },
                 {
-                  messageId: 'gmail:OTHER_MESSAGE',
+                  messageId: 'OTHER_MESSAGE',
                   category: 'ignore',
                 },
               ],
@@ -654,9 +654,7 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     await h.execute();
 
     const triageCallsAfterFirstRun = h.triage.mock.calls.length;
-    expect(h.processed.has('chat:spaces/A/messages/UNJUDGED_OWNER_REPLY')).toBe(
-      false,
-    );
+    expect(h.processed.has('chat:UNJUDGED_OWNER_REPLY')).toBe(false);
 
     await h.execute();
 
