@@ -26,7 +26,6 @@ describe('preloadMermaidFrame', () => {
     }) as unknown as typeof fetch;
     const scheduled: { callback: () => void; delayMs: number }[] = [];
     preloadMermaidFrame({
-      document,
       isOnline: () => true,
       schedule: (callback, delayMs) => scheduled.push({ callback, delayMs }),
     });
@@ -45,7 +44,6 @@ describe('preloadMermaidFrame', () => {
   it('does nothing while the device is offline', async () => {
     global.fetch = jest.fn() as unknown as typeof fetch;
     preloadMermaidFrame({
-      document,
       isOnline: () => false,
       schedule: (callback) => callback(),
     });
