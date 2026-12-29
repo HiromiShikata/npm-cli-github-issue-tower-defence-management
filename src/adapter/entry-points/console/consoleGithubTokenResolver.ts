@@ -1,4 +1,7 @@
-import { runWithRateLimitFallback } from '../../repositories/issue/rateLimitWriteQueue';
+import {
+  githubRateLimitResetAt,
+  isGitHubRateLimitError,
+} from '../../repositories/issue/githubRateLimitRetry';
 import { isRateLimitWaitAllowed } from '../../repositories/issue/githubRateLimitWaitPolicy';
 import {
   projectConfigForRepositoryResolve,
@@ -269,6 +272,37 @@ export const createConsoleGithubTokenCandidatesResolver = (
   return (owner) => [
     ...(tokensByOwner.get(owner.toLowerCase()) ?? [defaultToken]),
   ];
+};
+
+export const runWithRateLimitFallback = async <T>(
+  primary: () => Promise<T>,
+  fallbacks: () => readonly (() => Promise<T>)[],
+): Promise<T> => {
+  try {
+    return await primary();
+  } catch (error) {
+    if (!isGitHubRateLimitError(error)) throw error;
+    const nowMs = Date.now();
+    let firstResetError = error;
+    let firstResetAt = githubRateLimitResetAt(error, nowMs);
+    for (const fallback of fallbacks()) {
+      try {
+        return await fallback();
+      } catch (fallbackError) {
+        if (!isGitHubRateLimitError(fallbackError)) throw fallbackError;
+        const resetAt = githubRateLimitResetAt(fallbackError, nowMs);
+        if (
+          resetAt !== null &&
+          (firstResetAt === null ||
+            Date.parse(resetAt) < Date.parse(firstResetAt))
+        ) {
+          firstResetError = fallbackError;
+          firstResetAt = resetAt;
+        }
+      }
+    }
+    throw firstResetError;
+  }
 };
 
 export const withConsoleGithubTokenFallback = <T extends object>(

@@ -1,4 +1,4 @@
-import { runWithRateLimitFallback } from '../../repositories/issue/rateLimitWriteQueue';
+import type { ConsoleOperationResponse } from './consolePressedOperationQueue';
 import { isRateLimitWaitAllowed } from '../../repositories/issue/githubRateLimitWaitPolicy';
 import type { Issue } from '../../../domain/entities/Issue';
 import {
@@ -44,6 +44,7 @@ import {
 import {
   extractProjectOwner,
   extractRepositoryReference,
+  runWithRateLimitFallback,
 } from './consoleGithubTokenResolver';
 import {
   deleteProjectTimer,
@@ -169,9 +170,9 @@ export type ConsoleOperationContext = {
   listProjectBindings?: (() => Promise<ConsoleProjectBinding[]>) | null;
   priorAttempt?: ConsoleActionRecord | null;
   actionOnceClaimed?: boolean;
+  resolveGithubTokenCandidates?: (owner: string) => string[];
 };
 
-import type { ConsoleOperationResponse } from './consolePressedOperationQueue';
 export type { ConsoleOperationResponse } from './consolePressedOperationQueue';
 
 const rethrowPressedRateLimit = (error: unknown): void => {
@@ -2668,14 +2669,13 @@ const handleCommentImpl = async (
     if (isQueuedRateLimitWriteResult(posted)) {
       return { statusCode: 200, body: { ok: true, queued: true } };
     }
-    if (!(posted.createdAt instanceof Date)) return ok();
     const resultBody = {
       ok: true,
       comment: {
         id: posted.id,
         author: posted.author,
         body: posted.body,
-        createdAt: posted.createdAt.toISOString(),
+        createdAt: new Date(posted.createdAt).toISOString(),
       },
     };
     return { statusCode: 200, body: resultBody };
@@ -5503,7 +5503,6 @@ export const handleProjectMaxPreparingUpdate = async (
   context: ConsoleOperationContext,
   resolveGithubToken: ((owner: string) => string) | null,
   body: Record<string, unknown>,
-  resolveTokenCandidates?: (owner: string) => string[],
 ): Promise<ConsoleOperationResponse> => {
   if (resolveGithubToken === null) {
     return badGateway('github token is not configured');
@@ -5536,7 +5535,7 @@ export const handleProjectMaxPreparingUpdate = async (
     await runWithRateLimitFallback(
       () => updateReadme(githubToken),
       () =>
-        (resolveTokenCandidates?.(projectOwner) ?? [])
+        (context.resolveGithubTokenCandidates?.(projectOwner) ?? [])
           .filter((token) => token !== githubToken)
           .map((token) => () => updateReadme(token)),
     );

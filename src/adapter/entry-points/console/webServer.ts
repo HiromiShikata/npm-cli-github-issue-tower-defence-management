@@ -1894,106 +1894,88 @@ const dispatchOperation = (
   resolveGithubToken: ((owner: string) => string) | null,
   requestPath: string,
   body: Record<string, unknown>,
-  resolveTokenCandidates?: (owner: string) => string[],
-): (() => Promise<ConsoleOperationResponse>) | null => {
+): Promise<{
+  statusCode: number;
+  body: unknown;
+  backgroundTask?: Promise<void>;
+}> | null => {
   switch (requestPath) {
     case '/api/review':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleReview(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleReview(context, body),
+      );
     case '/api/triage':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleTriage(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleTriage(context, body),
+      );
     case '/api/intmux':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleIntmux(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleIntmux(context, body),
+      );
     case '/api/comment':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleComment(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleComment(context, body),
+      );
     case '/api/reviewcomment':
-      return () => handleReviewComment(context, body);
+      return handleReviewComment(context, body);
     case '/api/upload':
-      return () => handleAttachmentUpload(context, body);
+      return handleAttachmentUpload(context, body);
     case '/api/createissue':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleCreateIssue(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleCreateIssue(context, body),
+      );
     case '/api/createtaskstatus':
-      return () => handleCreateTaskStatus(context, body);
+      return handleCreateTaskStatus(context, body);
     case '/api/actionstatus':
-      return () => handleActionStatus(context, body);
+      return handleActionStatus(context, body);
     case '/api/reorderstory':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleReorderStory(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleReorderStory(context, body),
+      );
     case '/api/sortstoriesbycolor':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleSortStoriesByColor(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleSortStoriesByColor(context, body),
+      );
     case '/api/addstory':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleStoryAdd(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleStoryAdd(context, body),
+      );
     case '/api/storycolor':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleStoryColor(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleStoryColor(context, body),
+      );
     case '/api/renameissue':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleIssueRename(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleIssueRename(context, body),
+      );
     case '/api/issuebody':
-      return () => handleIssueBodyUpdate(context, body);
+      return handleIssueBodyUpdate(context, body);
     case '/api/issuecommentbody':
-      return () => handleIssueCommentBodyUpdate(context, body);
+      return handleIssueCommentBodyUpdate(context, body);
     case '/api/deleteallcomments':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleDeleteAllComments(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleDeleteAllComments(context, body),
+      );
     case '/api/setdependedissueurl':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleSetDependedIssueUrl(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleSetDependedIssueUrl(context, body),
+      );
     case '/api/deletestory':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleDeleteStory(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleDeleteStory(context, body),
+      );
     case '/api/renamestory':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleStoryRename(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleStoryRename(context, body),
+      );
     case '/api/storydescription':
-      return () =>
-        queueConsoleItemOperation(context, requestPath, body, () =>
-          handleStoryUpdateDescription(context, body),
-        );
+      return queueConsoleItemOperation(context, requestPath, body, () =>
+        handleStoryUpdateDescription(context, body),
+      );
     case '/api/timer':
-      return () => Promise.resolve(handleTimer(context, body));
+      return Promise.resolve(handleTimer(context, body));
     case '/api/projectsettings':
-      return () =>
-        handleProjectMaxPreparingUpdate(
-          context,
-          resolveGithubToken,
-          body,
-          resolveTokenCandidates,
-        );
+      return handleProjectMaxPreparingUpdate(context, resolveGithubToken, body);
     default:
       return null;
   }
@@ -2042,14 +2024,13 @@ const creationBodyOf = (
 
 const operationContextOf = (
   options: WebServerOptions,
-  allowWithoutProject = false,
 ): ConsoleOperationContext | null => {
   const issueRepository = options.issueRepository ?? null;
   const resolveProject = options.resolveProject ?? null;
   const isPjcodeConfigured = options.isPjcodeConfigured ?? null;
   if (
     issueRepository === null ||
-    (resolveProject === null && !allowWithoutProject) ||
+    resolveProject === null ||
     isPjcodeConfigured === null
   ) {
     return null;
@@ -2076,8 +2057,9 @@ const operationContextOf = (
   return {
     rebuildConsoleLists,
     resolveIssueRepository,
-    resolveProject: resolveProject ?? (async () => null),
+    resolveProject,
     isPjcodeConfigured,
+    resolveGithubTokenCandidates: options.resolveGithubTokenCandidates,
     isRepositoryConfigured: options.isRepositoryConfigured ?? null,
     consoleDataOutputDir,
     operationQueueNamespace: operationQueueNamespaceOf(options),
@@ -2104,14 +2086,14 @@ const operationContextOf = (
         : null,
     resolveWorkflowProjectBinding:
       workflowOwningPjcode !== null
-        ? () => resolveProject?.(workflowOwningPjcode) ?? Promise.resolve(null)
+        ? () => resolveProject(workflowOwningPjcode)
         : null,
     listProjectBindings:
       options.dashboardProjectUrls != null
         ? async () => {
             const bindings = await Promise.all(
-              Object.keys(options.dashboardProjectUrls ?? {}).map(
-                async (pjcode) => resolveProject?.(pjcode) ?? null,
+              Object.keys(options.dashboardProjectUrls ?? {}).map((pjcode) =>
+                resolveProject(pjcode),
               ),
             );
             return bindings.filter(
@@ -2162,10 +2144,10 @@ const dispatchPressedOperationReplay = async (
   requestPath: string,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
-  const context = operationContextOf(options, requestPath === '/api/comment');
+  const context = operationContextOf(options);
   const dispatch =
     requestPath === '/api/createworkflowissue'
-      ? () => dispatchWorkflowIssue(options, body)
+      ? dispatchWorkflowIssue(options, body)
       : context === null
         ? null
         : dispatchOperation(
@@ -2180,13 +2162,19 @@ const dispatchPressedOperationReplay = async (
             options.resolveGithubToken ?? null,
             requestPath,
             body,
-            options.resolveGithubTokenCandidates,
           );
-  const response = dispatch?.();
-  if (response == null)
+  if (dispatch === null)
     throw new Error('Queued console operation is unavailable');
-  return response;
+  return dispatch;
 };
+
+const pressedOperationPaths = new Set([
+  ...CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
+  '/api/reviewcomment',
+  '/api/issuebody',
+  '/api/issuecommentbody',
+  '/api/projectsettings',
+]);
 
 const handleOperationApi = async (
   options: WebServerOptions,
@@ -2194,7 +2182,6 @@ const handleOperationApi = async (
   body: Record<string, unknown>,
   receipt: ConsoleActionReceiptTracker | null = null,
   pressed?: ReturnType<typeof createPressedOperationRuntime>,
-  acceptedAt: Date = new Date(Date.now()),
 ): Promise<{ statusCode: number; body: unknown } | null> => {
   const startedAt = Date.now();
   let statusCode = 404;
@@ -2223,7 +2210,7 @@ const handleOperationApi = async (
         const result =
           pressed === undefined
             ? await runWithoutRateLimitWait(dispatch)
-            : await pressed.queue.run(requestPath, body, dispatch, acceptedAt);
+            : await pressed.run(requestPath, body, dispatch);
         statusCode = result.statusCode;
         return result;
       } catch (error) {
@@ -2257,7 +2244,7 @@ const handleOperationApi = async (
         };
       }
     }
-    const context = operationContextOf(options, requestPath === '/api/comment');
+    const context = operationContextOf(options);
     if (context === null) {
       return null;
     }
@@ -2268,37 +2255,51 @@ const handleOperationApi = async (
     }
     const executeOperation = (): Promise<ConsoleOperationResponse | null> =>
       runConsoleOperationOnce(context, body.actionId, (attemptContext) => {
-        const dispatch = dispatchOperation(
-          attemptContext,
-          options.resolveGithubToken ?? null,
-          requestPath,
-          body,
-          options.resolveGithubTokenCandidates,
-        );
-        if (dispatch === null) return null;
+        const dispatch = () =>
+          dispatchOperation(
+            attemptContext,
+            options.resolveGithubToken ?? null,
+            requestPath,
+            body,
+          );
         const dispatched =
-          pressed === undefined || requestPath === '/api/createtaskstatus'
-            ? dispatch()
-            : pressed.queue.run(requestPath, body, dispatch, acceptedAt);
-        return dispatched
-          .catch((error: unknown) =>
-            consoleOperationFailureResponse(options, requestPath, body, error),
-          )
-          .then((response) => {
-            const result = postProcessConsoleOperationResponse(response, body);
-            if (result.statusCode >= 400 && result.statusCode < 500) {
-              const errorMsg =
-                typeof result.body === 'object' &&
-                result.body !== null &&
-                'error' in result.body
-                  ? String(result.body.error)
-                  : String(result.body);
-              console.warn(
-                `${new Date().toISOString()} console operation validation failure: path=${requestPath} status=${result.statusCode} error=${errorMsg}`,
+          pressed !== undefined && pressedOperationPaths.has(requestPath)
+            ? pressed.run(requestPath, body, async () => {
+                const pending = dispatch();
+                if (pending === null)
+                  throw new Error('Pressed operation is unavailable');
+                return pending;
+              })
+            : dispatch();
+        return (
+          dispatched
+            ?.catch((error: unknown) =>
+              consoleOperationFailureResponse(
+                options,
+                requestPath,
+                body,
+                error,
+              ),
+            )
+            .then((response) => {
+              const result = postProcessConsoleOperationResponse(
+                response,
+                body,
               );
-            }
-            return result;
-          });
+              if (result.statusCode >= 400 && result.statusCode < 500) {
+                const errorMsg =
+                  typeof result.body === 'object' &&
+                  result.body !== null &&
+                  'error' in result.body
+                    ? String(result.body.error)
+                    : String(result.body);
+                console.warn(
+                  `${new Date().toISOString()} console operation validation failure: path=${requestPath} status=${result.statusCode} error=${errorMsg}`,
+                );
+              }
+              return result;
+            }) ?? null
+        );
       });
     if (
       CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(requestPath) &&
@@ -2336,10 +2337,10 @@ const handleOperationApi = async (
         pressed?.running.set(acceptedId, {
           id: acceptedId,
           issueUrl: consoleOperationIssueUrlOf(body),
-          acceptedAt: acceptedAt.toISOString(),
+          acceptedAt: new Date(Date.now()).toISOString(),
         });
       }
-      void runWithoutRateLimitWait(executeOperation)
+      void executeOperation()
         .then(async (result) => {
           if (result === null) return;
           const writeCompletion = async (): Promise<void> => {
@@ -2376,7 +2377,7 @@ const handleOperationApi = async (
       };
     }
     try {
-      const dispatched = await runWithoutRateLimitWait(executeOperation);
+      const dispatched = await executeOperation();
       if (dispatched === null) {
         return null;
       }
@@ -2589,7 +2590,6 @@ const handleTokenedRequest = async (
   response: http.ServerResponse,
   requestPath: string,
   searchParams: URLSearchParams,
-  requestReceivedAt: Date,
 ): Promise<void> => {
   const method = (request.method ?? 'GET').toUpperCase();
 
@@ -2730,7 +2730,6 @@ const handleTokenedRequest = async (
           parsedBody,
           receipt,
           pressedOperationsByServerOptions.get(options),
-          requestReceivedAt,
         );
         if (operationResult === null) {
           sendNotFound(response);
@@ -2899,7 +2898,6 @@ export const handleWebRequest = async (
   secure = false,
   redirectQueryToken = true,
 ): Promise<void> => {
-  const requestReceivedAt = new Date(Date.now());
   try {
     response.setHeader(
       CONSOLE_VERSION_HEADER,
@@ -3014,7 +3012,6 @@ export const handleWebRequest = async (
         response,
         requestPath,
         requestUrl.searchParams,
-        requestReceivedAt,
       );
       return;
     }
@@ -3058,7 +3055,6 @@ export const handleWebRequest = async (
       response,
       requestPath,
       requestUrl.searchParams,
-      requestReceivedAt,
     );
     return;
   }
@@ -3541,7 +3537,7 @@ export const createWebServer = (
     options.issueRepository == null
       ? null
       : setInterval(() => {
-          void pressed.queue.resend().catch((error: unknown) => {
+          void pressed.resend().catch((error: unknown) => {
             console.error(
               '[console-pressed-operation-queue] resend failed:',
               error,

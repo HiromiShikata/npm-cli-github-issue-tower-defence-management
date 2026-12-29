@@ -48,11 +48,7 @@ const dispatchWithJournal = (
         completed: operation.completedWrites,
         onRecorded,
       },
-      async () => {
-        const response = await dispatch(operation.requestPath, operation.body);
-        await response.backgroundTask;
-        return response;
-      },
+      () => dispatch(operation.requestPath, operation.body),
     ),
   );
 
@@ -93,8 +89,6 @@ export const createConsolePressedOperationQueue = (params: {
   run: async (
     requestPath: string,
     body: Record<string, unknown>,
-    dispatch: ConsoleOperationDispatch = params.dispatch,
-    acceptedAt: Date = params.now(),
   ): Promise<ConsoleOperationResponse> => {
     if (
       typeof body.actionId === 'string' &&
@@ -113,14 +107,10 @@ export const createConsolePressedOperationQueue = (params: {
     const operation: ConsolePressedOperation = {
       requestPath,
       body,
-      acceptedAt: acceptedAt.toISOString(),
+      acceptedAt: params.now().toISOString(),
       completedWrites: [],
     };
-    try {
-      return await dispatchWithJournal(operation, dispatch, () =>
-        Promise.resolve(),
-      );
-    } catch (error) {
+    const enqueueIfRateLimited = (error: unknown): void => {
       if (!isGitHubRateLimitError(error)) throw error;
       const id = randomUUID();
       params.queue.append({
@@ -135,6 +125,21 @@ export const createConsolePressedOperationQueue = (params: {
       params.log(
         `[console-pressed-operation-queue] enqueued id=${id} route=${requestPath}`,
       );
+    };
+    try {
+      const response = await dispatchWithJournal(
+        operation,
+        params.dispatch,
+        () => Promise.resolve(),
+      );
+      return response.backgroundTask === undefined
+        ? response
+        : {
+            ...response,
+            backgroundTask: response.backgroundTask.catch(enqueueIfRateLimited),
+          };
+    } catch (error) {
+      enqueueIfRateLimited(error);
       return { statusCode: 200, body: { ok: true, queued: true } };
     }
   },
@@ -149,6 +154,7 @@ export const createConsolePressedOperationQueue = (params: {
             params.dispatch,
             async () => params.queue.update(entry),
           );
+          await response.backgroundTask;
           if (
             response.statusCode >= 300 ||
             (typeof response.body === 'object' &&
@@ -195,11 +201,14 @@ export const listConsoleUnwrittenOperations = (params: {
     ...params.pressed
       .list()
       .filter((item) => item.completedAt === undefined)
-      .map((item) => ({
-        id: item.id,
-        issueUrl: consoleOperationIssueUrlOf(operationOf(item).body),
-        acceptedAt: operationOf(item).acceptedAt,
-      })),
+      .map((item) => {
+        const operation = operationOf(item);
+        return {
+          id: item.id,
+          issueUrl: consoleOperationIssueUrlOf(operation.body),
+          acceptedAt: operation.acceptedAt,
+        };
+      }),
     ...params.writes
       .list()
       .filter((item) => item.completedAt === undefined)
@@ -227,21 +236,6 @@ export const defaultConsoleActionsDir = (
     'console-actions',
   );
 
-const createOperationRetryClock = (): (() => Date) => {
-  let epochMs = Date.now();
-  let elapsedMs = performance.now();
-  return () => {
-    const currentElapsedMs = performance.now();
-    const elapsedEpochMs = epochMs + currentElapsedMs - elapsedMs;
-    const wallEpochMs = Date.now();
-    if (wallEpochMs > elapsedEpochMs) {
-      epochMs = wallEpochMs;
-      elapsedMs = currentElapsedMs;
-    }
-    return new Date(Math.max(elapsedEpochMs, wallEpochMs));
-  };
-};
-
 export const createPressedOperationRuntime = (
   directory: string,
   dispatch: ConsoleOperationDispatch,
@@ -253,14 +247,26 @@ export const createPressedOperationRuntime = (
     join(directory, 'rate-limit-write-queue.json'),
   );
   const running = new Map<string, ConsoleUnwrittenOperation>();
-  const queue = createConsolePressedOperationQueue({
+  const queueOptions = {
     queue: pressed,
-    now: createOperationRetryClock(),
+    now: () => new Date(Date.now()),
     log: console.log,
+  };
+  const { resend } = createConsolePressedOperationQueue({
+    ...queueOptions,
     dispatch,
   });
   return {
-    queue,
+    resend,
+    run: (
+      requestPath: string,
+      body: Record<string, unknown>,
+      dispatch: ConsoleOperationDispatch,
+    ) =>
+      createConsolePressedOperationQueue({ ...queueOptions, dispatch }).run(
+        requestPath,
+        body,
+      ),
     running,
     list: () =>
       listConsoleUnwrittenOperations({

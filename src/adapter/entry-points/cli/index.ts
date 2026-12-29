@@ -1823,7 +1823,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     resolveProjectTarget: (projectUrl) =>
       rawResolveProjectRepository(projectUrl),
     resolveRepositoryTarget: (owner, repo) =>
-      rawResolveIssueRepository(`https://github.com/${owner}/${repo}/issues/0`),
+      buildIssueRepositoryForToken(resolveGithubTokenByRepository(owner, repo)),
     projectMethodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
     repositoryMethodNames: [
       ...CONSOLE_RATE_LIMIT_WRITE_METHODS,
@@ -1921,13 +1921,13 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     liveSessionCloser: liveSessionSidebandInstance,
     liveSessionSideband: liveSessionSidebandInstance,
     resolveIssueRepository,
-    resolveUnqueuedIssueRepository: rawResolveIssueRepository,
+    resolveUnqueuedIssueRepository: resolveReadRotatingIssueRepository,
     resolveProject,
     isPjcodeConfigured,
     isRepositoryConfigured: (owner, repository) =>
       resolveProjectName(owner, repository) !== null,
     resolveProjectRepository,
-    resolveUnqueuedProjectRepository: rawResolveProjectRepository,
+    resolveUnqueuedProjectRepository: resolvePrimaryProjectRepository,
     invalidateProject,
     updateProjectCacheEntry,
     issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(
