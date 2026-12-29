@@ -26,11 +26,7 @@ describe('FileSystemWorkerLaunchRecordRepository', () => {
       );
       await repository.createRecord(record({ hostName: null }));
 
-      await repository.recordLaunchHost(
-        'launch-1',
-        'worker-b',
-        'boot-current',
-      );
+      await repository.recordLaunchHost('launch-1', 'worker-b', 'boot-current');
 
       expect(await repository.listRecords()).toEqual([
         record({ hostName: 'worker-b', hostBootId: 'boot-current' }),
