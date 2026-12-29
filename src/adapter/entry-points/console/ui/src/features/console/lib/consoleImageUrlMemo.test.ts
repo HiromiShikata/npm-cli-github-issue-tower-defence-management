@@ -84,13 +84,19 @@ describe('createImageUrlMemo', () => {
   it('persists entries extracted while an earlier save is pending', async () => {
     let resolveSave: (() => void) | undefined;
     let storedEntries: ImageUrlMemoEntries = {};
+    let saveCount = 0;
     const store: ImageUrlMemoStore = {
       load: async () => storedEntries,
       save: async (entries) => {
-        await new Promise<void>((resolve) => {
-          resolveSave = resolve;
-        });
-        storedEntries = { ...entries };
+        storedEntries = JSON.parse(
+          JSON.stringify(entries),
+        ) as ImageUrlMemoEntries;
+        saveCount += 1;
+        if (saveCount === 1) {
+          await new Promise<void>((resolve) => {
+            resolveSave = resolve;
+          });
+        }
       },
     };
     const memo = createImageUrlMemo({
@@ -106,6 +112,7 @@ describe('createImageUrlMemo', () => {
 
     await persist;
     expect(Object.keys(storedEntries)).toHaveLength(2);
+    expect(saveCount).toBe(2);
   });
 
   it('bounds persisted entries while retaining recently used hydrated entries', async () => {
