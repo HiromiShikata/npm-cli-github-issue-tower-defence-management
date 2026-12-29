@@ -1,5 +1,7 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID } from '../../lib/consoleOpenedItemMediaPreview';
+import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
 import { ConsoleMarkdownContent } from './ConsoleMarkdownContent';
 
 const multiLineCodeBody = [
@@ -48,6 +50,61 @@ describe('ConsoleMarkdownContent', () => {
       expect(image?.getAttribute('src')).toBe(imageSource);
       expect(image?.getAttribute('alt')).toBe(imageAlt);
     });
+  });
+
+  it('removes the loaded image from the cached media preview and keeps other media', async () => {
+    const imageSource = '/api/img?url=diagram';
+    const otherSource = '/api/media?url=clip';
+    document.body.innerHTML = `<div id="${CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID}"><img src="${imageSource}"><video src="${otherSource}"></video></div>`;
+
+    const { container } = render(
+      <ConsoleMarkdownContent body={`![diagram](${imageSource})`} />,
+    );
+    const image = await waitFor(() => {
+      const element = container.querySelector('img');
+      if (element === null) throw new Error('markdown image not mounted');
+      return element;
+    });
+
+    fireEvent.load(image);
+
+    await waitFor(() => {
+      const preview = document.getElementById(
+        CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
+      );
+      expect(preview?.querySelector(`img[src="${imageSource}"]`)).toBeNull();
+      expect(
+        preview?.querySelector(`video[src="${otherSource}"]`),
+      ).not.toBeNull();
+    });
+  });
+
+  it('does not reacquire the foreground media hold when the markdown parent rerenders unchanged', async () => {
+    const beginForegroundMedia = jest.spyOn(
+      sharedConsoleRequestPriorityGate,
+      'beginForegroundMedia',
+    );
+    const imageSource =
+      'https://github.com/user-attachments/assets/diagram.png';
+    const attachmentKinds = new Map([[imageSource, 'image' as const]]);
+    const { container, rerender } = render(
+      <ConsoleMarkdownContent
+        body={`![diagram](${imageSource})`}
+        attachmentKinds={attachmentKinds}
+      />,
+    );
+
+    await waitFor(() => expect(container.querySelector('img')).not.toBeNull());
+    beginForegroundMedia.mockClear();
+
+    rerender(
+      <ConsoleMarkdownContent
+        body={`![diagram](${imageSource})`}
+        attachmentKinds={new Map(attachmentKinds)}
+      />,
+    );
+
+    expect(beginForegroundMedia).toHaveBeenCalledTimes(0);
   });
 
   it('keeps an already shown image node when attachment kinds resolve again', async () => {

@@ -4,7 +4,10 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import type { PullRequestMergeStatus } from '../../../../domain/PullRequestContent';
+import type {
+  ChangedFile,
+  PullRequestMergeStatus,
+} from '../../../../domain/PullRequestContent';
 import type { ScreenData } from '../../../../usecase/screenData';
 import type { ProjectItemDetailSubmitAction } from '../../domain/projectItemDetailSubmitNotice';
 import { ProjectItemDetailView } from './ProjectItemDetailView';
@@ -15,6 +18,7 @@ const makeScreen = (options?: {
   agent?: string | null;
   story?: boolean;
   pullRequest?: PullRequestMergeStatus | null;
+  files?: ChangedFile[];
 }): ScreenData => ({
   snapshot: { screenUrl: '/', revision: 1, pinnedAt: new Date(0) },
   project: {
@@ -64,7 +68,7 @@ const makeScreen = (options?: {
       pullRequest: options?.pullRequest
         ? {
             mergeStatus: options.pullRequest,
-            files: [],
+            files: options.files ?? [],
             commits: [],
           }
         : null,
@@ -371,6 +375,41 @@ describe('ProjectItemDetailView', () => {
       expect(markup).not.toContain('CI passing');
       expect(markup).not.toContain('No conflict');
     }
+  });
+
+  it('mounts the changed-file diff with a line comment control on each commentable line', () => {
+    const markup = renderToStaticMarkup(
+      <ProjectItemDetailView
+        screen={makeScreen({
+          pullRequest: {
+            isConflicted: false,
+            mergeableStatus: 'MERGEABLE',
+            isPassedAllCiJob: true,
+            isCiStateSuccess: true,
+            isBranchOutOfDate: false,
+            missingRequiredCheckNames: [],
+          } satisfies PullRequestMergeStatus,
+          files: [
+            {
+              path: 'src/a.ts',
+              additions: 1,
+              deletions: 1,
+              status: 'modified',
+              rawUrl: null,
+              patch: '@@ -1 +1 @@\n-a\n+b',
+            },
+          ],
+        })}
+        projectItemId="item"
+        foldSettings={{ oldestCount: 2, latestCount: 2 }}
+        onSubmit={async () => true}
+        notice={null}
+      />,
+    );
+
+    expect(markup).toContain('console-file-diff-table');
+    expect(markup).toContain('aria-label="Comment on line 1 (LEFT)"');
+    expect(markup).toContain('aria-label="Comment on line 1 (RIGHT)"');
   });
 
   it('renders adversarial markdown bodies within the linear-time budget', () => {

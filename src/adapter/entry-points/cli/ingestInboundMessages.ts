@@ -29,6 +29,7 @@ import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskR
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
 import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
+import { readInboundOwnMailboxDomains } from './inboundOperations';
 
 export type IngestInboundMessagesOptions = {
   configFilePath: string;
@@ -137,6 +138,7 @@ export const ingestInboundMessages = async (
   );
   const messages = parseInboundMessages(messagesDocument);
   const useCase = new ProcessInboundMessagesUseCase({
+    counterpartyKeyRules: config.counterpartyKeyRules,
     triageRepository: new ClaudeCliInboundTriageRepository(
       commandRunner,
       new OauthTokenSelectForTriage(tokenListJsonPath),
@@ -262,6 +264,7 @@ export const ingestInboundMessages = async (
     reserveNewTask,
     releaseNewTaskReservation,
     onBeforeProcessedMark: recordOwedGmailLabels,
+    ownMailboxDomains: readInboundOwnMailboxDomains(options.configFilePath),
   });
   return {
     ...result,

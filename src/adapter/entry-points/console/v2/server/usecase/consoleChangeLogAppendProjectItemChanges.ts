@@ -1,7 +1,10 @@
 import type { ConsoleProjectItem } from '../domain/consoleProjectItem';
 import type { ConsoleProject } from '../domain/consoleProject';
 import type { ConsoleStory } from '../domain/consoleStory';
-import type { ConsoleLogChange } from '../domain/consoleChangeLog';
+import type {
+  ConsoleChangeLog,
+  ConsoleLogChange,
+} from '../domain/consoleChangeLog';
 import {
   consoleChangeLogAppend,
   consoleChangeLogCreate,
@@ -9,6 +12,7 @@ import {
 import type { ConsoleChangeLogRepository } from './adapter-interface/consoleChangeLogRepository';
 import type { ConsoleProjectItemRecordRepository } from './adapter-interface/consoleProjectItemRecordRepository';
 import type { ConsoleProjectItemSource } from './adapter-interface/consoleProjectItemSource';
+import type { ConsoleProjectRecordRepository } from './adapter-interface/consoleProjectRecordRepository';
 import type { ConsoleStoryRecordRepository } from './adapter-interface/consoleStoryRecordRepository';
 import { consoleProjectItemChangesCompute } from './consoleProjectItemChangesCompute';
 import { consoleStoryChangesCompute } from './consoleStoryChangesCompute';
@@ -22,7 +26,17 @@ export type ConsoleChangeLogAppendDependencies = {
   changeLogRepository: ConsoleChangeLogRepository;
   projectItemRecordRepository: ConsoleProjectItemRecordRepository;
   storyRecordRepository?: ConsoleStoryRecordRepository;
+  projectRecordRepository?: ConsoleProjectRecordRepository;
   projectItemSource: ConsoleProjectItemSource;
+};
+
+const latestUpsertedProjectInLog = (
+  log: ConsoleChangeLog<ConsoleLogChange>,
+): ConsoleProject | null => {
+  const entry = [...log.entries]
+    .reverse()
+    .find((candidate) => candidate.change.kind === 'upsertProject');
+  return entry?.change.kind === 'upsertProject' ? entry.change.project : null;
 };
 
 export type ConsoleChangeLogAppendResult =
@@ -121,13 +135,10 @@ export const consoleChangeLogAppendProjectItemChanges =
       };
       const loadedStories = await storyRecordRepository.load(projectCode);
       const recordedStories = loadedStories ?? [];
-      const recordedProjectEntry = [...log.entries]
-        .reverse()
-        .find((entry) => entry.change.kind === 'upsertProject');
+      const loadedProjectRecord =
+        await dependencies.projectRecordRepository?.load(projectCode);
       const recordedProject =
-        recordedProjectEntry?.change.kind === 'upsertProject'
-          ? recordedProjectEntry.change.project
-          : null;
+        loadedProjectRecord ?? latestUpsertedProjectInLog(log);
       const projectChanges =
         'project' in sourceResult
           ? consoleProjectChangesCompute(recordedProject, sourceResult.project)
@@ -145,6 +156,17 @@ export const consoleChangeLogAppendProjectItemChanges =
         changes.length === 0 &&
         storyChanges.length === 0
       ) {
+        if (
+          logExisted &&
+          'project' in sourceResult &&
+          dependencies.projectRecordRepository &&
+          loadedProjectRecord === undefined
+        ) {
+          await dependencies.projectRecordRepository.save(
+            projectCode,
+            sourceResult.project,
+          );
+        }
         if (logExisted) {
           return {
             kind: 'unchanged',
@@ -194,6 +216,16 @@ export const consoleChangeLogAppendProjectItemChanges =
       }
       if (storyChanges.length > 0) {
         await storyRecordRepository.save(projectCode, currentStories);
+      }
+      if (
+        dependencies.projectRecordRepository &&
+        'project' in sourceResult &&
+        (projectChanges.length > 0 || loadedProjectRecord === undefined)
+      ) {
+        await dependencies.projectRecordRepository.save(
+          projectCode,
+          sourceResult.project,
+        );
       }
       return {
         kind: 'appended',

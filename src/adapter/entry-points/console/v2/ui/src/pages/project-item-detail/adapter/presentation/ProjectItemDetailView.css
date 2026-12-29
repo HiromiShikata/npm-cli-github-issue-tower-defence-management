@@ -290,6 +290,80 @@
 .console-markdown th {
   background: #161b22;
 }
+.console-file-diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #161b22;
+  font:
+    0.8125rem / 1.45 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.console-file-diff-table td {
+  padding: 2px 6px;
+  border: 1px solid #30363d;
+  vertical-align: top;
+}
+.console-file-review-comment td {
+  color: #e6edf3;
+  background: #21262d;
+}
+.console-file-diff-table td:nth-child(1) {
+  width: 1%;
+  padding: 0 2px;
+  text-align: center;
+}
+.console-file-diff-table td:nth-child(2),
+.console-file-diff-table td:nth-child(3) {
+  width: 1%;
+  color: #8b949e;
+  text-align: right;
+  white-space: nowrap;
+  user-select: none;
+}
+.console-file-diff-table td:nth-child(4) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.console-file-diff-comment-button {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  line-height: 16px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #6e7681;
+  font-size: 0.875rem;
+  cursor: pointer;
+  opacity: 0.6;
+}
+.console-file-diff-comment-button:focus-visible {
+  opacity: 1;
+  border-color: #2f81f7;
+  background: #1f6feb;
+  color: #ffffff;
+}
+.console-file-diff-line:hover .console-file-diff-comment-button {
+  opacity: 1;
+  border-color: #2f81f7;
+  background: #1f6feb;
+  color: #ffffff;
+}
+.console-file-diff-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.console-file-diff-line-add {
+  background: rgba(46, 160, 67, 0.18);
+}
+.console-file-diff-line-del {
+  background: rgba(248, 81, 73, 0.18);
+}
+.console-file-diff-line-hunk {
+  color: #a5d6ff;
+}
 .console-markdown img {
   max-width: 100%;
 }
@@ -344,9 +418,7 @@
   padding: 8px 16px;
 }
 .console-file-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 22px 42px 42px;
-  gap: 8px;
+  display: block;
   align-items: center;
   padding: 7px 0;
   border-bottom: 1px solid #21262d;

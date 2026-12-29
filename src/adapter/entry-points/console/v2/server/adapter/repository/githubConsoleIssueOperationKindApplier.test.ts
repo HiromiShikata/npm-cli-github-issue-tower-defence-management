@@ -118,6 +118,7 @@ const createIssueRepositoryFake = (): IssueRepositoryFake => ({
     .mockResolvedValue([
       { url: itemUrl, title: issue.title, number: '12', body: issue.body },
     ]),
+  listRecentlyUpdatedIssues: jest.fn(),
   updateIssue: jest.fn(),
   updateIssueTitle: jest.fn(),
   updateIssueBody: jest.fn(),

@@ -36,6 +36,9 @@ test('renders a bare video attachment from the item body through the media proxy
       hasText: 'Resolve the shared GitHub token rate-limit exhaustion blocker',
     })
     .click();
+  await expect(
+    page.getByRole('button', { name: /^▸ Description$/ }),
+  ).toBeVisible();
   await page.locator('.console-panel', { hasText: 'Description' }).click();
   const body = page.locator('.console-detail-body');
   const video = body.locator('video');

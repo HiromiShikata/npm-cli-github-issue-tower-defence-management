@@ -1,5 +1,9 @@
 import YAML from 'yaml';
-import type { ProjectRepositoryScope } from '../../../domain/services/projectRepositoryScope';
+import {
+  queryToAddProjectExcludedAuthorsParse,
+  queryToAddProjectExcludedRepositoriesParse,
+  type ProjectRepositoryScope,
+} from '../../../domain/services/projectRepositoryScope';
 import fs from 'fs';
 import os from 'os';
 import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
@@ -396,6 +400,15 @@ export class HandleScheduledEventUseCaseHandler {
       );
     }
 
+    const queryToAddProjectExcludedRepositories =
+      queryToAddProjectExcludedRepositoriesParse(
+        input.queryToAddProjectExcludedRepositories,
+      );
+    const queryToAddProjectExcludedAuthors =
+      queryToAddProjectExcludedAuthorsParse(
+        input.queryToAddProjectExcludedAuthors,
+      );
+
     const localStorageRepository = new LocalStorageRepository();
     const cachePath = projectCacheDirectory(input.projectName);
     const localStorageCacheRepository = new LocalStorageCacheRepository(
@@ -458,6 +471,8 @@ export class HandleScheduledEventUseCaseHandler {
 
     const mergedInput = {
       ...input,
+      queryToAddProjectExcludedRepositories,
+      queryToAddProjectExcludedAuthors,
       allowedIssueAuthors: normalizeAllowedIssueAuthors(
         input.allowedIssueAuthors,
       ),

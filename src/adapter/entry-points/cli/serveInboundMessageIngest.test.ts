@@ -8,6 +8,8 @@ import type {
   CandidateTask,
   InboundMessage,
 } from '../../../domain/entities/inboundMessage/InboundMessage';
+import type { CounterpartyKey } from '../../../domain/services/inboundMessage/inboundCounterpartyKey';
+import type { InboundCounterpartyKeyRules } from '../../../domain/entities/inboundMessage/InboundCounterpartyKeyRules';
 import { InboundSearchRateLimitError } from '../../../domain/services/inboundMessage/inboundSearchRateLimit';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { SentMessage } from '../../../domain/services/inboundMessage/inboundSentMessageOwner';
@@ -38,6 +40,7 @@ const writeConfig = (
   workNeedGate?: {
     skillsDirectoryPath: string;
   },
+  counterpartyRules = false,
 ): string => {
   const criteria = path.join(directory, 'criteria.md');
   fs.writeFileSync(criteria, 'criteria');
@@ -66,6 +69,15 @@ const writeConfig = (
         stateDirectoryPath: directory,
         opusCheck: { model: 'model', rulesFilePath: criteria },
         triage: { model: 'model' },
+        ...(counterpartyRules
+          ? {
+              counterpartyKeyRules: {
+                serviceDomains: ['service-a.example'],
+                portalRelayDomains: ['portal-relay.example'],
+                dealNumberSubjectPatterns: ['^Deal No\\. (\\d+)$'],
+              },
+            }
+          : {}),
         ...(workNeedGate === undefined
           ? {}
           : {
@@ -166,7 +178,15 @@ const fakes = (
     taskRepository: string,
     sentMessages: SentMessage[],
   ) => Promise<CandidateTask[]> = async () => [],
+  searchOpenTasksRecordingCounterpartyKeys: (
+    _taskRepository: string,
+    _keys: readonly CounterpartyKey[],
+    _ownDomains: readonly string[],
+    _rules: InboundCounterpartyKeyRules,
+  ) => Promise<CandidateTask[]> = async () => [],
+  messageOverrides: Partial<typeof gmailMessage> = {},
 ) => {
+  const message = { ...gmailMessage, ...messageOverrides };
   const logs: string[] = [];
   const acked: Array<{ name: string; ids: string[] }> = [];
   const labels: string[] = [];
@@ -232,7 +252,7 @@ const fakes = (
         listMessageIdsSince: async () => [],
         findThreadIdByRfcMessageId: async () => null,
         currentHistoryId: async () => 'h1',
-        getMessage: async () => gmailMessage,
+        getMessage: async () => message,
         ensureLabelIds: async (names) =>
           Object.fromEntries(names.map((n) => [n, `id-${n}`])),
         addLabel: async (_id, labelId) => {
@@ -266,6 +286,7 @@ const fakes = (
         searchOpenTasksMentioning,
         searchOpenTasksRecordingConversation,
         searchOpenTasksMentioningSentMessages,
+        searchOpenTasksRecordingCounterpartyKeys,
         findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
         commentOnTask: async () => undefined,
         createTask,
@@ -305,6 +326,63 @@ const fakes = (
 const runner = { runCommand: jest.fn(), spawnInteractive: jest.fn() };
 
 describe('serveInboundMessageIngest', () => {
+  it('forwards parsed counterparty rules to the counterparty record query', async () => {
+    const queriedRules: unknown[] = [];
+    let gmailPulls = 0;
+    const f = fakes(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        gmailPulls += 1;
+        if (gmailPulls === 1) return [notification('h-rules')];
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async (_repository, _keys, _domains, rules) => {
+        queriedRules.push(rules);
+        return [];
+      },
+      {
+        payload: {
+          ...gmailMessage.payload,
+          headers: [
+            { name: 'From', value: 'sender@service-a.example' },
+            { name: 'Subject', value: 'Deal No. 42' },
+          ],
+        },
+      },
+    );
+    f.triageRun.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [{ messageId: 'm1', category: 'action' }],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+    const configFilePath = writeConfig(undefined, undefined, undefined, true);
+
+    await expect(
+      serveInboundMessageIngest(
+        { configFilePath, projectCode: 'example', dryRun: false },
+        runner,
+        f.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+
+    expect(queriedRules).toEqual([
+      expect.objectContaining({
+        serviceDomains: ['service-a.example'],
+        portalRelayDomains: ['portal-relay.example'],
+        dealNumberSubjectPatterns: [/^Deal No\. (\d+)$/],
+      }),
+    ]);
+  });
   it('rejects configuration without inboundMessageIngest.serve before starting loops', async () => {
     await expect(
       serveInboundMessageIngest(
@@ -469,6 +547,7 @@ describe('serveInboundMessageIngest', () => {
           workNeeded: false,
           duty: 'none',
           reason: 'no work',
+          category: 'ignore',
         }),
         usage: { input_tokens: 1, output_tokens: 1 },
       }),
@@ -777,6 +856,7 @@ describe('serveInboundMessageIngest', () => {
           workNeeded: false,
           duty: 'none',
           reason: 'no work',
+          category: 'ignore',
         }),
         usage: { input_tokens: 1, output_tokens: 1 },
       }),

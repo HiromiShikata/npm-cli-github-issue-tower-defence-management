@@ -1,8 +1,15 @@
 import type {
   CandidateTask,
   InboundMessage,
+  RecentInboundTaskSearchResult,
 } from '../../entities/inboundMessage/InboundMessage';
 import type { SentMessage } from '../../services/inboundMessage/inboundSentMessageOwner';
+import type {
+  CounterpartyKey,
+  CounterpartyRecordTask,
+} from '../../services/inboundMessage/inboundCounterpartyKey';
+import type { InboundTaskText } from '../../entities/inboundMessage/InboundTaskText';
+import type { InboundCounterpartyKeyRules } from '../../entities/inboundMessage/InboundCounterpartyKeyRules';
 
 export type InboundTaskSearchOptions = {
   limit?: number;
@@ -13,6 +20,7 @@ export type InboundTaskSearchOptions = {
 };
 
 export interface InboundTaskRepository {
+  findTaskTextByIssueUrl?(issueUrl: string): Promise<InboundTaskText | null>;
   beginSearchCycle?(): void;
   endSearchCycle?(): void;
   searchOpenTasksMentioning(
@@ -20,6 +28,10 @@ export interface InboundTaskRepository {
     searchText: string,
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]>;
+  searchOpenTasksCreatedFromInboundSince?(
+    taskRepository: string,
+    createdSinceIso: string,
+  ): Promise<RecentInboundTaskSearchResult>;
   searchOpenTasksMentioningAny?(
     taskRepository: string,
     searchTexts: string[],
@@ -33,6 +45,12 @@ export interface InboundTaskRepository {
     taskRepository: string,
     senderAddress: string,
   ): Promise<CandidateTask[]>;
+  searchOpenTasksRecordingCounterpartyKeys?(
+    taskRepository: string,
+    keys: readonly CounterpartyKey[],
+    ownDomains: readonly string[],
+    rules: InboundCounterpartyKeyRules,
+  ): Promise<CounterpartyRecordTask[]>;
   searchOpenTasksMentioningSentMessages?(
     taskRepository: string,
     sentMessages: SentMessage[],

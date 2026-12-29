@@ -113,6 +113,7 @@ export const gmailMessageToInboundMessage = (
   const fromHeader = header('From');
   const from = fromHeader.match(/<([^>]+)>/)?.[1] ?? fromHeader;
   const senderAddress = from.trim();
+  const toAddresses = header('To').match(/[^\s<>",;]+@[^\s<>",;]+/g) ?? [];
   const senderHeader = header('Sender');
   const senderHeaderAddress = (
     senderHeader.match(/<([^>]+)>/)?.[1] ?? senderHeader
@@ -143,6 +144,11 @@ export const gmailMessageToInboundMessage = (
   const autoSubmittedHeader = h.find(
     (headerValue) => headerValue.name.toLowerCase() === 'auto-submitted',
   );
+  const hasSenderUnsubscribeHeader = h.some(
+    (headerValue) =>
+      headerValue.name.toLowerCase() === 'list-unsubscribe' &&
+      !headerValue.value.toLowerCase().includes('googlegroups'),
+  );
   return {
     messageId: m.id,
     channel: 'gmail',
@@ -154,10 +160,14 @@ export const gmailMessageToInboundMessage = (
     body: walk(m.payload),
     labelIds: labels,
     isSentByMailbox,
+    ...(toAddresses.length === 0 ? {} : { toAddresses }),
     ...(autoSubmittedHeader === undefined
       ? {}
       : { autoSubmitted: autoSubmittedHeader.value.trim() }),
     ...(originalHeaderText === undefined ? {} : { originalHeaderText }),
+    ...(hasSenderUnsubscribeHeader
+      ? { hasSenderUnsubscribeHeader: true as const }
+      : {}),
     ...(chatSpaceName === undefined ? {} : { chatSpaceName }),
   };
 };

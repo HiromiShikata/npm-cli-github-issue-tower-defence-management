@@ -11,7 +11,9 @@ export type InboundMessage = {
   sentAtIso: string;
   subject: string;
   body: string;
+  toAddresses?: string[];
   autoSubmitted?: string;
+  hasSenderUnsubscribeHeader?: boolean;
   originalHeaderText?: string;
   labelIds: string[];
   isSentByMailbox: boolean;
@@ -19,6 +21,9 @@ export type InboundMessage = {
   directMessageSpaceName?: string;
   chatSpaceName?: string;
 };
+
+export type CounterpartySendRecordRank =
+  'latestBeforeReceipt' | 'earlierBeforeReceipt';
 
 export type CandidateTask = {
   issueUrl: string;
@@ -28,12 +33,37 @@ export type CandidateTask = {
   sharedNames?: string[];
   waitsForSenderFollowUp?: boolean;
   waitsForCounterpartyFollowUp?: boolean;
+  recipientRecordedSentMessageIds?: string[];
   mentionExcerpts?: string[];
+  labels?: string[];
+  counterpartySendRecordRank?: CounterpartySendRecordRank;
 };
+
+export type InboundTaskCommentLookupFailure = {
+  task: CandidateTask;
+  reason: string;
+};
+
+export type RecentInboundTaskSearchResult = {
+  tasks: CandidateTask[];
+  commentLookupFailures: InboundTaskCommentLookupFailure[];
+};
+
+export type InboundSameEventDestination = {
+  kind: 'sameEventMessage';
+  messageId: string;
+  fallbackDestination?: InboundNonSameEventDestination;
+};
+
+export type InboundNonSameEventDestination =
+  | { kind: 'newTask' }
+  | { kind: 'existingTask'; issueUrl: string }
+  | { kind: 'withoutDestination' };
 
 export type InboundDestination =
   | { kind: 'newTask' }
   | { kind: 'existingTask'; issueUrl: string }
+  | InboundSameEventDestination
   | { kind: 'withoutDestination' };
 
 export type InboundTriageJudgement =
@@ -41,9 +71,7 @@ export type InboundTriageJudgement =
   | {
       messageId: string;
       category: 'record';
-      destination:
-        | { kind: 'existingTask'; issueUrl: string }
-        | { kind: 'withoutDestination' };
+      destination: InboundDestination;
     }
   | {
       messageId: string;

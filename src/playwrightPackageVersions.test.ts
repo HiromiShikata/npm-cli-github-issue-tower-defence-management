@@ -1,7 +1,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-const PLAYWRIGHT_EXPECTED_VERSION = '1.66.0';
+const PLAYWRIGHT_EXPECTED_VERSION = '1.66.1';
 
 type PlaywrightVersionCase = {
   versionLocation: string;

@@ -1148,4 +1148,163 @@ describe('AssignNoAssigneeIssueToManagerUseCase', () => {
       consoleErrorSpy.mockRestore();
     });
   });
+
+  describe('queryToAddProjectExcludedRepositories', () => {
+    const project = { ...mock<Project>(), id: 'project-1' };
+    const query = 'is:open no:project';
+    const excludedIssue: SearchedIssue = {
+      url: 'https://github.com/Example-Org/excluded-repo/issues/1',
+      org: 'Example-Org',
+      repo: 'excluded-repo',
+      number: 1,
+      state: 'OPEN',
+      author: 'dependabot',
+      assignees: [],
+      isPr: false,
+    };
+    const excludedPullRequest: SearchedIssue = {
+      ...excludedIssue,
+      url: 'https://github.com/Example-Org/excluded-repo/pull/2',
+      number: 2,
+      isPr: true,
+    };
+    const includedIssue: SearchedIssue = {
+      ...excludedIssue,
+      url: 'https://github.com/other-org/included-repo/issues/3',
+      org: 'other-org',
+      repo: 'included-repo',
+      number: 3,
+    };
+
+    it('does not add or assign excluded issues and pull requests, while processing another repository', async () => {
+      jest.useFakeTimers();
+      mockIssueRepository.searchIssues.mockResolvedValueOnce([
+        excludedIssue,
+        excludedPullRequest,
+        includedIssue,
+      ]);
+
+      const runPromise = useCase.run({
+        issues: [],
+        manager: 'manager1',
+        cacheUsed: false,
+        autoAssignManagerAuthors: ['dependabot'],
+        projectToAddSearchedIssues: project,
+        queryToAddProjectEnabled: true,
+        queryToAddProject: query,
+        queryToAddProjectExcludedRepositories: ['example-org/excluded-repo'],
+      });
+      await jest.runAllTimersAsync();
+      await runPromise;
+      jest.useRealTimers();
+
+      expect(mockIssueRepository.addIssueToProject.mock.calls).toEqual([
+        [project, includedIssue.url],
+      ]);
+      expect(mockIssueRepository.updateAssigneeList.mock.calls).toEqual([
+        [
+          { org: includedIssue.org, repo: includedIssue.repo, number: 3 },
+          ['manager1'],
+        ],
+      ]);
+    });
+
+    test.each([
+      { case: 'undefined', excluded: undefined },
+      { case: 'null', excluded: null },
+      { case: 'an empty array', excluded: [] },
+    ])(
+      'preserves the existing behavior when the exclusion list is $case',
+      async ({ excluded }) => {
+        jest.useFakeTimers();
+        mockIssueRepository.searchIssues.mockResolvedValueOnce([includedIssue]);
+
+        const runPromise = useCase.run({
+          issues: [],
+          manager: 'manager1',
+          cacheUsed: false,
+          autoAssignManagerAuthors: ['dependabot'],
+          projectToAddSearchedIssues: project,
+          queryToAddProjectEnabled: true,
+          queryToAddProject: query,
+          queryToAddProjectExcludedRepositories: excluded,
+        });
+        await jest.runAllTimersAsync();
+        await runPromise;
+        jest.useRealTimers();
+
+        expect(mockIssueRepository.addIssueToProject.mock.calls).toEqual([
+          [project, includedIssue.url],
+        ]);
+        expect(mockIssueRepository.updateAssigneeList.mock.calls).toEqual([
+          [
+            { org: includedIssue.org, repo: includedIssue.repo, number: 3 },
+            ['manager1'],
+          ],
+        ]);
+      },
+    );
+
+    it('does not apply the exclusion list to manager-assigned issue search results', async () => {
+      const managerAssignedIssue: SearchedIssue = {
+        ...excludedIssue,
+        assignees: ['manager1'],
+        author: 'manager1',
+      };
+      mockIssueRepository.searchIssues.mockResolvedValueOnce([
+        managerAssignedIssue,
+      ]);
+      mockIssueRepository.isRepositoryArchived.mockResolvedValue(false);
+
+      await useCase.run({
+        issues: [],
+        manager: 'manager1',
+        cacheUsed: false,
+        projectToAddSearchedIssues: project,
+        queryToAddManagerAssignedIssues: 'assignee:manager1',
+        queryToAddProjectExcludedRepositories: ['example-org/excluded-repo'],
+      });
+
+      expect(mockIssueRepository.addIssueToProject.mock.calls).toEqual([
+        [project, managerAssignedIssue.url],
+      ]);
+    });
+
+    it('does not add or assign issues and pull requests whose author is in the excluded author list', async () => {
+      jest.useFakeTimers();
+      const excludedAuthorIssue: SearchedIssue = {
+        ...includedIssue,
+        url: 'https://github.com/other-org/included-repo/issues/4',
+        number: 4,
+        author: 'renovate',
+      };
+      mockIssueRepository.searchIssues.mockResolvedValueOnce([
+        excludedAuthorIssue,
+        includedIssue,
+      ]);
+
+      const runPromise = useCase.run({
+        issues: [],
+        manager: 'manager1',
+        cacheUsed: false,
+        projectToAddSearchedIssues: project,
+        queryToAddProjectEnabled: true,
+        queryToAddProject: query,
+        queryToAddProjectExcludedAuthors: ['Renovate'],
+      });
+      await jest.runAllTimersAsync();
+      await runPromise;
+      jest.useRealTimers();
+
+      expect(mockIssueRepository.addIssueToProject.mock.calls).toEqual([
+        [project, includedIssue.url],
+      ]);
+      expect(mockIssueRepository.updateAssigneeList.mock.calls).toEqual([
+        [
+          { org: includedIssue.org, repo: includedIssue.repo, number: 3 },
+          ['manager1'],
+        ],
+      ]);
+    });
+  });
 });

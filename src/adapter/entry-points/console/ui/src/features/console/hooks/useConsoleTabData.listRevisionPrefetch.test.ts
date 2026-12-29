@@ -9,6 +9,7 @@ import {
 } from '../lib/consoleWebPushState';
 import {
   forgetInFlightConsoleListRequests,
+  prefetchUpdatedItems,
   useConsoleTabData,
 } from './useConsoleTabData';
 
@@ -133,4 +134,30 @@ describe('useConsoleTabData list revision prefetch after store sync', () => {
       ).toHaveBeenCalledWith(expect.anything(), 'prs');
     },
   );
+});
+
+describe('prefetchUpdatedItems on a page with no earlier snapshot of the tab', () => {
+  beforeEach(() => {
+    prefetchModule.enqueueConsoleItemDetailPrefetch.mockClear();
+  });
+
+  it.each([
+    { name: 'no snapshot map', previousSnapshots: undefined },
+    { name: 'a null snapshot for the tab', previousSnapshots: { prs: null } },
+  ])('prefetches nothing when the tab has $name', ({ previousSnapshots }) => {
+    const items = Array.from({ length: 400 }, (_, index) =>
+      item(`item-${index}`, '2026-12-27T00:00:00Z'),
+    );
+
+    prefetchUpdatedItems(
+      lists(10, items),
+      previousSnapshots as unknown as Parameters<
+        typeof prefetchUpdatedItems
+      >[1],
+    );
+
+    expect(
+      prefetchModule.enqueueConsoleItemDetailPrefetch,
+    ).not.toHaveBeenCalled();
+  });
 });
