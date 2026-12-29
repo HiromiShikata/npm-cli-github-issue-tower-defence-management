@@ -124,22 +124,23 @@ const harness = (args: {
         : args.commentOnTaskError;
     if (commentError) throw commentError;
   });
+  const createTask = jest.fn(async () => {
+    const createTaskError =
+      typeof args.createTaskError === 'function'
+        ? args.createTaskError()
+        : args.createTaskError;
+    if (createTaskError) throw createTaskError;
+    return {
+      issueUrl: 'https://github.com/o/r/issues/9',
+      title: 'new',
+    };
+  });
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning,
     searchOpenTasksRecordingConversation,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     commentOnTask,
-    createTask: jest.fn(async () => {
-      const createTaskError =
-        typeof args.createTaskError === 'function'
-          ? args.createTaskError()
-          : args.createTaskError;
-      if (createTaskError) throw createTaskError;
-      return {
-        issueUrl: 'https://github.com/o/r/issues/9',
-        title: 'new',
-      };
-    }),
+    createTask,
   };
   const triageRepository: InboundTriageRepository = {
     runTriage: withDistinctiveNameExtraction(triage),
@@ -218,6 +219,7 @@ const harness = (args: {
     searchOpenTasksRecordingCounterpartyKeys,
     taskRepository,
     commentOnTask,
+    createTask,
     processed,
   };
 };
@@ -567,9 +569,10 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     await expect(h.execute()).rejects.toThrow('simulated later cutoff');
 
     expect(ownerOutcome).toBe('taskCreated');
-    expect(h.taskRepository.createTask).toHaveBeenCalledTimes(1);
-    expect(h.taskRepository.createTask).toHaveBeenCalledWith(
-      expect.objectContaining({ body: expect.any(String) }),
+    expect(h.createTask).toHaveBeenCalledTimes(1);
+    const body: unknown = expect.any(String);
+    expect(h.createTask).toHaveBeenCalledWith(
+      expect.objectContaining({ body }),
     );
     expect(h.recordAnswer).toHaveBeenCalledWith({
       threadKey: 'spaces/A/threads/T1',
@@ -579,7 +582,7 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
 
     await expect(h.execute()).rejects.toThrow('simulated later cutoff');
 
-    expect(h.taskRepository.createTask).toHaveBeenCalledTimes(1);
+    expect(h.createTask).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -634,9 +637,7 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
 
       await h.execute();
 
-      expect(h.taskRepository.createTask).toHaveBeenCalledTimes(
-        expectedCreateTasks,
-      );
+      expect(h.createTask).toHaveBeenCalledTimes(expectedCreateTasks);
     },
   );
 
@@ -682,8 +683,10 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
 
     await h.execute();
 
-    expect(h.triage.mock.calls.length).toBeGreaterThan(triageCallsAfterFirstRun);
-    expect(h.taskRepository.createTask).toHaveBeenCalledTimes(1);
+    expect(h.triage.mock.calls.length).toBeGreaterThan(
+      triageCallsAfterFirstRun,
+    );
+    expect(h.createTask).toHaveBeenCalledTimes(1);
   });
 
   it('does not save a trusted-counterparty message when its comment fails, then saves it on retry', async () => {
