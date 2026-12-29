@@ -509,7 +509,7 @@ describe('serveInboundMessageIngest', () => {
       title: 'Example counterparty task',
       recordedCounterpartyKeys: [
         {
-          key: { kind: 'emailDomain', value: 'company.example' },
+          key: { kind: 'emailAddress', value: 'person@company.example' },
           recordedAtIso: '2026-12-12T00:00:00Z',
         },
       ],
