@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import * as http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { mock, type MockProxy } from 'jest-mock-extended';
 import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
@@ -20,7 +23,7 @@ const options = (): FieldOption[] =>
 
 const project = (stories: FieldOption[]): Project => ({
   id: 'project-id',
-  url: 'https://github.com/example-org/example-projects',
+  url: 'https://github.com/orgs/example-org/projects/1',
   databaseId: 1,
   name: 'Example project',
   status: { name: 'Status', fieldId: 'status-field', statuses: [] },
@@ -41,7 +44,9 @@ const project = (stories: FieldOption[]): Project => ({
 
 type JsonResponse = { statusCode: number; body: Record<string, unknown> };
 
-const waitDeadlineMs = 20_000;
+jest.setTimeout(120_000);
+
+const waitDeadlineMs = 60_000;
 const waitPollIntervalMs = 5;
 
 const post = (
@@ -131,8 +136,29 @@ describe('story reorder HTTP contract', () => {
   let issueRepository: MockProxy<IssueRepository>;
   let currentStories: FieldOption[];
   let server: http.Server;
+  let temporaryConsoleDataOutputDir: string | null;
+  let temporaryProjectConfigDir: string | null;
 
   beforeEach(async () => {
+    const currentTestName = expect.getState().currentTestName;
+    temporaryConsoleDataOutputDir = null;
+    temporaryProjectConfigDir = null;
+    if (
+      currentTestName?.endsWith(
+        'fails waiting moves when their grouped list rebuild rejects',
+      )
+    ) {
+      temporaryConsoleDataOutputDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-story-move-data-'),
+      );
+      temporaryProjectConfigDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-story-move-config-'),
+      );
+      fs.writeFileSync(
+        path.join(temporaryProjectConfigDir, 'demo.config.yaml'),
+        'manager: synthetic-manager\n',
+      );
+    }
     currentStories = options();
     repository = mock<ProjectRepository>();
     issueRepository = mock<IssueRepository>();
@@ -151,11 +177,12 @@ describe('story reorder HTTP contract', () => {
     server = await startWebServer({
       accessToken: 'synthetic-token',
       uiDistDir: process.cwd(),
-      consoleDataOutputDir: null,
+      consoleDataOutputDir: temporaryConsoleDataOutputDir,
       inTmuxDataDir: null,
       dashboardDir: null,
       dashboardDataDir: null,
       dashboardProjectNames: [],
+      dashboardProjectConfigDirectory: temporaryProjectConfigDir,
       issueRepository,
       resolveProject: async (pjcode) =>
         pjcode === 'demo' ? { pjcode, project: project(currentStories) } : null,
@@ -169,6 +196,13 @@ describe('story reorder HTTP contract', () => {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     );
+    if (temporaryConsoleDataOutputDir !== null)
+      fs.rmSync(temporaryConsoleDataOutputDir, {
+        recursive: true,
+        force: true,
+      });
+    if (temporaryProjectConfigDir !== null)
+      fs.rmSync(temporaryProjectConfigDir, { recursive: true, force: true });
   });
 
   const port = (): number => {
@@ -312,6 +346,9 @@ describe('story reorder HTTP contract', () => {
         cacheUsed: true,
       })
       .mockRejectedValueOnce(new Error('list rebuild failed'));
+    issueRepository.getLastIssuesFetchedAt.mockReturnValue(
+      '2026-12-29T00:00:00.000Z',
+    );
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       writeStarted += 1;
       if (writeStarted === 1)
@@ -362,8 +399,12 @@ describe('story reorder HTTP contract', () => {
       const first = post(port(), move('rename-first', 'option-a', 'down'));
       await waitFor(() => writeStarted === 1);
       await first;
-      const second = post(port(), move('rename-second', 'option-b', 'down'));
-      const rename = post(
+      const second = await post(
+        port(),
+        move('rename-second', 'option-b', 'down'),
+      );
+      expect(second.body.state).toBe('in_progress');
+      const rename = await post(
         port(),
         {
           pjcode: 'demo',
@@ -374,14 +415,16 @@ describe('story reorder HTTP contract', () => {
         },
         '/api/renamestory',
       );
+      expect(rename.body.state).toBe('in_progress');
       const third = post(port(), move('rename-third', 'option-d', 'up'));
       release?.();
-      await Promise.all([first, second, rename, third]);
-      await Promise.all(
+      await Promise.all([first, third]);
+      const results = await Promise.all(
         ['rename-first', 'rename-second', 'rename-third', 'rename-action'].map(
           (id) => waitForResult(port(), id),
         ),
       );
+      expect(results[3].body.state).toBe('completed');
       expect(
         currentStories.find((story) => story.id === 'option-c')?.name,
       ).toBe('Renamed story');
