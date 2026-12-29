@@ -357,34 +357,9 @@ export const writeConsoleLists = (
 
   const generatedAt =
     params.generatedAt ?? formatConsoleGeneratedAt(new Date());
-  const normalizedIssues = params.issues.map((issue) => ({
-    ...issue,
-    assignees: Array.isArray(issue.assignees) ? issue.assignees : [],
-    labels: Array.isArray(issue.labels) ? issue.labels : [],
-    nextActionDate:
-      issue.nextActionDate instanceof Date ? issue.nextActionDate : null,
-    nextActionHour:
-      typeof issue.nextActionHour === 'number' ? issue.nextActionHour : null,
-    dependedIssueUrls: Array.isArray(issue.dependedIssueUrls)
-      ? issue.dependedIssueUrls
-      : [],
-    closingIssueReferenceUrls: Array.isArray(issue.closingIssueReferenceUrls)
-      ? issue.closingIssueReferenceUrls
-      : [],
-    plainCrossRepoIssueReferenceUrls: Array.isArray(
-      issue.plainCrossRepoIssueReferenceUrls,
-    )
-      ? issue.plainCrossRepoIssueReferenceUrls
-      : [],
-    body: typeof issue.body === 'string' ? issue.body : '',
-    createdAt: issue.createdAt instanceof Date ? issue.createdAt : new Date(0),
-    lastCommentBodies: Array.isArray(issue.lastCommentBodies)
-      ? issue.lastCommentBodies
-      : [],
-  }));
   const lists: ConsoleLists = new GenerateConsoleListsUseCase().run({
     project: params.project,
-    issues: normalizedIssues,
+    issues: params.issues,
     pjcode,
     assigneeLogin,
     generatedAt,
