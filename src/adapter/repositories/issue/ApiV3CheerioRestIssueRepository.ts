@@ -53,6 +53,7 @@ import {
   restoreIssueDateFields,
   isProject,
   buildStoryIssueUrlByOptionName,
+  readProjectCacheWithPendingPatches,
   ProjectIssuesCacheDependencies,
   ProjectIssuesCacheRepository,
   ProjectIssuesCacheSession,
@@ -2247,18 +2248,17 @@ export class ApiV3CheerioRestIssueRepository
         ) {
           continue;
         }
-        let raw: unknown;
-        try {
+        const raw = readProjectCacheWithPendingPatches(cacheDirPath, () => {
           const valueStr = this.localStorageRepository.read(
             `${cacheDirPath}/latest.json`,
           );
-          if (!valueStr) {
-            continue;
+          if (!valueStr) return null;
+          try {
+            return JSON.parse(valueStr);
+          } catch {
+            return null;
           }
-          raw = JSON.parse(valueStr);
-        } catch {
-          continue;
-        }
+        });
         if (
           typeof raw !== 'object' ||
           raw === null ||
