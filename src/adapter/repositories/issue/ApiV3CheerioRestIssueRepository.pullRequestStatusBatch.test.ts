@@ -235,6 +235,11 @@ const mockFetchRoutes = (routes: FetchRoutes) =>
           );
         if (url.includes('/status?'))
           return toResponse(routes.combinedStatus?.() ?? { statuses: [] });
+        if (url.includes('/actions/workflows'))
+          return toResponse({ workflows: [] });
+        if (url.includes('/contents/.github/workflows'))
+          return new Response('Not Found', { status: 404 });
+        if (url.includes('/contents')) return toResponse([]);
         throw new Error(`Unexpected fetch URL: ${url}`);
       },
     );
@@ -317,6 +322,25 @@ describe('ApiV3CheerioRestIssueRepository pull request status batch migration', 
       missingRequiredCheckNames: [],
     });
     expect(countSingleQueries(fetchSpy)).toBe(1);
+  });
+
+  it('passes a pull request with no checks when the repository has no workflow directory', async () => {
+    const fetchSpy = mockFetchRoutes({
+      timeline: () => buildIssueTimelineResponse([buildTimelineNode(1)]),
+      slimPullRequest: () => buildSlimPullRequestResponse(1),
+    });
+
+    const result = await createRepository().findRelatedOpenPRs(issueUrl);
+
+    expect(result[0]).toMatchObject({
+      isPassedAllCiJob: true,
+      isCiStateSuccess: true,
+    });
+    expect(
+      fetchSpy.mock.calls.some(([input]) =>
+        requestUrlOf(input).includes('/actions/workflows'),
+      ),
+    ).toBe(true);
   });
 
   it('excludes a closed timeline related pull request', async () => {

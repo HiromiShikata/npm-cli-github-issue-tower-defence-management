@@ -21767,3 +21767,305 @@ describe('ApiV3CheerioRestIssueRepository getIssueByUrl options', () => {
     ).toHaveBeenCalledWith(issueUrl, 'project-id', onRequest);
   });
 });
+
+describe('CI gate for pull requests in repositories without CI', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const prUrl = 'https://github.com/HiromiShikata/test-repository/pull/42';
+  const createRepository = () => {
+    const apiV3IssueRepository = mock<ApiV3IssueRepository>();
+    const restIssueRepository = mock<RestIssueRepository>();
+    const graphqlProjectItemRepository = mock<GraphqlProjectItemRepository>();
+    const localStorageCacheRepository = mock<LocalStorageCacheRepository>();
+    localStorageCacheRepository.withLock.mockImplementation((_key, fn) => fn());
+    const projectRepository = mock<ProjectRepository>();
+    const dateRepository = mock<DateRepository>();
+    const localStorageRepository = mock<LocalStorageRepository>();
+    dateRepository.now.mockResolvedValue(new Date('2026-01-01T00:00:00.000Z'));
+    return {
+      repository: new ApiV3CheerioRestIssueRepository(
+        apiV3IssueRepository,
+        restIssueRepository,
+        graphqlProjectItemRepository,
+        localStorageCacheRepository,
+        projectRepository,
+        dateRepository,
+        localStorageRepository,
+        'dummy',
+        jest.fn().mockResolvedValue(undefined),
+      ),
+    };
+  };
+  const jsonResponse = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  const requestUrl = (input: RequestInfo | URL): string =>
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.href
+        : input.url;
+  const openPullRequestBody = (): unknown => ({
+    html_url: prUrl,
+    state: 'open',
+    draft: false,
+    mergeable: true,
+    created_at: '2024-01-01T00:00:00Z',
+    head: { ref: 'feature/x', sha: 'sha-1' },
+    base: { ref: 'main' },
+  });
+  type Workflow = { path: string; state?: string; content?: string };
+  type GateOptions = {
+    workflowList?: Workflow[] | Response | object;
+    workflowDirectory?: Response | object;
+    rootEntries?: unknown[] | Response | object;
+    workflows?: Workflow[];
+    branchRules?: Response | object;
+    branchDetail?: Response | object;
+    checkRuns?: Response | object;
+    checkSuites?: Response | object;
+    statuses?: Response | object;
+    workflowFileRead?: Response | object;
+  };
+  const mockGateRest = (options: GateOptions = {}): string[] => {
+    const requestedUrls: string[] = [];
+    jest.spyOn(global, 'fetch').mockImplementation(
+      (input: RequestInfo | URL): Promise<Response> => {
+        const url = requestUrl(input);
+        requestedUrls.push(url);
+        if (url.includes('/pulls/42')) {
+          return Promise.resolve(jsonResponse(openPullRequestBody()));
+        }
+        if (url.includes('/rules/branches/')) {
+          return Promise.resolve(
+            options.branchRules instanceof Response
+              ? options.branchRules
+              : jsonResponse(options.branchRules ?? []),
+          );
+        }
+        if (/\/branches\/[^/?]+$/.test(url)) {
+          return Promise.resolve(
+            options.branchDetail instanceof Response
+              ? options.branchDetail
+              : jsonResponse(options.branchDetail ?? {}),
+          );
+        }
+        if (url.includes('/commits/sha-1/check-runs')) {
+          return Promise.resolve(
+            options.checkRuns instanceof Response
+              ? options.checkRuns
+              : jsonResponse(
+                  options.checkRuns ?? { total_count: 0, check_runs: [] },
+                ),
+          );
+        }
+        if (url.includes('/commits/sha-1/check-suites')) {
+          return Promise.resolve(
+            options.checkSuites instanceof Response
+              ? options.checkSuites
+              : jsonResponse(options.checkSuites ?? { total_count: 0 }),
+          );
+        }
+        if (url.includes('/status')) {
+          return Promise.resolve(
+            options.statuses instanceof Response
+              ? options.statuses
+              : jsonResponse(options.statuses ?? { statuses: [] }),
+          );
+        }
+        if (url.includes('/actions/workflows')) {
+          if (options.workflowList instanceof Response) {
+            return Promise.resolve(options.workflowList);
+          }
+          if (options.workflowList && !Array.isArray(options.workflowList)) {
+            return Promise.resolve(jsonResponse(options.workflowList));
+          }
+          const page = new URL(url).searchParams.get('page');
+          const entries = options.workflowList ?? [];
+          const pageEntries = page === '2' ? entries.slice(100) : entries.slice(0, 100);
+          return Promise.resolve(jsonResponse({ workflows: pageEntries }));
+        }
+        if (url.includes('/contents/.github/workflows')) {
+          if (
+            options.workflowFileRead &&
+            /\/contents\/\.github\/workflows\/[^?]+/.test(url)
+          ) {
+            return Promise.resolve(
+              options.workflowFileRead instanceof Response
+                ? options.workflowFileRead
+                : jsonResponse(options.workflowFileRead),
+            );
+          }
+          if (options.workflowDirectory instanceof Response) {
+            return Promise.resolve(options.workflowDirectory);
+          }
+          if (options.workflowDirectory) {
+            return Promise.resolve(jsonResponse(options.workflowDirectory));
+          }
+          return Promise.resolve(
+            jsonResponse(
+              (options.workflows ?? []).map((workflow) => ({
+                name: workflow.path.split('/').pop(),
+                path: workflow.path,
+                type: 'file',
+              })),
+            ),
+          );
+        }
+        if (options.workflowFileRead) {
+          return Promise.resolve(
+            options.workflowFileRead instanceof Response
+              ? options.workflowFileRead
+              : jsonResponse(options.workflowFileRead),
+          );
+        }
+        if (/\/contents\/[^?]+/.test(url)) {
+          const workflow = (options.workflows ?? []).find((entry) =>
+            url.includes(entry.path),
+          );
+          if (!workflow) return Promise.resolve(jsonResponse({}, 404));
+          return Promise.resolve(
+            jsonResponse({
+              path: workflow.path,
+              content: Buffer.from(workflow.content ?? 'on: push\n').toString(
+                'base64',
+              ),
+              encoding: 'base64',
+            }),
+          );
+        }
+        if (url.includes('/contents')) {
+          return Promise.resolve(jsonResponse(options.rootEntries ?? []));
+        }
+        return Promise.reject(new Error(`unexpected request: ${url}`));
+      },
+    );
+    return requestedUrls;
+  };
+
+  it.each([
+    { name: 'directory is absent', workflowDirectory: jsonResponse({}, 404) },
+    {
+      name: 'the only pull-request workflow is disabled',
+      workflowList: [{ path: '.github/workflows/ci.yml', state: 'disabled_manually' }],
+      workflows: [{ path: '.github/workflows/ci.yml', content: 'on: pull_request\n' }],
+    },
+    { name: 'workflow_call is the only trigger', workflows: [{ path: '.github/workflows/ci.yml', content: 'on: workflow_call\n' }] },
+    { name: 'workflow_dispatch is the only trigger', workflows: [{ path: '.github/workflows/ci.yml', content: 'on: workflow_dispatch\n' }] },
+    { name: 'push is the only trigger', workflows: [{ path: '.github/workflows/ci.yml', content: 'on: [push]\n' }] },
+    {
+      name: 'a listed workflow was deleted at the head',
+      workflowList: [{ path: '.github/workflows/deleted.yml', state: 'active' }],
+      workflowDirectory: [],
+    },
+  ])('passes when $name', async (testCase) => {
+    const requestedUrls = mockGateRest(testCase);
+    const { repository } = createRepository();
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+    expect(status?.isCiStateSuccess).toBe(true);
+    expect(status?.isPassedAllCiJob).toBe(true);
+    expect(requestedUrls.some((url) => url.includes('/graphql'))).toBe(false);
+  });
+
+  it.each([
+    { name: 'pull_request', content: 'on: pull_request\n' },
+    { name: 'pull_request_target', content: 'on: pull_request_target\n' },
+    { name: 'a sequence containing pull_request', content: 'on: [push, pull_request]\n' },
+    { name: 'a mapping containing pull_request', content: 'on:\n  pull_request:\n    branches: [main]\n' },
+    { name: 'a workflow added at the head but absent from the list', content: 'on: pull_request\n', workflowList: [] },
+  ])('rejects an active pull-request workflow with $name', async (testCase) => {
+    const requestedUrls = mockGateRest({
+      workflowList: testCase.workflowList,
+      workflows: [{ path: '.github/workflows/ci.yml', content: testCase.content }],
+    });
+    const { repository } = createRepository();
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+    expect(status?.isCiStateSuccess).toBe(false);
+    expect(status?.isPassedAllCiJob).toBe(false);
+    expect(requestedUrls.some((url) => url.includes('/contents/.github/workflows'))).toBe(true);
+  });
+
+  it.each([
+    { name: 'invalid YAML', content: 'on: [pull_request\n' },
+    { name: 'a workflow file read at the head returns 404', fileRead404: true },
+  ])('rejects an unreadable workflow with $name', async (testCase) => {
+    const requestedUrls = mockGateRest({
+      workflows: testCase.fileRead404
+        ? [{ path: '.github/workflows/ci.yml', content: 'on: pull_request\n' }]
+        : [{ path: '.github/workflows/ci.yml', content: testCase.content }],
+      workflowDirectory: testCase.fileRead404
+        ? [{ path: '.github/workflows/ci.yml', type: 'file' }]
+        : undefined,
+      workflowFileRead: testCase.fileRead404
+        ? jsonResponse({}, 404)
+        : undefined,
+    });
+    const { repository } = createRepository();
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+    expect(status?.isCiStateSuccess).toBe(false);
+    expect(status?.isPassedAllCiJob).toBe(false);
+  });
+
+  it.each([
+    { name: 'branch rules are forbidden', branchRules: jsonResponse({}, 403) },
+    { name: 'branch detail is missing', branchDetail: jsonResponse({}, 404) },
+    { name: 'check-runs and check-suites are missing', checkRuns: jsonResponse({}, 404), checkSuites: jsonResponse({}, 404) },
+    { name: 'workflow list is forbidden', workflowList: jsonResponse({}, 403) },
+    { name: 'workflow list has a server error', workflowList: jsonResponse({}, 500) },
+    { name: 'workflow list has an unexpected shape', workflowList: { workflows: {} } },
+  ])('rejects when $name', async (testCase) => {
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mockGateRest(testCase);
+    const { repository } = createRepository();
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+    expect(status?.isCiStateSuccess).toBe(false);
+    expect(status?.isPassedAllCiJob).toBe(false);
+    expect(warnSpy).toHaveBeenCalled();
+  });
+
+  it('rejects when a non-GitHub-Actions CI configuration is present at the head root', async () => {
+    mockGateRest({
+      workflowDirectory: jsonResponse({}, 404),
+      rootEntries: [{ name: '.gitlab-ci.yml', type: 'file' }],
+    });
+    const { repository } = createRepository();
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+    expect(status?.isCiStateSuccess).toBe(false);
+    expect(status?.isPassedAllCiJob).toBe(false);
+  });
+
+  it.each([
+    { name: 'one check run', checkRuns: { total_count: 1, check_runs: [{ id: 1, name: 'ci', conclusion: 'success' }] } },
+    { name: 'one commit status', statuses: { statuses: [{ context: 'ci', state: 'success' }] } },
+    { name: 'one required check', branchDetail: { protected: true, protection: { required_status_checks: { contexts: ['ci'] } } } },
+  ])('does not make workflow-related requests for $name', async (testCase) => {
+    const requestedUrls = mockGateRest(testCase);
+    const { repository } = createRepository();
+    await repository.getOpenPullRequestCiStatus(prUrl);
+    expect(
+      requestedUrls.filter((url) =>
+        url.includes('/actions/workflows') || url.includes('/contents') || url.includes('/git/'),
+      ),
+    ).toHaveLength(0);
+  });
+
+  it('reads all workflow list pages before rejecting a pull-request workflow on page two', async () => {
+    const workflowList = Array.from({ length: 100 }, (_, index) => ({
+      path: `.github/workflows/push-${index}.yml`,
+      state: 'active',
+    }));
+    workflowList.push({ path: '.github/workflows/pull-request.yml', state: 'active' });
+    const requestedUrls = mockGateRest({
+      workflowList,
+      workflows: [{ path: '.github/workflows/pull-request.yml', content: 'on: pull_request\n' }],
+    });
+    const { repository } = createRepository();
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+    expect(status?.isCiStateSuccess).toBe(false);
+    expect(requestedUrls.filter((url) => url.includes('/actions/workflows')).length).toBeGreaterThanOrEqual(2);
+  });
+});
