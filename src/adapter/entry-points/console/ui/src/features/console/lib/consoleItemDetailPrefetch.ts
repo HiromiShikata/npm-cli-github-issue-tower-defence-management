@@ -18,8 +18,8 @@ import {
   storeLocalItemDetailCopies,
 } from './consoleApi';
 import {
-  sharedConsoleImageUrlMemo,
   sharedConsoleImagePrefetcher,
+  sharedConsoleImageUrlMemo,
 } from './consoleImagePrefetch';
 import type { ImageUrlMemo } from './consoleImageUrlMemo';
 import {
@@ -33,6 +33,7 @@ import {
   sharedConsoleRequestPriorityGate,
   waitForConsoleForegroundIdle,
 } from './consoleRequestPriorityGate';
+import { createSliceYield } from './consoleSliceYield';
 import {
   prefetchAttachmentVideos,
   RETAINED_STORED_VIDEO_LIMIT,
@@ -40,7 +41,6 @@ import {
 } from './consoleVideoPrefetch';
 import { buildImageProxyUrl } from './imageProxy';
 import { yieldToMainThread } from './yieldToMainThread';
-import { createSliceYield } from './consoleSliceYield';
 
 export const CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY = 4;
 const SIGNATURE_STORAGE_KEY = 'console-item-detail-signatures';
@@ -173,6 +173,7 @@ type ItemDetailPrefetchStage = 'essentials' | 'remainder';
 
 const ESSENTIALS_REQUEST_COUNT = 2;
 const SYNCHRONOUS_SLICE_BUDGET_MS = 16;
+const ENQUEUE_SLICE_BUDGET_MS = 40;
 const MAX_PREFETCH_ATTEMPTS = 3;
 const DETAIL_NETWORK_RETRY_BASE_MS = 1000;
 const DETAIL_NETWORK_RETRY_MAX_MS = 8000;
@@ -771,6 +772,17 @@ export const createItemDetailPrefetcher = (options: {
 
   return {
     enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
+      let enqueueSliceStartedAt = performance.now();
+      const yieldIfEnqueueSliceExhausted = async (): Promise<void> => {
+        if (
+          performance.now() - enqueueSliceStartedAt <
+          ENQUEUE_SLICE_BUDGET_MS
+        ) {
+          return;
+        }
+        await yieldToMainThread();
+        enqueueSliceStartedAt = performance.now();
+      };
       let unchangedTargetCount = 0;
       retryFailedImages();
       for (const target of targets) {
@@ -798,7 +810,7 @@ export const createItemDetailPrefetcher = (options: {
             enqueueEssentials(target);
           }
         }
-        await yieldIfSliceExhausted();
+        await yieldIfEnqueueSliceExhausted();
       }
       pump();
       if (queues.essentials.length + queues.remainder.length + inFlight === 0) {
