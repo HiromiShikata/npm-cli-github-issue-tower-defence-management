@@ -93,6 +93,15 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
   const pageItems = new Map<string, ConsoleStatusWatchItem[]>();
   const lastRun = new Map<string, number>();
   const lastNotModifiedLog = new Map<string, number>();
+  const notModifiedCounts = new Map<string, number>();
+  const sumNotModified = (pjcode: string, count: number): void => {
+    const total = (notModifiedCounts.get(pjcode) ?? 0) + count;
+    if (deps.now() - (lastNotModifiedLog.get(pjcode) ?? -Infinity) >= 60_000) {
+      lastNotModifiedLog.set(pjcode, deps.now());
+      notModifiedCounts.set(pjcode, 0);
+      deps.log(`status watch 304 project=${pjcode} count=${total}`);
+    } else notModifiedCounts.set(pjcode, total);
+  };
   const fieldIds = new Map<string, number>();
   const running = new Set<string>();
   const failed = new Set<string>();
@@ -197,13 +206,7 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
         page++;
       }
       if (notModified === page && page > 0) {
-        if (
-          deps.now() - (lastNotModifiedLog.get(pjcode) ?? -Infinity) >=
-          60_000
-        ) {
-          lastNotModifiedLog.set(pjcode, deps.now());
-          deps.log(`status watch 304 project=${pjcode} count=${notModified}`);
-        }
+        sumNotModified(pjcode, notModified);
         silentRun = true;
         return;
       }
@@ -212,14 +215,19 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
       const reread: string[] = [];
       for (const item of all) {
         const old = byUrl.get(item.url);
-        if (old === undefined) reread.push(item.url);
-        else if (old.status !== item.status && item.status !== null) {
+        if (old === undefined) {
+          if (!item.isClosed) reread.push(item.url);
+        } else if (old.status !== item.status && item.status !== null) {
           await deps.applyStatus(pjcode, item.url, item.status);
           unchanged = false;
         }
       }
       for (const item of cached)
-        if (!current.has(item.url) && !item.isClosed && item.status !== null)
+        if (
+          !current.has(item.url) &&
+          !item.isClosed &&
+          statuses.some((status) => status === item.status)
+        )
           reread.push(item.url);
       if (reread.length > 0) {
         const rereadSucceeded = await deps.rereadUrls(reread);
@@ -235,13 +243,7 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
       }
       if (!unchanged) writeResult = await deps.rewriteLists(pjcode);
       failed.delete(pjcode);
-      if (
-        notModified > 0 &&
-        deps.now() - (lastNotModifiedLog.get(pjcode) ?? -Infinity) >= 60_000
-      ) {
-        lastNotModifiedLog.set(pjcode, deps.now());
-        deps.log(`status watch 304 project=${pjcode} count=${notModified}`);
-      }
+      if (notModified > 0) sumNotModified(pjcode, notModified);
     } catch (error) {
       failedRun = true;
       failed.add(pjcode);
@@ -255,7 +257,7 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
         `status watch project=${pjcode} trigger=watch durationMs=${deps.now() - started} skipped requests=${requests} failed ${(error instanceof Error ? error.message : 'unknown error').replace(/token\s*[=:]\s*\S+/gi, 'token=[redacted]')}`,
       );
     } finally {
-      lastRun.set(pjcode, deps.now());
+      lastRun.set(pjcode, started);
       running.delete(pjcode);
       if (!failedRun && !silentRun)
         deps.log(

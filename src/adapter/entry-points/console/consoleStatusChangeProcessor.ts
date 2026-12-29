@@ -21,24 +21,24 @@ export const createConsoleStatusChangeProcessor = (
 ) => {
   const pending = new Map<
     string,
-    { operation: Promise<void>; repeat: boolean }
+    { operation: Promise<boolean>; repeat: boolean }
   >();
   const projectRewrites = new Map<string, Promise<'wrote' | 'skipped'>>();
   const process = async (
     url: string,
     trigger: ConsoleStatusChangeTrigger,
-  ): Promise<void> => {
+  ): Promise<boolean> => {
     const existing = pending.get(url);
     if (existing !== undefined) {
       existing.repeat = true;
-      await existing.operation;
-      return;
+      return existing.operation;
     }
-    const entry: { operation: Promise<void>; repeat: boolean } = {
-      operation: Promise.resolve(),
+    const entry: { operation: Promise<boolean>; repeat: boolean } = {
+      operation: Promise.resolve(true),
       repeat: false,
     };
     const operation = (async () => {
+      let succeeded = true;
       do {
         entry.repeat = false;
         const started = deps.now();
@@ -58,9 +58,10 @@ export const createConsoleStatusChangeProcessor = (
         }
         if (pjcode === null) {
           deps.log(`status change dropped: unconfigured url ${url}`);
-          return;
+          return true;
         }
-        if (deps.rateLimitPause.isPaused(pjcode)) return;
+        if (deps.rateLimitPause.isPaused(pjcode)) return false;
+        succeeded = true;
         try {
           const issue = await deps.readIssue(pjcode, url);
           if (issue === null) await deps.writeIssue(pjcode, url, null);
@@ -68,7 +69,9 @@ export const createConsoleStatusChangeProcessor = (
           const previousRewrite =
             projectRewrites.get(pjcode) ??
             Promise.resolve<'wrote' | 'skipped'>('skipped');
-          const rewrite = previousRewrite.then(() => deps.rewriteLists(pjcode));
+          const rewrite = previousRewrite
+            .catch(() => 'skipped' as const)
+            .then(() => deps.rewriteLists(pjcode));
           projectRewrites.set(pjcode, rewrite);
           const result = await rewrite;
           if (projectRewrites.get(pjcode) === rewrite)
@@ -77,6 +80,7 @@ export const createConsoleStatusChangeProcessor = (
             `status change project=${pjcode} trigger=${trigger} durationMs=${deps.now() - started} ${result} requests=1`,
           );
         } catch (error) {
+          succeeded = false;
           deps.rateLimitPause.recordFailure(pjcode, error);
           const message =
             error instanceof Error
@@ -90,11 +94,12 @@ export const createConsoleStatusChangeProcessor = (
           );
         }
       } while (entry.repeat);
+      return succeeded;
     })();
     entry.operation = operation;
     pending.set(url, entry);
     try {
-      await operation;
+      return await operation;
     } finally {
       if (pending.get(url) === entry) pending.delete(url);
     }
@@ -107,8 +112,7 @@ export const createConsoleStatusChangeProcessor = (
       const results = await Promise.all(
         urls.map(async (url) => {
           try {
-            await process(url, trigger);
-            return true;
+            return await process(url, trigger);
           } catch {
             return false;
           }

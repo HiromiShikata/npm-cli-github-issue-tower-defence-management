@@ -98,7 +98,8 @@ export const createConsoleStatusChangeWiring = (
   ): Promise<Issue | null> => {
     const project = await projectFor(pjcode);
     const repository = options.resolveIssueRepository?.(url);
-    if (project === null || repository === undefined) return null;
+    if (project === null || repository === undefined)
+      throw new Error(`issue repository is not configured for ${pjcode}`);
     return repository.getIssueByUrl(url, {
       bypassCache: true,
       projectId: project.id,

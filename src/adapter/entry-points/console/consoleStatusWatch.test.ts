@@ -343,8 +343,8 @@ describe('console status watch', () => {
       'Awaiting Owner',
     );
     expect(deps.rereadUrls).not.toHaveBeenCalled();
-    deps.applyStatus.mockClear();
-    deps.rewriteLists.mockClear();
+    jest.mocked(deps.applyStatus).mockClear();
+    jest.mocked(deps.rewriteLists).mockClear();
     setNow(60_000);
     await watch.tick();
     expect(deps.applyStatus).not.toHaveBeenCalled();
@@ -364,37 +364,101 @@ describe('console status watch', () => {
     expect(deps.log).toHaveBeenCalledWith(expect.stringMatching(/304.*2/));
   });
 
-  it('stops watch requests for a project after a rate-limit response', async () => {
+  const fieldsResponse = () =>
+    response(200, [{ id: 12, node_id: 'status-id' }]);
+
+  it('stops watch requests of an open page until the Retry-After of a rate-limit response', async () => {
+    const fetch = jest
+      .fn()
+      .mockResolvedValueOnce(fieldsResponse())
+      .mockResolvedValue(response(429, null, { 'retry-after': '60' }));
     const { deps, setNow } = createDeps({
       listPjcodes: () => ['acme'],
-      fetch: jest
-        .fn()
-        .mockResolvedValue(response(429, null, { 'retry-after': '60' })),
+      hasOpenPage: () => true,
+      fetch,
     });
     const watch = createConsoleStatusWatch(deps);
     await watch.tick();
     setNow(59_999);
     await watch.tick();
-    expect(deps.fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    setNow(60_000);
+    await watch.tick();
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
-  it('uses five seconds for an open page and sixty seconds otherwise, including a recent lists request hook', async () => {
+  it.each([
+    [true, 4_999, 0],
+    [true, 5_000, 1],
+    [false, 59_999, 0],
+    [false, 60_000, 1],
+  ])(
+    'with open page %s runs again %i ms after the previous run started',
+    async (open, at, runs) => {
+      let advance: (value: number) => void = () => undefined;
+      const fetch = jest.fn(async (url: string | URL | Request) => {
+        if (String(url).includes('/fields?')) return fieldsResponse();
+        advance(1_000);
+        return response(304, null);
+      });
+      const { deps, setNow } = createDeps({
+        listPjcodes: () => ['acme'],
+        hasOpenPage: () => open,
+        fetch,
+      });
+      advance = setNow;
+      const watch = createConsoleStatusWatch(deps);
+      await watch.tick();
+      fetch.mockClear();
+      setNow(at);
+      await watch.tick();
+      expect(fetch).toHaveBeenCalledTimes(runs);
+    },
+  );
+
+  it('sums every 304 of a minute into one log line', async () => {
     const { deps, setNow } = createDeps({
       listPjcodes: () => ['acme'],
-      hasOpenPage: jest.fn().mockReturnValueOnce(true).mockReturnValue(false),
-      fetch: jest.fn(async () => response(304, null)),
+      hasOpenPage: () => true,
+      fetch: jest.fn(async (url: string | URL | Request) =>
+        String(url).includes('/fields?')
+          ? fieldsResponse()
+          : response(304, null),
+      ),
     });
     const watch = createConsoleStatusWatch(deps);
-    await watch.tick();
-    setNow(4_999);
-    await watch.tick();
-    setNow(5_000);
-    await watch.tick();
-    setNow(64_999);
-    await watch.tick();
-    setNow(65_000);
-    await watch.tick();
-    expect(deps.fetch).toHaveBeenCalledTimes(3);
+    for (let at = 0; at <= 60_000; at += 5_000) {
+      setNow(at);
+      await watch.tick();
+    }
+    expect(jest.mocked(deps.log).mock.calls).toEqual([
+      ['status watch 304 project=acme count=1'],
+      ['status watch 304 project=acme count=12'],
+    ]);
+  });
+
+  it('never rereads a cached item whose status is outside the watched statuses', async () => {
+    const cachedItem = (number: number, status: string) => ({
+      url: `https://github.com/acme/repo/issues/${number}`,
+      itemId: `item-${number}`,
+      status,
+      isClosed: false,
+    });
+    const { deps } = createDeps({
+      listPjcodes: () => ['acme'],
+      readCachedItems: async () => [
+        cachedItem(1, 'Awaiting Workspace'),
+        cachedItem(2, 'Preparation'),
+        cachedItem(3, 'Awaiting Owner'),
+      ],
+      fetch: jest.fn(async (url: string | URL | Request) =>
+        String(url).includes('/fields?') ? fieldsResponse() : response(200, []),
+      ),
+    });
+    await createConsoleStatusWatch(deps).tick();
+    expect(deps.rereadUrls).toHaveBeenCalledWith([
+      'https://github.com/acme/repo/issues/3',
+    ]);
   });
 
   it('does not overlap a project run and does nothing when all pages are unchanged', async () => {
@@ -418,8 +482,8 @@ describe('console status watch', () => {
 
   it('rereads appeared items and cached open items that disappeared, and keeps projects independent', async () => {
     const { deps } = createDeps({
-      fetch: jest.fn(async (url: string) =>
-        url.includes('acme')
+      fetch: jest.fn(async (url: string | URL | Request) =>
+        String(url).includes('acme')
           ? response(200, [
               {
                 node_id: 'new',
