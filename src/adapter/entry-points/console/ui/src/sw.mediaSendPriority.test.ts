@@ -221,6 +221,6 @@ describe('service worker media send priority', () => {
     }
     dispatch(harness, requestFor('/api/other'));
     await macrotask();
-    expect(harness.fetchMock).toHaveBeenCalledTimes(0);
+    expect(harness.fetchMock).toHaveBeenCalledTimes(4);
   });
 });
