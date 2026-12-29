@@ -29,8 +29,10 @@ import {
 } from '../components/operations/ConsoleOfflineSubmitBar';
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
+  loadUnsettledConsoleActions,
   setAttachmentTaskDeliverer,
   subscribeConsoleActionDelivered,
+  subscribeConsoleActionQueueChanged,
   subscribeConsolePersistedSubmitFailure,
   updatePersistedRequestBody,
   whenConsoleActionQueueHydrated,
@@ -943,6 +945,31 @@ export const ConsolePage = () => {
     timerMode,
   );
   const overlayState = useConsoleOverlay(pjcode ?? OVERLAY_NAMESPACE_FALLBACK);
+  const selectedItemKeyRef = useRef<string | null>(null);
+  const commentDraftRestored = useCallback((itemKey: string) => {
+    if (itemKey === selectedItemKeyRef.current) {
+      setCommentDraftRevision((previous) => previous + 1);
+    }
+  }, []);
+  const restoreCommentDraft = useCallback(
+    (itemKey: string, body: string) => {
+      commentDrafts.current = restoreCommentDraftInStorage(itemKey, body);
+      commentDraftRestored(itemKey);
+    },
+    [commentDraftRestored],
+  );
+  const actionQueue = useConsoleActionQueue({
+    projectCode: pjcode,
+    restoreCommentDraft,
+  });
+  const [, setUnsettledConsoleActionsRevision] = useState(0);
+  useEffect(
+    () =>
+      subscribeConsoleActionQueueChanged(() => {
+        setUnsettledConsoleActionsRevision((revision) => revision + 1);
+      }),
+    [],
+  );
 
   const projectSettings = useConsoleProjectSettings(pjcodes);
   const awaitingOwnerListVisibilitySettings =
@@ -951,9 +978,27 @@ export const ConsolePage = () => {
     projectSettings.isOpen,
   );
 
+  const unsettledItemKeysSignature = JSON.stringify(
+    actionQueue.consoleActionQueueHydrated
+      ? [
+          ...loadUnsettledConsoleActions(),
+          ...actionQueue.consoleFailedSubmits.filter(
+            (submit) => submit.definitiveRefusal !== true,
+          ),
+        ].flatMap((submit) =>
+          submit.projectItemId === undefined ? [] : [submit.projectItemId],
+        )
+      : Object.keys(overlayState.overlay),
+  );
+
   const effectiveOverlay = useMemo(
-    () => computeEffectiveOverlay(overlayState.overlay, snapshots),
-    [overlayState.overlay, snapshots],
+    () =>
+      computeEffectiveOverlay(
+        overlayState.overlay,
+        snapshots,
+        new Set<string>(JSON.parse(unsettledItemKeysSignature)),
+      ),
+    [unsettledItemKeysSignature, overlayState.overlay, snapshots],
   );
 
   const counts = useMemo(() => {
@@ -1098,25 +1143,8 @@ export const ConsolePage = () => {
     },
     [selectedItemKey],
   );
-  const selectedItemKeyRef = useRef<string | null>(selectedItemKey);
   selectedItemKeyRef.current = selectedItemKey;
-  const commentDraftRestored = useCallback((itemKey: string) => {
-    if (itemKey === selectedItemKeyRef.current) {
-      setCommentDraftRevision((previous) => previous + 1);
-    }
-  }, []);
-  const restoreCommentDraft = useCallback(
-    (itemKey: string, body: string) => {
-      commentDrafts.current = restoreCommentDraftInStorage(itemKey, body);
-      commentDraftRestored(itemKey);
-    },
-    [commentDraftRestored],
-  );
 
-  const actionQueue = useConsoleActionQueue({
-    projectCode: pjcode,
-    restoreCommentDraft,
-  });
   const handleUploadFile = useCallback(
     async (item: ConsoleListItem, files: File | File[]): Promise<string> => {
       const selectedFiles = Array.isArray(files) ? files : [files];

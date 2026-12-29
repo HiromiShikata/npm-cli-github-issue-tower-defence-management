@@ -132,6 +132,7 @@ const createHarness = (
     URL,
     Response: UndiciResponse,
     Blob: NodeBlob,
+    ReadableStream,
     console,
     AbortController,
     setTimeout,
