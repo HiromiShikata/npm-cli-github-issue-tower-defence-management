@@ -183,10 +183,6 @@ const withCheckboxIndexes = (
 const DIFF_LINE_ADDED_CLASS = 'console-markdown-diff-line-added';
 const DIFF_LINE_REMOVED_CLASS = 'console-markdown-diff-line-removed';
 
-// Wraps the lines of a ```diff block in spans so that removed and added lines
-// get the pull request diff colours. The text of each line, including the
-// line breaks, is kept as-is so that the copied text and the text content do
-// not change.
 const withDiffLineHighlights = (html: string): string => {
   const template = document.createElement('template');
   template.innerHTML = html;

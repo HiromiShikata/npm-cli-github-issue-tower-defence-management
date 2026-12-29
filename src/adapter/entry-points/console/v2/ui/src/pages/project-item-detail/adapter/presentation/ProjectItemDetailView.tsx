@@ -171,9 +171,6 @@ const inlineMarkdown = (text: string): ReactNode[] => {
   });
 };
 
-// Each line of a ```diff block is wrapped in a span so that removed and added
-// lines get the pull request diff colours. The text of every line, including
-// the line breaks, is kept so that the text content does not change.
 const diffCodeChildren = (code: string[]): ReactNode[] => {
   let offset = 0;
   return code.flatMap((line, lineIndex) => {
@@ -204,8 +201,6 @@ const diffCodeBlock = (code: string[], key: string): ReactNode => (
   </pre>
 );
 
-// A ```diff fence indented under a list item or a paragraph, such as the
-// fences GitHub renders inside list items.
 const readIndentedDiffFence = (
   lines: string[],
   start: number,
