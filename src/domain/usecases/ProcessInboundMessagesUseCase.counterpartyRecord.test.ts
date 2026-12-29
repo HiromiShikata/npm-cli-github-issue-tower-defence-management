@@ -232,7 +232,7 @@ describe('counterparty-record use case routing', () => {
     ]);
   });
 
-  it('records a no-work message on a matching task from another board repository', async () => {
+  it('records a message on a send-record task in another board repository', async () => {
     const otherRepositoryTask: CounterpartyRecordTask = {
       issueUrl: 'https://github.com/example/other-tasks/issues/777',
       title: 'Other repository task',
@@ -240,6 +240,7 @@ describe('counterparty-record use case routing', () => {
         {
           key: { kind: 'emailDomain', value: 'company.example' },
           recordedAtIso: '2026-12-24T07:00:00Z',
+          recipientAddress: 'sender@company.example',
         },
       ],
       replies: [],
@@ -254,6 +255,7 @@ describe('counterparty-record use case routing', () => {
       projectSearchScope,
       expect.any(Array),
       ownerDomains,
+      inboundCounterpartyKeyRulesTestFixture,
     );
     expect(actual.createTask).not.toHaveBeenCalled();
     expect(actual.commentOnTask).toHaveBeenCalledWith(
