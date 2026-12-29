@@ -6228,3 +6228,154 @@ describe('ServeInboundMessagesUseCase messages skipped as already processed', ()
     );
   });
 });
+
+describe('ServeInboundMessagesUseCase durable ingest records', () => {
+  type ProcessInput = Parameters<ProcessInboundMessagesUseCase['execute']>[0];
+
+  const outcome: InboundMessageOutcome = {
+    messageKey: 'gmail:m1',
+    outcome: 'recordedToDigest',
+    issueUrl: 'https://example.invalid/tasks/1',
+  };
+
+  const setup = (processMessages: { execute: jest.Mock }) => {
+    const { deps, state, recordIngestResult } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: ['m1'],
+            otherMessageIds: [],
+          })
+          .mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: [],
+            otherMessageIds: [],
+          }),
+        getMessage: jest.fn().mockResolvedValue(
+          gmailResource({ id: 'm1', threadId: 'thread-m1' }),
+        ),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+    return {
+      deps,
+      state,
+      recordIngestResult,
+      delivery: delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    };
+  };
+
+  it('persists outcomes from a marked message after processing rejects before reporting them', async () => {
+    const processedKeys = new Set<string>();
+    const githubWrites: string[] = [];
+    const processMessages = {
+      execute: jest.fn(async (input: ProcessInput) => {
+        if (processedKeys.has('gmail:m1')) {
+          input.onAlreadyProcessed?.('gmail:m1');
+          return { outcomes: [], triageUsages: [] };
+        }
+        input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        githubWrites.push('m1');
+        processedKeys.add('gmail:m1');
+        throw new Error('processing stopped after mark');
+      }),
+    };
+    const { deps, delivery, recordIngestResult } = setup(processMessages);
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await expect(useCase.handleGmailDeliveries([delivery])).rejects.toThrow(
+      'processing stopped after mark',
+    );
+    await useCase.handleGmailDeliveries([delivery]);
+
+    expect(githubWrites).toEqual(['m1']);
+    expect(recordIngestResult).toHaveBeenCalledTimes(1);
+    expect(recordIngestResult).toHaveBeenCalledWith(
+      expect.objectContaining({ outcomes: [outcome] }),
+    );
+  });
+
+  it('persists outcomes from a marked message after a new use case instance starts', async () => {
+    const processedKeys = new Set<string>();
+    const githubWrites: string[] = [];
+    const processMessages = {
+      execute: jest.fn(async (input: ProcessInput) => {
+        if (processedKeys.has('gmail:m1')) {
+          input.onAlreadyProcessed?.('gmail:m1');
+          return { outcomes: [], triageUsages: [] };
+        }
+        input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        githubWrites.push('m1');
+        processedKeys.add('gmail:m1');
+        throw new Error('processing stopped after mark');
+      }),
+    };
+    const { deps, delivery, recordIngestResult } = setup(processMessages);
+
+    await expect(
+      new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([delivery]),
+    ).rejects.toThrow('processing stopped after mark');
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery,
+    ]);
+
+    expect(githubWrites).toEqual(['m1']);
+    expect(recordIngestResult).toHaveBeenCalledTimes(1);
+    expect(recordIngestResult).toHaveBeenCalledWith(
+      expect.objectContaining({ outcomes: [outcome] }),
+    );
+  });
+
+  it('does not persist an owed record when processing rejects before marking the message', async () => {
+    let attempts = 0;
+    const processMessages = {
+      execute: jest.fn(async (input: ProcessInput) => {
+        attempts += 1;
+        if (attempts > 1) return { outcomes: [], triageUsages: [] };
+        input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        throw new Error('processing stopped before mark');
+      }),
+    };
+    const { deps, delivery, recordIngestResult } = setup(processMessages);
+
+    await expect(
+      new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([delivery]),
+    ).rejects.toThrow('processing stopped before mark');
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery,
+    ]);
+
+    expect(recordIngestResult).not.toHaveBeenCalled();
+  });
+
+  it('persists a successful message record only once across two cycles', async () => {
+    const processedKeys = new Set<string>();
+    const processMessages = {
+      execute: jest.fn(async (input: ProcessInput) => {
+        if (processedKeys.has('gmail:m1')) {
+          input.onAlreadyProcessed?.('gmail:m1');
+          return { outcomes: [], triageUsages: [] };
+        }
+        input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        processedKeys.add('gmail:m1');
+        return { outcomes: [outcome], triageUsages: [] };
+      }),
+    };
+    const { deps, delivery, recordIngestResult } = setup(processMessages);
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([delivery]);
+    await useCase.handleGmailDeliveries([delivery]);
+
+    expect(recordIngestResult).toHaveBeenCalledTimes(1);
+    expect(recordIngestResult).toHaveBeenCalledWith(
+      expect.objectContaining({ outcomes: [outcome] }),
+    );
+  });
+});
