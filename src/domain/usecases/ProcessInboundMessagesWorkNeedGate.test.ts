@@ -1425,6 +1425,12 @@ describe('work-need gate: relayed mailing-list sender is not a counterparty key'
     inputTokens: 1,
     outputTokens: 1,
   };
+  const relayedSenderTerms = [
+    'news-list@example-list.test',
+    'example-list.test',
+    'Example Group via Example List',
+    'ExampleGroupviaExampleList',
+  ];
   const listAddressInBodyTask = {
     ...task,
     issueUrl: 'https://example.com/issues/2',
@@ -1435,7 +1441,7 @@ describe('work-need gate: relayed mailing-list sender is not a counterparty key'
   it('ignores a no-work relayed message and does not comment on an open task that only names the list address or domain', async () => {
     const fakes = fakesWith(ignoreReply);
     fakes.mention.mockImplementation(async (_scope, text) =>
-      text === 'news-list@example-list.test' || text === 'example-list.test'
+      relayedSenderTerms.includes(text)
         ? [listAddressInBodyTask]
         : [],
     );
@@ -1455,7 +1461,7 @@ describe('work-need gate: relayed mailing-list sender is not a counterparty key'
     };
     const fakes = fakesWith(recordReply);
     fakes.mention.mockImplementation(async (_scope, text) =>
-      text === 'news-list@example-list.test' || text === 'example-list.test'
+      relayedSenderTerms.includes(text)
         ? [listAddressInBodyTask]
         : [],
     );
@@ -1476,7 +1482,7 @@ describe('work-need gate: relayed mailing-list sender is not a counterparty key'
     const fakes = fakesWith(recordReply);
     fakes.searchRecording.mockResolvedValue([task]);
     fakes.mention.mockImplementation(async (_scope, text) =>
-      text === 'news-list@example-list.test' || text === 'example-list.test'
+      relayedSenderTerms.includes(text)
         ? [listAddressInBodyTask]
         : [],
     );
