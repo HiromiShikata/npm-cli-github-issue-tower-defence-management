@@ -1529,14 +1529,17 @@ body {
   font-size: inherit;
 }
 
-/* Diff colours of the pull request tab (.console-diff-add, .console-diff-del).
-   Each line spans the full width of the block, including the pre padding. */
+.console-markdown pre > code.language-diff {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+
 .console-markdown-diff-line-added,
 .console-markdown-diff-line-removed {
   display: block;
   box-sizing: border-box;
-  width: max-content;
-  min-width: calc(100% + 24px);
+  width: calc(100% + 24px);
   margin: 0 -12px;
   padding: 0 12px;
 }

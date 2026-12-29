@@ -214,8 +214,6 @@
   background: transparent;
   font-size: inherit;
 }
-/* A diff block inside a comment is not under .console-markdown, so it gets the
-   same box as .console-markdown pre and scrolls inside the comment. */
 .console-markdown-diff-block {
   overflow-x: auto;
   padding: 12px;
@@ -228,14 +226,16 @@
     Menlo,
     monospace;
 }
-/* Diff colours of the pull request tab (.console-file-diff-line-add/-del).
-   Each line spans the full width of the block, including the pre padding. */
+.console-markdown-diff-block > code.language-diff {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
 .console-markdown-diff-line-added,
 .console-markdown-diff-line-removed {
   display: block;
   box-sizing: border-box;
-  width: max-content;
-  min-width: calc(100% + 24px);
+  width: calc(100% + 24px);
   margin: 0 -12px;
   padding: 0 12px;
 }
