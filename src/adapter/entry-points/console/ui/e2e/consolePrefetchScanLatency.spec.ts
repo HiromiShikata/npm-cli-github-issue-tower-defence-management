@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { type CDPSession, expect, type Page, test } from '@playwright/test';
 import {
   type ConsoleE2eProductionScaleTaskDetailOptions,
   getConsoleE2eProductionScaleTaskUrls,
@@ -18,8 +18,8 @@ const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
     commentDelayMs: 0,
     imageDelayMs: 0,
     imageBytes: 2_048,
-    bodyBytes: 5_000,
-    commentBytes: 5_000,
+    bodyBytes: 20_000,
+    commentBytes: 20_000,
   };
 
 const ITEM_COUNT =
@@ -187,8 +187,26 @@ const measurePress = async (
   return pressResult;
 };
 
-const readMeasurementAfterScanSettles = async (page: Page) =>
-  page.evaluate(async (pressCount) => {
+type PerformanceMetrics = {
+  scriptDurationMs: number;
+  taskDurationMs: number;
+};
+
+const readPerformanceMetrics = async (
+  client: CDPSession,
+): Promise<PerformanceMetrics> => {
+  const response = await client.send('Performance.getMetrics');
+  const metrics = new Map(
+    response.metrics.map((metric) => [metric.name, metric.value]),
+  );
+  return {
+    scriptDurationMs: (metrics.get('ScriptDuration') ?? 0) * 1000,
+    taskDurationMs: (metrics.get('TaskDuration') ?? 0) * 1000,
+  };
+};
+
+const readPageMeasurement = async (page: Page, pressCount: number) =>
+  page.evaluate((count) => {
     const state = window as unknown as {
       prefetchScanLongTasks: Array<{ startTime: number; duration: number }>;
       prefetchScanClicks: number[];
@@ -196,22 +214,6 @@ const readMeasurementAfterScanSettles = async (page: Page) =>
       prefetchReloadLongTasks: Array<{ startTime: number; duration: number }>;
       prefetchReloadObserver: PerformanceObserver;
     };
-    const deadline = performance.now() + 30_000;
-    let previousTaskCount =
-      state.prefetchScanLongTasks.length + state.prefetchReloadLongTasks.length;
-    let unchangedSince = performance.now();
-    while (
-      performance.now() < deadline &&
-      performance.now() - unchangedSince < 3_000
-    ) {
-      await new Promise<void>((resolve) => setTimeout(resolve, 250));
-      const taskCount =
-        state.prefetchScanLongTasks.length +
-        state.prefetchReloadLongTasks.length;
-      unchangedSince =
-        taskCount === previousTaskCount ? unchangedSince : performance.now();
-      previousTaskCount = taskCount;
-    }
     state.prefetchScanObserver.disconnect();
     state.prefetchReloadObserver.disconnect();
     const longTasks = state.prefetchScanLongTasks;
@@ -221,7 +223,7 @@ const readMeasurementAfterScanSettles = async (page: Page) =>
       (latest, task) => Math.max(latest, task.startTime + task.duration),
       0,
     );
-    const clickTimes = state.prefetchScanClicks.slice(-pressCount);
+    const clickTimes = state.prefetchScanClicks.slice(-count);
     return {
       scanLongTaskCount: longTasks.length,
       scanLongestTaskMs: Math.max(...longTasks.map((task) => task.duration), 0),
@@ -241,7 +243,40 @@ const readMeasurementAfterScanSettles = async (page: Page) =>
         0,
       ),
     };
-  }, PRESS_COUNT);
+  }, pressCount);
+
+const readMeasurementAfterScanSettles = async (
+  page: Page,
+  client: CDPSession,
+  baseline: PerformanceMetrics,
+) => {
+  const settleStartedAt = Date.now();
+  const deadline = settleStartedAt + 60_000;
+  let previousMetrics = await readPerformanceMetrics(client);
+  let unchangedSince = settleStartedAt;
+  while (Date.now() < deadline && Date.now() - unchangedSince < 3_000) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    const currentMetrics = await readPerformanceMetrics(client);
+    unchangedSince =
+      currentMetrics.scriptDurationMs > previousMetrics.scriptDurationMs
+        ? Date.now()
+        : unchangedSince;
+    previousMetrics = currentMetrics;
+  }
+  const measurement = await readPageMeasurement(page, PRESS_COUNT);
+  return {
+    ...measurement,
+    scriptDurationMs: Math.max(
+      previousMetrics.scriptDurationMs - baseline.scriptDurationMs,
+      0,
+    ),
+    taskDurationMs: Math.max(
+      previousMetrics.taskDurationMs - baseline.taskDurationMs,
+      0,
+    ),
+    settleWindowMs: Date.now() - settleStartedAt,
+  };
+};
 
 test('measures stored prefetch scan and story move latency after reload', async ({
   page,
@@ -280,9 +315,12 @@ test('measures stored prefetch scan and story move latency after reload', async 
     const storedImageCount = (await readStoredImageUrls(page)).length;
 
     const client = await context.newCDPSession(page);
+    await client.send('Performance.enable');
+    await readPerformanceMetrics(client);
     await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await installReloadMeasurement(page);
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.reload({ waitUntil: 'commit' });
+    const afterReloadMetrics = await readPerformanceMetrics(client);
     await expect(
       page.locator('.console-tab', { hasText: 'Stories' }),
     ).toBeVisible();
@@ -299,7 +337,11 @@ test('measures stored prefetch scan and story move latency after reload', async 
       pressResults.push(await measurePress(page, storyName, pressNumber));
     }
 
-    const measurement = await readMeasurementAfterScanSettles(page);
+    const measurement = await readMeasurementAfterScanSettles(
+      page,
+      client,
+      afterReloadMetrics,
+    );
     const clickPaintSamples = pressResults.map((result) => result.paintMs);
     const sortedSamples = [...clickPaintSamples].sort((a, b) => a - b);
     const result = {
@@ -317,6 +359,9 @@ test('measures stored prefetch scan and story move latency after reload', async 
       storedImageCount,
       longestTaskSinceReloadMs: measurement.longestTaskSinceReloadMs,
       longTaskTotalSinceReloadMs: measurement.longTaskTotalSinceReloadMs,
+      scriptDurationMs: measurement.scriptDurationMs,
+      taskDurationMs: measurement.taskDurationMs,
+      settleWindowMs: measurement.settleWindowMs,
       itemCount: ITEM_COUNT,
       cpuThrottlingRate: 4,
     };
