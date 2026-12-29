@@ -217,6 +217,8 @@ export const writeFiveHourRejection = (
   );
 };
 
+const SEVEN_DAY_LIMIT_TYPE = 'seven_day';
+
 export const writeModelRateLimit = (
   token: string,
   limits: Record<string, ModelWeeklyLimit>,
@@ -229,15 +231,50 @@ export const writeModelRateLimit = (
   }
   const filePath = path.join(dir, `${hashToken(token)}.json`);
   const existing = readPayload(filePath);
-  const merged = {
-    ...readModelWeeklyLimits(existing),
+  const storedLimits = readModelWeeklyLimits(existing);
+  const storedSevenDay = storedLimits[SEVEN_DAY_LIMIT_TYPE];
+  const merged: Record<string, ModelWeeklyLimit> = {
+    ...storedLimits,
     ...limits,
   };
+  if (
+    storedSevenDay?.rejected === true &&
+    limits[SEVEN_DAY_LIMIT_TYPE]?.rejected !== true
+  ) {
+    merged[SEVEN_DAY_LIMIT_TYPE] = storedSevenDay;
+  }
   const payload = {
     ...existing,
     modelWeeklyLimits: merged,
   };
   fs.writeFileSync(filePath, JSON.stringify(payload));
+};
+
+export const writeSevenDayRejection = (
+  token: string,
+  resetsAt: number,
+  baseDir: string = cacheDir(),
+): void => {
+  if (!fs.existsSync(baseDir)) fs.mkdirSync(baseDir, { recursive: true });
+  const filePath = cachePathForToken(token, baseDir);
+  const existing = readPayload(filePath);
+  const limits = readModelWeeklyLimits(existing);
+  const existingSevenDay = limits[SEVEN_DAY_LIMIT_TYPE];
+  const existingResetsAt =
+    existingSevenDay?.rejected === true ? existingSevenDay.resetsAt : 0;
+  fs.writeFileSync(
+    filePath,
+    JSON.stringify({
+      ...existing,
+      modelWeeklyLimits: {
+        ...limits,
+        [SEVEN_DAY_LIMIT_TYPE]: {
+          rejected: true,
+          resetsAt: Math.max(existingResetsAt, resetsAt),
+        },
+      },
+    }),
+  );
 };
 
 export const isFableModel = (modelName: string | null): boolean =>
@@ -432,3 +469,15 @@ export const isFiveHourRejectionActive = (
     snapshot.fiveHourRejectedUntilEpoch ?? 0,
     snapshot.fiveHourRejected ? snapshot.fiveHourReset : 0,
   ) > nowEpochSeconds;
+
+export const isSevenDayModelRejectionActive = (
+  snapshot: { modelWeeklyLimits: Record<string, ModelWeeklyLimit | undefined> },
+  nowEpochSeconds: number,
+): boolean => {
+  const sevenDay = snapshot.modelWeeklyLimits[SEVEN_DAY_LIMIT_TYPE];
+  return (
+    sevenDay !== undefined &&
+    sevenDay.rejected === true &&
+    nowEpochSeconds <= sevenDay.resetsAt
+  );
+};
