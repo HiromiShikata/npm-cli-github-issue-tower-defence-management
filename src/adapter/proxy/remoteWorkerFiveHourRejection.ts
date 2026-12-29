@@ -1,7 +1,12 @@
 import * as fs from 'fs';
 import { createHash } from 'crypto';
 import * as path from 'path';
-import { cacheDir, hashToken, writeFiveHourRejection } from './RateLimitCache';
+import {
+  cacheDir,
+  hashToken,
+  writeFiveHourRejection,
+  writeSevenDayRejection,
+} from './RateLimitCache';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -14,6 +19,7 @@ type WorkerLogScanIndexEntry = {
   anchorHash: string;
   fingerprintPrefix: string | null;
   resetsAt: number;
+  sevenDayResetsAt?: number;
 };
 
 const workerLogPattern = /^.+_\d+_\d{8}_\d{6}\.log$/;
@@ -44,8 +50,29 @@ const isWorkerLogScanIndexEntry = (
     typeof value.anchorHash === 'string' &&
     (typeof value.fingerprintPrefix === 'string' ||
       value.fingerprintPrefix === null) &&
-    typeof value.resetsAt === 'number'
+    typeof value.resetsAt === 'number' &&
+    (typeof value.sevenDayResetsAt === 'number' ||
+      value.sevenDayResetsAt === undefined)
   );
+};
+
+const applyRateLimitEvent = (
+  entry: WorkerLogScanIndexEntry,
+  parsed: Record<string, unknown>,
+): void => {
+  if (parsed.type !== 'rate_limit_event') return;
+  const info = parsed.rate_limit_info;
+  if (!isRecord(info) || info.status !== 'rejected') return;
+  if (typeof info.resetsAt !== 'number') return;
+  if (info.rateLimitType === 'five_hour') {
+    entry.resetsAt = Math.max(entry.resetsAt, info.resetsAt);
+  }
+  if (info.rateLimitType === 'seven_day') {
+    entry.sevenDayResetsAt = Math.max(
+      entry.sevenDayResetsAt ?? 0,
+      info.resetsAt,
+    );
+  }
 };
 
 const hashFileRange = (
@@ -79,6 +106,7 @@ const resetWorkerLogScanEntry = (inode: number): WorkerLogScanIndexEntry => ({
   anchorHash: createHash('sha256').update(Buffer.alloc(0)).digest('hex'),
   fingerprintPrefix: null,
   resetsAt: 0,
+  sevenDayResetsAt: 0,
 });
 
 const loadWorkerLogScanIndex = (
@@ -89,7 +117,12 @@ const loadWorkerLogScanIndex = (
     if (!isRecord(parsed)) return {};
     const index: Record<string, WorkerLogScanIndexEntry> = {};
     for (const [filePath, value] of Object.entries(parsed)) {
-      if (isWorkerLogScanIndexEntry(value)) index[filePath] = value;
+      if (isWorkerLogScanIndexEntry(value)) {
+        index[filePath] = {
+          ...value,
+          sevenDayResetsAt: value.sevenDayResetsAt ?? 0,
+        };
+      }
     }
     return index;
   } catch (error) {
@@ -150,17 +183,7 @@ const scanWorkerLog = (
         }
         if (line.includes('rate_limit_event')) {
           const parsed = parseRateLimitEventLine(line);
-          if (parsed !== null && parsed.type === 'rate_limit_event') {
-            const info = parsed.rate_limit_info;
-            if (
-              isRecord(info) &&
-              info.rateLimitType === 'five_hour' &&
-              info.status === 'rejected' &&
-              typeof info.resetsAt === 'number'
-            ) {
-              entry.resetsAt = Math.max(entry.resetsAt, info.resetsAt);
-            }
-          }
+          if (parsed !== null) applyRateLimitEvent(entry, parsed);
         }
         const lineLength = newlineIndex + 1;
         committedOffset += lineLength;
@@ -183,17 +206,7 @@ const scanWorkerLog = (
     if (pending.length > 0 && pending.includes('rate_limit_event')) {
       const line = pending.toString('utf8');
       const parsed = parseRateLimitEventLine(line);
-      if (parsed !== null && parsed.type === 'rate_limit_event') {
-        const info = parsed.rate_limit_info;
-        if (
-          isRecord(info) &&
-          info.rateLimitType === 'five_hour' &&
-          info.status === 'rejected' &&
-          typeof info.resetsAt === 'number'
-        ) {
-          entry.resetsAt = Math.max(entry.resetsAt, info.resetsAt);
-        }
-      }
+      if (parsed !== null) applyRateLimitEvent(entry, parsed);
     }
   } finally {
     if (fileDescriptor !== null) fs.closeSync(fileDescriptor);
@@ -320,6 +333,25 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
         } catch (error) {
           console.error(
             `Unable to record worker log rejection for ${filePath}.`,
+            error,
+          );
+        }
+      }
+    }
+    if (
+      entry.fingerprintPrefix !== null &&
+      (entry.sevenDayResetsAt ?? 0) > input.nowEpochSeconds
+    ) {
+      const token = input.tokens.find(
+        (candidate) =>
+          hashToken(candidate).slice(0, 8) === entry.fingerprintPrefix,
+      );
+      if (token !== undefined) {
+        try {
+          writeSevenDayRejection(token, entry.sevenDayResetsAt ?? 0, baseDir);
+        } catch (error) {
+          console.error(
+            `Unable to record worker log seven-day rejection for ${filePath}.`,
             error,
           );
         }
