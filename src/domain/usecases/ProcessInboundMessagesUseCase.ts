@@ -430,6 +430,7 @@ export type ProcessInboundMessagesInput = {
   onCandidateSearchStarted?: (messageKey: string) => void;
   onCandidateSearchEnded?: (messageKey: string) => void;
   onGithubWritten?: (messageKey: string) => void;
+  onAlreadyProcessed?: (messageKey: string) => void;
 };
 
 const uniqueRecipientRecordOwnerTaskOf = (

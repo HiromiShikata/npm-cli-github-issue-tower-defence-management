@@ -256,3 +256,58 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
     );
   });
 });
+
+describe('ProcessInboundMessagesUseCase onAlreadyProcessed callback', () => {
+  it('calls onAlreadyProcessed with the key of a message skipped because it is already processed', async () => {
+    const processed = new Set([retriedKey]);
+    const repositories = repositoriesOf(processed);
+    const triage = actionOnExistingTaskTriage();
+    const onAlreadyProcessed = jest.fn();
+
+    const result = await new ProcessInboundMessagesUseCase({
+      taskRepository: repositories.taskRepository,
+      triageRepository: { runTriage: triage },
+      processedStateRepository: repositories.processedStateRepository,
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+      sentMessagesOfThread: jest.fn(async () => []),
+    }).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [retriedMessage],
+      reserveNewTask: () => true,
+      onAlreadyProcessed,
+    });
+
+    expect(onAlreadyProcessed).toHaveBeenCalledTimes(1);
+    expect(onAlreadyProcessed).toHaveBeenCalledWith(retriedKey);
+    expect(triage).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([]);
+  });
+
+  it('does not call onAlreadyProcessed for a pending retry whose key is already processed', async () => {
+    const processed = new Set([retriedKey]);
+    const repositories = repositoriesOf(processed);
+    const triage = actionOnExistingTaskTriage();
+    const onAlreadyProcessed = jest.fn();
+
+    await new ProcessInboundMessagesUseCase({
+      taskRepository: repositories.taskRepository,
+      triageRepository: { runTriage: triage },
+      processedStateRepository: repositories.processedStateRepository,
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+      sentMessagesOfThread: jest.fn(async () => []),
+    }).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [retriedMessage],
+      pendingRetryMessageKeys: new Set([retriedKey]),
+      reserveNewTask: () => true,
+      onAlreadyProcessed,
+    });
+
+    expect(triage).toHaveBeenCalledTimes(1);
+    expect(onAlreadyProcessed).not.toHaveBeenCalled();
+  });
+});

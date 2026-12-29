@@ -6099,3 +6099,132 @@ describe('ServeInboundMessagesUseCase', () => {
     });
   });
 });
+
+describe('ServeInboundMessagesUseCase messages skipped as already processed', () => {
+  type ProcessInput = Parameters<ProcessInboundMessagesUseCase['execute']>[0];
+
+  it('does not put a skipped already-processed message into pending retries, and the next cycle does not record it again', async () => {
+    const processedKeys = new Set(['gmail:m1']);
+    let failSecondMessage = true;
+    const processMessages = {
+      execute: jest.fn(async (input: ProcessInput) => {
+        const outcomes: InboundMessageOutcome[] = [];
+        for (const message of input.messages) {
+          const messageKey = `gmail:${message.messageId}`;
+          if (
+            !(input.pendingRetryMessageKeys?.has(messageKey) ?? false) &&
+            processedKeys.has(messageKey)
+          ) {
+            input.onAlreadyProcessed?.(messageKey);
+            continue;
+          }
+          if (message.messageId === 'm2' && failSecondMessage)
+            throw new Error('unit failed');
+          processedKeys.add(messageKey);
+          outcomes.push({
+            messageKey,
+            outcome: 'recordedToDigest',
+            issueUrl: 'https://example.invalid/tasks/1',
+          });
+        }
+        return { outcomes, triageUsages: [] };
+      }),
+    };
+    const { deps, state, recordIngestResult } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: ['m1', 'm2'],
+            otherMessageIds: [],
+          })
+          .mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: [],
+            otherMessageIds: [],
+          }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            gmailResource({ id, threadId: `thread-${id}` }),
+          ),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('unit failed');
+
+    expect(state.state.gmailPendingRetries).not.toContainEqual(
+      expect.objectContaining({ messageId: 'm1' }),
+    );
+    expect(state.state.gmailPendingRetries).toContainEqual(
+      expect.objectContaining({ messageId: 'm2' }),
+    );
+
+    failSecondMessage = false;
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    const recordedMessageIds = recordIngestResult.mock.calls.flatMap(
+      ([record]: [PendingRecord]) =>
+        record.outcomes.map((outcome: InboundMessageOutcome) =>
+          outcome.messageKey.slice('gmail:'.length),
+        ),
+    );
+    expect(recordedMessageIds).toEqual(['m2']);
+    expect(state.state.gmailPendingRetries ?? []).toEqual([]);
+  });
+
+  it('keeps an existing pending-retry entry for a message skipped as already processed', async () => {
+    const processMessages = {
+      execute: jest.fn(async (input: ProcessInput) => {
+        input.onAlreadyProcessed?.('gmail:m1');
+        if (input.messages.some((message) => message.messageId === 'm2'))
+          throw new Error('unit failed');
+        return { outcomes: [], triageUsages: [] };
+      }),
+    };
+    const { deps, state } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
+        }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            gmailResource({ id, threadId: `thread-${id}` }),
+          ),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+    const existingRetry = {
+      messageId: 'm1',
+      firstFailedAtIso: '2026-12-12T00:00:00Z',
+    };
+    state.state.gmailPendingRetries = [existingRetry];
+
+    await expect(
+      new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('unit failed');
+
+    expect(state.state.gmailPendingRetries).toContainEqual(existingRetry);
+  });
+});
