@@ -8786,7 +8786,7 @@ describe('console status label sync wiring in the web server', () => {
     expect(issueRepository.getAllIssues).toHaveBeenCalledTimes(2);
   });
 
-  it('runs the status label sync again for each configured pjcode after 60000 ms', async () => {
+  it('runs the status label sync again for each configured pjcode after the sync interval', async () => {
     const resolveProject = jest.fn(async (pjcode: string) =>
       projectBindingOf(pjcode),
     );
