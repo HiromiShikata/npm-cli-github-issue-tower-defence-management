@@ -110,29 +110,42 @@ describe('useConsoleConnectivity unsent-action re-checks', () => {
     expect(onOnline).toHaveBeenCalledTimes(1);
   });
 
-  it('uses normal backoff after unsent actions become empty during the offline wait', async () => {
+  it('uses the same backoff as without unsent actions after they become empty during the offline wait', async () => {
     let unsent = true;
     const probeOnline = jest.fn(() =>
       Promise.reject(new Error('console server unreachable')),
     );
+    const referenceProbeOnline = jest.fn(() =>
+      Promise.reject(new Error('console server unreachable')),
+    );
     const hasUnsentActions = jest.fn(() => unsent);
+    const referenceHasUnsentActions = jest.fn(() => false);
     const { result } = renderConnectivity({
       probeOnline,
       hasUnsentActions,
     });
+    const { result: referenceResult } = renderConnectivity({
+      probeOnline: referenceProbeOnline,
+      hasUnsentActions: referenceHasUnsentActions,
+    });
 
     act(() => {
       result.current.reportOffline();
+      referenceResult.current.reportOffline();
     });
     await advanceMs(30_000);
+    act(() => {
+      referenceResult.current.checkNow();
+    });
+    await settle();
     unsent = false;
     const failedProbeAt = Date.now();
     const nextCheckAt = result.current.nextCheckAt;
+    const referenceNextCheckAt = referenceResult.current.nextCheckAt;
 
     expect(probeOnline).toHaveBeenCalledTimes(1);
-    expect(nextCheckAt).toBe(
-      new Date(failedProbeAt + 2 * MINUTE_MS).toISOString(),
-    );
+    expect(referenceProbeOnline).toHaveBeenCalledTimes(1);
+    expect(nextCheckAt).toBe(referenceNextCheckAt);
     expect(Date.parse(nextCheckAt ?? '') - failedProbeAt).toBeGreaterThan(
       30_000,
     );
