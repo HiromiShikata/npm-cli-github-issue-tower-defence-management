@@ -1284,14 +1284,14 @@ describe('work-need gate: call notice recorded on the open task of the caller', 
   const callNotice = (senderAddress: string): InboundMessage => ({
     ...message('m1'),
     senderAddress,
-    subject: '(09039222563)さんから着信',
-    body: '(09039222563)さんから着信がありました。',
+    subject: '(09000000001)さんから着信',
+    body: '(09000000001)さんから着信がありました。',
   });
 
   it.each([
     {
       name: 'an open task recording the caller number',
-      mentionTerm: '09039222563',
+      mentionTerm: '09000000001',
       expectedUrl: task.issueUrl,
     },
   ])(
@@ -1359,8 +1359,8 @@ describe('work-need gate: notification platform sender is not a counterparty key
           ...message('m1'),
           senderAddress: 'notification@smarusu.com',
           senderDisplayName: 'スマート留守電センター',
-          subject: '(08058633372)さんから着信',
-          body: '(08058633372)さんから着信がありました。',
+          subject: '(08000000002)さんから着信',
+          body: '(08000000002)さんから着信がありました。',
         },
       ],
       reserveNewTask: () => true,
