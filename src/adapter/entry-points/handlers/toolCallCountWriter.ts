@@ -147,9 +147,9 @@ export const writeToolCallCounts = async (params: {
             continue;
           }
           const offset = stat.size < prior.offset ? 0 : prior.offset;
+          let consumedOffset = offset;
           let readOffset = offset;
           let pending = Buffer.alloc(0);
-          let consumedBytes = 0;
           while (readOffset < stat.size) {
             const chunkSize = Math.min(1024 * 1024, stat.size - readOffset);
             const chunk = Buffer.alloc(chunkSize);
@@ -161,6 +161,7 @@ export const writeToolCallCounts = async (params: {
               readOffset,
             );
             if (bytesRead === 0) break;
+            readOffset += bytesRead;
             const buffer = Buffer.concat([
               pending,
               chunk.subarray(0, bytesRead),
@@ -176,16 +177,13 @@ export const writeToolCallCounts = async (params: {
                 if (time !== null && time >= start)
                   (state.toolCallTimesMsByHostname[hostname] ??= []).push(time);
               }
-              const consumed = lastNewline + 1;
-              consumedBytes += consumed;
-              readOffset = offset + consumedBytes;
-              pending = buffer.subarray(consumed);
+              consumedOffset += lastNewline + 1;
+              pending = buffer.subarray(lastNewline + 1);
             } else {
               pending = buffer;
-              readOffset = stat.size;
             }
           }
-          logs[name] = { offset: offset + consumedBytes, hostname };
+          logs[name] = { offset: consumedOffset, hostname };
         } finally {
           if (descriptor !== null) fs.closeSync(descriptor);
         }

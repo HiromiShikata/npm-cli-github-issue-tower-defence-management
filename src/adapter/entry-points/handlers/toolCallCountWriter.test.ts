@@ -46,4 +46,60 @@ describe('tool call count writer contracts', () => {
       }),
     ).resolves.toBeUndefined();
   });
+
+  it('counts each tool result once across chunk boundaries and appends', async () => {
+    const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-data-'));
+    const logDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-logs-'));
+    try {
+      const now = new Date('2026-12-29T12:00:00.000Z');
+      const logFile = path.join(logDirectory, 'worker.log');
+      const padding = 'x'.repeat(997);
+      const toolResultLine = (minutesAgo: number, index: number): string =>
+        `{"type":"tool_result","timestamp":"${new Date(now.getTime() - minutesAgo * 60000).toISOString()}","index":${index},"pad":"${padding}"}`;
+      const firstBatch = Array.from({ length: 2600 }, (_, index) =>
+        toolResultLine(1 + (index % 50), index),
+      );
+      fs.writeFileSync(
+        logFile,
+        [
+          'aw phase log-opened 1 host-209901',
+          ...firstBatch,
+          'ordinary line without a tool result',
+          '',
+        ].join('\n'),
+      );
+      await writeToolCallCounts({
+        dashboardDataDir: dataDirectory,
+        logDirectory,
+        now,
+      });
+      const firstState = readToolCallState(dataDirectory);
+      expect(firstState?.toolCallTimesMsByHostname['host-209901']).toHaveLength(
+        2600,
+      );
+      expect(firstState?.logs['worker.log']?.offset).toBe(
+        fs.statSync(logFile).size,
+      );
+
+      const secondBatch = Array.from({ length: 3 }, (_, index) =>
+        toolResultLine(2, 2600 + index),
+      );
+      fs.appendFileSync(logFile, `${secondBatch.join('\n')}\n`);
+      await writeToolCallCounts({
+        dashboardDataDir: dataDirectory,
+        logDirectory,
+        now,
+      });
+      const secondState = readToolCallState(dataDirectory);
+      expect(
+        secondState?.toolCallTimesMsByHostname['host-209901'],
+      ).toHaveLength(2603);
+      expect(secondState?.logs['worker.log']?.offset).toBe(
+        fs.statSync(logFile).size,
+      );
+    } finally {
+      fs.rmSync(dataDirectory, { recursive: true, force: true });
+      fs.rmSync(logDirectory, { recursive: true, force: true });
+    }
+  });
 });
