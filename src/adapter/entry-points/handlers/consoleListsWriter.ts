@@ -88,6 +88,26 @@ const acquireLock = (lockPath: string): boolean => {
   return false;
 };
 
+export const withConsoleListsWriteLock = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  apply: () => void,
+): void => {
+  const lockDir = path.join(consoleDataOutputDir, pjcode);
+  fs.mkdirSync(lockDir, { recursive: true });
+  const lockPath = path.join(lockDir, '.console-list-write.lock');
+  const lockAcquired = acquireLock(lockPath);
+  if (!lockAcquired) {
+    apply();
+    return;
+  }
+  try {
+    apply();
+  } finally {
+    fs.unlinkSync(lockPath);
+  }
+};
+
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
