@@ -29,7 +29,7 @@
   },
   "overrides": {
     "@jest/reporters": {
-      "glob": "15.0.0"
+      "glob": "15.0.20"
     },
     "@typescript-eslint/typescript-estree": {
       "minimatch": "11.0.31"
@@ -73,7 +73,7 @@
     "json-with-bigint": "3.5.14",
     "node-releases": "2.0.71",
     "path-scurry": {
-      ".": "4.1.0",
+      ".": "4.1.8",
       "lru-cache": "11.6.0"
     },
     "@babel/generator": "7.29.17",
