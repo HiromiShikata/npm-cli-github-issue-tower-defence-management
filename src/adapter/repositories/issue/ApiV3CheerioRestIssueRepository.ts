@@ -2255,11 +2255,7 @@ export class ApiV3CheerioRestIssueRepository
               `${cacheDirPath}/latest.json`,
             );
             if (!valueStr) return null;
-            try {
-              return JSON.parse(valueStr);
-            } catch {
-              return null;
-            }
+            return JSON.parse(valueStr);
           });
         } catch {
           continue;

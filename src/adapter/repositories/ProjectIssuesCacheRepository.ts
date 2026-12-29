@@ -897,5 +897,5 @@ export const readProjectCacheWithPendingPatches = (
     readBody,
   );
   if (!isObjectWithIssues(settled.body)) return settled.body;
-  return foldPendingPatches(settled.body, settled.pendingPatches);
+  return foldPendingPatches(settled.body, settled.patchesToFold);
 };
