@@ -8,6 +8,10 @@ export type ConsoleGithubRateLimitPause = {
 const resetFromError = (error: unknown, now: number): number | null => {
   if (error instanceof GitHubRateLimitError && error.rateLimitResetAt !== null)
     return new Date(error.rateLimitResetAt).getTime();
+  if (error instanceof Error) {
+    const retryAfter = error.message.match(/retry[- ]after\s*:?\s*(\d+)/i);
+    if (retryAfter !== null) return now + Number(retryAfter[1]) * 1000;
+  }
   if (typeof error !== 'object' || error === null) return null;
   const response = 'response' in error ? error.response : null;
   if (!(response instanceof Response)) {

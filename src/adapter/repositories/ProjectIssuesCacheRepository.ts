@@ -293,6 +293,26 @@ export class ProjectIssuesCacheRepository {
               issues.splice(index, 1);
           }
         } else if (
+          payload.kind === 'replaceIssue' &&
+          'issue' in payload &&
+          typeof payload.issue === 'object' &&
+          payload.issue !== null
+        ) {
+          const issueIndex = issues.findIndex(
+            (candidate) =>
+              typeof candidate === 'object' &&
+              candidate !== null &&
+              'itemId' in candidate &&
+              candidate.itemId === payload.itemId,
+          );
+          if (issueIndex >= 0) {
+            const existingIssue = issues[issueIndex];
+            if (typeof existingIssue === 'object' && existingIssue !== null)
+              issues[issueIndex] = { ...existingIssue, ...payload.issue };
+          } else {
+            issues.push(payload.issue);
+          }
+        } else if (
           payload.kind === 'issueFields' &&
           'patch' in payload &&
           typeof payload.patch === 'object' &&
@@ -549,6 +569,23 @@ export class ProjectIssuesCacheRepository {
     itemId: Issue['itemId'],
   ): Promise<void> => {
     await this.recordChange(projectId, { kind: 'removeIssue', itemId });
+  };
+
+  replaceIssue = async (
+    projectId: Project['id'],
+    issue: Issue,
+  ): Promise<void> => {
+    const serializedIssue = Object.fromEntries(
+      Object.entries(issue).map(([name, value]) => [
+        name,
+        value instanceof Date ? value.toISOString() : value,
+      ]),
+    );
+    await this.recordChange(projectId, {
+      kind: 'replaceIssue',
+      itemId: issue.itemId,
+      issue: serializedIssue,
+    });
   };
 
   private recordChange = async (
