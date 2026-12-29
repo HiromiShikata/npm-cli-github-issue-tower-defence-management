@@ -746,7 +746,8 @@ export const createImagePrefetcher = (options: {
   let protectedItemUrls = new Set<string>();
   let preferredItemUrls = new Set<string>();
   const idleWaiters: Array<() => void> = [];
-  const isIdle = (): boolean => queue.length === 0 && inFlight === 0;
+  const isIdle = (): boolean =>
+    queue.length === 0 && inFlight === 0 && networkRetryItems.length === 0;
   const notifyIdleWaiters = (): void => {
     if (!isIdle()) return;
     for (const resolve of idleWaiters.splice(0)) resolve();
@@ -896,7 +897,7 @@ export const createImagePrefetcher = (options: {
         },
         (error: unknown) => {
           if (timeoutId !== undefined) clearTimeout(timeoutId);
-          if (runningItem.abortedByForeground || !finish()) return;
+          if (runningItem.abortedByForeground || runningItem.settled) return;
           const key = keyOf(item.src, item.itemUrl);
           if (error instanceof ConsoleImageNetworkError) {
             item.attempts -= 1;
@@ -921,6 +922,7 @@ export const createImagePrefetcher = (options: {
             networkFailedKeys.delete(key);
             reachableRetryCounts.delete(key);
           }
+          finish();
           console.warn(`Failed to prefetch console image ${item.src}:`, error);
           pump();
         },

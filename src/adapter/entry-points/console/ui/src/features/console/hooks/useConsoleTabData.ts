@@ -648,6 +648,9 @@ export const useConsoleTabData = (
         setLastRefreshedAt(Date.now());
         writeConsoleLastRefreshAt(activeProjectCode, Date.now());
         setError(null);
+        sharedConsoleImagePrefetcher.setPreferredItemUrls(
+          awaitingOwnerItemUrls(applied.stored),
+        );
         if (applied.changedTabs.length > 0) {
           prefetchRevision(applied.stored, applied.changedTabs);
         } else if (previousRevision !== applied.stored.revision) {
