@@ -6,6 +6,7 @@ import {
   within,
 } from '@testing-library/react';
 import { useState } from 'react';
+import { applyConsoleStoryWrite } from '../../logic/consoleStoryWrite';
 import type { ConsoleStoryEntry } from '../../logic/types';
 import {
   ConsoleStoryList,
@@ -82,13 +83,23 @@ const paint = async (): Promise<void> => {
 };
 
 const PaintParent = ({ durableWrites }: { durableWrites: string[] }) => {
+  const [currentStories, setCurrentStories] = useState(stories);
   const [toast, setToast] = useState('');
   return (
     <>
       <span>{toast}</span>
       <ConsoleStoryList
         {...baseProps}
+        stories={currentStories}
         onReorderStory={(storyOptionId, direction, targetStoryOptionId) => {
+          setCurrentStories((previousStories) =>
+            applyConsoleStoryWrite(previousStories, {
+              type: 'reorder',
+              storyOptionId,
+              direction,
+              targetStoryOptionId,
+            }),
+          );
           setToast(`Story moved ${direction}`);
           durableWrites.push(
             `${storyOptionId}:${direction}:${targetStoryOptionId}`,
@@ -119,6 +130,7 @@ describe('ConsoleStoryList reorder paint contract', () => {
 
     await paint();
     expect(rowNames(container)).toEqual(['Bravo', 'Alpha', 'Charlie']);
+    expect(queryByText('Story moved down')).toBeInTheDocument();
   });
 
   it('composes two moves made before the next paint and preserves both durable writes', () => {
