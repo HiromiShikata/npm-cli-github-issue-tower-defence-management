@@ -240,6 +240,64 @@ describe('createImageUrlMemo', () => {
     charCodeAt.mockRestore();
   });
 
+  it('spreads five thousand extracted content signatures across cache shards', async () => {
+    const { cache, responses } = createCacheApi();
+    const restoreCacheApi = installCacheApi(cache);
+    try {
+      const store = createCacheImageUrlMemoStore({
+        yieldToMainThread: async () => {},
+      });
+      const memo = createImageUrlMemo({
+        extract: (markdown) => [`url:${markdown}`],
+        store,
+      });
+
+      for (let index = 0; index < 5000; index += 1) {
+        memo.imageUrls(`content-${index}-${'x'.repeat(index % 17)}`);
+      }
+      await memo.persist();
+
+      const shardSizes = [...responses.values()].map(
+        (response) => Object.keys(JSON.parse(response.body) as object).length,
+      );
+      expect(shardSizes.length).toBeGreaterThan(1);
+      expect(Math.max(...shardSizes)).toBeLessThanOrEqual(200);
+    } finally {
+      restoreCacheApi();
+    }
+  });
+
+  it('yields to a queued task while the default cache store saves shards', async () => {
+    const { cache } = createCacheApi();
+    const restoreCacheApi = installCacheApi(cache);
+    try {
+      const store = createCacheImageUrlMemoStore();
+      const seedStore = createMemoryStore();
+      const seedMemo = createImageUrlMemo({
+        extract: (markdown) => [`url:${markdown}`],
+        store: seedStore,
+      });
+      for (let index = 0; index < 5000; index += 1) {
+        seedMemo.imageUrls(`content-${index}-${'x'.repeat(index % 17)}`);
+      }
+      const entries = await seedStore.load();
+      let saveResolved = false;
+      let ranBeforeSaveResolved = false;
+      setTimeout(() => {
+        ranBeforeSaveResolved = !saveResolved;
+      }, 0);
+
+      const save = store.save(entries);
+      await save;
+      saveResolved = true;
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+      expect(ranBeforeSaveResolved).toBe(true);
+    } finally {
+      restoreCacheApi();
+    }
+  });
+
   it('stores changed cache shards, yields between writes, removes deleted shards, and reloads them', async () => {
     const { cache, responses, puts, deletes } = createCacheApi();
     const restoreCacheApi = installCacheApi(cache);
@@ -250,12 +308,16 @@ describe('createImageUrlMemo', () => {
           yields.push(responses.size);
         },
       });
-      const entries = Object.fromEntries(
-        Array.from({ length: 256 }, (_, index) => [
-          `${index}:content-${index}`,
-          [`url:${index}`],
-        ]),
-      );
+      const seedStore = createMemoryStore();
+      const seedMemo = createImageUrlMemo({
+        extract: (markdown) => [`url:${markdown}`],
+        store: seedStore,
+      });
+      for (let index = 0; index < 256; index += 1) {
+        seedMemo.imageUrls(`content-${index}`);
+      }
+      await seedMemo.persist();
+      const entries = await seedStore.load();
 
       await store.save(entries);
       const initialKeys = await cache.keys();
@@ -264,15 +326,23 @@ describe('createImageUrlMemo', () => {
       expect(yields.length).toBe(initialKeys.length - 1);
       const initialPutCount = puts.length;
       expect(
-        [...responses.values()].every((response) =>
-          response.body.includes('content-'),
+        [...responses.values()].reduce(
+          (total, response) =>
+            total + Object.keys(JSON.parse(response.body) as object).length,
+          0,
         ),
-      ).toBe(true);
+      ).toBe(Object.keys(entries).length);
 
       const changedEntries = { ...entries };
       const removedKey = Object.keys(changedEntries)[0];
       delete changedEntries[removedKey];
-      changedEntries['new:content'] = ['url:new'];
+      const newEntryStore = createMemoryStore();
+      const newEntryMemo = createImageUrlMemo({
+        extract: (markdown) => [`url:${markdown}`],
+        store: newEntryStore,
+      });
+      newEntryMemo.imageUrls('new:content');
+      Object.assign(changedEntries, await newEntryStore.load());
       const writeCountBeforeChange = responses.size;
       yields.length = 0;
       await store.save(changedEntries);
@@ -290,7 +360,7 @@ describe('createImageUrlMemo', () => {
         store: createCacheImageUrlMemoStore(),
       });
       await reloadedMemo.hydrate();
-      expect(reloadedMemo.imageUrls('content-1')).toEqual(['url:1']);
+      expect(reloadedMemo.imageUrls('content-1')).toEqual(['url:content-1']);
       expect(reloadedExtract).not.toHaveBeenCalled();
 
       await store.save({});
