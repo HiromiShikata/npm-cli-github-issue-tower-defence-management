@@ -2303,10 +2303,12 @@ export class ApiV3CheerioRestIssueRepository
       return cached;
     }
     const projectItem =
-      await this.graphqlProjectItemRepository.fetchProjectItemByUrl(
-        url,
-        options?.projectId,
-      );
+      options?.projectId === undefined
+        ? await this.graphqlProjectItemRepository.fetchProjectItemByUrl(url)
+        : await this.graphqlProjectItemRepository.fetchProjectItemByUrl(
+            url,
+            options.projectId,
+          );
     if (pendingProjectId !== undefined) {
       this.pendingCacheUpdateByIssueUrl.delete(url);
     }

@@ -38,7 +38,7 @@ export const createConsoleStatusChangeProcessor = (
       repeat: false,
     };
     const operation = (async () => {
-      let succeeded = true;
+      let succeeded = false;
       do {
         entry.repeat = false;
         const started = deps.now();
@@ -61,7 +61,6 @@ export const createConsoleStatusChangeProcessor = (
           return true;
         }
         if (deps.rateLimitPause.isPaused(pjcode)) return false;
-        succeeded = true;
         try {
           const issue = await deps.readIssue(pjcode, url);
           if (issue === null) await deps.writeIssue(pjcode, url, null);
@@ -79,6 +78,7 @@ export const createConsoleStatusChangeProcessor = (
           deps.log(
             `status change project=${pjcode} trigger=${trigger} durationMs=${deps.now() - started} ${result} requests=1`,
           );
+          succeeded = true;
         } catch (error) {
           succeeded = false;
           deps.rateLimitPause.recordFailure(pjcode, error);
