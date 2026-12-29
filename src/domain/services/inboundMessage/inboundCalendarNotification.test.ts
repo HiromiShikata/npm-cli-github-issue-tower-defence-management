@@ -471,10 +471,13 @@ describe('isCalendarNotificationInboundMessage', () => {
   });
 
   it('scales RSVP subject parsing linearly for repeated separators', () => {
+    const REPETITIONS = 1000;
     const elapsedFor = (size: number): number => {
       const subject = `Accepted: ${'meeting @ '.repeat(size)}not a calendar suffix`;
       const startedAt = process.cpuUsage();
-      isCalendarNotificationInboundMessage({ ...baseMessage, subject });
+      for (let repetition = 0; repetition < REPETITIONS; repetition += 1) {
+        isCalendarNotificationInboundMessage({ ...baseMessage, subject });
+      }
       const elapsed = process.cpuUsage(startedAt);
       return (elapsed.user + elapsed.system) / 1000;
     };
