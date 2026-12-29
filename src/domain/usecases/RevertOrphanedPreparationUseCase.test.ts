@@ -2092,37 +2092,32 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [zombieIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockImplementation(
-      async (program: string, args: string[]) => {
-        if (program === 'ps' && args.join(' ') === '-ww -eo args=') {
-          return { stdout: '', stderr: '', exitCode: 0 };
-        }
-        if (args[1]?.includes('Please handover')) {
-          return { stdout: '', stderr: '', exitCode: 0 };
-        }
-        if (args[1] === 'find "$1" -name "$2"') {
-          return {
-            stdout: '/home/user/logs-aw/myorg_myrepo_42_2024.log\n',
-            stderr: '',
-            exitCode: 0,
-          };
-        }
-        return { stdout: '', stderr: '', exitCode: 0 };
-      },
-    );
+    mockLocalCommandRunner.runCommand
+      .mockResolvedValueOnce({
+        stdout: 'xfce4-terminal found',
+        stderr: '',
+        exitCode: 0,
+      })
+      .mockResolvedValueOnce({
+        stdout: '/home/user/logs-aw/myorg_myrepo_42_2024.log\n',
+        stderr: '',
+        exitCode: 0,
+      })
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 })
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
     await useCase.run({
       projectUrl: 'https://github.com/user/repo',
-      preparationProcessCheckCommand: 'pgrep -fa "Please handover {URL}"',
+      preparationProcessCheckCommand: 'pgrep -f "[c]laude-agent.*{URL}"',
       thresholdForAutoReject: 3,
       awLogDirectoryPath: '/home/user/logs-aw',
       awLogStaleThresholdMinutes: 15,
     });
 
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(6);
-    expect(mockLocalCommandRunner.runCommand.mock.calls[2]).toEqual([
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(5);
+    expect(mockLocalCommandRunner.runCommand.mock.calls[1]).toEqual([
       'sh',
       [
         '-c',
@@ -2132,7 +2127,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
         'myorg_myrepo_42_*',
       ],
     ]);
-    expect(mockLocalCommandRunner.runCommand.mock.calls[3]).toEqual([
+    expect(mockLocalCommandRunner.runCommand.mock.calls[2]).toEqual([
       'sh',
       [
         '-c',
@@ -2153,6 +2148,47 @@ describe('RevertOrphanedPreparationUseCase', () => {
         'myorg_myrepo_42_*',
       ],
     ]);
+  });
+
+  it('reverts a recognized check-command worker when its aw log is stale', async () => {
+    const issue = createMockIssue({
+      url: 'https://github.com/myorg/myrepo/issues/142',
+      org: 'myorg',
+      repo: 'myrepo',
+      number: 142,
+      status: 'Preparation',
+    });
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [issue],
+      cacheUsed: false,
+    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string, args: string[]) => {
+        if (program === 'sh' && args[1]?.includes('pgrep')) {
+          return { stdout: '', stderr: '', exitCode: 0 };
+        }
+        if (program === 'sh' && args[1] === 'find "$1" -name "$2"') {
+          return {
+            stdout: '/home/user/logs-aw/myorg_myrepo_142_2024.log\n',
+            stderr: '',
+            exitCode: 0,
+          };
+        }
+        return { stdout: '', stderr: '', exitCode: 0 };
+      },
+    );
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/user/repo',
+      preparationProcessCheckCommand: 'pgrep -fa "[c]laude-agent.*{URL}"',
+      thresholdForAutoReject: 3,
+      awLogDirectoryPath: '/home/user/logs-aw',
+      awLogStaleThresholdMinutes: 15,
+    });
+
+    expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
   });
 
   it('leaves issue in Preparation and posts no exception comment when pgrep exits zero and aw log file is recent', async () => {
@@ -2276,29 +2312,22 @@ describe('RevertOrphanedPreparationUseCase', () => {
       issues: [stuckIssue],
       cacheUsed: false,
     });
-    mockLocalCommandRunner.runCommand.mockImplementation(
-      async (program: string, args: string[]) => {
-        if (program === 'ps' && args.join(' ') === '-ww -eo args=') {
-          return { stdout: '', stderr: '', exitCode: 0 };
-        }
-        if (args[1]?.includes('Please handover')) {
-          return { stdout: '', stderr: '', exitCode: 1 };
-        }
-        return { stdout: '', stderr: '', exitCode: 0 };
-      },
-    );
+    mockLocalCommandRunner.runCommand
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 1 })
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 })
+      .mockResolvedValueOnce({ stdout: '', stderr: '', exitCode: 0 });
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
     await useCase.run({
       projectUrl: 'https://github.com/user/repo',
-      preparationProcessCheckCommand: 'pgrep -fa "Please handover {URL}"',
+      preparationProcessCheckCommand: 'pgrep -f "[c]laude-agent.*{URL}"',
       thresholdForAutoReject: 3,
       awLogDirectoryPath: '/home/user/logs-aw',
       awLogStaleThresholdMinutes: 15,
     });
 
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(5);
+    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(4);
     expect(mockLocalCommandRunner.runCommand.mock.calls[3]).toEqual([
       'sh',
       [
@@ -2309,6 +2338,40 @@ describe('RevertOrphanedPreparationUseCase', () => {
         'myorg_myrepo_42_*',
       ],
     ]);
+  });
+
+  it('reverts a recognized check-command worker after the command exits non-zero', async () => {
+    const issue = createMockIssue({
+      url: 'https://github.com/myorg/myrepo/issues/143',
+      org: 'myorg',
+      repo: 'myrepo',
+      number: 143,
+      status: 'Preparation',
+    });
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [issue],
+      cacheUsed: false,
+    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string, args: string[]) => {
+        if (program === 'sh' && args[1]?.includes('pgrep')) {
+          return { stdout: '', stderr: '', exitCode: 1 };
+        }
+        return { stdout: '', stderr: '', exitCode: 0 };
+      },
+    );
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/user/repo',
+      preparationProcessCheckCommand: 'pgrep -fa "[c]laude-agent.*{URL}"',
+      thresholdForAutoReject: 3,
+      awLogDirectoryPath: '/home/user/logs-aw',
+      awLogStaleThresholdMinutes: 15,
+    });
+
+    expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
   });
 
   it('should substitute {URL} placeholder with the issue URL in the check command', async () => {

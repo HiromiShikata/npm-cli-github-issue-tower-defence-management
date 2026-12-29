@@ -451,7 +451,7 @@ describe('writeSituationFile', () => {
       ],
       [
         'shape D',
-        String.raw`u="{URL}"; pgrep -fa "Take ownership of $u" || ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -p 9922 worker@worker-host.example "pgrep -fa \"[T]ake ownership of $u([^0-9]|\\$)\""`,
+        String.raw`u="{URL}"; pgrep -fa "Take ownership of $u" || ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -p 9922 worker@worker-host.example "pgrep -fa \"[T]ake ownership of $u([^0-9]|\\\$)\""`,
         (url: string) => `Take ownership of ${url}`,
         2,
       ],
@@ -498,6 +498,87 @@ describe('writeSituationFile', () => {
         );
       },
     );
+
+    it.each([
+      ['local-only template', 'pgrep -fa "[c]laude-agent.*{URL}"', 1],
+      [
+        'remote template',
+        String.raw`u="{URL}"; pgrep -fa "Take ownership of $u" || ssh -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -p 9922 worker@worker-host.example "pgrep -fa \"[T]ake ownership of $u([^0-9]|\\\$)\""`,
+        2,
+      ],
+    ])(
+      'uses only shared listing processes for 100 workers with no match in a %s',
+      async (_name, template, expectedCalls) => {
+        const issues = Array.from({ length: 100 }, (_, index) =>
+          createIssue({
+            status: 'Preparation',
+            url: `https://github.com/example-org/example-repo/issues/${index + 1}`,
+            number: index + 1,
+          }),
+        );
+        const mockRunCommand = jest.fn().mockResolvedValue({
+          stdout: '',
+          stderr: '',
+          exitCode: 0,
+        });
+        const mockRunner: LocalCommandRunner = {
+          runCommand: mockRunCommand,
+          spawnInteractive: jest.fn(),
+        };
+
+        await writeSituationFile({
+          ...baseParams,
+          issues,
+          preparationProcessCheckCommand: template,
+          localCommandRunner: mockRunner,
+        });
+
+        expect(mockRunCommand).toHaveBeenCalledTimes(expectedCalls);
+        expect(
+          mockRunCommand.mock.calls.some(([program]) => program === 'sh'),
+        ).toBe(false);
+        expect(jest.mocked(fs.writeFileSync)).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.stringContaining('"runningPreparation":0'),
+        );
+      },
+    );
+
+    it('falls back to the configured command for 100 issues when the listing fails', async () => {
+      const issues = Array.from({ length: 100 }, (_, index) =>
+        createIssue({
+          status: 'Preparation',
+          url: `https://github.com/example-org/example-repo/issues/${index + 1}`,
+          number: index + 1,
+        }),
+      );
+      const mockRunCommand = jest
+        .fn()
+        .mockImplementation(async (program: string) => ({
+          stdout: '',
+          stderr: 'ps failed',
+          exitCode: program === 'ps' ? 1 : 0,
+        }));
+      const mockRunner: LocalCommandRunner = {
+        runCommand: mockRunCommand,
+        spawnInteractive: jest.fn(),
+      };
+
+      await writeSituationFile({
+        ...baseParams,
+        issues,
+        preparationProcessCheckCommand: 'pgrep -fa "[c]laude-agent.*{URL}"',
+        localCommandRunner: mockRunner,
+      });
+
+      expect(
+        mockRunCommand.mock.calls.filter(([program]) => program === 'sh'),
+      ).toHaveLength(100);
+      expect(jest.mocked(fs.writeFileSync)).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.stringContaining('"runningPreparation":100'),
+      );
+    });
 
     it('sets runningPreparation to 0 when no preparation issues exist', async () => {
       const mockRunCommand = jest.fn();

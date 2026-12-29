@@ -141,7 +141,7 @@ describe('createWorkerProcessSnapshot', () => {
       runner,
     );
 
-    await expect(snapshot.findWorker(ISSUE_URL)).resolves.toBe('notListed');
+    await expect(snapshot.findWorker(ISSUE_URL)).resolves.toBe('notEmulated');
     expect(runner.runCommand.mock.calls).toHaveLength(0);
   });
 
@@ -157,12 +157,12 @@ describe('createWorkerProcessSnapshot', () => {
       runner,
     );
 
-    await expect(snapshot.findWorker(ISSUE_URL)).resolves.toBe('notListed');
+    await expect(snapshot.findWorker(ISSUE_URL)).resolves.toBe('notEmulated');
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
 
-  it('returns notListed when the remote listing fails despite a local aw launcher', async () => {
+  it('returns notEmulated when the remote listing fails despite a local aw launcher', async () => {
     const runner = createRunner({
       [localPsKey]: {
         stdout: `/bin/bash /opt/aw ${ISSUE_URL} general\n`,
@@ -180,7 +180,7 @@ describe('createWorkerProcessSnapshot', () => {
       runner,
     );
 
-    await expect(snapshot.findWorker(ISSUE_URL)).resolves.toBe('notListed');
+    await expect(snapshot.findWorker(ISSUE_URL)).resolves.toBe('notEmulated');
   });
 
   it.each([
@@ -193,7 +193,7 @@ describe('createWorkerProcessSnapshot', () => {
     const runner = createRunner({});
     const snapshot = createWorkerProcessSnapshot(template, runner);
 
-    await expect(snapshot.findWorker(ISSUE_URL)).resolves.toBe('notListed');
+    await expect(snapshot.findWorker(ISSUE_URL)).resolves.toBe('notEmulated');
     expect(runner.runCommand.mock.calls).toHaveLength(0);
   });
 
@@ -208,7 +208,7 @@ describe('createWorkerProcessSnapshot', () => {
       snapshot.findWorker(
         'https://github.com/example-org/example-repo/issues/1?x=1',
       ),
-    ).resolves.toBe('notListed');
+    ).resolves.toBe('notEmulated');
     expect(runner.runCommand.mock.calls).toHaveLength(0);
   });
 
