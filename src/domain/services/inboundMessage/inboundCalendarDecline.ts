@@ -113,4 +113,5 @@ export const calendarDeclineToInboundMessage = (
   ].join('\n'),
   isSentByMailbox: false,
   labelIds: [],
+  origin: 'calendarDecline',
 });
