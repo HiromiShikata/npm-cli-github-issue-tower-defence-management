@@ -41,8 +41,6 @@ const oneMillionContextEndingLine =
   '{"type":"result","is_error":true,"result":"API Error: one million extended context window","api_error_status":429,"terminal_reason":"api_error"}';
 const usageCreditsRequiredEndingLine =
   '{"type":"result","is_error":true,"result":"API Error: Usage credits required for 1M context","api_error_status":429,"terminal_reason":"api_error"}';
-const sessionLimitWithoutHitYourEndingLine =
-  '{"type":"result","is_error":true,"api_error_status":429,"terminal_reason":"api_error","result":"API Error: 429 Session Limit reached for this organization"}';
 const promptTooLongEndingLine =
   '{"type":"result","is_error":true,"terminal_reason":"blocking_limit","result":"Prompt is too long"}';
 const blockingLimitWithOtherResultEndingLine =
@@ -320,7 +318,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         missingAgentNameReported: false,
       });
     expect(classification.turnNotCompleted).toBe(false);
-    expect(streakAfterClassification).toEqual({
+    expect(streakAfterClassification).toMatchObject({
       terminalReason: 'codex_exit_1',
       consecutiveFailureCount: 1,
     });
@@ -423,7 +421,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         missingAgentNameReported: false,
       });
     expect(classification.rateLimitRejected).toBe(false);
-    expect(streakAfterClassification).toEqual({
+    expect(streakAfterClassification).toMatchObject({
       terminalReason: 'codex_exit_1',
       consecutiveFailureCount: 1,
     });
@@ -513,7 +511,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         expect(classification.rateLimitRejected).toBe(true);
         expect(classification.moveToFailedPreparation).toBe(false);
         expect(classification.sessionErrorLine).toBeNull();
-        expect(streakAfterClassification).toEqual({
+        expect(streakAfterClassification).toMatchObject({
           terminalReason: 'api_error',
           consecutiveFailureCount: 2,
         });
@@ -542,7 +540,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         finalTerminalLine: hyphenatedLimitNameEndingLine,
       },
     ])(
-      'counts $label as an ordinary api_error failure instead of a usage-limit ending',
+      'marks $label as rate-limited and never counts it, because api_error_status 429 is not a task failure whatever its text (issue 39440 spec)',
       async ({ finalTerminalLine }) => {
         const { classification, streakAfterClassification } =
           await classifyWorkerSessionEnd({
@@ -552,15 +550,10 @@ describe('WorkerSessionEndClassifyUseCase', () => {
             missingAgentNameReported: false,
           });
 
-        expect(classification.rateLimitRejected).toBe(false);
+        expect(classification.rateLimitRejected).toBe(true);
+        expect(classification.moveToFailedPreparation).toBe(false);
+        expect(streakAfterClassification).toBeNull();
         expect(classification.diagnosticLines).not.toContain(
-          usageLimitEndingDetectedLine,
-        );
-        expect(streakAfterClassification).toEqual({
-          terminalReason: 'api_error',
-          consecutiveFailureCount: 1,
-        });
-        expect(classification.diagnosticLines).toContain(
           consecutiveSameReasonFailureLine('api_error', 1),
         );
       },
@@ -579,7 +572,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
       expect(classification.diagnosticLines).not.toContain(
         usageLimitEndingDetectedLine,
       );
-      expect(streakAfterClassification).toEqual({
+      expect(streakAfterClassification).toMatchObject({
         terminalReason: 'api_error',
         consecutiveFailureCount: 1,
       });
@@ -680,7 +673,11 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         expect(classification.moveToFailedPreparation).toBe(
           expectedMoveToFailedPreparation,
         );
-        expect(streakAfterClassification).toEqual(expectedStreak);
+        expect(streakAfterClassification).toEqual(
+          expectedStreak === null
+            ? null
+            : expect.objectContaining(expectedStreak),
+        );
       },
     );
   });
@@ -738,7 +735,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         expect(classification.rateLimitRejected).toBe(true);
         expect(classification.moveToFailedPreparation).toBe(false);
         expect(classification.sessionErrorLine).toBeNull();
-        expect(streakAfterClassification).toEqual({
+        expect(streakAfterClassification).toMatchObject({
           terminalReason: 'api_error',
           consecutiveFailureCount: 2,
         });
@@ -792,7 +789,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
       expect(classification.diagnosticLines).not.toContain(
         rateLimitRejectionDetectedLine,
       );
-      expect(streakAfterClassification).toEqual({
+      expect(streakAfterClassification).toMatchObject({
         terminalReason: 'api_error',
         consecutiveFailureCount: 2,
       });
@@ -829,15 +826,6 @@ describe('WorkerSessionEndClassifyUseCase', () => {
       },
       {
         label:
-          'the final terminal line itself holds "api_error_status":429 and Session Limit without a hit your limit text',
-        logLines: [
-          rejectedRateLimitEventLine,
-          sessionLimitWithoutHitYourEndingLine,
-        ],
-        expectedTerminalReason: 'api_error',
-      },
-      {
-        label:
           'a non-JSON standard error line holds "api_error_status":429 and SESSION LIMIT',
         logLines: [
           rejectedRateLimitEventLine,
@@ -859,7 +847,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
 
         expect(classification.rateLimitRejected).toBe(false);
         expect(classification.moveToFailedPreparation).toBe(false);
-        expect(streakAfterClassification).toEqual({
+        expect(streakAfterClassification).toMatchObject({
           terminalReason: expectedTerminalReason,
           consecutiveFailureCount: 1,
         });
@@ -1020,7 +1008,11 @@ describe('WorkerSessionEndClassifyUseCase', () => {
             missingAgentNameReported: false,
           });
 
-        expect(streakAfterClassification).toEqual(expectedStreak);
+        expect(streakAfterClassification).toEqual(
+          expectedStreak === null
+            ? null
+            : expect.objectContaining(expectedStreak),
+        );
         expect(classification.diagnosticLines).toContain(
           consecutiveSameReasonFailureLine(
             expectedStreak.terminalReason,
@@ -1052,7 +1044,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
       expect(classification.sessionErrorLine).toBe(
         failedPreparationSessionErrorLine('api_error', 3),
       );
-      expect(streakAfterClassification).toEqual({
+      expect(streakAfterClassification).toMatchObject({
         terminalReason: 'api_error',
         consecutiveFailureCount: 3,
       });
@@ -1074,7 +1066,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         finalTerminalLine: usageCreditsRequiredEndingLine,
       },
     ])(
-      'moves a third consecutive 429 ending with $label to Failed Preparation',
+      'does not count a 429 ending with $label toward Failed Preparation (issue 39440 spec)',
       async ({ finalTerminalLine }) => {
         const { classification, streakAfterClassification } =
           await classifyWorkerSessionEnd({
@@ -1087,14 +1079,12 @@ describe('WorkerSessionEndClassifyUseCase', () => {
             missingAgentNameReported: false,
           });
 
-        expect(classification.moveToFailedPreparation).toBe(true);
-        expect(classification.rateLimitRejected).toBe(false);
-        expect(classification.sessionErrorLine).toBe(
-          failedPreparationSessionErrorLine('api_error', 3),
-        );
-        expect(streakAfterClassification).toEqual({
+        expect(classification.moveToFailedPreparation).toBe(false);
+        expect(classification.rateLimitRejected).toBe(true);
+        expect(classification.sessionErrorLine).toBeNull();
+        expect(streakAfterClassification).toMatchObject({
           terminalReason: 'api_error',
-          consecutiveFailureCount: 3,
+          consecutiveFailureCount: 2,
         });
       },
     );
@@ -1115,7 +1105,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
       expect(classification.sessionErrorLine).toBe(
         failedPreparationSessionErrorLine('api_error', 4),
       );
-      expect(streakAfterClassification).toEqual({
+      expect(streakAfterClassification).toMatchObject({
         terminalReason: 'api_error',
         consecutiveFailureCount: 4,
       });
@@ -1173,7 +1163,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         ).toEqual([false, false, false]);
         expect(
           workerSessionFailureStreakRepository.storedStreakOf(issueUrl),
-        ).toEqual({
+        ).toMatchObject({
           terminalReason: 'api_error',
           consecutiveFailureCount: 3,
         });
@@ -1252,13 +1242,16 @@ describe('WorkerSessionEndClassifyUseCase', () => {
       expect(classification.moveToFailedPreparation).toBe(false);
       expect(
         workerSessionFailureStreakRepository.storedStreakOf(issueUrl),
-      ).toEqual({
+      ).toMatchObject({
         terminalReason: 'api_error',
         consecutiveFailureCount: 1,
       });
       expect(
         workerSessionFailureStreakRepository.storedStreakOf(otherIssueUrl),
-      ).toEqual({ terminalReason: 'api_error', consecutiveFailureCount: 2 });
+      ).toMatchObject({
+        terminalReason: 'api_error',
+        consecutiveFailureCount: 2,
+      });
     });
   });
 
@@ -1486,7 +1479,9 @@ describe('WorkerSessionEndClassifyUseCase', () => {
             missingAgentNameReported: false,
           });
 
-        expect(streakAfterClassification).toEqual(storedStreak);
+        expect(streakAfterClassification).toEqual(
+          storedStreak === null ? null : expect.objectContaining(storedStreak),
+        );
         expect(classification.moveToFailedPreparation).toBe(false);
         expect(classification.sessionErrorLine).toBeNull();
         expect(classification.diagnosticLines).toContain(
@@ -1560,7 +1555,11 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         expect(classification.rateLimitRejected).toBe(false);
         expect(classification.moveToFailedPreparation).toBe(false);
         expect(classification.sessionErrorLine).toBeNull();
-        expect(streakAfterClassification).toEqual(expectedStreak);
+        expect(streakAfterClassification).toEqual(
+          expectedStreak === null
+            ? null
+            : expect.objectContaining(expectedStreak),
+        );
         expect(classification.diagnosticLines).toContain(
           consecutiveSameReasonFailureLine(
             expectedStreak.terminalReason,
@@ -1814,7 +1813,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
       expect(classification.promptTooLongOnResume).toBe(true);
       expect(classification.rateLimitRejected).toBe(false);
       expect(classification.moveToFailedPreparation).toBe(false);
-      expect(streakAfterClassification).toEqual({
+      expect(streakAfterClassification).toMatchObject({
         terminalReason: 'blocking_limit',
         consecutiveFailureCount: 2,
       });
@@ -1843,7 +1842,7 @@ describe('WorkerSessionEndClassifyUseCase', () => {
       expect(classification.sessionErrorLine).toBe(
         failedPreparationSessionErrorLine('blocking_limit', 3),
       );
-      expect(streakAfterClassification).toEqual({
+      expect(streakAfterClassification).toMatchObject({
         terminalReason: 'blocking_limit',
         consecutiveFailureCount: 3,
       });
@@ -2061,7 +2060,10 @@ describe('WorkerSessionEndClassifyUseCase', () => {
       );
       expect(workerSessionFailureStreakRepository.save).toHaveBeenCalledWith(
         issueUrl,
-        { terminalReason: 'api_error', consecutiveFailureCount: 1 },
+        expect.objectContaining({
+          terminalReason: 'api_error',
+          consecutiveFailureCount: 1,
+        }),
       );
       expect(classification.moveToFailedPreparation).toBe(false);
     });
@@ -2185,7 +2187,7 @@ describe('turnNotCompleted (issue 3325)', () => {
     expect(classification.sessionErrorLine).toBe(
       failedPreparationSessionErrorLine('blocking_limit', 3),
     );
-    expect(streakAfterClassification).toEqual({
+    expect(streakAfterClassification).toMatchObject({
       terminalReason: 'blocking_limit',
       consecutiveFailureCount: 3,
     });

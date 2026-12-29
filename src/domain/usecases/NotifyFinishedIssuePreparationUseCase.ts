@@ -59,11 +59,15 @@ import {
   issueReactivationTriggerStartOfTomorrow,
 } from './issueReactivationTriggerIsPending';
 import {
-  countConsecutiveNoReportDispatches,
   DEFAULT_THRESHOLD_FOR_DISPATCH_LOOP,
   NO_REPORT_REDISPATCH_COUNT_PREFIX,
   resolveDispatchRepetition,
 } from './resolveDispatchRepetition';
+import {
+  apiErrorTokenLineOf,
+  lastDispatchEndTokenFingerprintOf,
+  nextDispatchFailureOf,
+} from './countConsecutiveDispatchFailures';
 import { NO_STORY_STORY_NAME } from '../entities/RequiredProjectField';
 import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
 import {
@@ -127,6 +131,9 @@ type NotifyFinishedIssuePreparationParams = {
   projectName?: string | null;
   dispatchStartedAt?: Date | null;
   noWorkerAdmitted?: boolean | null;
+  apiErrorEnded?: boolean | null;
+  readDispatchTokenFingerprint?:
+    ((sessionName: string) => string | null) | null;
 };
 
 const parseOrgRepo = (
@@ -265,6 +272,13 @@ export class NotifyFinishedIssuePreparationUseCase {
       );
       return;
     }
+    const apiErrorTokenLine = apiErrorTokenLineOf(
+      params.apiErrorEnded === true &&
+        params.readDispatchTokenFingerprint &&
+        issue.agent !== null
+        ? params.readDispatchTokenFingerprint(`${issue.url}/${issue.agent}`)
+        : null,
+    );
 
     const statusAtRunStart = issue.status;
 
@@ -306,6 +320,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         awaitingOwnerStatusOption,
         await this.isReactivationTriggerPending(issue, project),
         isTrustedAuthor,
+        apiErrorTokenLine,
       );
       return;
     }
@@ -603,11 +618,54 @@ export class NotifyFinishedIssuePreparationUseCase {
       await this.patchConsoleTab(issue);
       return;
     }
+    const failureContext = {
+      comments,
+      isTrustedAuthor,
+      latestReopenedAt,
+    };
+    const movesToFailedPreparation = async (
+      transitionComment: string,
+      dependOnOpenPullRequests: boolean,
+    ): Promise<void> => {
+      issue.status = FAILED_PREPARATION_STATUS_NAME;
+      await this.issueRepository.update(issue, project);
+      await this.issueRepository.updateStatus(
+        project,
+        issue,
+        failedPreparationStatusOption.id,
+      );
+      await this.patchConsoleTab(issue);
+      if (dependOnOpenPullRequests) {
+        await this.setDependedIssueUrlForAllOpenPRs(
+          issue,
+          params.issueUrl,
+          project,
+        );
+      }
+      await this.createCommentWithDedup(issue, transitionComment);
+      await this.sendWorkflowBlockerNotification(
+        params.issueUrl,
+        params.workflowBlockerResolvedWebhookUrl,
+        project,
+      );
+    };
+
     if (
       params.sessionTerminatedBySignal === true &&
       workflowError === null &&
       lastAgentReport === null
     ) {
+      const interruptedFailure = nextDispatchFailureOf(
+        failureContext,
+        'interrupted',
+      );
+      if (interruptedFailure.count >= params.thresholdForAutoReject) {
+        await movesToFailedPreparation(
+          `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.`,
+          false,
+        );
+        return;
+      }
       issue.status = AWAITING_WORKSPACE_STATUS_NAME;
       await this.issueRepository.update(issue, project);
       await this.issueRepository.updateStatus(
@@ -623,79 +681,36 @@ export class NotifyFinishedIssuePreparationUseCase {
       return;
     }
     if (hasNoReportRejection) {
-      const consecutiveCount = countConsecutiveNoReportDispatches({
-        comments,
-        isTrustedAuthor,
-        latestReopenedAt,
-        agentFieldValue: issue.agent,
-      });
-      const thisDispatchCount = consecutiveCount + 1;
+      const noReportFailure = nextDispatchFailureOf(failureContext, 'noReport');
+      const thisDispatchCount = noReportFailure.count;
       if (thisDispatchCount >= params.thresholdForAutoReject) {
-        issue.status = FAILED_PREPARATION_STATUS_NAME;
-        await this.issueRepository.update(issue, project);
-        await this.issueRepository.updateStatus(
-          project,
-          issue,
-          failedPreparationStatusOption.id,
-        );
-        await this.patchConsoleTab(issue);
-        await this.createCommentWithDedup(
-          issue,
-          `Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT\n\nSession ended without a completion comment for ${thisDispatchCount} consecutive dispatches. Moved to Failed Preparation.`,
-        );
-        await this.sendWorkflowBlockerNotification(
-          params.issueUrl,
-          params.workflowBlockerResolvedWebhookUrl,
-          project,
+        await movesToFailedPreparation(
+          `Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT\n\nSession ended without a completion comment for ${thisDispatchCount} consecutive dispatches. Moved to Failed Preparation.${apiErrorTokenLine}`,
+          false,
         );
         return;
       }
       await this.createCommentWithDedup(
         issue,
-        `${NO_REPORT_REDISPATCH_COUNT_PREFIX}${thisDispatchCount}/${params.thresholdForAutoReject}\n\nNo completion comment was posted. Dispatch ${thisDispatchCount} of ${params.thresholdForAutoReject} before escalation.`,
+        `${NO_REPORT_REDISPATCH_COUNT_PREFIX}${thisDispatchCount}/${params.thresholdForAutoReject}\n\nNo completion comment was posted. Dispatch ${thisDispatchCount} of ${params.thresholdForAutoReject} before escalation.${apiErrorTokenLine}`,
       );
     }
 
-    const lastTargetComments = comments.slice(
-      -params.thresholdForAutoReject * 2,
-    );
+    const rejectedFailure =
+      rejections.length > 0
+        ? nextDispatchFailureOf(failureContext, 'rejected')
+        : null;
+    const rejectionCarryLine =
+      rejectedFailure !== null && rejectedFailure.mergedIntoPrevious
+        ? apiErrorTokenLineOf(lastDispatchEndTokenFingerprintOf(comments))
+        : '';
     if (
-      rejections.length > 0 &&
-      lastTargetComments.filter(
-        (comment) =>
-          stripConsoleElapsedTimeLine(comment.content).startsWith(
-            'Auto Status Check: REJECTED',
-          ) && isTrustedAuthor(comment.author),
-      ).length >= params.thresholdForAutoReject &&
-      !lastTargetComments.some(
-        (comment) =>
-          comment.content
-            .toLowerCase()
-            .includes('failed to pass the check automatically') &&
-          isTrustedAuthor(comment.author),
-      )
+      rejectedFailure !== null &&
+      rejectedFailure.count >= params.thresholdForAutoReject
     ) {
-      issue.status = FAILED_PREPARATION_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
-        project,
-        issue,
-        failedPreparationStatusOption.id,
-      );
-      await this.patchConsoleTab(issue);
-      await this.setDependedIssueUrlForAllOpenPRs(
-        issue,
-        params.issueUrl,
-        project,
-      );
-      await this.createCommentWithDedup(
-        issue,
-        `${rejectionStatusMessage}\n\nFailed to pass the check automatically for ${params.thresholdForAutoReject} times`,
-      );
-      await this.sendWorkflowBlockerNotification(
-        params.issueUrl,
-        params.workflowBlockerResolvedWebhookUrl,
-        project,
+      await movesToFailedPreparation(
+        `${rejectionStatusMessage}\n\nFailed to pass the check automatically for ${params.thresholdForAutoReject} times${rejectionCarryLine}`,
+        true,
       );
       return;
     }
@@ -761,6 +776,17 @@ export class NotifyFinishedIssuePreparationUseCase {
     }
 
     if (repetition.type === 'sessionInterruptedBeforeCompletion') {
+      const interruptedFailure = nextDispatchFailureOf(
+        failureContext,
+        'interrupted',
+      );
+      if (interruptedFailure.count >= params.thresholdForAutoReject) {
+        await movesToFailedPreparation(
+          `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.`,
+          false,
+        );
+        return;
+      }
       if (
         params.sessionTerminatedBySignal === true &&
         workflowError === null &&
@@ -902,7 +928,10 @@ export class NotifyFinishedIssuePreparationUseCase {
       project,
     );
 
-    await this.createCommentWithDedup(issue, rejectionStatusMessage);
+    await this.createCommentWithDedup(
+      issue,
+      `${rejectionStatusMessage}${rejectionCarryLine}`,
+    );
   };
 
   private handleConsecutiveFailureMaxReached = async (
@@ -1005,6 +1034,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     awaitingOwnerStatusOption: { id: string },
     isTriggerPending: boolean,
     isTrustedAuthor: (author: string) => boolean,
+    apiErrorTokenLine: string,
   ): Promise<void> => {
     const comments =
       await this.issueCommentRepository.getCommentsFromIssue(issue);
@@ -1048,7 +1078,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     await this.patchConsoleTab(issue);
     await this.issueCommentRepository.createComment(
       issue,
-      RATE_LIMIT_SESSION_END_MESSAGE,
+      `${RATE_LIMIT_SESSION_END_MESSAGE}${apiErrorTokenLine}`,
     );
   };
 

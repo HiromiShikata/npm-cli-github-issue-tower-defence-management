@@ -43,6 +43,12 @@ import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import { resolveAwaitingOwnerWrite } from './resolveAwaitingOwnerWrite';
 import { ConsoleTabsRepository } from './adapter-interfaces/ConsoleTabsRepository';
 import { patchConsoleTab } from './console/patchConsoleTab';
+import {
+  apiErrorTokenLineOf,
+  lastDispatchEndTokenFingerprintOf,
+  nextDispatchFailureOf,
+} from './countConsecutiveDispatchFailures';
+import { SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE } from './autoStatusCheckComments';
 
 const ORPHANED_PREPARATION_REJECTION_DETAIL = 'ORPHANED_PREPARATION';
 
@@ -212,10 +218,41 @@ export class RevertOrphanedPreparationUseCase {
             params.awLogDirectoryPath ?? null,
           ))
         ) {
+          const interruptedFailure = nextDispatchFailureOf(
+            {
+              comments,
+              isTrustedAuthor: (author: string) =>
+                isAuthorAuthorizedForAutoStatusCheck(
+                  author,
+                  params.allowedIssueAuthors,
+                ),
+              latestReopenedAt,
+            },
+            'interrupted',
+          );
+          if (
+            failedPreparationStatusOption &&
+            interruptedFailure.count >= params.thresholdForAutoReject
+          ) {
+            await this.issueRepository.updateStatus(
+              project,
+              issue,
+              failedPreparationStatusOption.id,
+            );
+            await this.createCommentWithDedup(
+              issue,
+              `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.`,
+            );
+            continue;
+          }
           await this.issueRepository.updateStatus(
             project,
             issue,
             awaitingWorkspaceStatusOption.id,
+          );
+          await this.createCommentWithDedup(
+            issue,
+            SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
           );
           continue;
         }
@@ -407,24 +444,25 @@ export class RevertOrphanedPreparationUseCase {
         }
 
         const rejectionStatusMessage = `Auto Status Check: REJECTED\n- ${ORPHANED_PREPARATION_REJECTION_DETAIL}`;
-        const lastTargetComments = comments.slice(
-          -params.thresholdForAutoReject * 2,
+        const rejectedFailure = nextDispatchFailureOf(
+          {
+            comments,
+            isTrustedAuthor: (author: string) =>
+              isAuthorAuthorizedForAutoStatusCheck(
+                author,
+                params.allowedIssueAuthors,
+              ),
+            latestReopenedAt,
+          },
+          'rejected',
         );
-        const rejectionCommentCount = lastTargetComments.filter((comment) =>
-          stripConsoleElapsedTimeLine(comment.content).startsWith(
-            'Auto Status Check: REJECTED',
-          ),
-        ).length;
-        const alreadyEscalated = lastTargetComments.some((comment) =>
-          comment.content
-            .toLowerCase()
-            .includes('failed to pass the check automatically'),
-        );
+        const rejectionCarryLine = rejectedFailure.mergedIntoPrevious
+          ? apiErrorTokenLineOf(lastDispatchEndTokenFingerprintOf(comments))
+          : '';
 
         if (
           failedPreparationStatusOption &&
-          rejectionCommentCount + 1 >= params.thresholdForAutoReject &&
-          !alreadyEscalated
+          rejectedFailure.count >= params.thresholdForAutoReject
         ) {
           await this.issueRepository.updateStatus(
             project,
@@ -433,7 +471,7 @@ export class RevertOrphanedPreparationUseCase {
           );
           await this.createCommentWithDedup(
             issue,
-            `${rejectionStatusMessage}\n\nFailed to pass the check automatically for ${params.thresholdForAutoReject} times`,
+            `${rejectionStatusMessage}\n\nFailed to pass the check automatically for ${params.thresholdForAutoReject} times${rejectionCarryLine}`,
           );
           continue;
         }
@@ -445,7 +483,7 @@ export class RevertOrphanedPreparationUseCase {
         );
         await this.issueCommentRepository.createComment(
           issue,
-          rejectionStatusMessage,
+          `${rejectionStatusMessage}${rejectionCarryLine}`,
         );
       } catch (error) {
         if (error instanceof StaleProjectItemError) {

@@ -57,6 +57,7 @@ import {
 } from './OauthTokenSelectUseCase';
 import { PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS } from './LiveSessionOauthTokenSelectUseCase';
 import { previousDispatchTokenKeepDecision } from './previousDispatchTokenKeepDecision';
+import { lastDispatchEndTokenFingerprintOf } from './countConsecutiveDispatchFailures';
 import {
   AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED,
   WorkerHostCredentialRejectedError,
@@ -1384,15 +1385,41 @@ export class StartPreparationUseCase {
           `Did not keep previous dispatch token for ${sessionName} (${previousTokenFingerprint}): ${previousTokenDecision.reason}.`,
         );
       }
+      const apiErrorFailedTokens = new Set<string>();
+      if (isClaudeTask && rotationTokens !== null && proxyBaseUrl !== null) {
+        const dispatchEndComments =
+          await this.issueRepository.getIssueOrPullRequestComments(issue.url);
+        const apiErrorFingerprint = lastDispatchEndTokenFingerprintOf(
+          dispatchEndComments.map((comment) => ({
+            author: comment.author,
+            content: comment.body,
+            createdAt: comment.createdAt,
+          })),
+        );
+        if (apiErrorFingerprint !== null) {
+          for (const candidate of selectedTokensWithLimits) {
+            if (
+              this.previousDispatchOauthTokenRepository.fingerprintOfToken(
+                candidate.token,
+              ) === apiErrorFingerprint
+            ) {
+              apiErrorFailedTokens.add(candidate.token);
+            }
+          }
+        }
+      }
+      const previousTokenKeptCandidate =
+        previousTokenDecision?.type === 'keep' &&
+        previousTokenCandidate !== null &&
+        !apiErrorFailedTokens.has(previousTokenCandidate.token)
+          ? previousTokenCandidate
+          : null;
       if (
         (claudeSlotsExhausted || claudeRotationUnavailable) &&
         candidateModelName !== null &&
         candidateModelName !== undefined &&
         modelRuntimeOf(candidateModelName) === 'claude' &&
-        !(
-          previousTokenDecision?.type === 'keep' &&
-          previousTokenCandidate !== null
-        )
+        previousTokenKeptCandidate === null
       ) {
         continue;
       }
@@ -1436,6 +1463,32 @@ export class StartPreparationUseCase {
           this.dispatchHostLoadRepository !== null
         ) {
           failedDispatchTargets.add(dispatchTarget);
+        }
+      }
+      if (
+        apiErrorFailedTokens.size > 0 &&
+        rotationTokens !== null &&
+        proxyBaseUrl !== null
+      ) {
+        const tokenUsableWithoutApiErrorFailure = oauthTokenFillTargetSelect(
+          selectedTokensWithLimits
+            .filter((candidate) => !apiErrorFailedTokens.has(candidate.token))
+            .map((candidate) => ({
+              token: candidate.token,
+              model: candidate.model,
+              sevenDayFreeRatio: candidate.sevenDayFreeRatio,
+              secondsUntilSevenDayReset: candidate.secondsUntilSevenDayReset,
+              remainingConcurrentSlotCount:
+                candidate.limit -
+                (tokenInFlightCounts[candidate.token] ?? 0) -
+                (reservedInThisRunByToken[candidate.token] ?? 0),
+            })),
+        );
+        if (tokenUsableWithoutApiErrorFailure === null) {
+          console.log(
+            `Skipped ${issue.url}: the only usable Claude OAuth token ended this task's previous dispatch in an API error; the task waits for the next cycle.`,
+          );
+          continue;
         }
       }
       try {
@@ -1508,7 +1561,7 @@ export class StartPreparationUseCase {
             '',
         ) === 'claude'
       ) {
-        const tokensDeniedThisAttempt = new Set<string>();
+        const tokensDeniedThisAttempt = new Set<string>(apiErrorFailedTokens);
         const tokenToFillOf = (): {
           token: string;
           model: string;
@@ -1530,14 +1583,14 @@ export class StartPreparationUseCase {
         let reservationFailureReason: string | null = null;
         if (
           previousTokenDecision?.type === 'keep' &&
-          previousTokenCandidate !== null &&
+          previousTokenKeptCandidate !== null &&
           previousTokenFingerprint !== null
         ) {
           let reserved: boolean;
           try {
             reserved =
               await this.claudeTokenUsageRepository.reserveTokenLaunchSlot({
-                token: previousTokenCandidate.token,
+                token: previousTokenKeptCandidate.token,
                 concurrentLimit: previousTokenDecision.concurrentLimit,
                 issueUrl: issue.url,
               });
@@ -1548,7 +1601,7 @@ export class StartPreparationUseCase {
             reserved = false;
           }
           if (reserved) {
-            reservedTokenToFill = previousTokenCandidate;
+            reservedTokenToFill = previousTokenKeptCandidate;
             console.log(
               `Kept previous dispatch token for ${sessionName} (${previousTokenFingerprint}).`,
             );
@@ -1556,7 +1609,7 @@ export class StartPreparationUseCase {
             console.log(
               `Did not keep previous dispatch token for ${sessionName} (${previousTokenFingerprint}): reservation denied.`,
             );
-            tokensDeniedThisAttempt.add(previousTokenCandidate.token);
+            tokensDeniedThisAttempt.add(previousTokenKeptCandidate.token);
           }
         }
         while (reservedTokenToFill === null) {

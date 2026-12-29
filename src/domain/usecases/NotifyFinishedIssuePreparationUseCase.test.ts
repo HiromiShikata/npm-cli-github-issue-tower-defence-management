@@ -1531,7 +1531,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
         url: 'https://github.com/user/repo/issues/1',
       }),
       expect.stringContaining(
-        'Failed to pass the check automatically for 3 times',
+        'Session ended without a completion comment for 4 consecutive dispatches',
       ),
     );
   });
@@ -1602,7 +1602,6 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
     mockIssueRepository.get.mockResolvedValue(issue);
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       createMockComment({ content: 'Auto Status Check: REJECTED - first' }),
-      createMockComment({ content: 'Auto Status Check: REJECTED - second' }),
     ]);
     mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([
       {
@@ -3731,16 +3730,16 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       mockIssueRepository.get.mockResolvedValue(issue);
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
         createMockComment({
+          author: 'attacker',
+          content: 'failed to pass the check automatically',
+        }),
+        createMockComment({
           author: 'trusted-bot',
           content: 'Auto Status Check: REJECTED - first',
         }),
         createMockComment({
           author: 'trusted-bot',
           content: 'Auto Status Check: REJECTED - second',
-        }),
-        createMockComment({
-          author: 'attacker',
-          content: 'failed to pass the check automatically',
         }),
         createMockComment({
           author: 'trusted-bot',
@@ -9157,7 +9156,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
         projectUrl: 'https://github.com/users/user/projects/1',
         issueUrl: 'https://github.com/user/repo/issues/1',
         thresholdForAutoReject: 3,
-        thresholdForDispatchLoop: 3,
+        thresholdForDispatchLoop: 6,
         workflowBlockerResolvedWebhookUrl: null,
         allowedIssueAuthors: ['test-user'],
         sessionEndedWithoutCompletingTurn: true,
@@ -9246,7 +9245,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       );
     });
 
-    it('does not count a signal-terminated session toward Failed Preparation when earlier missing reports already reached the threshold', async () => {
+    it('counts a signal-terminated session as a failure and moves to Failed Preparation when earlier missing reports already reached the threshold (issue 39440 spec)', async () => {
       const issue = createMockIssue({
         url: 'https://github.com/user/repo/issues/1',
         status: 'Preparation',
@@ -9279,12 +9278,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
 
       expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
         mockProject,
-        expect.objectContaining({ status: 'Awaiting Workspace' }),
-        'awaiting-workspace-id',
-      );
-      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
-        expect.anything(),
-        expect.anything(),
+        expect.objectContaining({ status: 'Failed Preparation' }),
         'failed-preparation-id',
       );
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalledWith(

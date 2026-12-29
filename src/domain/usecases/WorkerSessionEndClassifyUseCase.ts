@@ -11,11 +11,16 @@ export type WorkerSessionEndClassifyInput = {
   sessionLogFilePath: string;
   sessionWasResumed: boolean;
   missingAgentNameReported: boolean;
+  // The latest comment that resets the consecutive-failure count (an owner
+  // comment, an accepted progress report, or a move to Failed Preparation).
+  // A streak last counted before this instant starts again from zero.
+  failureStreakBoundaryAt?: Date | null;
 };
 
 export type WorkerSessionEndClassification = {
   moveToFailedPreparation: boolean;
   rateLimitRejected: boolean;
+  apiErrorEnded: boolean;
   promptTooLongOnResume: boolean;
   turnNotCompleted: boolean;
   terminatedBySignal: boolean;
@@ -29,6 +34,7 @@ type WorkerSessionLogEnding = {
   usageLimitEndingFound: boolean;
   rejectedRateLimitEventFound: boolean;
   sessionLimitHttp429Found: boolean;
+  apiErrorStatus429Found: boolean;
   assistantToolCallFound: boolean;
 };
 
@@ -57,6 +63,7 @@ const USAGE_LIMIT_RESULT_TEXT_PATTERN = /hit your [A-Za-z0-9 ]+ limit/;
 const RATE_LIMIT_EVENT_TYPE_TEXT = '"type":"rate_limit_event"';
 const REJECTED_STATUS_TEXT = '"status":"rejected"';
 const HTTP_429_API_ERROR_STATUS_TEXT = '"api_error_status":429';
+const API_ERROR_TERMINAL_REASON = 'api_error';
 const SESSION_LIMIT_TEXT_PATTERN = /session limit/i;
 const TOOL_USE_TYPE_TEXT = '"type":"tool_use"';
 const CODEX_LAUNCH_MARKER = 'Using codex model: ';
@@ -66,6 +73,8 @@ const CODEX_HUMAN_ERROR_LINE_PATTERN = /^(?:ERROR:|Error:|error:)/;
 const CODEX_RATE_LIMIT_TEXT_PATTERN =
   /usage limit|rate limit|rate_limit|(?:^|\s)429(?:\s|$)|"status"\s*:\s*429\b/i;
 
+const API_ERROR_STATUS_429_DETECTED_LINE =
+  'api-error-status-429-detected: consecutive failure counter not incremented';
 const USAGE_LIMIT_ENDING_DETECTED_LINE =
   'usage-limit-ending-detected: consecutive failure counter not incremented';
 const RATE_LIMIT_REJECTION_DETECTED_LINE =
@@ -178,6 +187,7 @@ const workerSessionLogEndingOf = (lines: string[]): WorkerSessionLogEnding => {
         failed && lines.slice(-60).some(isCodexRateLimitLine),
       rejectedRateLimitEventFound: false,
       sessionLimitHttp429Found: false,
+      apiErrorStatus429Found: false,
       assistantToolCallFound: false,
     };
   }
@@ -203,6 +213,9 @@ const workerSessionLogEndingOf = (lines: string[]): WorkerSessionLogEnding => {
         line.includes(HTTP_429_API_ERROR_STATUS_TEXT) &&
         SESSION_LIMIT_TEXT_PATTERN.test(line),
     ),
+    apiErrorStatus429Found:
+      finalTerminalLine !== null &&
+      finalTerminalLine.includes(HTTP_429_API_ERROR_STATUS_TEXT),
     assistantToolCallFound: lines.some(isAssistantToolCallLine),
   };
 };
@@ -218,6 +231,12 @@ const rateLimitRejectionOf = (
     return {
       rateLimitRejected: true,
       diagnosticLines: [USAGE_LIMIT_ENDING_DETECTED_LINE],
+    };
+  }
+  if (logEnding.apiErrorStatus429Found) {
+    return {
+      rateLimitRejected: true,
+      diagnosticLines: [API_ERROR_STATUS_429_DETECTED_LINE],
     };
   }
   if (
@@ -277,6 +296,9 @@ export class WorkerSessionEndClassifyUseCase {
     return {
       moveToFailedPreparation: failureStreakOutcome.moveToFailedPreparation,
       rateLimitRejected: rateLimitRejection.rateLimitRejected,
+      apiErrorEnded:
+        logEnding.terminalReason === API_ERROR_TERMINAL_REASON ||
+        logEnding.apiErrorStatus429Found,
       promptTooLongOnResume:
         input.sessionWasResumed &&
         logEnding.terminalReason === BLOCKING_LIMIT_TERMINAL_REASON &&
@@ -322,8 +344,17 @@ export class WorkerSessionEndClassifyUseCase {
         RATE_LIMIT_REJECTION_DETECTED_LINE,
       ]);
     }
-    const { storedStreak, diagnosticLines: storedStreakFindDiagnosticLines } =
-      await this.failureStreakFind(input.issueUrl);
+    const {
+      storedStreak: foundStreak,
+      diagnosticLines: storedStreakFindDiagnosticLines,
+    } = await this.failureStreakFind(input.issueUrl);
+    const storedStreak =
+      foundStreak !== null &&
+      input.failureStreakBoundaryAt != null &&
+      foundStreak.lastFailureAtEpochMs !== undefined &&
+      foundStreak.lastFailureAtEpochMs < input.failureStreakBoundaryAt.getTime()
+        ? null
+        : foundStreak;
     const countedStreak: WorkerSessionFailureStreak = {
       terminalReason: logEnding.terminalReason,
       consecutiveFailureCount:
@@ -331,6 +362,7 @@ export class WorkerSessionEndClassifyUseCase {
         storedStreak.terminalReason === logEnding.terminalReason
           ? storedStreak.consecutiveFailureCount + 1
           : 1,
+      lastFailureAtEpochMs: Date.now(),
     };
     const countedStreakSaveDiagnosticLines = await this.failureStreakSave(
       input.issueUrl,
