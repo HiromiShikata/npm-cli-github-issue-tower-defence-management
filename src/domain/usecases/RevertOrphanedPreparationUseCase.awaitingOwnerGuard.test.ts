@@ -19,12 +19,37 @@ const project = (): Project =>
       name: 'Status',
       fieldId: 'status-field-id',
       statuses: [
-        { id: AWAITING_WORKSPACE_ID, name: 'Awaiting Workspace', color: 'GRAY', description: '' },
-        { id: 'preparation-id', name: 'Preparation', color: 'YELLOW', description: '' },
-        { id: AWAITING_OWNER_ID, name: 'Awaiting Owner', color: 'GREEN', description: '' },
-        { id: 'failed-preparation-id', name: 'Failed Preparation', color: 'RED', description: '' },
+        {
+          id: AWAITING_WORKSPACE_ID,
+          name: 'Awaiting Workspace',
+          color: 'GRAY',
+          description: '',
+        },
+        {
+          id: 'preparation-id',
+          name: 'Preparation',
+          color: 'YELLOW',
+          description: '',
+        },
+        {
+          id: AWAITING_OWNER_ID,
+          name: 'Awaiting Owner',
+          color: 'GREEN',
+          description: '',
+        },
+        {
+          id: 'failed-preparation-id',
+          name: 'Failed Preparation',
+          color: 'RED',
+          description: '',
+        },
         { id: 'done-id', name: 'Done', color: 'GREEN', description: '' },
-        { id: 'todo-by-human-id', name: 'Todo by human', color: 'GREEN', description: '' },
+        {
+          id: 'todo-by-human-id',
+          name: 'Todo by human',
+          color: 'GREEN',
+          description: '',
+        },
       ],
     },
     nextActionDate: null,
@@ -68,7 +93,11 @@ const issue = (overrides: Partial<Issue> = {}): Issue =>
     ...overrides,
   }) as unknown as Issue;
 
-const comment = (author: string, content: string, createdAt: string): Comment => ({
+const comment = (
+  author: string,
+  content: string,
+  createdAt: string,
+): Comment => ({
   author,
   content,
   createdAt: new Date(createdAt),
@@ -126,11 +155,13 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
       createComment: jest.fn().mockResolvedValue(undefined),
     };
     mockLocalCommandRunner = {
-      runCommand: jest.fn().mockImplementation(async (program: string) =>
-        program === 'ps'
-          ? { stdout: '', stderr: '', exitCode: 0 }
-          : { stdout: '', stderr: '', exitCode: 1 },
-      ),
+      runCommand: jest
+        .fn()
+        .mockImplementation(async (program: string) =>
+          program === 'ps'
+            ? { stdout: '', stderr: '', exitCode: 0 }
+            : { stdout: '', stderr: '', exitCode: 1 },
+        ),
       spawnInteractive: jest.fn(),
     };
     useCase = new RevertOrphanedPreparationUseCase(
@@ -141,20 +172,26 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
     );
   });
 
-  const run = async (candidate: Issue, comments: Comment[], liveStatus: string) => {
+  const run = async (
+    candidate: Issue,
+    comments: Comment[],
+    liveStatus: string,
+  ) => {
     mockIssueRepository.getAllIssues.mockResolvedValue({
       project: mockProject,
       issues: [candidate],
       cacheUsed: false,
     });
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(comments);
-    mockIssueRepository.get.mockResolvedValue(issue({
-      url: candidate.url,
-      status: liveStatus,
-      isClosed: candidate.isClosed,
-      state: candidate.state,
-      stateReason: candidate.stateReason,
-    }));
+    mockIssueRepository.get.mockResolvedValue(
+      issue({
+        url: candidate.url,
+        status: liveStatus,
+        isClosed: candidate.isClosed,
+        state: candidate.state,
+        stateReason: candidate.stateReason,
+      }),
+    );
 
     await useCase.run({
       projectUrl: PROJECT_URL,
@@ -168,32 +205,62 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
   it.each([
     {
       route: 'confirmation hold',
-      candidate: issue({ labels: ['example-agent-label'], agent: 'example-agent' }),
-      comments: [report('{"needOwnerConfirmationOrApproval":true}', '2026-12-29T15:06:07Z'), sendBack('2026-12-29T15:17:16Z')],
+      candidate: issue({
+        labels: ['example-agent-label'],
+        agent: 'example-agent',
+      }),
+      comments: [
+        report(
+          '{"needOwnerConfirmationOrApproval":true}',
+          '2026-12-29T15:06:07Z',
+        ),
+        sendBack('2026-12-29T15:17:16Z'),
+      ],
     },
     {
       route: 'advanceToQualityCheck',
       candidate: issue(),
-      comments: [report('{}', '2026-12-29T15:06:07Z'), sendBack('2026-12-29T15:17:16Z')],
+      comments: [
+        report('{}', '2026-12-29T15:06:07Z'),
+        sendBack('2026-12-29T15:17:16Z'),
+      ],
     },
     {
       route: 'advanceClosedIssueToQualityCheck',
-      candidate: issue({ isClosed: true, state: 'CLOSED', stateReason: 'COMPLETED' }),
-      comments: [report('{}', '2026-12-29T15:06:07Z'), sendBack('2026-12-29T15:17:16Z')],
+      candidate: issue({
+        isClosed: true,
+        state: 'CLOSED',
+        stateReason: 'COMPLETED',
+      }),
+      comments: [
+        report('{}', '2026-12-29T15:06:07Z'),
+        sendBack('2026-12-29T15:17:16Z'),
+      ],
     },
-  ])('keeps Awaiting Workspace for $route after a trusted send-back', async ({ candidate, comments }) => {
-    await run(candidate, comments, 'Preparation');
+  ])(
+    'keeps Awaiting Workspace for $route after a trusted send-back',
+    async ({ candidate, comments }) => {
+      await run(candidate, comments, 'Preparation');
 
-    expect(mockIssueRepository.updateStatus.mock.calls.map((call) => call[2])).toEqual([
-      AWAITING_WORKSPACE_ID,
-    ]);
-  });
+      expect(
+        mockIssueRepository.updateStatus.mock.calls.map((call) => call[2]),
+      ).toEqual([AWAITING_WORKSPACE_ID]);
+    },
+  );
 
   it.each([
     {
       route: 'confirmation hold',
-      candidate: issue({ labels: ['example-agent-label'], agent: 'example-agent' }),
-      comments: [report('{"needOwnerConfirmationOrApproval":true}', '2026-12-29T15:06:07Z')],
+      candidate: issue({
+        labels: ['example-agent-label'],
+        agent: 'example-agent',
+      }),
+      comments: [
+        report(
+          '{"needOwnerConfirmationOrApproval":true}',
+          '2026-12-29T15:06:07Z',
+        ),
+      ],
     },
     {
       route: 'advanceToQualityCheck',
@@ -202,29 +269,60 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
     },
     {
       route: 'advanceClosedIssueToQualityCheck',
-      candidate: issue({ isClosed: true, state: 'CLOSED', stateReason: 'COMPLETED' }),
+      candidate: issue({
+        isClosed: true,
+        state: 'CLOSED',
+        stateReason: 'COMPLETED',
+      }),
       comments: [report('{}', '2026-12-29T15:06:07Z')],
     },
-  ])('does not write $route after the live Status changed', async ({ candidate, comments }) => {
-    await run(candidate, comments, 'Awaiting Workspace');
+  ])(
+    'does not write $route after the live Status changed',
+    async ({ candidate, comments }) => {
+      await run(candidate, comments, 'Awaiting Workspace');
 
-    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
-    expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
-  });
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+    },
+  );
 
   it('does not count progress before the report, untrusted authors, bots, notifications, or elapsed-time comments as a send-back', async () => {
     const candidate = issue();
-    await run(candidate, [
-      comment(TRUSTED_LOGIN, 'Progress without a result.', '2026-12-29T15:05:00Z'),
-      report('{}', '2026-12-29T15:06:07Z'),
-      comment('untrusted-user', 'Please revise this.', '2026-12-29T15:17:16Z'),
-      comment(`${TRUSTED_LOGIN}[bot]`, 'Please revise this.', '2026-12-29T15:18:00Z'),
-      comment('bot', 'Auto Status Check: REJECTED\n- ORPHANED_PREPARATION', '2026-12-29T15:19:00Z'),
-      comment('bot', 'Elapsed time: 00:10', '2026-12-29T15:20:00Z'),
-    ], 'Preparation');
+    await run(
+      candidate,
+      [
+        comment(
+          TRUSTED_LOGIN,
+          'Progress without a result.',
+          '2026-12-29T15:05:00Z',
+        ),
+        report('{}', '2026-12-29T15:06:07Z'),
+        comment(
+          'untrusted-user',
+          'Please revise this.',
+          '2026-12-29T15:17:16Z',
+        ),
+        comment(
+          `${TRUSTED_LOGIN}[bot]`,
+          'Please revise this.',
+          '2026-12-29T15:18:00Z',
+        ),
+        comment(
+          TRUSTED_LOGIN,
+          'Auto Status Check: REJECTED\n- ORPHANED_PREPARATION',
+          '2026-12-29T15:19:00Z',
+        ),
+        comment(
+          TRUSTED_LOGIN,
+          '{"openedToActionMs":1,"action":"ok"}<!-- tdpm-console-elapsed-time -->',
+          '2026-12-29T15:20:00Z',
+        ),
+      ],
+      'Preparation',
+    );
 
-    expect(mockIssueRepository.updateStatus.mock.calls.map((call) => call[2])).toEqual([
-      AWAITING_OWNER_ID,
-    ]);
+    expect(
+      mockIssueRepository.updateStatus.mock.calls.map((call) => call[2]),
+    ).toEqual([AWAITING_OWNER_ID]);
   });
 });

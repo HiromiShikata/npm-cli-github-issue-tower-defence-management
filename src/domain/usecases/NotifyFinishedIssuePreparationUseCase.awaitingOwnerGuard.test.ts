@@ -334,7 +334,10 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     ]);
     mockIssueRepository.get
       .mockResolvedValueOnce(createMockIssue())
-      .mockResolvedValueOnce(createMockIssue({ status: 'Awaiting Workspace' }));
+      .mockResolvedValueOnce({
+        ...createMockIssue(),
+        status: 'Awaiting Workspace',
+      });
 
     await runFinish();
 
@@ -373,7 +376,10 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     ]);
     mockIssueRepository.get
       .mockResolvedValueOnce(createMockIssue())
-      .mockResolvedValueOnce(createMockIssue({ status: 'Awaiting Workspace' }));
+      .mockResolvedValueOnce({
+        ...createMockIssue(),
+        status: 'Awaiting Workspace',
+      });
 
     await runFinish();
 
@@ -387,9 +393,21 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
       comment(OWNER, 'Progress without a result.', '2026-12-29T15:05:00Z'),
       agentReport(),
       comment('untrusted-user', 'Please revise this.', '2026-12-29T09:00:00Z'),
-      comment('trusted-agent[bot]', 'Please revise this.', '2026-12-29T09:01:00Z'),
-      comment('bot', SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE, '2026-12-29T09:02:00Z'),
-      comment('bot', 'Elapsed time: 00:10', '2026-12-29T09:03:00Z'),
+      comment(
+        'trusted-agent[bot]',
+        'Please revise this.',
+        '2026-12-29T09:01:00Z',
+      ),
+      comment(
+        OWNER,
+        SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+        '2026-12-29T09:02:00Z',
+      ),
+      comment(
+        OWNER,
+        '{"openedToActionMs":1,"action":"ok"}<!-- tdpm-console-elapsed-time -->',
+        '2026-12-29T09:03:00Z',
+      ),
     ]);
     mockIssueRepository.get.mockResolvedValue(createMockIssue());
 
