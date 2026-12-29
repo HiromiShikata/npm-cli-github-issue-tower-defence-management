@@ -1338,54 +1338,78 @@ describe('work-need gate: call notice recorded on the open task of the caller', 
 });
 
 describe('work-need gate: notification platform sender is not a counterparty key', () => {
-  it('ignores a no-work call notice when only the platform name or address matches an open task', async () => {
-    const fakes = fakesWith({
-      text: '{"workNeeded":false,"duty":"none","reason":"No work","category":"ignore"}',
-      inputTokens: 1,
-      outputTokens: 1,
-    });
-    fakes.mention.mockImplementation(async (_scope, text) =>
-      text === 'Platform Notification Center' ||
-      text === 'notification@platform.example'
-        ? [task]
-        : [],
-    );
-    fakes.recordingSender.mockResolvedValue([]);
-    const result = await useCaseWith(fakes, true).execute({
-      project,
-      triageModel: 'claude-haiku-5-5',
-      criteriaText: 'criteria',
-      messages: [
-        {
-          ...message('m1'),
-          senderAddress: 'notification@platform.example',
-          senderDisplayName: 'Platform Notification Center',
-          subject: '(08000000002)さんから着信',
-          body: '(08000000002)さんから着信がありました。',
-        },
+  it.each([
+    {
+      name: 'a configured notification platform domain',
+      senderAddress: 'notification@platform.example',
+      senderDisplayName: 'Platform Notification Center',
+      notificationPlatformDomains: ['platform.example'],
+      matchingTerms: [
+        'Platform Notification Center',
+        'notification@platform.example',
       ],
-      reserveNewTask: () => true,
-      counterpartyKeyRules: {
-        ...inboundCounterpartyKeyRulesTestFixture,
-        notificationPlatformDomains: ['platform.example'],
-      },
-    });
-    expect(fakes.comment).not.toHaveBeenCalled();
-    expect(fakes.recordingSender).not.toHaveBeenCalled();
-    expect(fakes.mention).not.toHaveBeenCalledWith(
-      expect.anything(),
-      'Platform Notification Center',
-      expect.anything(),
-    );
-    expect(fakes.mention).not.toHaveBeenCalledWith(
-      expect.anything(),
-      'notification@platform.example',
-      expect.anything(),
-    );
-    expect(result.outcomes).toEqual([
-      { messageKey: 'gmail:m1', outcome: 'ignored' },
-    ]);
-  });
+    },
+    {
+      name: 'a built-in notification platform domain',
+      senderAddress: 'notification@github.com',
+      senderDisplayName: 'Fictional Updates Center',
+      matchingTerms: ['Fictional Updates Center', 'notification@github.com'],
+    },
+  ])(
+    'ignores a no-work call notice from $name when only the platform name or address matches an open task',
+    async ({
+      senderAddress,
+      senderDisplayName,
+      notificationPlatformDomains,
+      matchingTerms,
+    }) => {
+      const fakes = fakesWith({
+        text: '{"workNeeded":false,"duty":"none","reason":"No work","category":"ignore"}',
+        inputTokens: 1,
+        outputTokens: 1,
+      });
+      fakes.mention.mockImplementation(async (_scope, text) =>
+        matchingTerms.includes(text) ? [task] : [],
+      );
+      fakes.recordingSender.mockResolvedValue([]);
+      const result = await useCaseWith(fakes, true).execute({
+        project,
+        triageModel: 'claude-haiku-5-5',
+        criteriaText: 'criteria',
+        messages: [
+          {
+            ...message('m1'),
+            senderAddress,
+            senderDisplayName,
+            subject: '(08000000002)さんから着信',
+            body: '(08000000002)さんから着信がありました。',
+          },
+        ],
+        reserveNewTask: () => true,
+        counterpartyKeyRules: {
+          ...inboundCounterpartyKeyRulesTestFixture,
+          ...(notificationPlatformDomains === undefined
+            ? {}
+            : { notificationPlatformDomains }),
+        },
+      });
+      expect(fakes.comment).not.toHaveBeenCalled();
+      expect(fakes.recordingSender).not.toHaveBeenCalled();
+      expect(fakes.mention).not.toHaveBeenCalledWith(
+        expect.anything(),
+        senderDisplayName,
+        expect.anything(),
+      );
+      expect(fakes.mention).not.toHaveBeenCalledWith(
+        expect.anything(),
+        senderAddress,
+        expect.anything(),
+      );
+      expect(result.outcomes).toEqual([
+        { messageKey: 'gmail:m1', outcome: 'ignored' },
+      ]);
+    },
+  );
 });
 
 describe('work-need gate: owner-domain sender identity is not a counterparty key', () => {
