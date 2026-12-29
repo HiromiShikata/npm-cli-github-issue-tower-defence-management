@@ -51,6 +51,7 @@ jobs:
         run: npm run build:console-ui && node scripts/copyConsoleUiDist.mjs
 
       - name: Typecheck backend and tests
+        if: matrix.shard == 1
         run: npm run typecheck:backend
 
       - name: Run tests

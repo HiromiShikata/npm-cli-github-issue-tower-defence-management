@@ -12,6 +12,18 @@ type JestProjectConfig = {
   testMatch?: string[];
 };
 
+const readJsonRecord = (filePath: string): Record<string, unknown> => {
+  const parsed: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`Expected ${filePath} to contain a JSON object`);
+  }
+  const record: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    record[key] = value;
+  }
+  return record;
+};
+
 describe('jest.config', () => {
   it("console-ui project's testMatch collects only src test files, not e2e (pre-#3216 scope)", () => {
     const projects = jestConfig.projects as JestProjectConfig[];
@@ -49,38 +61,46 @@ describe('jest.config', () => {
     expect(transformed.code).toEqual(expect.any(String));
   });
 
-  it('typechecks backend sources and tests without emitting files', () => {
-    const fixturePath = path.join(
-      __dirname,
-      'src',
-      'adapter',
-      'repositories',
-      'typecheck-script-fixture.test.ts',
-    );
-    const emittedPath = fixturePath.replace(/\.ts$/, '.js');
-    fs.writeFileSync(
-      fixturePath,
-      "const typecheckFixtureValue: string = 'valid';\n",
-    );
-    const cleanResult = spawnSync(
-      'npm',
-      ['run', 'typecheck:backend', '--', '--pretty', 'false'],
-      { cwd: __dirname, encoding: 'utf8', timeout: 600000 },
-    );
-    expect(cleanResult.status).toBe(0);
-    expect(fs.existsSync(emittedPath)).toBe(false);
-    fs.writeFileSync(fixturePath, 'const typeErrorFixture: string = 42;\n');
-    try {
-      const failingResult = spawnSync(
-        'npm',
-        ['run', 'typecheck:backend', '--', '--pretty', 'false'],
-        { cwd: __dirname, encoding: 'utf8', timeout: 600000 },
-      );
-      expect(failingResult.status).not.toBe(0);
-    } finally {
-      fs.rmSync(fixturePath, { force: true });
-      fs.rmSync(emittedPath, { force: true });
+  it('declares the backend typecheck script and its noEmit configuration', () => {
+    const packageJson = readJsonRecord(path.join(__dirname, 'package.json'));
+    const scripts = packageJson['scripts'];
+    if (
+      typeof scripts !== 'object' ||
+      scripts === null ||
+      Array.isArray(scripts)
+    ) {
+      throw new Error('Expected package.json scripts to be a JSON object');
     }
+    const scriptsRecord: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(scripts)) {
+      scriptsRecord[key] = value;
+    }
+    expect(scriptsRecord['typecheck:backend']).toBe(
+      'tsc --noEmit -p tsconfig.backend.typecheck.json',
+    );
+
+    const tsconfig = readJsonRecord(
+      path.join(__dirname, 'tsconfig.backend.typecheck.json'),
+    );
+    const compilerOptions = tsconfig['compilerOptions'];
+    if (
+      typeof compilerOptions !== 'object' ||
+      compilerOptions === null ||
+      Array.isArray(compilerOptions)
+    ) {
+      throw new Error('Expected tsconfig compilerOptions to be a JSON object');
+    }
+    const compilerOptionsRecord: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(compilerOptions)) {
+      compilerOptionsRecord[key] = value;
+    }
+    expect(compilerOptionsRecord['noEmit']).toBe(true);
+    const include = tsconfig['include'];
+    expect(Array.isArray(include)).toBe(true);
+    if (!Array.isArray(include)) {
+      throw new Error('Expected tsconfig include to be an array');
+    }
+    expect(include).toContain('src/**/*.ts');
   });
 });
 

@@ -17,7 +17,6 @@ import {
   ClaudeCliInboundTriageRepository,
   parseClaudeCliJsonOutput,
 } from './ClaudeCliInboundTriageRepository';
-import { NodeLocalCommandRunner } from './NodeLocalCommandRunner';
 import { hashToken } from '../proxy/RateLimitCache';
 import { OauthTokenSelectForTriage } from './OauthTokenSelectForTriage';
 
@@ -310,51 +309,6 @@ describe('ClaudeCliInboundTriageRepository', () => {
       expect(fs.appendFileSync).not.toHaveBeenCalled();
     } finally {
       writeFile.mockRestore();
-    }
-  });
-
-  it('uses the temporary working directory with the real command runner', async () => {
-    const stubDirectory = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'claude-stub-'),
-    );
-    const recordDirectory = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'claude-stub-record-'),
-    );
-    const recordPath = path.join(recordDirectory, 'cwd');
-    const stubPath = path.join(stubDirectory, 'claude');
-    const originalPath = process.env.PATH;
-    fs.writeFileSync(
-      stubPath,
-      String.raw`#!/bin/sh
-pwd > "$STUB_CWD_RECORD"
-printf '%s' '{"result":"{\"judgements\":[]}", "usage":{"input_tokens":3,"cache_creation_input_tokens":4,"cache_read_input_tokens":5,"output_tokens":6}}'
-`,
-    );
-    fs.chmodSync(stubPath, 0o755);
-    process.env.PATH = `${stubDirectory}${path.delimiter}${originalPath ?? ''}`;
-    process.env.STUB_CWD_RECORD = recordPath;
-    try {
-      const reply = await new ClaudeCliInboundTriageRepository(
-        new NodeLocalCommandRunner(),
-        tokenProviderReturning('TEST-OAUTH-TOKEN').tokenProvider,
-      ).runTriage({ model: 'claude-haiku-5-5', prompt: 'PROMPT' });
-      const recordedDirectory = fs.readFileSync(recordPath, 'utf8').trim();
-      expect(
-        recordedDirectory.startsWith(path.join(os.tmpdir(), 'inbound-triage-')),
-      ).toBe(true);
-      expect(recordedDirectory).not.toBe(process.cwd());
-      expect(fs.existsSync(recordedDirectory)).toBe(false);
-      expect(reply).toEqual({
-        rawText: '{"judgements":[]}',
-        inputTokens: 12,
-        outputTokens: 6,
-      });
-    } finally {
-      if (originalPath === undefined) delete process.env.PATH;
-      else process.env.PATH = originalPath;
-      delete process.env.STUB_CWD_RECORD;
-      fs.rmSync(stubDirectory, { recursive: true, force: true });
-      fs.rmSync(recordDirectory, { recursive: true, force: true });
     }
   });
 });

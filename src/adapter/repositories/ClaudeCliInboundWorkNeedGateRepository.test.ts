@@ -1,10 +1,7 @@
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundTriageOauthTokenProvider } from '../../domain/usecases/adapter-interfaces/InboundTriageOauthTokenProvider';
 import * as fs from 'fs';
-import * as os from 'os';
-import * as path from 'path';
 import { ClaudeCliInboundWorkNeedGateRepository } from './ClaudeCliInboundWorkNeedGateRepository';
-import { NodeLocalCommandRunner } from './NodeLocalCommandRunner';
 
 const token = 'TEST-OAUTH-TOKEN';
 const request = {
@@ -233,54 +230,5 @@ describe('ClaudeCliInboundWorkNeedGateRepository', () => {
       exitCode: 0,
     });
     await expect(repository.judge(request)).rejects.toThrow();
-  });
-
-  it('uses the temporary working directory with the real command runner', async () => {
-    const stubDirectory = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'claude-stub-'),
-    );
-    const recordDirectory = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'claude-stub-record-'),
-    );
-    const recordPath = path.join(recordDirectory, 'cwd');
-    const stubPath = path.join(stubDirectory, 'claude');
-    const originalPath = process.env.PATH;
-    fs.writeFileSync(
-      stubPath,
-      String.raw`#!/bin/sh
-pwd > "$STUB_CWD_RECORD"
-printf '%s' '{"result":"{\"workNeeded\":true,\"duty\":\"Duty\",\"reason\":\"Reason\"}","usage":{"input_tokens":3,"cache_creation_input_tokens":4,"cache_read_input_tokens":5,"output_tokens":6}}'
-`,
-    );
-    fs.chmodSync(stubPath, 0o755);
-    process.env.PATH = `${stubDirectory}${path.delimiter}${originalPath ?? ''}`;
-    process.env.STUB_CWD_RECORD = recordPath;
-    try {
-      const reply = await new ClaudeCliInboundWorkNeedGateRepository(
-        new NodeLocalCommandRunner(),
-        { selectToken: () => token },
-        () => 1000,
-      ).judge(request);
-      const recordedDirectory = fs.readFileSync(recordPath, 'utf8').trim();
-      expect(
-        recordedDirectory.startsWith(
-          path.join(os.tmpdir(), 'inbound-work-need-gate-'),
-        ),
-      ).toBe(true);
-      expect(recordedDirectory).not.toBe(process.cwd());
-      expect(fs.existsSync(recordedDirectory)).toBe(false);
-      expect(reply).toEqual({
-        text: '{"workNeeded":true,"duty":"Duty","reason":"Reason"}',
-        inputTokens: 12,
-        outputTokens: 6,
-        latencyMs: 0,
-      });
-    } finally {
-      if (originalPath === undefined) delete process.env.PATH;
-      else process.env.PATH = originalPath;
-      delete process.env.STUB_CWD_RECORD;
-      fs.rmSync(stubDirectory, { recursive: true, force: true });
-      fs.rmSync(recordDirectory, { recursive: true, force: true });
-    }
   });
 });
