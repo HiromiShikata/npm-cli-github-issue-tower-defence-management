@@ -143,7 +143,6 @@ import {
   counterpartyRecordOwnerIssueUrls,
   isBulkSenderMessage,
   isRoleSenderAddress,
-  type CounterpartyKey,
   type CounterpartyRecordTask,
 } from '../services/inboundMessage/inboundCounterpartyKey';
 import {
@@ -1882,20 +1881,11 @@ export class ProcessInboundMessagesUseCase {
           (identifier) => task.body?.includes(identifier) === true,
         ),
     );
-    const counterpartyKeys: CounterpartyKey[] =
-      counterpartyKeysOfInboundMessage(
-        message,
-        ownMailboxDomains,
-        counterpartyKeyRules,
-      );
-    if (message.channel === 'chat' && !message.isSentByMailbox) {
-      const senderMatch = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/);
-      if (senderMatch !== null)
-        counterpartyKeys.push({
-          kind: 'emailDomain',
-          value: senderMatch[1].toLowerCase(),
-        });
-    }
+    const counterpartyKeys = counterpartyKeysOfInboundMessage(
+      message,
+      ownMailboxDomains,
+      counterpartyKeyRules,
+    );
     const counterpartyTasks: CounterpartyRecordTask[] =
       counterpartyKeys.length > 0 &&
       this.dependencies.taskRepository
@@ -1939,24 +1929,9 @@ export class ProcessInboundMessagesUseCase {
       recordedCounterpartyTasks.filter(
         (task) => !storyCounterpartyUrlsToExclude.has(task.issueUrl),
       );
-    const chatCounterpartyOwnerUrls =
-      message.channel === 'chat'
-        ? ownerSelectableRecordedCounterpartyTasks
-            .filter((task) =>
-              task.recordedCounterpartyKeys?.some((record) =>
-                counterpartyKeys.some(
-                  (key) =>
-                    key.kind === record.key.kind &&
-                    key.value === record.key.value,
-                ),
-              ),
-            )
-            .map((task) => task.issueUrl)
-        : [];
     const counterpartyOwnerUrls = [
       ...new Set([
         ...unrecordedCounterpartyUrls,
-        ...chatCounterpartyOwnerUrls,
         ...counterpartyRecordOwnerIssueUrls(
           message,
           ownerSelectableRecordedCounterpartyTasks,
@@ -3031,6 +3006,12 @@ export class ProcessInboundMessagesUseCase {
             issueUrl: threadTaskUrl,
             category: 'record',
           });
+        await input.onBeforeProcessedMark?.(
+          messageKey,
+          outcomesOfMessage(outcomes, messageKey),
+        );
+        await state.markProcessed([messageKey]);
+        notifyMessageSucceeded(messageKey);
         continue;
       }
       if (
@@ -3050,6 +3031,12 @@ export class ProcessInboundMessagesUseCase {
           issueUrl: threadTaskUrl,
           createdTask: false,
         });
+        await input.onBeforeProcessedMark?.(
+          messageKey,
+          outcomesOfMessage(outcomes, messageKey),
+        );
+        await state.markProcessed([messageKey]);
+        notifyMessageSucceeded(messageKey);
         continue;
       }
       await this.settleWithoutJudgement(

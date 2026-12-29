@@ -2184,40 +2184,22 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       `labels[]=${label}`,
     ]);
     const issueBodyParts = inboundTaskBodyPartsOf(input.body);
-    const usesLegacyMultipartCreation = issueBodyParts.length > 1;
     const bodyFilePath = temporaryBodyFileOf(issueBodyParts[0]);
     let result: Awaited<ReturnType<LocalCommandRunner['runCommand']>>;
     try {
-      result = await this.commandRunner.runCommand(
-        'gh',
-        usesLegacyMultipartCreation
-          ? [
-              'issue',
-              'create',
-              '-R',
-              input.taskRepository,
-              '--title',
-              input.title,
-              '--body-file',
-              bodyFilePath,
-              '--assignee',
-              this.assigneeLogin,
-              ...input.labelNames.flatMap((label) => ['--label', label]),
-            ]
-          : [
-              'api',
-              '-X',
-              'POST',
-              `repos/${input.taskRepository}/issues`,
-              '-f',
-              `title=${input.title}`,
-              '-F',
-              `body=@${bodyFilePath}`,
-              '-f',
-              `assignees[]=${this.assigneeLogin}`,
-              ...labelArgs,
-            ],
-      );
+      result = await this.commandRunner.runCommand('gh', [
+        'api',
+        '-X',
+        'POST',
+        `repos/${input.taskRepository}/issues`,
+        '-f',
+        `title=${input.title}`,
+        '-F',
+        `body=@${bodyFilePath}`,
+        '-f',
+        `assignees[]=${this.assigneeLogin}`,
+        ...labelArgs,
+      ]);
     } finally {
       removeTemporaryBodyFile(bodyFilePath);
     }
@@ -2227,73 +2209,6 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       throw new Error(failureMessageOf('gh issue create', result));
     }
     const responseContent = result.stdout.trim();
-    if (usesLegacyMultipartCreation) {
-      const issueUrl = responseContent.split('\n').pop() ?? '';
-      try {
-        issueRepositoryAndNumberOf(issueUrl);
-      } catch (error) {
-        throw new Error(
-          `gh issue create returned an unexpected issue URL ${issueUrl}: ${String(error)}`,
-          { cause: error },
-        );
-      }
-      for (const bodyPart of issueBodyParts.slice(1))
-        await this.commentOnTask(issueUrl, bodyPart);
-      this.recentOpenIssueItemsCache.delete(input.taskRepository);
-      return { issueUrl, title: input.title };
-    }
-    try {
-      issueRepositoryAndNumberOf(responseContent);
-      for (const bodyPart of issueBodyParts.slice(1))
-        await this.commentOnTask(responseContent, bodyPart);
-      this.recentOpenIssueItemsCache.delete(input.taskRepository);
-      return { issueUrl: responseContent, title: input.title };
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        !error.message.startsWith('issue URL must be')
-      )
-        throw error;
-    }
-    if (
-      responseContent.includes('"total_count"') &&
-      responseContent.includes('"items"')
-    ) {
-      const legacyBodyFilePath = temporaryBodyFileOf(issueBodyParts[0]);
-      let legacyResult: Awaited<ReturnType<LocalCommandRunner['runCommand']>>;
-      try {
-        legacyResult = await this.commandRunner.runCommand('gh', [
-          'issue',
-          'create',
-          '-R',
-          input.taskRepository,
-          '--title',
-          input.title,
-          '--body-file',
-          legacyBodyFilePath,
-          '--assignee',
-          this.assigneeLogin,
-          ...input.labelNames.flatMap((label) => ['--label', label]),
-        ]);
-      } finally {
-        removeTemporaryBodyFile(legacyBodyFilePath);
-      }
-      if (legacyResult.exitCode !== 0)
-        throw new Error(failureMessageOf('gh issue create', legacyResult));
-      const issueUrl = legacyResult.stdout.trim().split('\n').pop() ?? '';
-      try {
-        issueRepositoryAndNumberOf(issueUrl);
-      } catch (error) {
-        throw new Error(
-          `gh issue create returned an unexpected issue URL ${issueUrl}: ${String(error)}`,
-          { cause: error },
-        );
-      }
-      for (const bodyPart of issueBodyParts.slice(1))
-        await this.commentOnTask(issueUrl, bodyPart);
-      this.recentOpenIssueItemsCache.delete(input.taskRepository);
-      return { issueUrl, title: input.title };
-    }
     let response: unknown;
     try {
       response = JSON.parse(responseContent);
@@ -2319,13 +2234,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       issueRepositoryAndNumberOf(issueUrl);
     } catch (error) {
       throw new Error(
-        `gh issue create returned an unexpected issue URL ${issueUrl}: ${String(error)}`,
+        `gh issue create returned an unexpected response: ${responseContent}; ${String(error)}`,
         { cause: error },
       );
     }
     for (const bodyPart of issueBodyParts.slice(1))
       await this.commentOnTask(issueUrl, bodyPart);
-    this.recentOpenIssueItemsCache.clear();
+    this.recentOpenIssueItemsCache.delete(input.taskRepository);
     return { issueUrl, title: input.title };
   }
 }
