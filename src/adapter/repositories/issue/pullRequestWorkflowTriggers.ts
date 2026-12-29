@@ -15,7 +15,7 @@ const escapeRegularExpressionCharacter = (character: string): string =>
   /[\\^$.*+?()[\]{}|]/.test(character) ? `\\${character}` : character;
 
 const globPatternToRegularExpression = (pattern: string): RegExp | null => {
-  if (pattern.startsWith('./')) return null;
+  if (pattern.startsWith('./')) return /^(?!)$/;
   let expression = '^';
   for (let index = 0; index < pattern.length; index += 1) {
     const character = pattern[index];
