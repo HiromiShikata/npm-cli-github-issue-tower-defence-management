@@ -115,9 +115,7 @@ const fullPrsResponse = (revision: number): ConsoleListsResponse => ({
   },
 });
 
-const itemIds = (
-  snapshot: { items: unknown[] } | null | undefined,
-): string[] =>
+const itemIds = (snapshot: { items: unknown[] } | null | undefined): string[] =>
   (snapshot?.items ?? []).map(
     (item) => (item as { projectItemId: string }).projectItemId,
   );
@@ -190,9 +188,11 @@ describe('useConsoleTabData stream frames on the open page', () => {
     act(() => {
       streams.opened[0]?.push(
         patchFrame(
-          prsDelta(2, ['item-1', 'item-2', 'item-3'], [
-            { id: 'item-3', title: 'Title item-3' },
-          ]),
+          prsDelta(
+            2,
+            ['item-1', 'item-2', 'item-3'],
+            [{ id: 'item-3', title: 'Title item-3' }],
+          ),
         ),
       );
     });
@@ -266,9 +266,7 @@ describe('useConsoleTabData stream frames on the open page', () => {
     await waitFor(() => expect(streams.opened).toHaveLength(1), {
       timeout: 3000,
     });
-    expect(streams.opened[0]?.url).toBe(
-      '/projects/acme/lists/stream?since=1',
-    );
+    expect(streams.opened[0]?.url).toBe('/projects/acme/lists/stream?since=1');
 
     act(() => {
       streams.opened[0]?.push(patchFrame(prsDelta(2, ['item-2'], [])));
