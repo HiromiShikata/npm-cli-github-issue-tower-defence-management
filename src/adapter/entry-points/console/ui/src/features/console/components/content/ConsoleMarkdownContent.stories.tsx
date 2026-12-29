@@ -36,6 +36,28 @@ export const WithCodeFence: Story = {
   args: { body: consoleCodeFenceBodyFixture },
 };
 
+export const WithDiffCodeBlocks: Story = {
+  args: {
+    body: [
+      '- Sample item with an indented diff inside the list item',
+      '  ```diff',
+      '  -sample removed line one',
+      '  -sample removed line two',
+      '  +sample added line one',
+      '   sample unchanged line',
+      '  ```',
+      '',
+      'Top level diff:',
+      '',
+      '```diff',
+      '-sample top level removed line',
+      '+sample top level added line',
+      ' sample context line',
+      '```',
+    ].join('\n'),
+  },
+};
+
 export const WithInlineCodeCopy: Story = {
   args: { body: consoleMarkdownBodyFixture },
 };

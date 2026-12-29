@@ -78,3 +78,43 @@ Description with a javascript image:
     notice: null,
   },
 };
+
+export const DiffBlocks: StoryObj<typeof meta> = {
+  args: {
+    screen: {
+      ...screen,
+      itemDetail: {
+        ...screen.itemDetail,
+        comments: [
+          {
+            commentId: 'fictional-comment',
+            projectItemId: item.projectItemId,
+            author: 'fictional-author',
+            body: [
+              '- Sample item with an indented diff inside the list item',
+              '  ```diff',
+              '  -sample removed line one',
+              '  -sample removed line two',
+              '  +sample added line one',
+              '   sample unchanged line',
+              '  ```',
+              '',
+              'Top level diff:',
+              '',
+              '```diff',
+              '-sample top level removed line',
+              '+sample top level added line',
+              ' sample context line',
+              '```',
+            ].join('\n'),
+            createdAt: new Date(0),
+          },
+        ],
+      },
+    },
+    projectItemId: item.projectItemId,
+    foldSettings: { oldestCount: 2, latestCount: 2 },
+    onSubmit: async () => true,
+    notice: null,
+  },
+};
