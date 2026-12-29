@@ -18,7 +18,7 @@ describe('console GitHub rate-limit pause', () => {
   });
 
   it('uses Retry-After when the failure exposes a retry-after response header', () => {
-    const now = 1_700_000_000_000;
+    let now = 1_700_000_000_000;
     const pause = createConsoleGithubRateLimitPause(() => now);
     pause.recordFailure('acme', {
       response: {

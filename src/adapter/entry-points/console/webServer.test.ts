@@ -8762,7 +8762,7 @@ describe('duplicate sweep production wiring across a process restart', () => {
 
 describe('console status label sync wiring in the web server', () => {
   const testToken = 'status-label-sync-token';
-  const syncIntervalMs = 60_000;
+  const syncIntervalMs = 120_000;
   const openServers: http.Server[] = [];
   let tmpDir: string;
   let issueRepository: ReturnType<typeof mock<IssueRepository>>;
