@@ -9,7 +9,7 @@ describe('startDaemon and notifyFinishedIssuePreparation status-change notificat
       const notifier = createConsoleStatusChangeNotifier(
         {
           inTmuxConsoleBaseUrl: 'http://127.0.0.1:1',
-          consoleAccessToken: 'secret-token',
+          inTmuxConsoleToken: 'secret-token',
         },
         { fetchFunction: async () => new Response(null, { status: 500 }) },
       );

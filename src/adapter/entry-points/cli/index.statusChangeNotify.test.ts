@@ -16,6 +16,7 @@ const updateStatus = async (issueRepository: {
     {
       id: 'project',
       status: {
+        name: 'Status',
         fieldId: 'status-field',
         statuses: [
           { id: 'next', name: 'Next', color: 'GRAY', description: '' },
