@@ -108,7 +108,9 @@ describe('createImageUrlMemo', () => {
     expect(store.loads).toBe(1);
     expect(store.saves).toHaveLength(1);
     expect(Object.keys(store.saves[0])).toHaveLength(2);
-    expect(Object.keys(store.saves[0])).not.toContain('same body');
+    expect(Object.keys(store.saves[0])).toEqual(
+      expect.arrayContaining(['same body', 'different body']),
+    );
   });
 
   it('hydrates a new memo from the persisted entries without extracting unchanged content', async () => {
@@ -225,27 +227,138 @@ describe('createImageUrlMemo', () => {
     expect(reloadedExtract).toHaveBeenCalledTimes(1);
   });
 
-  it('does not hash a recently repeated Markdown string', async () => {
-    const charCodeAt = jest.spyOn(String.prototype, 'charCodeAt');
+  it('keeps colliding Markdown bodies separate before and after persistence', async () => {
+    const firstMarkdown = '![first](https://example.test/Ab)';
+    const secondMarkdown = '![second](https://example.test/BA)';
+    const store = createMemoryStore();
+    const extract = jest.fn((markdown: string): string[] => [
+      `url:${markdown.slice(-3, -1)}`,
+    ]);
     const memo = createImageUrlMemo({
-      extract: () => ['url'],
-      store: createMemoryStore(),
+      extract,
+      store,
     });
 
-    memo.imageUrls('repeated markdown');
-    const callsAfterFirstLookup = charCodeAt.mock.calls.length;
-    memo.imageUrls('repeated markdown');
+    expect(memo.imageUrls(firstMarkdown)).toEqual(['url:Ab']);
+    expect(memo.imageUrls(secondMarkdown)).toEqual(['url:BA']);
+    await memo.persist();
 
-    expect(charCodeAt.mock.calls.length).toBe(callsAfterFirstLookup);
-    charCodeAt.mockRestore();
+    const reloadedExtract = jest.fn((markdown: string): string[] => [
+      `reloaded:${markdown}`,
+    ]);
+    const reloaded = createImageUrlMemo({
+      extract: reloadedExtract,
+      store,
+    });
+    await reloaded.hydrate();
+
+    expect(reloaded.imageUrls(firstMarkdown)).toEqual(['url:Ab']);
+    expect(reloaded.imageUrls(secondMarkdown)).toEqual(['url:BA']);
+    expect(reloadedExtract).not.toHaveBeenCalled();
+    expect(store.saves[0]).toEqual({
+      [firstMarkdown]: ['url:Ab'],
+      [secondMarkdown]: ['url:BA'],
+    });
+  });
+
+  it('yields repeatedly while hydrating many entries with a fake clock', async () => {
+    let currentTime = 0;
+    let yieldCount = 0;
+    const store = createMemoryStore(
+      Object.fromEntries(
+        Array.from({ length: 100 }, (_, index) => [
+          `markdown-${index}`,
+          [`url-${index}`],
+        ]),
+      ),
+    );
+    const memo = createImageUrlMemo({
+      extract: () => [],
+      store,
+      now: () => {
+        currentTime += 17;
+        return currentTime;
+      },
+      yieldToMainThread: async () => {
+        yieldCount += 1;
+      },
+    });
+
+    await memo.hydrate();
+
+    expect(yieldCount).toBeGreaterThan(1);
+  });
+
+  it('yields while persist prepares entries and retains entries added during preparation', async () => {
+    let currentTime = 0;
+    let yieldCount = 0;
+    let memo: ReturnType<typeof createImageUrlMemo>;
+    const store = createMemoryStore();
+    memo = createImageUrlMemo({
+      extract: (markdown) => [`url:${markdown}`],
+      store,
+      now: () => {
+        currentTime += 17;
+        return currentTime;
+      },
+      yieldToMainThread: async () => {
+        yieldCount += 1;
+        if (yieldCount === 1) memo.imageUrls('added during persist');
+      },
+    });
+    memo.imageUrls('initial');
+
+    await memo.persist();
+
+    expect(yieldCount).toBeGreaterThan(0);
+    expect(store.saves.at(-1)).toEqual({
+      initial: ['url:initial'],
+      'added during persist': ['url:added during persist'],
+    });
+  });
+
+  it('waits for hydrate before saving the complete entry set', async () => {
+    let releaseLoad: ((entries: ImageUrlMemoEntries) => void) | undefined;
+    const store = createMemoryStore();
+    store.load = () =>
+      new Promise<ImageUrlMemoEntries>((resolve) => {
+        releaseLoad = resolve;
+      });
+    const memo = createImageUrlMemo({
+      extract: (markdown) => [`url:${markdown}`],
+      store,
+    });
+
+    const hydration = memo.hydrate();
+    memo.imageUrls('added before hydrate completes');
+    const persistence = memo.persist();
+    await Promise.resolve();
+    const savesBeforeHydrateRelease = store.saves.length;
+
+    releaseLoad?.({ stored: ['url:stored'] });
+    await Promise.all([hydration, persistence]);
+
+    expect(savesBeforeHydrateRelease).toBe(0);
+    expect(store.saves.at(-1)).toEqual({
+      stored: ['url:stored'],
+      'added before hydrate completes': ['url:added before hydrate completes'],
+    });
   });
 
   it('spreads five thousand extracted content signatures across cache shards', async () => {
     const { cache, responses } = createCacheApi();
     const restoreCacheApi = installCacheApi(cache);
     try {
+      let currentTime = 0;
+      let yieldCount = 0;
       const store = createCacheImageUrlMemoStore({
-        yieldToMainThread: async () => {},
+        now: () => {
+          currentTime += 17;
+          return currentTime;
+        },
+        yieldToMainThread: async () => {
+          yieldCount += 1;
+        },
       });
       const memo = createImageUrlMemo({
         extract: (markdown) => [`url:${markdown}`],
@@ -262,6 +375,7 @@ describe('createImageUrlMemo', () => {
       );
       expect(shardSizes.length).toBeGreaterThan(1);
       expect(Math.max(...shardSizes)).toBeLessThanOrEqual(200);
+      expect(yieldCount).toBeGreaterThan(1);
     } finally {
       restoreCacheApi();
     }
