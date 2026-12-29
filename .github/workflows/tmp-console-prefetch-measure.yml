@@ -9,6 +9,10 @@ jobs:
   measure:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -22,133 +26,20 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 26.15.0
-      - name: Patch diagnostic copies and build unminified bundles
+      - name: Build both and use the branch spec for main
         run: |
           for f in consolePrefetchScanLatency.spec.ts consoleTestHarness.ts; do
             cp "branch/src/adapter/entry-points/console/ui/e2e/$f" "main/src/adapter/entry-points/console/ui/e2e/$f"
           done
-          mkdir -p .github/tmp-measure
-          trap 'rm -rf .github/tmp-measure' EXIT
-          cat > .github/tmp-measure/patch-diagnostic-copies.py <<'PY'
-          from pathlib import Path
-          import sys
-
-          profile_code = r'''
-          type DiagnosticCpuProfile = {
-            nodes: Array<{
-              id: number;
-              callFrame: {
-                functionName?: string;
-                url?: string;
-                lineNumber?: number;
-                columnNumber?: number;
-              };
-            }>;
-            samples: number[];
-            timeDeltas: number[];
-          };
-
-          const printDiagnosticCpuProfile = (
-            profile: DiagnosticCpuProfile,
-            storedItemSourceScanCount: number,
-          ): void => {
-            const selfTimeByNode = new Map<number, number>();
-            profile.samples.forEach((nodeId, index) => {
-              selfTimeByNode.set(
-                nodeId,
-                (selfTimeByNode.get(nodeId) ?? 0) +
-                  (profile.timeDeltas[index] ?? 0),
-              );
-            });
-            const functions = profile.nodes.map((node) => ({
-              functionName: node.callFrame.functionName ?? '(anonymous)',
-              url: node.callFrame.url ?? '',
-              line: (node.callFrame.lineNumber ?? -1) + 1,
-              column: (node.callFrame.columnNumber ?? -1) + 1,
-              selfTimeMs: (selfTimeByNode.get(node.id) ?? 0) / 1000,
-            }));
-            const top25Functions = functions
-              .filter((entry) => entry.selfTimeMs > 0)
-              .toSorted((left, right) => right.selfTimeMs - left.selfTimeMs)
-              .slice(0, 25);
-            const imageUrlExtractionSelfTimeMs = functions
-              .filter((entry) =>
-                /extractProxyableImageUrlsFromMarkdown|imageUrlCandidatesFromMarkdown|imageUrlCandidate/.test(
-                  entry.functionName,
-                ),
-              )
-              .reduce((total, entry) => total + entry.selfTimeMs, 0);
-            console.log(
-              `PREFETCH_CPU_PROFILE ${JSON.stringify({
-                top25Functions,
-                imageUrlExtractionSelfTimeMs,
-                storedItemSourceScanCount,
-              })}`,
-            );
-          };
-          '''
-
-          for root in map(Path, sys.argv[1:]):
-              vite = root / 'src/adapter/entry-points/console/ui/vite.config.ts'
-              text = vite.read_text()
-              old = '      build: {\n        outDir:'
-              new = '      build: {\n        minify: false,\n        sourcemap: true,\n        outDir:'
-              if text.count(old) != 1:
-                  raise SystemExit(f'unexpected vite config in {vite}')
-              text = text.replace(old, new, 1)
-
-              old = '    build: {\n      outDir:'
-              new = '    build: {\n      minify: false,\n      sourcemap: true,\n      outDir:'
-              if text.count(old) != 1:
-                  raise SystemExit(f'unexpected main vite build in {vite}')
-              vite.write_text(text.replace(old, new, 1))
-
-              v2vite = root / 'src/adapter/entry-points/console/v2/ui/vite.config.ts'
-              text = v2vite.read_text()
-              old = '  build: {\n    outDir:'
-              new = '  build: {\n    minify: false,\n    sourcemap: true,\n    outDir:'
-              if text.count(old) != 1:
-                  raise SystemExit(f'unexpected v2 vite config in {v2vite}')
-              v2vite.write_text(text.replace(old, new, 1))
-
-              prefetch = root / 'src/adapter/entry-points/console/ui/src/features/console/lib/consoleImagePrefetch.ts'
-              text = prefetch.read_text()
-              old = "): string[] => {\n  if (markdown.trim() === '') return [];"
-              new = "): string[] => {\n  const diagnosticWindow = globalThis as typeof globalThis & {\n    __diagnosticStoredItemSourceScanCount?: number;\n  };\n  diagnosticWindow.__diagnosticStoredItemSourceScanCount =\n    (diagnosticWindow.__diagnosticStoredItemSourceScanCount ?? 0) + 1;\n  if (markdown.trim() === '') return [];"
-              if text.count(old) != 1:
-                  raise SystemExit(f'unexpected image extractor in {prefetch}')
-              prefetch.write_text(text.replace(old, new, 1))
-
-              spec = root / 'src/adapter/entry-points/console/ui/e2e/consolePrefetchScanLatency.spec.ts'
-              text = spec.read_text()
-              marker = "const measurePress = async (\n"
-              if text.count(marker) != 1:
-                  raise SystemExit(f'unexpected spec marker in {spec}')
-              text = text.replace(marker, profile_code + '\n' + marker, 1)
-              marker = "    const afterReloadMetrics = await readPerformanceMetrics(client);\n"
-              replacement = marker + "    await page.evaluate(() => {\n      const state = window as unknown as {\n        __diagnosticStoredItemSourceScanCount?: number;\n      };\n      state.__diagnosticStoredItemSourceScanCount = 0;\n    });\n    await client.send('Profiler.enable');\n    await client.send('Profiler.start');\n"
-              if text.count(marker) != 1:
-                  raise SystemExit(f'unexpected reload marker in {spec}')
-              text = text.replace(marker, replacement, 1)
-              marker = "    const clickPaintSamples = pressResults.map((result) => result.paintMs);\n"
-              replacement = "    const profileResponse = await client.send('Profiler.stop');\n    const storedItemSourceScanCount = await page.evaluate(() =>\n      (window as unknown as {\n        __diagnosticStoredItemSourceScanCount?: number;\n      }).__diagnosticStoredItemSourceScanCount ?? 0,\n    );\n    printDiagnosticCpuProfile(\n      profileResponse.profile as DiagnosticCpuProfile,\n      storedItemSourceScanCount,\n    );\n" + marker
-              if text.count(marker) != 1:
-                  raise SystemExit(f'unexpected result marker in {spec}')
-              text = text.replace(marker, replacement, 1)
-              marker = "      settleWindowMs: measurement.settleWindowMs,\n"
-              replacement = marker + "      storedItemSourceScanCount,\n"
-              if text.count(marker) != 1:
-                  raise SystemExit(f'unexpected JSON marker in {spec}')
-              spec.write_text(text.replace(marker, replacement, 1))
-          PY
-          python3 .github/tmp-measure/patch-diagnostic-copies.py branch main
           git -C main log -1 --format=MAIN_SHA=%H
           for d in branch main; do
             (cd $d && npm ci && npm run build:console-ui && node scripts/copyConsoleUiDist.mjs)
           done
           (cd branch && bash scripts/ensureUbuntuAptArchiveSource.sh && npx playwright install --with-deps chromium)
-      - name: Run one diagnostic measurement per side
+      - name: Alternate measurements
         run: |
-          for d in branch main; do
-            (cd "$d" && npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts consolePrefetchScanLatency --workers=1 --retries=0 --reporter=list 2>&1 | grep -E 'PREFETCH_(SCAN_LATENCY|CPU_PROFILE)|passed|failed' | sed "s/^/SIDE=$d /") || true
+          for round in 1 2 3; do
+            for d in branch main; do
+              (cd $d && npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts consolePrefetchScanLatency --workers=1 --retries=0 --reporter=list 2>/dev/null | grep -E 'PREFETCH_SCAN_LATENCY|passed|failed' | sed "s/^/SIDE=$d ROUND=$round /") || true
+            done
           done
