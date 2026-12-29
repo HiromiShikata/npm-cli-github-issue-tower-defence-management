@@ -140,6 +140,39 @@ describe('each queued write refuses to send over a change made meanwhile', () =>
       expect(unchangedResult).toMatchObject({ sent: true, skipped: false });
     },
   );
+
+  it.each([
+    {
+      method: 'closePullRequest',
+      ownerSeen: { state: 'OPEN' },
+      changed: { state: 'CLOSED' },
+      unchanged: { state: 'OPEN' },
+    },
+    {
+      method: 'requestChangesWithInlineComment',
+      ownerSeen: { headSha: 'owner-head' },
+      changed: { headSha: 'new-head' },
+      unchanged: { headSha: 'owner-head' },
+    },
+  ])(
+    '$method skips a changed pull request and sends an unchanged one',
+    async ({ method, ownerSeen, changed, unchanged }) => {
+      const changedResult = await runGuard(
+        queuedWrite({ method, ownerSeen }),
+        changed,
+      );
+      expect(changedResult).toMatchObject({ sent: false, skipped: true });
+      expect(changedResult.record?.issueUrl).toBe(
+        'https://github.com/acme/portal/issues/1',
+      );
+
+      const unchangedResult = await runGuard(
+        queuedWrite({ method, ownerSeen }),
+        unchanged,
+      );
+      expect(unchangedResult).toMatchObject({ sent: true, skipped: false });
+    },
+  );
 });
 
 describe('storyOptionsSnapshotOf', () => {

@@ -46,6 +46,64 @@ const skipStoryWrite = async (item: RateLimitQueuedWrite): Promise<boolean> => {
 };
 
 describe('a skipped write is never sent, and its record never blocks the queue', () => {
+  it('defers a missing Story record target for one hour without discarding the write', async () => {
+    const { queue, snapshot } = memoryQueue([
+      queuedWrite('story-1', 'updateStoryList'),
+      queuedWrite('after-1', 'updateIssueTitle'),
+    ]);
+    const updateIssueTitle = jest.fn().mockResolvedValue(undefined);
+    const postSkippedWriteRecord = jest.fn().mockResolvedValue(undefined);
+    const resolveSkippedWriteRecordTarget = jest
+      .fn<Promise<string | null>, [RateLimitQueuedWrite]>()
+      .mockResolvedValue(null);
+    const now = new Date('2026-12-29T01:00:00.000Z');
+
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateIssueTitle }),
+      shouldSend: skipStoryWrite,
+      postSkippedWriteRecord,
+      resolveSkippedWriteRecordTarget,
+      now: () => now,
+      log: () => undefined,
+    });
+
+    expect(updateIssueTitle).toHaveBeenCalledTimes(1);
+    expect(postSkippedWriteRecord).not.toHaveBeenCalled();
+    expect(resolveSkippedWriteRecordTarget).toHaveBeenCalledTimes(1);
+    expect(snapshot()[0]?.skipRecord).toEqual({
+      issueUrl: null,
+      text: 'The updateStoryList write was not sent.',
+      retryAfter: '2026-12-29T02:00:00.000Z',
+    });
+
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateIssueTitle }),
+      postSkippedWriteRecord,
+      resolveSkippedWriteRecordTarget,
+      now: () => new Date('2026-12-29T01:30:00.000Z'),
+      log: () => undefined,
+    });
+
+    expect(resolveSkippedWriteRecordTarget).toHaveBeenCalledTimes(1);
+    expect(postSkippedWriteRecord).not.toHaveBeenCalled();
+    expect(updateIssueTitle).toHaveBeenCalledTimes(1);
+
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateIssueTitle }),
+      postSkippedWriteRecord,
+      resolveSkippedWriteRecordTarget,
+      now: () => new Date('2026-12-29T02:00:00.000Z'),
+      log: () => undefined,
+    });
+
+    expect(resolveSkippedWriteRecordTarget).toHaveBeenCalledTimes(2);
+    expect(postSkippedWriteRecord).not.toHaveBeenCalled();
+    expect(snapshot()).toHaveLength(1);
+  });
+
   it('posts the record on the Story issue and still sends the write behind it', async () => {
     const { queue, snapshot } = memoryQueue([
       queuedWrite('story-1', 'updateStoryList'),

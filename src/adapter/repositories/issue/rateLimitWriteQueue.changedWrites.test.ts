@@ -47,6 +47,29 @@ const wrapTarget = (
 };
 
 describe('owner-seen values captured when a write is queued', () => {
+  it.each([
+    {
+      methodName: 'closePullRequest',
+      seen: { state: 'OPEN' },
+    },
+    {
+      methodName: 'requestChangesWithInlineComment',
+      seen: { headSha: 'owner-head' },
+    },
+  ])(
+    'queues $methodName when its replay value is available from owner context',
+    async ({ methodName, seen }) => {
+      const queue = inMemoryQueue();
+      const wrapped = wrapTarget(methodName, queue, () => seen);
+
+      await expect(
+        wrapped[methodName]('https://github.com/acme/portal/pull/1'),
+      ).resolves.toEqual(expect.objectContaining({ queued: true }));
+
+      expect(queue.list()[0]?.ownerSeen).toEqual(seen);
+    },
+  );
+
   it('queues updateIssue with every field the console read', async () => {
     const queue = inMemoryQueue();
     const seen = {
