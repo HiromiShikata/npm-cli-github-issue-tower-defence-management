@@ -243,9 +243,9 @@ describe('useConsoleActionQueue action state recovery', () => {
       await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + SECOND_MS, 100);
 
       expect(actionStatusRequests.length).toBeGreaterThanOrEqual(1);
-      expect(actionStatusRequests.every((actionId) => actionId === ACTION_ID)).toBe(
-        true,
-      );
+      expect(
+        actionStatusRequests.every((actionId) => actionId === ACTION_ID),
+      ).toBe(true);
       expect({
         submitActionIds: submitSends.map((send) => send.actionId),
         queuedAtEnd: queue().consoleQueuedSubmits.map((submit) => submit.id),
