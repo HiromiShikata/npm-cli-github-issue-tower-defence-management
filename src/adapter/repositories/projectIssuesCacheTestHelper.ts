@@ -24,7 +24,9 @@ export const createInMemoryPendingPatchStore = (): PendingPatchStore => {
   return {
     appendPendingPatch: async (key, payload) => {
       sequence += 1;
-      patchesOf(key).set(`${String(sequence).padStart(10, '0')}.json`, payload);
+      const fileName = `${String(sequence).padStart(10, '0')}.json`;
+      patchesOf(key).set(fileName, payload);
+      return fileName;
     },
     listPendingPatches: async (key) =>
       [...patchesOf(key).entries()]
@@ -42,9 +44,5 @@ export const withInMemoryPendingPatches = (
   getSingle: base.getSingle,
   setSingle: base.setSingle,
   withLock: base.withLock,
-  tryWithLock: async (key, fn) => ({
-    acquired: true,
-    value: await base.withLock(key, fn),
-  }),
   ...createInMemoryPendingPatchStore(),
 });

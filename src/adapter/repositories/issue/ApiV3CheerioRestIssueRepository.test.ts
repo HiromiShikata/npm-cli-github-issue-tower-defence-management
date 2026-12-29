@@ -29,10 +29,6 @@ const stubInMemoryPendingPatches = (
   cache.appendPendingPatch.mockImplementation(store.appendPendingPatch);
   cache.listPendingPatches.mockImplementation(store.listPendingPatches);
   cache.removePendingPatches.mockImplementation(store.removePendingPatches);
-  cache.tryWithLock.mockImplementation(async (_key, fn) => ({
-    acquired: true,
-    value: await fn(),
-  }));
 };
 import {
   ClearDependedIssueURLUseCase,

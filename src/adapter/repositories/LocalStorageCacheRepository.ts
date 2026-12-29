@@ -13,6 +13,8 @@ export const PROJECT_CACHE_LOCK_ACQUIRE_TIMEOUT_MS = 30_000;
 
 export const PROJECT_CACHE_LOCK_RETRY_DELAY_MS = 50;
 
+export class ProjectCacheLockBusyError extends Error {}
+
 export class LocalStorageCacheRepository {
   private pendingPatchCounter = 0;
   constructor(
@@ -89,7 +91,10 @@ export class LocalStorageCacheRepository {
     this.localStorageRepository.write(tmpPath, JSON.stringify(value));
     this.localStorageRepository.rename(tmpPath, finalPath);
   };
-  appendPendingPatch = async (key: string, payload: unknown): Promise<void> => {
+  appendPendingPatch = async (
+    key: string,
+    payload: unknown,
+  ): Promise<string> => {
     const dirPath = `${this.cachePath}/${key}.pending`;
     this.localStorageRepository.mkdir(dirPath);
     const timestamp = String(Date.now()).padStart(13, '0');
@@ -99,12 +104,13 @@ export class LocalStorageCacheRepository {
     const tmpPath = `${finalPath}.tmp`;
     this.localStorageRepository.write(tmpPath, JSON.stringify(payload));
     this.localStorageRepository.rename(tmpPath, finalPath);
+    return fileName;
   };
   listPendingPatches = async (
     key: string,
-  ): Promise<Array<{ fileName: string; payload: unknown }>> => {
+  ): Promise<Array<{ fileName: string; payload: unknown }> | null> => {
     const dirPath = `${this.cachePath}/${key}.pending`;
-    return this.localStorageRepository
+    const patches = this.localStorageRepository
       .listFiles(dirPath)
       .filter((fileName) => fileName.endsWith('.json'))
       .sort()
@@ -122,6 +128,7 @@ export class LocalStorageCacheRepository {
           return [];
         }
       });
+    return patches.length === 0 ? null : patches;
   };
   removePendingPatches = async (
     key: string,
@@ -245,11 +252,12 @@ export class LocalStorageCacheRepository {
     fn: () => Promise<T>,
     sleep: Sleep = realSleep,
     now: () => number = Date.now,
+    acquireTimeoutMs: number = PROJECT_CACHE_LOCK_ACQUIRE_TIMEOUT_MS,
   ): Promise<T> => {
     const dirPath = `${this.cachePath}/${key}`;
     const lockPath = `${dirPath}/.write.lock`;
     this.localStorageRepository.mkdir(dirPath);
-    const deadline = now() + PROJECT_CACHE_LOCK_ACQUIRE_TIMEOUT_MS;
+    const deadline = now() + acquireTimeoutMs;
     let fencingToken: string;
     for (;;) {
       const acquiredToken = this.writeLockRecord(lockPath);
@@ -271,7 +279,7 @@ export class LocalStorageCacheRepository {
           mtimeMs === null
             ? 0
             : Math.max(0, Math.floor((now() - mtimeMs) / 1000));
-        throw new Error(
+        throw new ProjectCacheLockBusyError(
           `Timed out waiting for project cache lock: ${key}; ${this.holderDescription(holderContent)} held=${heldSeconds}s`,
         );
       }
@@ -286,34 +294,6 @@ export class LocalStorageCacheRepository {
       if (currentRecord?.token === fencingToken) {
         this.localStorageRepository.remove(lockPath);
       }
-    }
-  };
-  tryWithLock = async <T>(
-    key: string,
-    fn: () => Promise<T>,
-  ): Promise<{ acquired: false } | { acquired: true; value: T }> => {
-    const dirPath = `${this.cachePath}/${key}`;
-    const lockPath = `${dirPath}/.write.lock`;
-    this.localStorageRepository.mkdir(dirPath);
-    let token = this.writeLockRecord(lockPath);
-    if (!token) {
-      const content = this.localStorageRepository.readOrNull(lockPath);
-      const record = this.parseLockRecord(content);
-      if (content !== null && record !== null && this.isDead(record)) {
-        if (this.tryTakeover(lockPath, content, Date.now))
-          token = this.writeLockRecord(lockPath);
-      } else if (this.isStale(lockPath, Date.now)) {
-        this.localStorageRepository.remove(lockPath);
-        token = this.writeLockRecord(lockPath);
-      }
-    }
-    if (!token) return { acquired: false };
-    try {
-      return { acquired: true, value: await fn() };
-    } finally {
-      const current = this.localStorageRepository.readOrNull(lockPath);
-      if (this.parseLockRecord(current)?.token === token)
-        this.localStorageRepository.remove(lockPath);
     }
   };
 }

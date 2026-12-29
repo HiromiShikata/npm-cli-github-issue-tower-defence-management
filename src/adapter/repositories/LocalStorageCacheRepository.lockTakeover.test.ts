@@ -1,5 +1,6 @@
 import {
   LocalStorageCacheRepository,
+  ProjectCacheLockBusyError,
   PROJECT_CACHE_LOCK_STALE_TIMEOUT_MS,
   Sleep,
 } from './LocalStorageCacheRepository';
@@ -35,6 +36,20 @@ const buildRepository = () => {
     './tmp/cache',
   );
   return { repository, localStorageRepository, files, mtimes };
+};
+
+const tryWithLock = async <T>(
+  repository: LocalStorageCacheRepository,
+  key: string,
+  fn: () => Promise<T>,
+): Promise<{ acquired: false } | { acquired: true; value: T }> => {
+  try {
+    const value = await repository.withLock(key, fn, undefined, undefined, 0);
+    return { acquired: true, value };
+  } catch (error) {
+    if (!(error instanceof ProjectCacheLockBusyError)) throw error;
+    return { acquired: false };
+  }
 };
 
 describe('LocalStorageCacheRepository lock records and takeover', () => {
@@ -76,7 +91,7 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
     mtimes.set(lockPath, Date.now());
     localStorageRepository.isProcessAlive.mockReturnValue(false);
 
-    const result = await repository.tryWithLock('dead-key', async () => 'ran');
+    const result = await tryWithLock(repository, 'dead-key', async () => 'ran');
 
     expect(result).toEqual({ acquired: true, value: 'ran' });
     expect(localStorageRepository.statMtimeMs).not.toHaveBeenCalled();
@@ -96,7 +111,8 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
       }),
     );
     mtimes.set(lockPath, Date.now());
-    const result = await repository.tryWithLock(
+    const result = await tryWithLock(
+      repository,
       'live-key',
       async () => 'never',
     );
@@ -118,7 +134,8 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
       }),
     );
 
-    const result = await repository.tryWithLock(
+    const result = await tryWithLock(
+      repository,
       'reused-key',
       async () => 'ran',
     );
@@ -138,7 +155,8 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
     const lockPath = './tmp/cache/legacy-key/.write.lock';
     files.set(lockPath, content);
     mtimes.set(lockPath, 1_000_000);
-    const result = await repository.tryWithLock(
+    const result = await tryWithLock(
+      repository,
       'legacy-key',
       async () => 'ran',
     );
@@ -158,7 +176,8 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
     );
     localStorageRepository.isProcessAlive.mockReturnValue(false);
 
-    const result = await repository.tryWithLock(
+    const result = await tryWithLock(
+      repository,
       'legacy-key',
       async () => 'ran',
     );
@@ -204,7 +223,11 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
     files.set(`${lockPath}.takeover`, 'other-marker');
     localStorageRepository.isProcessAlive.mockReturnValue(false);
 
-    const result = await repository.tryWithLock('marker-key', async () => 'no');
+    const result = await tryWithLock(
+      repository,
+      'marker-key',
+      async () => 'no',
+    );
 
     expect(result).toEqual({ acquired: false });
     expect(files.get(lockPath)).toBe('legacy-token');
@@ -237,7 +260,8 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
       (pid: number) => pid === process.pid,
     );
 
-    const result = await repository.tryWithLock(
+    const result = await tryWithLock(
+      repository,
       'marker-dead-key',
       async () => 'ran',
     );
@@ -273,7 +297,8 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
       (pid: number) => pid === process.pid,
     );
 
-    const result = await repository.tryWithLock(
+    const result = await tryWithLock(
+      repository,
       'live-marker-key',
       async () => 'never',
     );
@@ -302,7 +327,8 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
       (pid: number) => pid === process.pid,
     );
 
-    const result = await repository.tryWithLock(
+    const result = await tryWithLock(
+      repository,
       'marker-race-key',
       async () => 'never',
     );

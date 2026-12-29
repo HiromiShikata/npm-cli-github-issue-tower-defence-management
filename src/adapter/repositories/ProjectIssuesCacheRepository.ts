@@ -1,7 +1,10 @@
 import { Issue } from '../../domain/entities/Issue';
 import { FieldOption, Project } from '../../domain/entities/Project';
 import { isStoryUnset } from '../../domain/usecases/storyGate/storyValueClassify';
-import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
+import {
+  LocalStorageCacheRepository,
+  ProjectCacheLockBusyError,
+} from './LocalStorageCacheRepository';
 
 export type StoryOptionEntry = {
   name: string;
@@ -41,7 +44,6 @@ export type ProjectIssuesCacheDependencies = Pick<
   | 'getSingle'
   | 'setSingle'
   | 'withLock'
-  | 'tryWithLock'
   | 'appendPendingPatch'
   | 'listPendingPatches'
   | 'removePendingPatches'
@@ -186,8 +188,8 @@ export const restoreIssueDateFields = (
       : undefined,
 });
 
-type PendingPatchEntry = Awaited<
-  ReturnType<LocalStorageCacheRepository['listPendingPatches']>
+type PendingPatchEntry = NonNullable<
+  Awaited<ReturnType<LocalStorageCacheRepository['listPendingPatches']>>
 >[number];
 
 export const storedIssueItemIds = (raw: unknown): ReadonlySet<string> => {
@@ -230,6 +232,7 @@ export class ProjectIssuesCacheRepository {
 
   private createSession = (
     projectId: Project['id'],
+    appendedPatch?: PendingPatchEntry,
   ): ProjectIssuesCacheSession => {
     const key = this.cacheKey(projectId);
     const pendingFileNames = new Set<string>();
@@ -316,8 +319,13 @@ export class ProjectIssuesCacheRepository {
       pendingFileNames: ReadonlySet<string>;
     }> => {
       const stored = await this.localStorageCacheRepository.getSingle(key);
+      const listed =
+        (await this.localStorageCacheRepository.listPendingPatches(key)) ?? [];
       const pending =
-        await this.localStorageCacheRepository.listPendingPatches(key);
+        appendedPatch === undefined ||
+        listed.some(({ fileName }) => fileName === appendedPatch.fileName)
+          ? listed
+          : [...listed, appendedPatch];
       pendingPatches = pending;
       for (const { fileName } of pending) pendingFileNames.add(fileName);
       const storedItemIds = storedIssueItemIds(stored);
@@ -444,14 +452,6 @@ export class ProjectIssuesCacheRepository {
       fn(this.createSession(projectId)),
     );
 
-  tryWithLock = <T>(
-    projectId: Project['id'],
-    fn: (session: ProjectIssuesCacheSession) => Promise<T>,
-  ): Promise<{ acquired: false } | { acquired: true; value: T }> =>
-    this.localStorageCacheRepository.tryWithLock(this.cacheKey(projectId), () =>
-      fn(this.createSession(projectId)),
-    );
-
   withoutLock = <T>(
     projectId: Project['id'],
     fn: (session: ProjectIssuesCacheSession) => Promise<T>,
@@ -512,25 +512,46 @@ export class ProjectIssuesCacheRepository {
         value instanceof Date ? value.toISOString() : value,
       ]),
     );
-    const key = this.cacheKey(projectId);
-    await this.localStorageCacheRepository.appendPendingPatch(key, {
+    await this.recordChange(projectId, {
       kind: 'issueFields',
       itemId,
       patch: serializedPatch,
     });
-    await this.tryWithLock(projectId, (session) => this.foldPending(session));
   };
 
   removeIssueByItemId = async (
     projectId: Project['id'],
     itemId: Issue['itemId'],
   ): Promise<void> => {
+    await this.recordChange(projectId, { kind: 'removeIssue', itemId });
+  };
+
+  private recordChange = async (
+    projectId: Project['id'],
+    payload: object,
+  ): Promise<void> => {
     const key = this.cacheKey(projectId);
-    await this.localStorageCacheRepository.appendPendingPatch(key, {
-      kind: 'removeIssue',
-      itemId,
-    });
-    await this.tryWithLock(projectId, (session) => this.foldPending(session));
+    try {
+      await this.localStorageCacheRepository.withLock(
+        key,
+        async () => {
+          const fileName =
+            await this.localStorageCacheRepository.appendPendingPatch(
+              key,
+              payload,
+            );
+          await this.foldPending(
+            this.createSession(projectId, { fileName, payload }),
+          );
+        },
+        undefined,
+        undefined,
+        0,
+      );
+    } catch (error) {
+      if (!(error instanceof ProjectCacheLockBusyError)) throw error;
+      await this.localStorageCacheRepository.appendPendingPatch(key, payload);
+    }
   };
 
   updateFieldOptions = async (

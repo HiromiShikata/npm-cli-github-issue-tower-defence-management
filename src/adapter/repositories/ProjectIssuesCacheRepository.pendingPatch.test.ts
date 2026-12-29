@@ -4,7 +4,10 @@ import {
   ProjectIssuesCacheSession,
   isUnknownArray,
 } from './ProjectIssuesCacheRepository';
-import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
+import {
+  LocalStorageCacheRepository,
+  ProjectCacheLockBusyError,
+} from './LocalStorageCacheRepository';
 
 const readIssues = (raw: object | null): Array<Record<string, unknown>> => {
   const candidate: unknown =
@@ -33,21 +36,17 @@ const buildRepository = (options?: {
   cache.setSingle.mockImplementation(async (_key, value) => {
     state.raw = value;
   });
-  cache.withLock.mockImplementation(async (_key, fn) => fn());
-  cache.tryWithLock.mockImplementation(
-    async (
-      _key,
-      fn,
-    ): Promise<{ acquired: false } | { acquired: true; value: unknown }> =>
-      options?.acquired === false
-        ? { acquired: false }
-        : { acquired: true, value: await fn() },
+  cache.withLock.mockImplementation(
+    async (_key, fn, _sleep, _now, acquireTimeoutMs) => {
+      if (options?.acquired === false && acquireTimeoutMs === 0)
+        throw new ProjectCacheLockBusyError('busy');
+      return fn();
+    },
   );
   cache.appendPendingPatch.mockImplementation(async (_key, payload) => {
-    state.pending.push({
-      fileName: `pending-${state.pending.length}`,
-      payload,
-    });
+    const fileName = `pending-${state.pending.length}`;
+    state.pending.push({ fileName, payload });
+    return fileName;
   });
   cache.listPendingPatches.mockImplementation(async () => [...state.pending]);
   cache.removePendingPatches.mockImplementation(async (_key, fileNames) => {
@@ -97,12 +96,9 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
     const { repository, cache, state } = buildRepository({
       raw: { issues: [{ itemId: 'item-1', status: 'Todo' }] },
     });
-    cache.tryWithLock
-      .mockImplementationOnce(async () => ({ acquired: false }))
-      .mockImplementation(async (_key, fn) => ({
-        acquired: true,
-        value: await fn(),
-      }));
+    cache.withLock.mockImplementationOnce(async () => {
+      throw new ProjectCacheLockBusyError('busy');
+    });
 
     await repository.patchIssueFields('PVT_project', 'item-1', {
       status: 'Done',
