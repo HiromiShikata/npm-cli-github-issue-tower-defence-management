@@ -79,7 +79,10 @@ const installFetch = (reachable: () => boolean) => {
   return { probes, submits };
 };
 
-const makePayload = (actionId: string, title: string): ConsoleOfflineQueuedAction => ({
+const makePayload = (
+  actionId: string,
+  title: string,
+): ConsoleOfflineQueuedAction => ({
   id: actionId,
   actionId,
   message: title,
@@ -137,7 +140,9 @@ const advanceInSteps = async (
 ): Promise<void> => {
   for (let elapsedMs = 0; elapsedMs < durationMs; elapsedMs += stepMs) {
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(Math.min(stepMs, durationMs - elapsedMs));
+      await jest.advanceTimersByTimeAsync(
+        Math.min(stepMs, durationMs - elapsedMs),
+      );
     });
     await settle();
   }
@@ -205,20 +210,29 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
     await advanceInSteps(MINUTE_MS + 1);
     const probeCountBeforePress = probes.length;
     const pressedAt = Date.now();
-    const payload = makePayload('pressed-during-backoff', 'Pressed during backoff');
+    const payload = makePayload(
+      'pressed-during-backoff',
+      'Pressed during backoff',
+    );
     enqueue(result.current, payload, async () => {
-      await fetch(OPERATION_PATH, { body: JSON.stringify(payload.requestBody) });
+      await fetch(OPERATION_PATH, {
+        body: JSON.stringify(payload.requestBody),
+      });
     });
     await passUndoWindow();
     await advanceInSteps(10 * MINUTE_MS);
 
     const probesAfterPress = probes.filter((at) => at >= pressedAt);
     expect(probesAfterPress.length).toBeGreaterThan(probeCountBeforePress);
-    expect(probesAfterPress[0] - pressedAt).toBeLessThanOrEqual(MAX_UNSENT_RECHECK_MS);
+    expect(probesAfterPress[0] - pressedAt).toBeLessThanOrEqual(
+      MAX_UNSENT_RECHECK_MS,
+    );
     expect(
       probesAfterPress
         .slice(1)
-        .every((at, index) => at - probesAfterPress[index] <= MAX_UNSENT_RECHECK_MS),
+        .every(
+          (at, index) => at - probesAfterPress[index] <= MAX_UNSENT_RECHECK_MS,
+        ),
     ).toBe(true);
   });
 
@@ -275,12 +289,13 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
     const { submits } = installFetch(() => reachable);
     const first = makePayload('first-after-reload', 'First after reload');
     const second = makePayload('second-after-reload', 'Second after reload');
-    const commit = (payload: ConsoleOfflineQueuedAction) => async (): Promise<void> => {
-      const responseValue = await fetch(OPERATION_PATH, {
-        body: JSON.stringify(payload.requestBody),
-      });
-      if (!responseValue.ok) throw new Error('submit failed');
-    };
+    const commit =
+      (payload: ConsoleOfflineQueuedAction) => async (): Promise<void> => {
+        const responseValue = await fetch(OPERATION_PATH, {
+          body: JSON.stringify(payload.requestBody),
+        });
+        if (!responseValue.ok) throw new Error('submit failed');
+      };
     const firstMount = renderHook(() => useConsoleActionQueue());
 
     act(() => {

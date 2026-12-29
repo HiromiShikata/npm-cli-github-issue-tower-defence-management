@@ -534,7 +534,9 @@ describe('useConsoleActionQueue attachment submit that fails transiently with a 
         actionId: 'later-operation',
       },
     });
-    const laterCommit = jest.fn<Promise<void>, []>().mockResolvedValue(undefined);
+    const laterCommit = jest
+      .fn<Promise<void>, []>()
+      .mockResolvedValue(undefined);
     act(() => {
       result.current.enqueue({
         message: laterPayload.message,
@@ -548,8 +550,8 @@ describe('useConsoleActionQueue attachment submit that fails transiently with a 
 
     expect(attachmentDeliver).toHaveBeenCalledTimes(1);
     expect(laterCommit).toHaveBeenCalledTimes(1);
-    expect(result.current.consoleFailedSubmits.map((submit) => submit.id)).toEqual([
-      ACTION_ID,
-    ]);
+    expect(
+      result.current.consoleFailedSubmits.map((submit) => submit.id),
+    ).toEqual([ACTION_ID]);
   });
 });

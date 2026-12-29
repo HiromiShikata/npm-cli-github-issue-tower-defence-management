@@ -6,6 +6,7 @@ import {
   type ServerReachableDetail,
 } from '../lib/consoleApi';
 import {
+  CONNECTIVITY_BROWSER_ONLINE_SETTLE_MS,
   connectivityRecheckDelayMs,
 } from '../logic/connectivityCheckSchedule';
 
@@ -47,7 +48,6 @@ export const useConsoleConnectivity = (options: {
   hasUnsentActions?: () => boolean;
 }): ConsoleConnectivity => {
   const probeOnline = options.probeOnline ?? probeConsoleOnline;
-  const hasUnsentActions = options.hasUnsentActions ?? (() => false);
   const [isOnline, setIsOnline] = useState(true);
   const [nextCheckAt, setNextCheckAt] = useState<string | null>(null);
   const [lastProbeError, setLastProbeError] = useState<string | null>(null);
@@ -58,6 +58,7 @@ export const useConsoleConnectivity = (options: {
   const mountedRef = useRef(true);
   const probeRef = useRef(probeOnline);
   const onOnlineRef = useRef(options.onOnline);
+  const hasUnsentActionsRef = useRef(options.hasUnsentActions);
   const checkRef = useRef<() => Promise<void>>(async () => undefined);
   const resumeCheckSequenceRef = useRef(0);
   const localCopyProbePendingRef = useRef(false);
@@ -117,7 +118,7 @@ export const useConsoleConnectivity = (options: {
         connectivityRecheckDelayMs({
           consecutiveFailedChecks: 0,
           msSinceBrowserOnline: Date.now() - browserOnlineAtRef.current,
-          hasUnsentActions: hasUnsentActions(),
+          hasUnsentActions: hasUnsentActionsRef.current?.() ?? false,
         }),
       );
     },
@@ -147,6 +148,7 @@ export const useConsoleConnectivity = (options: {
   useEffect(() => {
     probeRef.current = probeOnline;
     onOnlineRef.current = options.onOnline;
+    hasUnsentActionsRef.current = options.hasUnsentActions;
     checkRef.current = async (): Promise<void> => {
       const sequence = ++resumeCheckSequenceRef.current;
       try {
@@ -166,7 +168,9 @@ export const useConsoleConnectivity = (options: {
           });
         }
         const msSinceBrowserOnline = Date.now() - browserOnlineAtRef.current;
-        failedChecksRef.current += 1;
+        if (msSinceBrowserOnline >= CONNECTIVITY_BROWSER_ONLINE_SETTLE_MS) {
+          failedChecksRef.current += 1;
+        }
         isOnlineRef.current = false;
         lastOfflineObservedAtRef.current = performance.now();
         setIsOnline(false);
@@ -174,7 +178,7 @@ export const useConsoleConnectivity = (options: {
           connectivityRecheckDelayMs({
             consecutiveFailedChecks: failedChecksRef.current - 1,
             msSinceBrowserOnline,
-            hasUnsentActions: hasUnsentActions(),
+            hasUnsentActions: hasUnsentActionsRef.current?.() ?? false,
           }),
         );
         return;

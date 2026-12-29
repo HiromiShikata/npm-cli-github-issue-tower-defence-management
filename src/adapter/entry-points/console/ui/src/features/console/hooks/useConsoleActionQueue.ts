@@ -436,8 +436,21 @@ export const useConsoleActionQueue = (
 
   const syncPersistedSubmits = useCallback((): void => {
     const submits = loadPersistedConsoleActions();
+    const hadUnsentActions = persistedSubmitsRef.current.some(
+      (submit) => submit.failedReason === undefined,
+    );
+    const hasUnsentActions = submits.some(
+      (submit) => submit.failedReason === undefined,
+    );
     persistedSubmitsRef.current = submits;
     setPersistedSubmits(submits);
+    if (
+      !connectivityRef.current.isOnline &&
+      !hadUnsentActions &&
+      hasUnsentActions
+    ) {
+      connectivityRef.current.checkNow();
+    }
   }, []);
   const recordRateLimitedFailure = useCallback(
     (id: string, cause: unknown): void => {

@@ -45,8 +45,8 @@ export const connectivityRecheckDelayMs = ({
 }): number => {
   const existingValue =
     msSinceBrowserOnline < CONNECTIVITY_BROWSER_ONLINE_SETTLE_MS
-    ? CONNECTIVITY_RECHECK_AFTER_BROWSER_ONLINE_MS
-    : connectivityCheckDelayMs(consecutiveFailedChecks);
+      ? CONNECTIVITY_RECHECK_AFTER_BROWSER_ONLINE_MS
+      : connectivityCheckDelayMs(consecutiveFailedChecks);
   return hasUnsentActions
     ? Math.min(existingValue, CONNECTIVITY_RECHECK_WITH_UNSENT_ACTIONS_MAX_MS)
     : existingValue;
