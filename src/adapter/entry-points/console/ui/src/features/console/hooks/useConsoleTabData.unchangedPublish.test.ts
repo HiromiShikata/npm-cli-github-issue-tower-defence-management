@@ -9,6 +9,10 @@ import {
   useConsoleTabData,
 } from './useConsoleTabData';
 
+jest.mock('../lib/clientDiagnostics', () => ({
+  recordClientDiagnostic: jest.fn(),
+}));
+
 const storedLists = (revision: number): ConsoleStoredLists => ({
   pjcode: 'acme',
   revision,
