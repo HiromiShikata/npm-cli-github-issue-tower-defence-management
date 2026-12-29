@@ -1917,9 +1917,7 @@ const dispatchOperation = (
     case '/api/actionstatus':
       return handleActionStatus(context, body);
     case '/api/reorderstory':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleReorderStory(context, body),
-      );
+      return handleReorderStory(context, body);
     case '/api/sortstoriesbycolor':
       return queueConsoleItemOperation(context, requestPath, body, () =>
         handleSortStoriesByColor(context, body),
