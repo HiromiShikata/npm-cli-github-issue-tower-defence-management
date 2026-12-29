@@ -18,7 +18,13 @@ const testProject = (): Project => ({
   url: 'https://github.com/users/acme/projects/1',
   databaseId: 1,
   name: 'Acme',
-  status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+  status: {
+    name: 'Status',
+    fieldId: 'status-field',
+    statuses: [
+      { id: 'owner', name: 'Awaiting Owner', color: 'RED', description: '' },
+    ],
+  },
   nextActionDate: null,
   nextActionHour: null,
   story: null,
@@ -233,7 +239,7 @@ describe('web server status change endpoint', () => {
         expect(statusWatchFetch).toHaveBeenCalledTimes(2);
         const url = statusWatchFetch.mock.calls[1]?.[0];
         expect(url).toEqual(
-          expect.stringContaining('/users/acme/projects/1/items'),
+          expect.stringContaining('/users/acme/projectsV2/1/items'),
         );
         expect(url).toEqual(
           expect.stringContaining('q=status%3A%22Awaiting%20Owner%22'),
@@ -302,6 +308,7 @@ describe('web server status change endpoint', () => {
       dashboardDir: null,
       dashboardDataDir: null,
       dashboardProjectNames: ['acme'],
+      dashboardProjectUrls: { acme: testProject().url },
       isPjcodeConfigured: (pjcode) => pjcode === 'acme',
       resolveProject: async () => ({ pjcode: 'acme', project: cachedProject }),
       resolveIssueRepository: () => issueRepository,
@@ -331,10 +338,11 @@ describe('web server status change endpoint', () => {
         'auth-value',
       );
       expect(response.statusCode).toBe(202);
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
       expect(projectRepository.getProject).not.toHaveBeenCalled();
       expect(issueRepository.getIssueByUrl).toHaveBeenCalledWith(enteringUrl, {
         bypassCache: true,
+        projectId: 'project-id',
       });
       expect(fs.existsSync(path.join(dataDir, 'acme'))).toBe(true);
       const after = fs.readFileSync(
@@ -353,7 +361,7 @@ describe('web server status change endpoint', () => {
         { urls: [enteringUrl] },
         'auth-value',
       );
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
       expect(
         fs.readFileSync(
           path.join(dataDir, 'acme', 'awaiting-owner', 'list.json'),
@@ -420,6 +428,7 @@ describe('web server status change endpoint', () => {
       dashboardDir: null,
       dashboardDataDir: null,
       dashboardProjectNames: ['acme'],
+      dashboardProjectUrls: { acme: testProject().url },
       isPjcodeConfigured: () => true,
       resolveProject: async () => ({ pjcode: 'acme', project: cachedProject }),
       resolveIssueRepository: () => issueRepository,
@@ -437,7 +446,7 @@ describe('web server status change endpoint', () => {
           )
         ).statusCode,
       ).toBe(202);
-      await new Promise((resolve) => setTimeout(resolve, 100));
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
       expect(
         fs.readFileSync(
           path.join(dataDir, 'acme', 'todo-by-human', 'list.json'),
