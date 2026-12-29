@@ -10,6 +10,8 @@ const ITEM_TITLE = 'Priority issue 40';
 const NEXT_ITEM_TITLE = 'Priority issue 41';
 const ACTION_BODY = 'send-first acceptance comment';
 const UNDO_WINDOW_SECONDS = 5;
+const PRIORITY_VIDEO_URL =
+  'https://github.com/user-attachments/assets/priority-video';
 
 const showDescription = async (
   page: import('@playwright/test').Page,
@@ -52,8 +54,7 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
     },
     mediaResponseDelayMs: 9_000,
     mediaTcpProxy: { bytesPerSecond: 16_000 },
-    commentBody:
-      'https://github.com/user-attachments/assets/priority-video.mp4',
+    commentBody: PRIORITY_VIDEO_URL,
     openedItemPriorityLoad: {
       itemCount: 76,
       commentDelayMs: 100,
@@ -65,6 +66,18 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
     },
   });
   try {
+    await page.route('**/api/attachment-kind**', async (route) => {
+      const url = new URL(route.request().url());
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          kind:
+            url.searchParams.get('url') === PRIORITY_VIDEO_URL
+              ? 'video'
+              : 'image',
+        }),
+      });
+    });
     const sentAtByRequest = new Map<string, number>();
     page.on('request', (request) => {
       if (
