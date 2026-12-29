@@ -806,8 +806,10 @@ export class ProcessInboundMessagesUseCase {
         if (
           !pendingRetryMessageKeys.has(messageKey) &&
           (await state.isProcessed(messageKey))
-        )
+        ) {
+          input.onAlreadyProcessed?.(messageKey);
           continue;
+        }
         const workNeedGate = this.dependencies.workNeedGate;
         const isOwnerSideMessage =
           message.isSentByMailbox ||
@@ -2939,6 +2941,7 @@ export class ProcessInboundMessagesUseCase {
         messageKey: string,
         outcomes: readonly InboundMessageOutcome[],
       ) => void;
+      onAlreadyProcessed?: (messageKey: string) => void;
     },
     aiItems: InboundTriageBatchItem[],
     outcomes: InboundMessageOutcome[],
@@ -3050,18 +3053,19 @@ export class ProcessInboundMessagesUseCase {
       const unjudgedItems: InboundTriageBatchItem[] = [];
       for (const item of aiItems) {
         if (
-          unjudgedMessageIds.includes(item.message.messageId) &&
-          !deferredProcessedMessageKeys.has(
+          !unjudgedMessageIds.includes(item.message.messageId) ||
+          deferredProcessedMessageKeys.has(inboundMessageKeyOf(item.message)) ||
+          (input.pendingRetryMessageKeys?.has(
             inboundMessageKeyOf(item.message),
-          ) &&
-          !(
-            input.pendingRetryMessageKeys?.has(
-              inboundMessageKeyOf(item.message),
-            ) ?? false
-          ) &&
-          !(await state.isProcessed(inboundMessageKeyOf(item.message)))
+          ) ??
+            false)
         )
-          unjudgedItems.push(item);
+          continue;
+        if (await state.isProcessed(inboundMessageKeyOf(item.message))) {
+          input.onAlreadyProcessed?.(inboundMessageKeyOf(item.message));
+          continue;
+        }
+        unjudgedItems.push(item);
       }
       if (unjudgedItems.length === 0) {
         for (const item of aiItems) {

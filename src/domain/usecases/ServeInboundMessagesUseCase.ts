@@ -469,6 +469,7 @@ export class ServeInboundMessagesUseCase {
     const previousCommit = this.commitLocks[source];
     const cycleMessageIds = new Set<string>();
     const cycleFinishedMessageIds = new Set<string>();
+    const cycleAlreadyProcessedMessageIds = new Set<string>();
     const cycleProcessingFailed = { value: false };
     const cyclePersistedIngestFailure = { value: false };
     const cycleSuccessTime: { value: string | null } = { value: null };
@@ -493,6 +494,7 @@ export class ServeInboundMessagesUseCase {
         releaseCommit,
         cycleMessageIds,
         cycleFinishedMessageIds,
+        cycleAlreadyProcessedMessageIds,
         cycleProcessingFailed,
         cyclePersistedIngestFailure,
         cycleSuccessTime,
@@ -530,6 +532,7 @@ export class ServeInboundMessagesUseCase {
           const firstFailedAtIso = this.d.clock.nowIso();
           for (const messageId of cycleMessageIds) {
             if (cycleFinishedMessageIds.has(messageId)) continue;
+            if (cycleAlreadyProcessedMessageIds.has(messageId)) continue;
             pendingRetries.set(
               messageId,
               pendingRetries.get(messageId) ?? {
@@ -586,6 +589,7 @@ export class ServeInboundMessagesUseCase {
     releaseCommit: () => void = () => undefined,
     cycleMessageIds: Set<string> = new Set(),
     cycleFinishedMessageIds: Set<string> = new Set(),
+    cycleAlreadyProcessedMessageIds: Set<string> = new Set(),
     cycleProcessingFailed: { value: boolean } = { value: false },
     cyclePersistedIngestFailure: { value: boolean } = { value: false },
     cycleSuccessTime: { value: string | null } = { value: null },
@@ -1251,6 +1255,12 @@ export class ServeInboundMessagesUseCase {
               criteriaText: this.d.loadCriteriaText(),
               messages: processable,
               pendingRetryMessageKeys,
+              onAlreadyProcessed: (messageKey) => {
+                if (!messageKey.startsWith('gmail:')) return;
+                cycleAlreadyProcessedMessageIds.add(
+                  messageKey.slice('gmail:'.length),
+                );
+              },
               onBeforeProcessedMark: (messageKey, messageOutcomes) => {
                 if (this.d.dryRun || !messageKey.startsWith('gmail:')) return;
                 for (const outcome of messageOutcomes) {
