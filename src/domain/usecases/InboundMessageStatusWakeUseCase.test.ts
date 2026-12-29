@@ -9,6 +9,14 @@ import {
   TODO_STATUS_NAME,
 } from '../entities/WorkflowStatus';
 import { InboundMessageStatusWakeUseCase } from './InboundMessageStatusWakeUseCase';
+import {
+  AgentCommentWakeClaim,
+  AgentCommentWakeLogRepository,
+} from './adapter-interfaces/AgentCommentWakeLogRepository';
+import {
+  AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS,
+  isAgentCommentWakeRateLimited,
+} from './agentCommentWakeRateLimit';
 
 const OWNER_ADDRESS = 'owner@owner-domain.test';
 const FLEET_DOMAIN = 'fleet-domain.test';
@@ -112,6 +120,61 @@ type FakeIssueRepository = {
   removeIssueFromProjectCache: jest.Mock;
 };
 
+type FakeAgentCommentWakeLogRepository = AgentCommentWakeLogRepository & {
+  recordedKeys: string[];
+};
+
+const fakeAgentCommentWakeLogRepositoryOf =
+  (): FakeAgentCommentWakeLogRepository => {
+    const wakes = new Map<string, { commentKey: string; atMs: number }[]>();
+    const fake: FakeAgentCommentWakeLogRepository = {
+      recordedKeys: [],
+      claimWake: jest.fn(
+        async ({
+          issueUrl,
+          commentKey,
+          atMs,
+        }): Promise<AgentCommentWakeClaim> => {
+          const issueWakes = wakes.get(issueUrl) ?? [];
+          const recentWakes = issueWakes.filter(
+            (wake) =>
+              wake.atMs >= atMs - AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS,
+          );
+          wakes.set(issueUrl, recentWakes);
+          if (recentWakes.some((wake) => wake.commentKey === commentKey))
+            return { kind: 'alreadyClaimed' };
+          if (
+            isAgentCommentWakeRateLimited(
+              recentWakes.map((wake) => wake.atMs),
+              atMs,
+            )
+          )
+            return {
+              kind: 'rateLimited',
+              retryAtMs:
+                Math.min(...recentWakes.map((wake) => wake.atMs)) +
+                AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS +
+                1,
+            };
+          recentWakes.push({ commentKey, atMs });
+          fake.recordedKeys.push(commentKey);
+          return { kind: 'claimed' };
+        },
+      ),
+      releaseWake: jest.fn(async ({ issueUrl, commentKey }) => {
+        const issueWakes = wakes.get(issueUrl) ?? [];
+        wakes.set(
+          issueUrl,
+          issueWakes.filter((wake) => wake.commentKey !== commentKey),
+        );
+        fake.recordedKeys = fake.recordedKeys.filter(
+          (recordedKey) => recordedKey !== commentKey,
+        );
+      }),
+    };
+    return fake;
+  };
+
 const fakeIssueRepositoryOf = (issue: Issue | null): FakeIssueRepository => {
   const fake: FakeIssueRepository = {
     issue,
@@ -136,13 +199,22 @@ const fakeIssueRepositoryOf = (issue: Issue | null): FakeIssueRepository => {
   return fake;
 };
 
-const useCaseOf = (fake: FakeIssueRepository) =>
-  new InboundMessageStatusWakeUseCase({
-    issueRepository: fake,
-    projectOf: async () => projectOf(),
-    ownerSenderIds: [OWNER_ADDRESS],
-    ownMailboxDomains: [FLEET_DOMAIN],
-  });
+const useCaseOf = (
+  fake: FakeIssueRepository,
+  wakeLog?: AgentCommentWakeLogRepository,
+  nowMs?: () => number,
+) =>
+  (() => {
+    const dependencies = {
+      issueRepository: fake,
+      projectOf: async () => projectOf(),
+      ownerSenderIds: [OWNER_ADDRESS],
+      ownMailboxDomains: [FLEET_DOMAIN],
+      wakeLog,
+      nowMs,
+    };
+    return new InboundMessageStatusWakeUseCase(dependencies);
+  })();
 
 describe('InboundMessageStatusWakeUseCase', () => {
   test.each([
@@ -443,5 +515,149 @@ describe('InboundMessageStatusWakeUseCase', () => {
       commentedAt: COMMENTED_AT,
     });
     expect(result).toEqual({ kind: 'skipped', reason: 'issueNotFound' });
+  });
+
+  test('stops a third counterparty wake within 60 minutes of two wakes on the same issue', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const wakeLog = fakeAgentCommentWakeLogRepositoryOf();
+    let nowMs = 1_000_000;
+    const useCase = useCaseOf(fake, wakeLog, () => nowMs);
+    for (const messageId of ['message-1', 'message-2']) {
+      fake.issue = issueOf();
+      expect(
+        await useCase.run({
+          issueUrl: ISSUE_URL,
+          message: messageOf({ messageId }),
+          personToUs: true,
+          commentedAt: COMMENTED_AT,
+        }),
+      ).toEqual({ kind: 'woken' });
+      nowMs += 1;
+    }
+    fake.issue = issueOf();
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message: messageOf({ messageId: 'message-3' }),
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'pending' });
+    expect(fake.updateStatus).toHaveBeenCalledTimes(2);
+  });
+
+  test('counts an agent-comment wake and a counterparty wake together for one issue', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const wakeLog = fakeAgentCommentWakeLogRepositoryOf();
+    let nowMs = 1_000_000;
+    await wakeLog.claimWake({
+      issueUrl: ISSUE_URL,
+      commentKey: `${ISSUE_URL}#issuecomment-1`,
+      atMs: nowMs,
+    });
+    const useCase = useCaseOf(fake, wakeLog, () => nowMs);
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message: messageOf({ messageId: 'message-2' }),
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'woken' });
+    fake.issue = issueOf();
+    nowMs += 1;
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message: messageOf({ messageId: 'message-3' }),
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'pending' });
+  });
+
+  test('wakes a stopped counterparty message after the window passes', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const wakeLog = fakeAgentCommentWakeLogRepositoryOf();
+    let nowMs = 1_000_000;
+    const useCase = useCaseOf(fake, wakeLog, () => nowMs);
+    for (const messageId of ['message-1', 'message-2']) {
+      fake.issue = issueOf();
+      expect(
+        await useCase.run({
+          issueUrl: ISSUE_URL,
+          message: messageOf({ messageId }),
+          personToUs: true,
+          commentedAt: COMMENTED_AT,
+        }),
+      ).toEqual({ kind: 'woken' });
+      nowMs += 1;
+    }
+    fake.issue = issueOf();
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message: messageOf({ messageId: 'message-3' }),
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'pending' });
+    nowMs = 1_000_000 + AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS + 1;
+    fake.issue = issueOf();
+    await useCase.retryPending();
+    expect(fake.updateStatus).toHaveBeenCalledTimes(3);
+    await useCase.retryPending();
+    expect(fake.updateStatus).toHaveBeenCalledTimes(3);
+  });
+
+  test('releases the claim when the Status write fails', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const wakeLog = fakeAgentCommentWakeLogRepositoryOf();
+    const nowMs = 1_000_000;
+    const useCase = useCaseOf(fake, wakeLog, () => nowMs);
+    const message = messageOf({ messageId: 'message-1' });
+    fake.updateStatusError = new Error('GitHub refused the Status write');
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message,
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'pending' });
+    expect(wakeLog.recordedKeys).toEqual([]);
+    fake.updateStatusError = null;
+    await useCase.retryPending();
+    expect(fake.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
+  });
+
+  test('never wakes the same message twice', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const wakeLog = fakeAgentCommentWakeLogRepositoryOf();
+    let nowMs = 1_000_000;
+    const useCase = useCaseOf(fake, wakeLog, () => nowMs);
+    const message = messageOf({ messageId: 'message-1' });
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message,
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'woken' });
+    fake.issue = issueOf({
+      status: AWAITING_OWNER_STATUS_NAME,
+      statusEnteredAt: new Date('2026-12-29T03:00:00Z'),
+    });
+    nowMs += 1;
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message,
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'skipped', reason: 'alreadyWoken' });
+    expect(fake.updateStatus).toHaveBeenCalledTimes(1);
   });
 });
