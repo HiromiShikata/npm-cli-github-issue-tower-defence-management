@@ -149,6 +149,10 @@ const MACHINE_MEMORY_INDEX = 0;
 const MACHINE_DISK_INDEX = 1;
 const MACHINE_SYSTEM_DISK_INDEX = 2;
 const MACHINE_RUNQUEUE_AVERAGE_INDEX = 7;
+const RN_VALUE_INDEX = 6;
+const RN_VALUE_WIDTH = 1;
+const RN_VALUE_MAXIMUM = 9;
+const REMOTE_LEAD_MINUTES_LIMIT = 10;
 const RUNQUEUE_BASE_SLICE_MS = 2.8;
 const RUNQUEUE_YELLOW_DRAIN_MS = 5000;
 const RUNQUEUE_RED_DRAIN_MS = 10000;
@@ -271,9 +275,10 @@ export const formatMachineStatusLines = (
       STATUS_DOT_DISPLAY_WIDTH + nameWidth,
     ) +
     ['M', 'D', 'S', 'LA', '', '', 'rn', 'ra', 'io', 'wk', 'tl']
-      .map(
-        (label, index) =>
-          ` ${padStart(label, index >= 3 && index <= 5 ? 3 : 2)}`,
+      .map((label, index) =>
+        index === RN_VALUE_INDEX
+          ? padStart(label, RN_VALUE_WIDTH + 1)
+          : ` ${padStart(label, index === 10 ? 3 : index >= 3 && index <= 5 ? 3 : 2)}`,
       )
       .join('');
   const formatValue = (
@@ -293,6 +298,7 @@ export const formatMachineStatusLines = (
     name: string,
     values: Array<number | string | null>,
     forcedRed: boolean,
+    lead: string | null = null,
   ): string => {
     const percentValues = [
       values[MACHINE_MEMORY_INDEX],
@@ -317,26 +323,29 @@ export const formatMachineStatusLines = (
       (hasPercentAtLeast(PERCENT_YELLOW_LIMIT) ||
         (queueDrainTimeMs !== null &&
           queueDrainTimeMs >= RUNQUEUE_YELLOW_DRAIN_MS));
-    const statusDot = red ? '🔴' : yellow ? '🟡' : '🟢';
+    const dot = lead ?? (red ? '🔴' : yellow ? '🟡' : '🟢');
     const paddedName = padEndByCodePoint(name, nameWidth);
     const formattedValues = values
-      .slice(0, 9)
+      .slice(0, RN_VALUE_INDEX + 3)
       .map((value, index) => {
-        const width = index >= 3 && index <= 5 ? 3 : 2;
-        if (index === 6 && typeof value === 'number')
-          value = Math.min(value, 9);
+        const width =
+          index === RN_VALUE_INDEX
+            ? RN_VALUE_WIDTH
+            : index >= 3 && index <= 5
+              ? 3
+              : 2;
+        if (index === RN_VALUE_INDEX && typeof value === 'number')
+          value = Math.min(value, RN_VALUE_MAXIMUM);
         const text =
           typeof value === 'string'
             ? padStart(value, width)
             : formatValue(value, width, index >= 3);
-        return ` ${text}`;
+        return index === RN_VALUE_INDEX ? text.padStart(2) : ` ${text}`;
       })
       .join('');
     const workerCpu = typeof values[9] === 'number' ? values[9] : null;
     const toolCalls = typeof values[10] === 'number' ? values[10] : null;
-    const workerCpuCell = ` ${workerCpu === null ? '?' : String(Math.min(Math.max(roundHalfToEven(workerCpu), 0), 99)).padStart(2)}`;
-    const toolCallCell = ` ${toolCalls === null ? '?' : `${Math.min(Math.floor(toolCalls / 1000 + 0.5), 99)}K`.padStart(3)}`;
-    return `${statusDot}${paddedName}${formattedValues}${workerCpuCell}${toolCallCell}`;
+    return `${dot}${lead === null ? '' : ' '}${paddedName}${formattedValues}${formatWorkerCpuCell(workerCpu)}${formatToolCallCountCell(toolCalls)}`;
   };
   const mainDisk =
     machineStatus?.disks?.find((disk) => disk.title === 'S')?.pct ?? null;
@@ -384,11 +393,20 @@ export const formatMachineStatusLines = (
   ];
   for (const [index, remote] of remoteRows.entries()) {
     const capturedAtMs: number | null = remote.capturedAtMs ?? null;
+    const ageMs = capturedAtMs === null ? null : composedAtMs - capturedAtMs;
+    const withinLimit =
+      ageMs !== null && ageMs <= REMOTE_LEAD_MINUTES_LIMIT * 60000;
+    const elapsedMinuteLead =
+      !remote.reachable && ageMs !== null && withinLimit
+        ? padStart(
+            String(Math.min(Math.floor(ageMs / 60000), 99)),
+            STATUS_DOT_DISPLAY_WIDTH,
+          )
+        : null;
     lines.push(
       formatRow(
         rowNames[index + 1],
-        remote.reachable ||
-          (capturedAtMs !== null && composedAtMs - capturedAtMs <= 600000)
+        remote.reachable || withinLimit
           ? [
               remote.memPct,
               remote.diskPct,
@@ -401,8 +419,8 @@ export const formatMachineStatusLines = (
               remote.toolCallCount60m ?? null,
             ]
           : [null, null, null, null, null, null, '-', '-', '-', null, null],
-        !remote.reachable &&
-          (capturedAtMs === null || composedAtMs - capturedAtMs > 600000),
+        !remote.reachable && !withinLimit,
+        elapsedMinuteLead,
       ),
     );
   }
@@ -410,17 +428,31 @@ export const formatMachineStatusLines = (
 };
 
 export const formatToolCallCountCell = (count: number | null): string =>
-  ` ${count === null ? '?' : `${Math.min(Math.floor(count / 1000 + 0.5), 99)}K`.padStart(3)}`;
+  ' ' +
+  padStart(
+    count === null ? '?' : `${Math.min(Math.floor(count / 1000 + 0.5), 99)}K`,
+    3,
+  );
 
 export const formatWorkerCpuCell = (percent: number | null): string =>
-  ` ${percent === null ? '?' : String(Math.min(Math.max(roundHalfToEven(percent), 0), 99)).padStart(2)}`;
+  ' ' +
+  padStart(
+    percent === null
+      ? '?'
+      : String(Math.min(Math.max(roundHalfToEven(percent), 0), 99)),
+    2,
+  );
 
 export const formatAggrTotalLines = (
   aggregateLine: string | null,
   sessionTotalLine: string | null,
 ): string[] => {
   if (aggregateLine !== null && sessionTotalLine !== null) {
-    return [aggregateLine, formatTokenSectionHeaderLine()];
+    return [
+      padEnd(aggregateLine, TOKEN_SESSION_COLUMN_START, ' ') +
+        sessionTotalLine.slice(TOKEN_SESSION_COLUMN_START),
+      formatTokenSectionHeaderLine(),
+    ];
   }
   if (aggregateLine !== null)
     return [aggregateLine, formatTokenSectionHeaderLine()];
