@@ -1032,3 +1032,105 @@ test('shows a line review comment as rejected when the server does not apply it 
     0,
   );
 });
+
+const diffCommentBody = [
+  'Fictional paragraph before the diff.',
+  '',
+  '```diff',
+  '+あいうえおかきくけこさしすせそたちつてと',
+  '```',
+  '',
+  'Fictional paragraph after the diff.',
+].join('\n');
+
+test('shows a diff block in a comment across the card width at 400 px', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 400, height: 800 });
+  await seedLocalDatabase(page);
+  await page.evaluate(
+    async ({ seededProjectItemId, body }) => {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('tdpm-console-v2');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction(['comments'], 'readwrite');
+          transaction.objectStore('comments').put({
+            projectItemId: seededProjectItemId,
+            commentId: 'fictional-comment-3',
+            author: 'fictional-author',
+            body,
+            createdAt: '2026-12-24T03:00:00.000Z',
+          });
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(transaction.error);
+        };
+      });
+    },
+    { seededProjectItemId: projectItemId, body: diffCommentBody },
+  );
+  await page.goto(detailUrl);
+  const latestComment = page.locator('article.console-comment-latest');
+  await expect(latestComment).toContainText(
+    'Fictional paragraph after the diff.',
+  );
+  const measured = await latestComment.evaluate((article) => {
+    const style = getComputedStyle(article);
+    const padding =
+      parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+    const articleRect = article.getBoundingClientRect();
+    const pre = article.querySelector(
+      'pre.console-markdown-diff-block',
+    ) as HTMLElement;
+    const paragraph = article.querySelector('p') as HTMLElement;
+    const walker = article.ownerDocument.createTreeWalker(
+      article,
+      NodeFilter.SHOW_TEXT,
+    );
+    let textNode = walker.nextNode();
+    while (
+      textNode !== null &&
+      !(textNode.textContent ?? '').includes(
+        'Fictional paragraph after the diff.',
+      )
+    ) {
+      textNode = walker.nextNode();
+    }
+    const range = article.ownerDocument.createRange();
+    range.selectNodeContents(textNode as Text);
+    return {
+      cardContentWidth: article.clientWidth - padding,
+      cardContentRight: articleRect.right - parseFloat(style.paddingRight),
+      preBorderBoxWidth: pre.getBoundingClientRect().width,
+      preClientWidth: pre.clientWidth,
+      preScrollWidth: pre.scrollWidth,
+      paragraphClientWidth: paragraph.clientWidth,
+      paragraphScrollWidth: paragraph.scrollWidth,
+      paragraphWhiteSpace: getComputedStyle(paragraph).whiteSpace,
+      paragraphTextRight: range.getBoundingClientRect().right,
+      documentScrollWidth: article.ownerDocument.documentElement.scrollWidth,
+    };
+  });
+  expect
+    .soft(measured.preBorderBoxWidth, 'diff block spans the card content width')
+    .toBeGreaterThanOrEqual(measured.cardContentWidth - 1);
+  expect
+    .soft(measured.preScrollWidth, 'diff line needs no horizontal scroll')
+    .toBeLessThanOrEqual(measured.preClientWidth);
+  expect
+    .soft(measured.paragraphWhiteSpace, 'paragraph text wraps')
+    .not.toBe('nowrap');
+  expect
+    .soft(measured.paragraphScrollWidth, 'paragraph text is not clipped')
+    .toBeLessThanOrEqual(measured.paragraphClientWidth);
+  expect
+    .soft(measured.paragraphTextRight, 'paragraph text stays inside the card')
+    .toBeLessThanOrEqual(measured.cardContentRight);
+  expect
+    .soft(measured.documentScrollWidth, 'page does not overflow at 400 px')
+    .toBeLessThanOrEqual(400);
+});
