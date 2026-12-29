@@ -266,6 +266,61 @@ describe('agentCommentWakeDecisionOf', () => {
       expected: { kind: 'wake', triggeringCommentId: '40' },
     },
     {
+      name: 'does not wake on a same-named agent result JSON comment requesting owner confirmation',
+      issue: { status: AWAITING_OWNER_STATUS_NAME, agent: 'general' },
+      comments: [
+        commentOf({
+          id: '47',
+          content:
+            'From: :robot: general (example-model)\n\n```json\n{"needOwnerConfirmationOrApproval":true}\n```',
+          createdAt: at(5),
+        }),
+      ],
+      expected: { kind: 'skip', reason: 'noAgentCommentAfterOwnerAction' },
+    },
+    {
+      name: 'wakes on a same-named agent result JSON comment with no owner confirmation request',
+      issue: { status: AWAITING_OWNER_STATUS_NAME, agent: 'general' },
+      comments: [
+        commentOf({
+          id: '48',
+          content: 'From: :robot: general (example-model)\n\n```json\n{}\n```',
+          createdAt: at(5),
+        }),
+      ],
+      expected: { kind: 'wake', triggeringCommentId: '48' },
+    },
+    {
+      name: 'wakes on a same-named agent comment with no result JSON block',
+      issue: { status: AWAITING_OWNER_STATUS_NAME, agent: 'general' },
+      comments: [
+        commentOf({
+          id: '49',
+          content: 'From: :robot: general (example-model)\n\nNo JSON.',
+          createdAt: at(5),
+        }),
+      ],
+      expected: { kind: 'wake', triggeringCommentId: '49' },
+    },
+    {
+      name: 'wakes on a later same-named comment after an earlier owner confirmation request',
+      issue: { status: AWAITING_OWNER_STATUS_NAME, agent: 'general' },
+      comments: [
+        commentOf({
+          id: '50',
+          content:
+            'From: :robot: general (example-model)\n\n```json\n{"needOwnerConfirmationOrApproval":true}\n```',
+          createdAt: at(5),
+        }),
+        commentOf({
+          id: '51',
+          content: 'From: :robot: general (example-model)\n\nNew facts.',
+          createdAt: at(6),
+        }),
+      ],
+      expected: { kind: 'wake', triggeringCommentId: '51' },
+    },
+    {
       name: 'does not wake on the worker own report posted before Awaiting Owner was entered',
       issue: { status: AWAITING_OWNER_STATUS_NAME, agent: 'general' },
       comments: [

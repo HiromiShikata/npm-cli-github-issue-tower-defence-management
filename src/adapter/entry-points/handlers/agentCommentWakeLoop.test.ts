@@ -11,6 +11,22 @@ afterEach(() => {
 });
 
 describe('startAgentCommentWakeLoop', () => {
+  test('runs immediately and then once per interval', async () => {
+    const run = jest.fn(async () => undefined);
+    const stop = startAgentCommentWakeLoop({
+      run,
+      intervalMilliseconds: INTERVAL_MS,
+      logError: () => undefined,
+    });
+
+    await Promise.resolve();
+    expect(run).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(3 * INTERVAL_MS);
+    expect(run).toHaveBeenCalledTimes(4);
+
+    await stop();
+  });
+
   test('runs once per interval and stops when the stop function is awaited', async () => {
     const run = jest.fn(async () => undefined);
     const stop = startAgentCommentWakeLoop({
@@ -20,11 +36,11 @@ describe('startAgentCommentWakeLoop', () => {
     });
 
     await jest.advanceTimersByTimeAsync(3 * INTERVAL_MS);
-    expect(run).toHaveBeenCalledTimes(3);
+    expect(run).toHaveBeenCalledTimes(4);
 
     await stop();
     await jest.advanceTimersByTimeAsync(5 * INTERVAL_MS);
-    expect(run).toHaveBeenCalledTimes(3);
+    expect(run).toHaveBeenCalledTimes(4);
   });
 
   test('does not start a run while the previous one is still in flight', async () => {

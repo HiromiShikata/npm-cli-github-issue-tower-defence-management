@@ -110,11 +110,13 @@ const harnessOf = (params: {
   recentByRepository: Record<string, RecentComment[] | null | Error>;
   comments?: Record<string, Comment[]>;
   hasCache?: boolean;
+  readBoardResults?: (WaitingBoard | null)[];
   failFirstStatusWrite?: boolean;
   failIssueReadUrls?: string[];
   wakeLog?: AgentCommentWakeLogRepository;
   nowMs?: () => number;
 }) => {
+  let readBoardCount = 0;
   let statusAttempts = 0;
   const issues = new Map(params.issues.map((issue) => [issue.url, issue]));
   const comments = new Map(Object.entries(params.comments ?? {}));
@@ -167,10 +169,13 @@ const harnessOf = (params: {
     }),
   };
   const useCase = new RecentlyUpdatedAgentCommentWakeUseCase({
-    readBoard: async () =>
-      params.hasCache === false
+    readBoard: async () => {
+      const configuredResult = params.readBoardResults?.[readBoardCount++];
+      if (configuredResult !== undefined) return configuredResult;
+      return params.hasCache === false
         ? null
-        : { project: projectOf(), issues: [...issues.values()] },
+        : { project: projectOf(), issues: [...issues.values()] };
+    },
     listRecentComments: async (repository: string) => {
       listedRepositories.push(repository);
       const recent = params.recentByRepository[repository];
@@ -262,7 +267,7 @@ describe('RecentlyUpdatedAgentCommentWakeUseCase', () => {
     expect(harness.statusWrites).toEqual([ISSUE_URL]);
   });
 
-  test('a comment older than the lookback window on the first cycle does not wake', async () => {
+  test('the first board-backed cycle wakes on a comment older than the lookback window', async () => {
     const harness = harnessOf({
       issues: [issueOf(ISSUE_URL)],
       recentByRepository: {
@@ -273,7 +278,42 @@ describe('RecentlyUpdatedAgentCommentWakeUseCase', () => {
       },
     });
     await harness.useCase.run();
+    expect(harness.statusWrites).toEqual([ISSUE_URL]);
+  });
+
+  test('only the first board-backed cycle scans comments omitted by the recent listing', async () => {
+    const harness = harnessOf({
+      issues: [issueOf(ISSUE_URL)],
+      recentByRepository: { [REPOSITORY]: [] },
+      comments: {},
+    });
+    await harness.useCase.run();
+    harness.getIssueByUrl.mockResolvedValue(issueOf(ISSUE_URL));
+    const comments = [agentComment(7, new Date(NOW_MS - 10 * 60 * 1000))];
+    (
+      harness.useCase.dependencies.issueCommentRepository
+        .getCommentsFromIssue as jest.Mock
+    ).mockResolvedValue(comments);
+
+    await harness.useCase.run();
+
     expect(harness.statusWrites).toEqual([]);
+  });
+
+  test('defers the first full scan until the first cycle that reads a board', async () => {
+    const harness = harnessOf({
+      issues: [issueOf(ISSUE_URL)],
+      recentByRepository: { [REPOSITORY]: [] },
+      comments: {
+        [ISSUE_URL]: [agentComment(8, new Date(NOW_MS - 10 * 60 * 1000))],
+      },
+      readBoardResults: [null, { project: projectOf(), issues: [issueOf()] }],
+    });
+
+    await harness.useCase.run();
+    await harness.useCase.run();
+
+    expect(harness.statusWrites).toEqual([ISSUE_URL]);
   });
 
   test('a wake that fails is retried on the next cycle even though the comment is older than the watermark', async () => {

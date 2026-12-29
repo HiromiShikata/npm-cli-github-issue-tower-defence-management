@@ -210,19 +210,20 @@ describe('startConsoleAgentCommentWake', () => {
     expect(harness.statusWrites).toEqual([]);
   });
 
-  it('checks every 30 seconds by default until stopped', async () => {
+  it('checks immediately and every 30 seconds by default until stopped', async () => {
     const harness = projectHarnessOf({ issue: issueOf() });
     start([harness.project]);
 
-    await jest.advanceTimersByTimeAsync(29_999);
-    expect(harness.readBoard).not.toHaveBeenCalled();
-    await jest.advanceTimersByTimeAsync(1);
     expect(harness.readBoard).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(harness.readBoard).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(harness.readBoard).toHaveBeenCalledTimes(2);
 
     await stop?.();
     stop = null;
     await jest.advanceTimersByTimeAsync(2 * 60_000);
-    expect(harness.readBoard).toHaveBeenCalledTimes(1);
+    expect(harness.readBoard).toHaveBeenCalledTimes(2);
   });
 
   it('logs the failure of one project and still wakes the others', async () => {
