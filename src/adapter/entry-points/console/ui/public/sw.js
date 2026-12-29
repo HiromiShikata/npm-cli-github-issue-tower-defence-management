@@ -291,7 +291,7 @@ const answerMediaRangeFromCache = (event, request, rangeHeader, cacheKey) =>
   caches.open(IMAGE_CACHE).then(async (cache) => {
     const cached = await cache.match(cacheKey);
     if (cached === undefined || !isVideoResponse(cached)) {
-      return fetch(request, {});
+      return fetchImageWithTimeout(request);
     }
     const rangeCache = await caches.open(VIDEO_RANGE_CACHE);
     const contentLength = Number(cached.headers.get('content-length'));
@@ -350,13 +350,12 @@ const answerMediaRangeFromCache = (event, request, rangeHeader, cacheKey) =>
   });
 
 const answerMediaFromCacheOrNetwork = (event, cacheKey) => {
-  const networkPromise = fetchImageWithTimeout(event.request);
   return caches.open(IMAGE_CACHE).then(async (cache) => {
     const cached = await cache.match(cacheKey);
     if (cached !== undefined && isVideoResponse(cached)) {
       return cached;
     }
-    const response = await networkPromise;
+    const response = await fetchImageWithTimeout(event.request);
     if (response.ok && isVideoResponse(response)) {
       const wholeVideo = response.clone();
       const videoRanges = response.clone();
@@ -870,6 +869,7 @@ self.addEventListener('message', (event) => {
 
 const consolePrefetchControllers = new Map();
 const CONSOLE_MEDIA_FETCH_LIMIT = 4;
+const MEDIA_RANGE_MAX_BYTES = 2097152;
 const consoleMediaFetchQueue = [];
 let consoleMediaFetchesInFlight = 0;
 
@@ -917,8 +917,8 @@ const boundedMediaRangeRequest = (request) => {
   const start = Number(match[1]);
   const end = match[2] === '' ? null : Number(match[2]);
   if (!Number.isSafeInteger(start) || (end !== null && !Number.isSafeInteger(end))) return request;
-  if (end !== null && end - start + 1 <= 2097152) return request;
-  const boundedRange = `bytes=${start}-${start + 2097152 - 1}`;
+  if (end !== null && end - start + 1 <= MEDIA_RANGE_MAX_BYTES) return request;
+  const boundedRange = `bytes=${start}-${start + MEDIA_RANGE_MAX_BYTES - 1}`;
   if (typeof request.headers?.set === 'function') {
     const headers = new Headers(request.headers);
     headers.set('Range', boundedRange);
@@ -941,44 +941,46 @@ const releaseConsoleMediaFetch = () => {
   startConsoleMediaFetches();
 };
 
-const responseWithNetworkBodyDrain = (response, release) => {
+const responseWithNetworkBodyDrain = (response, controller, release) => {
   if (response.body === null) {
     release();
     return response;
   }
   const [pageBody, drainBody] = response.body.tee();
-  const releaseOnPageRead =
-    response.headers.get('content-length') === null &&
-    response.headers.get('content-type')?.startsWith('text/plain') === true;
   const drainReader = drainBody.getReader();
-  const drain = () => drainReader.read().then((result) => {
-    if (result.done) {
-      if (!releaseOnPageRead) release();
-      return;
-    }
-    return drain();
-  }).catch(() => release());
-  if (!releaseOnPageRead) {
-    drain();
-    return new Response(pageBody, response);
-  }
-  const pageReader = pageBody.getReader();
-  return new Response(new ReadableStream({
-    async pull(controller) {
-      drain();
-      const result = await pageReader.read();
-      if (result.done) {
-        controller.close();
-        return;
+  const readChunk = () =>
+    new Promise((resolve, reject) => {
+      const timeoutId = setTimeout(() => {
+        controller.abort();
+        void drainReader.cancel().catch(() => undefined);
+        reject(new Error('Console media body timed out'));
+      }, IMAGE_NETWORK_TIMEOUT_MS);
+      drainReader.read().then(
+        (result) => {
+          clearTimeout(timeoutId);
+          resolve(result);
+        },
+        (cause) => {
+          clearTimeout(timeoutId);
+          reject(cause);
+        },
+      );
+    });
+  const drain = async () => {
+    try {
+      for (;;) {
+        const result = await readChunk();
+        if (result.done) {
+          release();
+          return;
+        }
       }
-      controller.enqueue(result.value);
-      controller.close();
+    } catch {
       release();
-    },
-    cancel(reason) {
-      return pageReader.cancel(reason);
-    },
-  }), response);
+    }
+  };
+  void drain();
+  return new Response(pageBody, response);
 };
 
 const startConsoleMediaFetches = () => {
@@ -1000,8 +1002,8 @@ const startConsoleMediaFetches = () => {
     }
     consoleMediaFetchesInFlight += 1;
     fetchImageWithTimeoutUnqueued(entry.request, entry.prefetchId)
-      .then((response) => {
-        entry.resolve(responseWithNetworkBodyDrain(response, () => {
+      .then(({ response, controller }) => {
+        entry.resolve(responseWithNetworkBodyDrain(response, controller, () => {
           if (!entry.released) {
             entry.released = true;
             releaseConsoleMediaFetch();
@@ -1031,14 +1033,12 @@ const fetchImageWithTimeoutUnqueued = (request, prefetchId) => {
       reject(new Error('Console image request timed out'));
     }, IMAGE_NETWORK_TIMEOUT_MS);
     network.then(
-      async (value) => {
-        try {
-          clearTimeout(timeoutId);
-          resolve(responseWithPrefetchCleanup(value, prefetchId));
-        } catch (error) {
-          clearTimeout(timeoutId);
-          reject(error);
-        }
+      (value) => {
+        clearTimeout(timeoutId);
+        resolve({
+          response: responseWithPrefetchCleanup(value, prefetchId),
+          controller,
+        });
       },
       (error) => {
         clearTimeout(timeoutId);
@@ -1053,11 +1053,13 @@ const fetchImageWithTimeoutUnqueued = (request, prefetchId) => {
 
 const fetchImageWithTimeout = (request) => {
   const prefetchId = request.headers?.get?.(CONSOLE_PREFETCH_ID_HEADER);
-  return new Promise((resolve, reject) => {
+  const promise = new Promise((resolve, reject) => {
     const entry = { request: boundedMediaRangeRequest(request), prefetchId, resolve, reject, cancelled: false, released: false };
     consoleMediaFetchQueue.push(entry);
     startConsoleMediaFetches();
   });
+  promise.catch(() => undefined);
+  return promise;
 };
 
 const isV2ScopedRequestUrl = (value) => {
@@ -1071,28 +1073,26 @@ self.addEventListener('fetch', (event) => {
   if (isV2ScopedRequestUrl(event.request.url)) {
     return;
   }
+  if (event.request.method !== 'GET') {
+    return;
+  }
   const rangeHeader =
     event.request.headers?.get?.('Range') ??
     event.request.headers?.get?.('range') ??
     event.request.headers?.Range;
   if (rangeHeader !== null && rangeHeader !== undefined) {
-    const rangedUrl = new URL(event.request.url);
-    if (
-      rangedUrl.origin === self.location.origin &&
-      (rangedUrl.pathname === '/api/media' || rangedUrl.pathname === '/api/img')
-    ) {
-      event.respondWith(fetchImageWithTimeout(event.request));
-      return;
-    }
     const cacheKey = mediaCacheKeyOfRequest(event.request);
+    const rangedUrl = new URL(event.request.url);
+    const isMediaRequest =
+      rangedUrl.origin === self.location.origin &&
+      (rangedUrl.pathname === '/api/media' || rangedUrl.pathname === '/api/img');
     event.respondWith(
       cacheKey !== null && rangeHeader.startsWith('bytes=')
         ? answerMediaRangeFromCache(event, event.request, rangeHeader, cacheKey)
-        : fetch(event.request, {}),
+        : isMediaRequest
+          ? fetchImageWithTimeout(event.request)
+          : fetch(event.request, {}),
     );
-    return;
-  }
-  if (event.request.method !== 'GET') {
     return;
   }
   const url = new URL(event.request.url);
@@ -1116,7 +1116,7 @@ self.addEventListener('fetch', (event) => {
             url.searchParams.get('itemUrl'),
           );
           if (cacheKey === null) {
-            return fetch(event.request);
+            return fetchImageWithTimeout(event.request);
           }
           const cachePromise = caches.open(IMAGE_CACHE);
           if (isImmutableImageUrl(imageUrl)) {

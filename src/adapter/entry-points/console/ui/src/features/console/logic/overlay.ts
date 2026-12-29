@@ -114,7 +114,7 @@ export const overlayEntryDeliveryStamp = (
   deliveredAtMs: number,
 ): ConsoleOverlay => {
   const existing = overlay[key];
-  if (existing === undefined) {
+  if (existing === undefined || existing.done !== true) {
     return overlay;
   }
   return { ...overlay, [key]: { ...existing, ts: deliveredAtMs } };

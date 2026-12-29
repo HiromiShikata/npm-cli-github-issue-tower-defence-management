@@ -50,7 +50,10 @@ import type {
   ConsoleOfflineQueuedAction,
 } from './useConsoleActionQueue';
 import { probeConsoleOnline } from './useConsoleConnectivity';
-import { overlayCloseSuccessRecord } from './useConsoleOverlay';
+import {
+  overlayActionDeliveredRecord,
+  overlayCloseSuccessRecord,
+} from './useConsoleOverlay';
 
 export { CREATE_ISSUE_OPERATION_PATH } from '../lib/consoleApi';
 
@@ -561,6 +564,9 @@ export const removePersistedConsoleAction = (
       heldAttachmentIdsInRequestBody(removed.requestBody),
       attachmentBlobStore,
     );
+  }
+  if (removed !== undefined && reason === 'delivered') {
+    overlayActionDeliveredRecord(removed.requestBody);
   }
 };
 
