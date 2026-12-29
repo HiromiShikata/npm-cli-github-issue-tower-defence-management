@@ -567,7 +567,9 @@ describe('remote worker five-hour rejection', () => {
         nowEpochSeconds: NOW,
         cacheBaseDirectory,
       });
-      const parsedIndex: unknown = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+      const parsedIndex: unknown = JSON.parse(
+        fs.readFileSync(indexPath, 'utf8'),
+      );
       if (typeof parsedIndex !== 'object' || parsedIndex === null) {
         throw new Error('Expected a worker log scan index object');
       }
