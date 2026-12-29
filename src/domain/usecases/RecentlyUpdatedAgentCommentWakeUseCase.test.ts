@@ -12,6 +12,7 @@ import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import {
   RecentComment,
   RecentlyUpdatedAgentCommentWakeUseCase,
+  WaitingBoard,
 } from './RecentlyUpdatedAgentCommentWakeUseCase';
 import {
   AgentCommentWakeClaim,
@@ -285,19 +286,22 @@ describe('RecentlyUpdatedAgentCommentWakeUseCase', () => {
     const harness = harnessOf({
       issues: [issueOf(ISSUE_URL)],
       recentByRepository: { [REPOSITORY]: [] },
-      comments: {},
+      comments: {
+        [ISSUE_URL]: [agentComment(7, new Date(NOW_MS - 10 * 60 * 1000))],
+      },
+      readBoardResults: [
+        { project: projectOf(), issues: [issueOf(ISSUE_URL)] },
+        { project: projectOf(), issues: [issueOf(ISSUE_URL)] },
+      ],
     });
     await harness.useCase.run();
-    harness.getIssueByUrl.mockResolvedValue(issueOf(ISSUE_URL));
-    const comments = [agentComment(7, new Date(NOW_MS - 10 * 60 * 1000))];
-    (
-      harness.useCase.dependencies.issueCommentRepository
-        .getCommentsFromIssue as jest.Mock
-    ).mockResolvedValue(comments);
+    expect(harness.statusWrites).toEqual([ISSUE_URL]);
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(1);
 
     await harness.useCase.run();
 
-    expect(harness.statusWrites).toEqual([]);
+    expect(harness.statusWrites).toEqual([ISSUE_URL]);
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(1);
   });
 
   test('defers the first full scan until the first cycle that reads a board', async () => {
@@ -307,7 +311,10 @@ describe('RecentlyUpdatedAgentCommentWakeUseCase', () => {
       comments: {
         [ISSUE_URL]: [agentComment(8, new Date(NOW_MS - 10 * 60 * 1000))],
       },
-      readBoardResults: [null, { project: projectOf(), issues: [issueOf()] }],
+      readBoardResults: [
+        null,
+        { project: projectOf(), issues: [issueOf(ISSUE_URL)] },
+      ],
     });
 
     await harness.useCase.run();
