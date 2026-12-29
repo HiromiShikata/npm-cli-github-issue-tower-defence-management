@@ -5039,8 +5039,7 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     let requiredCheckNames: string[] = [];
-    let ciContexts: CiContextNode[] = [];
-    let isCiAbsentFromRepository = false;
+    let branchRulesReadable = true;
     try {
       requiredCheckNames = await this.getRequiredCheckNames(
         owner,
@@ -5048,13 +5047,38 @@ export class ApiV3CheerioRestIssueRepository
         pullRequest.base.ref,
         true,
       );
+    } catch (error) {
+      branchRulesReadable = false;
+      console.warn(
+        `ApiV3CheerioRestIssueRepository: CI gate read failed for ${prUrl}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+    let ciContexts: CiContextNode[] = [];
+    let checkRunsReadable = true;
+    try {
       ciContexts = await this.getCommitCiContexts(
         owner,
         repo,
         pullRequest.head.sha,
         true,
       );
-      isCiAbsentFromRepository = await this.isCiAbsentFromRepository(
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        error.message.startsWith('Check runs are unreadable for ')
+      ) {
+        checkRunsReadable = false;
+        console.warn(
+          `ApiV3CheerioRestIssueRepository: CI gate read failed for ${prUrl}: ${error.message}`,
+        );
+      } else {
+        throw error;
+      }
+    }
+    const isCiAbsentFromRepository =
+      branchRulesReadable &&
+      checkRunsReadable &&
+      (await this.isCiAbsentFromRepository(
         owner,
         repo,
         prNumber,
@@ -5062,12 +5086,7 @@ export class ApiV3CheerioRestIssueRepository
         pullRequest.head.sha,
         requiredCheckNames,
         ciContexts,
-      );
-    } catch (error) {
-      console.warn(
-        `ApiV3CheerioRestIssueRepository: CI gate read failed for ${prUrl}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
+      ));
     const status = this.computePrStatus(
       pullRequest.html_url,
       pullRequest.head.ref,
