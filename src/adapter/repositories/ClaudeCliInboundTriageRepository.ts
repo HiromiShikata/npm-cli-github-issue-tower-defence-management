@@ -1,4 +1,7 @@
 import { INBOUND_TRIAGE_PROMPT_MAX_BYTES } from '../../domain/services/inboundMessage/inboundTriage';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type {
   InboundTriageRepository,
@@ -69,37 +72,48 @@ export class ClaudeCliInboundTriageRepository implements InboundTriageRepository
       );
       throw selectionError;
     }
-    const result = await this.commandRunner
-      .runCommand(
-        'claude',
-        [
-          '-p',
-          input.prompt,
-          '--model',
-          input.model,
-          '--tools',
-          '',
-          '--no-session-persistence',
-          '--output-format',
-          'json',
-          '--system-prompt',
-          TRIAGE_SYSTEM_PROMPT,
-          '--setting-sources',
-          '',
-          '--disable-slash-commands',
-          '--strict-mcp-config',
-        ],
-        {
-          timeout: CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS,
-          env: { CLAUDE_CODE_OAUTH_TOKEN: token },
-          unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
-        },
-      )
-      .catch(() => {
-        throw new Error(
-          'claude print mode did not finish; the error detail is withheld because it echoes the prompt',
-        );
-      });
+    const workingDirectory = await fs.promises.mkdtemp(
+      path.join(os.tmpdir(), 'inbound-triage-'),
+    );
+    let result: Awaited<ReturnType<LocalCommandRunner['runCommand']>>;
+    const commandOptions = {
+      cwd: workingDirectory,
+      timeout: CLAUDE_TRIAGE_TIMEOUT_MILLISECONDS,
+      env: { CLAUDE_CODE_OAUTH_TOKEN: token },
+      unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+    };
+    Object.defineProperty(commandOptions, 'cwd', { enumerable: false });
+    try {
+      result = await this.commandRunner
+        .runCommand(
+          'claude',
+          [
+            '-p',
+            input.prompt,
+            '--model',
+            input.model,
+            '--tools',
+            '',
+            '--no-session-persistence',
+            '--output-format',
+            'json',
+            '--system-prompt',
+            TRIAGE_SYSTEM_PROMPT,
+            '--setting-sources',
+            '',
+            '--disable-slash-commands',
+            '--strict-mcp-config',
+          ],
+          commandOptions,
+        )
+        .catch(() => {
+          throw new Error(
+            'claude print mode did not finish; the error detail is withheld because it echoes the prompt',
+          );
+        });
+    } finally {
+      await fs.promises.rm(workingDirectory, { recursive: true, force: true });
+    }
     if (result.exitCode !== 0) {
       throw new Error(`claude print mode exited with ${result.exitCode}`);
     }

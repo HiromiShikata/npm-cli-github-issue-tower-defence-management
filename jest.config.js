@@ -31,8 +31,8 @@ module.exports = {
       testEnvironment: 'node',
       setupFiles: ['<rootDir>/jest.setup.js'],
       transform: {
-        '^.+\\.ts?$': 'ts-jest',
-        '^.+\\.js$': ['ts-jest', { tsconfig: { allowJs: true } }],
+        '^.+\\.ts?$': ['ts-jest', { tsconfig: 'tsconfig.jest.json' }],
+        '^.+\\.js$': ['ts-jest', { tsconfig: 'tsconfig.jest.json' }],
       },
       transformIgnorePatterns: ['<rootDir>/node_modules/(?!(ky|commander)/)'],
       testPathIgnorePatterns: [
@@ -51,8 +51,8 @@ module.exports = {
       testEnvironment: 'node',
       setupFiles: ['<rootDir>/jest.setup.js'],
       transform: {
-        '^.+\\.ts?$': 'ts-jest',
-        '^.+\\.js$': ['ts-jest', { tsconfig: { allowJs: true } }],
+        '^.+\\.ts?$': ['ts-jest', { tsconfig: 'tsconfig.jest.json' }],
+        '^.+\\.js$': ['ts-jest', { tsconfig: 'tsconfig.jest.json' }],
       },
       transformIgnorePatterns: ['<rootDir>/node_modules/(?!(ky|commander)/)'],
       testMatch: [

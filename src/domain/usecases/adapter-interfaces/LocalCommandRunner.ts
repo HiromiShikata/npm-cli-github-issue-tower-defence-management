@@ -1,4 +1,5 @@
 export interface LocalCommandRunnerOptions {
+  cwd?: string;
   env?: Record<string, string>;
   unsetEnvNames?: readonly string[];
   timeout?: number;

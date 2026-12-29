@@ -34,6 +34,7 @@ export class NodeLocalCommandRunner implements LocalCommandRunner {
       encoding: 'utf8',
       maxBuffer: MAX_COMMAND_OUTPUT_BYTES,
     };
+    if (options?.cwd !== undefined) execOptions.cwd = options.cwd;
     if (program === 'upload-file-to-gh-issue') {
       execOptions.timeout = options?.timeout ?? 300000;
       execOptions.killSignal = options?.killSignal ?? 'SIGTERM';
@@ -96,6 +97,7 @@ export class NodeLocalCommandRunner implements LocalCommandRunner {
       const child = spawn(program, args, {
         detached: true,
         env: environmentFor(options),
+        cwd: options.cwd,
       });
       let stdout = '';
       let stderr = '';
