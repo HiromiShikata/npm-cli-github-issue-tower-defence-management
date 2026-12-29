@@ -1522,11 +1522,8 @@ const createStubIssueRepository = (
       (_, index) =>
         `![fixture-${index}](https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-${index})`,
     );
-    const videoCount =
-      openedItemPriorityLoad?.videosPerItem ??
-      (parseIssueOrPullNumberFromUrl(url) === 4040 ? 1 : 0);
     const videos = Array.from(
-      { length: videoCount },
+      { length: openedItemPriorityLoad?.videosPerItem ?? 0 },
       (_, index) =>
         `https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-video-${index}.mp4`,
     );
