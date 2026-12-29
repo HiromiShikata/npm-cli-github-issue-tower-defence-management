@@ -4,7 +4,13 @@
     "allowJs": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.js"],
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "src/**/*.js",
+    "jest.config.test.ts",
+    "README.test.ts"
+  ],
   "exclude": [
     "node_modules",
     "src/adapter/entry-points/console/ui/**",
