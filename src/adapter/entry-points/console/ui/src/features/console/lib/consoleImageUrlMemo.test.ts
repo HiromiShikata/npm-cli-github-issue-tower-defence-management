@@ -345,6 +345,75 @@ describe('createImageUrlMemo', () => {
     });
   });
 
+  it('yields with default store options during hydration and shard preparation', async () => {
+    const { cache, responses } = createCacheApi();
+    const restoreCacheApi = installCacheApi(cache);
+    let currentTime = 0;
+    const nowSpy = jest.spyOn(performance, 'now').mockImplementation(() => {
+      currentTime += 17;
+      return currentTime;
+    });
+    const globalScope = globalThis as typeof globalThis & {
+      scheduler?: { yield?: () => Promise<void> };
+    };
+    const previousScheduler = globalScope.scheduler;
+    let yieldCount = 0;
+    Object.defineProperty(globalScope, 'scheduler', {
+      configurable: true,
+      value: {
+        yield: async () => {
+          yieldCount += 1;
+        },
+      },
+    });
+    try {
+      const entries = Object.fromEntries(
+        Array.from({ length: 20 }, (_, index) => [
+          `content-${index}-${'x'.repeat(index % 17)}`,
+          [`url-${index}`],
+        ]),
+      );
+      const seedStore = createCacheImageUrlMemoStore({
+        yieldToMainThread: async () => {},
+        now: () => 0,
+      });
+      await seedStore.save(entries);
+
+      const store = createCacheImageUrlMemoStore();
+      await store.load();
+      const beforeDefaultStoreSave = yieldCount;
+      await store.save(entries);
+      const defaultStoreYields = yieldCount - beforeDefaultStoreSave;
+
+      const memo = createImageUrlMemo({
+        extract: (markdown) => [`url:${markdown}`],
+        store,
+      });
+      const beforeHydrate = yieldCount;
+      await memo.hydrate();
+      const hydrateYields = yieldCount - beforeHydrate;
+
+      const beforePersist = yieldCount;
+      for (let index = 0; index < 10; index += 1) {
+        memo.imageUrls(`new-content-${index}`);
+      }
+      await memo.persist();
+      const persistYields = yieldCount - beforePersist;
+
+      expect(defaultStoreYields).toBeGreaterThan(1);
+      expect(hydrateYields).toBeGreaterThan(1);
+      expect(persistYields).toBeGreaterThan(1);
+      expect(responses.size).toBeGreaterThan(1);
+    } finally {
+      Object.defineProperty(globalScope, 'scheduler', {
+        configurable: true,
+        value: previousScheduler,
+      });
+      nowSpy.mockRestore();
+      restoreCacheApi();
+    }
+  });
+
   it('spreads five thousand extracted content signatures across cache shards', async () => {
     const { cache, responses } = createCacheApi();
     const restoreCacheApi = installCacheApi(cache);

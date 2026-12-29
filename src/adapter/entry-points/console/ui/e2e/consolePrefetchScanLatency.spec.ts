@@ -327,6 +327,7 @@ test('measures stored prefetch scan and story move latency after reload', async 
     );
     expect(storedImageCount).toBeGreaterThan(1000);
     expect(measurement.scanLongestTaskMs).toBeLessThan(500);
+    expect(result.clickMedianMs).toBeLessThan(100);
   } finally {
     await harness.stop();
   }
