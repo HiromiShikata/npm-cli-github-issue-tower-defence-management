@@ -66,7 +66,7 @@ const unreadableResponse = () => ({
   text: async () => Promise.reject(new TypeError('connection reset')),
 });
 
-const installFetch = () => {
+const installFetch = (allResponsesUnreadable = false) => {
   const submitSends: string[] = [];
   const actionStatusRequests: string[] = [];
   global.fetch = jest.fn((url: string, init?: RequestInit) => {
@@ -81,7 +81,7 @@ const installFetch = () => {
     if (url === TRIAGE_PATH) {
       const body = JSON.parse(String(init?.body)) as { actionId: string };
       submitSends.push(body.actionId);
-      return submitSends.length === 1
+      return submitSends.length === 1 || allResponsesUnreadable
         ? Promise.resolve(unreadableResponse())
         : Promise.resolve({
             ok: true,
@@ -162,5 +162,23 @@ describe('useConsoleActionQueue unreadable submit responses', () => {
       failedAtEnd: [],
       storedAtEnd: [ACTION_ID],
     });
+  });
+
+  it('stops retrying unreadable responses for a stored action without a send counter', async () => {
+    const { submitSends, actionStatusRequests } = installFetch(true);
+    await persistConsoleActionAndWait({
+      ...triageSubmit,
+      requestBody: { ...triageSubmit.requestBody, actionId: undefined },
+    });
+    const { queue } = mountQueue();
+    await settle();
+    await advanceByMs(SECOND_MS, 100);
+
+    expect(submitSends).toEqual([ACTION_ID, ACTION_ID, ACTION_ID]);
+    expect(actionStatusRequests).toEqual([ACTION_ID, ACTION_ID, ACTION_ID]);
+    expect(queue().consoleQueuedSubmits).toEqual([]);
+    expect(queue().consoleFailedSubmits.map((submit) => submit.id)).toEqual([
+      ACTION_ID,
+    ]);
   });
 });

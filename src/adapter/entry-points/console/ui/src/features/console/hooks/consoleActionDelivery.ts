@@ -1527,10 +1527,7 @@ const deliverUntilAnsweredOrOffline = async (
       unansweredSends >= SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE
     )
       throw new ConsoleSubmitUnansweredError();
-    if (
-      tracksUnansweredSends &&
-      unansweredSends >= SUBMIT_CONNECTION_CUT_SEND_LIMIT
-    )
+    if (unansweredSends >= SUBMIT_CONNECTION_CUT_SEND_LIMIT)
       throw new ConsoleSubmitManualRetryError(
         sendError?.message ?? new ConsoleSubmitUnansweredError().message,
       );
