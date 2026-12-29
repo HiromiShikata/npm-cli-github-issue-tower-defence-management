@@ -17,10 +17,17 @@ const response = (
 
 const fieldsResponse = () => response(200, [{ id: 42, node_id: 'status-id' }]);
 
+const urlOf = (input: Parameters<typeof globalThis.fetch>[0]) =>
+  input instanceof Request ? input.url : input.toString();
+
+const createFetchMock = () =>
+  jest.fn<Promise<Response>, Parameters<typeof globalThis.fetch>>();
+
 const createDeps = (overrides: Partial<ConsoleStatusWatchDeps> = {}) => {
   let now = 0;
-  const itemsFetch =
-    overrides.fetch ?? jest.fn(async () => response(304, null));
+  const itemsFetch = createFetchMock().mockImplementation(
+    overrides.fetch ?? (async () => response(304, null)),
+  );
   const deps: ConsoleStatusWatchDeps = {
     listPjcodes: () => ['acme', 'globex'],
     hasOpenPage: () => false,
@@ -38,7 +45,7 @@ const createDeps = (overrides: Partial<ConsoleStatusWatchDeps> = {}) => {
     now: () => now,
     ...overrides,
     fetch: async (input, init) =>
-      String(input).includes('/fields?')
+      urlOf(input).includes('/fields?')
         ? fieldsResponse()
         : itemsFetch(input, init),
   };
@@ -59,8 +66,7 @@ describe('console status watch', () => {
     'uses the REST items URL for %s projects and preserves a next URL unchanged',
     async (ownerKind, owner) => {
       const nextUrl = `https://api.github.com/${ownerKind}/${owner}/projectsV2/1/items?q=existing&fields=42&per_page=100`;
-      const fetch = jest
-        .fn()
+      const fetch = createFetchMock()
         .mockResolvedValueOnce(
           response(200, [], { link: `<${nextUrl}>; rel="next"` }),
         )
@@ -85,8 +91,7 @@ describe('console status watch', () => {
   );
 
   it('resolves the numeric REST field id once and matches response fields by node id', async () => {
-    const fetch = jest
-      .fn()
+    const fetch = createFetchMock()
       .mockResolvedValueOnce(
         response(200, [{ id: 42, node_id: 'status-id', name: 'Status' }]),
       )
@@ -181,8 +186,7 @@ describe('console status watch', () => {
   });
 
   it('clears the conditional request after reread failure so the next run retries', async () => {
-    const fetch = jest
-      .fn()
+    const fetch = createFetchMock()
       .mockResolvedValueOnce(response(200, [], { etag: 'etag-1' }))
       .mockResolvedValueOnce(response(200, [], { etag: 'etag-2' }))
       .mockResolvedValueOnce(response(304, null));
@@ -197,7 +201,7 @@ describe('console status watch', () => {
           isClosed: false,
         },
       ]),
-      rereadUrls: jest.fn(async () => false as unknown as void),
+      rereadUrls: jest.fn(async () => false),
     });
     const watch = createConsoleStatusWatch(deps);
     await watch.tick();
@@ -205,20 +209,14 @@ describe('console status watch', () => {
     await watch.tick();
     setNow(120_000);
     await watch.tick();
-    expect(fetch).toHaveBeenNthCalledWith(
-      3,
-      expect.any(String),
-      expect.objectContaining({
-        headers: expect.not.objectContaining({
-          'if-none-match': expect.anything(),
-        }),
-      }),
-    );
+    expect(
+      new Headers(fetch.mock.calls[2][1]?.headers).has('if-none-match'),
+    ).toBe(false);
   });
 
   it('logs one run line for a changed run and no run line for an all-304 run', async () => {
     const log = jest.fn();
-    const fetch = jest.fn().mockResolvedValue(response(304, null));
+    const fetch = createFetchMock().mockResolvedValue(response(304, null));
     const { deps } = createDeps({ listPjcodes: () => ['acme'], log, fetch });
     await createConsoleStatusWatch(deps).tick();
     expect(log).not.toHaveBeenCalledWith(
@@ -271,26 +269,17 @@ describe('console status watch', () => {
     await watch.tick();
     setNow(60_000);
     await watch.tick();
-    expect(itemsFetch).toHaveBeenNthCalledWith(
-      3,
-      expect.any(String),
-      expect.objectContaining({
-        headers: expect.objectContaining({ 'if-none-match': 'page-one' }),
-      }),
-    );
-    expect(itemsFetch).toHaveBeenNthCalledWith(
-      4,
-      expect.any(String),
-      expect.objectContaining({
-        headers: expect.objectContaining({ 'if-none-match': 'page-two' }),
-      }),
-    );
+    expect(
+      new Headers(itemsFetch.mock.calls[2][1]?.headers).get('if-none-match'),
+    ).toBe('page-one');
+    expect(
+      new Headers(itemsFetch.mock.calls[3][1]?.headers).get('if-none-match'),
+    ).toBe('page-two');
     expect(deps.log).toHaveBeenCalledWith(expect.stringContaining('304'));
   });
 
   it('applies a changed response status without rereading the issue and writes nothing for an identical response', async () => {
-    const fetch = jest
-      .fn()
+    const fetch = createFetchMock()
       .mockResolvedValueOnce(
         response(200, [
           {
@@ -370,9 +359,9 @@ describe('console status watch', () => {
   });
 
   it('stops watch requests of an open page until the Retry-After of a rate-limit response', async () => {
-    const fetch = jest
-      .fn()
-      .mockResolvedValue(response(429, null, { 'retry-after': '60' }));
+    const fetch = createFetchMock().mockResolvedValue(
+      response(429, null, { 'retry-after': '60' }),
+    );
     const { deps, setNow } = createDeps({
       listPjcodes: () => ['acme'],
       hasOpenPage: () => true,
@@ -398,7 +387,7 @@ describe('console status watch', () => {
     async (open, at, runs) => {
       let advance: (value: number) => void = () => undefined;
       const fetch = jest.fn(async (url: string | URL | Request) => {
-        expect(String(url)).toContain('/items?');
+        expect(urlOf(url)).toContain('/items?');
         advance(1_000);
         return response(304, null);
       });
@@ -449,7 +438,7 @@ describe('console status watch', () => {
         cachedItem(3, 'Awaiting Owner'),
       ],
       fetch: jest.fn(async (url: string | URL | Request) =>
-        String(url).includes('/fields?') ? fieldsResponse() : response(200, []),
+        urlOf(url).includes('/fields?') ? fieldsResponse() : response(200, []),
       ),
     });
     await createConsoleStatusWatch(deps).tick();
@@ -481,7 +470,7 @@ describe('console status watch', () => {
   it('rereads appeared items and cached open items that disappeared, and keeps projects independent', async () => {
     const { deps } = createDeps({
       fetch: jest.fn(async (url: string | URL | Request) =>
-        String(url).includes('acme')
+        urlOf(url).includes('acme')
           ? response(200, [
               {
                 node_id: 'new',
@@ -526,7 +515,7 @@ describe('console status watch', () => {
   });
 
   it('does not request or write when there is no cache', async () => {
-    const { itemsFetch, deps } = createDeps({
+    const { deps } = createDeps({
       listPjcodes: () => ['acme'],
       readCachedItems: jest.fn(async () => null),
       fetch: jest
