@@ -225,6 +225,26 @@ describe('inbound work-need gate prompt builders', () => {
     expect(prompt).toContain('Late sentence after the old cut.');
   });
 
+  it('keeps the text after a full-width period that directly follows a URL', () => {
+    const prompt = buildInboundWorkNeedGateUserPrompt({
+      sender: 'sender@example.com',
+      subject: 'Sample subject',
+      body: '詳細はこちら https://example.com/a。次の作業をお願いします',
+    });
+    expect(prompt).toContain('次の作業をお願いします');
+    expect(prompt).not.toContain('https://example.com/a');
+  });
+
+  it('keeps Japanese text that directly follows a URL without a space', () => {
+    const prompt = buildInboundWorkNeedGateUserPrompt({
+      sender: 'sender@example.com',
+      subject: 'Sample subject',
+      body: 'https://example.com/reset本日中に使い切ってください',
+    });
+    expect(prompt).toContain('本日中に使い切ってください');
+    expect(prompt).not.toContain('https://example.com/reset');
+  });
+
   it('uses the original body when removing URLs leaves nothing', () => {
     const prompt = buildInboundWorkNeedGateUserPrompt({
       sender: 'sender@example.com',
