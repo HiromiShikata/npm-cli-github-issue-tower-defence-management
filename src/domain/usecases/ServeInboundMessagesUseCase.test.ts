@@ -6452,6 +6452,51 @@ describe('ServeInboundMessagesUseCase durable ingest records', () => {
     );
   });
 
+  it('does not retry a persisted record when removing its marked retry rejects', async () => {
+    const processedKeys = new Set<string>();
+    const processMessages = {
+      isProcessed: jest.fn(async (messageKey: string) =>
+        processedKeys.has(messageKey),
+      ),
+      execute: jest.fn(async (input: ProcessInput) => {
+        if (processedKeys.has('gmail:m1')) {
+          await input.onAlreadyProcessed?.('gmail:m1');
+          return { outcomes: [], triageUsages: [] };
+        }
+        await input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        processedKeys.add('gmail:m1');
+        return { outcomes: [outcome], triageUsages: [] };
+      }),
+    };
+    const pendingIngestRecordRepository =
+      dependencies().pendingIngestRecordRepository;
+    let saveAttempts = 0;
+    pendingIngestRecordRepository.save.mockImplementation(
+      async (records: PendingRecord[]): Promise<void> => {
+        saveAttempts += 1;
+        if (saveAttempts === 2) throw new Error('queue save unavailable');
+        pendingIngestRecordRepository.records.splice(
+          0,
+          pendingIngestRecordRepository.records.length,
+          ...records,
+        );
+      },
+    );
+    const { deps, delivery, recordIngestResult } = setup(processMessages);
+    deps.pendingIngestRecordRepository = pendingIngestRecordRepository;
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await expect(useCase.handleGmailDeliveries([delivery])).rejects.toThrow(
+      'queue save unavailable',
+    );
+    await useCase.handleGmailDeliveries([delivery]);
+
+    expect(recordIngestResult).toHaveBeenCalledTimes(1);
+    expect(recordIngestResult).toHaveBeenCalledWith(
+      expect.objectContaining({ outcomes: [outcome] }),
+    );
+  });
+
   it('serializes concurrent pending ingest record saves for messages in one cycle', async () => {
     const pendingRecords: PendingRecord[] = [];
     const savedRecords: PendingRecord[][] = [];
