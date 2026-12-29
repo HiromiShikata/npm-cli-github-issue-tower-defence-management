@@ -105,7 +105,9 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
     const cache: ProjectIssuesCacheDependencies = withInMemoryPendingPatches({
       getSingle: async (key) => {
         const storedValue = storedValues.get(key);
-        return storedValue === undefined ? null : JSON.parse(storedValue);
+        if (storedValue === undefined) return null;
+        const parsed: unknown = JSON.parse(storedValue);
+        return parsed;
       },
       setSingle: async (key, value) => {
         storedValues.set(key, JSON.stringify(value));

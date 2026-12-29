@@ -722,12 +722,22 @@ describe('ProjectIssuesCacheRepository removeIssueByItemId', () => {
 });
 
 describe('ProjectIssuesCacheRepository JSON date restoration', () => {
+  type CachedDateKey =
+    | 'nextActionDate'
+    | 'completionDate50PercentConfidence'
+    | 'createdAt'
+    | 'updatedAt'
+    | 'lastCommentUpdatedAt'
+    | 'statusEnteredAt';
+  const isoDate = '2027-01-22T00:00:00.000Z';
   const buildJsonRoundTripCache = (): ProjectIssuesCacheDependencies => {
     const storedValues = new Map<string, string>();
     return withInMemoryPendingPatches({
       getSingle: async (key) => {
         const storedValue = storedValues.get(key);
-        return storedValue === undefined ? null : JSON.parse(storedValue);
+        if (storedValue === undefined) return null;
+        const parsed: unknown = JSON.parse(storedValue);
+        return parsed;
       },
       setSingle: async (key, value) => {
         storedValues.set(key, JSON.stringify(value));
@@ -736,37 +746,79 @@ describe('ProjectIssuesCacheRepository JSON date restoration', () => {
     });
   };
 
-  it.each([
+  it.each<{
+    name: string;
+    key: CachedDateKey;
+    storedValue: string | null;
+    expected: Date | null;
+  }>([
     {
-      name: 'restores an ISO string to a Date',
-      storedNextActionDate: '2027-01-22T00:00:00.000Z',
-      expectedNextActionDate: new Date('2027-01-22T00:00:00.000Z'),
+      name: 'restores nextActionDate',
+      key: 'nextActionDate',
+      storedValue: isoDate,
+      expected: new Date(isoDate),
+    },
+    {
+      name: 'restores completionDate50PercentConfidence',
+      key: 'completionDate50PercentConfidence',
+      storedValue: isoDate,
+      expected: new Date(isoDate),
+    },
+    {
+      name: 'restores createdAt',
+      key: 'createdAt',
+      storedValue: isoDate,
+      expected: new Date(isoDate),
+    },
+    {
+      name: 'restores updatedAt',
+      key: 'updatedAt',
+      storedValue: isoDate,
+      expected: new Date(isoDate),
+    },
+    {
+      name: 'restores lastCommentUpdatedAt',
+      key: 'lastCommentUpdatedAt',
+      storedValue: isoDate,
+      expected: new Date(isoDate),
+    },
+    {
+      name: 'restores statusEnteredAt',
+      key: 'statusEnteredAt',
+      storedValue: isoDate,
+      expected: new Date(isoDate),
     },
     {
       name: 'keeps a null date as null',
-      storedNextActionDate: null,
-      expectedNextActionDate: null,
+      key: 'nextActionDate',
+      storedValue: null,
+      expected: null,
+    },
+    {
+      name: 'turns an unparseable date string into null',
+      key: 'nextActionDate',
+      storedValue: 'not a date',
+      expected: null,
     },
   ])(
     '$name when read follows a JSON round trip',
-    async ({ storedNextActionDate, expectedNextActionDate }) => {
+    async ({ key, storedValue, expected }) => {
       const cache = buildJsonRoundTripCache();
+      const baseIssue = {
+        nameWithOwner: 'owner/repo',
+        number: 1,
+        title: 'Cached issue',
+        url: 'https://github.com/owner/repo/issues/1',
+        itemId: 'item-1',
+        nextActionDate: null,
+        status: 'Todo',
+        labels: [],
+      };
       await cache.setSingle(`allIssues-${projectId}`, {
         lastFetchedAt: '2027-01-01T00:00:00.000Z',
         lastFullFetchAt: '2027-01-01T00:00:00.000Z',
         project: cachedProject,
-        issues: [
-          {
-            nameWithOwner: 'owner/repo',
-            number: 1,
-            title: 'Cached issue',
-            url: 'https://github.com/owner/repo/issues/1',
-            itemId: 'item-1',
-            nextActionDate: storedNextActionDate,
-            status: 'Todo',
-            labels: [],
-          },
-        ],
+        issues: [{ ...baseIssue, [key]: storedValue }],
         storyIssueUrlByOptionName: {},
         storyOptions: [],
         itemUpdatedAtByItemId: { 'item-1': '2027-01-01T00:00:00.000Z' },
@@ -776,7 +828,7 @@ describe('ProjectIssuesCacheRepository JSON date restoration', () => {
         projectId,
       );
 
-      expect(result?.issues[0].nextActionDate).toEqual(expectedNextActionDate);
+      expect(result?.issues[0][key]).toEqual(expected);
       expect(result?.issues[0].title).toBe('Cached issue');
       expect(result?.issues[0].status).toBe('Todo');
       expect(result?.itemUpdatedAtByItemId['item-1']).toBe(
