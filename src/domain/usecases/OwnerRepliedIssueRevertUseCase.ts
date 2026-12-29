@@ -1,4 +1,3 @@
-import { Comment } from '../entities/Comment';
 import { Issue } from '../entities/Issue';
 import { Project } from '../entities/Project';
 import {
@@ -7,44 +6,12 @@ import {
 } from '../entities/WorkflowStatus';
 import { IssueCommentRepository } from './adapter-interfaces/IssueCommentRepository';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
-import { isAgentComment, TrustedAuthorCheck } from './isAgentComment';
+import { TrustedAuthorCheck } from './isAgentComment';
 import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
-import { isOwnerAnswerComment } from './isOwnerAnswerComment';
+import { hasOwnerReplyAfterNewestAgentComment } from './hasOwnerReplyAfterNewestAgentComment';
 import { issueOwnerDecisionHoldIsReleased } from './issueOwnerDecisionHoldIsReleased';
 import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
-
-const isOwnerReply = (
-  comment: Comment,
-  isTrustedAuthor: TrustedAuthorCheck,
-): boolean =>
-  isTrustedAuthor(comment.author) &&
-  !isAgentComment(comment, isTrustedAuthor) &&
-  isOwnerAnswerComment(comment, isTrustedAuthor);
-
-const hasOwnerReplyAfterNewestAgentComment = (
-  comments: Comment[],
-  isTrustedAuthor: TrustedAuthorCheck,
-): boolean => {
-  const newestAgentComment = comments
-    .filter((comment) => isAgentComment(comment, isTrustedAuthor))
-    .reduce<Comment | null>(
-      (newest, comment) =>
-        newest === null ||
-        comment.createdAt.getTime() > newest.createdAt.getTime()
-          ? comment
-          : newest,
-      null,
-    );
-  if (newestAgentComment === null) {
-    return false;
-  }
-  return comments.some(
-    (comment) =>
-      isOwnerReply(comment, isTrustedAuthor) &&
-      comment.createdAt.getTime() > newestAgentComment.createdAt.getTime(),
-  );
-};
 
 export class OwnerRepliedIssueRevertUseCase {
   constructor(

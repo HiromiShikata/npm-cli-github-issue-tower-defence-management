@@ -53,6 +53,7 @@ import {
 } from './dependencyNotificationCommentHeads';
 import { isGitHubIssueUrl } from './isGitHubIssueUrl';
 import { TrustedAuthorCheck } from './isAgentComment';
+import { hasOwnerReplyAfterNewestAgentComment } from './hasOwnerReplyAfterNewestAgentComment';
 import { isOwnerAnswerComment } from './isOwnerAnswerComment';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import {
@@ -583,12 +584,12 @@ export class NotifyFinishedIssuePreparationUseCase {
         evaluatedAt: new Date(),
       })
     ) {
-      issue.status = AWAITING_OWNER_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
+      await this.writeAwaitingOwnerStatus(
         project,
         issue,
-        awaitingOwnerStatusOption.id,
+        awaitingWorkspaceStatusOption,
+        awaitingOwnerStatusOption,
+        isTrustedAuthor,
       );
       await this.patchConsoleTab(issue);
       return;
@@ -796,12 +797,12 @@ export class NotifyFinishedIssuePreparationUseCase {
     }
 
     if (needOwnerConfirmationOrApproval) {
-      issue.status = AWAITING_OWNER_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
+      await this.writeAwaitingOwnerStatus(
         project,
         issue,
-        awaitingOwnerStatusOption.id,
+        awaitingWorkspaceStatusOption,
+        awaitingOwnerStatusOption,
+        isTrustedAuthor,
       );
       await this.patchConsoleTab(issue);
       return;
@@ -844,12 +845,12 @@ export class NotifyFinishedIssuePreparationUseCase {
         approvedPrUrl,
         params.changeTargetPathAliases,
       );
-      issue.status = AWAITING_OWNER_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
+      await this.writeAwaitingOwnerStatus(
         project,
         issue,
-        awaitingOwnerStatusOption.id,
+        awaitingWorkspaceStatusOption,
+        awaitingOwnerStatusOption,
+        isTrustedAuthor,
       );
       await this.patchConsoleTab(issue);
       await this.setDependedIssueUrlForAllOpenPRs(
@@ -937,12 +938,12 @@ export class NotifyFinishedIssuePreparationUseCase {
         evaluatedAt: new Date(),
       })
     ) {
-      issue.status = AWAITING_OWNER_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
+      await this.writeAwaitingOwnerStatus(
         project,
         issue,
-        awaitingOwnerStatusOption.id,
+        awaitingWorkspaceStatusOption,
+        awaitingOwnerStatusOption,
+        isTrustedAuthor,
       );
       await this.patchConsoleTab(issue);
       return;
@@ -992,12 +993,12 @@ export class NotifyFinishedIssuePreparationUseCase {
         evaluatedAt: new Date(),
       })
     ) {
-      issue.status = AWAITING_OWNER_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
+      await this.writeAwaitingOwnerStatus(
         project,
         issue,
-        awaitingOwnerStatusOption.id,
+        awaitingWorkspaceStatusOption,
+        awaitingOwnerStatusOption,
+        isTrustedAuthor,
       );
       await this.patchConsoleTab(issue);
       return;
@@ -1040,12 +1041,12 @@ export class NotifyFinishedIssuePreparationUseCase {
         evaluatedAt: new Date(),
       })
     ) {
-      issue.status = AWAITING_OWNER_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
+      await this.writeAwaitingOwnerStatus(
         project,
         issue,
-        awaitingOwnerStatusOption.id,
+        awaitingWorkspaceStatusOption,
+        awaitingOwnerStatusOption,
+        isTrustedAuthor,
       );
       await this.patchConsoleTab(issue);
       return;
@@ -1303,6 +1304,41 @@ export class NotifyFinishedIssuePreparationUseCase {
     if (lower === FAILED_PREPARATION_STATUS_NAME.toLowerCase())
       return 'failed-preparation';
     return null;
+  };
+
+  // Every write to Awaiting Owner goes through here. Comments are read fresh
+  // from GitHub just before the write; an owner reply posted after the agent
+  // report the decision was based on keeps the issue in Awaiting Workspace.
+  // A failing read throws, so no Awaiting Owner write happens over an unknown state.
+  private writeAwaitingOwnerStatus = async (
+    project: Project,
+    issue: Issue,
+    awaitingWorkspaceStatusOption: { id: string },
+    awaitingOwnerStatusOption: { id: string },
+    isTrustedAuthor: TrustedAuthorCheck,
+  ): Promise<void> => {
+    const freshComments =
+      await this.issueCommentRepository.getCommentsFromIssue(issue);
+    if (hasOwnerReplyAfterNewestAgentComment(freshComments, isTrustedAuthor)) {
+      console.log(
+        `notifyFinishedIssuePreparation kept ${AWAITING_WORKSPACE_STATUS_NAME}: ${issue.url} has an owner reply after the report`,
+      );
+      issue.status = AWAITING_WORKSPACE_STATUS_NAME;
+      await this.issueRepository.update(issue, project);
+      await this.issueRepository.updateStatus(
+        project,
+        issue,
+        awaitingWorkspaceStatusOption.id,
+      );
+      return;
+    }
+    issue.status = AWAITING_OWNER_STATUS_NAME;
+    await this.issueRepository.update(issue, project);
+    await this.issueRepository.updateStatus(
+      project,
+      issue,
+      awaitingOwnerStatusOption.id,
+    );
   };
 
   private patchConsoleTab = async (issue: Issue): Promise<void> => {
