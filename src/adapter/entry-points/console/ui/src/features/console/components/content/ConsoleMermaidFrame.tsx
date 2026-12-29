@@ -59,6 +59,8 @@ export const ConsoleMermaidFrame = ({
     usesFrameDocument && providedDocument !== undefined
       ? providedDocument
       : failedMermaidFrameDocument;
+  const frameDocumentRef = useRef({ usesFrameDocument, frameDocument });
+  frameDocumentRef.current = { usesFrameDocument, frameDocument };
   const shouldRenderFrame =
     !usesFrameDocument || frameDocument.status !== 'pending';
   const [isFrameLoaded, setIsFrameLoaded] = useState(false);
@@ -123,6 +125,7 @@ export const ConsoleMermaidFrame = ({
       if (frameWindow === null || event.source !== frameWindow) {
         return;
       }
+      const { usesFrameDocument, frameDocument } = frameDocumentRef.current;
       if (
         usesFrameDocument &&
         frameDocument.status === 'ready' &&
