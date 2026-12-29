@@ -40,6 +40,17 @@ export type ComposeDashboardMachineStatus = {
   cycleMinutes: number | null;
   diskWaitProcessCount: number | null;
   swapUsedPercent: number | null;
+  hostname?: string | null;
+  configuredName?: string | null;
+  capturedAtMs?: number | null;
+  runqueue?: ComposeDashboardRunqueue | null;
+  ioPressureSome60?: number | null;
+};
+
+export type ComposeDashboardRunqueue = {
+  epochSeconds: number;
+  minPerCpu: number;
+  avgPerCpu: number;
 };
 
 export type ComposeDashboardRemoteMachine = {
@@ -51,6 +62,10 @@ export type ComposeDashboardRemoteMachine = {
   load: [number, number, number] | null;
   diskWaitProcessCount: number | null;
   swapUsedPercent: number | null;
+  hostname?: string | null;
+  capturedAtMs?: number | null;
+  runqueue?: ComposeDashboardRunqueue | null;
+  ioPressureSome60?: number | null;
 };
 
 export type ComposeDashboardInput = {
@@ -111,11 +126,6 @@ export const STATUS_DOT_DISPLAY_WIDTH = 2;
 
 const SEVERITY_BLANK = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH);
 
-const COMPOSED_AT_STAMP_WIDTH = 8;
-
-const MACHINE_NAME_MIN_WIDTH =
-  COMPOSED_AT_STAMP_WIDTH - STATUS_DOT_DISPLAY_WIDTH;
-
 const TOKEN_NAME_WIDTH = 2;
 
 export const TOKEN_UTILIZATION_WIDTH = 2;
@@ -130,6 +140,17 @@ const TOKEN_COLOR_DOT: Record<TokenStatusColor, string> = {
   K: '⚪',
   R: '🔴',
 };
+
+const MACHINE_MEMORY_INDEX = 0;
+const MACHINE_DISK_INDEX = 1;
+const MACHINE_SYSTEM_DISK_INDEX = 2;
+const MACHINE_RUNQUEUE_AVERAGE_INDEX = 7;
+const RUNQUEUE_BASE_SLICE_MS = 2.8;
+const RUNQUEUE_YELLOW_DRAIN_MS = 5000;
+const RUNQUEUE_RED_DRAIN_MS = 10000;
+const PERCENT_YELLOW_LIMIT = 80;
+const PERCENT_RED_LIMIT = 90;
+const RUNQUEUE_STALENESS_LIMIT_MS = 5000;
 
 const padEnd = (value: string, width: number, fill: string): string => {
   let result = value;
@@ -210,10 +231,18 @@ const padEndByCodePoint = (value: string, width: number): string =>
 
 export const formatComposedAtStamp = (composedAtMs: number): string => {
   const composedAt = new Date(composedAtMs);
-  const day = padStartZero(String(composedAt.getUTCDate()), 2);
   const hours = padStartZero(String(composedAt.getUTCHours()), 2);
   const minutes = padStartZero(String(composedAt.getUTCMinutes()), 2);
-  return `${day} ${hours}:${minutes}`;
+  return `${hours}:${minutes}`;
+};
+
+export const deriveServerRowLabel = (
+  hostname: string | null,
+  fallbackName: string,
+): string => {
+  const firstLabel = hostname?.split('.')[0] ?? '';
+  if (/^\d{6}$/.test(firstLabel)) return firstLabel.slice(2);
+  return fallbackName === '' ? '-' : [...fallbackName].slice(0, 4).join('');
 };
 
 export const formatMachineStatusLines = (
@@ -222,98 +251,128 @@ export const formatMachineStatusLines = (
   composedAtMs: number,
 ): string[] => {
   const remoteRows = remoteMachines ?? [];
-  const rowNames = ['main', ...remoteRows.map((remote) => remote.name)];
-  const nameWidth = Math.max(
-    MACHINE_NAME_MIN_WIDTH,
-    ...rowNames.map((name) => [...name].length),
-    machineStatus?.disks?.length ? 8 : 0,
-  );
+  const rowNames = [
+    deriveServerRowLabel(
+      machineStatus?.hostname ?? null,
+      machineStatus?.configuredName ?? '',
+    ),
+    ...remoteRows.map((remote) =>
+      deriveServerRowLabel(remote.hostname ?? null, remote.name),
+    ),
+  ];
+  const nameWidth = Math.max(4, ...rowNames.map((name) => [...name].length));
   const header =
     padEndByCodePoint(
       formatComposedAtStamp(composedAtMs),
       STATUS_DOT_DISPLAY_WIDTH + nameWidth,
     ) +
-    ['M', 'C', 'D', 'S', 'cy', 'LA', '', '', 'dw', 'sw']
-      .map((label) => ` ${padStart(label, 2)}`)
+    ['M', 'D', 'S', 'LA', '', '', 'rn', 'ra', 'io']
+      .map(
+        (label, index) =>
+          ` ${padStart(label, index >= 3 && index <= 5 ? 3 : 2)}`,
+      )
       .join('');
-  const formatValue = (value: number | null, isLoad: boolean): string =>
-    value === null
-      ? '?'
-      : capTwoDigits(isLoad ? roundHalfToEven(value) : value);
+  const formatValue = (
+    value: number | null,
+    width: number,
+    rounded: boolean,
+  ): string => {
+    if (value === null) return padStart('?', width);
+    const displayValue = rounded ? roundHalfToEven(value) : value;
+    const maximum = width === 3 ? 999 : 99;
+    return padStart(
+      String(Math.min(Math.max(displayValue, 0), maximum)),
+      width,
+    );
+  };
   const formatRow = (
     name: string,
     values: Array<number | string | null>,
     forcedRed: boolean,
   ): string => {
-    const numericValues = values
-      .map((value, index) => ({ value, index }))
-      .filter(
-        (entry): entry is { value: number; index: number } =>
-          typeof entry.value === 'number',
+    const percentValues = [
+      values[MACHINE_MEMORY_INDEX],
+      values[MACHINE_DISK_INDEX],
+      values[MACHINE_SYSTEM_DISK_INDEX],
+    ];
+    const hasPercentAtLeast = (limit: number): boolean =>
+      percentValues.some(
+        (value) => typeof value === 'number' && value >= limit,
       );
+    const runqueueAverage = values[MACHINE_RUNQUEUE_AVERAGE_INDEX];
+    const queueDrainTimeMs =
+      typeof runqueueAverage === 'number'
+        ? runqueueAverage * RUNQUEUE_BASE_SLICE_MS
+        : null;
     const red =
       forcedRed ||
-      numericValues.some(
-        ({ value, index }) =>
-          (index < 4 && value >= 90) ||
-          (index === 5 && value >= 10) ||
-          (index === 8 && value >= 10) ||
-          (index === 9 && value >= 90),
-      );
+      hasPercentAtLeast(PERCENT_RED_LIMIT) ||
+      (queueDrainTimeMs !== null && queueDrainTimeMs >= RUNQUEUE_RED_DRAIN_MS);
     const yellow =
       !red &&
-      numericValues.some(
-        ({ value, index }) =>
-          (index < 4 && value >= 80) ||
-          (index === 5 && value >= 5) ||
-          (index === 8 && value >= 5) ||
-          (index === 9 && value >= 50),
-      );
+      (hasPercentAtLeast(PERCENT_YELLOW_LIMIT) ||
+        (queueDrainTimeMs !== null &&
+          queueDrainTimeMs >= RUNQUEUE_YELLOW_DRAIN_MS));
     const statusDot = red ? '🔴' : yellow ? '🟡' : '🟢';
     const paddedName = padEndByCodePoint(name, nameWidth);
     const formattedValues = values
       .map((value, index) => {
+        const width = index >= 3 && index <= 5 ? 3 : 2;
         const text =
-          typeof value === 'string' ? value : formatValue(value, index >= 5);
-        return ` ${padStart(text, 2)}`;
+          typeof value === 'string'
+            ? padStart(value, width)
+            : formatValue(value, width, index >= 3);
+        return ` ${text}`;
       })
       .join('');
     return `${statusDot}${paddedName}${formattedValues}`;
   };
   const mainDisk =
     machineStatus?.disks?.find((disk) => disk.title === 'S')?.pct ?? null;
+  const freshRunqueue = (
+    status: ComposeDashboardMachineStatus | ComposeDashboardRemoteMachine,
+  ): ComposeDashboardRunqueue | null => {
+    const runqueue: ComposeDashboardRunqueue | null = status.runqueue ?? null;
+    const capturedAtMs: number | null = status.capturedAtMs ?? null;
+    if (runqueue === null || capturedAtMs === null) return null;
+    return capturedAtMs - runqueue.epochSeconds * 1000 >
+      RUNQUEUE_STALENESS_LIMIT_MS
+      ? null
+      : runqueue;
+  };
+  const mainRunqueue =
+    machineStatus === null ? null : freshRunqueue(machineStatus);
   const mainValues =
     machineStatus === null
-      ? Array<number | null>(10).fill(null)
+      ? [null, null, null, null, null, null, '-', '-', '-']
       : [
           machineStatus.memPct,
-          machineStatus.cpuPct,
           machineStatus.diskPct,
           mainDisk === null ? '-' : mainDisk,
-          machineStatus.cycleMinutes === null
-            ? '-'
-            : machineStatus.cycleMinutes,
           ...(machineStatus.load ?? [null, null, null]),
-          machineStatus.diskWaitProcessCount,
-          machineStatus.swapUsedPercent,
+          mainRunqueue?.minPerCpu ?? '-',
+          mainRunqueue?.avgPerCpu ?? '-',
+          machineStatus.ioPressureSome60 ?? '-',
         ];
-  const lines = [header, formatRow('main', mainValues, machineStatus === null)];
-  for (const remote of remoteRows) {
+  const lines = [
+    header,
+    formatRow(rowNames[0], mainValues, machineStatus === null),
+  ];
+  for (const [index, remote] of remoteRows.entries()) {
     lines.push(
       formatRow(
-        remote.name,
+        rowNames[index + 1],
         remote.reachable
           ? [
               remote.memPct,
-              remote.cpuPct,
               remote.diskPct,
               '-',
-              '-',
               ...(remote.load ?? [null, null, null]),
-              remote.diskWaitProcessCount,
-              remote.swapUsedPercent,
+              freshRunqueue(remote)?.minPerCpu ?? '-',
+              freshRunqueue(remote)?.avgPerCpu ?? '-',
+              remote.ioPressureSome60 ?? '-',
             ]
-          : Array<number | null>(10).fill(null),
+          : [null, null, null, null, null, null, '-', '-', '-'],
         !remote.reachable,
       ),
     );
@@ -324,7 +383,7 @@ export const formatMachineStatusLines = (
 export const formatProjectTotalLine = (
   projects: ComposeDashboardProject[],
 ): string => {
-  const head = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH + 1);
+  const head = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH + 2);
   const validRows = projects
     .map((p) => p.row)
     .filter((row): row is DashboardRow => row !== null);
@@ -353,7 +412,7 @@ export const formatProjectTotalLine = (
 };
 
 export const formatProjectHeaderLine = (): string => {
-  const head = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH) + 'pj';
+  const head = ' '.repeat(STATUS_DOT_DISPLAY_WIDTH) + 'pj ';
   const columns = PROJECT_COLUMNS.map(
     (column, index) =>
       (index === 0 ? '' : ' ') +
@@ -420,6 +479,7 @@ export const formatProjectRowLine = (
   return (
     mark +
     padEnd(project.code, 2, ' ') +
+    ' ' +
     cells +
     storyColorCells +
     closeCountCells +

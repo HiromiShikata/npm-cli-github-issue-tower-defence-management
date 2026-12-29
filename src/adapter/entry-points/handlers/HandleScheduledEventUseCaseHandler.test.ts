@@ -131,6 +131,9 @@ jest.mock('../../repositories/GitHubIssueCommentRepository', () => ({
 jest.mock('./situationFileWriter', () => ({
   writeSituationFile: jest.fn().mockResolvedValue(undefined),
 }));
+jest.mock('./machineStatusWriter', () => ({
+  writeMachineStatus: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock('./rotationOrderFileWriter', () => ({
   writeRotationOrderFile: jest.fn(),
 }));
@@ -169,6 +172,7 @@ import { reconcileInTmuxByHumanSessions } from './inTmuxByHumanSessionReconciler
 import { cleanStaleTmuxSessions } from './staleTmuxSessionCleaner';
 import { HandleScheduledEventUseCaseHandler } from './HandleScheduledEventUseCaseHandler';
 import { writeSituationFile } from './situationFileWriter';
+import { writeMachineStatus } from './machineStatusWriter';
 import { writeInTmuxByHumanData } from './inTmuxByHumanDataWriter';
 import { cleanClosedIssueOwnerCallFiles } from './ownerCallFileCleaner';
 import { writeConsoleLists } from './consoleListsWriter';
@@ -2091,5 +2095,20 @@ llmModelNameByAgentName: claude-haiku-5-5
           .consoleVisibleAssigneeLogins,
       ).toBeNull();
     });
+  });
+
+  it('passes localHostName to writeMachineStatus', async () => {
+    jest.mocked(fs.readFileSync).mockReturnValue(
+      YAML.stringify({
+        ...validConfig,
+        localHostName: 'local.example.test',
+      }),
+    );
+
+    await new HandleScheduledEventUseCaseHandler().handle('config.yml', false);
+
+    expect(jest.mocked(writeMachineStatus)).toHaveBeenCalledWith(
+      expect.objectContaining({ configuredName: 'local.example.test' }),
+    );
   });
 });

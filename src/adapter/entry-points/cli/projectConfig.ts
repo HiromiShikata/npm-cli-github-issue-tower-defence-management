@@ -32,6 +32,7 @@ export type ConfigFile = {
   agents?: string[];
   consoleDataOutputDir?: string;
   workerHostsPath?: string;
+  localHostName?: string;
   consoleAccessToken?: string;
   consoleWebPushEnabled?: boolean;
   consoleWebPushVapidPublicKey?: string;
@@ -79,7 +80,8 @@ export type LocalOnlyConfigKey =
   | 'consoleWebPushVapidPublicKey'
   | 'consoleWebPushVapidPrivateKey'
   | 'consoleWebPushVapidSubject'
-  | 'workerHostsPath';
+  | 'workerHostsPath'
+  | 'localHostName';
 
 export type ProjectReadmeConfig = Omit<ConfigFile, LocalOnlyConfigKey>;
 
@@ -357,6 +359,7 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
       agents: getStringArrayValue(parsed, 'agents'),
       consoleDataOutputDir: getStringValue(parsed, 'consoleDataOutputDir'),
       workerHostsPath: getStringValue(parsed, 'workerHostsPath'),
+      localHostName: getStringValue(parsed, 'localHostName'),
       consoleAccessToken: getStringValue(parsed, 'consoleAccessToken'),
       consoleWebPushEnabled: getBooleanValue(parsed, 'consoleWebPushEnabled'),
       consoleWebPushVapidPublicKey: getStringValue(
@@ -573,6 +576,7 @@ export const mergeConfigs = (
   consoleDataOutputDir:
     cliOverrides.consoleDataOutputDir ?? configFile.consoleDataOutputDir,
   workerHostsPath: cliOverrides.workerHostsPath ?? configFile.workerHostsPath,
+  localHostName: cliOverrides.localHostName ?? configFile.localHostName,
   consoleAccessToken:
     cliOverrides.consoleAccessToken ?? configFile.consoleAccessToken,
   consoleWebPushEnabled:

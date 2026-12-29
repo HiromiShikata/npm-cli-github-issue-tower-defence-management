@@ -214,6 +214,7 @@ export class HandleScheduledEventUseCaseHandler {
       dashboardDataDir?: string;
       disks?: { title: string; mountpoint: string }[];
       workerHostsPath?: string;
+      localHostName?: string;
       workflowBlockerStoryName?: string;
       defaultTaskNameWithOwner?: string;
       inTmuxDataOutputDir?: string;
@@ -944,6 +945,7 @@ export class HandleScheduledEventUseCaseHandler {
           dashboardDataDir,
           allIssuesCacheDir: `${cachePath}/allIssues-${result.project.id}`,
           disks: mergedInput.disks ?? null,
+          configuredName: mergedInput.localHostName ?? null,
         });
       } catch (error) {
         console.error(

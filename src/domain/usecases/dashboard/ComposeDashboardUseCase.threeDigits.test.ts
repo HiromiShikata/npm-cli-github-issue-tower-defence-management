@@ -54,23 +54,23 @@ const rightEdgeOf = (line: string, value: string): number => {
 };
 
 const projectCases = [
-  [0, '🟢ac 0  0  0   0  0  0  0  0  0  0  0'],
-  [7, '🟢ac 0  0  0   7  0  0  0  0  0  0  0'],
-  [52, '🟢ac 0  0  0  52  0  0  0  0  0  0  0'],
-  [99, '🟢ac 0  0  0  99  0  0  0  0  0  0  0'],
-  [100, '🟢ac 0  0  0 100  0  0  0  0  0  0  0'],
-  [999, '🟢ac 0  0  0 999  0  0  0  0  0  0  0'],
-  [1000, '🟢ac 0  0  0 999  0  0  0  0  0  0  0'],
+  [0, '🟢ac  0  0  0   0  0  0  0  0  0  0  0'],
+  [7, '🟢ac  0  0  0   7  0  0  0  0  0  0  0'],
+  [52, '🟢ac  0  0  0  52  0  0  0  0  0  0  0'],
+  [99, '🟢ac  0  0  0  99  0  0  0  0  0  0  0'],
+  [100, '🟢ac  0  0  0 100  0  0  0  0  0  0  0'],
+  [999, '🟢ac  0  0  0 999  0  0  0  0  0  0  0'],
+  [1000, '🟢ac  0  0  0 999  0  0  0  0  0  0  0'],
 ] as const;
 
 const projectTotalCases = [
-  [0, '     0  0  0   0  0  0  0  0  0  0  0'],
-  [7, '     0  0  0   7  0  0  0  0  0  0  0'],
-  [52, '     0  0  0  52  0  0  0  0  0  0  0'],
-  [99, '     0  0  0  99  0  0  0  0  0  0  0'],
-  [100, '     0  0  0 100  0  0  0  0  0  0  0'],
-  [999, '     0  0  0 999  0  0  0  0  0  0  0'],
-  [1000, '     0  0  0 999  0  0  0  0  0  0  0'],
+  [0, '      0  0  0   0  0  0  0  0  0  0  0'],
+  [7, '      0  0  0   7  0  0  0  0  0  0  0'],
+  [52, '      0  0  0  52  0  0  0  0  0  0  0'],
+  [99, '      0  0  0  99  0  0  0  0  0  0  0'],
+  [100, '      0  0  0 100  0  0  0  0  0  0  0'],
+  [999, '      0  0  0 999  0  0  0  0  0  0  0'],
+  [1000, '      0  0  0 999  0  0  0  0  0  0  0'],
 ] as const;
 
 describe('three-digit project preparation layout', () => {
@@ -86,7 +86,7 @@ describe('three-digit project preparation layout', () => {
 
   it('renders the project header and total with the pp right edge at 16', () => {
     expect(formatProjectHeaderLine()).toBe(
-      '  pjtd ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
+      '  pj td ao fl  pp ws dp 🔴 🟡 1h 3h 5h',
     );
   });
 
@@ -111,21 +111,21 @@ describe('three-digit project preparation layout', () => {
       row: null,
       closeEventCounts: { h1: 0, h3: 0, h5: 0 },
     });
-    expect(row).toBe('  in-- -- --  -- -- -- -- --  0  0  0');
+    expect(row).toBe('  in -- -- --  -- -- -- -- --  0  0  0');
     expect([...row].length).toBeLessThanOrEqual(PROJECT_ROW_WIDTH_BUDGET);
   });
 
-  it('aligns the project pp right edge and keeps every project line within 40 columns', () => {
+  it('aligns the project pp right edge and keeps every project line within 41 columns', () => {
     const header = formatProjectHeaderLine();
     const row = formatProjectRowLine({
       code: 'ac',
       row: projectRow({ pr: 999 }),
       closeEventCounts: { h1: 999, h3: 999, h5: 999 },
     });
-    expect(rightEdgeOf(header, 'pp')).toBe(16);
-    expect(rightEdgeOf(row, '999')).toBe(16);
-    expect(displayWidth(header)).toBeLessThanOrEqual(40);
-    expect(displayWidth(row)).toBeLessThanOrEqual(40);
+    expect(rightEdgeOf(header, 'pp')).toBe(17);
+    expect(rightEdgeOf(row, '999')).toBe(17);
+    expect(displayWidth(header)).toBeLessThanOrEqual(41);
+    expect(displayWidth(row)).toBeLessThanOrEqual(41);
   });
 });
 
