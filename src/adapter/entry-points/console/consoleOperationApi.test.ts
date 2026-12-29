@@ -74,6 +74,7 @@ import { createConsoleProjectResolver } from './consoleProjectResolver';
 import { readProjectTimer } from './consoleProjectTimerStore';
 import {
   currentExpectedStatusName,
+  currentOwnerSeen,
   hasExpectedStatusNameContext,
 } from './consoleRateLimitWriteRouting';
 import { createWebServer } from './webServer';
@@ -15372,6 +15373,54 @@ describe('consoleOperationApi', () => {
         expect.stringContaining('maximumPreparingIssuesCount'),
         'example-org-token',
       );
+    });
+
+    it('uses the project settings target and records the count read by this request', async () => {
+      const updateMaxPreparingIssuesCount = jest.fn(async () => {
+        expect(currentOwnerSeen()).toEqual({ maxPreparingIssuesCount: 7 });
+      });
+      const settingsTarget = { updateMaxPreparingIssuesCount };
+      const settingsContext: ConsoleOperationContext = {
+        ...context,
+        resolveProjectSettingsRepository: () => settingsTarget,
+      };
+      fetchProjectReadmeSpy.mockResolvedValue(
+        '# P\n<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 7\n</details>',
+      );
+
+      const response = await handleProjectMaxPreparingUpdate(
+        settingsContext,
+        () => 'token',
+        { pjcode: 'acme', maximumPreparingIssuesCount: 9 },
+      );
+
+      expect(response).toEqual({ statusCode: 200, body: { ok: true } });
+      expect(updateMaxPreparingIssuesCount).toHaveBeenCalledWith(project, 9);
+    });
+
+    it('returns the queued project settings result without changing the screen response', async () => {
+      const queuedResult = {
+        ok: true,
+        queued: true,
+        queueEntryId: 'queue-1',
+      };
+      const settingsTarget = {
+        updateMaxPreparingIssuesCount: jest
+          .fn()
+          .mockResolvedValue(queuedResult),
+      };
+      const settingsContext: ConsoleOperationContext = {
+        ...context,
+        resolveProjectSettingsRepository: () => settingsTarget,
+      };
+
+      const response = await handleProjectMaxPreparingUpdate(
+        settingsContext,
+        () => 'token',
+        { pjcode: 'acme', maximumPreparingIssuesCount: 9 },
+      );
+
+      expect(response).toEqual({ statusCode: 200, body: queuedResult });
     });
   });
 

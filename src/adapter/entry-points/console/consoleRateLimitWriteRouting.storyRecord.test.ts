@@ -14,7 +14,11 @@ import {
   storyOptionsSnapshotOf,
   storyRecordIssueUrlOf,
 } from './consoleRateLimitWriteRouting';
-import type { RateLimitQueuedWrite } from '../../repositories/issue/rateLimitWriteQueue';
+import {
+  resendQueuedRateLimitWrites,
+  type RateLimitQueuedWrite,
+  type RateLimitWriteQueue,
+} from '../../repositories/issue/rateLimitWriteQueue';
 
 const storyOption = (id: string, name: string): StoryOption => ({
   id,
@@ -213,5 +217,103 @@ describe('a skipped project-field write records on the issue it carries', () => 
       if (error instanceof SkippedWriteNotice) record = error.record;
     }
     expect(record?.issueUrl).toBe(issueUrl);
+  });
+});
+
+describe('a skipped project settings write records on the first Story issue', () => {
+  it('skips when the live count differs from the count seen by the owner', async () => {
+    const project = projectWith([alpha, beta, gamma]);
+    const item: RateLimitQueuedWrite = {
+      id: 'settings-1',
+      tokenKey: project.url,
+      method: 'updateMaxPreparingIssuesCount',
+      args: [project, 9],
+      enqueuedAt: '2026-12-29T00:00:00.000Z',
+      rateLimitResetAt: null,
+      resendAttempts: 0,
+      ownerSeen: { maxPreparingIssuesCount: 7 },
+    };
+    const guard = createLiveIssueReplayGuard({
+      readLiveIssue: async () => ({ maxPreparingIssuesCount: 8 }),
+      readProjectIssues: async () => [
+        storyIssue(1, 'Alpha'),
+        storyIssue(3, 'Gamma'),
+      ],
+      log: () => undefined,
+    });
+
+    let record: SkippedWriteRecord | null = null;
+    try {
+      await guard(item);
+    } catch (error) {
+      if (error instanceof SkippedWriteNotice) record = error.record;
+    }
+
+    expect(record?.issueUrl).toBe('https://github.com/acme/portal/issues/1');
+    expect(record?.text).toContain('updateMaxPreparingIssuesCount');
+    expect(record?.text).toContain('2026-12-29T00:00:00.000Z');
+  });
+
+  it('posts the skipped action and time as a comment and does not send the write', async () => {
+    const project = projectWith([alpha, beta, gamma]);
+    const item: RateLimitQueuedWrite = {
+      id: 'settings-2',
+      tokenKey: project.url,
+      method: 'updateMaxPreparingIssuesCount',
+      args: [project, 9],
+      enqueuedAt: '2026-12-29T00:00:00.000Z',
+      rateLimitResetAt: null,
+      resendAttempts: 0,
+      ownerSeen: { maxPreparingIssuesCount: 7 },
+    };
+    let items = [item];
+    const queue: RateLimitWriteQueue = {
+      append: (entry) => items.push(entry),
+      list: () => [...items],
+      update: (entry) => {
+        items = items.map((current) =>
+          current.id === entry.id ? entry : current,
+        );
+      },
+      remove: (id) => {
+        items = items.filter((entry) => entry.id !== id);
+      },
+      deadLetter: (id) => {
+        items = items.filter((entry) => entry.id !== id);
+      },
+    };
+    const updateMaxPreparingIssuesCount = jest
+      .fn()
+      .mockResolvedValue(undefined);
+    const createCommentByUrl = jest.fn().mockResolvedValue(undefined);
+    const guard = createLiveIssueReplayGuard({
+      readLiveIssue: async () => ({ maxPreparingIssuesCount: 8 }),
+      readProjectIssues: async () => [
+        storyIssue(1, 'Alpha'),
+        storyIssue(3, 'Gamma'),
+      ],
+      log: () => undefined,
+    });
+
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({
+        updateMaxPreparingIssuesCount,
+        createCommentByUrl,
+      }),
+      shouldSend: guard,
+      postSkippedWriteRecord: async (record) => {
+        await createCommentByUrl(record.issueUrl, record.text);
+      },
+      now: () => new Date('2026-12-29T01:00:00.000Z'),
+      log: () => undefined,
+    });
+
+    expect(updateMaxPreparingIssuesCount).not.toHaveBeenCalled();
+    expect(createCommentByUrl).toHaveBeenCalledWith(
+      'https://github.com/acme/portal/issues/1',
+      expect.stringContaining('2026-12-29T00:00:00.000Z'),
+    );
+    expect(items).toEqual([]);
   });
 });

@@ -433,12 +433,15 @@ describe('retryable console writes', () => {
       now: () => new Date('2026-10-25T00:00:00.000Z'),
       log: () => undefined,
     });
-    const writeCall =
+    await runWithOwnerSeen(
       methodName === 'requestChangesWithInlineComment'
-        ? invokeWithWriteContext(methodName, () => wrapped[methodName]('first'))
-        : wrapped[methodName]('first');
-    await expect(writeCall).resolves.toEqual(
-      expect.objectContaining({ ok: true, queued: true }),
+        ? { headSha: ownerSeen.headSha }
+        : {},
+      async () => {
+        await expect(wrapped[methodName]('first')).resolves.toEqual(
+          expect.objectContaining({ ok: true, queued: true }),
+        );
+      },
     );
     const resendTarget = {
       [methodName]: jest.fn().mockResolvedValue(undefined),
@@ -492,6 +495,7 @@ describe('project-field rate-limit writes', () => {
     'replaceDependedIssueUrlField',
     'clearProjectField',
     'updateStoryList',
+    'updateMaxPreparingIssuesCount',
   ];
 
   it('queues every project-field write used by the console', () => {
@@ -539,6 +543,93 @@ describe('project-field rate-limit writes', () => {
       ]);
     },
   );
+
+  it('persists the count seen by the console with a queued project settings write', async () => {
+    const queue = inMemoryQueue();
+    const target = {
+      updateMaxPreparingIssuesCount: jest
+        .fn()
+        .mockRejectedValue(
+          new GitHubRateLimitError('exhausted', '2026-10-25T01:00:00.000Z'),
+        ),
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+      tokenKey: 'https://github.com/orgs/acme/projects/18',
+      queue,
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: () => undefined,
+    });
+    const project = {
+      id: 'project-1',
+      url: 'https://github.com/orgs/acme/projects/18',
+    };
+
+    await runWithOwnerSeen({ maxPreparingIssuesCount: 4 }, async () => {
+      await expect(
+        wrapped.updateMaxPreparingIssuesCount(project, 8),
+      ).resolves.toEqual(expect.objectContaining({ ok: true, queued: true }));
+    });
+
+    expect(queue.list()[0]).toEqual(
+      expect.objectContaining({
+        method: 'updateMaxPreparingIssuesCount',
+        args: [project, 8],
+        ownerSeen: { maxPreparingIssuesCount: 4 },
+      }),
+    );
+  });
+
+  it('replays a queued project settings write exactly once after the reset', async () => {
+    const queue = inMemoryQueue();
+    const project = {
+      id: 'project-1',
+      url: 'https://github.com/orgs/acme/projects/18',
+    };
+    const target = {
+      updateMaxPreparingIssuesCount: jest
+        .fn()
+        .mockRejectedValue(
+          new GitHubRateLimitError('exhausted', '2026-10-25T01:00:00.000Z'),
+        ),
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+      tokenKey: project.url,
+      queue,
+      now: () => new Date('2026-10-25T00:00:00.000Z'),
+      log: () => undefined,
+    });
+
+    await runWithOwnerSeen({ maxPreparingIssuesCount: null }, async () => {
+      await wrapped.updateMaxPreparingIssuesCount(project, 8);
+    });
+
+    const resendTarget = {
+      updateMaxPreparingIssuesCount: jest.fn().mockResolvedValue(undefined),
+    };
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => resendTarget,
+      now: () => new Date('2026-10-25T01:00:00.000Z'),
+      log: () => undefined,
+    });
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => resendTarget,
+      now: () => new Date('2026-10-25T01:00:00.000Z'),
+      log: () => undefined,
+    });
+
+    expect(resendTarget.updateMaxPreparingIssuesCount).toHaveBeenCalledTimes(1);
+    expect(resendTarget.updateMaxPreparingIssuesCount).toHaveBeenCalledWith(
+      project,
+      8,
+    );
+    expect(queue.list()).toEqual([]);
+  });
 });
 
 describe('story list rate-limit replay', () => {

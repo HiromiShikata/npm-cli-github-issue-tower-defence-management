@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import YAML from 'yaml';
 import { isTransientApiError } from '../../../domain/usecases/isTransientApiError';
+import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import {
   type ConfigFile,
   loadConfigFile,
@@ -10,6 +11,7 @@ import {
   parseProjectReadmeConfig,
   setProjectReadmeMaxPreparingIssuesCount,
   fetchProjectReadme,
+  updateProjectV2Readme,
   fetchProjectReadmeWithCache,
   PROJECT_README_CACHE_TTL_MS,
   resetProjectReadmeInMemoryCacheForTesting,
@@ -1863,6 +1865,100 @@ describe('fetchProjectReadmeWithCache', () => {
       { fetchedAtMs: baseNowMs, readme },
     );
   });
+});
+
+describe('project README rate-limit errors', () => {
+  const projectUrl = 'https://github.com/users/TestOrg/projects/1';
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    {
+      name: 'REST 403 quota exhaustion',
+      response: new Response(
+        JSON.stringify({ message: 'API rate limit exceeded' }),
+        {
+          status: 403,
+          headers: {
+            'x-ratelimit-remaining': '0',
+            'x-ratelimit-reset': '1792886460',
+          },
+        },
+      ),
+    },
+    {
+      name: 'REST 429 secondary exhaustion',
+      response: new Response(
+        JSON.stringify({ message: 'secondary rate limit' }),
+        {
+          status: 429,
+          headers: { 'retry-after': '60' },
+        },
+      ),
+    },
+  ])(
+    'fetchProjectReadme throws GitHubRateLimitError for $name',
+    async ({ response }) => {
+      jest.spyOn(global, 'fetch').mockResolvedValue(response);
+
+      await expect(fetchProjectReadme(projectUrl, 'token')).rejects.toEqual(
+        expect.objectContaining({ name: 'GitHubRateLimitError' }),
+      );
+    },
+  );
+
+  it('fetchProjectReadme throws GitHubRateLimitError for GraphQL RATE_LIMITED', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: null,
+          errors: [{ type: 'RATE_LIMITED', message: 'query rate limited' }],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    await expect(
+      fetchProjectReadme(projectUrl, 'token'),
+    ).rejects.toBeInstanceOf(GitHubRateLimitError);
+  });
+
+  it.each([
+    {
+      name: 'REST 403 quota exhaustion',
+      response: new Response(
+        JSON.stringify({ message: 'API rate limit exceeded' }),
+        {
+          status: 403,
+          headers: {
+            'x-ratelimit-remaining': '0',
+            'x-ratelimit-reset': '1792886460',
+          },
+        },
+      ),
+    },
+    {
+      name: 'GraphQL RATE_LIMITED',
+      response: new Response(
+        JSON.stringify({
+          data: null,
+          errors: [{ type: 'RATE_LIMITED', message: 'mutation rate limited' }],
+        }),
+        { status: 200 },
+      ),
+    },
+  ])(
+    'updateProjectV2Readme throws GitHubRateLimitError for $name',
+    async ({ response }) => {
+      jest.spyOn(global, 'fetch').mockResolvedValue(response);
+
+      await expect(
+        updateProjectV2Readme('project-id', 'readme', 'token'),
+      ).rejects.toBeInstanceOf(GitHubRateLimitError);
+    },
+  );
 });
 
 describe('fetchProjectReadme failure classification', () => {
