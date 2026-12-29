@@ -4174,7 +4174,20 @@ export class ApiV3CheerioRestIssueRepository
       requiredChecks,
       ciContexts,
     );
-    const isCiAbsentFromRepository = false;
+    let isCiAbsentFromRepository: boolean;
+    try {
+      isCiAbsentFromRepository = await this.isCiAbsentFromRepository(
+        owner,
+        repo,
+        Number(slimPullRequest.url.split('/').pop()),
+        slimPullRequest.baseRefName ?? '',
+        slimPullRequest.headRefOid ?? '',
+        requiredChecks,
+        ciContexts,
+      );
+    } catch {
+      isCiAbsentFromRepository = false;
+    }
     return this.computePrStatus(
       slimPullRequest.url,
       slimPullRequest.headRefName,
