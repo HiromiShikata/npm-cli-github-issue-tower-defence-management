@@ -106,6 +106,18 @@ const run = ({
         messages: [message],
         reserveNewTask: () => true,
       }),
+    executeMessages: (
+      messages: InboundMessage[],
+      onBeforeProcessedMark: (messageKey: string) => Promise<void>,
+    ) =>
+      useCase.execute({
+        project,
+        triageModel: 'claude-haiku-5-5',
+        criteriaText: 'criteria',
+        messages,
+        reserveNewTask: () => true,
+        onBeforeProcessedMark,
+      }),
     comment,
     createTask,
     recordingSearch,
@@ -168,6 +180,27 @@ describe('ProcessInboundMessagesUseCase sent-thread reply routing', () => {
         recordedAtIso: '2026-12-25T00:00:00Z',
       }).map((record) => [record.category, record.issueUrl]),
     ).toEqual([['record', null]]);
+  });
+
+  it('saves a sent-thread match before a later message cutoff', async () => {
+    const testRun = run({
+      sentMessages: [
+        { sentMessageId: 'sent-1', sentAtIso: '2026-12-12T00:00:00Z' },
+      ],
+    });
+    const first = inboundMessage({ messageId: 'sent-thread-first' });
+    const later = inboundMessage({ messageId: 'sent-thread-later' });
+
+    await expect(
+      testRun.executeMessages([first, later], async (messageKey) => {
+        if (messageKey === 'gmail:sent-thread-later')
+          throw new Error('simulated later cutoff');
+      }),
+    ).rejects.toThrow('simulated later cutoff');
+
+    await testRun.execute(first);
+
+    expect(testRun.comment).toHaveBeenCalledTimes(2);
   });
 
   it('keeps a pending wake for a sent-record fanout copy', async () => {

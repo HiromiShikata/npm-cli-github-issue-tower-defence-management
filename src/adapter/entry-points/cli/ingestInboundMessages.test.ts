@@ -446,10 +446,16 @@ describe('ingestInboundMessages', () => {
     );
     const runCommand = jest.fn(async (command: string, args: string[]) => {
       if (isBoardRecentItemsCall(args)) return boardEmptyResult;
-      if (command === 'gh' && args[0] === 'issue') {
+      if (
+        command === 'gh' &&
+        args[0] === 'api' &&
+        args[3] === 'repos/example-owner/example-tasks/issues'
+      ) {
         return {
           exitCode: 0,
-          stdout: 'https://github.com/example-owner/example-tasks/issues/1\n',
+          stdout: JSON.stringify({
+            html_url: 'https://github.com/example-owner/example-tasks/issues/1',
+          }),
           stderr: '',
         };
       }
@@ -616,10 +622,16 @@ describe('ingestInboundMessages', () => {
   ) => ({
     runCommand: jest.fn(async (command: string, args: string[]) => {
       if (isBoardRecentItemsCall(args)) return boardEmptyResult;
-      if (command === 'gh' && args[0] === 'issue')
+      if (
+        command === 'gh' &&
+        args[0] === 'api' &&
+        args[3] === 'repos/example-owner/example-tasks/issues'
+      )
         return {
           exitCode: 0,
-          stdout: 'https://github.com/example-owner/example-tasks/issues/1\n',
+          stdout: JSON.stringify({
+            html_url: 'https://github.com/example-owner/example-tasks/issues/1',
+          }),
           stderr: '',
         };
       if (
@@ -707,7 +719,11 @@ describe('ingestInboundMessages', () => {
     let firstMessageKeySavedWhenSecondTaskCreated: boolean | null = null;
     const runner: LocalCommandRunner = {
       runCommand: async (command: string, args: string[]) => {
-        if (command === 'gh' && args[0] === 'issue' && args[1] === 'create') {
+        if (
+          command === 'gh' &&
+          args[0] === 'api' &&
+          args[3] === 'repos/example-owner/example-tasks/issues'
+        ) {
           taskCreateCount += 1;
           if (taskCreateCount === 2)
             firstMessageKeySavedWhenSecondTaskCreated =

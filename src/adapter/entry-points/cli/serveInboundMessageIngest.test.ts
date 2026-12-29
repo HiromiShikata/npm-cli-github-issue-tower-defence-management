@@ -503,23 +503,7 @@ describe('serveInboundMessageIngest', () => {
     const persistedProcessedKeys = new Set<string>();
     const tokenListJsonPath = path.join(directory, 'thread-answer-tokens.json');
     fs.writeFileSync(tokenListJsonPath, '[]');
-    const chatDelivery: InboundPushDelivery = {
-      ackId: 'ack-chat-answer',
-      publishTimeIso: '2026-12-13T00:00:00Z',
-      attributes: { 'ce-type': 'google.workspace.chat.message.v1.created' },
-      dataBase64: Buffer.from(
-        JSON.stringify({
-          message: {
-            name: 'spaces/A/messages/ANSWER',
-            sender: { name: 'person@company.example' },
-            thread: { name: 'spaces/A/threads/T1' },
-            space: { name: 'spaces/A', type: 'ROOM' },
-            createTime: '2026-12-13T00:00:00Z',
-            text: 'answer',
-          },
-        }),
-      ).toString('base64'),
-    };
+    const gmailDelivery = notification('h-trusted');
     const trustedTask: CounterpartyRecordTask = {
       issueUrl: 'https://github.com/example/tasks/issues/7',
       title: 'Example counterparty task',
@@ -531,11 +515,11 @@ describe('serveInboundMessageIngest', () => {
       ],
       replies: [],
     };
-    let firstChatPulls = 0;
+    let firstGmailPulls = 0;
     const first = fakes(
       async (name) => {
-        if (name.endsWith('/gmail')) return [];
-        if (firstChatPulls++ === 0) return [chatDelivery];
+        if (!name.endsWith('/gmail')) return [];
+        if (firstGmailPulls++ === 0) return [gmailDelivery];
         throw Object.assign(new Error('invalid_grant: token revoked'), {
           code: 400,
         });
@@ -547,15 +531,13 @@ describe('serveInboundMessageIngest', () => {
       undefined,
       undefined,
       async () => [trustedTask],
-      undefined,
-      persistedProcessedKeys,
-      async () => {
-        throw Object.assign(new Error('HTTP 403'), {
-          retryable: false,
-          status: 403,
-          spaceName: 'spaces/A',
-        });
+      {
+        payload: {
+          ...gmailMessage.payload,
+          headers: [{ name: 'From', value: 'person@company.example' }],
+        },
       },
+      persistedProcessedKeys,
     );
     await expect(
       serveInboundMessageIngest(
@@ -576,11 +558,11 @@ describe('serveInboundMessageIngest', () => {
     expect(first.triageRun).toHaveBeenCalledTimes(1);
     expect(first.commentOnTask).toHaveBeenCalledTimes(1);
 
-    let secondChatPulls = 0;
+    let secondGmailPulls = 0;
     const second = fakes(
       async (name) => {
-        if (name.endsWith('/gmail')) return [];
-        if (secondChatPulls++ === 0) return [chatDelivery];
+        if (!name.endsWith('/gmail')) return [];
+        if (secondGmailPulls++ === 0) return [gmailDelivery];
         throw Object.assign(new Error('invalid_grant: token revoked'), {
           code: 400,
         });
@@ -592,15 +574,13 @@ describe('serveInboundMessageIngest', () => {
       undefined,
       undefined,
       async () => [trustedTask],
-      undefined,
-      persistedProcessedKeys,
-      async () => {
-        throw Object.assign(new Error('HTTP 403'), {
-          retryable: false,
-          status: 403,
-          spaceName: 'spaces/A',
-        });
+      {
+        payload: {
+          ...gmailMessage.payload,
+          headers: [{ name: 'From', value: 'person@company.example' }],
+        },
       },
+      persistedProcessedKeys,
     );
     await expect(
       serveInboundMessageIngest(

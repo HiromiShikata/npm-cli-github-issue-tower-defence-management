@@ -38,6 +38,15 @@ const chatMessage = (overrides: Partial<ChatMessage>): ChatMessage => ({
   ...overrides,
 });
 
+const gmailMessage = (overrides: Partial<ChatMessage>): ChatMessage =>
+  chatMessage({
+    channel: 'gmail',
+    conversationId: 'gmail-thread-1',
+    senderAddress: 'person@company.example',
+    senderDisplayName: null,
+    ...overrides,
+  });
+
 const harness = (args: {
   messages: ChatMessage[];
   ownerSenderIds?: readonly string[];
@@ -122,6 +131,23 @@ const harness = (args: {
     args.spaceLookup ?? (async (_spaceName: string) => false),
   );
   const trustedUrl = args.trustedCounterpartyOwnerUrl;
+  const searchOpenTasksRecordingCounterpartyKeys = jest.fn(async () => [
+    {
+      issueUrl: trustedUrl ?? 'https://github.com/example/tasks/issues/7',
+      title: 'Example counterparty task',
+      recordedCounterpartyKeys: [
+        {
+          key: {
+            kind: 'emailDomain' as const,
+            value: 'company.example',
+          },
+          recordedAtIso: '2026-12-18T09:00:00Z',
+          recipientAddress: 'person@company.example',
+        },
+      ],
+      replies: [],
+    },
+  ]);
   const dependencies = {
     triageRepository,
     taskRepository,
@@ -134,22 +160,7 @@ const harness = (args: {
       : {
           taskRepository: {
             ...taskRepository,
-            searchOpenTasksRecordingCounterpartyKeys: jest.fn(async () => [
-              {
-                issueUrl: trustedUrl,
-                title: 'Example counterparty task',
-                recordedCounterpartyKeys: [
-                  {
-                    key: {
-                      kind: 'emailDomain' as const,
-                      value: 'company.example',
-                    },
-                    recordedAtIso: '2026-12-18T09:00:00Z',
-                  },
-                ],
-                replies: [],
-              },
-            ]),
+            searchOpenTasksRecordingCounterpartyKeys,
           },
         }),
     ...(args.withChatSpaceRepository === false
@@ -173,6 +184,7 @@ const harness = (args: {
     isDirectMessageSpace,
     searchOpenTasksMentioning,
     searchOpenTasksRecordingConversation,
+    searchOpenTasksRecordingCounterpartyKeys,
     taskRepository,
     commentOnTask,
     processed,
@@ -442,14 +454,8 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
   });
 
   it('saves a trusted-counterparty message after its comment and before the next comment', async () => {
-    const first = chatMessage({
-      messageId: 'spaces/A/messages/FIRST',
-      senderAddress: 'person@company.example',
-    });
-    const second = chatMessage({
-      messageId: 'spaces/A/messages/SECOND',
-      senderAddress: 'person@company.example',
-    });
+    const first = gmailMessage({ messageId: 'FIRST' });
+    const second = gmailMessage({ messageId: 'SECOND' });
     const events: string[] = [];
     const h = harness({
       messages: [first, second],
@@ -462,40 +468,31 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
 
     await h.execute();
 
+    expect(h.searchOpenTasksRecordingCounterpartyKeys).toHaveBeenCalled();
     expect(h.commentOnTask).toHaveBeenCalledTimes(2);
     expect(events).toEqual([
-      'mark:chat:spaces/A/messages/FIRST',
-      'mark:chat:spaces/A/messages/SECOND',
+      'comment',
+      'mark:gmail:FIRST',
+      'comment',
+      'mark:gmail:SECOND',
     ]);
-    expect(h.processed.has('chat:spaces/A/messages/FIRST')).toBe(true);
-    expect(h.processed.has('chat:spaces/A/messages/SECOND')).toBe(true);
+    expect(h.processed.has('gmail:FIRST')).toBe(true);
+    expect(h.processed.has('gmail:SECOND')).toBe(true);
   });
 
-  it('saves a deferred thread-answer trusted-counterparty message before a later cutoff', async () => {
-    const answer = chatMessage({
-      messageId: 'spaces/A/messages/ANSWER',
-      senderAddress: 'person@company.example',
-      chatSpaceName: 'spaces/A',
-    });
+  it('saves a trusted-counterparty message before a later cutoff', async () => {
+    const answer = gmailMessage({ messageId: 'ANSWER' });
     const h = harness({
       messages: [
         answer,
-        chatMessage({
-          messageId: 'spaces/A/messages/LATER',
+        gmailMessage({
+          messageId: 'LATER',
           senderAddress: 'person@other.example',
         }),
       ],
-      ownerSenderIds: ['person@company.example'],
       trustedCounterpartyOwnerUrl: 'https://github.com/example/tasks/issues/8',
-      spaceLookup: async () => {
-        throw Object.assign(new Error('HTTP 403'), {
-          retryable: false,
-          status: 403,
-          spaceName: 'spaces/A',
-        });
-      },
       onBeforeProcessedMark: async (messageKey) => {
-        if (messageKey.endsWith('/LATER')) {
+        if (messageKey.endsWith('LATER')) {
           throw new Error('simulated later cutoff');
         }
       },
@@ -505,14 +502,13 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     await expect(h.execute()).rejects.toThrow('simulated later cutoff');
 
     expect(h.commentOnTask).toHaveBeenCalledTimes(1);
-    expect(h.recordAnswer).toHaveBeenCalledTimes(1);
-    expect(h.processed.has('chat:spaces/A/messages/ANSWER')).toBe(true);
+    expect(h.processed.has('gmail:ANSWER')).toBe(true);
   });
 
   it('does not save a trusted-counterparty message when its comment fails, then saves it on retry', async () => {
     let commentAttempts = 0;
     const h = harness({
-      messages: [chatMessage({ senderAddress: 'person@company.example' })],
+      messages: [gmailMessage({ messageId: 'M1' })],
       trustedCounterpartyOwnerUrl: 'https://github.com/example/tasks/issues/9',
       commentOnTaskError: () =>
         commentAttempts++ === 0 ? new Error('comment failed') : undefined,
@@ -522,7 +518,7 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
     await h.execute();
 
     expect(h.commentOnTask).toHaveBeenCalledTimes(2);
-    expect(h.processed.has('chat:spaces/A/messages/M1')).toBe(true);
+    expect(h.processed.has('gmail:M1')).toBe(true);
   });
 
   it('leaves a failed thread-answer record unprocessed', async () => {

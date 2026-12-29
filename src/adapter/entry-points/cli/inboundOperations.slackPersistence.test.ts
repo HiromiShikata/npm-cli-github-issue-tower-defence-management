@@ -916,10 +916,18 @@ test('AC-J a Slack run that would create more than 5 new tasks in 10 minutes cre
         stderr: '',
         exitCode: 0,
       };
-    if (program === 'gh' && args[0] === 'issue' && args[1] === 'create') {
+    if (
+      program === 'gh' &&
+      args[0] === 'api' &&
+      args[3] === 'repos/example-org/example-tasks/issues'
+    ) {
       const issueUrl = `https://github.com/example-org/example-tasks/issues/${100 + createdIssueUrls.length + 1}`;
       createdIssueUrls.push(issueUrl);
-      return { stdout: issueUrl, stderr: '', exitCode: 0 };
+      return {
+        stdout: JSON.stringify({ html_url: issueUrl }),
+        stderr: '',
+        exitCode: 0,
+      };
     }
     if (
       program === 'gh' &&
@@ -987,9 +995,13 @@ test('keeps a rate-limited Slack message unread for the next poll', async () => 
         stderr: '',
         exitCode: 0,
       };
-    if (program === 'gh' && args[0] === 'issue' && args[1] === 'create')
+    if (
+      program === 'gh' &&
+      args[0] === 'api' &&
+      args[3] === 'repos/example-org/example-tasks/issues'
+    )
       return {
-        stdout: `${issueUrl}\n`,
+        stdout: JSON.stringify({ html_url: issueUrl }),
         stderr: '',
         exitCode: 0,
       };

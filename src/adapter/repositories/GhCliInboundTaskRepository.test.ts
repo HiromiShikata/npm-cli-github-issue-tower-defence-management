@@ -5062,8 +5062,6 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('maps an issue creation write-rate-limit refusal to InboundSearchRateLimitError', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
-      if (args[0] === 'issue' && args[1] === 'create')
-        return { stdout: '', stderr: '', exitCode: 0 };
       if (
         args[0] === 'api' &&
         args[1] === '-X' &&
@@ -5185,9 +5183,11 @@ describe('GhCliInboundTaskRepository', () => {
         bodyFilePaths.length === 1 ? body.slice(0, 65536) : body.slice(65536),
       );
       return {
-        stdout: args.includes('--body-file')
-          ? 'https://github.com/o/r/issues/9\n'
-          : '{}',
+        stdout:
+          args.some((arg) => arg.endsWith('/issues')) &&
+          !args.some((arg) => arg.endsWith('/comments'))
+            ? JSON.stringify({ html_url: 'https://github.com/o/r/issues/9' })
+            : '{}',
         stderr: '',
         exitCode: 0,
       };
