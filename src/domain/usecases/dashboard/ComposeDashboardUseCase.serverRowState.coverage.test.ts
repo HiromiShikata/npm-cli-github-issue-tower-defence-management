@@ -71,7 +71,8 @@ describe('server row state and width', () => {
 
   it('uses the elapsed-minute lead while retaining a recent failed capture', () => {
     const row = formatMachineStatusLines(base, [remote({})], nowMs)[2];
-    expect(row).toBe(' 3 2610 55 83  - 680 742 660 0 53 30 47 10K');
+    expect(row).toBe(' 32610 55 83  - 680 742 660 0 53 30 47 10K');
+    expect(row).toHaveLength(42);
   });
 
   it.each([

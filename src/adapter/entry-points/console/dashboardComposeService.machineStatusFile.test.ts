@@ -29,8 +29,8 @@ describe('parseMachineStatusFile', () => {
         Date.parse('2026-12-28T08:38:00.000Z'),
       ),
     ).toEqual([
-      '08:38   M  D  S  LA         rn ra io',
-      '🔴-    66 86 90 181 151 144  -  -  -',
+      '08:38   M  D  S  LA        rn ra io wk  tl',
+      '🔴-    66 86 90 181 151 144 -  -  -  ?   ?',
     ]);
   });
 

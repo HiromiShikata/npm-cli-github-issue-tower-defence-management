@@ -345,7 +345,7 @@ export const formatMachineStatusLines = (
       .join('');
     const workerCpu = typeof values[9] === 'number' ? values[9] : null;
     const toolCalls = typeof values[10] === 'number' ? values[10] : null;
-    return `${dot}${lead === null ? '' : ' '}${paddedName}${formattedValues}${formatWorkerCpuCell(workerCpu)}${formatToolCallCountCell(toolCalls)}`;
+    return `${dot}${paddedName}${formattedValues}${formatWorkerCpuCell(workerCpu)}${formatToolCallCountCell(toolCalls)}`;
   };
   const mainDisk =
     machineStatus?.disks?.find((disk) => disk.title === 'S')?.pct ?? null;

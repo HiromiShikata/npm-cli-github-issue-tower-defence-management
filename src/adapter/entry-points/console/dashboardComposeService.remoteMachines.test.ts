@@ -70,6 +70,8 @@ describe('readRemoteMachineStatus', () => {
         capturedAtMs: null,
         runqueue: null,
         ioPressureSome60: null,
+        workerCpuPct: null,
+        toolCallCount60m: null,
       },
       {
         name: 'worker-b',
@@ -84,6 +86,8 @@ describe('readRemoteMachineStatus', () => {
         capturedAtMs: null,
         runqueue: null,
         ioPressureSome60: null,
+        workerCpuPct: null,
+        toolCallCount60m: null,
       },
     ]);
   });
@@ -125,6 +129,8 @@ describe('readRemoteMachineStatus', () => {
         capturedAtMs: null,
         runqueue: null,
         ioPressureSome60: null,
+        workerCpuPct: null,
+        toolCallCount60m: null,
       },
     ]);
   });
