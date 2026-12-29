@@ -104,6 +104,7 @@ describe('ClaudeCliInboundTriageRepository', () => {
       timeout: 120000,
       env: { CLAUDE_CODE_OAUTH_TOKEN: 'TEST-OAUTH-TOKEN' },
       unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+      cwd: expect.any(String),
     });
     expect(run).toEqual({
       rawText: '{"judgements":[]}',

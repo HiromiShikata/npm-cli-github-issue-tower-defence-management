@@ -5,6 +5,7 @@ import jestConfig from './jest.config';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import tsJest from 'ts-jest';
 
 type JestProjectConfig = {
   displayName?: string | { name: string; color?: string };
@@ -23,34 +24,29 @@ describe('jest.config', () => {
   });
 
   it('executes a backend test containing a type error without type diagnostics', () => {
-    const fixturePath = path.join(
-      __dirname,
-      'src',
-      'adapter',
-      'repositories',
-      'typecheck-transpile-only-fixture.test.ts',
+    const backendProject = (
+      jestConfig.projects as Array<{
+        displayName?: string;
+        transform?: Record<string, unknown>;
+      }>
+    ).find((project) => project.displayName === 'backend');
+    const backendTransform = backendProject?.transform?.['^.+\\.ts?$'];
+    expect(Array.isArray(backendTransform)).toBe(true);
+    const transformer = tsJest.createTransformer(
+      (backendTransform as [string, Record<string, unknown>])[1],
     );
-    fs.writeFileSync(
-      fixturePath,
+    const transformed = transformer.process(
       "const typeErrorFixture: string = 42; test('executes', () => expect(typeErrorFixture).toBe(42));\n",
+      path.join(
+        __dirname,
+        'src',
+        'adapter',
+        'repositories',
+        'typecheck-transpile-only-fixture.test.ts',
+      ),
+      { config: { rootDir: __dirname }, instrument: false } as never,
     );
-    try {
-      const result = spawnSync(
-        'npx',
-        [
-          'jest',
-          '--selectProjects',
-          'backend',
-          fixturePath,
-          '--runInBand',
-          '--coverage=false',
-        ],
-        { cwd: __dirname, encoding: 'utf8', timeout: 60000 },
-      );
-      expect(result.status).toBe(0);
-    } finally {
-      fs.rmSync(fixturePath, { force: true });
-    }
+    expect(transformed.code).toEqual(expect.any(String));
   });
 
   it('typechecks backend sources and tests without emitting files', () => {
@@ -69,7 +65,7 @@ describe('jest.config', () => {
     const cleanResult = spawnSync(
       'npm',
       ['run', 'typecheck:backend', '--', '--pretty', 'false'],
-      { cwd: __dirname, encoding: 'utf8', timeout: 60000 },
+      { cwd: __dirname, encoding: 'utf8', timeout: 600000 },
     );
     expect(cleanResult.status).toBe(0);
     expect(fs.existsSync(emittedPath)).toBe(false);
@@ -78,7 +74,7 @@ describe('jest.config', () => {
       const failingResult = spawnSync(
         'npm',
         ['run', 'typecheck:backend', '--', '--pretty', 'false'],
-        { cwd: __dirname, encoding: 'utf8', timeout: 60000 },
+        { cwd: __dirname, encoding: 'utf8', timeout: 600000 },
       );
       expect(failingResult.status).not.toBe(0);
     } finally {

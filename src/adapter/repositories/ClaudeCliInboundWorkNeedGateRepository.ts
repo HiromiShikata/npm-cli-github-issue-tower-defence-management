@@ -32,7 +32,6 @@ export class ClaudeCliInboundWorkNeedGateRepository implements InboundWorkNeedGa
       env: { CLAUDE_CODE_OAUTH_TOKEN: token },
       unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
     };
-    Object.defineProperty(commandOptions, 'cwd', { enumerable: false });
     try {
       result = await this.commandRunner
         .runCommand(

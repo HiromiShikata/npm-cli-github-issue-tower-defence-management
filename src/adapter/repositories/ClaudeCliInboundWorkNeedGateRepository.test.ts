@@ -70,6 +70,7 @@ describe('ClaudeCliInboundWorkNeedGateRepository', () => {
       timeout: 120000,
       env: { CLAUDE_CODE_OAUTH_TOKEN: token },
       unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+      cwd: expect.any(String),
     });
     expect(reply).toEqual({
       text: '{"workNeeded":true,"duty":"Duty","reason":"Reason"}',
