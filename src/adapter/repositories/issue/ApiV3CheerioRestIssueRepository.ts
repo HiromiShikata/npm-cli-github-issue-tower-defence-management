@@ -12,6 +12,7 @@ import {
   PullRequestReviewCommentSide,
   PullRequestReviewInlineLocation,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import YAML from 'yaml';
 import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { FieldOption, Project } from '../../../domain/entities/Project';
@@ -172,6 +173,7 @@ function isCiContextDiskCache(value: unknown): value is CiContextDiskCache {
 type RequiredCheckNamesDiskCache = {
   fetchedAtMs: number;
   names: string[];
+  isReadComplete?: boolean;
 };
 
 function isRequiredCheckNamesDiskCache(
@@ -275,7 +277,18 @@ type CiContextNode =
       state: string;
     };
 
+type RequiredCheckNamesRead = {
+  names: string[];
+  isReadComplete: boolean;
+};
+
+type CommitCiContextsRead = {
+  contexts: CiContextNode[];
+  isReadComplete: boolean;
+};
+
 type PrStatusComputationData = {
+  isCiAbsentFromRepository?: boolean;
   isDraft?: boolean;
   mergeable?: string;
   reviewDecision?: string | null;
@@ -546,6 +559,95 @@ function isBranchRulesResponse(
 function isBranchDetailResponse(value: unknown): value is BranchDetailResponse {
   if (typeof value !== 'object' || value === null) return false;
   return true;
+}
+
+type WorkflowListResponse = {
+  workflows: Array<{ path: string; state: string }>;
+};
+
+function isWorkflowListResponse(value: unknown): value is WorkflowListResponse {
+  if (typeof value !== 'object' || value === null) return false;
+  return (
+    'workflows' in value &&
+    Array.isArray(value.workflows) &&
+    value.workflows.every(
+      (workflow: unknown) =>
+        typeof workflow === 'object' &&
+        workflow !== null &&
+        'path' in workflow &&
+        typeof workflow.path === 'string' &&
+        'state' in workflow &&
+        typeof workflow.state === 'string',
+    )
+  );
+}
+
+type WorkflowFileResponse = {
+  encoding: 'base64';
+  content: string;
+};
+
+function isWorkflowFileResponse(value: unknown): value is WorkflowFileResponse {
+  if (typeof value !== 'object' || value === null) return false;
+  return (
+    'encoding' in value &&
+    value.encoding === 'base64' &&
+    'content' in value &&
+    typeof value.content === 'string'
+  );
+}
+
+type WorkflowDirectoryEntry = {
+  name: string;
+  path: string;
+  type: string;
+};
+
+function isWorkflowDirectoryResponse(
+  value: unknown,
+): value is WorkflowDirectoryEntry[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (entry: unknown) =>
+        typeof entry === 'object' &&
+        entry !== null &&
+        'name' in entry &&
+        typeof entry.name === 'string' &&
+        'path' in entry &&
+        typeof entry.path === 'string' &&
+        'type' in entry &&
+        typeof entry.type === 'string',
+    )
+  );
+}
+
+const PULL_REQUEST_TRIGGER_EVENTS: readonly string[] = [
+  'pull_request',
+  'pull_request_target',
+];
+
+function workflowTriggersOnPullRequest(workflowDocument: unknown): boolean {
+  if (
+    typeof workflowDocument !== 'object' ||
+    workflowDocument === null ||
+    !('on' in workflowDocument)
+  ) {
+    return false;
+  }
+  const trigger = workflowDocument.on;
+  const eventNames: unknown[] =
+    typeof trigger === 'string'
+      ? [trigger]
+      : Array.isArray(trigger)
+        ? trigger
+        : typeof trigger === 'object' && trigger !== null
+          ? Object.keys(trigger)
+          : [];
+  return eventNames.some(
+    (name) =>
+      typeof name === 'string' && PULL_REQUEST_TRIGGER_EVENTS.includes(name),
+  );
 }
 
 function isCheckRunsResponse(value: unknown): value is CheckRunsResponse {
@@ -1331,7 +1433,7 @@ export class ApiV3CheerioRestIssueRepository
 
   private readonly commitCiContextsInMemoryCache = new Map<
     string,
-    CiContextNode[]
+    CommitCiContextsRead
   >();
 
   private readonly getAllIssuesRefreshMemo = new Map<
@@ -3114,7 +3216,9 @@ export class ApiV3CheerioRestIssueRepository
         statusContexts.some((ctx) => ctx.state === 'PENDING');
       return !hasPending;
     })();
-    const isPassedAllCiJob = isCiStateSuccess && allRequiredChecksPassed;
+    const isPassedAllCiJob =
+      (isCiStateSuccess && allRequiredChecksPassed) ||
+      data.isCiAbsentFromRepository === true;
     const isCiFailing = hasStatusCheckRollup && hasFailure;
 
     const reviewThreads = data.reviewThreads;
@@ -3142,7 +3246,7 @@ export class ApiV3CheerioRestIssueRepository
 
   private readonly requiredCheckNamesCache = new Map<
     string,
-    { fetchedAtMs: number; names: string[] }
+    { fetchedAtMs: number; names: string[]; isReadComplete: boolean }
   >();
 
   private requiredCheckNamesDiskCacheKey = (
@@ -3151,11 +3255,205 @@ export class ApiV3CheerioRestIssueRepository
     branch: string,
   ): string => `requiredCheckNames/${owner}/${repo}/${branch}`;
 
+  private isCiAbsentFromRepository = async (
+    owner: string,
+    repo: string,
+    headSha: string,
+    requiredChecks: RequiredCheckNamesRead,
+    ciContexts: CommitCiContextsRead,
+  ): Promise<boolean> => {
+    if (!requiredChecks.isReadComplete || requiredChecks.names.length > 0) {
+      return false;
+    }
+    if (!ciContexts.isReadComplete || ciContexts.contexts.length > 0) {
+      return false;
+    }
+    const hasTrigger = await this.hasPullRequestTriggeredWorkflow(
+      owner,
+      repo,
+      headSha,
+    );
+    return hasTrigger === false;
+  };
+
+  private hasPullRequestTriggeredWorkflow = async (
+    owner: string,
+    repo: string,
+    headSha: string,
+  ): Promise<boolean | null> => {
+    const ownerSegment = encodeURIComponent(owner);
+    const repoSegment = encodeURIComponent(repo);
+    const shaSegment = encodeURIComponent(headSha);
+    const workflowStates = new Map<string, string>();
+    for (let page = 1; ; page += 1) {
+      const listUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/actions/workflows?per_page=100&page=${page}`;
+      const listResponse = await this.fetchReadWithRateLimitRetry(
+        (token) =>
+          fetch(listUrl, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/vnd.github+json',
+            },
+          }),
+        { method: 'GET', path: sanitizeRestPath(listUrl) },
+      );
+      if (!listResponse.ok) {
+        const reason = await this.formatGitHubErrorWithStatus(listResponse);
+        console.warn(
+          `ApiV3CheerioRestIssueRepository: workflow list is not readable for ${owner}/${repo}, treating its CI as unknown. reason: ${reason}`,
+        );
+        return null;
+      }
+      const listBody: unknown = await listResponse.json();
+      if (!isWorkflowListResponse(listBody)) {
+        console.warn(
+          `ApiV3CheerioRestIssueRepository: unexpected workflow list shape for ${owner}/${repo}, treating its CI as unknown.`,
+        );
+        return null;
+      }
+      for (const workflow of listBody.workflows) {
+        workflowStates.set(workflow.path, workflow.state);
+      }
+      if (listBody.workflows.length < 100) {
+        break;
+      }
+    }
+
+    const rootUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/contents/?ref=${shaSegment}`;
+    const rootResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
+        fetch(rootUrl, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/vnd.github+json',
+          },
+        }),
+      { method: 'GET', path: sanitizeRestPath(rootUrl) },
+    );
+    if (!rootResponse.ok) {
+      const reason = await this.formatGitHubErrorWithStatus(rootResponse);
+      console.warn(
+        `ApiV3CheerioRestIssueRepository: repository root is not readable for ${owner}/${repo}@${headSha}, treating its CI as unknown. reason: ${reason}`,
+      );
+      return null;
+    }
+    const rootBody: unknown = await rootResponse.json();
+    if (!Array.isArray(rootBody)) {
+      console.warn(
+        `ApiV3CheerioRestIssueRepository: unexpected repository root shape for ${owner}/${repo}@${headSha}, treating its CI as unknown.`,
+      );
+      return null;
+    }
+    const nonActionsCiNames = new Set([
+      '.travis.yml',
+      '.gitlab-ci.yml',
+      'Jenkinsfile',
+      'azure-pipelines.yml',
+      'bitbucket-pipelines.yml',
+      '.drone.yml',
+      'appveyor.yml',
+      '.circleci',
+      '.buildkite',
+    ]);
+    if (rootBody.some((entry) => nonActionsCiNames.has(entry.name))) {
+      return true;
+    }
+
+    const directoryUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/contents/.github/workflows?ref=${shaSegment}`;
+    const directoryResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
+        fetch(directoryUrl, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/vnd.github+json',
+          },
+        }),
+      { method: 'GET', path: sanitizeRestPath(directoryUrl) },
+    );
+    if (directoryResponse.status === 404) return false;
+    if (!directoryResponse.ok) {
+      const reason = await this.formatGitHubErrorWithStatus(directoryResponse);
+      console.warn(
+        `ApiV3CheerioRestIssueRepository: workflow directory is not readable for ${owner}/${repo}@${headSha}, treating its CI as unknown. reason: ${reason}`,
+      );
+      return null;
+    }
+    const directoryBody: unknown = await directoryResponse.json();
+    if (!isWorkflowDirectoryResponse(directoryBody)) {
+      console.warn(
+        `ApiV3CheerioRestIssueRepository: unexpected workflow directory shape for ${owner}/${repo}@${headSha}, treating its CI as unknown.`,
+      );
+      return null;
+    }
+
+    const workflowPaths = directoryBody
+      .filter(
+        (entry) =>
+          entry.type === 'file' &&
+          (entry.name.endsWith('.yml') || entry.name.endsWith('.yaml')),
+      )
+      .map((entry) => entry.path);
+    for (const workflowPath of workflowPaths) {
+      const listedState = workflowStates.get(workflowPath);
+      if (listedState !== undefined && listedState !== 'active') continue;
+      const encodedPath = workflowPath
+        .split('/')
+        .map((segment) => encodeURIComponent(segment))
+        .join('/');
+      const fileUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/contents/${encodedPath}?ref=${shaSegment}`;
+      const fileResponse = await this.fetchReadWithRateLimitRetry(
+        (token) =>
+          fetch(fileUrl, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/vnd.github+json',
+            },
+          }),
+        { method: 'GET', path: sanitizeRestPath(fileUrl) },
+      );
+      if (!fileResponse.ok) {
+        const reason = await this.formatGitHubErrorWithStatus(fileResponse);
+        console.warn(
+          `ApiV3CheerioRestIssueRepository: workflow file ${workflowPath} is not readable for ${owner}/${repo}@${headSha}, treating its CI as unknown. reason: ${reason}`,
+        );
+        return null;
+      }
+      const fileBody: unknown = await fileResponse.json();
+      if (!isWorkflowFileResponse(fileBody)) {
+        console.warn(
+          `ApiV3CheerioRestIssueRepository: unexpected workflow file shape for ${workflowPath} in ${owner}/${repo}@${headSha}, treating its CI as unknown.`,
+        );
+        return null;
+      }
+      const workflowText = Buffer.from(fileBody.content, 'base64').toString(
+        'utf8',
+      );
+      let workflowDocument: unknown;
+      try {
+        workflowDocument = YAML.parse(workflowText);
+      } catch (error) {
+        console.warn(
+          `ApiV3CheerioRestIssueRepository: workflow file ${workflowPath} in ${owner}/${repo}@${headSha} is not valid YAML, treating its CI as unknown. reason: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return null;
+      }
+      if (workflowTriggersOnPullRequest(workflowDocument)) {
+        return true;
+      }
+    }
+
+    return false;
+  };
+
   private getRequiredCheckNames = async (
     owner: string,
     repo: string,
     branch: string,
-  ): Promise<string[]> => {
+  ): Promise<RequiredCheckNamesRead> => {
     const inMemoryCacheKey = `${owner}/${repo}/${branch}`;
     const nowMs = (await this.dateRepository.now()).getTime();
 
@@ -3164,7 +3462,10 @@ export class ApiV3CheerioRestIssueRepository
       inMemoryCached &&
       nowMs - inMemoryCached.fetchedAtMs < REQUIRED_CHECKS_CACHE_TTL_MS
     ) {
-      return inMemoryCached.names;
+      return {
+        names: inMemoryCached.names,
+        isReadComplete: inMemoryCached.isReadComplete,
+      };
     }
 
     const diskCacheKey = this.requiredCheckNamesDiskCacheKey(
@@ -3176,11 +3477,15 @@ export class ApiV3CheerioRestIssueRepository
       await this.localStorageCacheRepository.getSingle(diskCacheKey);
     if (isRequiredCheckNamesDiskCache(diskCacheRaw)) {
       if (nowMs - diskCacheRaw.fetchedAtMs < REQUIRED_CHECKS_CACHE_TTL_MS) {
+        const diskRead: RequiredCheckNamesRead = {
+          names: diskCacheRaw.names,
+          isReadComplete: diskCacheRaw.isReadComplete === true,
+        };
         this.requiredCheckNamesCache.set(inMemoryCacheKey, {
           fetchedAtMs: diskCacheRaw.fetchedAtMs,
-          names: diskCacheRaw.names,
+          ...diskRead,
         });
-        return diskCacheRaw.names;
+        return diskRead;
       }
     }
 
@@ -3188,6 +3493,7 @@ export class ApiV3CheerioRestIssueRepository
     const repoSegment = encodeURIComponent(repo);
     const branchSegment = encodeURIComponent(branch);
     const requiredCheckNamesSet = new Set<string>();
+    let isRequiredCheckNamesReadComplete = true;
 
     const rulesUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/rules/branches/${branchSegment}?per_page=100`;
     const rulesResponse = await this.fetchReadWithRateLimitRetry(
@@ -3201,6 +3507,9 @@ export class ApiV3CheerioRestIssueRepository
         }),
       { method: 'GET', path: sanitizeRestPath(rulesUrl) },
     );
+    if (!rulesResponse.ok) {
+      isRequiredCheckNamesReadComplete = false;
+    }
     if (rulesResponse.ok) {
       const rulesBody: unknown = await rulesResponse.json();
       if (!isBranchRulesResponse(rulesBody)) {
@@ -3238,6 +3547,9 @@ export class ApiV3CheerioRestIssueRepository
         }),
       { method: 'GET', path: sanitizeRestPath(branchUrl) },
     );
+    if (!branchResponse.ok) {
+      isRequiredCheckNamesReadComplete = false;
+    }
     if (branchResponse.ok) {
       const branchBody: unknown = await branchResponse.json();
       if (!isBranchDetailResponse(branchBody)) {
@@ -3262,15 +3574,19 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     const names = Array.from(requiredCheckNamesSet);
+    const read: RequiredCheckNamesRead = {
+      names,
+      isReadComplete: isRequiredCheckNamesReadComplete,
+    };
     await this.localStorageCacheRepository.setSingle(diskCacheKey, {
       fetchedAtMs: nowMs,
-      names,
+      ...read,
     });
     this.requiredCheckNamesCache.set(inMemoryCacheKey, {
       fetchedAtMs: nowMs,
-      names,
+      ...read,
     });
-    return names;
+    return read;
   };
 
   private ciContextDiskCacheKey = (
@@ -3314,7 +3630,7 @@ export class ApiV3CheerioRestIssueRepository
     owner: string,
     repo: string,
     commitSha: string,
-  ): Promise<CiContextNode[]> => {
+  ): Promise<CommitCiContextsRead> => {
     const ownerSegment = encodeURIComponent(owner);
     const repoSegment = encodeURIComponent(repo);
     const shaSegment = encodeURIComponent(commitSha);
@@ -3337,7 +3653,7 @@ export class ApiV3CheerioRestIssueRepository
         console.warn(
           `ApiV3CheerioRestIssueRepository: commits/${commitSha}/check-suites returned 404 for ${owner}/${repo}, treating as no check runs.`,
         );
-        return [];
+        return { contexts: [], isReadComplete: false };
       }
       await this.throwGitHubError(
         `Failed to fetch check suites for ${owner}/${repo}@${commitSha}`,
@@ -3402,14 +3718,14 @@ export class ApiV3CheerioRestIssueRepository
         }
       }
     }
-    return contexts;
+    return { contexts, isReadComplete: true };
   };
 
   private getCommitCiContexts = async (
     owner: string,
     repo: string,
     commitSha: string,
-  ): Promise<CiContextNode[]> => {
+  ): Promise<CommitCiContextsRead> => {
     const inMemoryCacheKey = `${owner}/${repo}/${commitSha}`;
     const inMemoryCached =
       this.commitCiContextsInMemoryCache.get(inMemoryCacheKey);
@@ -3426,11 +3742,11 @@ export class ApiV3CheerioRestIssueRepository
           (ctx.__typename === 'CheckRun' && ctx.conclusion !== null),
       )
     ) {
-      this.commitCiContextsInMemoryCache.set(
-        inMemoryCacheKey,
-        diskCache.contexts,
-      );
-      return diskCache.contexts;
+      this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+        contexts: diskCache.contexts,
+        isReadComplete: true,
+      });
+      return { contexts: diskCache.contexts, isReadComplete: true };
     }
 
     const ownerSegment = encodeURIComponent(owner);
@@ -3470,11 +3786,11 @@ export class ApiV3CheerioRestIssueRepository
         console.warn(
           `Rate limited fetching CI contexts for ${owner}/${repo}@${commitSha}; returning cached state from ${ageSeconds}s ago`,
         );
-        this.commitCiContextsInMemoryCache.set(
-          inMemoryCacheKey,
-          diskCache.contexts,
-        );
-        return diskCache.contexts;
+        this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+          contexts: diskCache.contexts,
+          isReadComplete: false,
+        });
+        return { contexts: diskCache.contexts, isReadComplete: false };
       }
       const formatted = await this.formatGitHubErrorWithStatus(page1Response);
       throw new GitHubRateLimitError(
@@ -3484,33 +3800,32 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     if (page1Response.status === 304 && diskCache) {
-      this.commitCiContextsInMemoryCache.set(
-        inMemoryCacheKey,
-        diskCache.contexts,
-      );
-      return diskCache.contexts;
+      this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+        contexts: diskCache.contexts,
+        isReadComplete: true,
+      });
+      return { contexts: diskCache.contexts, isReadComplete: true };
     }
 
     const newEtag = page1Response.headers.get('etag');
 
     if (!page1Response.ok && page1Response.status === 404) {
-      const fallbackContexts = await this.getCheckRunsViaCheckSuitesFallback(
+      const fallback = await this.getCheckRunsViaCheckSuitesFallback(
         owner,
         repo,
         commitSha,
       );
-      await this.writeCiContextDiskCache(
-        owner,
-        repo,
-        commitSha,
-        null,
-        fallbackContexts,
-      );
-      this.commitCiContextsInMemoryCache.set(
-        inMemoryCacheKey,
-        fallbackContexts,
-      );
-      return fallbackContexts;
+      if (fallback.isReadComplete) {
+        await this.writeCiContextDiskCache(
+          owner,
+          repo,
+          commitSha,
+          null,
+          fallback.contexts,
+        );
+      }
+      this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, fallback);
+      return fallback;
     }
 
     if (!page1Response.ok) {
@@ -3573,11 +3888,11 @@ export class ApiV3CheerioRestIssueRepository
           console.warn(
             `Rate limited fetching CI context page ${page} for ${owner}/${repo}@${commitSha}; returning cached state from ${ageSeconds}s ago`,
           );
-          this.commitCiContextsInMemoryCache.set(
-            inMemoryCacheKey,
-            diskCache.contexts,
-          );
-          return diskCache.contexts;
+          this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+            contexts: diskCache.contexts,
+            isReadComplete: false,
+          });
+          return { contexts: diskCache.contexts, isReadComplete: false };
         }
         const formatted = await this.formatGitHubErrorWithStatus(pageResponse);
         throw new GitHubRateLimitError(
@@ -3654,11 +3969,11 @@ export class ApiV3CheerioRestIssueRepository
         console.warn(
           `Rate limited fetching combined status for ${owner}/${repo}@${commitSha}; returning cached state from ${ageSeconds}s ago`,
         );
-        this.commitCiContextsInMemoryCache.set(
-          inMemoryCacheKey,
-          diskCache.contexts,
-        );
-        return diskCache.contexts;
+        this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+          contexts: diskCache.contexts,
+          isReadComplete: false,
+        });
+        return { contexts: diskCache.contexts, isReadComplete: false };
       }
       const formatted = await this.formatGitHubErrorWithStatus(
         combinedStatusResponse,
@@ -3686,8 +4001,11 @@ export class ApiV3CheerioRestIssueRepository
         contexts,
         diskCache.combinedStatusEtag ?? null,
       );
-      this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, contexts);
-      return contexts;
+      this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+        contexts: contexts,
+        isReadComplete: true,
+      });
+      return { contexts: contexts, isReadComplete: true };
     }
 
     if (!combinedStatusResponse.ok) {
@@ -3721,8 +4039,11 @@ export class ApiV3CheerioRestIssueRepository
       contexts,
       newCombinedStatusEtag,
     );
-    this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, contexts);
-    return contexts;
+    this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+      contexts: contexts,
+      isReadComplete: true,
+    });
+    return { contexts: contexts, isReadComplete: true };
   };
 
   private fetchSlimPullRequest = async (
@@ -3820,16 +4141,25 @@ export class ApiV3CheerioRestIssueRepository
     repo: string,
     slimPullRequest: SlimPullRequest,
   ): Promise<RelatedPullRequest> => {
-    const requiredCheckNames = slimPullRequest.baseRefName
+    const requiredChecks: RequiredCheckNamesRead = slimPullRequest.baseRefName
       ? await this.getRequiredCheckNames(
           owner,
           repo,
           slimPullRequest.baseRefName,
         )
-      : [];
-    const ciContexts = slimPullRequest.headRefOid
+      : { names: [], isReadComplete: false };
+    const ciContexts: CommitCiContextsRead = slimPullRequest.headRefOid
       ? await this.getCommitCiContexts(owner, repo, slimPullRequest.headRefOid)
-      : [];
+      : { contexts: [], isReadComplete: false };
+    const isCiAbsentFromRepository = slimPullRequest.headRefOid
+      ? await this.isCiAbsentFromRepository(
+          owner,
+          repo,
+          slimPullRequest.headRefOid,
+          requiredChecks,
+          ciContexts,
+        )
+      : false;
     return this.computePrStatus(
       slimPullRequest.url,
       slimPullRequest.headRefName,
@@ -3837,9 +4167,10 @@ export class ApiV3CheerioRestIssueRepository
         isDraft: slimPullRequest.isDraft,
         mergeable: slimPullRequest.mergeable,
         reviewDecision: slimPullRequest.reviewDecision,
-        requiredCheckNames,
-        ciContexts,
+        requiredCheckNames: requiredChecks.names,
+        ciContexts: ciContexts.contexts,
         reviewThreads: slimPullRequest.reviewThreads,
+        isCiAbsentFromRepository,
       },
     );
   };
@@ -4793,7 +5124,7 @@ export class ApiV3CheerioRestIssueRepository
       return null;
     }
 
-    const requiredCheckNames = await this.getRequiredCheckNames(
+    const requiredChecks = await this.getRequiredCheckNames(
       owner,
       repo,
       pullRequest.base.ref,
@@ -4803,15 +5134,23 @@ export class ApiV3CheerioRestIssueRepository
       repo,
       pullRequest.head.sha,
     );
+    const isCiAbsentFromRepository = await this.isCiAbsentFromRepository(
+      owner,
+      repo,
+      pullRequest.head.sha,
+      requiredChecks,
+      ciContexts,
+    );
     const status = this.computePrStatus(
       pullRequest.html_url,
       pullRequest.head.ref,
       {
         isDraft: pullRequest.draft,
         mergeable: graphqlMergeableFromRestMergeable(pullRequest.mergeable),
-        requiredCheckNames,
-        ciContexts,
+        requiredCheckNames: requiredChecks.names,
+        ciContexts: ciContexts.contexts,
         reviewThreads: [],
+        isCiAbsentFromRepository,
       },
     );
     return {
