@@ -93,6 +93,44 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
     expect(cache.setSingle).not.toHaveBeenCalled();
   });
 
+  test('reads a pending value while the lock is busy and folds it exactly once later', async () => {
+    const { repository, cache, state } = buildRepository({
+      raw: { issues: [{ itemId: 'item-1', status: 'Todo' }] },
+    });
+    cache.tryWithLock
+      .mockImplementationOnce(async () => ({ acquired: false }))
+      .mockImplementation(async (_key, fn) => ({
+        acquired: true,
+        value: await fn(),
+      }));
+
+    await repository.patchIssueFields('PVT_project', 'item-1', {
+      status: 'Done',
+    });
+
+    expect(state.raw).toEqual({
+      issues: [{ itemId: 'item-1', status: 'Todo' }],
+    });
+    await expect(repository.readRaw('PVT_project')).resolves.toEqual({
+      issues: [{ itemId: 'item-1', status: 'Done' }],
+    });
+
+    await repository.withLock(
+      'PVT_project',
+      async (session: ProjectIssuesCacheSession) => {
+        const raw = await session.readRaw();
+        if (raw === null) throw new Error('expected a cached project');
+        await session.writeRaw(raw);
+      },
+    );
+
+    expect(state.raw).toEqual({
+      issues: [{ itemId: 'item-1', status: 'Done' }],
+    });
+    expect(state.pending).toEqual([]);
+    expect(cache.setSingle).toHaveBeenCalledTimes(1);
+  });
+
   test('overlays pending field and removal operations in filename order on readRaw', async () => {
     const { repository } = buildRepository({
       raw: {

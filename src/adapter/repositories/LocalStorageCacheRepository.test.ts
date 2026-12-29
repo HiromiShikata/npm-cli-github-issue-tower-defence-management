@@ -308,6 +308,15 @@ describe('LocalStorageCacheRepository', () => {
           files.set(path, '');
           return true;
         }),
+        tryHardLinkExclusive: jest.fn(
+          (sourcePath: string, targetPath: string): boolean => {
+            if (files.has(targetPath)) return false;
+            files.set(targetPath, files.get(sourcePath) ?? '');
+            return true;
+          },
+        ),
+        isProcessAlive: jest.fn(() => true),
+        readProcessStartTime: jest.fn(() => 'start-time'),
         statMtimeMs: jest.fn((_path: string): number | null => null),
       };
       const pendingRepository = new LocalStorageCacheRepository(
@@ -368,6 +377,31 @@ describe('LocalStorageCacheRepository', () => {
 
       expect(error).toHaveBeenCalled();
       expect(files.has('./tmp/cache/key.pending/corrupt.json')).toBe(true);
+      error.mockRestore();
+    });
+
+    test('returns valid pending files and logs each unreadable or corrupt file', async () => {
+      const { pendingRepository, localStorageRepository, files } =
+        buildPendingRepository();
+      const error = jest.spyOn(console, 'error').mockImplementation();
+      const directory = './tmp/cache/key.pending';
+      files.set(`${directory}/valid.json`, '{"order":1}');
+      files.set(`${directory}/corrupt.json`, '{not-json');
+      files.set(`${directory}/unreadable.json`, 'ignored');
+      localStorageRepository.read.mockImplementation((path: string) => {
+        if (path.endsWith('unreadable.json')) {
+          throw new Error('read failed');
+        }
+        return files.get(path) ?? null;
+      });
+
+      await expect(
+        pendingRepository.listPendingPatches('key'),
+      ).resolves.toEqual([{ fileName: 'valid.json', payload: { order: 1 } }]);
+
+      expect(error).toHaveBeenCalledTimes(2);
+      expect(files.has(`${directory}/corrupt.json`)).toBe(true);
+      expect(files.has(`${directory}/unreadable.json`)).toBe(true);
       error.mockRestore();
     });
 
