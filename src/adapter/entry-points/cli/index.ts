@@ -92,6 +92,9 @@ import {
   tdpmCacheDirectory,
 } from '../../repositories/localStorageCacheDirectory';
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
+import { FileSystemAgentCommentWakeLogRepository } from '../../repositories/FileSystemAgentCommentWakeLogRepository';
+import { startConsoleAgentCommentWake } from '../handlers/consoleAgentCommentWake';
+import { consoleAgentCommentWakeProjectsBuild } from './consoleAgentCommentWakeProjects';
 import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
 import { SlackWebApiInboundSourceRepository } from '../../repositories/SlackWebApiInboundSourceRepository';
 import { SlackWebApiInboundUserSourceRepository } from '../../repositories/SlackWebApiInboundUserSourceRepository';
@@ -1892,6 +1895,19 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     acmeDataDirectory:
       options.acmeDataDirectory ?? path.join(tdpmCacheDirectory(), 'acme'),
     acmeServerUrl: options.acmeServerUrl ?? LETS_ENCRYPT_STAGING_DIRECTORY_URL,
+  });
+  startConsoleAgentCommentWake({
+    projects: consoleAgentCommentWakeProjectsBuild({
+      consoleProjects: config.consoleProjects ?? null,
+      consoleGithubTokens: config.consoleGithubTokens ?? null,
+      consoleProjectConfigDirectory:
+        config.consoleProjectConfigDirectory ?? null,
+      defaultToken: token,
+      localStorageRepository,
+      logError: (message) => console.error(message),
+    }),
+    wakeLog: new FileSystemAgentCommentWakeLogRepository(),
+    logError: (message) => console.error(message),
   });
   const runConsoleRateLimitWriteResend = createNonOverlappingRunner(() =>
     resendQueuedRateLimitWrites({

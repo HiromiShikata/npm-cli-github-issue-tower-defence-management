@@ -17,9 +17,12 @@ import {
   AgentCommentWakeDecision,
 } from './issueAgentCommentWakeDecision';
 import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
+import { AgentCommentWakeLogRepository } from './adapter-interfaces/AgentCommentWakeLogRepository';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 
-const agentCommentWakeTargetStatusNamesOf = (project: Project): string[] => [
+export const agentCommentWakeTargetStatusNamesOf = (
+  project: Project,
+): string[] => [
   TODO_STATUS_NAME,
   AWAITING_OWNER_STATUS_NAME,
   ...(project.status.statuses.some(
@@ -65,6 +68,9 @@ export class IssueAgentCommentWakeUseCase {
         IssueCommentRepository,
         'getCommentsFromIssue' | 'createComment'
       >;
+      wakeLog?: AgentCommentWakeLogRepository;
+      nowMs?: () => number;
+      onRateLimited?: (wake: { issueUrl: string; retryAtMs: number }) => void;
     },
   ) {}
 
@@ -122,44 +128,67 @@ export class IssueAgentCommentWakeUseCase {
         });
         if (staleness.type !== 'current') continue;
         const liveIssue = staleness.liveIssue;
-
         const triggeringCommentUrl = commentUrlOf(
           liveIssue,
           decision.triggeringComment,
         );
-        if (!alreadyWokenByTrigger(comments, triggeringCommentUrl)) {
-          await this.dependencies.issueCommentRepository.createComment(
-            liveIssue,
-            wakeReasonCommentBody(triggeringCommentUrl),
-          );
+        const wakeLog = this.dependencies.wakeLog;
+        const wakeClaimKey = {
+          issueUrl: liveIssue.url,
+          commentKey: triggeringCommentUrl,
+        };
+        if (wakeLog) {
+          const claim = await wakeLog.claimWake({
+            ...wakeClaimKey,
+            atMs: (this.dependencies.nowMs ?? Date.now)(),
+          });
+          if (claim.kind === 'alreadyClaimed') continue;
+          if (claim.kind === 'rateLimited') {
+            console.warn(
+              `IssueAgentCommentWakeUseCase: ${liveIssue.url} already woke twice within the last hour, not waking it again before ${new Date(claim.retryAtMs).toISOString()}.`,
+            );
+            this.dependencies.onRateLimited?.({
+              issueUrl: liveIssue.url,
+              retryAtMs: claim.retryAtMs,
+            });
+            continue;
+          }
         }
-        if (
-          liveIssue.nextActionDate !== null &&
-          project.nextActionDate !== null
-        ) {
-          await this.dependencies.issueRepository.clearProjectField(
-            project,
-            project.nextActionDate.fieldId,
-            liveIssue,
-          );
-        }
-        if (
-          liveIssue.nextActionHour !== null &&
-          project.nextActionHour !== null
-        ) {
-          await this.dependencies.issueRepository.clearProjectField(
-            project,
-            project.nextActionHour.fieldId,
-            liveIssue,
-          );
-        }
+
         try {
+          if (!alreadyWokenByTrigger(comments, triggeringCommentUrl)) {
+            await this.dependencies.issueCommentRepository.createComment(
+              liveIssue,
+              wakeReasonCommentBody(triggeringCommentUrl),
+            );
+          }
+          if (
+            liveIssue.nextActionDate !== null &&
+            project.nextActionDate !== null
+          ) {
+            await this.dependencies.issueRepository.clearProjectField(
+              project,
+              project.nextActionDate.fieldId,
+              liveIssue,
+            );
+          }
+          if (
+            liveIssue.nextActionHour !== null &&
+            project.nextActionHour !== null
+          ) {
+            await this.dependencies.issueRepository.clearProjectField(
+              project,
+              project.nextActionHour.fieldId,
+              liveIssue,
+            );
+          }
           await this.dependencies.issueRepository.updateStatus(
             project,
             liveIssue,
             awaitingWorkspaceStatusOption.id,
           );
         } catch (error) {
+          if (wakeLog) await wakeLog.releaseWake(wakeClaimKey);
           if (error instanceof StaleProjectItemError) {
             console.warn(
               `IssueAgentCommentWakeUseCase: project item no longer exists in GitHub, skipping. issueUrl: ${issue.url} itemId: ${error.itemId}`,

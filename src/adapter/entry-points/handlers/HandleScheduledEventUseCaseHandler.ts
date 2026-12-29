@@ -1,4 +1,5 @@
 import YAML from 'yaml';
+import { normalizeAllowedIssueAuthors } from './normalizeAllowedIssueAuthors';
 import {
   queryToAddProjectExcludedAuthorsParse,
   queryToAddProjectExcludedRepositoriesParse,
@@ -116,6 +117,7 @@ import { ClosedStoryIssueReopenUseCase } from '../../../domain/usecases/ClosedSt
 import { ConflictedIssueRevertUseCase } from '../../../domain/usecases/ConflictedIssueRevertUseCase';
 import { OwnerRepliedIssueRevertUseCase } from '../../../domain/usecases/OwnerRepliedIssueRevertUseCase';
 import { IssueAgentCommentWakeUseCase } from '../../../domain/usecases/IssueAgentCommentWakeUseCase';
+import { FileSystemAgentCommentWakeLogRepository } from '../../repositories/FileSystemAgentCommentWakeLogRepository';
 import { ClosedAwaitingOwnerIssueRevertUseCase } from '../../../domain/usecases/ClosedAwaitingOwnerIssueRevertUseCase';
 import { KyHttpRepository } from '../../repositories/KyHttpRepository';
 import { FileSystemKevReportWatermarkRepository } from '../../repositories/FileSystemKevReportWatermarkRepository';
@@ -455,21 +457,6 @@ export class HandleScheduledEventUseCaseHandler {
       return match ? match[1] : null;
     })();
 
-    const normalizeAllowedIssueAuthors = (
-      value: string | string[] | null | undefined,
-    ): string[] | null => {
-      if (value === null || value === undefined) {
-        return null;
-      }
-      if (Array.isArray(value)) {
-        return value;
-      }
-      return value
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-    };
-
     const mergedInput = {
       ...input,
       queryToAddProjectExcludedRepositories,
@@ -719,6 +706,7 @@ export class HandleScheduledEventUseCaseHandler {
     const issueAgentCommentWakeUseCase = new IssueAgentCommentWakeUseCase({
       issueRepository,
       issueCommentRepository,
+      wakeLog: new FileSystemAgentCommentWakeLogRepository(),
     });
     const closedAwaitingOwnerIssueRevertUseCase =
       new ClosedAwaitingOwnerIssueRevertUseCase(
