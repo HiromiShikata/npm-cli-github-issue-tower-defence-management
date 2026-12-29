@@ -170,14 +170,14 @@ describe('agentCommentWakeDecisionOf', () => {
       expected: { kind: 'skip', reason: 'dependedIssueUrlSet' },
     },
     {
-      name: 'skips a meeting preparation and record issue',
+      name: 'wakes a meeting preparation and record issue like any other issue',
       issue: {
         title: '相手 との面談の準備と記録: 初回',
       },
       comments: [
         commentOf({ id: '19', content: AGENT_REPORT, createdAt: at(5) }),
       ],
-      expected: { kind: 'skip', reason: 'meetingPreparationAndRecord' },
+      expected: { kind: 'wake', triggeringCommentId: '19' },
     },
     {
       name: 'skips when the Status entry time is unknown',
