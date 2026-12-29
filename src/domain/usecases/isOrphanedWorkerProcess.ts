@@ -1,7 +1,7 @@
 import { Issue } from '../entities/Issue';
 import { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
 import {
-  isAwLauncherAliveForIssue as isAwLauncherListedForIssue,
+  isAwLauncherListed,
   WorkerProcessSnapshot,
 } from './workerProcessSnapshot';
 
@@ -65,7 +65,7 @@ const isAwLauncherAliveForIssue = async (
       `isOrphanedWorkerProcess: ps failed, so an aw launcher for ${issueUrl} cannot be seen: ${stderr.trim()}`,
     );
   }
-  return isAwLauncherListedForIssue(stdout, issueUrl);
+  return isAwLauncherListed(stdout.split('\n'), issueUrl);
 };
 
 const isAwLogStale = async (

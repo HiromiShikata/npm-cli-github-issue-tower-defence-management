@@ -14,27 +14,57 @@ type RemotePattern = {
   sshArguments: string[];
 };
 type ProcessPattern = LocalPattern | RemotePattern;
+type CompiledPattern = ProcessPattern & {
+  pattern: string;
+  regularExpression: RegExp;
+};
 
 const SAFE_URL = /^[A-Za-z0-9._:/-]+$/;
 const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SAFE_PATTERN_CHARACTERS =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_ .:/-[]^$*+?()|{}';
 
-const decodePattern = (pattern: string): string | null => {
-  const normalized = pattern.replace(/\\\\\$/g, '$');
-  let decoded = '';
-  for (let index = 0; index < normalized.length; index += 1) {
-    const character = normalized[index];
-    if (character === '\\') {
-      const next = normalized[index + 1];
-      if (next !== '"') return null;
-      decoded += next;
-      index += 1;
-    } else {
-      decoded += character;
+const unescapeDoubleQuotedShellLevel = (
+  pattern: string,
+  variableName: string,
+  issueUrl: string,
+): string | null => {
+  let unescaped = '';
+  for (let index = 0; index < pattern.length; index += 1) {
+    const character = pattern[index];
+    if (character === '`') return null;
+    if (character === '$') {
+      const next = pattern[index + 1];
+      if (next === '(') return null;
+      if (next === '{') {
+        unescaped += character;
+        continue;
+      }
+      if (next && /[A-Za-z_]/.test(next)) {
+        let end = index + 2;
+        while (end < pattern.length && /[A-Za-z0-9_]/.test(pattern[end])) {
+          end += 1;
+        }
+        const name = pattern.slice(index + 1, end);
+        if (name !== variableName) return null;
+        unescaped += issueUrl;
+        index = end - 1;
+        continue;
+      }
+      unescaped += character;
+      continue;
     }
+    if (character === '\\') {
+      const next = pattern[index + 1];
+      if (next === '"' || next === '\\' || next === '$' || next === '`') {
+        unescaped += next;
+        index += 1;
+        continue;
+      }
+    }
+    unescaped += character;
   }
-  return decoded;
+  return unescaped;
 };
 
 const parseRemoteArguments = (value: string): string[] | null => {
@@ -98,11 +128,23 @@ const resolvePattern = (
   pattern: string,
   variableName: string,
   issueUrl: string,
+  shellLevels: number,
 ): string | null => {
   if (!pattern.includes('{URL}') && !pattern.includes(`$${variableName}`)) {
     return null;
   }
-  const decoded = decodePattern(pattern);
+  let decoded = pattern.replaceAll('{URL}', issueUrl);
+  for (let level = 0; level < shellLevels; level += 1) {
+    decoded =
+      unescapeDoubleQuotedShellLevel(decoded, variableName, issueUrl) ?? '';
+  }
+  if (
+    decoded.includes('\\') ||
+    decoded.includes('{') ||
+    decoded.includes('}')
+  ) {
+    return null;
+  }
   if (
     !decoded ||
     !Array.from(decoded).every((character) =>
@@ -111,16 +153,7 @@ const resolvePattern = (
   ) {
     return null;
   }
-  const resolved = decoded
-    .replaceAll('{URL}', issueUrl)
-    .replaceAll(`$${variableName}`, issueUrl);
-  if (
-    resolved.includes('{') ||
-    resolved.includes('}') ||
-    resolved.includes('\\')
-  ) {
-    return null;
-  }
+  const resolved = decoded;
   try {
     new RegExp(resolved);
   } catch {
@@ -129,19 +162,11 @@ const resolvePattern = (
   return resolved;
 };
 
-const matches = (pattern: string, line: string): boolean => {
-  try {
-    return new RegExp(pattern).test(line);
-  } catch {
-    return false;
-  }
-};
-
-export const isAwLauncherAliveForIssue = (
-  listing: string,
+export const isAwLauncherListed = (
+  listingLines: readonly string[],
   issueUrl: string,
 ): boolean =>
-  listing.split('\n').some((line) => {
+  listingLines.some((line) => {
     const tokens = line.trim().split(/\s+/);
     return tokens.some(
       (token, index) =>
@@ -155,11 +180,11 @@ export const createWorkerProcessSnapshot = (
   localCommandRunner: LocalCommandRunner,
 ): WorkerProcessSnapshot => {
   const parsed = parseTemplate(preparationProcessCheckCommand);
-  const listings = new Map<string, Promise<string | null>>();
+  const listings = new Map<string, Promise<string[] | null>>();
   const readListing = (
     program: string,
     args: string[],
-  ): Promise<string | null> => {
+  ): Promise<string[] | null> => {
     const key = [program, ...args].join('\u0000');
     const existing = listings.get(key);
     if (existing) return existing;
@@ -170,7 +195,7 @@ export const createWorkerProcessSnapshot = (
           console.warn(`worker process listing failed: ${stderr.trim()}`);
           return null;
         }
-        return stdout;
+        return stdout.split('\n');
       })
       .catch((error: unknown) => {
         console.warn(`worker process listing failed: ${String(error)}`);
@@ -185,63 +210,70 @@ export const createWorkerProcessSnapshot = (
       issueUrl: string,
     ): Promise<WorkerProcessListingResult> => {
       if (!parsed || !SAFE_URL.test(issueUrl)) return 'notListed';
-      const resolvedPatterns = parsed.patterns.map((entry) => ({
-        ...entry,
-        pattern: resolvePattern(entry.pattern, parsed.variableName, issueUrl),
-      }));
-      if (resolvedPatterns.some((entry) => entry.pattern === null))
-        return 'notListed';
+      const compiledPatterns = parsed.patterns.map((entry) => {
+        const pattern = resolvePattern(
+          entry.pattern,
+          parsed.variableName,
+          issueUrl,
+          entry.kind === 'remote' ? 2 : 1,
+        );
+        if (pattern === null) return null;
+        try {
+          return { ...entry, pattern, regularExpression: new RegExp(pattern) };
+        } catch {
+          return null;
+        }
+      });
+      if (compiledPatterns.some((entry) => entry === null)) return 'notListed';
+      const usablePatterns = compiledPatterns.filter(
+        (entry): entry is CompiledPattern => entry !== null,
+      );
       const localCommand = `sh -c ${preparationProcessCheckCommand.replace(
         '{URL}',
         '$1',
       )} -- ${issueUrl}`;
-      const remoteSelfMatches = resolvedPatterns.some(
+      const remoteSelfMatches = usablePatterns.some(
         (entry) =>
           entry.kind === 'remote' &&
-          entry.pattern !== null &&
-          matches(entry.pattern, `pgrep -fa "${entry.pattern}"`),
+          entry.regularExpression.test(`pgrep -fa "${entry.pattern}"`),
       );
-      const localSelfMatches = resolvedPatterns.some(
+      const localSelfMatches = usablePatterns.some(
         (entry) =>
-          entry.kind === 'local' &&
-          entry.pattern !== null &&
-          matches(entry.pattern, localCommand),
+          entry.kind === 'local' && entry.regularExpression.test(localCommand),
       );
       if (localSelfMatches || remoteSelfMatches) return 'notListed';
 
-      const localPatterns = resolvedPatterns.filter(
-        (entry): entry is LocalPattern & { pattern: string } =>
-          entry.kind === 'local' && entry.pattern !== null,
-      );
       const localListing = await readListing('ps', ['-ww', '-eo', 'args=']);
+      if (localListing === null) return 'notListed';
+      const compiledLocalPatterns = usablePatterns.filter(
+        (entry): entry is LocalPattern & CompiledPattern =>
+          entry.kind === 'local',
+      );
       if (
-        localListing !== null &&
-        localPatterns.some((entry) =>
-          localListing.split('\n').some((line) => matches(entry.pattern, line)),
+        compiledLocalPatterns.some((entry) =>
+          localListing.some((line) => entry.regularExpression.test(line)),
         )
       ) {
         return 'checkCommandMatched';
       }
-      const remotePatterns = resolvedPatterns.filter(
-        (entry): entry is RemotePattern & { pattern: string } =>
-          entry.kind === 'remote' && entry.pattern !== null,
+      const remotePatterns = usablePatterns.filter(
+        (entry): entry is RemotePattern & CompiledPattern =>
+          entry.kind === 'remote',
       );
       for (const entry of remotePatterns) {
         const listing = await readListing('ssh', [
           ...entry.sshArguments,
           'ps -ww -eo args=',
         ]);
-        if (
-          listing !== null &&
-          listing.split('\n').some((line) => matches(entry.pattern, line))
-        ) {
-          return 'checkCommandMatched';
+        if (listing !== null) {
+          if (listing.some((line) => entry.regularExpression.test(line))) {
+            return 'checkCommandMatched';
+          }
+        } else {
+          return 'notListed';
         }
       }
-      if (
-        localListing !== null &&
-        isAwLauncherAliveForIssue(localListing, issueUrl)
-      ) {
+      if (isAwLauncherListed(localListing, issueUrl)) {
         return 'awLauncherListed';
       }
       return 'notListed';
