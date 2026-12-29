@@ -1,0 +1,188 @@
+import { setImmediate as realSetImmediate } from 'node:timers';
+import type {
+  ConsoleActionQueue,
+  ConsoleOfflineQueuedAction,
+} from './useConsoleActionQueue';
+
+jest.resetModules();
+
+const mockRecordClientDiagnostic: jest.Mock = jest.fn();
+jest.doMock('../lib/clientDiagnostics', () => ({
+  flushClientDiagnostics: jest.fn(() => Promise.resolve()),
+  recordClientDiagnostic: mockRecordClientDiagnostic,
+}));
+jest.doMock('../lib/consoleItemDetailPrefetch', () => ({
+  enqueueConsoleItemDetailPrefetch: jest.fn(),
+  pauseConsoleItemDetailPrefetch: jest.fn(),
+  resumeConsoleItemDetailPrefetch: jest.fn(),
+  setItemDetailPrefetchNetworkFailureHandler: jest.fn(),
+}));
+
+const { act, renderHook } = require('@testing-library/react');
+const { durableSubmitQueueStore } = require('../lib/durableSubmitQueueStore');
+const { ACTION_TOAST_DELAY_MS } = require('../logic/actionToast');
+const {
+  setPersistedConsoleActionsForStory,
+  whenPersistedWritesSettled,
+} = require('./consoleActionDelivery');
+const { useConsoleActionQueue } = require('./useConsoleActionQueue');
+const { CONSOLE_CONNECTIVITY_PROBE_PATH } = require('./useConsoleConnectivity');
+
+const TRIAGE_PATH = '/api/triage';
+const ACTION_ID = 'unreadable-triage';
+const SECOND_MS = 1000;
+
+const triageSubmit: ConsoleOfflineQueuedAction = {
+  id: ACTION_ID,
+  actionId: ACTION_ID,
+  message: 'Closed issue 866',
+  color: 'green',
+  enqueuedAt: 1,
+  itemUrl: 'https://github.com/o/r/issues/866',
+  projectItemId: 'PVTI_2',
+  itemNumber: 866,
+  repo: 'o/r',
+  nameWithOwner: 'o/r',
+  isPr: false,
+  apiPath: TRIAGE_PATH,
+  requestBody: {
+    pjcode: 'acme',
+    action: 'close',
+    issueUrl: 'https://github.com/o/r/issues/866',
+    projectItemId: 'PVTI_2',
+    actionId: ACTION_ID,
+  },
+};
+
+const jsonResponse = (body: unknown) => ({
+  ok: true,
+  status: 200,
+  text: async () => JSON.stringify(body),
+});
+
+const unreadableResponse = () => ({
+  ok: true,
+  status: 200,
+  text: async () => Promise.reject(new TypeError('connection reset')),
+});
+
+const installFetch = () => {
+  const submitSends: string[] = [];
+  const actionStatusRequests: string[] = [];
+  global.fetch = jest.fn((url: string, init?: RequestInit) => {
+    if (url === CONSOLE_CONNECTIVITY_PROBE_PATH) {
+      return Promise.resolve(jsonResponse({}));
+    }
+    if (url === '/api/actionstatus') {
+      const body = JSON.parse(String(init?.body)) as { actionId: string };
+      actionStatusRequests.push(body.actionId);
+      return Promise.resolve(jsonResponse({ ok: true, state: 'unknown' }));
+    }
+    if (url === TRIAGE_PATH) {
+      const body = JSON.parse(String(init?.body)) as { actionId: string };
+      submitSends.push(body.actionId);
+      return submitSends.length === 1
+        ? Promise.resolve(unreadableResponse())
+        : Promise.resolve({
+            ok: true,
+            status: 200,
+            text: () => new Promise<string>(() => {}),
+          });
+    }
+    return Promise.reject(new Error(`unexpected request to ${url}`));
+  }) as unknown as typeof fetch;
+  return { submitSends, actionStatusRequests };
+};
+
+const settlePersistence = async (): Promise<void> => {
+  for (let round = 0; round < 10; round += 1) {
+    await whenPersistedWritesSettled();
+    await new Promise<void>((resolve) => realSetImmediate(resolve));
+  }
+};
+
+const settle = async (): Promise<void> => {
+  await act(async () => {
+    for (let tick = 0; tick < 10; tick += 1) {
+      await Promise.resolve().then(settlePersistence);
+    }
+  });
+};
+
+const advanceByMs = async (ms: number, stepMs: number): Promise<void> => {
+  for (let elapsed = 0; elapsed < ms; elapsed += stepMs) {
+    await act(async () => {
+      jest.advanceTimersByTime(stepMs);
+    });
+    await settle();
+  }
+};
+
+const mountQueue = (): { queue: () => ConsoleActionQueue } => {
+  const { result } = renderHook(() => useConsoleActionQueue());
+  return { queue: () => result.current };
+};
+
+const enqueueTriageSubmit = (queue: () => ConsoleActionQueue): void => {
+  act(() => {
+    queue().enqueue({
+      message: triageSubmit.message,
+      color: triageSubmit.color,
+      offline: [triageSubmit],
+      commit: async () => {
+        const response = await fetch(TRIAGE_PATH, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(triageSubmit.requestBody),
+        });
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+      },
+      advance: () => undefined,
+    });
+  });
+};
+
+describe('useConsoleActionQueue unreadable submit responses', () => {
+  let originalFetch: typeof fetch;
+
+  beforeEach(() => {
+    originalFetch = global.fetch;
+    jest.useFakeTimers();
+    localStorage.clear();
+    setPersistedConsoleActionsForStory([]);
+    mockRecordClientDiagnostic.mockClear();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.useRealTimers();
+    localStorage.clear();
+  });
+
+  it('checks an unreadable HTTP 200 response and resends an unknown action while the replacement is pending', async () => {
+    const { submitSends, actionStatusRequests } = installFetch();
+    const { queue } = mountQueue();
+    await settle();
+    enqueueTriageSubmit(queue);
+    await settle();
+    await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + SECOND_MS, 100);
+
+    expect({
+      actionStatusRequests,
+      submitSends,
+      queuedAtEnd: queue().consoleQueuedSubmits.map((submit) => submit.id),
+      failedAtEnd: queue().consoleFailedSubmits.map((submit) => submit.id),
+      storedAtEnd: (await durableSubmitQueueStore.listActions()).map(
+        (action: { id: string }) => action.id,
+      ),
+    }).toEqual({
+      actionStatusRequests: [ACTION_ID],
+      submitSends: [ACTION_ID, ACTION_ID],
+      queuedAtEnd: [ACTION_ID],
+      failedAtEnd: [],
+      storedAtEnd: [ACTION_ID],
+    });
+  });
+});
