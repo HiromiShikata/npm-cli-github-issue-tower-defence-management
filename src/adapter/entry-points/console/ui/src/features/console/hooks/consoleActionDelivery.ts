@@ -18,6 +18,7 @@ import {
   notifyElapsedCommentFailure,
   subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
+import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
   durableAcceptedConsoleActionStore,
   durableSubmitQueueStore,
@@ -54,7 +55,10 @@ import type {
   ConsoleOfflineQueuedAction,
 } from './useConsoleActionQueue';
 import { probeConsoleOnline } from './useConsoleConnectivity';
-import { overlayCloseSuccessRecord } from './useConsoleOverlay';
+import {
+  overlayActionDeliveredRecord,
+  overlayCloseSuccessRecord,
+} from './useConsoleOverlay';
 
 export { CREATE_ISSUE_OPERATION_PATH } from '../lib/consoleApi';
 
@@ -263,6 +267,14 @@ const trackPersistedRemoval = (id: string, write: Promise<void>): void => {
 
 export const loadPersistedConsoleActions = (): ConsoleOfflineQueuedAction[] => [
   ...persistedActions,
+];
+
+export const loadUnsettledConsoleActions = (): ConsoleOfflineQueuedAction[] => [
+  ...persistedActions.filter((action) => action.definitiveRefusal !== true),
+  ...[...acceptedActions.values()].filter(
+    (action) =>
+      action.definitiveRefusal !== true && action.failedReason === undefined,
+  ),
 ];
 
 export const savePersistedConsoleActions = (
@@ -638,6 +650,7 @@ export const removePersistedConsoleAction = (
 ): void => {
   heldSubmitIds.delete(id);
   if (reason !== 'delivered') deliveryControllers.get(id)?.abort();
+  const accepted = acceptedActions.get(id);
   if (acceptedActions.delete(id)) {
     clearConsoleActionAcceptance(id);
     acceptedActionPolls.get(id)?.abort();
@@ -682,6 +695,11 @@ export const removePersistedConsoleAction = (
       heldAttachmentIdsInRequestBody(removed.requestBody),
       attachmentBlobStore,
     );
+  }
+  if (reason === 'delivered') {
+    const delivered = removed ?? accepted;
+    if (delivered !== undefined)
+      overlayActionDeliveredRecord(delivered.requestBody);
   }
 };
 
@@ -881,22 +899,24 @@ const deliverConsoleActionRequest = async (
   let requestStartedAt: number;
   try {
     requestStartedAt = performance.now();
-    response = await fetch(action.apiPath, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ...action.requestBody,
-        actionId: action.id,
-        ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath)
-          ? { acceptsInProgress: true }
-          : {}),
-        ...(action.apiPath === CREATE_ISSUE_OPERATION_PATH
-          ? { enqueuedAgeMs: Date.now() - action.enqueuedAt }
-          : {}),
+    response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
+      fetch(action.apiPath, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...action.requestBody,
+          actionId: action.id,
+          ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath)
+            ? { acceptsInProgress: true }
+            : {}),
+          ...(action.apiPath === CREATE_ISSUE_OPERATION_PATH
+            ? { enqueuedAgeMs: Date.now() - action.enqueuedAt }
+            : {}),
+        }),
+        signal,
+        ...(keepalive ? { keepalive: true } : {}),
       }),
-      signal,
-      ...(keepalive ? { keepalive: true } : {}),
-    });
+    );
   } catch (cause: unknown) {
     throw new ConsoleNetworkError(
       cause instanceof Error ? cause.message : String(cause),

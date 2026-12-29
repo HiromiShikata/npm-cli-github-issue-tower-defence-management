@@ -8,6 +8,7 @@ import { useConsoleDetailPrefetch } from './useConsoleDetailPrefetch';
 jest.mock('../lib/consoleImagePrefetch', () => ({
   sharedConsoleImagePrefetcher: {
     prioritize: jest.fn(),
+    setOpenItemUrl: jest.fn(),
   },
 }));
 

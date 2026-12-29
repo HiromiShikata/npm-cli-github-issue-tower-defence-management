@@ -927,6 +927,12 @@ const sharedPrefetcher = createItemDetailPrefetcher({
       attachmentUrls,
       undefined,
       sharedConsoleRequestPriorityGate,
+      {
+        whenImagesIdle: () =>
+          sharedConsoleImagePrefetcher.whenVideoPrefetchMayStart(itemUrl),
+        isImagesIdle: () =>
+          sharedConsoleImagePrefetcher.mayStartVideoPrefetch(itemUrl),
+      },
     );
   },
   readLocalMarkdownSources: (target) =>

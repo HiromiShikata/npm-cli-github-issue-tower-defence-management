@@ -732,6 +732,12 @@ export const createImagePrefetcher = (options: {
   setBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
   addBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
   pendingCount: () => number;
+  whenIdle: () => Promise<void>;
+  isIdle: () => boolean;
+  setOpenItemUrl: (itemUrl: string | null) => void;
+  mayStartVideoPrefetch: (itemUrl: string) => boolean;
+  whenVideoPrefetchMayStart: (itemUrl: string) => Promise<void>;
+  setPreferredItemUrls: (itemUrls: string[]) => void;
   retryFailed: () => void;
   retryNetworkFailed: () => void;
   retryNetworkFailedOnReachable: () => void;
@@ -753,7 +759,38 @@ export const createImagePrefetcher = (options: {
     options.dedupeKeyOf ? options.dedupeKeyOf(src, itemUrl) : src;
   let inFlight = 0;
   let priorityItemUrl: string | undefined;
+  let openItemUrl: string | null = null;
   let protectedItemUrls = new Set<string>();
+  let preferredItemUrls = new Set<string>();
+  const idleWaiters: Array<() => void> = [];
+  const videoPrefetchWaiters = new Map<string, Array<() => void>>();
+  const isIdle = (): boolean =>
+    queue.length === 0 && inFlight === 0 && networkRetryItems.length === 0;
+  const hasPendingImageForItem = (itemUrl: string): boolean => {
+    const imageSources = imageSrcsByItemUrl.get(itemUrl);
+    if (imageSources === undefined || imageSources.size === 0) return false;
+    return Array.from(imageSources).some((src) => {
+      const key = keyOf(src, itemUrl);
+      if (queuedBySrc.has(key)) return true;
+      return Array.from(running).some(
+        (runningItem) =>
+          keyOf(runningItem.item.src, runningItem.item.itemUrl) === key,
+      );
+    });
+  };
+  const mayStartVideoPrefetch = (itemUrl: string): boolean =>
+    isIdle() || (openItemUrl === itemUrl && !hasPendingImageForItem(itemUrl));
+  const notifyVideoPrefetchWaiters = (): void => {
+    for (const [itemUrl, waiters] of videoPrefetchWaiters) {
+      if (!mayStartVideoPrefetch(itemUrl)) continue;
+      videoPrefetchWaiters.delete(itemUrl);
+      for (const resolve of waiters) resolve();
+    }
+  };
+  const notifyIdleWaiters = (): void => {
+    if (!isIdle()) return;
+    for (const resolve of idleWaiters.splice(0)) resolve();
+  };
   let boardGroups: BoardImageGroup[] | undefined;
   let lastPostedProxyUrls: Set<string> | undefined;
   let lastPostedBoardGroups: Map<string, Set<string>> | undefined;
@@ -817,6 +854,8 @@ export const createImagePrefetcher = (options: {
     }, delay);
   };
   const pump = (): void => {
+    notifyIdleWaiters();
+    notifyVideoPrefetchWaiters();
     while (inFlight < options.concurrency && queue.length > 0) {
       if (!serviceWorkerControlReady) return;
       const release =
@@ -898,7 +937,7 @@ export const createImagePrefetcher = (options: {
         },
         (error: unknown) => {
           if (timeoutId !== undefined) clearTimeout(timeoutId);
-          if (runningItem.abortedByForeground || !finish()) return;
+          if (runningItem.abortedByForeground || runningItem.settled) return;
           const key = keyOf(item.src, item.itemUrl);
           if (error instanceof ConsoleImageNetworkError) {
             item.attempts -= 1;
@@ -923,6 +962,7 @@ export const createImagePrefetcher = (options: {
             networkFailedKeys.delete(key);
             reachableRetryCounts.delete(key);
           }
+          finish();
           console.warn(`Failed to prefetch console image ${item.src}:`, error);
           pump();
         },
@@ -958,8 +998,9 @@ export const createImagePrefetcher = (options: {
     if (priorityItemUrl !== undefined && item.itemUrls.has(priorityItemUrl)) {
       return 0;
     }
-    return Array.from(item.itemUrls).some((itemUrl) =>
-      protectedItemUrls.has(itemUrl),
+    return Array.from(item.itemUrls).some(
+      (itemUrl) =>
+        protectedItemUrls.has(itemUrl) || preferredItemUrls.has(itemUrl),
     )
       ? 1
       : 2;
@@ -1209,7 +1250,9 @@ export const createImagePrefetcher = (options: {
       }
       if (
         queueChanged &&
-        (priorityItemUrl !== undefined || protectedItemUrls.size > 0)
+        (priorityItemUrl !== undefined ||
+          protectedItemUrls.size > 0 ||
+          preferredItemUrls.size > 0)
       ) {
         reorderQueue();
       }
@@ -1282,6 +1325,30 @@ export const createImagePrefetcher = (options: {
       }
     },
     pendingCount: () => queue.length + networkRetryItems.length + inFlight,
+    whenIdle: () =>
+      isIdle()
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            idleWaiters.push(resolve);
+          }),
+    isIdle: () => isIdle(),
+    setOpenItemUrl: (itemUrl) => {
+      openItemUrl = itemUrl;
+      notifyVideoPrefetchWaiters();
+    },
+    mayStartVideoPrefetch,
+    whenVideoPrefetchMayStart: (itemUrl) =>
+      mayStartVideoPrefetch(itemUrl)
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            const waiters = videoPrefetchWaiters.get(itemUrl) ?? [];
+            waiters.push(resolve);
+            videoPrefetchWaiters.set(itemUrl, waiters);
+          }),
+    setPreferredItemUrls: (itemUrls) => {
+      preferredItemUrls = new Set(itemUrls);
+      reorderQueue();
+    },
   };
 };
 

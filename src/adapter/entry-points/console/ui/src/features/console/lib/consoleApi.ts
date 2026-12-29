@@ -14,6 +14,7 @@ import type {
   ConsoleRelatedPullRequest,
   ConsoleStoryEntry,
 } from '../logic/types';
+import { sharedConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
 import { readConsoleServerVersion } from './consoleVersionSkew';
 import { assertNoUnfinishedUploadPlaceholder } from './pendingUploads';
@@ -1068,11 +1069,14 @@ const postConsoleOperationPayload = async (
   ) {
     return { ok: true, state: 'in_progress', actionId: requestBody.actionId };
   }
-  const response = await fetch(apiPath, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(requestBody),
-  });
+  const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(
+    () =>
+      fetch(apiPath, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
+      }),
+  );
   const raw = await readOperationRawBody(response);
   const payload = parseJsonRecord(raw);
   if (!response.ok || payload === null || payload.ok === false) {
@@ -1254,11 +1258,14 @@ export const postConsoleComment = async (
       };
     }
   } else {
-    const response = await fetch(COMMENT_OPERATION_PATH, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    });
+    const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(
+      () =>
+        fetch(COMMENT_OPERATION_PATH, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(request),
+        }),
+    );
     if (!response.ok) {
       const raw = await readOperationRawBody(response);
       return {

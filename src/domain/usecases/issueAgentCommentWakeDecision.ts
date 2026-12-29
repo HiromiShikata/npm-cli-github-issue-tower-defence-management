@@ -2,22 +2,21 @@ import { Comment } from '../entities/Comment';
 import { Issue } from '../entities/Issue';
 import { isConsoleElapsedTimeCommentBody } from './consoleElapsedTimeComment';
 import { isAgentComment, TrustedAuthorCheck } from './isAgentComment';
+import { isTdpmNotificationCommentBody } from './isTdpmNotificationCommentBody';
 import { isOwnerAnswerComment } from './isOwnerAnswerComment';
+import { extractNeedOwnerConfirmationOrApproval } from './extractNeedOwnerConfirmationOrApproval';
 
 export type AgentCommentWakeSkipReason =
   | 'closed'
   | 'pullRequest'
   | 'statusNotTarget'
   | 'dependedIssueUrlSet'
-  | 'meetingPreparationAndRecord'
   | 'statusEnteredAtUnknown'
   | 'noAgentCommentAfterOwnerAction';
 
 export type AgentCommentWakeDecision =
   | { kind: 'wake'; triggeringComment: Comment }
   | { kind: 'skip'; reason: AgentCommentWakeSkipReason };
-
-const MEETING_PREPARATION_AND_RECORD_TITLE_MARKER = '面談の準備と記録:';
 
 const isOwnerActionComment = (
   comment: Comment,
@@ -27,6 +26,14 @@ const isOwnerActionComment = (
   !isAgentComment(comment, isTrustedAuthor) &&
   (isOwnerAnswerComment(comment, isTrustedAuthor) ||
     isConsoleElapsedTimeCommentBody(comment.content));
+
+const isWakeTriggerComment = (
+  comment: Comment,
+  isTrustedAuthor: TrustedAuthorCheck,
+): boolean =>
+  isAgentComment(comment, isTrustedAuthor) &&
+  !isTdpmNotificationCommentBody(comment.content) &&
+  !extractNeedOwnerConfirmationOrApproval(comment.content);
 
 const latestOwnerActionTimeMsOf = (
   comments: Comment[],
@@ -54,9 +61,6 @@ export const agentCommentWakeDecisionOf = (params: {
     return skip('statusNotTarget');
   }
   if (issue.dependedIssueUrls.length > 0) return skip('dependedIssueUrlSet');
-  if (issue.title.includes(MEETING_PREPARATION_AND_RECORD_TITLE_MARKER)) {
-    return skip('meetingPreparationAndRecord');
-  }
   if (!issue.statusEnteredAt) return skip('statusEnteredAtUnknown');
 
   const thresholdMs = Math.max(
@@ -67,8 +71,8 @@ export const agentCommentWakeDecisionOf = (params: {
   const triggeringComment = comments
     .filter(
       (comment) =>
-        isAgentComment(comment, isTrustedAuthor) &&
-        comment.createdAt.getTime() > thresholdMs,
+        comment.createdAt.getTime() > thresholdMs &&
+        isWakeTriggerComment(comment, isTrustedAuthor),
     )
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
   if (triggeringComment === undefined) {

@@ -834,6 +834,11 @@ export class ProcessInboundMessagesUseCase {
                 message,
                 input.project,
                 input.ownMailboxDomains ?? input.ownDomains ?? [],
+                (
+                  input.counterpartyKeyRules ??
+                  this.dependencies.counterpartyKeyRules ??
+                  EMPTY_INBOUND_COUNTERPARTY_KEY_RULES
+                ).notificationPlatformDomains,
               );
               const counterpartyTaskUrls = [
                 ...new Set(counterpartyTasks.map((task) => task.issueUrl)),
@@ -1706,6 +1711,7 @@ export class ProcessInboundMessagesUseCase {
     message: InboundMessage,
     project: InboundIngestProjectConfig,
     ownDomains: readonly string[],
+    configuredPlatformDomains: readonly string[],
   ): Promise<CandidateTask[]> {
     const taskRepository = this.dependencies.taskRepository;
     const groups: CandidateTask[][] = [
@@ -1719,7 +1725,7 @@ export class ProcessInboundMessagesUseCase {
       taskRepository.searchOpenTasksRecordingSender !== undefined &&
       message.senderAddress.trim() !== '' &&
       !isRelayedSender &&
-      !isNotificationPlatformSenderOf(message) &&
+      !isNotificationPlatformSenderOf(message, configuredPlatformDomains) &&
       !isOwnDomainSenderOf(message, ownDomains)
     )
       groups.push(
@@ -1733,7 +1739,7 @@ export class ProcessInboundMessagesUseCase {
       );
     const senderSearchTerms =
       isRelayedSender ||
-      isNotificationPlatformSenderOf(message) ||
+      isNotificationPlatformSenderOf(message, configuredPlatformDomains) ||
       isOwnDomainSenderOf(message, ownDomains)
         ? []
         : senderFollowUpSearchTermsOf(message);
@@ -1799,7 +1805,11 @@ export class ProcessInboundMessagesUseCase {
       );
     const domainTerm = isRelayedSender
       ? null
-      : counterpartyDomainSearchTermOf(message, ownDomains);
+      : counterpartyDomainSearchTermOf(
+          message,
+          ownDomains,
+          configuredPlatformDomains,
+        );
     if (domainTerm !== null)
       groups.push(
         withMatchedKey(

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { request as createHttpRequest, createServer } from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
@@ -560,6 +561,7 @@ export type ConsoleE2eProductionScaleTaskDetailOptions = {
   doneItemCount: number;
   storyCount: number;
   imagesPerItem: number;
+  videosPerItem?: number;
   bodyDelayMs: number;
   commentDelayMs: number;
   imageDelayMs: number;
@@ -1142,6 +1144,7 @@ type ConsoleE2eOpenedItemPriorityLoad = {
   commentDelayMs: number;
   bodyDelayMs: number;
   imagesPerItem: number;
+  videosPerItem?: number;
   imageDelayMs?: number;
   backgroundTabItemCount?: number;
   commentsPerItem?: number;
@@ -1237,6 +1240,7 @@ const createStubIssueRepository = (
     commentDelayMs: number;
     bodyDelayMs: number;
     imagesPerItem: number;
+    videosPerItem?: number;
     imageDelayMs?: number;
     imageBytes?: number;
     compactBody?: boolean;
@@ -1295,6 +1299,15 @@ const createStubIssueRepository = (
     cacheUsed: false,
   }),
   getProjectItemById: async (projectItemId: string) => {
+    const priorityMatch = /zgPRI(\d{5})$/.exec(projectItemId);
+    if (openedItemPriorityLoad !== undefined && priorityMatch !== null) {
+      return {
+        itemId: projectItemId,
+        projectId: buildE2eProject().id,
+        url: `https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/${4000 + Number(priorityMatch[1])}`,
+        isPr: false,
+      };
+    }
     const issue = buildE2eIssues(
       openedItemPriorityLoad,
       offlineNeverOpenedTaskDetail,
@@ -1547,8 +1560,17 @@ const createStubIssueRepository = (
       (_, index) =>
         `![fixture-${index}](https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-${index})`,
     );
+    const videos = Array.from(
+      { length: openedItemPriorityLoad?.videosPerItem ?? 0 },
+      (_, index) =>
+        `https://github.com/user-attachments/assets/priority-${parseIssueOrPullNumberFromUrl(url)}-video-${index}.mp4`,
+    );
     if (openedItemPriorityLoad?.compactBody === true) {
-      return ['Production scale task body.', ...images].join('\n');
+      return [
+        'Production scale task body.',
+        ...images,
+        ...videos.flatMap((video) => ['', video]),
+      ].join('\n');
     }
     if (openedItemPriorityLoad?.bodyBytes !== undefined) {
       return buildProductionScaleMarkdown(
@@ -1577,6 +1599,7 @@ const createStubIssueRepository = (
       '',
       ...CONSOLE_E2E_NARROW_TABLE_LINES,
       ...images,
+      ...videos.flatMap((video) => ['', video]),
     ].join('\n');
   },
   getIssueOrPullRequestComments: async (
@@ -1738,6 +1761,8 @@ export type ConsoleE2eLoadStats = {
   githubPeakInFlightImageFetches: number;
   githubRepositoryCallsByMethod: Record<string, number>;
   githubRepositoryPeakInFlightCalls: number;
+  consoleProxyConnectionsAtLastCommentPost: number;
+  consoleProxyMediaRequestsAtLastCommentPost: number;
 };
 
 const createConsoleE2eLoadCounter = () => {
@@ -1792,6 +1817,8 @@ const createConsoleE2eLoadCounter = () => {
       githubPeakInFlightImageFetches: peakInFlightImageFetches,
       githubRepositoryCallsByMethod: { ...githubRepositoryCallsByMethod },
       githubRepositoryPeakInFlightCalls: peakInFlightGithubRepositoryCalls,
+      consoleProxyConnectionsAtLastCommentPost: 0,
+      consoleProxyMediaRequestsAtLastCommentPost: 0,
     }),
   };
 };
@@ -1863,6 +1890,7 @@ export type ConsoleE2eHarness = {
   droppedRequests: { method: string; url: string }[];
   cutNetwork: () => void;
   restoreNetwork: () => void;
+  liftSlowLink: () => void;
   setMediaResponseDelayMs: (mediaResponseDelayMs: number) => void;
   setOpenedItemBodyDelayMs: (bodyDelayMs: number) => void;
   restart: (options: { downMs: number }) => Promise<number>;
@@ -1870,6 +1898,7 @@ export type ConsoleE2eHarness = {
   expireProjectTimer: () => void;
   clearProjectTimer: () => void;
   releaseUploadAttachment: () => void;
+  releaseHeldCommentPosts: () => void;
   stop: () => Promise<void>;
 };
 
@@ -1878,6 +1907,8 @@ export const startConsoleE2eHarness = async (options?: {
   commentBody?: string;
   mediaResponse?: { body: Buffer; contentType: string };
   mediaResponseDelayMs?: number;
+  mediaTcpProxy?: { bytesPerSecond: number };
+  holdCommentPosts?: boolean;
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
   getIssueOrPullRequestComments?: (url?: string) => Promise<IssueComment[]>;
@@ -1886,6 +1917,7 @@ export const startConsoleE2eHarness = async (options?: {
     commentDelayMs: number;
     bodyDelayMs: number;
     imagesPerItem: number;
+    videosPerItem?: number;
     imageDelayMs?: number;
     imageBytes?: number;
     compactBody?: boolean;
@@ -2214,6 +2246,9 @@ export const startConsoleE2eHarness = async (options?: {
     now: () => Date.now() + outboxOffsetMs,
   });
   let mediaResponseDelayMs = options?.mediaResponseDelayMs ?? 0;
+  const imageResponseDelayMs = {
+    value: openedItemPriorityLoad?.imageDelayMs ?? 800,
+  };
 
   const load = createConsoleE2eLoadCounter();
   const server = await startWebServer({
@@ -2235,7 +2270,7 @@ export const startConsoleE2eHarness = async (options?: {
           const endImageFetch = load.beginImageFetch();
           try {
             await new Promise<void>((resolve) =>
-              setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
+              setTimeout(resolve, imageResponseDelayMs.value),
             );
             return {
               status: 200,
@@ -2271,7 +2306,7 @@ export const startConsoleE2eHarness = async (options?: {
               };
             }
             await new Promise<void>((resolve) =>
-              setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
+              setTimeout(resolve, imageResponseDelayMs.value),
             );
             return {
               status: 200,
@@ -2443,8 +2478,117 @@ export const startConsoleE2eHarness = async (options?: {
     throw new Error('console E2E server is not listening on a TCP port');
   }
   const baseUrl = `http://127.0.0.1:${address.port}`;
-  const appUrl = `${baseUrl}/projects/${CONSOLE_E2E_PJCODE}/prs?k=${CONSOLE_E2E_TOKEN}`;
-  const appRootUrl = `${baseUrl}/projects/${CONSOLE_E2E_PJCODE}?k=${CONSOLE_E2E_TOKEN}`;
+  let proxyServer: ReturnType<typeof createServer> | null = null;
+  let mediaTcpProxyBytesPerSecond = options?.mediaTcpProxy?.bytesPerSecond;
+  let appBaseUrl = baseUrl;
+  let proxyInFlightRequests = 0;
+  let proxyInFlightMediaRequests = 0;
+  let proxyConnectionsAtLastCommentPost = 0;
+  let proxyMediaRequestsAtLastCommentPost = 0;
+  const heldCommentPosts: {
+    request: IncomingMessage;
+    response: ServerResponse;
+    body: Buffer;
+  }[] = [];
+  if (options?.mediaTcpProxy !== undefined) {
+    const forwardProxyRequest = (
+      request: IncomingMessage,
+      response: ServerResponse,
+      body?: Buffer,
+    ): void => {
+      proxyInFlightRequests += 1;
+      const isMedia =
+        request.url?.startsWith('/api/img') === true ||
+        request.url?.startsWith('/api/media') === true;
+      if (isMedia) proxyInFlightMediaRequests += 1;
+      response.once('close', () => {
+        proxyInFlightRequests -= 1;
+        if (isMedia) proxyInFlightMediaRequests -= 1;
+      });
+      const upstream = createHttpRequest(
+        {
+          hostname: '127.0.0.1',
+          port: address.port,
+          method: request.method,
+          path: request.url,
+          headers: request.headers,
+        },
+        (upstreamResponse) => {
+          response.writeHead(
+            upstreamResponse.statusCode ?? 502,
+            upstreamResponse.headers,
+          );
+          if (!isMedia) {
+            upstreamResponse.pipe(response);
+            return;
+          }
+          upstreamResponse.on('data', (chunk: Buffer) => {
+            upstreamResponse.pause();
+            response.write(chunk);
+            const bytesPerSecond = mediaTcpProxyBytesPerSecond;
+            if (bytesPerSecond === undefined) {
+              upstreamResponse.resume();
+              return;
+            }
+            const intervalMs = (64 * 1024 * 1000) / bytesPerSecond;
+            setTimeout(() => upstreamResponse.resume(), intervalMs);
+          });
+          upstreamResponse.once('end', () => response.end());
+        },
+      );
+      upstream.once('error', () => response.destroy());
+      if (body === undefined) request.pipe(upstream);
+      else upstream.end(body);
+    };
+    proxyServer = createServer((request, response) => {
+      if (
+        request.method === 'POST' &&
+        /^\/api\/(comment|triage)\b/.test(request.url ?? '')
+      ) {
+        proxyConnectionsAtLastCommentPost = proxyInFlightRequests;
+        proxyMediaRequestsAtLastCommentPost = proxyInFlightMediaRequests;
+        if (options.holdCommentPosts === true) {
+          const chunks: Buffer[] = [];
+          request.on('data', (chunk: Buffer) => chunks.push(chunk));
+          request.on('end', () => {
+            heldCommentPosts.push({
+              request,
+              response,
+              body: Buffer.concat(chunks),
+            });
+          });
+          return;
+        }
+      }
+      forwardProxyRequest(request, response);
+    });
+    const releaseHeldCommentPosts = (): void => {
+      while (heldCommentPosts.length > 0) {
+        const held = heldCommentPosts.shift();
+        if (held !== undefined) {
+          forwardProxyRequest(held.request, held.response, held.body);
+        }
+      }
+    };
+    await new Promise<void>((resolve, reject) => {
+      proxyServer?.once('error', reject);
+      proxyServer?.listen(0, '127.0.0.1', () => resolve());
+    });
+    const proxyAddress = proxyServer.address();
+    if (proxyAddress === null || typeof proxyAddress === 'string') {
+      await stopWebServer(server);
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+      throw new Error('console E2E media proxy is not listening on a TCP port');
+    }
+    appBaseUrl = `http://127.0.0.1:${proxyAddress.port}`;
+    (
+      proxyServer as ReturnType<typeof createServer> & {
+        releaseHeldCommentPosts?: () => void;
+      }
+    ).releaseHeldCommentPosts = releaseHeldCommentPosts;
+  }
+  const appUrl = `${appBaseUrl}/projects/${CONSOLE_E2E_PJCODE}/prs?k=${CONSOLE_E2E_TOKEN}`;
+  const appRootUrl = `${appBaseUrl}/projects/${CONSOLE_E2E_PJCODE}?k=${CONSOLE_E2E_TOKEN}`;
 
   return {
     baseUrl,
@@ -2512,6 +2656,10 @@ export const startConsoleE2eHarness = async (options?: {
     restoreNetwork: (): void => {
       networkCut = false;
     },
+    liftSlowLink: (): void => {
+      imageResponseDelayMs.value = 0;
+      mediaTcpProxyBytesPerSecond = undefined;
+    },
     setMediaResponseDelayMs: (delayMs: number): void => {
       mediaResponseDelayMs = delayMs;
     },
@@ -2549,8 +2697,29 @@ export const startConsoleE2eHarness = async (options?: {
       deleteProjectTimer(consoleDataOutputDir, CONSOLE_E2E_PJCODE);
     },
     releaseUploadAttachment,
-    loadStats: (): ConsoleE2eLoadStats => load.snapshot(),
+    loadStats: (): ConsoleE2eLoadStats => ({
+      ...load.snapshot(),
+      consoleProxyConnectionsAtLastCommentPost:
+        proxyConnectionsAtLastCommentPost,
+      consoleProxyMediaRequestsAtLastCommentPost:
+        proxyMediaRequestsAtLastCommentPost,
+    }),
+    releaseHeldCommentPosts: (): void => {
+      (
+        proxyServer as
+          | (ReturnType<typeof createServer> & {
+              releaseHeldCommentPosts?: () => void;
+            })
+          | null
+      )?.releaseHeldCommentPosts?.();
+    },
     stop: async (): Promise<void> => {
+      if (proxyServer !== null) {
+        proxyServer.closeAllConnections();
+        await new Promise<void>((resolve) =>
+          proxyServer?.close(() => resolve()),
+        );
+      }
       await stopWebServer(server);
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     },

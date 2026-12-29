@@ -73,6 +73,32 @@ describe('overlay helpers', () => {
   });
 });
 
+describe('unsettled action overlays', () => {
+  it('keeps an unsettled pressed item hidden from a snapshot generated after the press', () => {
+    const overlay: ConsoleOverlay = {
+      PVTI_1: { ts: 1000, mode: 'todo-by-human', done: true },
+    };
+    const snapshots = {
+      prs: null,
+      stories: null,
+      'todo-by-human': {
+        generatedAt: '1970-01-01T00:00:02.000Z',
+        items: [item(1)],
+      },
+      'workflow-blocker': null,
+      'failed-preparation': null,
+      queued: null,
+    } satisfies Record<
+      ConsoleTabName,
+      { items: ConsoleListItem[]; generatedAt: string } | null
+    >;
+
+    expect(
+      computeEffectiveOverlay(overlay, snapshots, new Set(['PVTI_1'])),
+    ).toEqual(overlay);
+  });
+});
+
 describe('isOverlayEntryActed', () => {
   it('treats a done entry as acted', () => {
     expect(isOverlayEntryActed({ ts: 100, mode: 'prs', done: true })).toBe(
@@ -730,5 +756,117 @@ describe('computeEffectiveOverlay', () => {
       prs: { items: [item(1)], generatedAt: 'invalid' },
     };
     expect(computeEffectiveOverlay(overlay, snapshots)).toEqual(overlay);
+  });
+
+  it('keeps a pressed item while its persisted action is unsettled', () => {
+    const overlay: ConsoleOverlay = {
+      PVTI_1: { ts: tsBeforeSnapshot, mode: 'prs', done: true },
+    };
+    const computeWithUnsettledItems = computeEffectiveOverlay as unknown as (
+      overlay: ConsoleOverlay,
+      snapshots: Record<
+        ConsoleTabName,
+        { items: ConsoleListItem[]; generatedAt: string } | null
+      >,
+      unsettledItemKeys: ReadonlySet<string>,
+    ) => ConsoleOverlay;
+
+    expect(
+      computeWithUnsettledItems(
+        overlay,
+        snapshotWith('prs', [item(1)]),
+        new Set(['PVTI_1']),
+      ),
+    ).toEqual(overlay);
+    expect(
+      computeWithUnsettledItems(
+        overlay,
+        snapshotWith('prs', [item(1)]),
+        new Set(),
+      ),
+    ).toEqual({});
+  });
+
+  it('restores a pressed item when undo removes its overlay entry', () => {
+    const overlay: ConsoleOverlay = {
+      PVTI_1: { ts: tsAfterSnapshot, mode: 'prs', done: true },
+    };
+
+    expect(removeOverlayEntry(overlay, 'PVTI_1')).toEqual({});
+  });
+
+  it('keeps a delivered item hidden when delivery stamps the overlay after the snapshot', () => {
+    const overlay: ConsoleOverlay = {
+      PVTI_1: { ts: tsAfterSnapshot, mode: 'prs', done: true },
+    };
+
+    expect(
+      computeEffectiveOverlay(overlay, snapshotWith('prs', [item(1)])),
+    ).toEqual(overlay);
+  });
+
+  it('uses the delivery timestamp and excludes definitively refused actions from unsettled items', () => {
+    const pressedAt = Date.parse('2026-08-01T00:00:01.000Z');
+    const deliveredAt = Date.parse('2026-08-01T00:00:08.000Z');
+    const overlay = writeOverlayEntry(
+      {},
+      'PVTI_1',
+      { done: true },
+      'prs',
+      pressedAt,
+    );
+    const deliveredOverlay = writeOverlayEntry(
+      overlay,
+      'PVTI_1',
+      { done: true },
+      'prs',
+      deliveredAt,
+    );
+    const persistedActions = [
+      {
+        projectItemId: 'PVTI_1',
+        failedReason: undefined,
+        definitiveRefusal: false,
+      },
+      {
+        projectItemId: 'PVTI_2',
+        failedReason: 'rejected',
+        definitiveRefusal: true,
+      },
+    ];
+    const unsettledItemKeys = new Set(
+      persistedActions
+        .filter(
+          (action) =>
+            action.failedReason === undefined && !action.definitiveRefusal,
+        )
+        .map((action) => action.projectItemId),
+    );
+    localStorage.setItem(
+      overlayStorageKey('acme'),
+      JSON.stringify(deliveredOverlay),
+    );
+    const storedOverlay = JSON.parse(
+      localStorage.getItem(overlayStorageKey('acme')) ?? '{}',
+    ) as ConsoleOverlay;
+    const computeWithUnsettledItems = computeEffectiveOverlay as unknown as (
+      currentOverlay: ConsoleOverlay,
+      currentSnapshots: Record<
+        ConsoleTabName,
+        { items: ConsoleListItem[]; generatedAt: string } | null
+      >,
+      currentUnsettledItemKeys: ReadonlySet<string>,
+    ) => ConsoleOverlay;
+
+    expect(storedOverlay.PVTI_1?.ts).toBeGreaterThanOrEqual(deliveredAt);
+    expect(
+      computeWithUnsettledItems(
+        storedOverlay,
+        snapshotWith('prs', [item(1)]),
+        unsettledItemKeys,
+      ),
+    ).toEqual(storedOverlay);
+    expect(removeOverlayEntry(storedOverlay, 'PVTI_1')).toEqual({});
+    expect(unsettledItemKeys.has('PVTI_2')).toBe(false);
   });
 });
