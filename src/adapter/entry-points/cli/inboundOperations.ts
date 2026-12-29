@@ -74,6 +74,8 @@ import {
 import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 import { inboundTriageTokenListJsonPathOf } from './inboundTriageTokenListJsonPath';
 import { loadConfigFile } from './projectConfig';
+import { createConsoleStatusChangeNotifier } from '../../repositories/HttpConsoleStatusChangeNotifier';
+import type { StatusChangeNotifier } from '../../../domain/usecases/adapter-interfaces/StatusChangeNotifier';
 import { createGithubAppReadTokenSource } from './githubAppTokenMinter';
 import type { ReadTokenSource } from '../../repositories/BaseGitHubRepository';
 import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
@@ -162,11 +164,13 @@ export const cycleSnapshotOf = (
 
 export const issueStatusRepositoryOf = (
   projectUrl: string,
-  readTokenSource?: ReadTokenSource,
+  readTokenSource: ReadTokenSource | undefined,
+  statusChangeNotifier: StatusChangeNotifier,
 ) =>
   new GraphqlProjectInboundIssueStatusRepository({
     projectUrl,
-    githubRepositories: () => inboundGithubRepositories(readTokenSource),
+    githubRepositories: () =>
+      inboundGithubRepositories(readTokenSource, statusChangeNotifier),
     snapshot: cycleSnapshotOf(projectUrl, readTokenSource),
   });
 
@@ -244,6 +248,7 @@ export const inboundReadTokenSourceOf = (options: {
 
 export const inboundGithubRepositories = (
   readTokenSource?: ReadTokenSource,
+  statusChangeNotifier?: StatusChangeNotifier,
 ) => {
   const token = process.env.GH_TOKEN;
   if (!token) throw new Error('GH_TOKEN environment variable is required');
@@ -284,6 +289,7 @@ export const inboundGithubRepositories = (
     token,
     undefined,
     readTokenSource,
+    statusChangeNotifier,
   );
   return {
     issueRepository,
@@ -320,6 +326,9 @@ export const runInboundInterimReplyTimer = async (
       issueStatusRepositoryOf(
         operations.projectUrl,
         inboundReadTokenSourceOf(options),
+        createConsoleStatusChangeNotifier(
+          loadConfigFile(options.configFilePath),
+        ),
       ),
     taskRepository: deps.taskRepository,
     dueCommentTemplate: config.interimReplyDueCommentTemplate,
@@ -768,6 +777,7 @@ export const runIngestSlackInboundMessages = async (
     issueStatusRepository: issueStatusRepositoryOf(
       projectOf(config, options.projectCode).operations.projectUrl,
       inboundReadTokenSourceOf(options),
+      createConsoleStatusChangeNotifier(loadConfigFile(options.configFilePath)),
     ),
     nextActionRepository:
       deps.nextActionRepository ??

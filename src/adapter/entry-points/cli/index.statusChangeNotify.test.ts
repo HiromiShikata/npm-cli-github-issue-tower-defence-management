@@ -11,49 +11,84 @@ const realFetch = global.fetch;
 
 const updateStatus = async (issueRepository: { updateStatus: Function }) =>
   issueRepository.updateStatus(
-    { id: 'project', status: { fieldId: 'status-field', statuses: [{ id: 'next', name: 'Next' }] } },
+    {
+      id: 'project',
+      status: {
+        fieldId: 'status-field',
+        statuses: [{ id: 'next', name: 'Next' }],
+      },
+    },
     { itemId: 'item', url: issueUrl },
     'next',
   );
 
 jest.mock('../../../domain/usecases/StartPreparationUseCase', () => ({
-  StartPreparationUseCase: jest.fn().mockImplementation((_project, issueRepository) => ({
-    run: jest.fn(async () => {
-      await updateStatus(issueRepository);
-      return { launchedWorkerCount: 0, rotationOrder: null };
-    }),
-  })),
+  StartPreparationUseCase: jest
+    .fn()
+    .mockImplementation((_project, issueRepository) => ({
+      run: jest.fn(async () => {
+        await updateStatus(issueRepository);
+        return { launchedWorkerCount: 0, rotationOrder: null };
+      }),
+    })),
 }));
-jest.mock('../../../domain/usecases/NotifyFinishedIssuePreparationUseCase', () => ({
-  NotifyFinishedIssuePreparationUseCase: jest.fn().mockImplementation((_project, issueRepository) => ({
-    run: jest.fn(async () => {
-      await Promise.all([updateStatus(issueRepository), updateStatus(issueRepository)]);
-    }),
-  })),
-}));
+jest.mock(
+  '../../../domain/usecases/NotifyFinishedIssuePreparationUseCase',
+  () => ({
+    NotifyFinishedIssuePreparationUseCase: jest
+      .fn()
+      .mockImplementation((_project, issueRepository) => ({
+        run: jest.fn(async () => {
+          await Promise.all([
+            updateStatus(issueRepository),
+            updateStatus(issueRepository),
+          ]);
+        }),
+      })),
+  }),
+);
 jest.mock('../../repositories/GraphqlProjectRepository', () => ({
   GraphqlProjectRepository: jest.fn().mockImplementation(() => ({
     findProjectIdByUrl: jest.fn().mockResolvedValue('project'),
-    getProject: jest.fn().mockResolvedValue({ id: 'project', status: { fieldId: 'status-field', statuses: [] } }),
+    getProject: jest
+      .fn()
+      .mockResolvedValue({
+        id: 'project',
+        status: { fieldId: 'status-field', statuses: [] },
+      }),
   })),
 }));
-jest.mock('../../repositories/issue/ApiV3IssueRepository', () => ({ ApiV3IssueRepository: jest.fn().mockImplementation(() => ({})) }));
-jest.mock('../../repositories/issue/RestIssueRepository', () => ({ RestIssueRepository: jest.fn().mockImplementation(() => ({})) }));
-jest.mock('../../repositories/issue/GraphqlProjectItemRepository', () => ({
-  GraphqlProjectItemRepository: jest.fn().mockImplementation(() => ({ updateProjectField: jest.fn().mockResolvedValue('updated') })),
+jest.mock('../../repositories/issue/ApiV3IssueRepository', () => ({
+  ApiV3IssueRepository: jest.fn().mockImplementation(() => ({})),
 }));
-jest.mock('../../repositories/LocalStorageRepository', () => ({ LocalStorageRepository: jest.fn().mockImplementation(() => ({})) }));
+jest.mock('../../repositories/issue/RestIssueRepository', () => ({
+  RestIssueRepository: jest.fn().mockImplementation(() => ({})),
+}));
+jest.mock('../../repositories/issue/GraphqlProjectItemRepository', () => ({
+  GraphqlProjectItemRepository: jest
+    .fn()
+    .mockImplementation(() => ({
+      updateProjectField: jest.fn().mockResolvedValue('updated'),
+    })),
+}));
+jest.mock('../../repositories/LocalStorageRepository', () => ({
+  LocalStorageRepository: jest.fn().mockImplementation(() => ({})),
+}));
 jest.mock('../../repositories/LocalStorageCacheRepository', () => ({
   LocalStorageCacheRepository: jest.fn().mockImplementation(() => ({
     getSingle: jest.fn().mockResolvedValue(null),
     setSingle: jest.fn().mockResolvedValue(undefined),
-    withLock: jest.fn(async (_key: string, callback: () => unknown) => callback()),
+    withLock: jest.fn(async (_key: string, callback: () => unknown) =>
+      callback(),
+    ),
     appendPendingPatch: jest.fn().mockResolvedValue(undefined),
     listPendingPatches: jest.fn().mockResolvedValue([]),
     removePendingPatches: jest.fn().mockResolvedValue(undefined),
   })),
 }));
-jest.mock('../console/ensureConsoleRunning', () => ({ ensureConsoleRunning: jest.fn().mockResolvedValue(null) }));
+jest.mock('../console/ensureConsoleRunning', () => ({
+  ensureConsoleRunning: jest.fn().mockResolvedValue(null),
+}));
 
 const loopbackServer = async (respond: boolean) => {
   const requests: Array<{ body: string; token: string | undefined }> = [];
@@ -61,17 +96,27 @@ const loopbackServer = async (respond: boolean) => {
     let body = '';
     request.on('data', (chunk) => (body += chunk));
     request.on('end', () => {
-      requests.push({ body, token: typeof request.headers['x-pv-token'] === 'string' ? request.headers['x-pv-token'] : undefined });
+      requests.push({
+        body,
+        token:
+          typeof request.headers['x-pv-token'] === 'string'
+            ? request.headers['x-pv-token']
+            : undefined,
+      });
       if (respond) response.end();
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
-  if (address === null || typeof address === 'string') throw new Error('server address missing');
+  if (address === null || typeof address === 'string')
+    throw new Error('server address missing');
   return {
     url: `http://127.0.0.1:${address.port}`,
     requests,
-    close: () => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())),
+    close: () =>
+      new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      ),
   };
 };
 
@@ -85,49 +130,129 @@ describe('CLI status-change notification wiring', () => {
   beforeEach(() => {
     process.env.GH_TOKEN = 'test-github-token';
     global.fetch = jest.fn((input, init) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
       if (url.startsWith('http://127.0.0.1:')) return realFetch(input, init);
-      return Promise.resolve(new Response(JSON.stringify({ data: { organization: { projectV2: { readme: null } } } }), { status: 200 }));
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            data: { organization: { projectV2: { readme: null } } },
+          }),
+          { status: 200 },
+        ),
+      );
     });
   });
-  afterAll(() => { global.fetch = realFetch; });
+  afterAll(() => {
+    global.fetch = realFetch;
+  });
 
   it('keeps inTmuxConsoleBaseUrl through file loading and config merging', () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'status-change-config-'));
-    const file = configFile(directory, { inTmuxConsoleBaseUrl: 'http://127.0.0.1:12345' });
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'status-change-config-'),
+    );
+    const file = configFile(directory, {
+      inTmuxConsoleBaseUrl: 'http://127.0.0.1:12345',
+    });
     try {
-      expect((loadConfigFile(file) as ConfigWithConsoleUrl).inTmuxConsoleBaseUrl).toBe('http://127.0.0.1:12345');
-      expect((mergeConfigs(loadConfigFile(file), {}, {}) as ConfigWithConsoleUrl).inTmuxConsoleBaseUrl).toBe('http://127.0.0.1:12345');
-    } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+      expect(
+        (loadConfigFile(file) as ConfigWithConsoleUrl).inTmuxConsoleBaseUrl,
+      ).toBe('http://127.0.0.1:12345');
+      expect(
+        (mergeConfigs(loadConfigFile(file), {}, {}) as ConfigWithConsoleUrl)
+          .inTmuxConsoleBaseUrl,
+      ).toBe('http://127.0.0.1:12345');
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('runs startDaemon and reports its Status write', async () => {
     const server = await loopbackServer(true);
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'status-change-daemon-'));
-    const file = configFile(directory, { projectUrl: 'https://github.com/example/projects/1', manager: 'manager', defaultAgentName: 'agent', inTmuxConsoleBaseUrl: server.url, consoleAccessToken: 'test-console-token' });
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'status-change-daemon-'),
+    );
+    const file = configFile(directory, {
+      projectUrl: 'https://github.com/example/projects/1',
+      manager: 'manager',
+      defaultAgentName: 'agent',
+      inTmuxConsoleBaseUrl: server.url,
+      consoleAccessToken: 'test-console-token',
+    });
     try {
-      await program.parseAsync(['node', 'test', 'startDaemon', '--configFilePath', file]);
-      expect(server.requests).toEqual([{ body: JSON.stringify({ urls: [issueUrl] }), token: 'test-console-token' }]);
-    } finally { await server.close(); fs.rmSync(directory, { recursive: true, force: true }); }
+      await program.parseAsync([
+        'node',
+        'test',
+        'startDaemon',
+        '--configFilePath',
+        file,
+      ]);
+      expect(server.requests).toEqual([
+        {
+          body: JSON.stringify({ urls: [issueUrl] }),
+          token: 'test-console-token',
+        },
+      ]);
+    } finally {
+      await server.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('runs notifyFinishedIssuePreparation and waits for two timed-out notifications', async () => {
     const server = await loopbackServer(false);
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'status-change-finished-'));
-    const file = configFile(directory, { projectUrl: 'https://github.com/example/projects/1', inTmuxConsoleBaseUrl: server.url, consoleAccessToken: 'test-console-token' });
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'status-change-finished-'),
+    );
+    const file = configFile(directory, {
+      projectUrl: 'https://github.com/example/projects/1',
+      inTmuxConsoleBaseUrl: server.url,
+      consoleAccessToken: 'test-console-token',
+    });
     try {
-      await program.parseAsync(['node', 'test', 'notifyFinishedIssuePreparation', '--configFilePath', file, '--issueUrl', issueUrl]);
+      await program.parseAsync([
+        'node',
+        'test',
+        'notifyFinishedIssuePreparation',
+        '--configFilePath',
+        file,
+        '--issueUrl',
+        issueUrl,
+      ]);
       expect(server.requests).toHaveLength(2);
-    } finally { await server.close(); fs.rmSync(directory, { recursive: true, force: true }); }
+    } finally {
+      await server.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it('does not send when the console URL is absent', async () => {
     const server = await loopbackServer(true);
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'status-change-no-url-'));
-    const file = configFile(directory, { projectUrl: 'https://github.com/example/projects/1', manager: 'manager', defaultAgentName: 'agent', consoleAccessToken: 'test-console-token' });
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'status-change-no-url-'),
+    );
+    const file = configFile(directory, {
+      projectUrl: 'https://github.com/example/projects/1',
+      manager: 'manager',
+      defaultAgentName: 'agent',
+      consoleAccessToken: 'test-console-token',
+    });
     try {
-      await program.parseAsync(['node', 'test', 'startDaemon', '--configFilePath', file]);
+      await program.parseAsync([
+        'node',
+        'test',
+        'startDaemon',
+        '--configFilePath',
+        file,
+      ]);
       expect(server.requests).toHaveLength(0);
-    } finally { await server.close(); fs.rmSync(directory, { recursive: true, force: true }); }
+    } finally {
+      await server.close();
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
