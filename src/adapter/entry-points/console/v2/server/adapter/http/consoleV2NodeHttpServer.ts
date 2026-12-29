@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { readBoundedRequestBody } from '../../../../../../http/boundedRequestBody';
 import type {
   ConsoleV2HttpRequest,
   ConsoleV2HttpResponse,
@@ -34,6 +35,7 @@ export const handleConsoleV2NodeHttpRequest = async (
     handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
     logError: (error: unknown) => void;
     accessToken: string;
+    requestBodyMaxBytes?: number;
   },
   request: http.IncomingMessage,
   response: http.ServerResponse,
@@ -62,13 +64,19 @@ export const handleConsoleV2NodeHttpRequest = async (
     return;
   }
   try {
-    const chunks: Uint8Array[] = [];
-    for await (const chunk of request) {
-      if (typeof chunk === 'string') chunks.push(Buffer.from(chunk));
-      else if (chunk instanceof Uint8Array) chunks.push(chunk);
+    const requestBody = await readBoundedRequestBody(
+      request,
+      input.requestBodyMaxBytes,
+    );
+    if (!requestBody.ok) {
+      response.writeHead(413, {
+        'content-type': 'application/json; charset=utf-8',
+        connection: 'close',
+      });
+      response.end(JSON.stringify({ error: 'request body is too large' }));
+      return;
     }
-    if (chunks.length > 0)
-      consoleRequest.body = Buffer.concat(chunks).toString('utf8');
+    if (requestBody.raw.length > 0) consoleRequest.body = requestBody.raw;
     const result = await input.handle(consoleRequest);
     if (result.kind === 'json') {
       if (result.statusCode === 401 && result.body === 'Unauthorized') {
@@ -122,6 +130,7 @@ export const createConsoleV2NodeHttpServer = (input: {
   handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
   logError: (error: unknown) => void;
   accessToken: string;
+  requestBodyMaxBytes?: number;
 }): http.Server =>
   http.createServer((request, response) => {
     void handleConsoleV2NodeHttpRequest(input, request, response);

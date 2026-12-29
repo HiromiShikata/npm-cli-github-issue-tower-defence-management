@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react';
+import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import { ConsolePage } from './ConsolePage';
 
 const listSnapshotFor = (
@@ -239,7 +240,7 @@ describe('ConsolePage create-task dialog after switching project in one session'
       });
       fireEvent.click(view.getByRole('button', { name: 'Create' }));
       await act(async () => {
-        await jest.advanceTimersByTimeAsync(10);
+        await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
       });
       expect(view.getAllByText('Acme added story').length).toBeGreaterThan(0);
 

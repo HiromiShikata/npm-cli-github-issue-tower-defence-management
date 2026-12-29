@@ -3,6 +3,7 @@ export const CLIENT_DIAGNOSTIC_EVENT_TYPES = [
   'persist_threw',
   'submit_held_offline',
   'submit_removed',
+  'submit_removal_audit',
   'submit_marked_failed',
   'submit_auto_retried',
   'submit_resend_failed',

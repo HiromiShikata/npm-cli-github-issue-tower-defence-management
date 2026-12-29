@@ -886,6 +886,19 @@ describe('previous console access token web server behavior', () => {
     }
   });
 
+  it('serves the console root without a token redirect to a request carrying the current token cookie', async () => {
+    const response = responseFor();
+    await handleWebRequest(
+      optionsFor(),
+      requestFor('/', { cookie: `pv_token=${currentToken}` }),
+      response,
+      true,
+    );
+
+    expect(response.writeHead).toHaveBeenCalledWith(200, expect.anything());
+    expect(response.writeHead).not.toHaveBeenCalledWith(302, expect.anything());
+  });
+
   it.each(['/', '/index.html'])(
     'hands the current token and logs once when %s redirects a previous token',
     async (pathname) => {
@@ -4340,16 +4353,16 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
   };
 
   const expectedComposed =
-    '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA</tt><br>\n' +
-    '<tt>🔴main&nbsp;&nbsp;&nbsp;55&nbsp;62&nbsp;89&nbsp;&nbsp;-&nbsp;14&nbsp;16&nbsp;23&nbsp;40</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;pj&nbsp;td&nbsp;ao&nbsp;fl&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
-    '<tt>🟢ac&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
-    '<tt>🟢in&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>29&nbsp;13:17&nbsp;&nbsp;M&nbsp;&nbsp;C&nbsp;&nbsp;D&nbsp;&nbsp;S&nbsp;cy&nbsp;LA&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dw&nbsp;sw</tt><br>\n' +
+    '<tt>🔴main&nbsp;&nbsp;&nbsp;55&nbsp;62&nbsp;89&nbsp;&nbsp;-&nbsp;14&nbsp;16&nbsp;23&nbsp;40&nbsp;&nbsp;?&nbsp;&nbsp;?</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;6&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;pjtd&nbsp;ao&nbsp;fl&nbsp;&nbsp;pp&nbsp;ws&nbsp;dp&nbsp;🔴&nbsp;🟡&nbsp;1h&nbsp;3h&nbsp;5h</tt><br>\n' +
+    '<tt>🟢ac&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>🟢in&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt></tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;pp&nbsp;h&nbsp;sa&nbsp;sx</tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;-&nbsp;&nbsp;-</tt><br>\n' +
-    '<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;-&nbsp;&nbsp;-</tt><br>\n';
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;&nbsp;pp&nbsp;h&nbsp;&nbsp;sa&nbsp;&nbsp;sx</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;&nbsp;-&nbsp;&nbsp;&nbsp;-</tt><br>\n' +
+    '<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;&nbsp;-&nbsp;&nbsp;&nbsp;-</tt><br>\n';
 
   const staticDashboardRaw =
     '<tt>STATIC&nbsp;DASHBOARD</tt><br>\n<tt>pj&nbsp;unr&nbsp;tdo</tt><br>\n';
@@ -6740,6 +6753,70 @@ describe('webServer GET /api/projects', () => {
         /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z console operation validation failure: path=\/api\/createissue status=400 error=title is required$/,
       );
     } finally {
+      consoleWarnSpy.mockRestore();
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('logs received and outcome receipt lines with the actionId, route and status for an action request', async () => {
+    const consoleLogSpy = jest
+      .spyOn(console, 'log')
+      .mockImplementation(() => {});
+    const consoleWarnSpy = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => {});
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    const issueRepository = mock<IssueRepository>();
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository,
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: mock<Project>() } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      port: 0,
+    });
+    try {
+      const response = await request(
+        server,
+        'POST',
+        `/api/createissue?k=${testToken}`,
+        {
+          actionId: 'receipt-action-1',
+          pjcode: 'acme',
+          storyName: 'my-story',
+          nameWithOwner: 'org/repo',
+        },
+      );
+      expect(response.statusCode).toBe(400);
+      const receiptLines = consoleLogSpy.mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => line.startsWith('[console-action-receipt] '));
+      expect(receiptLines).toHaveLength(2);
+      expect(
+        JSON.parse(receiptLines[0].slice('[console-action-receipt] '.length)),
+      ).toMatchObject({
+        actionId: 'receipt-action-1',
+        route: '/api/createissue',
+        outcome: 'received',
+        statusCode: null,
+      });
+      expect(
+        JSON.parse(receiptLines[1].slice('[console-action-receipt] '.length)),
+      ).toMatchObject({
+        actionId: 'receipt-action-1',
+        route: '/api/createissue',
+        outcome: 'responded',
+        statusCode: 400,
+      });
+    } finally {
+      consoleLogSpy.mockRestore();
       consoleWarnSpy.mockRestore();
       await closeServer(server);
       fs.rmSync(tmpDir, { recursive: true, force: true });

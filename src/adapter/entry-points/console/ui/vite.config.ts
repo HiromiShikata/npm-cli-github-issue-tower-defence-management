@@ -9,6 +9,12 @@ import {
   toVersionedMermaidFrameHtml,
 } from './src/features/console/lib/mermaidFrameClassicScript';
 import { injectConsoleBundleVersionMeta } from './src/features/console/lib/consoleBundleVersionMeta';
+import { deferConsoleBundleUntilPreviewVideo } from './src/features/console/lib/consoleBundleBoot';
+import {
+  CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY,
+  CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID,
+  consoleOpenedItemMediaPreviewBeforeBundle,
+} from './src/features/console/lib/consoleOpenedItemMediaPreview';
 
 const MERMAID_FRAME_MODE = 'mermaid-frame';
 const SERVICE_WORKER_PUSH_MODE = 'service-worker-push';
@@ -53,6 +59,27 @@ const versionedMermaidFrameScript = {
         .slice(0, 16);
       document.source = toVersionedMermaidFrameHtml(document.source, version);
     },
+  },
+};
+
+const consoleOpenedItemMediaPreviewScript = {
+  name: 'console-opened-item-media-preview-script',
+  transformIndexHtml: {
+    handler: (html: string) =>
+      html.replace(
+        '<!-- console-opened-item-media-preview -->',
+        () =>
+          `<script>(${consoleOpenedItemMediaPreviewBeforeBundle.toString()})(${JSON.stringify(CONSOLE_OPENED_ITEM_MEDIA_STORAGE_KEY)}, ${JSON.stringify(CONSOLE_OPENED_ITEM_MEDIA_PREVIEW_ID)});</script>`,
+      ),
+  },
+};
+
+const consoleBundleBootScript = {
+  name: 'console-bundle-boot-script',
+  apply: 'build' as const,
+  transformIndexHtml: {
+    order: 'post' as const,
+    handler: deferConsoleBundleUntilPreviewVideo,
   },
 };
 
@@ -119,6 +146,10 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       consoleBundleVersionMeta,
+      consoleOpenedItemMediaPreviewScript,
+      ...(isMermaidFrameBuild || isServiceWorkerPushBuild
+        ? []
+        : [consoleBundleBootScript]),
       ...(isMermaidFrameBuild
         ? [classicMermaidFrameScript, versionedMermaidFrameScript]
         : []),

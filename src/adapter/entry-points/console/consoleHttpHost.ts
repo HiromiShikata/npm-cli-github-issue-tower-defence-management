@@ -8,6 +8,7 @@ import { createNodeFsConsoleChangeLogRepository } from './v2/server/adapter/repo
 import { createNodeFsConsoleDurableFileSystem } from './v2/server/adapter/repository/nodeFsConsoleDurableFileSystem';
 import { createNodeFsConsoleProjectItemRecordRepository } from './v2/server/adapter/repository/nodeFsConsoleProjectItemRecordRepository';
 import { createNodeFsConsoleStoryRecordRepository } from './v2/server/adapter/repository/nodeFsConsoleStoryRecordRepository';
+import { createNodeFsConsoleProjectRecordRepository } from './v2/server/adapter/repository/nodeFsConsoleProjectRecordRepository';
 import { createLocalStorageCacheConsoleProjectItemSource } from './v2/server/adapter/repository/localStorageCacheConsoleProjectItemSource';
 import { consoleChangeLogReadChangesAfter } from './v2/server/usecase/consoleChangeLogReadChangesAfter';
 import { consoleChangeLogReadFullSnapshot } from './v2/server/usecase/consoleChangeLogReadFullSnapshot';
@@ -30,6 +31,7 @@ import { LocalStorageRepository } from '../../repositories/LocalStorageRepositor
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
 import { fetchProjectReadmeWithCache } from '../cli/projectConfig';
 import type { ConsoleGithubTokenResolver } from './consoleGithubTokenResolver';
+import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 
 export type ConsoleHttpRequestListener = (
   request: http.IncomingMessage,
@@ -68,6 +70,10 @@ type ConsoleV2HostInput = {
     resolveContentRepository?: (url: string) => IssueRepository;
     resolveUnqueuedContentRepository?: (url: string) => IssueRepository;
     issueRepository?: IssueRepository | null;
+    attachmentRepository?: IssueAttachmentRepository;
+    isRepositoryConfigured?: (owner: string, repository: string) => boolean;
+    writeLogLine?: (line: string) => void;
+    now?: () => Date;
   };
 };
 
@@ -151,27 +157,42 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       changeLogRepository === null ||
       input.v2.changeLogBaseDirectory === null ||
       input.v2.resolveProject === undefined ||
-      resolveUnqueuedContentRepository === undefined
+      resolveUnqueuedContentRepository === undefined ||
+      input.v2.writeLogLine === undefined ||
+      input.v2.now === undefined
     )
       return undefined;
     const resolveProject = input.v2.resolveProject;
     const changeLogBaseDirectory = input.v2.changeLogBaseDirectory;
-    return consoleOperationApply({
-      operationApplier: consoleOperationDispatcher(
-        githubConsoleOperationKindApplierFactories.map((factory) =>
-          factory({
-            resolveProject,
-            resolveContentRepository: resolveUnqueuedContentRepository,
-            resolveProjectRepository:
-              input.v2.resolveUnqueuedProjectRepository ?? null,
-            projectItemLocator,
-          }),
-        ),
-      ),
-      operationLedgerRepository: createNodeFsConsoleOperationLedgerRepository({
+    const writeLogLine = input.v2.writeLogLine;
+    const now = input.v2.now;
+    const operationLedgerRepository =
+      createNodeFsConsoleOperationLedgerRepository({
         baseDirectory: changeLogBaseDirectory,
         fileSystem: createNodeFsConsoleDurableFileSystem(),
-      }),
+      });
+    return consoleOperationApply({
+      operationApplier: consoleOperationDispatcher(
+        input.v2.isRepositoryConfigured === undefined ||
+          input.v2.attachmentRepository === undefined
+          ? []
+          : githubConsoleOperationKindApplierFactories.map((factory) =>
+              factory({
+                resolveProject,
+                resolveContentRepository: resolveUnqueuedContentRepository,
+                resolveProjectRepository:
+                  input.v2.resolveUnqueuedProjectRepository ?? null,
+                projectItemLocator,
+                attachmentRepository: input.v2.attachmentRepository,
+                operationLedgerRepository,
+                isRepositoryConfigured: input.v2.isRepositoryConfigured,
+                writeLogLine,
+                logError: input.v2.logError,
+                now,
+              }),
+            ),
+      ),
+      operationLedgerRepository,
       projectItemSource,
       changeLogRepository,
     });
@@ -187,6 +208,10 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
               fileSystem: createNodeFsConsoleDurableFileSystem(),
             }),
           storyRecordRepository: createNodeFsConsoleStoryRecordRepository({
+            baseDirectory: input.v2.changeLogBaseDirectory,
+            fileSystem: createNodeFsConsoleDurableFileSystem(),
+          }),
+          projectRecordRepository: createNodeFsConsoleProjectRecordRepository({
             baseDirectory: input.v2.changeLogBaseDirectory,
             fileSystem: createNodeFsConsoleDurableFileSystem(),
           }),
@@ -313,6 +338,10 @@ export const createConsoleHttpRequestListener = (input: {
     resolveContentRepository?: (url: string) => IssueRepository;
     resolveUnqueuedContentRepository?: (url: string) => IssueRepository;
     issueRepository?: IssueRepository | null;
+    attachmentRepository?: IssueAttachmentRepository;
+    isRepositoryConfigured?: (owner: string, repository: string) => boolean;
+    writeLogLine?: (line: string) => void;
+    now?: () => Date;
   };
 }): ConsoleHttpRequestListener => {
   if (

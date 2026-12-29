@@ -1,5 +1,9 @@
 import YAML from 'yaml';
-import type { ProjectRepositoryScope } from '../../../domain/services/projectRepositoryScope';
+import {
+  queryToAddProjectExcludedAuthorsParse,
+  queryToAddProjectExcludedRepositoriesParse,
+  type ProjectRepositoryScope,
+} from '../../../domain/services/projectRepositoryScope';
 import fs from 'fs';
 import os from 'os';
 import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
@@ -36,6 +40,7 @@ import {
   type ProjectReadmeConfig,
 } from '../cli/projectConfig';
 import {
+  loadPreparationWorkerSettings,
   loadSilentNotificationEnabled,
   loadStartPreparationFleetSettings,
   loadWorkflowImprovementIssueUrl,
@@ -51,9 +56,17 @@ import { RestIssueRepository } from '../../repositories/issue/RestIssueRepositor
 import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlProjectItemRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
 import { createGithubAppReadTokenSource } from '../cli/githubAppTokenMinter';
-import { HandleScheduledEventUseCase } from '../../../domain/usecases/HandleScheduledEventUseCase';
+import {
+  type ChangedIssueStatusTransitionRecorder,
+  HandleScheduledEventUseCase,
+} from '../../../domain/usecases/HandleScheduledEventUseCase';
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
+import {
+  createStatusTransitionRecorder,
+  statusTransitionSyncStateFilePathOf,
+} from '../../repositories/statusTransitionRecorder';
+import { NodeFileStatusSyncStateRepository } from '../../repositories/NodeFileStatusSyncStateRepository';
 import { ActionAnnouncementUseCase } from '../../../domain/usecases/ActionAnnouncementUseCase';
 import { SetWorkflowManagementIssueToStoryUseCase } from '../../../domain/usecases/SetWorkflowManagementIssueToStoryUseCase';
 import { ClearPastNextActionDateHourUseCase } from '../../../domain/usecases/ClearPastNextActionDateHourUseCase';
@@ -387,6 +400,15 @@ export class HandleScheduledEventUseCaseHandler {
       );
     }
 
+    const queryToAddProjectExcludedRepositories =
+      queryToAddProjectExcludedRepositoriesParse(
+        input.queryToAddProjectExcludedRepositories,
+      );
+    const queryToAddProjectExcludedAuthors =
+      queryToAddProjectExcludedAuthorsParse(
+        input.queryToAddProjectExcludedAuthors,
+      );
+
     const localStorageRepository = new LocalStorageRepository();
     const cachePath = projectCacheDirectory(input.projectName);
     const localStorageCacheRepository = new LocalStorageCacheRepository(
@@ -411,6 +433,19 @@ export class HandleScheduledEventUseCaseHandler {
       loadStartPreparationFleetSettings(fleetConfigFilePath);
     const workflowImprovementIssueUrl =
       loadWorkflowImprovementIssueUrl(fleetConfigFilePath);
+    const statusTransitionRecorder: ChangedIssueStatusTransitionRecorder = {
+      recordChangedIssueUrls: (recordInput) =>
+        createStatusTransitionRecorder({
+          projectName: input.projectName,
+          ghToken: managerToken,
+          loadGraphqlRateLimitFloor: () => recordInput.graphqlRateLimitFloor,
+        }).recordChangedIssueUrls(recordInput),
+    };
+    const statusTransitionSyncStateRepository =
+      new NodeFileStatusSyncStateRepository(
+        statusTransitionSyncStateFilePathOf(input.projectName),
+      );
+
     const allowedDependencyRepoNameWithOwner = (() => {
       if (!workflowImprovementIssueUrl) return null;
       const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\//.exec(
@@ -436,6 +471,8 @@ export class HandleScheduledEventUseCaseHandler {
 
     const mergedInput = {
       ...input,
+      queryToAddProjectExcludedRepositories,
+      queryToAddProjectExcludedAuthors,
       allowedIssueAuthors: normalizeAllowedIssueAuthors(
         input.allowedIssueAuthors,
       ),
@@ -753,6 +790,9 @@ export class HandleScheduledEventUseCaseHandler {
       projectRepository,
       issueRepository,
       issueAgentCommentWakeUseCase,
+      undefined,
+      statusTransitionRecorder,
+      statusTransitionSyncStateRepository,
     );
 
     const dashboardDataDir =
@@ -839,6 +879,9 @@ export class HandleScheduledEventUseCaseHandler {
       result = await handleScheduledEventUseCase.run({
         ...mergedInput,
         projectScope: this.projectScopeOf(configFilePath),
+        loadStatusTransitionGraphqlRateLimitFloor: () =>
+          loadPreparationWorkerSettings(fleetConfigFilePath)
+            .graphqlRateLimitFloor,
         afterIssuesFetched,
         allowedDependencyRepoNameWithOwner,
         llmModelNameByAgentName:

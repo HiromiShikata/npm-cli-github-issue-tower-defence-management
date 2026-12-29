@@ -12,6 +12,7 @@ import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -63,7 +64,10 @@ const harness = (args: {
     outputTokens: 1,
   }));
   const searchOpenTasksMentioning = jest.fn(
-    async (_repository: string, searchText: string) => {
+    async (
+      _repository: { taskRepository: string; projectUrl: string },
+      searchText: string,
+    ) => {
       if (searchText === args.candidateFailureSearchText)
         throw new Error('candidate search unavailable');
       return [];

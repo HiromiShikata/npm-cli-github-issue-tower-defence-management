@@ -42,12 +42,15 @@ const createHarness = (
       status: 200,
       headers: { 'content-type': 'video/mp4' },
     }),
+  cacheReadBytes?: { value: number },
 ) => {
   const listeners: Record<string, Listener> = {};
   const store = new Map<string, Response>(seeded);
   const stores = new Map<string, Map<string, Response>>([
     ['console-image-v1', store],
   ]);
+  const cacheBodies = new Map<string, Buffer>();
+  const countCacheReads = cacheReadBytes ?? null;
   const mockFetch = jest.fn(async () => networkResponse());
   const context = vm.createContext({
     self: {
@@ -63,20 +66,60 @@ const createHarness = (
         stores.set(name, cacheStore);
         return {
           put: jest.fn(async (request: unknown, response: Response) => {
-            cacheStore.set(
+            const key =
               typeof request === 'string'
                 ? request
-                : (request as { url: string }).url,
-              response,
-            );
+                : (request as { url: string }).url;
+            cacheStore.set(key, response);
+            countCacheReads !== null &&
+              cacheBodies.set(
+                key,
+                Buffer.from(await response.clone().arrayBuffer()),
+              );
           }),
-          match: jest.fn(async (request: unknown) =>
-            cacheStore.get(
+          match: jest.fn(async (request: unknown) => {
+            const key =
               typeof request === 'string'
                 ? request
-                : (request as { url: string }).url,
-            ),
-          ),
+                : (request as { url: string }).url;
+            const response = cacheStore.get(key);
+            const body = cacheBodies.get(key);
+            if (
+              response === undefined ||
+              body === undefined ||
+              countCacheReads === null
+            )
+              return response;
+            const bodyArrayBuffer = new ArrayBuffer(body.length);
+            new Uint8Array(bodyArrayBuffer).set(body);
+            const countedResponse = new UndiciResponse(bodyArrayBuffer, {
+              status: response.status,
+              headers: Object.fromEntries(response.headers.entries()),
+            });
+            Object.defineProperties(countedResponse, {
+              blob: {
+                value: async () => {
+                  countCacheReads.value += body.length;
+                  return new NodeBlob([bodyArrayBuffer], {
+                    type: response.headers.get('content-type') ?? '',
+                  });
+                },
+              },
+              arrayBuffer: {
+                value: async () => {
+                  countCacheReads.value += body.length;
+                  return bodyArrayBuffer.slice(0);
+                },
+              },
+              text: {
+                value: async () => {
+                  countCacheReads.value += body.length;
+                  return body.toString();
+                },
+              },
+            });
+            return countedResponse;
+          }),
           delete: jest.fn(async () => false),
           keys: jest.fn(async () =>
             [...cacheStore.keys()].map((url) => ({ url })),
@@ -234,5 +277,55 @@ describe('service worker media cache', () => {
 
     expect(respondWith).not.toHaveBeenCalled();
     expect(harness.store.size).toBe(0);
+  });
+
+  it('answers production-size cached video ranges without reading the full video', async () => {
+    const productionVideoBytes = fs.readFileSync(
+      path.join(__dirname, '../e2e/fixtures/production-size-cached-video.mp4'),
+    );
+    const cacheReadBytes = { value: 0 };
+    const harness = createHarness(
+      [],
+      () =>
+        new UndiciResponse(productionVideoBytes, {
+          status: 200,
+          headers: { 'content-type': 'video/mp4' },
+        }),
+      cacheReadBytes,
+    );
+
+    const seeded = await dispatchGet(harness, mediaProxyUrl, null);
+    await Promise.all(seeded.waitUntilSettled);
+    expect(seeded.response.status).toBe(200);
+    expect(harness.store.has(mediaCacheKey)).toBe(true);
+
+    const rangeStarts = [0, productionVideoBytes.length - 1024];
+    for (const rangeStart of rangeStarts) {
+      cacheReadBytes.value = 0;
+      const range = `bytes=${rangeStart}-`;
+      const ranged = await dispatchGet(harness, mediaProxyUrl, range);
+      const body = Buffer.from(await ranged.response.arrayBuffer());
+      const contentRange = ranged.response.headers.get('content-range');
+      const contentLength = ranged.response.headers.get('content-length');
+      const match = contentRange?.match(/^bytes (\d+)-(\d+)\/(\d+)$/);
+      expect(ranged.response.status).toBe(206);
+      expect(match).not.toBeNull();
+      expect(Number(match?.[1])).toBe(rangeStart);
+      expect(Number(match?.[2])).toBeLessThan(productionVideoBytes.length);
+      expect(Number(match?.[3])).toBe(productionVideoBytes.length);
+      expect(Number(contentLength)).toBe(body.length);
+      expect(body).toEqual(
+        productionVideoBytes.subarray(rangeStart, Number(match?.[2]) + 1),
+      );
+      console.log(
+        JSON.stringify({
+          range,
+          cacheReadBytes: cacheReadBytes.value,
+          contentRange,
+          contentLength,
+        }),
+      );
+      expect(cacheReadBytes.value).toBeLessThan(2 * 1024 * 1024);
+    }
   });
 });

@@ -97,7 +97,7 @@ describe('useConsoleResource with a stalled network', () => {
     }).toEqual({ isLoading: false, bodies: ['stored comment'] });
   });
 
-  it('does not flag the stored comments as unconfirmed while the network request is still pending', async () => {
+  it('flags the stored comments as unconfirmed while pending and clears when the network answers', async () => {
     const entries = installFakeCaches();
     entries.set(COMMENTS_KEY, JSON.stringify({ comments: [STORED_COMMENT] }));
     globalThis.fetch = stalledFetch() as unknown as typeof fetch;
@@ -114,7 +114,7 @@ describe('useConsoleResource with a stalled network', () => {
       error: result.current.error,
     }).toEqual({
       bodies: ['stored comment'],
-      isUnconfirmedCopy: false,
+      isUnconfirmedCopy: true,
       error: null,
     });
   });

@@ -25,6 +25,7 @@ import {
 } from '../lib/consoleInFlightRequests';
 import {
   enqueueConsoleItemDetailPrefetch,
+  listItemChangeSignature,
   warmStoredConsoleItemDetails,
 } from '../lib/consoleItemDetailPrefetch';
 import {
@@ -393,10 +394,14 @@ const prefetchChangedTabs = (
     const storedTab = stored.tabs[tab.name];
     if (storedTab === undefined) continue;
     const payload = buildConsoleTabPayload(storedTab);
-    if (changedTabs.includes(tab.name)) {
+    const parsed = parseSnapshotData(payload);
+    if (
+      changedTabs.includes(tab.name) &&
+      (parsed.items.length > 0 ||
+        parsed.stories.some((story) => story.items.length > 0))
+    ) {
       enqueueConsoleItemDetailPrefetch(payload, tab.name);
     }
-    const parsed = parseSnapshotData(payload);
     itemUrls.push(
       ...parsed.items.map((item) => item.url),
       ...parsed.stories.flatMap((story) => story.items.map((item) => item.url)),
@@ -406,6 +411,49 @@ const prefetchChangedTabs = (
     stored.pjcode,
     Array.from(new Set(itemUrls)),
   );
+};
+
+export const prefetchUpdatedItems = (
+  stored: ConsoleStoredLists,
+  previousSnapshots:
+    Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
+): void => {
+  for (const tab of CONSOLE_TABS) {
+    const storedTab = stored.tabs[tab.name];
+    if (storedTab === undefined) continue;
+    const previousSnapshot = previousSnapshots?.[tab.name];
+    if (previousSnapshot === undefined || previousSnapshot === null) continue;
+    const payload = buildConsoleTabPayload(storedTab);
+    const previousItems = new Map<string, ConsoleListItem>();
+    for (const item of previousSnapshot.items) {
+      previousItems.set(item.projectItemId, item);
+    }
+    for (const story of previousSnapshot.stories) {
+      for (const item of story.items) {
+        previousItems.set(item.projectItemId, item);
+      }
+    }
+    const parsedSnapshot = parseSnapshotData(payload);
+    const changedItems = [
+      ...parsedSnapshot.items,
+      ...parsedSnapshot.stories.flatMap((story) => story.items),
+    ].filter((item) => {
+      const previous = previousItems.get(item.projectItemId);
+      return (
+        previous === undefined ||
+        listItemChangeSignature(item as unknown as Record<string, unknown>) !==
+          listItemChangeSignature(
+            previous as unknown as Record<string, unknown>,
+          )
+      );
+    });
+    if (changedItems.length > 0) {
+      enqueueConsoleItemDetailPrefetch(
+        { ...payload, items: changedItems },
+        tab.name,
+      );
+    }
+  }
 };
 
 /**
@@ -433,6 +481,7 @@ export const useConsoleTabData = (
     Map<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>
   >(new Map());
   const publishedRevisions = useRef<Map<string, number>>(new Map());
+  const prefetchedRevisions = useRef<Map<string, number>>(new Map());
   const [visible, setVisible] = useState<ConsoleTabDataVisibleState>(() => ({
     pjcode,
     snapshots: emptySnapshots(),
@@ -526,6 +575,18 @@ export const useConsoleTabData = (
         activeTab: parseTabFromPath(window.location.pathname) ?? 'none',
       });
     };
+    const prefetchRevision = (
+      stored: ConsoleStoredLists,
+      changedTabs: string[],
+    ): void => {
+      if (
+        prefetchedRevisions.current.get(activeProjectCode) === stored.revision
+      ) {
+        return;
+      }
+      prefetchedRevisions.current.set(activeProjectCode, stored.revision);
+      prefetchChangedTabs(stored, changedTabs);
+    };
 
     const showCachedLists = async (): Promise<void> => {
       const stored = await (
@@ -554,9 +615,15 @@ export const useConsoleTabData = (
       }
     };
 
-    const syncFromServer = async (): Promise<void> => {
+    const syncFromServer = async (forceRefresh = false): Promise<void> => {
       try {
-        const applied = await refreshProjectListsOnce(activeProjectCode);
+        const previousSnapshots =
+          snapshotRegistry.current.get(activeProjectCode);
+        const previousRevision =
+          publishedRevisions.current.get(activeProjectCode);
+        const applied = await refreshProjectListsOnce(activeProjectCode, {
+          afterWrite: forceRefresh,
+        });
         if (cancelled) return;
         const outcome = publish(
           snapshotsFromStored(applied.stored, false),
@@ -568,7 +635,11 @@ export const useConsoleTabData = (
         setLastRefreshedAt(Date.now());
         writeConsoleLastRefreshAt(activeProjectCode, Date.now());
         setError(null);
-        prefetchChangedTabs(applied.stored, applied.changedTabs);
+        if (applied.changedTabs.length > 0) {
+          prefetchRevision(applied.stored, applied.changedTabs);
+        } else if (previousRevision !== applied.stored.revision) {
+          prefetchUpdatedItems(applied.stored, previousSnapshots);
+        }
         void refreshProjectDetailsOnce(activeProjectCode).catch(
           (cause: unknown) =>
             console.error('Failed to sync console details', cause),
@@ -591,13 +662,15 @@ export const useConsoleTabData = (
     void syncFromServer();
 
     const timer = setInterval(() => {
-      if (!cancelled) void syncFromServer();
+      if (!cancelled) void syncFromServer(true);
     }, CONSOLE_TAB_REFRESH_INTERVAL_MS);
     const onOnline = (): void => {
       if (!cancelled) void syncFromServer();
     };
     const onVisibilityChange = (): void => {
       if (!cancelled && document.visibilityState === 'visible') {
+        const previousSnapshots =
+          snapshotRegistry.current.get(activeProjectCode);
         if (isConsoleWebPushEnabled()) {
           void readStoredConsoleLists(activeProjectCode)
             .then((stored) => {
@@ -605,6 +678,7 @@ export const useConsoleTabData = (
               const publishedRevision =
                 publishedRevisions.current.get(activeProjectCode) ?? -1;
               if (stored.revision <= publishedRevision) return;
+              prefetchUpdatedItems(stored, previousSnapshots);
               rememberStoredConsoleLists(stored);
               publish(snapshotsFromStored(stored, true), stored.revision);
             })

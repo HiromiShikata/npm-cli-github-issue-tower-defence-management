@@ -26,6 +26,8 @@ export type MachineStatusFile = {
   disks?: MachineStatusDisk[];
   load: [number, number, number];
   cycleMinutes: number | null;
+  diskWaitProcessCount: number;
+  swapUsedPercent: number | null;
   lastFetchedAt: string | null;
   capturedAt: string;
 };
@@ -75,6 +77,8 @@ export const writeMachineStatus = async (
   const cpuPct = await hostMetricsRepository.readCpuUsedPercent();
   const diskPct = hostMetricsRepository.readDiskUsedPercent();
   const load = hostMetricsRepository.readLoadAverages();
+  const diskWaitProcessCount = hostMetricsRepository.readDiskWaitProcessCount();
+  const swapUsedPercent = hostMetricsRepository.readSwapUsedPercent();
 
   const configuredDisks = params.disks ?? [];
   const disks: MachineStatusDisk[] = configuredDisks.map((disk) => ({
@@ -102,6 +106,8 @@ export const writeMachineStatus = async (
     ...(disks.length > 0 ? { disks } : {}),
     load: [load.oneMinute, load.fiveMinute, load.fifteenMinute],
     cycleMinutes,
+    diskWaitProcessCount,
+    swapUsedPercent,
     lastFetchedAt: currentLastFetchedAt,
     capturedAt: (params.now ?? new Date()).toISOString(),
   };

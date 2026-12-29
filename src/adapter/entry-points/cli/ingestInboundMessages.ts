@@ -3,6 +3,7 @@ import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
 import { INBOUND_TRIAGE_CRITERIA_MAX_BYTES } from '../../../domain/services/inboundMessage/inboundTriage';
+import { domainOfAddress } from '../../../domain/services/inboundMessage/inboundCandidateSearchTerms';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
 import { parseInboundMessages } from '../../../domain/services/inboundMessage/inboundMessagesParse';
 import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
@@ -29,6 +30,7 @@ import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskR
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
 import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
+import { readInboundOwnMailboxDomains } from './inboundOperations';
 
 export type IngestInboundMessagesOptions = {
   configFilePath: string;
@@ -137,6 +139,7 @@ export const ingestInboundMessages = async (
   );
   const messages = parseInboundMessages(messagesDocument);
   const useCase = new ProcessInboundMessagesUseCase({
+    counterpartyKeyRules: config.counterpartyKeyRules,
     triageRepository: new ClaudeCliInboundTriageRepository(
       commandRunner,
       new OauthTokenSelectForTriage(tokenListJsonPath),
@@ -254,6 +257,10 @@ export const ingestInboundMessages = async (
             return { gmailPendingLabels: pending };
           });
         };
+  const mailboxDomain =
+    serveConfig === null || serveConfig === undefined
+      ? null
+      : domainOfAddress(serveConfig.gmail.mailboxAddress);
   const result = await useCase.execute({
     project,
     triageModel: config.triageModel,
@@ -262,6 +269,8 @@ export const ingestInboundMessages = async (
     reserveNewTask,
     releaseNewTaskReservation,
     onBeforeProcessedMark: recordOwedGmailLabels,
+    ownDomains: mailboxDomain === null ? [] : [mailboxDomain],
+    ownMailboxDomains: readInboundOwnMailboxDomains(options.configFilePath),
   });
   return {
     ...result,

@@ -12,6 +12,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -57,7 +58,7 @@ describe('ProcessInboundMessagesUseCase triage batches', () => {
     const taskRepository: InboundTaskRepository = {
       searchOpenTasksMentioning: async () => [],
       searchOpenTasksMentioningAny: async (
-        _repository: string,
+        _repository: { taskRepository: string; projectUrl: string },
         identifiers: string[],
       ) => {
         events.push(`search ${identifiers.join(',')}`);

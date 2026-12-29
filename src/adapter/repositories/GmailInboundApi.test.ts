@@ -536,6 +536,7 @@ describe('GmailInboundApi', () => {
       userId: 'me',
       id: 'thread-1',
       format: 'metadata',
+      metadataHeaders: ['To'],
     });
   });
 });

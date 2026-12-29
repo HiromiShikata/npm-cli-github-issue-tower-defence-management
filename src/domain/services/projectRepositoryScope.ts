@@ -99,3 +99,62 @@ export const issueAddableByProjectScope = (
   }
   return !listedByOtherProject(scope, repositoryKeyOf(issue));
 };
+
+const parseStringList = (
+  name: string,
+  value: unknown,
+  isValidEntry: (entry: unknown) => entry is string,
+  describeExpected: string,
+): string[] => {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    throw new Error(
+      `${name} must be a list of ${describeExpected}: ${JSON.stringify(value) ?? 'undefined'}`,
+    );
+  }
+  return value.map((entry) => {
+    if (!isValidEntry(entry)) {
+      throw new Error(
+        `${name} contains an invalid value ${String(entry)}; expected ${describeExpected}`,
+      );
+    }
+    return entry;
+  });
+};
+
+export const queryToAddProjectExcludedRepositoriesParse = (
+  value: unknown,
+): string[] =>
+  parseStringList(
+    'queryToAddProjectExcludedRepositories',
+    value,
+    (entry): entry is string =>
+      typeof entry === 'string' && isRepositoryListEntry(entry),
+    'owner/repo strings',
+  );
+
+export const queryToAddProjectExcludedAuthorsParse = (
+  value: unknown,
+): string[] =>
+  parseStringList(
+    'queryToAddProjectExcludedAuthors',
+    value,
+    (entry): entry is string =>
+      typeof entry === 'string' && /^\S+$/.test(entry),
+    'author login strings without whitespace',
+  );
+
+export const isExcludedFromQueryToAddProject = (
+  issue: { org: string; repo: string; author: string },
+  excluded: { repositories: string[]; authors: string[] },
+): boolean =>
+  excluded.repositories.some(
+    (entry) =>
+      entry.toLowerCase() ===
+      repositoryKeyOf({ owner: issue.org, repo: issue.repo }),
+  ) ||
+  excluded.authors.some(
+    (entry) => entry.toLowerCase() === issue.author.toLowerCase(),
+  );

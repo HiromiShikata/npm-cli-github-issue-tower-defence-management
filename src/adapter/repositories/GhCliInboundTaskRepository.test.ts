@@ -4,10 +4,13 @@ import type { LocalCommandRunner } from '../../domain/usecases/adapter-interface
 import type { InboundMessage } from '../../domain/entities/inboundMessage/InboundMessage';
 import { InboundSearchRateLimitError } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import {
+  inboundNewTaskBodyOf,
   inboundNewTaskTitleOf,
   inboundTaskCommentHeaderOf,
 } from '../../domain/services/inboundMessage/inboundTaskComment';
 import {
+  BOARD_RECENT_ITEMS_MAX_PAGES,
+  BOARD_OPEN_ITEMS_MAX_PAGES,
   GhCliInboundTaskRepository,
   RECENT_OPEN_ISSUE_WINDOW_MS,
   searchTermOf,
@@ -19,19 +22,61 @@ const noWaitGitHubSearchPacer = new GitHubSearchPacer({
   sleep: async () => undefined,
 });
 
+const emptyBoardPageStdout = JSON.stringify({
+  data: {
+    user: {
+      projectV2: {
+        items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+      },
+    },
+    organization: {
+      projectV2: {
+        items: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
+      },
+    },
+  },
+});
+
+const isBoardRecentItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const isBoardOpenItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') &&
+      arg.includes('is:issue is:open') &&
+      !arg.includes('InboundBoardRecentItems'),
+  );
+
+const boardEmptyResult = {
+  stdout: emptyBoardPageStdout,
+  stderr: '',
+  exitCode: 0,
+};
+
 const runnerReturning = (stdout: string, exitCode = 0, stderr = '') => {
-  const runCommand = jest.fn(async (_program: string, args: string[]) => ({
-    stdout: args.includes('search/issues')
-      ? stdout
-      : args.some(
-            (arg) =>
-              arg.startsWith('repos/') && arg.includes('/issues?state=open'),
-          )
-        ? '[]'
-        : stdout,
-    stderr,
-    exitCode,
-  }));
+  const runCommand = jest.fn(async (_program: string, args: string[]) =>
+    isBoardRecentItemsCall(args)
+      ? boardEmptyResult
+      : {
+          stdout: isBoardRecentItemsCall(args)
+            ? emptyBoardPageStdout
+            : args.includes('search/issues')
+              ? stdout
+              : args.some(
+                    (arg) =>
+                      arg.startsWith('repos/') &&
+                      arg.includes('/issues?state=open'),
+                  )
+                ? '[]'
+                : stdout,
+          stderr,
+          exitCode,
+        },
+  );
   const runner: LocalCommandRunner = {
     runCommand,
     spawnInteractive: () => undefined,
@@ -63,6 +108,8 @@ const repositorySearchRunner = (
   commentsByIssueNumber: Record<string, unknown[]> = {},
 ) =>
   jest.fn(async (_program: string, args: string[]) => {
+    if (isBoardRecentItemsCall(args))
+      return { stdout: emptyBoardPageStdout, stderr: '', exitCode: 0 };
     if (args.includes('graphql')) return noBodyEditsResponse;
     if (args.includes('search/issues'))
       return {
@@ -89,6 +136,7 @@ const repositorySearchRunner = (
 
 const pagedRepositorySearchRunner = (searchItemsByPage: unknown[][]) => {
   const runCommand = jest.fn(async (_program: string, args: string[]) => {
+    if (isBoardRecentItemsCall(args)) return boardEmptyResult;
     if (!args.includes('search/issues'))
       return { stdout: '[]', stderr: '', exitCode: 0 };
     const pageArgument = args.find((arg) => arg.startsWith('page='));
@@ -160,6 +208,45 @@ describe('GhCliInboundTaskRepository', () => {
     `Conversation id: ${inboundMessage.conversationId}`,
     `Subject: ${inboundMessage.subject}`,
   ].join('\n');
+
+  it.each([
+    {
+      name: 'returns true for a created task body',
+      body: inboundNewTaskBodyOf(inboundMessage),
+      expected: true,
+    },
+    {
+      name: 'returns false for a non-created body containing the header',
+      body: `Existing task note\n${inboundHeader}`,
+      expected: false,
+    },
+    {
+      name: 'returns false when the issue body is null',
+      body: null,
+      expected: false,
+    },
+  ])('$name', async ({ body, expected }) => {
+    const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (args.includes(`repos/example-org/example-tasks/issues/1`))
+        return {
+          stdout: JSON.stringify({ body }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+
+    await expect(
+      repository.issueCreatedFromInboundMessage?.(issueUrl, inboundMessage),
+    ).resolves.toBe(expected);
+  });
 
   it('finds an inbound record in an issue body or comment only when all header lines match', async () => {
     const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
@@ -416,7 +503,10 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       repository.searchOpenTasksRecordingSender(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         'sender@example.com',
       ),
     ).resolves.toEqual([
@@ -433,7 +523,7 @@ describe('GhCliInboundTaskRepository', () => {
       'GET',
       'search/issues',
       '-f',
-      'q=repo:example-org/example-tasks is:issue is:open "Sender: sender@example.com" in:body',
+      'q=project:example-org/7 is:issue is:open "Sender: sender@example.com" in:body',
       '-f',
       'sort=updated',
       '-f',
@@ -476,7 +566,10 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       repository.searchOpenTasksRecordingSender(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         'sender@example.com',
       ),
     ).resolves.toEqual([
@@ -494,7 +587,7 @@ describe('GhCliInboundTaskRepository', () => {
       'GET',
       'search/issues',
       '-f',
-      'q=repo:example-org/example-tasks is:issue is:open "Sender: sender@example.com" in:body',
+      'q=project:example-org/7 is:issue is:open "Sender: sender@example.com" in:body',
       '-f',
       'sort=updated',
       '-f',
@@ -510,7 +603,7 @@ describe('GhCliInboundTaskRepository', () => {
       'GET',
       'search/issues',
       '-f',
-      'q=repo:example-org/example-tasks is:issue is:open "Sender: sender@example.com" in:body',
+      'q=project:example-org/7 is:issue is:open "Sender: sender@example.com" in:body',
       '-f',
       'sort=updated',
       '-f',
@@ -541,7 +634,10 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       repository.searchOpenTasksRecordingSender(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         'sender@example.com',
       ),
     ).resolves.toHaveLength(1);
@@ -566,7 +662,10 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       repository.searchOpenTasksRecordingSender(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         'sender@example.com',
       ),
     ).rejects.toThrow(
@@ -616,6 +715,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('records a conversation when only a candidate comment has its exact record line', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -667,6 +767,7 @@ describe('GhCliInboundTaskRepository', () => {
     },
   ])('$name as a conversation record', async ({ body, comment, expected }) => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -727,6 +828,24 @@ describe('GhCliInboundTaskRepository', () => {
       expected: true,
     },
     {
+      name: 'records an agent-written sent-mail line with the Gmail thread id inline',
+      comment: [
+        'From: :robot: general (claude-opus-5-5)',
+        '',
+        '- メール: To=recipient@example.com、Cc=cc@example.com、件名=Re: synthetic subject、Gmail スレッド ID=thread-001、返信先 Message-ID=<synthetic@mail.example.com>',
+      ].join('\n'),
+      expected: true,
+    },
+    {
+      name: 'does not record an inline thread id on a line without a recipient',
+      comment: [
+        'From: :robot: general (claude-opus-5-5)',
+        '',
+        '- メール: 件名=Re: synthetic subject、Gmail スレッド ID=thread-001',
+      ].join('\n'),
+      expected: false,
+    },
+    {
       name: 'does not record an investigation sentence with a send row',
       comment: [
         'From: :robot: general (claude-opus-5-5)',
@@ -766,6 +885,7 @@ describe('GhCliInboundTaskRepository', () => {
     },
   ])('$name as a conversation record', async ({ comment, expected }) => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -817,6 +937,7 @@ describe('GhCliInboundTaskRepository', () => {
     },
   ])('$name', async ({ comment, expected }) => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -847,6 +968,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('does not record a conversation when neither body nor comments has its exact record line', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -923,12 +1045,18 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioning('o/r', 'thread-1');
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
     expect(tasks).toEqual([
       { issueUrl: 'https://github.com/o/r/issues/7', title: 'Task 7' },
     ]);
     expect(runCommand.mock.calls[0][1]).toContain(
-      'q=repo:o/r is:issue is:open "thread-1" in:body',
+      'q=project:o/7 is:issue is:open "thread-1" in:body',
     );
     expect(runCommand.mock.calls[0][1]).not.toContain('in:comments');
   });
@@ -947,7 +1075,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', 'thread-1'),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toHaveLength(10);
 
     const searchCalls = runCommand.mock.calls.filter(([, args]) =>
@@ -986,7 +1120,14 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioning('o/r', 'QZX', { limit: 1000 });
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'QZX',
+      { limit: 1000 },
+    );
 
     expect(tasks).toHaveLength(230);
     expect(tasks.map(({ issueUrl }) => issueUrl)).toEqual(
@@ -1016,10 +1157,17 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioning('o/r', '12345678', { includeComments: true });
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      '12345678',
+      { includeComments: true },
+    );
 
     expect(runCommand.mock.calls[0][1]).toContain(
-      'q=repo:o/r is:issue is:open "12345678" in:body,comments',
+      'q=project:o/7 is:issue is:open "12345678" in:body,comments',
     );
   });
 
@@ -1077,12 +1225,65 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioning('example/tasks', '12345678', {
-          includeComments: true,
-        }),
+        ).searchOpenTasksMentioning(
+          {
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
+          },
+          '12345678',
+          {
+            includeComments: true,
+          },
+        ),
       ).resolves.toEqual(expected);
     },
   );
+
+  it('attaches only the non-inbound comment bodies to each returned task when comment bodies are requested', async () => {
+    const runCommand = repositorySearchRunner(
+      [
+        {
+          html_url: 'https://github.com/example/tasks/issues/1',
+          title: 'Sample task',
+          state: 'open',
+          body: 'Task body mentions 株式会社見本鉄工',
+        },
+      ],
+      {
+        '1': [
+          {
+            body: 'Human note about 株式会社見本鉄工',
+            created_at: '2026-12-20T00:01:00Z',
+          },
+          {
+            body: ingestWrittenComment('09000000001'),
+            created_at: '2026-12-20T00:02:00Z',
+          },
+        ],
+      },
+    );
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        '株式会社',
+        { includeComments: true, includeCommentBodies: true },
+      ),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        issueUrl: 'https://github.com/example/tasks/issues/1',
+        commentBodies: ['Human note about 株式会社見本鉄工'],
+      }),
+    ]);
+  });
 
   it('returns a task when an inbound-written comment contains the caller phone number and inbound comments are included', async () => {
     const runCommand = repositorySearchRunner(
@@ -1110,10 +1311,17 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example/tasks', '09000000001', {
-        includeComments: true,
-        includeInboundWrittenComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        '09000000001',
+        {
+          includeComments: true,
+          includeInboundWrittenComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example/tasks/issues/1',
@@ -1151,10 +1359,17 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioning('example/tasks', '09000000001', {
-          includeComments: true,
-          includeInboundWrittenComments: true,
-        }),
+        ).searchOpenTasksMentioning(
+          {
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
+          },
+          '09000000001',
+          {
+            includeComments: true,
+            includeInboundWrittenComments: true,
+          },
+        ),
       ).resolves.toEqual([
         {
           issueUrl: 'https://github.com/example/tasks/issues/1',
@@ -1192,9 +1407,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example/tasks', '09000000001', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        '09000000001',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([]);
   });
 
@@ -1234,12 +1456,18 @@ describe('GhCliInboundTaskRepository', () => {
       );
       return useAnySearch
         ? repository.searchOpenTasksMentioningAny(
-            'example/tasks',
+            {
+              taskRepository: 'example/tasks',
+              projectUrl: 'https://github.com/users/example/projects/7',
+            },
             [identifier],
             options,
           )
         : repository.searchOpenTasksMentioning(
-            'example/tasks',
+            {
+              taskRepository: 'example/tasks',
+              projectUrl: 'https://github.com/users/example/projects/7',
+            },
             identifier,
             options,
           );
@@ -1295,7 +1523,14 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioning('o/r', 'PROJ-374', { includeTitle: true });
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'PROJ-374',
+      { includeTitle: true },
+    );
 
     expect(runCommand).toHaveBeenNthCalledWith(1, 'gh', [
       'api',
@@ -1303,7 +1538,7 @@ describe('GhCliInboundTaskRepository', () => {
       'GET',
       'search/issues',
       '-f',
-      'q=repo:o/r is:issue is:open "PROJ-374" in:title,body',
+      'q=project:o/7 is:issue is:open "PROJ-374" in:title,body',
       '-f',
       'sort=updated',
       '-f',
@@ -1314,20 +1549,24 @@ describe('GhCliInboundTaskRepository', () => {
   });
 
   it('returns a recent open task whose title contains the term', async () => {
-    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
-      stdout: args.includes('search/issues')
-        ? JSON.stringify({ total_count: 0, items: [] })
-        : JSON.stringify([
-            {
-              html_url: 'https://github.com/o/r/issues/374',
-              title: 'PROJ-374 sample task',
-              state: 'open',
-              body: 'sample body',
-            },
-          ]),
-      stderr: '',
-      exitCode: 0,
-    }));
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      isBoardRecentItemsCall(args)
+        ? boardEmptyResult
+        : {
+            stdout: args.includes('search/issues')
+              ? JSON.stringify({ total_count: 0, items: [] })
+              : JSON.stringify([
+                  {
+                    html_url: 'https://github.com/o/r/issues/374',
+                    title: 'PROJ-374 sample task',
+                    state: 'open',
+                    body: 'sample body',
+                  },
+                ]),
+            stderr: '',
+            exitCode: 0,
+          },
+    );
 
     await expect(
       new GhCliInboundTaskRepository(
@@ -1335,7 +1574,14 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', 'PROJ-374', { includeTitle: true }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'PROJ-374',
+        { includeTitle: true },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/374',
@@ -1424,11 +1670,18 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioning('example/tasks', term, {
-          includeTitle: true,
-          includeComments: true,
-          matchAsCounterpartyName: true,
-        }),
+        ).searchOpenTasksMentioning(
+          {
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
+          },
+          term,
+          {
+            includeTitle: true,
+            includeComments: true,
+            matchAsCounterpartyName: true,
+          },
+        ),
       ).resolves.toEqual(
         expected
           ? [
@@ -1519,16 +1772,22 @@ describe('GhCliInboundTaskRepository', () => {
       expected: [],
     },
   ])('$name', async ({ searchItems, recentItems, expected }) => {
-    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
-      stdout: args.includes('search/issues')
-        ? JSON.stringify({
-            total_count: searchItems.length,
-            items: searchItems,
-          })
-        : JSON.stringify(recentItems),
-      stderr: '',
-      exitCode: 0,
-    }));
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      isBoardRecentItemsCall(args)
+        ? boardEmptyResult
+        : {
+            stdout: isBoardRecentItemsCall(args)
+              ? emptyBoardPageStdout
+              : args.includes('search/issues')
+                ? JSON.stringify({
+                    total_count: searchItems.length,
+                    items: searchItems,
+                  })
+                : JSON.stringify(recentItems),
+            stderr: '',
+            exitCode: 0,
+          },
+    );
     const repository = new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
       assigneeLogin,
@@ -1536,7 +1795,13 @@ describe('GhCliInboundTaskRepository', () => {
       noWaitGitHubSearchPacer,
     );
     await expect(
-      repository.searchOpenTasksMentioning('o/r', 'thread-1'),
+      repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual(expected);
   });
 
@@ -1550,7 +1815,13 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       clock,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioning('o/r', 'thread-1');
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
     expect(runCommand.mock.calls[1]).toEqual([
       'gh',
       [
@@ -1561,6 +1832,533 @@ describe('GhCliInboundTaskRepository', () => {
     expect(
       new Date(clock().getTime() - RECENT_OPEN_ISSUE_WINDOW_MS).toISOString(),
     ).toBe('2026-12-19T14:50:00.000Z');
+  });
+
+  const boardPageResult = (
+    nodes: unknown[],
+    pageInfo: { hasNextPage: boolean; endCursor: string | null } = {
+      hasNextPage: false,
+      endCursor: null,
+    },
+    ownerField: 'user' | 'organization' = 'user',
+  ) => ({
+    stdout: JSON.stringify({
+      data: { [ownerField]: { projectV2: { items: { pageInfo, nodes } } } },
+    }),
+    stderr: '',
+    exitCode: 0,
+  });
+
+  const boardIssueNode = (issue: {
+    url: string;
+    title: string;
+    body: string | null;
+    state: string;
+    updatedAt: string;
+  }) => ({
+    content: {
+      __typename: 'Issue',
+      url: issue.url,
+      title: issue.title,
+      body: issue.body,
+      state: issue.state,
+      createdAt: issue.updatedAt,
+      updatedAt: issue.updatedAt,
+    },
+  });
+
+  it('returns an open board issue in another repository that the search index has not returned yet', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args))
+        return boardPageResult([
+          boardIssueNode({
+            url: 'https://github.com/example-org/other-repo/issues/31',
+            title: 'Other repository task',
+            body: 'thread-1 request',
+            state: 'OPEN',
+            updatedAt: '2026-12-19T14:59:00Z',
+          }),
+        ]);
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        () => new Date('2026-12-19T15:00:00Z'),
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example-org/other-repo/issues/31',
+        title: 'Other repository task',
+        body: 'thread-1 request',
+        summary: 'thread-1 request',
+      },
+    ]);
+  });
+
+  it('keeps only open issues updated inside the recent window from the board listing', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args))
+        return boardPageResult([
+          boardIssueNode({
+            url: 'https://github.com/example-org/other-repo/issues/41',
+            title: 'Closed task',
+            body: 'thread-1 closed',
+            state: 'CLOSED',
+            updatedAt: '2026-12-19T14:59:00Z',
+          }),
+          boardIssueNode({
+            url: 'https://github.com/example-org/other-repo/issues/42',
+            title: 'Stale task',
+            body: 'thread-1 stale',
+            state: 'OPEN',
+            updatedAt: '2026-12-19T14:49:59Z',
+          }),
+          {
+            content: {
+              __typename: 'PullRequest',
+              url: 'https://github.com/example-org/other-repo/pull/43',
+              title: 'Pull request',
+              body: 'thread-1 pull request',
+              state: 'OPEN',
+              createdAt: '2026-12-19T14:59:00Z',
+              updatedAt: '2026-12-19T14:59:00Z',
+            },
+          },
+          { content: null },
+          boardIssueNode({
+            url: 'https://github.com/example-org/other-repo/issues/44',
+            title: 'Open task',
+            body: 'thread-1 open',
+            state: 'OPEN',
+            updatedAt: '2026-12-19T14:50:00Z',
+          }),
+        ]);
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        () => new Date('2026-12-19T15:00:00Z'),
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example-org/other-repo/issues/44',
+        title: 'Open task',
+        body: 'thread-1 open',
+        summary: 'thread-1 open',
+      },
+    ]);
+  });
+
+  it('follows the board cursor until the last page of recent items', async () => {
+    const boardCalls: string[][] = [];
+    const boardIssue = (issueNumber: number) =>
+      boardIssueNode({
+        url: `https://github.com/example-org/other-repo/issues/${issueNumber}`,
+        title: `Board task ${issueNumber}`,
+        body: 'thread-1 page',
+        state: 'OPEN',
+        updatedAt: '2026-12-19T14:59:00Z',
+      });
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) {
+        boardCalls.push(args);
+        return args.includes('after=cursor-1')
+          ? boardPageResult([boardIssue(52)])
+          : boardPageResult([boardIssue(51)], {
+              hasNextPage: true,
+              endCursor: 'cursor-1',
+            });
+      }
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        () => new Date('2026-12-19T15:00:00Z'),
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
+    ).resolves.toEqual([
+      {
+        issueUrl: 'https://github.com/example-org/other-repo/issues/51',
+        title: 'Board task 51',
+        body: 'thread-1 page',
+        summary: 'thread-1 page',
+      },
+      {
+        issueUrl: 'https://github.com/example-org/other-repo/issues/52',
+        title: 'Board task 52',
+        body: 'thread-1 page',
+        summary: 'thread-1 page',
+      },
+    ]);
+    expect(boardCalls).toHaveLength(2);
+    expect(boardCalls[1]).toContain('after=cursor-1');
+  });
+
+  it('fails instead of truncating when the board has more recent-item pages than the limit', async () => {
+    const boardCalls: string[][] = [];
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) {
+        boardCalls.push(args);
+        return boardPageResult([], { hasNextPage: true, endCursor: 'next' });
+      }
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        () => new Date('2026-12-19T15:00:00Z'),
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
+    ).rejects.toThrow(
+      `more than ${BOARD_RECENT_ITEMS_MAX_PAGES} pages of items`,
+    );
+    expect(boardCalls).toHaveLength(BOARD_RECENT_ITEMS_MAX_PAGES);
+  });
+
+  it('queries the organization root and the window date for an organization board', async () => {
+    const boardCalls: string[][] = [];
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) {
+        boardCalls.push(args);
+        return boardPageResult([], undefined, 'organization');
+      }
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    await new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+      () => new Date('2026-12-19T15:00:00Z'),
+      noWaitGitHubSearchPacer,
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/orgs/example-org/projects/7',
+      },
+      'thread-1',
+    );
+    expect(boardCalls).toHaveLength(1);
+    expect(boardCalls[0]).toEqual(
+      expect.arrayContaining([
+        'owner=example-org',
+        'number=7',
+        'searchQuery=is:issue is:open updated:>=2026-12-19',
+      ]),
+    );
+    expect(
+      boardCalls[0].some(
+        (arg) =>
+          arg.startsWith('query=') &&
+          arg.includes('organization(login: $owner)'),
+      ),
+    ).toBe(true);
+  });
+
+  it('throws a plain error when the board listing command fails without a rate limit', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args))
+        return {
+          stdout: '',
+          stderr: 'gh: Could not resolve to a User (HTTP 404)',
+          exitCode: 1,
+        };
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const error = await new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+      () => new Date('2026-12-19T15:00:00Z'),
+      noWaitGitHubSearchPacer,
+    )
+      .searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      )
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(InboundSearchRateLimitError);
+    expect(String(error)).toContain('Could not resolve to a User');
+  });
+
+  it('throws an inbound search rate-limit error when the board listing is rate limited', async () => {
+    const boardRateLimitStderr =
+      'gh wrapper: GitHub REST core quota has 0 left; refusing until 2026-12-19T16:00:00Z. Wait until then.';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args))
+        return { stdout: '', stderr: boardRateLimitStderr, exitCode: 1 };
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const error = await new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      assigneeLogin,
+      () => new Date('2026-12-19T15:00:00Z'),
+      noWaitGitHubSearchPacer,
+    )
+      .searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      )
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(InboundSearchRateLimitError);
+    expect(error).toMatchObject({
+      resetAtEpochSeconds: Date.parse('2026-12-19T16:00:00Z') / 1000,
+    });
+  });
+
+  it('throws when the board response does not have the expected shape', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args))
+        return { stdout: '{"data":{"user":null}}', stderr: '', exitCode: 0 };
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({ total_count: 0, items: [] }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        () => new Date('2026-12-19T15:00:00Z'),
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
+    ).rejects.toThrow('project board response has an unexpected shape at user');
+  });
+
+  describe('listOpenBoardTasks', () => {
+    const openBoardPageResult = (
+      nodes: unknown[],
+      pageInfo: { hasNextPage: boolean; endCursor: string | null } = {
+        hasNextPage: false,
+        endCursor: null,
+      },
+      ownerField: 'user' | 'organization' = 'user',
+    ) => ({
+      stdout: JSON.stringify({
+        data: {
+          [ownerField]: {
+            projectV2: { items: { pageInfo, nodes } },
+          },
+        },
+      }),
+      stderr: '',
+      exitCode: 0,
+    });
+
+    const openBoardIssueNode = (issue: {
+      url: string;
+      title: string;
+      body: string | null;
+      comments: { totalCount: number; nodes: { body: string }[] };
+    }) => ({
+      content: {
+        __typename: 'Issue',
+        url: issue.url,
+        title: issue.title,
+        body: issue.body,
+        state: 'OPEN',
+        updatedAt: '2026-12-19T14:59:00Z',
+        comments: issue.comments,
+      },
+    });
+
+    it('paginates every open board issue and returns non-inbound comment bodies', async () => {
+      const boardCalls: string[][] = [];
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardOpenItemsCall(args)) {
+          boardCalls.push(args);
+          return args.includes('after=cursor-1')
+            ? openBoardPageResult([
+                openBoardIssueNode({
+                  url: 'https://github.com/example-org/other-repo/issues/52',
+                  title: 'Second board task',
+                  body: 'body two',
+                  comments: {
+                    totalCount: 1,
+                    nodes: [{ body: 'ordinary comment' }],
+                  },
+                }),
+              ])
+            : openBoardPageResult(
+                [
+                  openBoardIssueNode({
+                    url: 'https://github.com/example-org/other-repo/issues/51',
+                    title: 'First board task',
+                    body: 'body one',
+                    comments: {
+                      totalCount: 3,
+                      nodes: [
+                        { body: 'ordinary comment' },
+                        {
+                          body: `${inboundHeader}\n\nInbound message body`,
+                        },
+                      ],
+                    },
+                  }),
+                ],
+                { hasNextPage: true, endCursor: 'cursor-1' },
+              );
+        }
+        if (args.some((arg) => arg.endsWith('/comments')))
+          return {
+            stdout: JSON.stringify([
+              { body: 'ordinary comment', created_at: '2026-12-19T00:00:00Z' },
+              {
+                body: `${inboundHeader}\n\nInbound message body`,
+                created_at: '2026-12-19T00:01:00Z',
+              },
+              { body: 'overflow comment', created_at: '2026-12-19T00:02:00Z' },
+            ]),
+            stderr: '',
+            exitCode: 0,
+          };
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+          undefined,
+          noWaitGitHubSearchPacer,
+        ).listOpenBoardTasks({
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        }),
+      ).resolves.toEqual([
+        {
+          issueUrl: 'https://github.com/example-org/other-repo/issues/51',
+          title: 'First board task',
+          body: 'body one',
+          commentBodies: ['ordinary comment', 'overflow comment'],
+        },
+        {
+          issueUrl: 'https://github.com/example-org/other-repo/issues/52',
+          title: 'Second board task',
+          body: 'body two',
+          commentBodies: ['ordinary comment'],
+        },
+      ]);
+      expect(boardCalls).toHaveLength(2);
+      expect(boardCalls[1]).toContain('after=cursor-1');
+    });
+
+    it('fails instead of truncating when the open board has too many pages', async () => {
+      const boardCalls: string[][] = [];
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardOpenItemsCall(args)) {
+          boardCalls.push(args);
+          return openBoardPageResult([], {
+            hasNextPage: true,
+            endCursor: 'next',
+          });
+        }
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+          undefined,
+          noWaitGitHubSearchPacer,
+        ).listOpenBoardTasks({
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        }),
+      ).rejects.toThrow(
+        `more than ${BOARD_OPEN_ITEMS_MAX_PAGES} pages of items`,
+      );
+      expect(boardCalls).toHaveLength(BOARD_OPEN_ITEMS_MAX_PAGES);
+    });
   });
 
   it('returns null when the exact-title issue is closed', async () => {
@@ -1674,7 +2472,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', 'thread-1'),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/8',
@@ -1715,7 +2519,13 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioning('o/r', 'thread-1');
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
     expect(result[0]?.summary).toBe(
       '- Deliver the synthetic report to Example Counterparty by 2026-12-31',
     );
@@ -1793,7 +2603,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', 'thread-1');
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      );
       expect({ name, summary: result[0]?.summary }).toEqual({
         name,
         summary: expectedSummary,
@@ -1815,7 +2631,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', 'x'),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'x',
+      ),
     ).resolves.toEqual(
       items.map(({ html_url: issueUrl, title }) => ({ issueUrl, title })),
     );
@@ -1840,21 +2662,35 @@ describe('GhCliInboundTaskRepository', () => {
     );
 
     await expect(
-      repository.searchOpenTasksMentioning('o/r', 'Atlas', {
-        includeTitle: true,
-        limit: 100,
-      }),
+      repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'Atlas',
+        {
+          includeTitle: true,
+          limit: 100,
+        },
+      ),
     ).resolves.toHaveLength(25);
     expect(runCommand.mock.calls[0][1]).toEqual(
       expect.arrayContaining(['sort=updated', 'order=desc', 'per_page=100']),
     );
 
     await expect(
-      repository.searchOpenTasksMentioning('o/r', 'Atlas', {
-        includeTitle: true,
-      }),
+      repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'Atlas',
+        {
+          includeTitle: true,
+        },
+      ),
     ).resolves.toHaveLength(10);
-    expect(runCommand.mock.calls[2][1]).toEqual(
+    expect(runCommand.mock.calls[3][1]).toEqual(
       expect.arrayContaining(['sort=updated', 'order=desc', 'per_page=10']),
     );
   });
@@ -1867,7 +2703,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', '  '),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        '  ',
+      ),
     ).toEqual([]);
     expect(runCommand).not.toHaveBeenCalled();
   });
@@ -1880,7 +2722,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksRecordingConversation('o/r', '  \r\n'),
+      ).searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        '  \r\n',
+      ),
     ).resolves.toEqual([]);
     expect(runCommand).not.toHaveBeenCalled();
   });
@@ -1921,7 +2769,10 @@ describe('GhCliInboundTaskRepository', () => {
           undefined,
           noWaitGitHubSearchPacer,
         ).searchOpenTasksRecordingConversation(
-          'example/tasks',
+          {
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
+          },
           'spaces/AAA/threads/T1',
         ),
       ).resolves.toEqual(expected);
@@ -1937,6 +2788,7 @@ describe('GhCliInboundTaskRepository', () => {
     const bodyWithoutRecord =
       'Conversation id: thread-1X\nquoted Conversation id: thread-1';
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (
         args.some((arg) =>
           /^repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/.test(arg),
@@ -1984,7 +2836,13 @@ describe('GhCliInboundTaskRepository', () => {
       noWaitGitHubSearchPacer,
     );
     await expect(
-      repository.searchOpenTasksRecordingConversation('o/r', 'thread-1'),
+      repository.searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/1',
@@ -1999,7 +2857,7 @@ describe('GhCliInboundTaskRepository', () => {
       'GET',
       'search/issues',
       '-f',
-      'q=repo:o/r is:issue is:open "thread-1" in:body',
+      'q=project:o/7 is:issue is:open "thread-1" in:body',
       '-f',
       'sort=updated',
       '-f',
@@ -2007,7 +2865,7 @@ describe('GhCliInboundTaskRepository', () => {
       '-f',
       'per_page=100',
     ]);
-    expect(runCommand).toHaveBeenCalledTimes(4);
+    expect(runCommand).toHaveBeenCalledTimes(5);
   });
 
   it('returns the task with the earliest mention of a sent message id', async () => {
@@ -2043,6 +2901,7 @@ describe('GhCliInboundTaskRepository', () => {
       ],
     };
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('graphql')) return noBodyEditsResponse;
       if (args.includes('search/issues')) {
         return {
@@ -2075,9 +2934,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
-        { sentMessageId, sentAtIso: '2026-12-18T15:00:00Z' },
-      ]),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        [{ sentMessageId, sentAtIso: '2026-12-18T15:00:00Z' }],
+      ),
     ).resolves.toEqual([
       {
         issueUrl: searchItems[0].html_url,
@@ -2148,9 +3011,13 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioningSentMessages('example/tasks', [
-          { sentMessageId, sentAtIso: '2026-12-19T00:00:00Z' },
-        ]),
+        ).searchOpenTasksMentioningSentMessages(
+          {
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
+          },
+          [{ sentMessageId, sentAtIso: '2026-12-19T00:00:00Z' }],
+        ),
       ).resolves.toEqual(expected);
     },
   );
@@ -2224,7 +3091,10 @@ describe('GhCliInboundTaskRepository', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningConversationAfterSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         threadId,
         sentMessages,
       ),
@@ -2261,7 +3131,10 @@ describe('GhCliInboundTaskRepository', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningConversationAfterSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         '   ',
         sentMessages,
       ),
@@ -2275,6 +3148,7 @@ describe('GhCliInboundTaskRepository', () => {
     const currentBody = 'Current body no longer records the thread';
     const issueUrl = 'https://github.com/example/tasks/issues/5';
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues'))
         return {
           stdout: JSON.stringify({
@@ -2312,7 +3186,10 @@ describe('GhCliInboundTaskRepository', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningConversationAfterSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         threadId,
         [
           {
@@ -2357,7 +3234,10 @@ describe('GhCliInboundTaskRepository', () => {
       mentionExcerpts?: string[];
     }> =
       await repository.searchOpenTasksMentioningConversationAfterSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         threadId,
         [{ sentMessageId, sentAtIso: '2026-12-20T00:00:00Z' }],
       );
@@ -2368,7 +3248,10 @@ describe('GhCliInboundTaskRepository', () => {
       title: string;
       mentionExcerpts?: string[];
     }> = await repository.searchOpenTasksMentioningSentMessages(
-      'example/tasks',
+      {
+        taskRepository: 'example/tasks',
+        projectUrl: 'https://github.com/users/example/projects/7',
+      },
       [{ sentMessageId, sentAtIso: '2026-12-20T00:00:00Z' }],
     );
     expect(sentMessageTasks).toHaveLength(1);
@@ -2382,6 +3265,7 @@ describe('GhCliInboundTaskRepository', () => {
     const sentMessageId = 'a1b2c3d4e5f60001';
     const body = 'sample body PROJECTA-374 sample tail';
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('graphql')) return noBodyEditsResponse;
       if (args.includes('search/issues')) {
         return {
@@ -2419,9 +3303,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('o/r', [
-        { sentMessageId, sentAtIso: '2026-12-18T15:00:00Z' },
-      ]),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        [{ sentMessageId, sentAtIso: '2026-12-18T15:00:00Z' }],
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/7',
@@ -2453,7 +3341,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('o/r', 'PROJECTA-374'),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'PROJECTA-374',
+      ),
     ).resolves.toEqual([
       expect.objectContaining({
         issueUrl: 'https://github.com/o/r/issues/374',
@@ -2539,6 +3433,7 @@ describe('GhCliInboundTaskRepository', () => {
   ])('$name', async ({ searchItems, commentsByIssueNumber, expected }) => {
     const commentsOfIssue: Record<string, unknown[]> = commentsByIssueNumber;
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues'))
         return {
           stdout: JSON.stringify({
@@ -2576,12 +3471,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: 'a1b2c3d4e5f60001',
-          sentAtIso: '2026-12-18T15:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: 'a1b2c3d4e5f60001',
+            sentAtIso: '2026-12-18T15:00:00Z',
+          },
+        ],
+      ),
     ).resolves.toEqual(expected);
   });
 
@@ -2620,6 +3521,7 @@ describe('GhCliInboundTaskRepository', () => {
       ],
     };
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('graphql')) return noBodyEditsResponse;
       if (args.includes('search/issues'))
         return {
@@ -2647,10 +3549,22 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioningSentMessages('example/tasks', [
-      { sentMessageId: 'a1b2c3d4e5f60001', sentAtIso: '2026-12-18T15:00:00Z' },
-      { sentMessageId: 'a1b2c3d4e5f60002', sentAtIso: '2026-12-18T15:00:00Z' },
-    ]);
+    ).searchOpenTasksMentioningSentMessages(
+      {
+        taskRepository: 'example/tasks',
+        projectUrl: 'https://github.com/users/example/projects/7',
+      },
+      [
+        {
+          sentMessageId: 'a1b2c3d4e5f60001',
+          sentAtIso: '2026-12-18T15:00:00Z',
+        },
+        {
+          sentMessageId: 'a1b2c3d4e5f60002',
+          sentAtIso: '2026-12-18T15:00:00Z',
+        },
+      ],
+    );
 
     expect(result).toEqual(
       expect.arrayContaining([
@@ -2691,35 +3605,37 @@ describe('GhCliInboundTaskRepository', () => {
     'returns an issue for the free-form mention %s',
     async (commentBody, sentMessageId) => {
       const runCommand = jest.fn(async (_program: string, args: string[]) =>
-        args.includes('graphql')
-          ? noBodyEditsResponse
-          : args.includes('search/issues')
-            ? {
-                stdout: JSON.stringify({
-                  total_count: 1,
-                  items: [
+        isBoardRecentItemsCall(args)
+          ? boardEmptyResult
+          : args.includes('graphql')
+            ? noBodyEditsResponse
+            : args.includes('search/issues')
+              ? {
+                  stdout: JSON.stringify({
+                    total_count: 1,
+                    items: [
+                      {
+                        html_url: 'https://github.com/o/r/issues/40',
+                        title: 'Free-form mention',
+                        state: 'open',
+                        body: 'No sent message id in body',
+                        created_at: '2026-12-19T00:00:00Z',
+                      },
+                    ],
+                  }),
+                  stderr: '',
+                  exitCode: 0,
+                }
+              : {
+                  stdout: JSON.stringify([
                     {
-                      html_url: 'https://github.com/o/r/issues/40',
-                      title: 'Free-form mention',
-                      state: 'open',
-                      body: 'No sent message id in body',
-                      created_at: '2026-12-19T00:00:00Z',
+                      body: commentBody,
+                      created_at: '2026-12-19T00:01:00Z',
                     },
-                  ],
-                }),
-                stderr: '',
-                exitCode: 0,
-              }
-            : {
-                stdout: JSON.stringify([
-                  {
-                    body: commentBody,
-                    created_at: '2026-12-19T00:01:00Z',
-                  },
-                ]),
-                stderr: '',
-                exitCode: 0,
-              },
+                  ]),
+                  stderr: '',
+                  exitCode: 0,
+                },
       );
       await expect(
         new GhCliInboundTaskRepository(
@@ -2727,9 +3643,13 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioningSentMessages('o/r', [
-          { sentMessageId, sentAtIso: '2026-12-19T00:00:00Z' },
-        ]),
+        ).searchOpenTasksMentioningSentMessages(
+          {
+            taskRepository: 'o/r',
+            projectUrl: 'https://github.com/users/o/projects/7',
+          },
+          [{ sentMessageId, sentAtIso: '2026-12-19T00:00:00Z' }],
+        ),
       ).resolves.toEqual([
         {
           issueUrl: 'https://github.com/o/r/issues/40',
@@ -2765,24 +3685,26 @@ describe('GhCliInboundTaskRepository', () => {
     },
   ])('$name', async ({ item, expected }) => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('graphql')
-        ? noBodyEditsResponse
-        : args.includes('search/issues')
-          ? {
-              stdout: JSON.stringify({ total_count: 1, items: [item] }),
-              stderr: '',
-              exitCode: 0,
-            }
-          : {
-              stdout: JSON.stringify([
-                {
-                  body: 'a1b2c3d4e5f60001',
-                  created_at: '2026-12-20T00:03:00Z',
-                },
-              ]),
-              stderr: '',
-              exitCode: 0,
-            },
+      isBoardRecentItemsCall(args)
+        ? boardEmptyResult
+        : args.includes('graphql')
+          ? noBodyEditsResponse
+          : args.includes('search/issues')
+            ? {
+                stdout: JSON.stringify({ total_count: 1, items: [item] }),
+                stderr: '',
+                exitCode: 0,
+              }
+            : {
+                stdout: JSON.stringify([
+                  {
+                    body: 'a1b2c3d4e5f60001',
+                    created_at: '2026-12-20T00:03:00Z',
+                  },
+                ]),
+                stderr: '',
+                exitCode: 0,
+              },
     );
     await expect(
       new GhCliInboundTaskRepository(
@@ -2790,49 +3712,57 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: 'a1b2c3d4e5f60001',
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: 'a1b2c3d4e5f60001',
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).resolves.toEqual(expected);
   });
 
   it('returns a body mention created within the window', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('graphql')
-        ? noBodyEditsResponse
-        : args.includes('search/issues')
-          ? {
-              stdout: JSON.stringify({
-                total_count: 1,
-                items: [
-                  {
-                    html_url: 'https://github.com/example/tasks/issues/106',
-                    title: 'Body recorder',
-                    state: 'open',
-                    body: 'a1b2c3d4e5f60001',
-                    created_at: '2026-12-20T00:03:00Z',
-                  },
-                ],
-              }),
-              stderr: '',
-              exitCode: 0,
-            }
-          : args.includes('graphql')
+      isBoardRecentItemsCall(args)
+        ? boardEmptyResult
+        : args.includes('graphql')
+          ? noBodyEditsResponse
+          : args.includes('search/issues')
             ? {
                 stdout: JSON.stringify({
-                  data: {
-                    repository: {
-                      issue: { userContentEdits: { totalCount: 0 } },
+                  total_count: 1,
+                  items: [
+                    {
+                      html_url: 'https://github.com/example/tasks/issues/106',
+                      title: 'Body recorder',
+                      state: 'open',
+                      body: 'a1b2c3d4e5f60001',
+                      created_at: '2026-12-20T00:03:00Z',
                     },
-                  },
+                  ],
                 }),
                 stderr: '',
                 exitCode: 0,
               }
-            : { stdout: '[]', stderr: '', exitCode: 0 },
+            : args.includes('graphql')
+              ? {
+                  stdout: JSON.stringify({
+                    data: {
+                      repository: {
+                        issue: { userContentEdits: { totalCount: 0 } },
+                      },
+                    },
+                  }),
+                  stderr: '',
+                  exitCode: 0,
+                }
+              : { stdout: '[]', stderr: '', exitCode: 0 },
     );
     await expect(
       new GhCliInboundTaskRepository(
@@ -2840,12 +3770,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: 'a1b2c3d4e5f60001',
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: 'a1b2c3d4e5f60001',
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example/tasks/issues/106',
@@ -3174,6 +4110,7 @@ describe('GhCliInboundTaskRepository', () => {
     async ({ currentBody, pages, expectedIssueUrls }) => {
       let graphqlCallCount = 0;
       const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.includes('search/issues'))
           return bodyRecorderSearchResponse(currentBody);
         if (args[0] === 'api' && args.includes('graphql')) {
@@ -3192,12 +4129,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: snapshotSentId,
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]);
+        [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      );
       expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
     },
   );
@@ -3296,6 +4239,7 @@ describe('GhCliInboundTaskRepository', () => {
       try {
         let graphqlCallCount = 0;
         const runCommand = jest.fn(async (_program: string, args: string[]) => {
+          if (isBoardRecentItemsCall(args)) return boardEmptyResult;
           if (args.includes('search/issues'))
             return bodyRecorderSearchResponse(currentBody);
           if (args[0] === 'api' && args.includes('graphql')) {
@@ -3314,12 +4258,18 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        ).searchOpenTasksMentioningSentMessages(
           {
-            sentMessageId: snapshotSentId,
-            sentAtIso: '2026-12-20T00:00:00Z',
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
           },
-        ]);
+          [
+            {
+              sentMessageId: snapshotSentId,
+              sentAtIso: '2026-12-20T00:00:00Z',
+            },
+          ],
+        );
 
         expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
         if (expectedWarning === null)
@@ -3414,6 +4364,7 @@ describe('GhCliInboundTaskRepository', () => {
       try {
         let graphqlCallCount = 0;
         const runCommand = jest.fn(async (_program: string, args: string[]) => {
+          if (isBoardRecentItemsCall(args)) return boardEmptyResult;
           if (args.includes('search/issues'))
             return bodyRecorderSearchResponse(currentBody);
           if (args[0] === 'api' && args.includes('graphql')) {
@@ -3432,12 +4383,18 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioningSentMessages('example/tasks', [
+        ).searchOpenTasksMentioningSentMessages(
           {
-            sentMessageId: snapshotSentId,
-            sentAtIso: '2026-12-20T00:00:00Z',
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
           },
-        ]);
+          [
+            {
+              sentMessageId: snapshotSentId,
+              sentAtIso: '2026-12-20T00:00:00Z',
+            },
+          ],
+        );
 
         expect(tasks.map((task) => task.issueUrl)).toEqual(expectedIssueUrls);
         expect(consoleWarnSpy.mock.calls).toEqual(
@@ -3451,6 +4408,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('uses the current body when userContentEdits is null', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues'))
         return bodyRecorderSearchResponse(idInBody);
       if (args[0] === 'api' && args.includes('graphql'))
@@ -3470,12 +4428,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: snapshotSentId,
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example/tasks/issues/110',
@@ -3488,6 +4452,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('rejects when a non-zero edit totalCount returns no edit nodes', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues'))
         return bodyRecorderSearchResponse(idInBody);
       if (args[0] === 'api' && args.includes('graphql'))
@@ -3501,17 +4466,24 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: snapshotSentId,
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).rejects.toThrow('returned no edit nodes for a non-zero totalCount');
   });
 
   it('rejects when the body edit GraphQL response has a null issue', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues'))
         return bodyRecorderSearchResponse(idInBody);
       if (args[0] === 'api' && args.includes('graphql'))
@@ -3531,12 +4503,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: snapshotSentId,
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).rejects.toThrow(
       'gh issue body edit lookup returned no userContentEdits page',
     );
@@ -3544,6 +4522,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('rejects when the body edit history runs beyond ten pages of 100', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues'))
         return bodyRecorderSearchResponse(idAbsentFromBody);
       if (args[0] === 'api' && args.includes('graphql'))
@@ -3560,17 +4539,24 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: snapshotSentId,
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: snapshotSentId,
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).rejects.toThrow();
   });
 
   it('rejects when the body edit GraphQL call fails instead of skipping the message', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues')) {
         return {
           stdout: JSON.stringify({
@@ -3600,12 +4586,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: 'a1b2c3d4e5f60003',
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: 'a1b2c3d4e5f60003',
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).rejects.toThrow();
     expect(
       runCommand.mock.calls.some(([, args]) => args.includes('graphql')),
@@ -3614,51 +4606,53 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('excludes a later quote when an in-window recorder exists', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('graphql')
-        ? noBodyEditsResponse
-        : args.includes('search/issues')
-          ? {
-              stdout: JSON.stringify({
-                total_count: 2,
-                items: [
-                  {
-                    html_url: 'https://github.com/example/tasks/issues/107',
-                    title: 'In-window recorder',
-                    state: 'open',
-                    body: 'No id in body',
-                    created_at: '2026-12-20T00:03:00Z',
-                  },
-                  {
-                    html_url: 'https://github.com/example/tasks/issues/108',
-                    title: 'Later quote',
-                    state: 'open',
-                    body: 'No id in body',
-                    created_at: '2026-12-20T03:00:00Z',
-                  },
-                ],
-              }),
-              stderr: '',
-              exitCode: 0,
-            }
-          : {
-              stdout: JSON.stringify(
-                args.includes('/107/')
-                  ? [
-                      {
-                        body: 'a1b2c3d4e5f60001',
-                        created_at: '2026-12-20T00:03:00Z',
-                      },
-                    ]
-                  : [
-                      {
-                        body: 'a1b2c3d4e5f60001',
-                        created_at: '2026-12-20T03:00:00Z',
-                      },
-                    ],
-              ),
-              stderr: '',
-              exitCode: 0,
-            },
+      isBoardRecentItemsCall(args)
+        ? boardEmptyResult
+        : args.includes('graphql')
+          ? noBodyEditsResponse
+          : args.includes('search/issues')
+            ? {
+                stdout: JSON.stringify({
+                  total_count: 2,
+                  items: [
+                    {
+                      html_url: 'https://github.com/example/tasks/issues/107',
+                      title: 'In-window recorder',
+                      state: 'open',
+                      body: 'No id in body',
+                      created_at: '2026-12-20T00:03:00Z',
+                    },
+                    {
+                      html_url: 'https://github.com/example/tasks/issues/108',
+                      title: 'Later quote',
+                      state: 'open',
+                      body: 'No id in body',
+                      created_at: '2026-12-20T03:00:00Z',
+                    },
+                  ],
+                }),
+                stderr: '',
+                exitCode: 0,
+              }
+            : {
+                stdout: JSON.stringify(
+                  args.includes('/107/')
+                    ? [
+                        {
+                          body: 'a1b2c3d4e5f60001',
+                          created_at: '2026-12-20T00:03:00Z',
+                        },
+                      ]
+                    : [
+                        {
+                          body: 'a1b2c3d4e5f60001',
+                          created_at: '2026-12-20T03:00:00Z',
+                        },
+                      ],
+                ),
+                stderr: '',
+                exitCode: 0,
+              },
     );
     await expect(
       new GhCliInboundTaskRepository(
@@ -3666,12 +4660,18 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
+      ).searchOpenTasksMentioningSentMessages(
         {
-          sentMessageId: 'a1b2c3d4e5f60001',
-          sentAtIso: '2026-12-20T00:00:00Z',
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
         },
-      ]),
+        [
+          {
+            sentMessageId: 'a1b2c3d4e5f60001',
+            sentAtIso: '2026-12-20T00:00:00Z',
+          },
+        ],
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example/tasks/issues/107',
@@ -3690,7 +4690,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('o/r', []),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        [],
+      ),
     ).resolves.toEqual([]);
     expect(runCommand).not.toHaveBeenCalled();
   });
@@ -3710,18 +4716,20 @@ describe('GhCliInboundTaskRepository', () => {
       },
     ];
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('graphql')
-        ? noBodyEditsResponse
-        : args.includes('search/issues')
-          ? {
-              stdout: JSON.stringify({
-                total_count: searchItems.length,
-                items: searchItems,
-              }),
-              stderr: '',
-              exitCode: 0,
-            }
-          : { stdout: '[]', stderr: '', exitCode: 0 },
+      isBoardRecentItemsCall(args)
+        ? boardEmptyResult
+        : args.includes('graphql')
+          ? noBodyEditsResponse
+          : args.includes('search/issues')
+            ? {
+                stdout: JSON.stringify({
+                  total_count: searchItems.length,
+                  items: searchItems,
+                }),
+                stderr: '',
+                exitCode: 0,
+              }
+            : { stdout: '[]', stderr: '', exitCode: 0 },
     );
     await expect(
       new GhCliInboundTaskRepository(
@@ -3729,7 +4737,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksRecordingConversation('o/r', conversationId),
+      ).searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        conversationId,
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/1002',
@@ -3740,39 +4754,49 @@ describe('GhCliInboundTaskRepository', () => {
     ]);
     expect(runCommand.mock.calls[0][1]).toEqual(
       expect.arrayContaining([
-        `q=repo:o/r is:issue is:open "${conversationId}" in:body`,
+        `q=project:o/7 is:issue is:open "${conversationId}" in:body`,
       ]),
     );
   });
 
   it('returns an exact conversation record line from the recent REST list but not near matches', async () => {
-    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
-      stdout: args.includes('search/issues')
-        ? JSON.stringify({ total_count: 0, items: [] })
-        : JSON.stringify([
-            {
-              html_url: 'https://github.com/o/r/issues/24',
-              title: 'Near match',
-              state: 'open',
-              body: 'quoted Conversation id: thread-2',
-            },
-            {
-              html_url: 'https://github.com/o/r/issues/25',
-              title: 'Exact match',
-              state: 'open',
-              body: 'intro\n  Conversation id: thread-2  \nend',
-            },
-          ]),
-      stderr: '',
-      exitCode: 0,
-    }));
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      isBoardRecentItemsCall(args)
+        ? boardEmptyResult
+        : {
+            stdout: args.includes('search/issues')
+              ? JSON.stringify({ total_count: 0, items: [] })
+              : JSON.stringify([
+                  {
+                    html_url: 'https://github.com/o/r/issues/24',
+                    title: 'Near match',
+                    state: 'open',
+                    body: 'quoted Conversation id: thread-2',
+                  },
+                  {
+                    html_url: 'https://github.com/o/r/issues/25',
+                    title: 'Exact match',
+                    state: 'open',
+                    body: 'intro\n  Conversation id: thread-2  \nend',
+                  },
+                ]),
+            stderr: '',
+            exitCode: 0,
+          },
+    );
     await expect(
       new GhCliInboundTaskRepository(
         { runCommand, spawnInteractive: () => undefined },
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksRecordingConversation('o/r', 'thread-2'),
+      ).searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-2',
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/25',
@@ -3805,9 +4829,15 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksRecordingConversation('o/r', 'thread-1'),
+      ).searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual([]);
-    expect(runCommand).toHaveBeenCalledTimes(3);
+    expect(runCommand).toHaveBeenCalledTimes(4);
   });
 
   it('matches a Gmail thread record in an agent sent comment', async () => {
@@ -3838,7 +4868,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksRecordingConversation('o/r', 'thread-1'),
+      ).searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual([
       {
         issueUrl: searchItems[0].html_url,
@@ -3857,7 +4893,13 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksRecordingConversation('o/r', 'thread-1');
+    ).searchOpenTasksRecordingConversation(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
     const query = runCommand.mock.calls[0][1].find((arg) =>
       arg.startsWith('q='),
     );
@@ -3888,8 +4930,14 @@ describe('GhCliInboundTaskRepository', () => {
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksRecordingConversation('o/r', 'thread-1');
-    expect(runCommand).toHaveBeenCalledTimes(2);
+    ).searchOpenTasksRecordingConversation(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'thread-1',
+    );
+    expect(runCommand).toHaveBeenCalledTimes(3);
   });
 
   it('applies recording search failures to the search request', async () => {
@@ -3906,7 +4954,13 @@ describe('GhCliInboundTaskRepository', () => {
       noWaitGitHubSearchPacer,
     );
     await expect(
-      searchRepository.searchOpenTasksRecordingConversation('o/r', 'thread-1'),
+      searchRepository.searchOpenTasksRecordingConversation(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).rejects.toThrow(
       'gh search failed with exit code 1: gh: Validation Failed (HTTP 422) <redacted>',
     );
@@ -3917,6 +4971,7 @@ describe('GhCliInboundTaskRepository', () => {
     const body = 'hello';
     let bodyFilePath = '';
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       expect(args).toEqual([
         'api',
         '-X',
@@ -3958,6 +5013,7 @@ describe('GhCliInboundTaskRepository', () => {
     const body = 'B';
     let bodyFilePath = '';
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       expect(args).toEqual([
         'issue',
         'create',
@@ -4016,6 +5072,7 @@ describe('GhCliInboundTaskRepository', () => {
     const body = header + 'x'.repeat(150000);
     const bodyFilePaths: string[] = [];
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       const bodyFilePath = args[5].slice('body=@'.length);
       bodyFilePaths.push(bodyFilePath);
       expect(fs.readFileSync(bodyFilePath, 'utf8')).toBe(
@@ -4043,6 +5100,7 @@ describe('GhCliInboundTaskRepository', () => {
     const body = 'x'.repeat(100000);
     const bodyFilePaths: string[] = [];
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       const bodyFilePath = args.includes('--body-file')
         ? args[args.indexOf('--body-file') + 1]
         : args[args.indexOf('-F') + 1].slice('body=@'.length);
@@ -4087,6 +5145,7 @@ describe('GhCliInboundTaskRepository', () => {
     async ({ operation }) => {
       let bodyFilePath = '';
       const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         bodyFilePath = args.includes('--body-file')
           ? args[args.indexOf('--body-file') + 1]
           : args[args.indexOf('-F') + 1].slice('body=@'.length);
@@ -4118,6 +5177,7 @@ describe('GhCliInboundTaskRepository', () => {
   );
   it('matches a bare conversation id line in an agent report comment', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -4156,6 +5216,7 @@ describe('GhCliInboundTaskRepository', () => {
     'ignores a bare conversation id line in an agent report comment relaying a message with %s',
     async (relayedHeader) => {
       const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.some((arg) => arg.endsWith('/comments')))
           return {
             stdout: JSON.stringify([
@@ -4200,6 +5261,7 @@ describe('GhCliInboundTaskRepository', () => {
     'ignores a bare conversation id line in an agent report comment when it is %s',
     async (_location, conversationIdLine) => {
       const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.some((arg) => arg.endsWith('/comments')))
           return {
             stdout: JSON.stringify([
@@ -4240,6 +5302,7 @@ describe('GhCliInboundTaskRepository', () => {
     'does not match an agent report conversation id when it is %s',
     async (_caseName, conversationId) => {
       const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.some((arg) => arg.endsWith('/comments')))
           return {
             stdout: JSON.stringify([
@@ -4275,6 +5338,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('does not count a thread id sentence in an agent report comment', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -4325,12 +5389,13 @@ describe('GhCliInboundTaskRepository', () => {
     ],
     [
       'thread id prose in a bullet list',
-      'From: :robot: general (test-model)\n- 1a298549e7cc3ccb（BATONZ 交渉通知、別の thread）\n  - 受信 11:20:09Z、thread 1234567\n  - 失敗 26 行、最初 12:01:10.969Z',
+      'From: :robot: general (test-model)\n- a1b2c3d4e5f60718（SERVICE-A 交渉通知、別の thread）\n  - 受信 10:00:00Z、thread 1234567\n  - 失敗 26 行、最初 12:01:10.969Z',
     ],
   ])(
     'does not count a thread id sentence in an agent report when it is %s',
     async (_caseName, commentBody) => {
       const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.some((arg) => arg.endsWith('/comments')))
           return {
             stdout: JSON.stringify([
@@ -4366,6 +5431,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('still accepts a thread id sentence in a non-agent comment', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -4399,6 +5465,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('ignores a conversation id quoted in code spans in an agent comment', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -4432,6 +5499,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('escapes regex metacharacters in a conversation key', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -4502,6 +5570,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('accepts an identifier record line in a non-agent comment', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -4556,6 +5625,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('includes a task whose talk-room identifier is mentioned in agent prose', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues'))
         return {
           stdout: JSON.stringify({
@@ -4592,9 +5662,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-owner/example-repo',
+          projectUrl: 'https://github.com/users/example-owner/projects/7',
+        },
+        '1234567',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example-owner/example-repo/issues/9001',
@@ -4607,6 +5684,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('includes a task whose identifier is a labelled record in a non-agent comment', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues'))
         return {
           stdout: JSON.stringify({
@@ -4643,9 +5721,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-owner/example-repo',
+          projectUrl: 'https://github.com/users/example-owner/projects/7',
+        },
+        '1234567',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example-owner/example-repo/issues/9002',
@@ -4658,6 +5743,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('includes a task whose agent comment has a labelled identifier record line', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues'))
         return {
           stdout: JSON.stringify({
@@ -4694,9 +5780,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-owner/example-repo',
+          projectUrl: 'https://github.com/users/example-owner/projects/7',
+        },
+        '1234567',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example-owner/example-repo/issues/9004',
@@ -4746,6 +5839,7 @@ describe('GhCliInboundTaskRepository', () => {
     'matches platform identifiers in agent comments: $name',
     async ({ commentBody, expected }) => {
       const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.includes('search/issues'))
           return {
             stdout: JSON.stringify({
@@ -4779,9 +5873,16 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-          includeComments: true,
-        }),
+        ).searchOpenTasksMentioning(
+          {
+            taskRepository: 'example-owner/example-repo',
+            projectUrl: 'https://github.com/users/example-owner/projects/7',
+          },
+          '1234567',
+          {
+            includeComments: true,
+          },
+        ),
       ).resolves.toEqual(
         expected
           ? [
@@ -4800,6 +5901,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('accepts a labelled talk-room URL line in an agent comment', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues'))
         return {
           stdout: JSON.stringify({
@@ -4836,9 +5938,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-owner/example-repo',
+          projectUrl: 'https://github.com/users/example-owner/projects/7',
+        },
+        '1234567',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example-owner/example-repo/issues/9005',
@@ -4851,6 +5960,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('matches a Japanese label preceded by a Japanese particle in a non-agent comment', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues'))
         return {
           stdout: JSON.stringify({
@@ -4887,9 +5997,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-owner/example-repo',
+          projectUrl: 'https://github.com/users/example-owner/projects/7',
+        },
+        '1234567',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example-owner/example-repo/issues/9007',
@@ -4902,6 +6019,7 @@ describe('GhCliInboundTaskRepository', () => {
 
   it('includes a task whose body contains the identifier', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues'))
         return {
           stdout: JSON.stringify({
@@ -4933,9 +6051,16 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioning('example-owner/example-repo', '1234567', {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-owner/example-repo',
+          projectUrl: 'https://github.com/users/example-owner/projects/7',
+        },
+        '1234567',
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example-owner/example-repo/issues/9003',
@@ -4957,6 +6082,7 @@ describe('GhCliInboundTaskRepository', () => {
       },
     ];
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('graphql')) return noBodyEditsResponse;
       if (args.includes('search/issues')) {
         return {
@@ -4986,9 +6112,13 @@ describe('GhCliInboundTaskRepository', () => {
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', [
-        { sentMessageId: 'sent-001', sentAtIso: '2026-12-19T00:00:00Z' },
-      ]),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        [{ sentMessageId: 'sent-001', sentAtIso: '2026-12-19T00:00:00Z' }],
+      ),
     ).resolves.toEqual([
       {
         issueUrl: searchItems[0].html_url,
@@ -5017,6 +6147,7 @@ describe('GhCliInboundTaskRepository', () => {
     },
   ])('$name', async ({ commentBody, expected }) => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -5055,6 +6186,7 @@ describe('GhCliInboundTaskRepository', () => {
     'counts a compound record label line in an agent report',
     async (recordLine) => {
       const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardRecentItemsCall(args)) return boardEmptyResult;
         if (args.includes('search/issues'))
           return {
             stdout: JSON.stringify({
@@ -5091,9 +6223,16 @@ describe('GhCliInboundTaskRepository', () => {
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
-        ).searchOpenTasksMentioning('example-owner/example-repo', '12345678', {
-          includeComments: true,
-        }),
+        ).searchOpenTasksMentioning(
+          {
+            taskRepository: 'example-owner/example-repo',
+            projectUrl: 'https://github.com/users/example-owner/projects/7',
+          },
+          '12345678',
+          {
+            includeComments: true,
+          },
+        ),
       ).resolves.toEqual([
         {
           issueUrl: 'https://github.com/example-owner/example-repo/issues/9007',
@@ -5117,13 +6256,15 @@ describe('GhCliInboundTaskRepository search failures', () => {
     },
   ) => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('rate_limit')
-        ? {
-            stdout: rateLimitResult.stdout,
-            stderr: '',
-            exitCode: rateLimitResult.exitCode,
-          }
-        : { stdout: '', stderr: searchStderr, exitCode: 1 },
+      isBoardRecentItemsCall(args)
+        ? boardEmptyResult
+        : args.includes('rate_limit')
+          ? {
+              stdout: rateLimitResult.stdout,
+              stderr: '',
+              exitCode: rateLimitResult.exitCode,
+            }
+          : { stdout: '', stderr: searchStderr, exitCode: 1 },
     );
     const runner: LocalCommandRunner = {
       runCommand,
@@ -5146,6 +6287,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
       'gh: API rate limit exceeded for installation ID 1. (HTTP 403)\n';
     const searchArguments: string[][] = [];
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues')) {
         searchArguments.push(args);
         return searchArguments.length === 1
@@ -5172,7 +6314,13 @@ describe('GhCliInboundTaskRepository search failures', () => {
         assigneeLogin,
         undefined,
         searchPacer,
-      ).searchOpenTasksMentioning('o/r', 'thread-1'),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual([]);
     expect(
       runCommand.mock.calls.filter(([, args]) => args.includes('rate_limit')),
@@ -5206,6 +6354,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
   it('waits 60 seconds when an HTTP 429 search reset time is unreadable', async () => {
     const searchArguments: string[][] = [];
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues')) {
         searchArguments.push(args);
         return searchArguments.length === 1
@@ -5233,7 +6382,13 @@ describe('GhCliInboundTaskRepository search failures', () => {
         assigneeLogin,
         undefined,
         searchPacer,
-      ).searchOpenTasksMentioning('o/r', 'thread-1'),
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      ),
     ).resolves.toEqual([]);
     expect(searchArguments).toHaveLength(2);
     expect(searchArguments[1]).toEqual(searchArguments[0]);
@@ -5250,7 +6405,13 @@ describe('GhCliInboundTaskRepository search failures', () => {
       undefined,
       noWaitGitHubSearchPacer,
     )
-      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      )
       .catch((caught: unknown) => caught);
     expect(error).not.toBeInstanceOf(InboundSearchRateLimitError);
     expect(String(error)).toContain(
@@ -5263,15 +6424,17 @@ describe('GhCliInboundTaskRepository search failures', () => {
     const recentRateLimitStderr =
       'gh wrapper: GitHub REST core quota has 0 left; refusing until 2026-12-19T16:00:00Z. Wait until then.';
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('graphql')
-        ? noBodyEditsResponse
-        : args.includes('search/issues')
-          ? {
-              stdout: JSON.stringify({ total_count: 0, items: [] }),
-              stderr: '',
-              exitCode: 0,
-            }
-          : { stdout: '', stderr: recentRateLimitStderr, exitCode: 1 },
+      isBoardRecentItemsCall(args)
+        ? boardEmptyResult
+        : args.includes('graphql')
+          ? noBodyEditsResponse
+          : args.includes('search/issues')
+            ? {
+                stdout: JSON.stringify({ total_count: 0, items: [] }),
+                stderr: '',
+                exitCode: 0,
+              }
+            : { stdout: '', stderr: recentRateLimitStderr, exitCode: 1 },
     );
     const error = await new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
@@ -5279,26 +6442,34 @@ describe('GhCliInboundTaskRepository search failures', () => {
       undefined,
       noWaitGitHubSearchPacer,
     )
-      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      )
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(InboundSearchRateLimitError);
     expect(searchRateLimitErrorOf(error).resetAtEpochSeconds).toBe(
       Date.parse('2026-12-19T16:00:00Z') / 1000,
     );
-    expect(runCommand).toHaveBeenCalledTimes(2);
+    expect(runCommand).toHaveBeenCalledTimes(3);
   });
 
   it('throws a plain error for a non-rate-limit REST recent-list failure', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('graphql')
-        ? noBodyEditsResponse
-        : args.includes('search/issues')
-          ? {
-              stdout: JSON.stringify({ total_count: 0, items: [] }),
-              stderr: '',
-              exitCode: 0,
-            }
-          : { stdout: '', stderr: 'gh: Not Found (HTTP 404)', exitCode: 1 },
+      isBoardRecentItemsCall(args)
+        ? boardEmptyResult
+        : args.includes('graphql')
+          ? noBodyEditsResponse
+          : args.includes('search/issues')
+            ? {
+                stdout: JSON.stringify({ total_count: 0, items: [] }),
+                stderr: '',
+                exitCode: 0,
+              }
+            : { stdout: '', stderr: 'gh: Not Found (HTTP 404)', exitCode: 1 },
     );
     const error = await new GhCliInboundTaskRepository(
       { runCommand, spawnInteractive: () => undefined },
@@ -5306,11 +6477,17 @@ describe('GhCliInboundTaskRepository search failures', () => {
       undefined,
       noWaitGitHubSearchPacer,
     )
-      .searchOpenTasksMentioning('o/r', 'thread-1')
+      .searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'thread-1',
+      )
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(Error);
     expect(error).not.toBeInstanceOf(InboundSearchRateLimitError);
-    expect(runCommand).toHaveBeenCalledTimes(2);
+    expect(runCommand).toHaveBeenCalledTimes(3);
   });
 
   it('includes the stderr text in the comment and issue creation failures', async () => {
@@ -5351,6 +6528,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
 
   it('uses the core reset time when an exact-title issues lookup hits the core quota', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('rate_limit')) {
         return { stdout: '1765767601\n', stderr: '', exitCode: 0 };
       }
@@ -5499,6 +6677,7 @@ describe('GhCliInboundTaskRepository sent-record comment lookup failures', () =>
     exitCode: number;
   }) => {
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('graphql')) return noBodyEditsResponse;
       if (args.includes('rate_limit'))
         return { stdout: '1765767600\n', stderr: '', exitCode: 0 };
@@ -5539,9 +6718,13 @@ describe('GhCliInboundTaskRepository sent-record comment lookup failures', () =>
         undefined,
         noWaitGitHubSearchPacer,
       )
-        .searchOpenTasksMentioningSentMessages('example/tasks', [
-          { sentMessageId, sentAtIso: '2026-12-18T15:46:46Z' },
-        ])
+        .searchOpenTasksMentioningSentMessages(
+          {
+            taskRepository: 'example/tasks',
+            projectUrl: 'https://github.com/users/example/projects/7',
+          },
+          [{ sentMessageId, sentAtIso: '2026-12-18T15:46:46Z' }],
+        )
         .catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(Error);
       expect(error instanceof InboundSearchRateLimitError).toBe(rateLimited);
@@ -5555,15 +6738,17 @@ describe('GhCliInboundTaskRepository sent-record comment lookup failures', () =>
 describe('GhCliInboundTaskRepository sent-record search batching', () => {
   it('sends one open-task search per batch of five sent ids instead of one per id', async () => {
     const runCommand = jest.fn(async (_program: string, args: string[]) =>
-      args.includes('graphql')
-        ? noBodyEditsResponse
-        : args.includes('search/issues')
-          ? {
-              stdout: JSON.stringify({ total_count: 0, items: [] }),
-              stderr: '',
-              exitCode: 0,
-            }
-          : { stdout: '[]', stderr: '', exitCode: 0 },
+      isBoardRecentItemsCall(args)
+        ? boardEmptyResult
+        : args.includes('graphql')
+          ? noBodyEditsResponse
+          : args.includes('search/issues')
+            ? {
+                stdout: JSON.stringify({ total_count: 0, items: [] }),
+                stderr: '',
+                exitCode: 0,
+              }
+            : { stdout: '[]', stderr: '', exitCode: 0 },
     );
     const sentMessages = Array.from({ length: 31 }, (_, index) => ({
       sentMessageId: `a1b2c3d4e5f6${String(index).padStart(4, '0')}`,
@@ -5576,7 +6761,13 @@ describe('GhCliInboundTaskRepository sent-record search batching', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        sentMessages,
+      ),
     ).resolves.toEqual([]);
 
     const searchCalls = runCommand.mock.calls.filter(([, args]) =>
@@ -5601,6 +6792,7 @@ describe('GhCliInboundTaskRepository sent-record search paging', () => {
   ];
   const pagedRunner = (pageSize: (page: number) => number) =>
     jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (!args.includes('search/issues'))
         return { stdout: '[]', stderr: '', exitCode: 0 };
       const pageArg = args.find((arg) => arg.startsWith('page='));
@@ -5623,7 +6815,13 @@ describe('GhCliInboundTaskRepository sent-record search paging', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        sentMessages,
+      ),
     ).resolves.toEqual([]);
     const searchCalls = runCommand.mock.calls.filter(([, args]) =>
       args.includes('search/issues'),
@@ -5640,7 +6838,13 @@ describe('GhCliInboundTaskRepository sent-record search paging', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningSentMessages('example/tasks', sentMessages),
+      ).searchOpenTasksMentioningSentMessages(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        sentMessages,
+      ),
     ).rejects.toThrow('more than 1000 results');
   });
 });
@@ -5677,7 +6881,10 @@ describe('GhCliInboundTaskRepository root sent-message records', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         [{ sentMessageId: 'T', sentAtIso: '2026-12-19T00:00:00Z' }],
         { rootConversationId: 'T' },
       ),
@@ -5702,7 +6909,10 @@ describe('GhCliInboundTaskRepository root sent-message records', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         [{ sentMessageId: 'T', sentAtIso: '2026-12-19T00:00:00Z' }],
         { rootConversationId: 'T' },
       ),
@@ -5720,7 +6930,10 @@ describe('GhCliInboundTaskRepository root sent-message records', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioningSentMessages(
-        'example/tasks',
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
         [{ sentMessageId: 'S', sentAtIso: '2026-12-19T00:00:00Z' }],
         { rootConversationId: 'T' },
       ),
@@ -5746,9 +6959,16 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
       'hs-test-login',
       undefined,
       noWaitGitHubSearchPacer,
-    ).searchOpenTasksMentioningAny('o/r', ['123456', '234567', '345678'], {
-      includeComments: true,
-    });
+    ).searchOpenTasksMentioningAny(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      ['123456', '234567', '345678'],
+      {
+        includeComments: true,
+      },
+    );
 
     const searchCalls = runCommand.mock.calls.filter(([, args]) =>
       args.includes('search/issues'),
@@ -5756,7 +6976,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
     expect(searchCalls).toHaveLength(1);
     const args = searchCalls[0][1];
     expect(args).toContain(
-      'q=repo:o/r is:issue is:open ("123456" OR "234567" OR "345678") in:body,comments',
+      'q=project:o/7 is:issue is:open ("123456" OR "234567" OR "345678") in:body,comments',
     );
   });
 
@@ -5797,9 +7017,16 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningAny('example/tasks', ['123456', '234567'], {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioningAny(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        ['123456', '234567'],
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual(expected);
   });
 
@@ -5835,9 +7062,16 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningAny('example/tasks', [identifier], {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioningAny(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        [identifier],
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([]);
 
     const withInboundComments = repositorySearchRunner(
@@ -5853,10 +7087,17 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningAny('example/tasks', [identifier], {
-        includeComments: true,
-        includeInboundWrittenComments: true,
-      }),
+      ).searchOpenTasksMentioningAny(
+        {
+          taskRepository: 'example/tasks',
+          projectUrl: 'https://github.com/users/example/projects/7',
+        },
+        [identifier],
+        {
+          includeComments: true,
+          includeInboundWrittenComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/example/tasks/issues/9',
@@ -5868,26 +7109,30 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
   });
 
   it('returns a recent open task that the search index has not returned yet', async () => {
-    const runCommand = jest.fn(async (_program: string, args: string[]) => ({
-      stdout: args.includes('search/issues')
-        ? JSON.stringify({ total_count: 0, items: [] })
-        : JSON.stringify([
-            {
-              html_url: 'https://github.com/o/r/issues/12',
-              title: 'Recent task',
-              state: 'open',
-              body: 'Recent task records identifier 234567',
-            },
-            {
-              html_url: 'https://github.com/o/r/issues/13',
-              title: 'Other recent task',
-              state: 'open',
-              body: 'No identifier here',
-            },
-          ]),
-      stderr: '',
-      exitCode: 0,
-    }));
+    const runCommand = jest.fn(async (_program: string, args: string[]) =>
+      isBoardRecentItemsCall(args)
+        ? boardEmptyResult
+        : {
+            stdout: args.includes('search/issues')
+              ? JSON.stringify({ total_count: 0, items: [] })
+              : JSON.stringify([
+                  {
+                    html_url: 'https://github.com/o/r/issues/12',
+                    title: 'Recent task',
+                    state: 'open',
+                    body: 'Recent task records identifier 234567',
+                  },
+                  {
+                    html_url: 'https://github.com/o/r/issues/13',
+                    title: 'Other recent task',
+                    state: 'open',
+                    body: 'No identifier here',
+                  },
+                ]),
+            stderr: '',
+            exitCode: 0,
+          },
+    );
 
     await expect(
       new GhCliInboundTaskRepository(
@@ -5895,9 +7140,16 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningAny('o/r', ['123456', '234567'], {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioningAny(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        ['123456', '234567'],
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([
       {
         issueUrl: 'https://github.com/o/r/issues/12',
@@ -5911,6 +7163,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
   it('waits out an API rate limit stderr on a search and returns the result', async () => {
     let searchCallCount = 0;
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (args.includes('search/issues')) {
         searchCallCount += 1;
         return searchCallCount === 1
@@ -5930,10 +7183,249 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
-      ).searchOpenTasksMentioningAny('o/r', ['123456', '234567'], {
-        includeComments: true,
-      }),
+      ).searchOpenTasksMentioningAny(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        ['123456', '234567'],
+        {
+          includeComments: true,
+        },
+      ),
     ).resolves.toEqual([]);
     expect(searchCallCount).toBe(2);
+  });
+
+  it('uses the board qualifier for every open-task search method', async () => {
+    const runCommand = repositorySearchRunner([]);
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      'hs-test-login',
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+    const scope = {
+      taskRepository: 'example-org/example-tasks',
+      projectUrl: 'https://github.com/users/example-org/projects/7',
+    };
+    await repository.searchOpenTasksMentioning(scope, 'term');
+    await repository.searchOpenTasksMentioningAny(scope, ['term', 'other']);
+    await repository.searchOpenTasksRecordingConversation(
+      scope,
+      'conversation-1',
+    );
+    await repository.searchOpenTasksRecordingSender(
+      scope,
+      'sender@example.com',
+    );
+    await repository.searchOpenTasksMentioningSentMessages(scope, [
+      { sentMessageId: '0123456789abcdef', sentAtIso: '2026-12-20T00:00:00Z' },
+    ]);
+    await repository.searchOpenTasksMentioningConversationAfterSentMessages(
+      scope,
+      'conversation-1',
+      [
+        {
+          sentMessageId: '0123456789abcdef',
+          sentAtIso: '2026-12-20T00:00:00Z',
+        },
+      ],
+    );
+    const searchArguments = runCommand.mock.calls
+      .map(([, args]) => args)
+      .filter((args) => args.includes('search/issues'));
+    expect(searchArguments.length).toBeGreaterThanOrEqual(6);
+    for (const args of searchArguments) {
+      expect(args.find((arg) => arg.startsWith('q='))).toMatch(
+        /^q=project:example-org\/7 /,
+      );
+      expect(
+        args.some((arg) => arg.startsWith('q=') && arg.includes('repo:')),
+      ).toBe(false);
+    }
+  });
+
+  it('derives the board qualifier from an organization project URL', async () => {
+    const runCommand = repositorySearchRunner([]);
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      'hs-test-login',
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+    await repository.searchOpenTasksMentioning(
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/orgs/example-org/projects/7',
+      },
+      'term',
+    );
+    expect(runCommand.mock.calls[0]?.[1]).toContain(
+      'q=project:example-org/7 is:issue is:open "term" in:body',
+    );
+  });
+
+  it('returns a board candidate URL and reads comments from its repository', async () => {
+    const runCommand = repositorySearchRunner(
+      [
+        {
+          html_url: 'https://github.com/example-org/other-repo/issues/5',
+          title: 'Other repository task',
+          body: 'Unrelated body',
+        },
+      ],
+      {
+        '5': [
+          {
+            body: 'term in a human comment',
+            created_at: '2026-12-20T00:00:00Z',
+          },
+        ],
+      },
+    );
+    const repository = new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      'hs-test-login',
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+    await expect(
+      repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
+        'term',
+        { includeComments: true },
+      ),
+    ).resolves.toEqual([
+      expect.objectContaining({
+        issueUrl: 'https://github.com/example-org/other-repo/issues/5',
+      }),
+    ]);
+    expect(runCommand).toHaveBeenCalledWith(
+      'gh',
+      expect.arrayContaining([
+        'repos/example-org/other-repo/issues/5/comments',
+      ]),
+    );
+  });
+
+  it('keeps recent open issue listing scoped to the task repository', async () => {
+    const { runner, runCommand } = runnerReturning(
+      JSON.stringify({ total_count: 0, items: [] }),
+    );
+    await new GhCliInboundTaskRepository(
+      runner,
+      'hs-test-login',
+      () => new Date('2026-12-26T00:00:00Z'),
+      noWaitGitHubSearchPacer,
+    ).searchOpenTasksMentioning(
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
+      'term',
+    );
+    expect(runCommand.mock.calls.map(([, args]) => args)).toEqual(
+      expect.arrayContaining([
+        expect.arrayContaining([
+          `repos/example-org/example-tasks/issues?state=open&since=${new Date(
+            new Date('2026-12-26T00:00:00Z').getTime() -
+              RECENT_OPEN_ISSUE_WINDOW_MS,
+          ).toISOString()}&per_page=100`,
+        ]),
+      ]),
+    );
+  });
+
+  it('rejects an invalid board project URL without falling back to repo search', async () => {
+    const runCommand = repositorySearchRunner([]);
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        'hs-test-login',
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/example-org/example-tasks',
+        },
+        'term',
+      ),
+    ).rejects.toThrow(Error);
+    expect(runCommand).not.toHaveBeenCalled();
+  });
+});
+
+describe('GhCliInboundTaskRepository conversation record search in comments', () => {
+  const assigneeLogin = 'hs-test-login';
+  it('finds an open task whose conversation record is only in a comment and was not recently updated', async () => {
+    const conversationId = 'thread-042';
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      const joined = args.join(' ');
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
+      if (joined.includes('graphql'))
+        return {
+          stdout: JSON.stringify(noBodyEditsResponse),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (joined.includes('search/issues'))
+        return {
+          stdout: JSON.stringify(
+            joined.includes('in:body,comments')
+              ? {
+                  total_count: 1,
+                  items: [
+                    {
+                      html_url: 'https://github.com/o/r/issues/38',
+                      title: 'Synthetic waiting task',
+                      state: 'open',
+                      body: 'No conversation id in body',
+                      created_at: '2026-12-01T00:00:00Z',
+                    },
+                  ],
+                }
+              : { total_count: 0, items: [] },
+          ),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (joined.includes('/comments'))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: [
+                'From: :robot: general (claude-opus-5-5)',
+                '',
+                '- メール: To=recipient@example.com、件名=Re: synthetic subject、Gmail スレッド ID=thread-042',
+              ].join('\n'),
+              created_at: '2026-12-01T00:01:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    });
+    const runner = { runCommand, spawnInteractive: () => undefined };
+    const result = await new GhCliInboundTaskRepository(
+      runner,
+      assigneeLogin,
+      undefined,
+      noWaitGitHubSearchPacer,
+    ).searchOpenTasksRecordingConversation(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      conversationId,
+    );
+    expect(result.map((task) => task.issueUrl)).toEqual([
+      'https://github.com/o/r/issues/38',
+    ]);
   });
 });

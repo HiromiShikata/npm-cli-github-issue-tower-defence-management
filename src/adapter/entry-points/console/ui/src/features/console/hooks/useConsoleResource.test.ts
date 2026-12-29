@@ -392,7 +392,7 @@ describe('useConsoleResource network retry', () => {
     );
     await waitFor(() => expect(result.current.data).toBe('stored copy'));
     expect(result.current.isLoading).toBe(false);
-    expect(result.current.isUnconfirmedCopy).toBe(false);
+    expect(result.current.isUnconfirmedCopy).toBe(true);
     act(() => resolveFetch?.('fresh'));
     await waitFor(() => expect(result.current.data).toBe('fresh'));
     expect(result.current.isUnconfirmedCopy).toBe(false);

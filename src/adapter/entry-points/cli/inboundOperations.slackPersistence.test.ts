@@ -18,6 +18,20 @@ import {
   runIngestSlackInboundMessages,
 } from './inboundOperations';
 
+jest.mock('../../repositories/GitHubSearchPacer', () => {
+  const actual = jest.requireActual<
+    typeof import('../../repositories/GitHubSearchPacer')
+  >('../../repositories/GitHubSearchPacer');
+  return {
+    ...actual,
+    GitHubSearchPacer: class extends actual.GitHubSearchPacer {
+      constructor() {
+        super({ sleep: async () => undefined });
+      }
+    },
+  };
+});
+
 const issueUrl = 'https://github.com/example-org/example-tasks/issues/7';
 
 type TestPaths = {
@@ -175,6 +189,7 @@ const createCommandRunner = (
       ) {
         return { stdout: '{}', stderr: '', exitCode: 0 };
       }
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
     },
   );
@@ -224,7 +239,7 @@ const isIssueUrlRecord = (value: unknown): value is { issueUrl: string } =>
 
 const recordsWithIssueUrls = (
   value: unknown,
-): { records: Array<{ issueUrl: string }> } => {
+): { records: Array<{ issueUrl: string; message?: InboundMessage }> } => {
   if (
     typeof value !== 'object' ||
     value === null ||
@@ -238,7 +253,12 @@ const recordsWithIssueUrls = (
 
 const pendingWithIssueUrls = (
   value: unknown,
-): { pending: Array<{ issueUrl: string }> } => {
+): {
+  pending: Array<{
+    issueUrl: string;
+    messageSource?: { channel: string; messageId: string };
+  }>;
+} => {
   if (
     typeof value !== 'object' ||
     value === null ||
@@ -250,7 +270,181 @@ const pendingWithIssueUrls = (
   return { pending: value.pending };
 };
 
+const isBoardRecentItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const boardEmptyResult = {
+  stdout: JSON.stringify({
+    data: {
+      user: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+      organization: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+    },
+  }),
+  stderr: '',
+  exitCode: 0,
+};
+
 describe('runIngestSlackInboundMessages persistence', () => {
+  test('does not persist processed keys when inbound record persistence fails', async () => {
+    const paths = await createTestPaths();
+    await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
+    const { runner, runCommand } = createCommandRunner();
+    const originalRename =
+      jest.requireActual<typeof import('fs')>('fs').promises.rename;
+    const rename = jest
+      .spyOn(fs.promises, 'rename')
+      .mockImplementation(async (source, destination) => {
+        if (
+          destination ===
+          path.join(paths.stateDirectoryPath, 'wake-pending.json')
+        )
+          throw new Error('wake-pending persistence failed');
+        return originalRename(source, destination);
+      });
+
+    await expect(
+      runIngestSlackInboundMessages(
+        {
+          configFilePath: paths.configFilePath,
+          projectCode: 'example',
+          dryRun: false,
+          nowIso: '2026-12-13T16:00:00.000Z',
+        },
+        {
+          commandRunner: runner,
+          slackSource: createSlackSource(),
+          nextActionRepository: emptyNextActionRepository,
+        },
+      ),
+    ).rejects.toThrow('wake-pending persistence failed');
+
+    expect(fs.existsSync(paths.stateFilePath)).toBe(false);
+    rename.mockRestore();
+
+    const secondRun = await runIngestSlackInboundMessages(
+      {
+        configFilePath: paths.configFilePath,
+        projectCode: 'example',
+        dryRun: false,
+        nowIso: '2026-12-13T16:01:00.000Z',
+      },
+      {
+        commandRunner: runner,
+        slackSource: createSlackSource(),
+        nextActionRepository: emptyNextActionRepository,
+      },
+    );
+
+    expect(secondRun.outcomes).toHaveLength(1);
+    expect(
+      runCommand.mock.calls.filter(([, args]) =>
+        args.some((argument) => argument.endsWith('/comments')),
+      ),
+    ).toHaveLength(2);
+  });
+
+  test('does not duplicate triage or wake records when processed-key flush fails', async () => {
+    const paths = await createTestPaths();
+    await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
+    const { runner, runCommand } = createCommandRunner();
+    const originalRename = fs.promises.rename;
+    let shouldFailProcessedStateFlush = true;
+    const rename = jest
+      .spyOn(fs.promises, 'rename')
+      .mockImplementation(async (source, destination) => {
+        if (
+          shouldFailProcessedStateFlush &&
+          destination === paths.stateFilePath
+        ) {
+          shouldFailProcessedStateFlush = false;
+          throw new Error('processed-key persistence failed');
+        }
+        return originalRename.call(fs.promises, source, destination);
+      });
+
+    await expect(
+      runIngestSlackInboundMessages(
+        {
+          configFilePath: paths.configFilePath,
+          projectCode: 'example',
+          dryRun: false,
+          nowIso: '2026-12-13T16:00:00.000Z',
+        },
+        {
+          commandRunner: runner,
+          slackSource: createSlackSource(),
+          nextActionRepository: emptyNextActionRepository,
+        },
+      ),
+    ).rejects.toThrow('processed-key persistence failed');
+
+    rename.mockRestore();
+    const secondRun = await runIngestSlackInboundMessages(
+      {
+        configFilePath: paths.configFilePath,
+        projectCode: 'example',
+        dryRun: false,
+        nowIso: '2026-12-13T16:01:00.000Z',
+      },
+      {
+        commandRunner: runner,
+        slackSource: createSlackSource(),
+        nextActionRepository: emptyNextActionRepository,
+      },
+    );
+
+    expect(secondRun.outcomes).toHaveLength(1);
+    const triageRecords = recordsWithIssueUrls(
+      await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
+    ).records;
+    const triageRecordsForMessage = triageRecords.filter(
+      (record) =>
+        record.issueUrl === issueUrl &&
+        record.message !== undefined &&
+        inboundMessageKeyOf(record.message) ===
+          'slack:C1EXAMPLE/1797175800.000000',
+    );
+
+    const wakeEntries = pendingWithIssueUrls(
+      await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
+    ).pending;
+    const wakeEntriesForMessage = wakeEntries.filter(
+      (entry) =>
+        entry.issueUrl === issueUrl &&
+        `${entry.messageSource?.channel}:${entry.messageSource?.messageId}` ===
+          'slack:C1EXAMPLE/1797175800.000000',
+    );
+    expect({
+      triageRecordsForMessage: triageRecordsForMessage.length,
+      wakeEntriesForMessage: wakeEntriesForMessage.length,
+    }).toEqual({
+      triageRecordsForMessage: 1,
+      wakeEntriesForMessage: 1,
+    });
+    expect(
+      runCommand.mock.calls.filter(([, args]) =>
+        args.some((argument) => argument.endsWith('/comments')),
+      ),
+    ).toHaveLength(2);
+  });
+
   test('recovers processed keys after persistence succeeds but cursor writing fails', async () => {
     const paths = await createTestPaths();
     await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
@@ -493,6 +687,7 @@ test('reuses the existing channel cursor when a message fails', async () => {
   const base = createCommandRunner();
   let claudeCallCount = 0;
   const runCommand = jest.fn(async (program: string, args: string[]) => {
+    if (isBoardRecentItemsCall(args)) return boardEmptyResult;
     if (program === 'claude') claudeCallCount += 1;
     if (program === 'claude' && claudeCallCount <= 2)
       return {
@@ -704,6 +899,7 @@ test('AC-J a Slack run that would create more than 5 new tasks in 10 minutes cre
   }));
   const createdIssueUrls: string[] = [];
   const runCommand = jest.fn(async (program: string, args: string[]) => {
+    if (isBoardRecentItemsCall(args)) return boardEmptyResult;
     if (program === 'claude')
       return {
         stdout: JSON.stringify({
@@ -774,6 +970,7 @@ test('keeps a rate-limited Slack message unread for the next poll', async () => 
     user: 'U1EXAMPLE',
   }));
   const runCommand = jest.fn(async (program: string, args: string[]) => {
+    if (isBoardRecentItemsCall(args)) return boardEmptyResult;
     if (program === 'claude')
       return {
         stdout: JSON.stringify({

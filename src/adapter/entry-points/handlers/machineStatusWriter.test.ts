@@ -14,16 +14,19 @@ const buildHostMetricsRepository = (
 } => {
   fs.writeFileSync(
     path.join(procDirectory, 'meminfo'),
-    'MemTotal: 1000 kB\nMemAvailable: 450 kB\n',
+    'MemTotal: 1000 kB\nMemAvailable: 450 kB\nSwapTotal: 1000 kB\nSwapFree: 375 kB\n',
   );
   fs.writeFileSync(
     path.join(procDirectory, 'loadavg'),
     '1.50 0.80 0.40 1/100 200\n',
   );
   const statPath = path.join(procDirectory, 'stat');
-  fs.writeFileSync(statPath, 'cpu  600 0 0 400 0 0 0 0 0 0\n');
+  fs.writeFileSync(statPath, 'cpu  600 0 0 400 0 0 0 0 0 0\nprocs_blocked 7\n');
   const sleep = async (): Promise<void> => {
-    fs.writeFileSync(statPath, 'cpu  660 0 0 440 0 0 0 0 0 0\n');
+    fs.writeFileSync(
+      statPath,
+      'cpu  660 0 0 440 0 0 0 0 0 0\nprocs_blocked 7\n',
+    );
   };
   const readDiskBlocks = (): {
     blocks: number;
@@ -85,6 +88,8 @@ describe('writeMachineStatus', () => {
       diskPct: 90,
       load: [1.5, 0.8, 0.4],
       cycleMinutes: 15,
+      diskWaitProcessCount: 7,
+      swapUsedPercent: 63,
       lastFetchedAt: '2026-06-26T12:00:00.000Z',
       capturedAt: '2026-06-26T12:00:00.000Z',
     };
@@ -94,16 +99,22 @@ describe('writeMachineStatus', () => {
   it('writes a per-mountpoint disks array when a disks list is configured', async () => {
     fs.writeFileSync(
       path.join(procDirectory, 'meminfo'),
-      'MemTotal: 1000 kB\nMemAvailable: 450 kB\n',
+      'MemTotal: 1000 kB\nMemAvailable: 450 kB\nSwapTotal: 1000 kB\nSwapFree: 375 kB\n',
     );
     fs.writeFileSync(
       path.join(procDirectory, 'loadavg'),
       '1.50 0.80 0.40 1/100 200\n',
     );
     const statPath = path.join(procDirectory, 'stat');
-    fs.writeFileSync(statPath, 'cpu  600 0 0 400 0 0 0 0 0 0\n');
+    fs.writeFileSync(
+      statPath,
+      'cpu  600 0 0 400 0 0 0 0 0 0\nprocs_blocked 7\n',
+    );
     const sleep = async (): Promise<void> => {
-      fs.writeFileSync(statPath, 'cpu  660 0 0 440 0 0 0 0 0 0\n');
+      fs.writeFileSync(
+        statPath,
+        'cpu  660 0 0 440 0 0 0 0 0 0\nprocs_blocked 7\n',
+      );
     };
     const blocksByMountpoint: Record<
       string,

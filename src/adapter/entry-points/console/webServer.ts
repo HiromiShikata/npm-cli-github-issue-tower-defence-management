@@ -1,3 +1,4 @@
+import { readBoundedRequestBody } from '../../http/boundedRequestBody';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
@@ -60,6 +61,10 @@ import {
   CLIENT_DIAGNOSTICS_REQUEST_PATH,
   handleClientDiagnosticsPost,
 } from './clientDiagnostics';
+import {
+  actionIdOfRequestBody,
+  startConsoleActionReceipt,
+} from './consoleActionReceiptLog';
 import {
   CONSOLE_VERSION_HEADER,
   resolveConsoleBundleVersion,
@@ -160,7 +165,11 @@ import {
   writeConsoleTimerSettings,
 } from './consoleProjectTimerStore';
 import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSelectionSync';
-import { startConsoleStatusLabelSyncForProjects } from './consoleStatusLabelSync';
+import {
+  startConsoleStatusLabelSync,
+  startConsoleStatusLabelSyncForProjects,
+} from './consoleStatusLabelSync';
+import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
 import {
   buildComposeDashboardInput,
   readProjectRowWithFreshness,
@@ -177,6 +186,7 @@ import {
   selectCertificateAcquisitionMode,
   shouldScheduleCertificateRenewal,
 } from './dockerLegoCertificate';
+import { readConsoleIndexScriptHashSources } from './consoleIndexScriptHash';
 import { readMermaidFrameScriptHashSource } from './mermaidFrameScriptHash';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
@@ -625,6 +635,8 @@ export type LiveSessionCloser = {
 
 export type WebServerOptions = {
   accessToken: string;
+  requestBodyMaxBytes?: number;
+  enableConsoleV2IssueOperations?: boolean;
   listenHost?: string;
   previousAccessToken?: PreviousConsoleAccessToken | null;
   previousAccessTokens?: PreviousConsoleAccessToken[];
@@ -1371,13 +1383,10 @@ const sendReadApiJsonResponse = async (
   );
 };
 
-const readRequestBody = (request: http.IncomingMessage): Promise<string> =>
-  new Promise((resolve, reject) => {
-    const chunks: Uint8Array[] = [];
-    request.on('data', (chunk: Uint8Array) => chunks.push(chunk));
-    request.on('end', () => resolve(Buffer.concat(chunks).toString('utf-8')));
-    request.on('error', reject);
-  });
+const sendRequestBodyTooLarge = (response: http.ServerResponse): void => {
+  response.setHeader('Connection', 'close');
+  sendJson(response, 413, { error: 'request body is too large' });
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -2172,7 +2181,15 @@ const handleLiveSessionCreate = async (
     .split(';')[0]
     .trim()
     .toLowerCase();
-  const sdpOffer = await readRequestBody(request);
+  const sdpOfferBody = await readBoundedRequestBody(
+    request,
+    options.requestBodyMaxBytes,
+  );
+  if (!sdpOfferBody.ok) {
+    sendRequestBodyTooLarge(response);
+    return;
+  }
+  const sdpOffer = sdpOfferBody.raw;
   if (mediaType !== 'application/sdp' || sdpOffer.trim() === '') {
     sendJson(response, 400, { error: 'sdp_offer_required' });
     return;
@@ -2326,23 +2343,45 @@ const handleTokenedRequest = async (
       return;
     }
     if (method === 'POST') {
-      const raw = await readRequestBody(request);
-      const parsedBody = parseRequestBody(raw);
+      const requestBody = await readBoundedRequestBody(
+        request,
+        options.requestBodyMaxBytes,
+      );
+      if (!requestBody.ok) {
+        sendRequestBodyTooLarge(response);
+        return;
+      }
+      const parsedBody = parseRequestBody(requestBody.raw);
       if (parsedBody === null) {
         sendJson(response, 400, { error: 'invalid JSON body' });
         return;
       }
-      const operationResult = await handleOperationApi(
-        options,
-        requestPath,
-        parsedBody,
-      );
-      if (operationResult === null) {
-        sendNotFound(response);
+      const actionId = actionIdOfRequestBody(parsedBody);
+      const receipt =
+        actionId === null
+          ? null
+          : startConsoleActionReceipt({
+              actionId,
+              route: requestPath,
+              response,
+              write: (line) => console.log(line),
+              now: () => new Date(),
+            });
+      try {
+        const operationResult = await handleOperationApi(
+          options,
+          requestPath,
+          parsedBody,
+        );
+        if (operationResult === null) {
+          sendNotFound(response);
+          return;
+        }
+        sendJson(response, operationResult.statusCode, operationResult.body);
         return;
+      } finally {
+        receipt?.finish();
       }
-      sendJson(response, operationResult.statusCode, operationResult.body);
-      return;
     }
     sendNotFound(response);
     return;
@@ -2763,12 +2802,14 @@ const CONSOLE_SCRIPT_SOURCES = "script-src 'self' https://cdn.jsdelivr.net";
 
 const buildConsoleContentSecurityPolicy = (uiDistDir: string): string => {
   const mermaidFrameScriptSource = readMermaidFrameScriptHashSource(uiDistDir);
-  return mermaidFrameScriptSource === null
-    ? CONSOLE_CONTENT_SECURITY_POLICY
-    : CONSOLE_CONTENT_SECURITY_POLICY.replace(
-        CONSOLE_SCRIPT_SOURCES,
-        `${CONSOLE_SCRIPT_SOURCES} ${mermaidFrameScriptSource}`,
-      );
+  const scriptHashSources = [
+    ...(mermaidFrameScriptSource === null ? [] : [mermaidFrameScriptSource]),
+    ...readConsoleIndexScriptHashSources(uiDistDir),
+  ];
+  return CONSOLE_CONTENT_SECURITY_POLICY.replace(
+    CONSOLE_SCRIPT_SOURCES,
+    [CONSOLE_SCRIPT_SOURCES, ...scriptHashSources].join(' '),
+  );
 };
 
 const applyConsoleSecurityHeaders = (
@@ -3061,6 +3102,16 @@ const createRequestHandler = (
       resolveUnqueuedContentRepository:
         options.resolveUnqueuedIssueRepository ?? undefined,
       issueRepository: options.issueRepository ?? undefined,
+      attachmentRepository:
+        options.enableConsoleV2IssueOperations === true
+          ? (options.issueAttachmentRepository ?? undefined)
+          : undefined,
+      isRepositoryConfigured:
+        options.enableConsoleV2IssueOperations === true
+          ? (options.isRepositoryConfigured ?? undefined)
+          : undefined,
+      writeLogLine: (line) => console.log(line),
+      now: () => new Date(),
     },
   });
   return createConsoleRequestLogHandler(requestHandler);
@@ -3098,6 +3149,7 @@ export const createWebServer = (
     renewalTimer: null,
     stopConsoleTimeTrackingSelectionSync: null,
     stopConsoleStatusLabelSync: null,
+    stopConsoleListItemUpdateSync: null,
     consoleSyncService: options.consoleSyncService,
     consoleWebPushTimer: null,
   });
@@ -3114,6 +3166,7 @@ type WebServerResources = {
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
   stopConsoleStatusLabelSync: (() => void) | null;
+  stopConsoleListItemUpdateSync: (() => void) | null;
   consoleSyncService: ConsoleSyncService;
   consoleWebPushTimer: NodeJS.Timeout | null;
 };
@@ -3268,6 +3321,7 @@ export const logConsoleWarmUpFailure = (error: unknown): void => {
 };
 
 const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 60_000;
+const CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS = 10_000;
 
 const safeStatusLabelSyncMessage = (value: unknown): string => {
   const raw = value instanceof Error ? value.message : String(value);
@@ -3302,6 +3356,42 @@ const startConsoleStatusLabelSyncForWebServer = (
       const targetLabel = target === '' ? '' : ` for project ${target}`;
       console.error(
         `Console status label sync failed${targetLabel}: ${safeStatusLabelSyncMessage(error)}`,
+      );
+    },
+  });
+};
+
+const startConsoleListItemUpdateSyncForWebServer = (
+  options: WebServerOptions,
+): (() => void) => {
+  if (options.consoleDataOutputDir === null) return () => undefined;
+  const context = operationContextOf(options);
+  const resolveIssueRepository =
+    context?.resolveIssueRepository ?? options.resolveIssueRepository;
+  if (resolveIssueRepository === null || resolveIssueRepository === undefined) {
+    return () => undefined;
+  }
+  const consoleDataOutputDir = options.consoleDataOutputDir;
+  const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+    (repositoryNameWithOwner) =>
+      resolveIssueRepository(
+        `https://github.com/${repositoryNameWithOwner}/issues/0`,
+      ),
+    () =>
+      options.dashboardProjectNames
+        .filter((pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true)
+        .map(
+          (pjcode) =>
+            new FileSystemConsoleTabsRepository(consoleDataOutputDir, pjcode),
+        ),
+  );
+  return startConsoleStatusLabelSync({
+    intervalMs: CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS,
+    listTargets: async () => useCase.listRepositoryNamesWithOwner(),
+    runForTarget: useCase.syncRepository,
+    onError: (target, error) => {
+      console.error(
+        `Console issue update sync failed${target === '' ? '' : ` for repository ${target}`}: ${safeStatusLabelSyncMessage(error)}`,
       );
     },
   });
@@ -3402,6 +3492,8 @@ export const startWebServer = async (
     });
   const stopConsoleStatusLabelSync =
     startConsoleStatusLabelSyncForWebServer(options);
+  const stopConsoleListItemUpdateSync =
+    startConsoleListItemUpdateSyncForWebServer(options);
   let httpsServer: https.Server | null = null;
   if (shouldScheduleCertificateRenewal(options)) {
     httpsServer = await certificateAcquisition(
@@ -3446,6 +3538,7 @@ export const startWebServer = async (
     renewalTimer,
     stopConsoleTimeTrackingSelectionSync,
     stopConsoleStatusLabelSync,
+    stopConsoleListItemUpdateSync,
     consoleSyncService: server.consoleSyncService,
     consoleWebPushTimer,
   });
@@ -3463,6 +3556,7 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
     clearInterval(resources.consoleWebPushTimer);
   resources?.stopConsoleTimeTrackingSelectionSync?.();
   resources?.stopConsoleStatusLabelSync?.();
+  resources?.stopConsoleListItemUpdateSync?.();
   const closeServer = (target: http.Server | https.Server): Promise<void> =>
     new Promise((resolve, reject) => {
       target.close((error) => (error ? reject(error) : resolve()));

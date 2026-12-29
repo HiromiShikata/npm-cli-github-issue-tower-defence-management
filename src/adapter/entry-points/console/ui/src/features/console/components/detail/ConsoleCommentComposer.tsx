@@ -34,6 +34,8 @@ export type ConsoleCommentComposerProps = {
   onRetryHeldUpload?: (heldId: string) => Promise<string>;
   onOpenChange?: (open: boolean) => void;
   clearDraftRevision?: number;
+  statusResetRevision?: number;
+  newCommentNotice?: boolean;
 };
 
 type ComposerStatus =
@@ -155,6 +157,8 @@ export const ConsoleCommentComposer = ({
   onRetryHeldUpload,
   onOpenChange,
   clearDraftRevision,
+  statusResetRevision,
+  newCommentNotice = false,
 }: ConsoleCommentComposerProps) => {
   const [open, setOpen] = useState<boolean>(initiallyOpen);
   const initialDraftValue = initialDraft ?? '';
@@ -235,6 +239,9 @@ export const ConsoleCommentComposer = ({
       }
       return;
     }
+    if (initialDraftValue.length === 0 && draftRef.current.length > 0) {
+      return;
+    }
     if (initialDraftValue !== draftRef.current) {
       const nextDraft = initialDraftValue;
       updateDraft(nextDraft, false);
@@ -244,6 +251,11 @@ export const ConsoleCommentComposer = ({
   const [uploadStatus, setUploadStatus] = useState<UploadStatus>({
     kind: 'idle',
   });
+  useEffect(() => {
+    if (statusResetRevision === undefined) return;
+    setStatus({ kind: 'idle' });
+    setUploadStatus({ kind: 'idle' });
+  }, [statusResetRevision]);
   const inFlightUploadCountRef = useRef(0);
   const pendingUploadRecordsRef = useRef(new Set<UploadRecord>());
   const uploadSequenceRef = useRef(0);
@@ -873,7 +885,6 @@ export const ConsoleCommentComposer = ({
   };
 
   const isDraftEmpty = draft.trim().length === 0;
-
   return (
     <div className="console-composer">
       <button
@@ -892,6 +903,15 @@ export const ConsoleCommentComposer = ({
       </button>
       {open && (
         <div className="console-composer-form">
+          {newCommentNotice && (
+            <span
+              role="status"
+              aria-label="New comment arrived"
+              className="console-composer-status"
+            >
+              New comment arrived
+            </span>
+          )}
           <textarea
             ref={textareaRef}
             className="console-composer-input"

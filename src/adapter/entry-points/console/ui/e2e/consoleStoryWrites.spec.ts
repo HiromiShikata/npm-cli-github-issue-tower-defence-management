@@ -29,6 +29,7 @@ const itemRowByText = (page: Page, text: string) =>
 test('creates a new story when the add-story button and form are used', async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto(harness.appRootUrl);
 
   await tabByLabel(page, 'Stories').click();
@@ -42,6 +43,7 @@ test('creates a new story when the add-story button and form are used', async ({
   const addStoryDialog = page.getByRole('dialog', { name: 'Add story' });
   await addStoryDialog.locator('.console-modal-input').fill('My new story');
   await addStoryDialog.getByRole('button', { name: 'Create' }).click();
+  await page.clock.runFor(6000);
 
   await expect
     .poll(() => harness.addStoryCalls.length, { timeout: 10000 })
@@ -58,6 +60,7 @@ test('creates a new story when the add-story button and form are used', async ({
 test('changes the color of a story row via the color palette in the stories tab', async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto(harness.appRootUrl);
 
   await tabByLabel(page, 'Stories').click();
@@ -89,6 +92,7 @@ test('changes the color of a story row via the color palette in the stories tab'
 
   const greenSwatch = palette.locator('[aria-label="GREEN"]');
   await greenSwatch.click();
+  await page.clock.runFor(6000);
 
   await expect
     .poll(() => harness.storyColorCalls.length, { timeout: 10000 })
@@ -102,6 +106,7 @@ test('changes the color of a story row via the color palette in the stories tab'
 test('renames a story option in the GitHub custom field via the rename form', async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto(harness.appRootUrl);
 
   await tabByLabel(page, 'Stories').click();
@@ -121,6 +126,7 @@ test('renames a story option in the GitHub custom field via the rename form', as
 
   await input.fill('TDPM Console port v2');
   await renameDialog.getByRole('button', { name: 'Rename' }).click();
+  await page.clock.runFor(6000);
 
   await expect
     .poll(() => harness.renameStoryCalls.length, { timeout: 10000 })
@@ -141,6 +147,7 @@ test('renames a story option in the GitHub custom field via the rename form', as
 test('deletes a story option from the GitHub custom field when confirmed via the dialog', async ({
   page,
 }) => {
+  await page.clock.install();
   await page.goto(harness.appRootUrl);
 
   const initialDeleteStoryCount = harness.deleteStoryCalls.length;
@@ -164,6 +171,7 @@ test('deletes a story option from the GitHub custom field when confirmed via the
   await expect(dialog).toContainText('TDPM Console port');
 
   await dialog.getByRole('button', { name: 'Keep child tasks' }).click();
+  await page.clock.runFor(6000);
 
   await expect
     .poll(() => harness.deleteStoryCalls.length, { timeout: 10000 })
@@ -220,6 +228,7 @@ test('shows Delete Story in the danger zone of a story-labeled item detail page,
     snapshot.items.push(buildStoryLabeledItem());
     fs.writeFileSync(listPath, JSON.stringify(snapshot));
 
+    await page.clock.install();
     await page.goto(localHarness.appRootUrl);
 
     await tabByLabel(page, 'Todo by human').click();
@@ -244,6 +253,7 @@ test('shows Delete Story in the danger zone of a story-labeled item detail page,
 
     const previousDeleteCount = localHarness.deleteStoryCalls.length;
     await dialog.getByRole('button', { name: 'Keep child tasks' }).click();
+    await page.clock.runFor(6000);
 
     await expect
       .poll(() => localHarness.deleteStoryCalls.length, { timeout: 10000 })
@@ -279,6 +289,7 @@ test('advances to the next pending item after deleting a story from the detail v
     snapshot.items = [buildStoryLabeledItem(), siblingItem];
     fs.writeFileSync(listPath, JSON.stringify(snapshot));
 
+    await page.clock.install();
     await page.goto(localHarness.appRootUrl);
     await tabByLabel(page, 'Todo by human').click();
     await itemRowByText(
@@ -300,6 +311,7 @@ test('advances to the next pending item after deleting a story from the detail v
     await expect(dialog).toContainText('Publish product documentation site');
     const previousDeleteCount = localHarness.deleteStoryCalls.length;
     await dialog.getByRole('button', { name: 'Keep child tasks' }).click();
+    await page.clock.runFor(6000);
     await expect
       .poll(() => localHarness.deleteStoryCalls.length, { timeout: 10000 })
       .toBe(previousDeleteCount + 1);

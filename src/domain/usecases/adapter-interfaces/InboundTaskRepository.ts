@@ -1,45 +1,72 @@
 import type {
   CandidateTask,
   InboundMessage,
+  RecentInboundTaskSearchResult,
 } from '../../entities/inboundMessage/InboundMessage';
 import type { SentMessage } from '../../services/inboundMessage/inboundSentMessageOwner';
+import type {
+  CounterpartyKey,
+  CounterpartyRecordTask,
+} from '../../services/inboundMessage/inboundCounterpartyKey';
+import type { InboundTaskText } from '../../entities/inboundMessage/InboundTaskText';
+import type { InboundCounterpartyKeyRules } from '../../entities/inboundMessage/InboundCounterpartyKeyRules';
+
+export type InboundTaskSearchScope = {
+  taskRepository: string;
+  projectUrl: string;
+};
 
 export type InboundTaskSearchOptions = {
   limit?: number;
   includeTitle?: boolean;
   includeComments?: boolean;
+  includeCommentBodies?: boolean;
   includeInboundWrittenComments?: boolean;
   matchAsCounterpartyName?: boolean;
 };
 
 export interface InboundTaskRepository {
+  findTaskTextByIssueUrl?(issueUrl: string): Promise<InboundTaskText | null>;
   beginSearchCycle?(): void;
   endSearchCycle?(): void;
   searchOpenTasksMentioning(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     searchText: string,
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]>;
-  searchOpenTasksMentioningAny?(
+  listOpenBoardTasks?(
+    searchScope: InboundTaskSearchScope,
+  ): Promise<CandidateTask[]>;
+  searchOpenTasksCreatedFromInboundSince?(
     taskRepository: string,
+    createdSinceIso: string,
+  ): Promise<RecentInboundTaskSearchResult>;
+  searchOpenTasksMentioningAny?(
+    searchScope: InboundTaskSearchScope,
     searchTexts: string[],
     options?: InboundTaskSearchOptions,
   ): Promise<CandidateTask[]>;
   searchOpenTasksRecordingConversation(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     conversationId: string,
   ): Promise<CandidateTask[]>;
   searchOpenTasksRecordingSender?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     senderAddress: string,
   ): Promise<CandidateTask[]>;
+  searchOpenTasksRecordingCounterpartyKeys?(
+    searchScope: InboundTaskSearchScope,
+    keys: readonly CounterpartyKey[],
+    ownDomains: readonly string[],
+    rules: InboundCounterpartyKeyRules,
+  ): Promise<CounterpartyRecordTask[]>;
   searchOpenTasksMentioningSentMessages?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     sentMessages: SentMessage[],
     options?: { rootConversationId?: string },
   ): Promise<CandidateTask[]>;
   searchOpenTasksMentioningConversationAfterSentMessages?(
-    taskRepository: string,
+    searchScope: InboundTaskSearchScope,
     conversationId: string,
     sentMessages: SentMessage[],
   ): Promise<CandidateTask[]>;
@@ -53,6 +80,10 @@ export interface InboundTaskRepository {
     updatedSinceIso: string;
   }): Promise<CandidateTask | null>;
   inboundMessageRecordedOn?(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<boolean>;
+  issueCreatedFromInboundMessage?(
     issueUrl: string,
     message: InboundMessage,
   ): Promise<boolean>;

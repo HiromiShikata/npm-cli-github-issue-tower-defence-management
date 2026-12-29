@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { hydrateConsoleActionQueue } from '@/features/console/hooks/consoleActionDelivery';
+import { warmConsoleOpenedItemMedia } from '@/features/console/lib/consoleOpenedItemMediaRecord';
 import { consoleReloadGate } from '@/features/console/lib/consoleReloadGate';
 import { startConsoleStoredListsPreload } from '@/features/console/lib/consoleStoredListsPreload';
 import { wrapFetchWithVersionObserver } from '@/features/console/lib/consoleVersionSkew';
@@ -15,6 +16,10 @@ if (!redirectToStoredConsoleVersion(window)) {
 }
 
 function startConsoleV1(): void {
+  warmConsoleOpenedItemMedia(
+    window.localStorage,
+    window.location.pathname + window.location.hash,
+  );
   startConsoleStoredListsPreload(window.location.pathname);
   removeRetiredAirplaneModeFlag(window.localStorage);
 

@@ -9,6 +9,55 @@ import type {
 } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 import { ingestInboundMessages } from './ingestInboundMessages';
 
+const isBoardRecentItemsCall = (args: string[]): boolean =>
+  args.some(
+    (arg) =>
+      arg.startsWith('query=') && arg.includes('InboundBoardRecentItems'),
+  );
+
+const boardEmptyResult = {
+  stdout: JSON.stringify({
+    data: {
+      user: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+      organization: {
+        projectV2: {
+          items: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [],
+          },
+        },
+      },
+    },
+  }),
+  stderr: '',
+  exitCode: 0,
+};
+
+const ghResultOf = (args: string[]) =>
+  isBoardRecentItemsCall(args)
+    ? boardEmptyResult
+    : {
+        exitCode: 0,
+        stdout: args.includes('search/issues')
+          ? JSON.stringify({ total_count: 0, items: [] })
+          : '[]',
+        stderr: '',
+      };
+
+const isWorkNeedGateCall = (args: string[]) =>
+  args.includes('--system-prompt') &&
+  (args[args.indexOf('-p') + 1] ?? '').includes('次の連絡を読み');
+
+const claudeCallsOf = (runCommand: { mock: { calls: unknown[][] } }) =>
+  runCommand.mock.calls.filter((call) => call[0] === 'claude');
+
 describe('ingestInboundMessages', () => {
   let directory: string;
 
@@ -24,6 +73,7 @@ describe('ingestInboundMessages', () => {
   const writeFixtures = (
     messages: unknown,
     maxNewTasksPer10Minutes?: number,
+    counterpartyRules = false,
   ) => {
     const criteriaFilePath = path.join(directory, 'criteria.md');
     fs.writeFileSync(criteriaFilePath, 'CRITERIA');
@@ -36,9 +86,19 @@ describe('ingestInboundMessages', () => {
         `  stateFilePath: ${path.join(directory, 'state.json')}`,
         '  triage:',
         '    model: claude-haiku-5-5',
+        ...(counterpartyRules
+          ? [
+              '  counterpartyKeyRules:',
+              '    serviceDomains: [service-a.example]',
+              '    portalRelayDomains: [portal-relay.example]',
+              '    dealNumberSubjectPatterns:',
+              "      - '^Deal No\\. (\\d+)$'",
+            ]
+          : []),
         '  projects:',
         '    - projectCode: example',
         '      taskRepository: example-owner/example-tasks',
+        '      projectUrl: https://github.com/users/example-org/projects/7',
         `      criteriaFilePath: ${criteriaFilePath}`,
         '      skipLabelIds: [Label_2]',
         '      newTaskLabelNames: [inbound-message]',
@@ -174,6 +234,41 @@ describe('ingestInboundMessages', () => {
     stderrWrite.mockRestore();
   });
 
+  it('uses parsed counterparty rules when searching for an inbound deal number', async () => {
+    const { configFilePath, messagesFilePath } = writeFixtures(
+      [
+        {
+          messageId: 'm-deal',
+          channel: 'gmail',
+          conversationId: 'thread-deal',
+          senderAddress: 'sender@service-a.example',
+          sentAtIso: '2026-12-13T00:00:00Z',
+          subject: 'Deal No. 42',
+          body: 'fixture body',
+          labelIds: [],
+          isSentByMailbox: false,
+        },
+      ],
+      undefined,
+      true,
+    );
+    const commandRunner = commandRunnerForNewTasks(['m-deal']);
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunner,
+    );
+
+    const searchCalls = commandRunner.runCommand.mock.calls.filter(
+      ([command, args]) => command === 'gh' && args.includes('search/issues'),
+    );
+    expect(
+      searchCalls.some(([, args]) =>
+        args.some((argument) => argument.includes('42')),
+      ),
+    ).toBe(true);
+  });
+
   it('uses the token path from --configFilePath when no token config file is given', async () => {
     delete process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
     const tokenListJsonPath = path.join(directory, 'config-tokens.json');
@@ -201,21 +296,25 @@ describe('ingestInboundMessages', () => {
     const warning = jest
       .spyOn(process.stderr, 'write')
       .mockImplementation(() => true);
-    const runCommand = jest.fn().mockResolvedValue({
-      exitCode: 0,
-      stdout: JSON.stringify({
-        result: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
-        usage: {},
-      }),
-      stderr: '',
-    });
+    const runCommand = jest.fn(async (command: string, args: string[]) =>
+      command === 'gh'
+        ? ghResultOf(args)
+        : {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              result: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
+              usage: {},
+            }),
+            stderr: '',
+          },
+    );
     try {
       await ingestInboundMessages(
         { configFilePath, projectCode: 'example', messagesFilePath },
         { runCommand, spawnInteractive: () => undefined },
       );
       expect(warning).not.toHaveBeenCalled();
-      expect(runCommand).toHaveBeenCalledTimes(1);
+      expect(claudeCallsOf(runCommand)).toHaveLength(1);
     } finally {
       warning.mockRestore();
     }
@@ -255,14 +354,18 @@ describe('ingestInboundMessages', () => {
       configFilePath,
       `claudeCodeOauthTokenListJsonPath: ${configTokenListJsonPath}\n${fs.readFileSync(configFilePath, 'utf8')}`,
     );
-    const runCommand = jest.fn().mockResolvedValue({
-      exitCode: 0,
-      stdout: JSON.stringify({
-        result: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
-        usage: {},
-      }),
-      stderr: '',
-    });
+    const runCommand = jest.fn(async (command: string, args: string[]) =>
+      command === 'gh'
+        ? ghResultOf(args)
+        : {
+            exitCode: 0,
+            stdout: JSON.stringify({
+              result: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
+              usage: {},
+            }),
+            stderr: '',
+          },
+    );
     await ingestInboundMessages(
       {
         configFilePath,
@@ -272,7 +375,7 @@ describe('ingestInboundMessages', () => {
       },
       { runCommand, spawnInteractive: () => undefined },
     );
-    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(claudeCallsOf(runCommand)).toHaveLength(1);
   });
 
   it('uses the supplied processed-state repository without writing the configured state file', async () => {
@@ -341,6 +444,7 @@ describe('ingestInboundMessages', () => {
       ].join('\n'),
     );
     const runCommand = jest.fn(async (command: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (command === 'gh' && args[0] === 'issue') {
         return {
           exitCode: 0,
@@ -348,10 +452,10 @@ describe('ingestInboundMessages', () => {
           stderr: '',
         };
       }
-      if (command === 'gh') return { exitCode: 0, stdout: '[]', stderr: '' };
+      if (command === 'gh') return ghResultOf(args);
       if (command !== 'claude')
         throw new Error(`unexpected command: ${command}`);
-      if (args.includes('--system-prompt')) {
+      if (isWorkNeedGateCall(args)) {
         return {
           exitCode: 0,
           stdout: JSON.stringify({
@@ -394,7 +498,7 @@ describe('ingestInboundMessages', () => {
     );
 
     const gateCalls = runCommand.mock.calls.filter(([, args]) =>
-      args.includes('--system-prompt'),
+      isWorkNeedGateCall(args),
     );
     expect(gateCalls).toHaveLength(2);
     expect(gateCalls[0]?.[1]).toEqual(
@@ -510,6 +614,7 @@ describe('ingestInboundMessages', () => {
     category: 'action' | 'ignore' = 'action',
   ) => ({
     runCommand: jest.fn(async (command: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (command === 'gh' && args[0] === 'issue')
         return {
           exitCode: 0,
@@ -636,6 +741,86 @@ describe('ingestInboundMessages', () => {
     );
   });
 
+  it('records the owed label before committing the processed key on the work-not-needed path', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures([
+      {
+        messageId: 'm1',
+        channel: 'gmail',
+        conversationId: 't1',
+        senderAddress: 'sender@example.com',
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 's',
+        body: 'b',
+        labelIds: [],
+        isSentByMailbox: false,
+      },
+    ]);
+    const serveStateFilePath = path.join(directory, 'serve-state.json');
+    addServeSection(configFilePath, serveStateFilePath);
+    fs.writeFileSync(serveStateFilePath, JSON.stringify(emptyServeState()));
+    const skillsDirectoryPath = path.join(directory, 'skills');
+    fs.mkdirSync(skillsDirectoryPath);
+    fs.mkdirSync(path.join(skillsDirectoryPath, 'fixture-skill'));
+    fs.writeFileSync(
+      path.join(skillsDirectoryPath, 'fixture-skill', 'SKILL.md'),
+      'description: duties from skill',
+    );
+    fs.appendFileSync(
+      configFilePath,
+      [
+        '\n  workNeedGate:',
+        '    model: claude-haiku-5-5',
+        `    skillsDirectoryPath: ${skillsDirectoryPath}`,
+        '',
+      ].join('\n'),
+    );
+    const triageRunner = commandRunnerForNewTasks(['m1'], 'ignore');
+    const runCommand = jest.fn(async (command: string, args: string[]) => {
+      if (command === 'claude' && isWorkNeedGateCall(args))
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            result: JSON.stringify({
+              workNeeded: false,
+              duty: 'none',
+              reason: 'Reason from gate',
+              category: 'ignore',
+            }),
+            usage: { input_tokens: 1, output_tokens: 2 },
+          }),
+          stderr: '',
+        };
+      return triageRunner.runCommand(command, args);
+    });
+    let serveStateAtProcessedCommit: unknown = null;
+    const processed = new Set<string>();
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: async (key) => processed.has(key),
+      markProcessed: async (keys) => {
+        if (keys.includes('gmail:m1'))
+          serveStateAtProcessedCommit = JSON.parse(
+            fs.readFileSync(serveStateFilePath, 'utf8'),
+          );
+        keys.forEach((key) => processed.add(key));
+      },
+    };
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      { runCommand, spawnInteractive: () => undefined },
+      processedStateRepository,
+    );
+
+    expect(processed).toEqual(new Set(['gmail:m1']));
+    expect(serveStateAtProcessedCommit).toEqual(
+      expect.objectContaining({
+        gmailPendingLabels: [
+          expect.objectContaining({ messageId: 'm1', labelName: 'no-action' }),
+        ],
+      }),
+    );
+  });
+
   it('does not create a missing serve state file for a rate-limit-free message', async () => {
     const { configFilePath, messagesFilePath } = writeFixtures([
       {
@@ -725,6 +910,7 @@ describe('ingestInboundMessages', () => {
     if (!runCommand)
       throw new Error('command runner implementation is missing');
     commandRunner.runCommand.mockImplementation(async (command, args) => {
+      if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       if (command === 'claude') {
         reservationRepository.update((current) => ({
           recentNewTaskCreatedAtIso: [

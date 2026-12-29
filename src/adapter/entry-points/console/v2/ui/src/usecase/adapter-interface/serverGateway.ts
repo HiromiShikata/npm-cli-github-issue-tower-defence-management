@@ -34,6 +34,20 @@ export type ServerFullSnapshotResult =
       projectItems: ProjectItem[];
     }
   | { kind: 'unknownProject' };
+export class ServerGatewayContractError extends Error {
+  public constructor(message: string) {
+    super(message);
+    this.name = 'ServerGatewayContractError';
+  }
+}
+
+export class ServerOperationUnsupportedKindError extends ServerGatewayContractError {
+  public constructor() {
+    super('Server does not apply this operation kind');
+    this.name = 'ServerOperationUnsupportedKindError';
+  }
+}
+
 export type ServerOperationSubmitResult =
   | { kind: 'applied' }
   | { kind: 'rejected'; reason: string }

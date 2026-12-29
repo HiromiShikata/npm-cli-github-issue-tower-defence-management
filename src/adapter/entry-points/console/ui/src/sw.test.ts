@@ -58,6 +58,7 @@ type SwHarness = {
   listeners: ServiceWorkerListeners;
   mockCacheStorage: MockCacheStorage;
   mockFetch: jest.Mock;
+  mockClients: { matchAll: jest.Mock };
   liveClientIds: Set<string>;
   getCacheEntry: (cacheName: string) => MockCacheEntry;
   seedCacheEntry: (
@@ -169,6 +170,12 @@ function createSwHarness(options?: { sharedWith?: SwHarness }): SwHarness {
     options?.sharedWith === undefined
       ? new Set<string>()
       : options.sharedWith.liveClientIds;
+  const mockClients = {
+    claim: jest.fn(),
+    matchAll: jest.fn(() =>
+      Promise.resolve(Array.from(liveClientIds, (id) => ({ id }))),
+    ),
+  };
   const mockSelf = {
     addEventListener: (
       eventName: 'install' | 'activate' | 'fetch' | 'message',
@@ -177,12 +184,7 @@ function createSwHarness(options?: { sharedWith?: SwHarness }): SwHarness {
       listeners[eventName] = handler;
     },
     location: { origin: 'http://localhost' },
-    clients: {
-      claim: jest.fn(),
-      matchAll: jest.fn(() =>
-        Promise.resolve(Array.from(liveClientIds, (id) => ({ id }))),
-      ),
-    },
+    clients: mockClients,
     skipWaiting: jest.fn(),
   };
   const sharedWith = options?.sharedWith;
@@ -213,6 +215,7 @@ function createSwHarness(options?: { sharedWith?: SwHarness }): SwHarness {
     listeners,
     mockCacheStorage: cacheStorage,
     mockFetch,
+    mockClients,
     liveClientIds,
     getCacheEntry,
     seedCacheEntry,
@@ -521,6 +524,49 @@ describe('sw.js image proxy cache', () => {
     await flushMicrotasks();
     expect(imageCache.store.size).toBeLessThanOrEqual(300);
     expect(imageCache.store.has(`${ORIGIN}/api/img?url=old-0`)).toBe(false);
+  });
+});
+
+describe('sw.js window count message', () => {
+  it('replies with the count of controlled and uncontrolled windows', async () => {
+    const harness = createSwHarness();
+    harness.liveClientIds.add('first-window');
+    harness.liveClientIds.add('second-window');
+    const messageHandler = harness.listeners.message;
+    if (messageHandler === undefined) {
+      throw new Error('sw.js did not register a message listener');
+    }
+    const channel = new MessageChannel();
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    const reply = Promise.race<unknown>([
+      new Promise<unknown>((resolve) => {
+        channel.port2.once('message', resolve);
+      }),
+      new Promise<null>((resolve) => {
+        timeoutId = setTimeout(() => resolve(null), 100);
+      }),
+    ]);
+    const waitUntilPromises: Promise<unknown>[] = [];
+    const event = {
+      data: { type: 'console-window-count' },
+      ports: [channel.port1],
+      waitUntil: jest.fn((promise: Promise<unknown>) => {
+        waitUntilPromises.push(promise);
+      }),
+    };
+
+    messageHandler(event);
+
+    await expect(reply).resolves.toEqual({ count: 2 });
+    await Promise.all(waitUntilPromises);
+    expect(event.waitUntil).toHaveBeenCalledTimes(1);
+    expect(harness.mockClients.matchAll).toHaveBeenCalledWith({
+      type: 'window',
+      includeUncontrolled: true,
+    });
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+    channel.port1.close();
+    channel.port2.close();
   });
 });
 

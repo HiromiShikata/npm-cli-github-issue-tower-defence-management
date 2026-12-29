@@ -1,3 +1,4 @@
+import { parseComments, storeLocalItemDetailCopies } from './consoleApi';
 import {
   listStoredConsoleProjectCodes,
   readStoredConsoleLists,
@@ -6,6 +7,73 @@ import {
 import { syncConsoleProjectLists } from './consoleListSync';
 
 export const CONSOLE_PUSH_NOTIFICATION_TAG = 'tdpm-console-sync';
+
+const MAX_ITEM_DETAIL_REQUESTS = 4;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const fetchUpdatedItemDetail = async (
+  input: { fetch: typeof fetch },
+  itemUrl: string,
+): Promise<void> => {
+  const encodedItemUrl = encodeURIComponent(itemUrl);
+  const [bodyResponse, commentsResponse] = await Promise.all([
+    input.fetch(`/api/itembody?url=${encodedItemUrl}`, {
+      credentials: 'same-origin',
+    }),
+    input.fetch(`/api/comments?url=${encodedItemUrl}`, {
+      credentials: 'same-origin',
+    }),
+  ]);
+  if (bodyResponse.ok === false) {
+    throw new Error(`HTTP ${bodyResponse.status} for item body ${itemUrl}`);
+  }
+  if (commentsResponse.ok === false) {
+    throw new Error(
+      `HTTP ${commentsResponse.status} for item comments ${itemUrl}`,
+    );
+  }
+  const [bodyPayload, commentsPayload] = await Promise.all([
+    bodyResponse.json(),
+    commentsResponse.json(),
+  ]);
+  await storeLocalItemDetailCopies(
+    itemUrl,
+    isRecord(bodyPayload) && typeof bodyPayload.body === 'string'
+      ? bodyPayload.body
+      : '',
+    parseComments(commentsPayload),
+  );
+};
+
+const fetchUpdatedItemDetails = async (
+  input: { fetch: typeof fetch },
+  itemUrls: ReadonlyArray<string>,
+): Promise<unknown[]> => {
+  const failures: unknown[] = [];
+  for (
+    let offset = 0;
+    offset < itemUrls.length;
+    offset += MAX_ITEM_DETAIL_REQUESTS
+  ) {
+    const batch = itemUrls.slice(offset, offset + MAX_ITEM_DETAIL_REQUESTS);
+    const results = await Promise.all(
+      batch.map(async (itemUrl) => {
+        try {
+          await fetchUpdatedItemDetail(input, itemUrl);
+          return null;
+        } catch (error) {
+          return error;
+        }
+      }),
+    );
+    for (const result of results) {
+      if (result !== null) failures.push(result);
+    }
+  }
+  return failures;
+};
 
 export const handleConsolePush = async (input: {
   indexedDb: IDBFactory;
@@ -16,6 +84,7 @@ export const handleConsolePush = async (input: {
   ) => Promise<void>;
 }): Promise<void> => {
   const failures: unknown[] = [];
+  const updatedItemUrls = new Set<string>();
   try {
     for (const pjcode of await listStoredConsoleProjectCodes(input.indexedDb)) {
       try {
@@ -35,10 +104,35 @@ export const handleConsolePush = async (input: {
             );
             if (response.ok === false)
               throw new Error(`HTTP ${response.status}`);
-            return response.json();
+            const body = await response.json();
+            if (body && typeof body === 'object' && body.tabs) {
+              for (const change of Object.values(body.tabs)) {
+                if (!change || typeof change !== 'object') continue;
+                const rows = (change as { upserts?: unknown[] }).upserts
+                  ?.map((entry) =>
+                    entry && typeof entry === 'object'
+                      ? (entry as { row?: unknown }).row
+                      : undefined,
+                  )
+                  .filter(
+                    (row): row is Record<string, unknown> =>
+                      row !== undefined &&
+                      typeof row === 'object' &&
+                      row !== null,
+                  );
+                for (const row of rows ?? []) {
+                  if (typeof row.url === 'string') updatedItemUrls.add(row.url);
+                }
+              }
+            }
+            return body;
           },
           signal: new AbortController().signal,
         });
+        failures.push(
+          ...(await fetchUpdatedItemDetails(input, [...updatedItemUrls])),
+        );
+        updatedItemUrls.clear();
       } catch (error) {
         failures.push(error);
       }
@@ -60,4 +154,43 @@ export const handleConsolePush = async (input: {
         : 'Console push sync failed',
     );
   }
+};
+
+export type ConsoleNotificationClickWindowClient = {
+  url: string;
+  focus: () => Promise<unknown>;
+};
+
+export const handleConsoleNotificationClick = async (input: {
+  notification: { close: () => void };
+  scope: string;
+  clients: {
+    matchAll: (options: {
+      type: 'window';
+      includeUncontrolled: boolean;
+    }) => Promise<ConsoleNotificationClickWindowClient[]>;
+  };
+  openWindow: (url: string) => Promise<unknown>;
+}): Promise<void> => {
+  input.notification.close();
+  const consoleOrigin = new URL(input.scope).origin;
+  const windows = await input.clients.matchAll({
+    type: 'window',
+    includeUncontrolled: true,
+  });
+  const openWindowOfSameOrigin = windows.find(
+    (windowClient) => new URL(windowClient.url).origin === consoleOrigin,
+  );
+  if (openWindowOfSameOrigin !== undefined) {
+    try {
+      await openWindowOfSameOrigin.focus();
+      return;
+    } catch (error) {
+      console.warn(
+        'Console push notification could not focus the open console window:',
+        error,
+      );
+    }
+  }
+  await input.openWindow(input.scope);
 };

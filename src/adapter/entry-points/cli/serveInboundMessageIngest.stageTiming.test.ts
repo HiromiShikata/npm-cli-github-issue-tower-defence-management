@@ -13,12 +13,22 @@ jest.mock('../../../domain/usecases/ServeInboundMessagesUseCase', () => ({
         logWriter: { write: (line: string) => void };
       },
     ) {}
-    handleGmailDeliveries = jest.fn(async () => {
-      this.dependencies.stageTimingWriter?.write(
-        `${JSON.stringify({ source: 'gmail', messageId: 'm1' })}\n`,
-      );
-      this.dependencies.logWriter.write('processed m1');
-    });
+    handleGmailDeliveries = jest.fn(
+      async (
+        deliveries: unknown[],
+        pullTiming: { pullStartedAtIso: string; pullEndedAtIso: string },
+      ) => {
+        this.dependencies.stageTimingWriter?.write(
+          `${JSON.stringify({
+            source: 'gmail',
+            messageId: 'm1',
+            deliveryCount: deliveries.length,
+            ...pullTiming,
+          })}\n`,
+        );
+        this.dependencies.logWriter.write('processed m1');
+      },
+    );
     handleChatDeliveries = jest.fn(async () => undefined);
     sweepGmail = jest.fn(async () => undefined);
     checkStalls = jest.fn(async () => undefined);
@@ -217,7 +227,7 @@ const writeConfig = (directory: string): string => {
         projects: [
           {
             projectCode: 'example',
-            projectUrl: 'https://github.com/example/tasks/issues/1',
+            projectUrl: 'https://github.com/users/example/projects/1',
             taskRepository: 'example/tasks',
             criteriaFilePath,
             skipLabelIds: [],
@@ -300,8 +310,16 @@ describe('serveInboundMessageIngest stage timing wiring', () => {
       const lines = fs.readFileSync(timingPath, 'utf8').trim().split('\n');
       expect(lines).toHaveLength(1);
       expect(JSON.parse(lines[0])).toEqual(
-        expect.objectContaining({ source: 'gmail', messageId: 'm1' }),
+        expect.objectContaining({
+          source: 'gmail',
+          messageId: 'm1',
+          deliveryCount: 1,
+        }),
       );
+      const timingLine = lines[0];
+      if (timingLine === undefined) throw new Error('Expected timing line');
+      expect(timingLine).toMatch(/"pullStartedAtIso":"[^"]+"/);
+      expect(timingLine).toMatch(/"pullEndedAtIso":"[^"]+"/);
       expect(outputWithTiming).toEqual(outputWithoutTiming);
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });

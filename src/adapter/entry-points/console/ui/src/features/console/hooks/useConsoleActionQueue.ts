@@ -28,6 +28,7 @@ import {
 } from '../logic/actionToast';
 import { clearAllCommentExpandedStates } from '../logic/commentExpandedStorage';
 import { removeDeliveredActionFromErrors } from '../logic/consoleActionErrorsAfterDelivery';
+import type { ConsoleStoryWrite } from '../logic/consoleStoryWrite';
 import {
   type FailedSubmitAutoRetryState,
   type FailedSubmitAutoRetryTrigger,
@@ -40,6 +41,7 @@ import {
 } from '../logic/failedSubmitAutoRetry';
 import { networkRetryDelayMs } from '../logic/networkRetrySchedule';
 import type { PersistentSubmitFailureKind } from '../logic/persistentSubmitQueue';
+import type { ConsoleStoryEntry } from '../logic/types';
 import {
   actionDiagnosticFields,
   diagnoseOfflinePayloadsHeld,
@@ -50,6 +52,7 @@ import {
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
   markPersistedSubmitRateLimited,
+  notifyConsolePersistedSubmitFailure,
   persistConsoleAction,
   persistConsoleActionAndWait,
   queueCountFields,
@@ -75,6 +78,8 @@ export type ConsoleOfflinePayload = {
   apiPath: string;
   requestBody: Record<string, unknown>;
   id?: string;
+  storyWrite?: ConsoleStoryWrite | null;
+  optimisticStory?: ConsoleStoryEntry;
 };
 
 export type ConsoleOfflineQueuedAction = {
@@ -108,6 +113,7 @@ export type ConsoleQueuedAction = {
     actionId: string,
   ) => Promise<void>;
   commitActionId?: string;
+  allowConcurrentCommit?: boolean;
   persistedSubmitIds?: string[];
   advance: () => void;
   revertAdvance?: () => void;
@@ -364,6 +370,26 @@ export const useConsoleActionQueue = (
   const pendingEntriesRef = useRef<Map<string, ConsolePendingEntryState>>(
     new Map(),
   );
+  const persistedActionFailureHandlersRef = useRef(
+    new Map<
+      string,
+      {
+        action: ConsoleQueuedAction;
+        payloadIds: string[];
+        notified: boolean;
+      }
+    >(),
+  );
+  const clearPersistedActionFailureHandler = useCallback(
+    (action: ConsoleQueuedAction): void => {
+      for (const payload of action.offline ?? []) {
+        if (payload.id !== undefined) {
+          persistedActionFailureHandlersRef.current.delete(payload.id);
+        }
+      }
+    },
+    [],
+  );
   const undoneEntryIdsRef = useRef<Set<string>>(new Set());
   const restoreCommentDraftRef = useRef(options.restoreCommentDraft);
   restoreCommentDraftRef.current = options.restoreCommentDraft;
@@ -432,6 +458,18 @@ export const useConsoleActionQueue = (
         syncPersistedSubmits();
         return;
       }
+      notifyConsolePersistedSubmitFailure(action, cause);
+      const failureHandler = persistedActionFailureHandlersRef.current.get(
+        action.id,
+      );
+      if (failureHandler !== undefined && !failureHandler.notified) {
+        failureHandler.notified = true;
+        for (const payloadId of failureHandler.payloadIds) {
+          persistedActionFailureHandlersRef.current.delete(payloadId);
+        }
+        failureHandler.action.revertOptimistic?.();
+        failureHandler.action.onUncommitted?.({ status: 'failed', cause });
+      }
       recordRateLimitedFailure(action.id, cause);
       syncPersistedSubmits();
       if (isSilentTransientAttachmentFailure(cause)) return;
@@ -464,9 +502,15 @@ export const useConsoleActionQueue = (
   useEffect(
     () =>
       subscribeConsoleActionDelivered((delivered) => {
+        const failureHandler = persistedActionFailureHandlersRef.current.get(
+          delivered.id,
+        );
+        if (failureHandler !== undefined) {
+          clearPersistedActionFailureHandler(failureHandler.action);
+        }
         setError((prev) => removeDeliveredActionFromErrors(prev, delivered.id));
       }),
-    [],
+    [clearPersistedActionFailureHandler],
   );
 
   useEffect(() => {
@@ -563,6 +607,7 @@ export const useConsoleActionQueue = (
       if (
         sentStepCount === 0 &&
         offlinePayloads.length > 0 &&
+        action.allowConcurrentCommit !== true &&
         hasPendingPersistedConsoleActionsAhead(
           offlinePayloads.map((payload) => String(payload.id)),
         )
@@ -623,6 +668,7 @@ export const useConsoleActionQueue = (
           for (const id of persistedSubmitIds) {
             removePersistedConsoleAction(id, 'delivered');
           }
+          clearPersistedActionFailureHandler(action);
           setWriteState({ status: 'succeeded', attempt });
           if (offlinePayloads.length > 0) {
             replayRef.current();
@@ -649,6 +695,7 @@ export const useConsoleActionQueue = (
             actionHoldOffline();
             action.onUncommitted?.({ status: 'held_offline' });
           } else {
+            clearPersistedActionFailureHandler(action);
             const refusedToComposer =
               action.composerDraft !== undefined &&
               sentStepCountAfterAttempt === 0 &&
@@ -710,6 +757,7 @@ export const useConsoleActionQueue = (
         });
     },
     [
+      clearPersistedActionFailureHandler,
       recordRateLimitedFailure,
       reportSubmitFailure,
       syncPersistedSubmits,
@@ -734,31 +782,35 @@ export const useConsoleActionQueue = (
     [runCommit],
   );
 
-  const undo = useCallback((id: string): void => {
-    const entry = pendingEntriesRef.current.get(id);
-    if (entry === undefined) return;
-    if (entry.timer !== null) {
-      clearInterval(entry.timer);
-    }
-    pendingEntriesRef.current.delete(id);
-    undoneEntryIdsRef.current.add(id);
-    setPending((prev) => prev.filter((p) => p.id !== id));
-    for (const payload of entry.action.offline ?? []) {
-      const payloadId = payload.id ?? '';
-      removePersistedConsoleAction(payloadId, 'undone');
-    }
-    releasePersistedConsoleActions(
-      (entry.action.offline ?? []).map((payload) => String(payload.id)),
-    );
-    if ((entry.action.offline ?? []).length > 0) {
-      replayRef.current();
-    }
-    releaseReloadHoldFor(entry.action);
-    entry.action.revertAdvance?.();
-    entry.action.revertOptimistic?.();
-    entry.action.onCancel?.();
-    entry.action.onUncommitted?.({ status: 'undone' });
-  }, []);
+  const undo = useCallback(
+    (id: string): void => {
+      const entry = pendingEntriesRef.current.get(id);
+      if (entry === undefined) return;
+      if (entry.timer !== null) {
+        clearInterval(entry.timer);
+      }
+      pendingEntriesRef.current.delete(id);
+      undoneEntryIdsRef.current.add(id);
+      setPending((prev) => prev.filter((p) => p.id !== id));
+      for (const payload of entry.action.offline ?? []) {
+        const payloadId = payload.id ?? '';
+        removePersistedConsoleAction(payloadId, 'undone');
+      }
+      clearPersistedActionFailureHandler(entry.action);
+      releasePersistedConsoleActions(
+        (entry.action.offline ?? []).map((payload) => String(payload.id)),
+      );
+      if ((entry.action.offline ?? []).length > 0) {
+        replayRef.current();
+      }
+      releaseReloadHoldFor(entry.action);
+      entry.action.revertAdvance?.();
+      entry.action.revertOptimistic?.();
+      entry.action.onCancel?.();
+      entry.action.onUncommitted?.({ status: 'undone' });
+    },
+    [clearPersistedActionFailureHandler],
+  );
 
   const dismiss = useCallback(
     (id: string): void => {
@@ -811,6 +863,20 @@ export const useConsoleActionQueue = (
         persisted.length > 0
           ? { ...action, offline: persisted as ConsoleOfflinePayload[] }
           : action;
+      if (persisted.length > 0) {
+        const payloadIds = persisted.map((submit) => submit.id);
+        const failureHandler = {
+          action: entryAction,
+          payloadIds,
+          notified: false,
+        };
+        for (const payloadId of payloadIds) {
+          persistedActionFailureHandlersRef.current.set(
+            payloadId,
+            failureHandler,
+          );
+        }
+      }
       holdPersistedConsoleActions(persisted.map((submit) => submit.id));
       const persistence = Promise.all(
         persisted.map((submit) =>
@@ -860,6 +926,7 @@ export const useConsoleActionQueue = (
               }
               pendingEntriesRef.current.delete(id);
               setPending((prev) => prev.filter((p) => p.id !== id));
+              clearPersistedActionFailureHandler(entryAction);
               releaseReloadHoldFor(entryAction);
               action.revertAdvance?.();
               action.revertOptimistic?.();
@@ -905,7 +972,7 @@ export const useConsoleActionQueue = (
         }
       }, COUNTDOWN_TICK_MS);
     },
-    [commitEntry, syncPersistedSubmits],
+    [clearPersistedActionFailureHandler, commitEntry, syncPersistedSubmits],
   );
 
   useLayoutEffect(() => {

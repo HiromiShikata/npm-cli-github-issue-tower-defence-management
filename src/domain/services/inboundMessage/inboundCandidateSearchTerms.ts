@@ -9,7 +9,7 @@ export type InboundCandidateSearchTerms = {
 export const trackerKeyOf = (message: InboundMessage): string | null =>
   message.subject.match(/\[([A-Z][A-Z0-9_]*-[0-9]+)\]/)?.[1] ?? null;
 
-const firstPhoneNumberOf = (message: InboundMessage): string | null => {
+export const firstPhoneNumberOf = (message: InboundMessage): string | null => {
   const candidates = message.subject.match(
     /(?<!\d)(?:\+81[\s()-]*[1-9](?:[\s()-]*\d){9}|0(?:[\s()-]*\d){9,10})(?!\d)/g,
   );
@@ -21,6 +21,11 @@ const firstPhoneNumberOf = (message: InboundMessage): string | null => {
   }
   return null;
 };
+
+export const callerPhoneNumberSearchTermOf = (
+  message: InboundMessage,
+): string | null =>
+  isCallNoticeInboundMessage(message) ? firstPhoneNumberOf(message) : null;
 
 export const isCallNoticeInboundMessage = (message: InboundMessage): boolean =>
   message.channel !== 'chat' &&
@@ -86,6 +91,21 @@ const platformIdentifierTermsInTextOf = (text: string): string[] => {
 
 export const platformIdentifierTermsOf = (message: InboundMessage): string[] =>
   platformIdentifierTermsInTextOf(`${message.subject}\n${message.body}`);
+
+const CASE_NUMBER_PATTERN =
+  /(?<!\d)(?:案件|交渉)\s*(?:No\.?|番号)\s*[:：#_-]*\s*(\d{5,16})(?!\d)/gi;
+const NEGOTIATION_ID_PATTERN = /[?&]negotiationId=(\d{5,16})(?!\d)/g;
+
+export const caseNumberSearchTermsOf = (message: InboundMessage): string[] => {
+  const text = `${message.subject}\n${message.body}`;
+  return [
+    ...new Set([
+      ...platformIdentifierTermsOf(message),
+      ...[...text.matchAll(CASE_NUMBER_PATTERN)].map((match) => match[1]),
+      ...[...text.matchAll(NEGOTIATION_ID_PATTERN)].map((match) => match[1]),
+    ]),
+  ];
+};
 
 export const subjectPlatformIdentifierTermsOf = (
   message: InboundMessage,
@@ -202,3 +222,95 @@ export const candidateSearchTermsOf = (
       ? senderDisplayNameOf(message)
       : firstPhoneNumberOf(message),
 });
+
+const FREE_MAIL_DOMAINS: ReadonlySet<string> = new Set([
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.co.jp',
+  'yahoo.com',
+  'outlook.com',
+  'outlook.jp',
+  'hotmail.com',
+  'hotmail.co.jp',
+  'live.com',
+  'live.jp',
+  'icloud.com',
+  'me.com',
+  'mac.com',
+  'aol.com',
+  'nifty.com',
+  'biglobe.ne.jp',
+  'ocn.ne.jp',
+  'docomo.ne.jp',
+  'ezweb.ne.jp',
+  'softbank.ne.jp',
+]);
+
+const NOTIFICATION_PLATFORM_DOMAINS: readonly string[] = [
+  'amazon.co.jp',
+  'amazon.com',
+  'rakuten.co.jp',
+  'github.com',
+  'google.com',
+  'slack.com',
+  'line.me',
+  'linkedin.com',
+  'facebook.com',
+  'x.com',
+  'notion.so',
+  'smarusu.com',
+];
+
+const isSameOrSubdomainOf = (domain: string, parent: string): boolean =>
+  domain === parent || domain.endsWith(`.${parent}`);
+
+export const domainOfAddress = (address: string): string | null => {
+  const atIndex = address.lastIndexOf('@');
+  if (atIndex < 0) return null;
+  const domain = address
+    .slice(atIndex + 1)
+    .trim()
+    .toLowerCase();
+  return domain === '' ? null : domain;
+};
+
+export const isOwnDomainSenderOf = (
+  message: InboundMessage,
+  ownDomains: readonly string[],
+): boolean => {
+  const domain = domainOfAddress(message.senderAddress);
+  return (
+    domain !== null &&
+    ownDomains.some((own) => isSameOrSubdomainOf(domain, own.toLowerCase()))
+  );
+};
+
+export const isNotificationPlatformSenderOf = (
+  message: InboundMessage,
+): boolean => {
+  const domain = domainOfAddress(message.senderAddress);
+  return (
+    domain !== null &&
+    NOTIFICATION_PLATFORM_DOMAINS.some((platform) =>
+      isSameOrSubdomainOf(domain, platform),
+    )
+  );
+};
+
+export const counterpartyDomainSearchTermOf = (
+  message: InboundMessage,
+  ownDomains: readonly string[] = [],
+): string | null => {
+  if (message.channel !== 'gmail') return null;
+  const domain = domainOfAddress(message.senderAddress);
+  if (domain === null || FREE_MAIL_DOMAINS.has(domain)) return null;
+  if (
+    NOTIFICATION_PLATFORM_DOMAINS.some((platform) =>
+      isSameOrSubdomainOf(domain, platform),
+    )
+  )
+    return null;
+  if (ownDomains.some((own) => isSameOrSubdomainOf(domain, own.toLowerCase())))
+    return null;
+  return domain;
+};

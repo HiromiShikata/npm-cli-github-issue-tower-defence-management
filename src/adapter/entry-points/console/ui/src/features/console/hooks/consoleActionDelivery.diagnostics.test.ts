@@ -1,3 +1,4 @@
+import { createSubmitRemovalAuditRecord } from '../lib/clientDiagnostics';
 import 'fake-indexeddb/auto';
 
 if (typeof globalThis.structuredClone === 'undefined') {
@@ -8,7 +9,7 @@ if (typeof globalThis.structuredClone === 'undefined') {
 }
 
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
-import { CLIENT_DIAGNOSTICS_STORAGE_KEY } from '../logic/clientDiagnosticsRecorder';
+import { CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX } from '../logic/clientDiagnosticsRecorder';
 import {
   awaitPersistedConsoleAction,
   diagnoseOfflinePayloadsHeld,
@@ -44,11 +45,13 @@ beforeEach(() => {
   globalThis.localStorage.clear();
 });
 
-const bufferedEvents = (): Event[] => {
-  const raw = globalThis.localStorage.getItem(CLIENT_DIAGNOSTICS_STORAGE_KEY);
-  const parsed: unknown = raw === null ? [] : JSON.parse(raw);
-  return Array.isArray(parsed) ? (parsed as Event[]) : [];
-};
+const bufferedEvents = (): Event[] =>
+  Object.keys(globalThis.localStorage)
+    .filter((key) => key.startsWith(CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX))
+    .flatMap(
+      (key) =>
+        JSON.parse(globalThis.localStorage.getItem(key) ?? '[]') as Event[],
+    );
 
 const eventsOfType = (type: string): Event[] =>
   bufferedEvents().filter((event) => event.type === type);
@@ -233,7 +236,10 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
 
   test('a normal queue load reports the stored submits in the mount snapshot', async () => {
     for (const action of await durableSubmitQueueStore.listActions()) {
-      await durableSubmitQueueStore.removeAction(action.id);
+      await durableSubmitQueueStore.removeAction(
+        action.id,
+        createSubmitRemovalAuditRecord(action.id, 'test'),
+      );
     }
     await durableSubmitQueueStore.putAction(makeAction('n1'));
     await jest.isolateModulesAsync(async () => {
@@ -252,7 +258,10 @@ describe('console action queue diagnostics on the IndexedDB queue', () => {
 
   test('an empty queue load reports an empty mount snapshot', async () => {
     for (const action of await durableSubmitQueueStore.listActions()) {
-      await durableSubmitQueueStore.removeAction(action.id);
+      await durableSubmitQueueStore.removeAction(
+        action.id,
+        createSubmitRemovalAuditRecord(action.id, 'test'),
+      );
     }
     await jest.isolateModulesAsync(async () => {
       const fresh = await import('./consoleActionDelivery');

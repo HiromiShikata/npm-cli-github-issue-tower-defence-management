@@ -8,6 +8,7 @@ import {
   buildInboundOpusCheckPrompt,
   inboundRuleFixTaskBodyOf,
   inboundRuleFixTaskTitleOf,
+  isInboundOpusErrorForTriageCreatedIssue,
   packInboundOpusCheckBatches,
   parseInboundOpusCheckOutput,
 } from '../services/inboundMessage/inboundOpusCheck';
@@ -74,6 +75,45 @@ const isAllowedFollowUpDestination = (input: {
 }): boolean =>
   input.issueUrl === input.candidateIssueUrl ||
   isIssueInTaskRepository(input.issueUrl, input.taskRepository);
+const recordsWithDerivedIssueCreatedByTriage = async (
+  records: InboundTriageRecord[],
+  taskRepository: InboundTaskRepository,
+): Promise<{
+  records: InboundTriageRecord[];
+  failures: { record: InboundTriageRecord; error: unknown }[];
+}> => {
+  const issueCreatedFromInboundMessage =
+    taskRepository.issueCreatedFromInboundMessage?.bind(taskRepository);
+  if (issueCreatedFromInboundMessage === undefined)
+    return { records, failures: [] };
+  const results = await Promise.all(
+    records.map(async (record) => {
+      if (
+        record.category !== 'action' ||
+        record.issueUrl === null ||
+        record.issueCreatedByTriage === true
+      )
+        return { record };
+      try {
+        if (
+          await issueCreatedFromInboundMessage(record.issueUrl, record.message)
+        )
+          return {
+            record: { ...record, issueCreatedByTriage: true as const },
+          };
+        return { record };
+      } catch (error) {
+        return { record, error };
+      }
+    }),
+  );
+  return {
+    records: results.map(({ record }) => record),
+    failures: results.flatMap((result) =>
+      'error' in result ? [{ record: result.record, error: result.error }] : [],
+    ),
+  };
+};
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isPendingFollowUp = (value: unknown): value is PendingFollowUp => {
@@ -227,12 +267,23 @@ export class RunInboundTriageCheckUseCase {
     if (state.stable && !hasPendingFollowUps(state)) return { kind: 'stable' };
     if (!isOpusCheckDue(state, input.nowIso))
       return { kind: 'notDue', nextDueAtIso: state.nextDueAtIso };
-    const window = (
+    const selectedWindow = (
       await this.dependencies.triageLogRepository.readAll()
     ).slice(state.consumedRecordCount);
+    const derivedIssueCreatedByTriage =
+      await recordsWithDerivedIssueCreatedByTriage(
+        selectedWindow,
+        this.dependencies.taskRepository,
+      );
+    const window = derivedIssueCreatedByTriage.records;
     const existingPendingFollowUps: PendingFollowUp[] =
       state.pendingFollowUps ?? [];
     const failedFollowUps: { messageId: string; reason: string }[] = [];
+    for (const failure of derivedIssueCreatedByTriage.failures)
+      failedFollowUps.push({
+        messageId: failure.record.message.messageId,
+        reason: `created-by-triage lookup failed: ${reasonOf(failure.error)}`,
+      });
     const pendingFollowUps: PendingFollowUp[] = input.dryRun
       ? [...existingPendingFollowUps]
       : [];
@@ -392,7 +443,19 @@ export class RunInboundTriageCheckUseCase {
         );
         sentRecords = [...sentRecords, ...batch];
         consumedRecordCount += batch.length;
-        errors = [...errors, ...batchErrors];
+        errors = [
+          ...errors,
+          ...batchErrors.filter(
+            (error) =>
+              !isInboundOpusErrorForTriageCreatedIssue({
+                error,
+                record:
+                  batch.find(
+                    (record) => record.message.messageId === error.messageId,
+                  ) ?? null,
+              }),
+          ),
+        ];
         processedBatchCount += 1;
       } catch (error) {
         if (processedBatchCount === 0) {

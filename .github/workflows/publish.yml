@@ -21,7 +21,7 @@ jobs:
     outputs:
       releasable: ${{ steps.publish-gate.outputs.releasable }}
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,11 +47,11 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       - name: Harden Runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: block
           allowed-endpoints: >
@@ -63,14 +63,9 @@ jobs:
             rekor.sigstore.dev:443
             tuf-repo-cdn.sigstore.dev:443
             oauth2.sigstore.dev:443
-      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        id: app-token
-        with:
-          app-id: ${{ env.RELEASE_APP_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
           fetch-depth: 0
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -94,6 +89,17 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           VERIFIED_COMMIT_SHA: ${{ github.event.workflow_run.head_sha }}
 
+      - name: Mint release token scoped to this repository
+        if: steps.default-branch-tip.outputs.releasable == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ env.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
       - run: npx semantic-release
         if: steps.default-branch-tip.outputs.releasable == 'true'
         env:
@@ -102,15 +108,24 @@ jobs:
         run: |
           git status
           git add -A
-      - if: steps.default-branch-tip.outputs.releasable == 'true'
+      - name: Commit and push the release changes
+        if: steps.default-branch-tip.outputs.releasable == 'true'
+        env:
+          RELEASE_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
+          set -euo pipefail
           if git diff --staged --quiet; then
             echo "No changes to commit"
-          else
-            git commit -m "autogen: release"
+            exit 0
+          fi
+          git commit -m "autogen: release"
+          # The token is passed through git's environment config for this step only; it is not written to .git/config.
+          auth=$(printf 'x-access-token:%s' "$RELEASE_TOKEN" | base64 -w0)
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${auth}"
+          git pull --rebase origin main
+          if ! git push origin main; then
             git pull --rebase origin main
-            if ! git push origin main; then
-              git pull --rebase origin main
-              git push origin main
-            fi
+            git push origin main
           fi

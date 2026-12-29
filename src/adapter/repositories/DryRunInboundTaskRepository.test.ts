@@ -1,6 +1,50 @@
 import { DryRunInboundTaskRepository } from './DryRunInboundTaskRepository';
 import type { InboundTaskRepository } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 describe('DryRunInboundTaskRepository', () => {
+  it('forwards counterparty rules to the observable counterparty search', async () => {
+    const rules = {
+      serviceDomains: ['service-a.example'],
+      portalRelayDomains: ['portal-relay.example'],
+      dealNumberSubjectPatterns: [/^Deal No\. (\d+)$/],
+      dealNumberTextPattern: null,
+      dealCodePattern: null,
+      platformRoomNoticeSubjectPattern: null,
+      platformRoomIdTextPattern: null,
+      platformRoomIdBodyPattern: null,
+    };
+    const reader: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      searchOpenTasksRecordingCounterpartyKeys: jest.fn(
+        async (_repository, _keys, _ownDomains, forwardedRules) =>
+          forwardedRules.serviceDomains.includes('service-a.example')
+            ? [{ issueUrl: 'dry-run://counterparty', title: 'Deal No. 42' }]
+            : [],
+      ),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const repository = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+
+    await expect(
+      repository.searchOpenTasksRecordingCounterpartyKeys(
+        {
+          taskRepository: 'example-owner/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
+        [{ kind: 'platformDealNumber', value: '42' }],
+        ['example.com'],
+        rules,
+      ),
+    ).resolves.toEqual([
+      { issueUrl: 'dry-run://counterparty', title: 'Deal No. 42' },
+    ]);
+  });
+
   it('delegates sender searches and returns the reader candidates', async () => {
     const candidates = [
       {
@@ -24,12 +68,18 @@ describe('DryRunInboundTaskRepository', () => {
 
     await expect(
       repository.searchOpenTasksRecordingSender(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         'sender@example.com',
       ),
     ).resolves.toEqual(candidates);
     expect(searchOpenTasksRecordingSender).toHaveBeenCalledWith(
-      'example-org/example-tasks',
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
       'sender@example.com',
     );
   });
@@ -49,7 +99,10 @@ describe('DryRunInboundTaskRepository', () => {
 
     await expect(
       repository.searchOpenTasksRecordingSender(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         'sender@example.com',
       ),
     ).resolves.toEqual([]);
@@ -68,9 +121,18 @@ describe('DryRunInboundTaskRepository', () => {
       reader,
       intendedActions: actions,
     });
-    await r.searchOpenTasksMentioning('example-org/example-tasks', 'sender');
+    await r.searchOpenTasksMentioning(
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
+      'sender',
+    );
     await r.searchOpenTasksRecordingConversation(
-      'example-org/example-tasks',
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
       'conversation-1',
     );
     await expect(
@@ -93,7 +155,10 @@ describe('DryRunInboundTaskRepository', () => {
     const { summary, ...created } = createdWithSummary;
     expect(reader.searchOpenTasksMentioning).toHaveBeenCalled();
     expect(reader.searchOpenTasksRecordingConversation).toHaveBeenCalledWith(
-      'example-org/example-tasks',
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
       'conversation-1',
     );
     expect(reader.commentOnTask).not.toHaveBeenCalled();
@@ -128,12 +193,18 @@ describe('DryRunInboundTaskRepository', () => {
     });
     await expect(
       withSearch.searchOpenTasksMentioningSentMessages(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         sentMessages,
       ),
     ).resolves.toEqual([awaiting]);
     expect(reader.searchOpenTasksMentioningSentMessages).toHaveBeenCalledWith(
-      'example-org/example-tasks',
+      {
+        taskRepository: 'example-org/example-tasks',
+        projectUrl: 'https://github.com/users/example-org/projects/7',
+      },
       sentMessages,
     );
     const withoutSearch = new DryRunInboundTaskRepository({
@@ -142,7 +213,10 @@ describe('DryRunInboundTaskRepository', () => {
     });
     await expect(
       withoutSearch.searchOpenTasksMentioningSentMessages(
-        'example-org/example-tasks',
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
         sentMessages,
       ),
     ).resolves.toEqual([]);
@@ -179,6 +253,64 @@ describe('DryRunInboundTaskRepository', () => {
     });
   });
 
+  it('delegates inbound-created task search to the reader', async () => {
+    const candidates = [
+      {
+        issueUrl: 'https://github.com/example-org/example-tasks/issues/8',
+        title: 'Inbound task',
+        body: 'Created from an inbound message by the inbound message ingest.',
+      },
+    ];
+    const searchOpenTasksCreatedFromInboundSince = jest.fn(async () => ({
+      tasks: candidates,
+      commentLookupFailures: [],
+    }));
+    const reader = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      searchOpenTasksCreatedFromInboundSince,
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const repository = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+
+    await expect(
+      repository.searchOpenTasksCreatedFromInboundSince(
+        'example-org/example-tasks',
+        '2026-12-24T00:00:00Z',
+      ),
+    ).resolves.toEqual({ tasks: candidates, commentLookupFailures: [] });
+    expect(searchOpenTasksCreatedFromInboundSince).toHaveBeenCalledWith(
+      'example-org/example-tasks',
+      '2026-12-24T00:00:00Z',
+    );
+  });
+
+  it('returns no inbound-created tasks when the reader lacks the optional search', async () => {
+    const reader: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => []),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask: jest.fn(),
+      createTask: jest.fn(),
+    };
+    const repository = new DryRunInboundTaskRepository({
+      reader,
+      intendedActions: [],
+    });
+
+    await expect(
+      repository.searchOpenTasksCreatedFromInboundSince(
+        'example-org/example-tasks',
+        '2026-12-24T00:00:00Z',
+      ),
+    ).resolves.toEqual({ tasks: [], commentLookupFailures: [] });
+  });
+
   it('forwards search options to the reader', async () => {
     const reader = {
       searchOpenTasksMentioning: jest.fn(async () => []),
@@ -192,12 +324,22 @@ describe('DryRunInboundTaskRepository', () => {
       intendedActions: [],
     });
 
-    await r.searchOpenTasksMentioning('o/r', 'PROJ-374', {
-      includeTitle: true,
-    });
+    await r.searchOpenTasksMentioning(
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
+      'PROJ-374',
+      {
+        includeTitle: true,
+      },
+    );
 
     expect(reader.searchOpenTasksMentioning).toHaveBeenCalledWith(
-      'o/r',
+      {
+        taskRepository: 'o/r',
+        projectUrl: 'https://github.com/users/o/projects/7',
+      },
       'PROJ-374',
       { includeTitle: true },
     );
@@ -247,6 +389,33 @@ describe('DryRunInboundTaskRepository duplicate checks', () => {
     isSentByMailbox: false,
   };
   const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
+
+  it.each([true, false])(
+    'delegates the created-task lookup and returns %s',
+    async (readerResult) => {
+      const issueCreatedFromInboundMessage = jest.fn(async () => readerResult);
+      const reader: InboundTaskRepository = {
+        searchOpenTasksMentioning: jest.fn(async () => []),
+        searchOpenTasksRecordingConversation: jest.fn(async () => []),
+        findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+        commentOnTask: jest.fn(),
+        createTask: jest.fn(),
+        issueCreatedFromInboundMessage,
+      };
+      const repository = new DryRunInboundTaskRepository({
+        reader,
+        intendedActions: [],
+      });
+
+      await expect(
+        repository.issueCreatedFromInboundMessage?.(issueUrl, message),
+      ).resolves.toBe(readerResult);
+      expect(issueCreatedFromInboundMessage).toHaveBeenCalledWith(
+        issueUrl,
+        message,
+      );
+    },
+  );
 
   it.each([
     {

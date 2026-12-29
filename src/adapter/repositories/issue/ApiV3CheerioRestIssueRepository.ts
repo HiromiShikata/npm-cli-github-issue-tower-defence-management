@@ -15,6 +15,7 @@ import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenc
 import { isStoryUnset } from '../../../domain/usecases/storyGate/storyValueClassify';
 import { FieldOption, Project } from '../../../domain/entities/Project';
 import { Issue } from '../../../domain/entities/Issue';
+import type { IssueUpdate } from '../../../domain/entities/IssueUpdate';
 import { ProjectFieldWriteOutcome } from '../../../domain/entities/ProjectFieldWriteOutcome';
 import { SearchedIssue } from '../../../domain/entities/SearchedIssue';
 import { isPullRequestRelatedToIssue } from '../../../domain/services/pullRequestIssueRelation';
@@ -90,6 +91,19 @@ export const INCREMENTAL_FETCH_SKEW_BUFFER_MS = 5 * 60 * 1000;
 export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 export const REQUIRED_CHECKS_CACHE_TTL_MS = 10 * 60 * 1000;
 export const RELATED_OPEN_PRS_CACHE_TTL_MS = 10 * 60 * 1000;
+
+type IssueFieldsPatch = Partial<
+  Pick<
+    Issue,
+    | 'status'
+    | 'statusEnteredAt'
+    | 'dependedIssueUrls'
+    | 'nextActionDate'
+    | 'nextActionHour'
+    | 'agent'
+    | 'agentOptionId'
+  >
+>;
 
 const buildStoryIssueUrlByOptionName = (
   issues: Issue[],
@@ -1234,6 +1248,101 @@ export class ApiV3CheerioRestIssueRepository
 
   private readonly projectIssuesCacheRepository: ProjectIssuesCacheRepository;
 
+  private readonly recentlyUpdatedIssuesByUrl = new Map<
+    string,
+    Map<string, { etag: string | null; updates: IssueUpdate[] }>
+  >();
+
+  listRecentlyUpdatedIssues = async (
+    repositoryNameWithOwner: string,
+    since: Date | null = null,
+  ): Promise<IssueUpdate[]> => {
+    const baseUrl =
+      'https://api.github.com/repos/' +
+      `${repositoryNameWithOwner}/issues?state=all&sort=updated&direction=desc&per_page=100`;
+    const updates: IssueUpdate[] = [];
+    let page = 1;
+    while (true) {
+      const pageUrl =
+        since === null
+          ? baseUrl
+          : `${baseUrl}&since=${encodeURIComponent(since.toISOString())}${
+              page > 1 ? `&page=${page}` : ''
+            }`;
+      let selectedToken = this.ghToken;
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) => {
+          selectedToken = token;
+          const entries = this.recentlyUpdatedIssuesByUrl.get(pageUrl);
+          const previous = entries?.get(token);
+          return fetch(pageUrl, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/vnd.github+json',
+              ...(previous?.etag ? { 'If-None-Match': previous.etag } : {}),
+            },
+          });
+        },
+        { method: 'GET', path: `/repos/${repositoryNameWithOwner}/issues` },
+      );
+      const entries = this.recentlyUpdatedIssuesByUrl.get(pageUrl);
+      const previous = entries?.get(selectedToken);
+      if (response.status === 304 && previous !== undefined) {
+        updates.push(...previous.updates);
+        if (since === null || previous.updates.length < 100) return updates;
+        page += 1;
+        continue;
+      }
+      if (!response.ok) {
+        await this.throwGitHubError(
+          `GitHub REST issue update request for ${repositoryNameWithOwner}`,
+          response,
+        );
+      }
+      const payload: unknown = await response.json();
+      if (!Array.isArray(payload)) {
+        throw new Error(
+          `GitHub REST issue update response was invalid for ${repositoryNameWithOwner}`,
+        );
+      }
+      const pageUpdates = payload.flatMap((item): IssueUpdate[] => {
+        if (!isRecord(item)) return [];
+        const issueUrl = readString(item.html_url);
+        const updatedAt = readString(item.updated_at);
+        const commentCount = item.comments;
+        if (
+          issueUrl === null ||
+          updatedAt === null ||
+          typeof commentCount !== 'number'
+        ) {
+          return [];
+        }
+        return [
+          { url: issueUrl, updatedAt: new Date(updatedAt), commentCount },
+        ];
+      });
+      updates.push(...pageUpdates);
+      const updatedEntries =
+        entries ??
+        new Map<string, { etag: string | null; updates: IssueUpdate[] }>();
+      updatedEntries.delete(selectedToken);
+      updatedEntries.set(selectedToken, {
+        etag: response.headers.get('etag'),
+        updates: pageUpdates,
+      });
+      this.recentlyUpdatedIssuesByUrl.delete(pageUrl);
+      this.recentlyUpdatedIssuesByUrl.set(pageUrl, updatedEntries);
+      while (this.recentlyUpdatedIssuesByUrl.size > 100) {
+        const oldestUrl = this.recentlyUpdatedIssuesByUrl.keys().next().value;
+        if (typeof oldestUrl !== 'string') break;
+        this.recentlyUpdatedIssuesByUrl.delete(oldestUrl);
+      }
+      if (since === null || pageUpdates.length < 100) return updates;
+      page += 1;
+    }
+  };
+
   getProjectItemById = (projectItemId: string) =>
     this.graphqlProjectItemRepository.getProjectItemById(projectItemId);
 
@@ -1246,7 +1355,12 @@ export class ApiV3CheerioRestIssueRepository
 
   private readonly getAllIssuesRefreshMemo = new Map<
     Project['id'],
-    { issues: Issue[]; project: Project; cacheUsed: boolean }
+    {
+      issues: Issue[];
+      project: Project;
+      cacheUsed: boolean;
+      statusByItemId: Map<Issue['itemId'], Issue['status']>;
+    }
   >();
 
   private readonly getAllIssuesInFlight = new Map<
@@ -1384,9 +1498,16 @@ export class ApiV3CheerioRestIssueRepository
     project: Project,
     issue: Issue,
     statusId: string,
-  ) => Promise<void> = async (project, issue, statusId) => {
+    cacheRefusedWrite?: boolean,
+  ) => Promise<ProjectFieldWriteOutcome | void> = async (
+    project,
+    issue,
+    statusId,
+    cacheRefusedWrite = true,
+  ) => {
+    let outcome: ProjectFieldWriteOutcome;
     try {
-      await this.graphqlProjectItemRepository.updateProjectField(
+      outcome = await this.graphqlProjectItemRepository.updateProjectField(
         project.id,
         project.status.fieldId,
         issue.itemId,
@@ -1398,11 +1519,27 @@ export class ApiV3CheerioRestIssueRepository
         project,
         issue.itemId,
       );
+      throw error;
     }
     const statusOption = project.status.statuses.find((s) => s.id === statusId);
-    await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
-      status: statusOption?.name ?? null,
-    });
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
+    const nextStatus = statusOption?.name ?? null;
+    const writtenAt =
+      outcome === 'skipped' ? null : await this.dateRepository.now();
+    await this.applyIssueFieldsToLaterReads(
+      project.id,
+      issue.itemId,
+      (previous) => {
+        const enteredNewStatus =
+          writtenAt !== null &&
+          (previous === undefined || previous.status !== nextStatus);
+        return {
+          status: nextStatus,
+          ...(enteredNewStatus ? { statusEnteredAt: writtenAt } : {}),
+        };
+      },
+    );
+    if (outcome === 'skipped') return 'skipped';
   };
 
   convertProjectItemToIssue = (item: ProjectItem): Issue => {
@@ -1618,7 +1755,12 @@ export class ApiV3CheerioRestIssueRepository
         const current = this.getAllIssuesRefreshMemo.get(projectId);
         if (current !== undefined) return current;
       }
-      this.getAllIssuesRefreshMemo.set(projectId, result);
+      this.getAllIssuesRefreshMemo.set(projectId, {
+        ...result,
+        statusByItemId: new Map(
+          result.issues.map((issue) => [issue.itemId, issue.status]),
+        ),
+      });
       return result;
     } finally {
       if (this.getAllIssuesInFlight.get(projectId) === refresh) {
@@ -2268,18 +2410,19 @@ export class ApiV3CheerioRestIssueRepository
     project: Project,
     issue: Issue,
     dependedIssueUrl: string | null,
-  ): Promise<void> => {
+    cacheRefusedWrite = true,
+  ): Promise<ProjectFieldWriteOutcome | void> => {
     const dependedIssueUrlField = project.dependedIssueUrlSeparatedByComma;
     if (!dependedIssueUrlField) {
       return;
     }
     if (dependedIssueUrl === null) {
-      await this.clearProjectField(
+      return await this.clearProjectField(
         project,
         dependedIssueUrlField.fieldId,
         issue,
+        cacheRefusedWrite,
       );
-      return;
     }
     await this.logDependedIssueUrlFieldWriteLiveItemIdCrossCheck(
       project,
@@ -2288,8 +2431,9 @@ export class ApiV3CheerioRestIssueRepository
       issue.itemId,
       'update',
     );
+    let outcome: ProjectFieldWriteOutcome | void = undefined;
     try {
-      await this.graphqlProjectItemRepository.updateProjectTextField(
+      outcome = await this.graphqlProjectItemRepository.updateProjectTextField(
         project.id,
         dependedIssueUrlField.fieldId,
         issue.itemId,
@@ -2302,12 +2446,14 @@ export class ApiV3CheerioRestIssueRepository
         issue.itemId,
       );
     }
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     await this.applyDependedIssueUrlFieldWriteToLaterReads(
       project,
       dependedIssueUrlField.fieldId,
       issue,
       parseDependedIssueUrls(dependedIssueUrl),
     );
+    return outcome;
   };
 
   setIssueAgentField = async (
@@ -2344,11 +2490,12 @@ export class ApiV3CheerioRestIssueRepository
         { singleSelectOptionId: agentOptionId },
       );
     } catch (error) {
-      return await this.evictAndThrowStaleProjectItemErrorOrRethrow(
+      await this.evictAndThrowStaleProjectItemErrorOrRethrow(
         error,
         project,
         projectItemId,
       );
+      throw error;
     }
     if (outcome === 'applied') {
       const agentOption = project.agent.options.find(
@@ -2380,12 +2527,13 @@ export class ApiV3CheerioRestIssueRepository
     project: Project,
     date: Date,
     projectItemId?: string,
-  ): Promise<void> => {
+    cacheRefusedWrite = true,
+  ): Promise<ProjectFieldWriteOutcome | void> => {
     console.log(
       `updateNextActionDate: issueUrl=${issueUrl} date=${date.toISOString().split('T')[0]}`,
     );
     if (!project.nextActionDate) {
-      return;
+      return 'skipped';
     }
     // When the caller already knows the project item id (e.g. the console,
     // which receives it in the request body), use it directly and skip the
@@ -2400,10 +2548,11 @@ export class ApiV3CheerioRestIssueRepository
         )
       )?.id;
     if (!itemId) {
-      return;
+      return 'skipped';
     }
+    let outcome: ProjectFieldWriteOutcome;
     try {
-      await this.graphqlProjectItemRepository.updateProjectField(
+      outcome = await this.graphqlProjectItemRepository.updateProjectField(
         project.id,
         project.nextActionDate.fieldId,
         itemId,
@@ -2415,10 +2564,13 @@ export class ApiV3CheerioRestIssueRepository
         project,
         itemId,
       );
+      throw error;
     }
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     await this.applyIssueFieldsToLaterReads(project.id, itemId, {
       nextActionDate: new Date(date.toISOString().split('T')[0]),
     });
+    if (outcome === 'skipped') return 'skipped';
   };
   updateNextActionHour = async (
     project: Project & {
@@ -2426,15 +2578,17 @@ export class ApiV3CheerioRestIssueRepository
     },
     issue: Issue,
     hour: number,
-  ): Promise<void> => {
+    cacheRefusedWrite = true,
+  ): Promise<ProjectFieldWriteOutcome | void> => {
     const option = project.nextActionHour.options.find(
       (o) => o.name === String(hour),
     );
     const value = option
       ? { singleSelectOptionId: option.id }
       : { number: hour };
+    let outcome: ProjectFieldWriteOutcome;
     try {
-      await this.graphqlProjectItemRepository.updateProjectField(
+      outcome = await this.graphqlProjectItemRepository.updateProjectField(
         project.id,
         project.nextActionHour.fieldId,
         issue.itemId,
@@ -2446,18 +2600,23 @@ export class ApiV3CheerioRestIssueRepository
         project,
         issue.itemId,
       );
+      throw error;
     }
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
       nextActionHour: hour,
     });
+    if (outcome === 'skipped') return 'skipped';
   };
   updateStory = async (
     project: Project & { story: NonNullable<Project['story']> },
     issue: Issue,
     storyOptionId: string,
-  ): Promise<void> => {
+    cacheRefusedWrite = true,
+  ): Promise<ProjectFieldWriteOutcome | void> => {
+    let outcome: ProjectFieldWriteOutcome;
     try {
-      await this.graphqlProjectItemRepository.updateProjectField(
+      outcome = await this.graphqlProjectItemRepository.updateProjectField(
         project.id,
         project.story.fieldId,
         issue.itemId,
@@ -2469,20 +2628,22 @@ export class ApiV3CheerioRestIssueRepository
         project,
         issue.itemId,
       );
+      throw error;
     }
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     const storyName = project.story.stories.find(
       (s) => s.id === storyOptionId,
     )?.name;
     if (storyName === undefined) {
-      return;
+      return outcome === 'skipped' ? 'skipped' : undefined;
     }
     const cached = await this.projectIssuesCacheRepository.read(project.id);
     if (cached === null) {
-      return;
+      return outcome === 'skipped' ? 'skipped' : undefined;
     }
     const cachedIssue = cached.issues.find((i) => i.url === issue.url);
     if (cachedIssue === undefined) {
-      return;
+      return outcome === 'skipped' ? 'skipped' : undefined;
     }
     cachedIssue.story = storyName;
     await this.projectIssuesCacheRepository.write(project.id, {
@@ -2493,6 +2654,7 @@ export class ApiV3CheerioRestIssueRepository
       ),
       storyOptions: buildStoryOptions(project),
     });
+    return outcome === 'skipped' ? 'skipped' : undefined;
   };
   updateStoryOptionColor = async (
     project: Project & { story: NonNullable<Project['story']> },
@@ -2585,7 +2747,8 @@ export class ApiV3CheerioRestIssueRepository
     project: Project,
     fieldId: string,
     issue: Issue,
-  ): Promise<void> => {
+    cacheRefusedWrite = true,
+  ): Promise<ProjectFieldWriteOutcome | void> => {
     await this.logDependedIssueUrlFieldWriteLiveItemIdCrossCheck(
       project,
       fieldId,
@@ -2593,8 +2756,9 @@ export class ApiV3CheerioRestIssueRepository
       issue.itemId,
       'clear',
     );
+    let outcome: ProjectFieldWriteOutcome | void = undefined;
     try {
-      await this.graphqlProjectItemRepository.clearProjectField(
+      outcome = await this.graphqlProjectItemRepository.clearProjectField(
         project.id,
         fieldId,
         issue.itemId,
@@ -2606,6 +2770,7 @@ export class ApiV3CheerioRestIssueRepository
         issue.itemId,
       );
     }
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     await this.applyDependedIssueUrlFieldWriteToLaterReads(
       project,
       fieldId,
@@ -2628,6 +2793,7 @@ export class ApiV3CheerioRestIssueRepository
         agentOptionId: null,
       });
     }
+    return outcome;
   };
   createComment = async (issue: Issue, comment: string): Promise<void> => {
     await this.restIssueRepository.createComment(issue.url, comment);
@@ -2674,7 +2840,8 @@ export class ApiV3CheerioRestIssueRepository
     fieldId: string,
     issue: Issue,
     text: string,
-  ): Promise<void> => {
+    cacheRefusedWrite = true,
+  ): Promise<ProjectFieldWriteOutcome | void> => {
     await this.logDependedIssueUrlFieldWriteLiveItemIdCrossCheck(
       project,
       fieldId,
@@ -2682,8 +2849,9 @@ export class ApiV3CheerioRestIssueRepository
       issue.itemId,
       'update',
     );
+    let outcome: ProjectFieldWriteOutcome | void = undefined;
     try {
-      await this.graphqlProjectItemRepository.updateProjectTextField(
+      outcome = await this.graphqlProjectItemRepository.updateProjectTextField(
         project.id,
         fieldId,
         issue.itemId,
@@ -2696,12 +2864,14 @@ export class ApiV3CheerioRestIssueRepository
         issue.itemId,
       );
     }
+    if (outcome === 'skipped' && !cacheRefusedWrite) return 'skipped';
     await this.applyDependedIssueUrlFieldWriteToLaterReads(
       project,
       fieldId,
       issue,
       parseDependedIssueUrls(text),
     );
+    return outcome;
   };
   private applyDependedIssueUrlFieldWriteToLaterReads = async (
     project: Project,
@@ -2723,36 +2893,37 @@ export class ApiV3CheerioRestIssueRepository
   private applyIssueFieldsToLaterReads = async (
     projectId: string,
     itemId: string,
-    patch: Partial<
-      Pick<
-        Issue,
-        | 'status'
-        | 'dependedIssueUrls'
-        | 'nextActionDate'
-        | 'nextActionHour'
-        | 'agent'
-        | 'agentOptionId'
-      >
-    >,
+    patch:
+      | IssueFieldsPatch
+      | ((previous: Pick<Issue, 'status'> | undefined) => IssueFieldsPatch),
   ): Promise<void> => {
-    const memoized = this.getAllIssuesRefreshMemo.get(projectId);
-    if (memoized) {
-      this.getAllIssuesRefreshMemo.set(projectId, {
-        ...memoized,
-        issues: memoized.issues.map((memoizedIssue) =>
-          memoizedIssue.itemId === itemId
-            ? { ...memoizedIssue, ...patch }
-            : memoizedIssue,
-        ),
-      });
-    }
     await this.projectIssuesCacheRepository.withLock(projectId, async () => {
       const cached = await this.projectIssuesCacheRepository.read(projectId);
       const cachedIssue = cached?.issues.find((i) => i.itemId === itemId);
+      const memoized = this.getAllIssuesRefreshMemo.get(projectId);
+      const storedStatus = memoized?.statusByItemId.get(itemId);
+      const previous: Pick<Issue, 'status'> | undefined =
+        cachedIssue ??
+        (storedStatus === undefined ? undefined : { status: storedStatus });
+      const resolvedPatch =
+        typeof patch === 'function' ? patch(previous) : patch;
+      if (memoized && resolvedPatch.status !== undefined) {
+        memoized.statusByItemId.set(itemId, resolvedPatch.status);
+      }
+      if (memoized) {
+        this.getAllIssuesRefreshMemo.set(projectId, {
+          ...memoized,
+          issues: memoized.issues.map((memoizedIssue) =>
+            memoizedIssue.itemId === itemId
+              ? { ...memoizedIssue, ...resolvedPatch }
+              : memoizedIssue,
+          ),
+        });
+      }
       if (cached === null || cachedIssue === undefined) {
         return;
       }
-      Object.assign(cachedIssue, patch);
+      Object.assign(cachedIssue, resolvedPatch);
       await this.projectIssuesCacheRepository.write(projectId, cached);
     });
   };

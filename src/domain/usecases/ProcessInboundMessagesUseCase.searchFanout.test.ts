@@ -12,6 +12,7 @@ import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
   taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
   criteriaFilePath: '/unused',
   skipLabelIds: [],
   newTaskLabelNames: ['inbound-message'],
@@ -95,7 +96,81 @@ const execute = (fakes: Fakes, messages: InboundMessage[]) =>
     reserveNewTask: () => true,
   });
 
+const executeWithCallbacks = (
+  fakes: Fakes,
+  messages: InboundMessage[],
+  callbacks: Pick<
+    Parameters<ProcessInboundMessagesUseCase['execute']>[0],
+    | 'onLockAcquired'
+    | 'onCandidateSearchStarted'
+    | 'onCandidateSearchEnded'
+    | 'onTriageStarted'
+  >,
+) =>
+  useCaseWith(fakes).execute({
+    project,
+    triageModel: 'triage-model',
+    criteriaText: 'criteria',
+    messages,
+    reserveNewTask: () => true,
+    ...callbacks,
+  });
+
 describe('ProcessInboundMessagesUseCase search fan-out', () => {
+  it('calls lifecycle callbacks in stage order for a processed message', async () => {
+    const fakes = fakesWith({
+      triage: jest.fn<
+        ReturnType<InboundTriageRepository['runTriage']>,
+        Parameters<InboundTriageRepository['runTriage']>
+      >(async () => ({
+        rawText: '{"judgements":[{"messageId":"m1","category":"ignore"}]}',
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    });
+    const events: string[] = [];
+
+    await executeWithCallbacks(fakes, [message('m1')], {
+      onLockAcquired: (messageKeys) =>
+        events.push(`lock:${messageKeys.join(',')}`),
+      onCandidateSearchStarted: (messageKey) =>
+        events.push(`search-started:${messageKey}`),
+      onCandidateSearchEnded: (messageKey) =>
+        events.push(`search-ended:${messageKey}`),
+      onTriageStarted: (messageKeys) =>
+        events.push(`triage:${messageKeys.join(',')}`),
+    });
+
+    expect(events).toEqual([
+      'lock:gmail:m1',
+      'search-started:gmail:m1',
+      'search-ended:gmail:m1',
+      'triage:gmail:m1',
+    ]);
+  });
+
+  it('calls the search end callback when candidate search fails', async () => {
+    const searchError = new Error('search failed');
+    const fakes = fakesWith({
+      recordingSearch: jest.fn(async () => {
+        throw searchError;
+      }),
+    });
+    const events: string[] = [];
+
+    await executeWithCallbacks(fakes, [message('m1')], {
+      onCandidateSearchStarted: (messageKey) =>
+        events.push(`search-started:${messageKey}`),
+      onCandidateSearchEnded: (messageKey) =>
+        events.push(`search-ended:${messageKey}`),
+    });
+
+    expect(events).toEqual([
+      'search-started:gmail:m1',
+      'search-ended:gmail:m1',
+    ]);
+  });
+
   it('searches all three platform identifiers in one OR search', async () => {
     const fakes = fakesWith();
     await execute(fakes, [
@@ -106,7 +181,7 @@ describe('ProcessInboundMessagesUseCase search fan-out', () => {
 
     expect(fakes.anySearch).toHaveBeenCalledTimes(1);
     expect(fakes.anySearch).toHaveBeenCalledWith(
-      project.taskRepository,
+      project,
       ['123456', '234567', '345678'],
       { includeComments: true, includeInboundWrittenComments: true },
     );
