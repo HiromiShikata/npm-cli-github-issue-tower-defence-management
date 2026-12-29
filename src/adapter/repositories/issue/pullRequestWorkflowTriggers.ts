@@ -69,18 +69,16 @@ const compilePatterns = (patterns: unknown): WorkflowPattern[] | null => {
   ) {
     return null;
   }
-  return patterns
-    .map((pattern) => ({
-      isNegative: pattern.startsWith('!'),
-      expression: globPatternToRegularExpression(
-        pattern.startsWith('!') ? pattern.slice(1) : pattern,
-      ),
-    }))
-    .map((pattern) => {
-      if (pattern.expression === null)
-        throw new Error('invalid workflow pattern');
-      return pattern as WorkflowPattern;
-    });
+  const compiledPatterns: WorkflowPattern[] = [];
+  for (const pattern of patterns) {
+    const isNegative = pattern.startsWith('!');
+    const expression = globPatternToRegularExpression(
+      isNegative ? pattern.slice(1) : pattern,
+    );
+    if (expression === null) throw new Error('invalid workflow pattern');
+    compiledPatterns.push({ isNegative, expression });
+  }
+  return compiledPatterns;
 };
 
 const matchesPatterns = (

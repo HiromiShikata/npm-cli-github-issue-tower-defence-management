@@ -3296,18 +3296,16 @@ export class ApiV3CheerioRestIssueRepository
     const directoryBody: unknown = await directoryResponse.json();
     if (!Array.isArray(directoryBody)) return null;
     for (const entry of directoryBody) {
+      if (!isRecord(entry) || typeof entry.path !== 'string') continue;
+      const workflowPath = entry.path;
       if (
-        typeof entry === 'object' &&
-        entry !== null &&
-        'path' in entry &&
-        typeof entry.path === 'string' &&
-        entry.path.startsWith('.github/workflows/') &&
-        (entry.path.endsWith('.yml') || entry.path.endsWith('.yaml')) &&
-        (workflowStates.get(entry.path) === undefined ||
-          workflowStates.get(entry.path) === 'active') &&
-        !activeWorkflowPaths.includes(entry.path)
+        workflowPath.startsWith('.github/workflows/') &&
+        (workflowPath.endsWith('.yml') || workflowPath.endsWith('.yaml')) &&
+        (workflowStates.get(workflowPath) === undefined ||
+          workflowStates.get(workflowPath) === 'active') &&
+        !activeWorkflowPaths.includes(workflowPath)
       ) {
-        activeWorkflowPaths.push(entry.path);
+        activeWorkflowPaths.push(workflowPath);
       }
     }
     if (activeWorkflowPaths.length === 0) return false;
