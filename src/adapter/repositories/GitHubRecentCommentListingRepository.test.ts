@@ -11,13 +11,19 @@ type Sent = { url: string; ifNoneMatch: string | null };
 
 const fakeFetchOf = (responses: (() => Response)[]) => {
   const sent: Sent[] = [];
-  const fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
+  const fetchFn: typeof fetch = async (input, init) => {
     const headers = new Headers(init?.headers);
-    sent.push({ url: String(url), ifNoneMatch: headers.get('If-None-Match') });
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    sent.push({ url, ifNoneMatch: headers.get('If-None-Match') });
     const next = responses.shift();
     if (next === undefined) throw new Error('no fake response left');
     return next();
-  }) as typeof fetch;
+  };
   return { fetchFn, sent };
 };
 
