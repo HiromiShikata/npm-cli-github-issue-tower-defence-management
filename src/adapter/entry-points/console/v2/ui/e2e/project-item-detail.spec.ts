@@ -1038,6 +1038,8 @@ test('shows a line review comment as rejected when the server does not apply it 
   await expect(page.getByText('fictional review', { exact: true })).toHaveCount(
     0,
   );
+});
+
 test('renders a Mermaid diagram with visible labels and no script', async ({
   page,
 }) => {
