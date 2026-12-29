@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
+import { LocalStorageRepository } from './LocalStorageRepository';
 import { LocalStorageStoryGateBoardCacheRepository } from './LocalStorageStoryGateBoardCacheRepository';
 
 type CachedIssueFixture = {
@@ -245,5 +247,52 @@ describe('LocalStorageStoryGateBoardCacheRepository', () => {
     ).listBoardCachesNewestFirst();
 
     expect(caches).toEqual([]);
+  });
+
+  it('returns a deferred issue change from the pending directory', async () => {
+    const projectId = 'PVT_pending_board';
+    const filePath = boardCacheWrite(
+      baseDirectory,
+      'example',
+      `allIssues-${projectId}`,
+      projectId,
+      [{ number: 1, story: 'feature A' }],
+      new Date('2026-09-10T00:00:00Z'),
+    );
+    const cache = new LocalStorageCacheRepository(
+      new LocalStorageRepository(),
+      path.join(baseDirectory, 'example'),
+    );
+    const pendingFileName = await cache.appendPendingPatch(
+      `allIssues-${projectId}`,
+      {
+        kind: 'issueFields',
+        itemId: 'ITEM_1',
+        patch: { story: 'feature B' },
+      },
+    );
+    expect(pendingFileName).toEqual(expect.stringMatching(/\.json$/));
+
+    const [result] = await new LocalStorageStoryGateBoardCacheRepository(
+      baseDirectory,
+    ).listBoardCachesNewestFirst();
+
+    expect(result.filePath).toBe(filePath);
+    expect(result.issues[0].story).toBe('feature B');
+  });
+
+  it('skips a board cache whose latest file is missing', async () => {
+    const directory = path.join(
+      baseDirectory,
+      'example',
+      'allIssues-PVT_missing_latest',
+    );
+    fs.mkdirSync(directory, { recursive: true });
+
+    await expect(
+      new LocalStorageStoryGateBoardCacheRepository(
+        baseDirectory,
+      ).listBoardCachesNewestFirst(),
+    ).resolves.toEqual([]);
   });
 });

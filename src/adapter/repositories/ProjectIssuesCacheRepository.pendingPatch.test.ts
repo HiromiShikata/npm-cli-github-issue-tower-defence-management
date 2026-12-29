@@ -1,3 +1,6 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { mock } from 'jest-mock-extended';
 import {
   ProjectIssuesCacheRepository,
@@ -8,6 +11,7 @@ import {
   LocalStorageCacheRepository,
   ProjectCacheLockBusyError,
 } from './LocalStorageCacheRepository';
+import { LocalStorageRepository } from './LocalStorageRepository';
 
 const readIssues = (raw: object | null): Array<Record<string, unknown>> => {
   const candidate: unknown =
@@ -59,6 +63,129 @@ const buildRepository = (options?: {
 };
 
 describe('ProjectIssuesCacheRepository pending issue operations', () => {
+  const buildRealCache = () => {
+    const cachePath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-issues-cache-race-'),
+    );
+    const localStorageRepository = new LocalStorageRepository();
+    const cache = new LocalStorageCacheRepository(
+      localStorageRepository,
+      cachePath,
+    );
+    return { cache, cachePath };
+  };
+
+  const cacheRaw = {
+    issues: [{ itemId: 'item-1', status: 'Todo' }],
+  };
+
+  test.each([
+    { name: 'the body is read before pending files', bodyFirst: true },
+    { name: 'pending files are read before the body', bodyFirst: false },
+  ])(
+    'returns the merged value when the merge finishes during the read and $name',
+    async ({ bodyFirst }) => {
+      const { cache, cachePath } = buildRealCache();
+      const key = 'allIssues-race-project';
+      try {
+        await cache.setSingle(key, cacheRaw);
+        const pendingFileName = await cache.appendPendingPatch(key, {
+          kind: 'issueFields',
+          itemId: 'item-1',
+          patch: { status: 'Changed' },
+        });
+        const oldBody = await cache.getSingle(key);
+        const pendingSnapshot = await cache.listPendingPatches(key);
+        const merge = async (): Promise<void> => {
+          await cache.setSingle(key, {
+            issues: [{ itemId: 'item-1', status: 'Changed' }],
+          });
+          await cache.removePendingPatches(key, [pendingFileName]);
+        };
+        let merged = false;
+        const dependencies = {
+          getSingle: async (requestedKey: string): Promise<unknown> => {
+            const value = await cache.getSingle(requestedKey);
+            if (bodyFirst && !merged) {
+              merged = true;
+              await merge();
+            }
+            return value;
+          },
+          setSingle: cache.setSingle,
+          withLock: cache.withLock,
+          appendPendingPatch: cache.appendPendingPatch,
+          listPendingPatches: async (requestedKey: string) => {
+            const value = await cache.listPendingPatches(requestedKey);
+            if (!bodyFirst && !merged) {
+              merged = true;
+              await merge();
+            }
+            return value;
+          },
+          removePendingPatches: cache.removePendingPatches,
+        };
+        const repository = new ProjectIssuesCacheRepository(dependencies);
+
+        await expect(repository.readRaw('race-project')).resolves.toEqual({
+          issues: [{ itemId: 'item-1', status: 'Changed' }],
+        });
+        expect(oldBody).toEqual(cacheRaw);
+        expect(pendingSnapshot).toHaveLength(1);
+      } finally {
+        fs.rmSync(cachePath, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test('does not reapply a merged pending value over a newer public write', async () => {
+    const { cache, cachePath } = buildRealCache();
+    const key = 'allIssues-newer-value-project';
+    try {
+      await cache.setSingle(key, cacheRaw);
+      await cache.appendPendingPatch(key, {
+        kind: 'issueFields',
+        itemId: 'item-1',
+        patch: { status: 'Changed' },
+      });
+      const dependencies = {
+        getSingle: cache.getSingle,
+        setSingle: cache.setSingle,
+        withLock: cache.withLock,
+        appendPendingPatch: cache.appendPendingPatch,
+        listPendingPatches: cache.listPendingPatches,
+        removePendingPatches: async (): Promise<void> => {},
+      };
+      const repository = new ProjectIssuesCacheRepository(dependencies);
+
+      await repository.withLock(
+        key.slice('allIssues-'.length),
+        async (session) => {
+          const raw = await session.readRaw();
+          if (raw === null) throw new Error('expected a cache body');
+          await session.writeRaw(raw);
+        },
+      );
+      await repository.withLock(
+        key.slice('allIssues-'.length),
+        async (session) => {
+          await session.readRaw();
+          await session.writeRaw({
+            issues: [{ itemId: 'item-1', status: 'Newer' }],
+          });
+        },
+      );
+
+      await expect(
+        repository.readRaw(key.slice('allIssues-'.length)),
+      ).resolves.toEqual({
+        issues: [{ itemId: 'item-1', status: 'Newer' }],
+      });
+    } finally {
+      fs.rmSync(cachePath, { recursive: true, force: true });
+    }
+  });
+
   test('persists an issue field patch and returns without throwing when the lock is busy', async () => {
     const { repository, cache } = buildRepository({ acquired: false });
     const nextActionDate = new Date('2026-12-28T12:34:56.000Z');
