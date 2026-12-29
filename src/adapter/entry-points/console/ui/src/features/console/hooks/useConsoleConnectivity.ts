@@ -6,7 +6,6 @@ import {
   type ServerReachableDetail,
 } from '../lib/consoleApi';
 import {
-  CONNECTIVITY_BROWSER_ONLINE_SETTLE_MS,
   connectivityRecheckDelayMs,
 } from '../logic/connectivityCheckSchedule';
 
@@ -45,8 +44,10 @@ export type ConsoleConnectivity = {
 export const useConsoleConnectivity = (options: {
   probeOnline?: () => Promise<void>;
   onOnline: () => void;
+  hasUnsentActions?: () => boolean;
 }): ConsoleConnectivity => {
   const probeOnline = options.probeOnline ?? probeConsoleOnline;
+  const hasUnsentActions = options.hasUnsentActions ?? (() => false);
   const [isOnline, setIsOnline] = useState(true);
   const [nextCheckAt, setNextCheckAt] = useState<string | null>(null);
   const [lastProbeError, setLastProbeError] = useState<string | null>(null);
@@ -103,6 +104,7 @@ export const useConsoleConnectivity = (options: {
     (cause?: unknown): void => {
       lastOfflineObservedAtRef.current = performance.now();
       if (!isOnlineRef.current) return;
+      resumeCheckSequenceRef.current += 1;
       isOnlineRef.current = false;
       setIsOnline(false);
       failedChecksRef.current = 1;
@@ -115,6 +117,7 @@ export const useConsoleConnectivity = (options: {
         connectivityRecheckDelayMs({
           consecutiveFailedChecks: 0,
           msSinceBrowserOnline: Date.now() - browserOnlineAtRef.current,
+          hasUnsentActions: hasUnsentActions(),
         }),
       );
     },
@@ -163,9 +166,7 @@ export const useConsoleConnectivity = (options: {
           });
         }
         const msSinceBrowserOnline = Date.now() - browserOnlineAtRef.current;
-        if (msSinceBrowserOnline >= CONNECTIVITY_BROWSER_ONLINE_SETTLE_MS) {
-          failedChecksRef.current += 1;
-        }
+        failedChecksRef.current += 1;
         isOnlineRef.current = false;
         lastOfflineObservedAtRef.current = performance.now();
         setIsOnline(false);
@@ -173,6 +174,7 @@ export const useConsoleConnectivity = (options: {
           connectivityRecheckDelayMs({
             consecutiveFailedChecks: failedChecksRef.current - 1,
             msSinceBrowserOnline,
+            hasUnsentActions: hasUnsentActions(),
           }),
         );
         return;
