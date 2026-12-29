@@ -51,11 +51,12 @@ export const createCacheImageUrlMemoStore = (
 ): ImageUrlMemoStore => {
   const yieldToMainThread =
     options.yieldToMainThread ?? defaultYieldToMainThread;
-  const yieldIfSliceExhausted = createSliceYield({
-    budgetMs: IMAGE_URL_MEMO_SLICE_BUDGET_MS,
-    now: options.now ?? (() => performance.now()),
-    yieldNow: yieldToMainThread,
-  });
+  const createYieldIfSliceExhausted = (): (() => Promise<void>) =>
+    createSliceYield({
+      budgetMs: IMAGE_URL_MEMO_SLICE_BUDGET_MS,
+      now: options.now ?? (() => performance.now()),
+      yieldNow: yieldToMainThread,
+    });
   const loadedShardEntries = new Map<number, ImageUrlMemoEntries>();
   let hasLoaded = false;
 
@@ -84,6 +85,7 @@ export const createCacheImageUrlMemoStore = (
 
   const save = async (entries: ImageUrlMemoEntries): Promise<void> => {
     if (typeof caches === 'undefined') return;
+    const yieldIfSliceExhausted = createYieldIfSliceExhausted();
     if (options.yieldToMainThread === undefined) {
       await defaultYieldToMainThread();
     }
@@ -94,7 +96,7 @@ export const createCacheImageUrlMemoStore = (
       const shardEntries = nextShardEntries.get(shard) ?? {};
       shardEntries[markdown] = urls;
       nextShardEntries.set(shard, shardEntries);
-      if (options.now !== undefined) await yieldIfSliceExhausted();
+      await yieldIfSliceExhausted();
     }
 
     const changedShards: number[] = [];
@@ -109,7 +111,7 @@ export const createCacheImageUrlMemoStore = (
       ) {
         changedShards.push(shard);
       }
-      if (options.now !== undefined) await yieldIfSliceExhausted();
+      await yieldIfSliceExhausted();
     }
     if (!hasLoaded && loadedShardEntries.size === 0) {
       for (const shard of nextShardEntries.keys()) {
@@ -176,17 +178,12 @@ export const createImageUrlMemo = (options: {
   });
   const entriesObject = async (): Promise<ImageUrlMemoEntries> => {
     const result: ImageUrlMemoEntries = {};
-    let entryIndex = 0;
-    for (const [markdown, urls] of entries) {
-      result[markdown] = urls;
-      if (
-        entryIndex > 0 ||
-        options.now !== undefined ||
-        options.yieldToMainThread !== undefined
-      ) {
-        await yieldIfSliceExhausted();
-      }
-      entryIndex += 1;
+    const entryIterator = entries.entries();
+    let entry = entryIterator.next();
+    while (!entry.done) {
+      result[entry.value[0]] = entry.value[1];
+      entry = entryIterator.next();
+      if (!entry.done) await yieldIfSliceExhausted();
     }
     return result;
   };
@@ -228,6 +225,7 @@ export const createImageUrlMemo = (options: {
           dirty = false;
           try {
             await options.store.save(await entriesObject());
+            await yieldIfSliceExhausted();
           } catch (cause: unknown) {
             dirty = true;
             console.warn('Failed to save the console image URL memo:', cause);
