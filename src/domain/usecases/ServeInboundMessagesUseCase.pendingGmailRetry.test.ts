@@ -283,6 +283,8 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
     await new ServeInboundMessagesUseCase(test.deps).sweepGmail();
 
     expect(test.state.gmailPendingRetries).toEqual([]);
+    expect(test.logs.filter((line) => line.includes('m1'))).toHaveLength(1);
+    expect(test.deps.recordIngestResult).not.toHaveBeenCalled();
     expect(test.gmailApi.addLabel).toHaveBeenCalledWith(
       'm1',
       'label-no-action',

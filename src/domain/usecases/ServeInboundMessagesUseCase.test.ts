@@ -6444,11 +6444,16 @@ describe('ServeInboundMessagesUseCase durable ingest records', () => {
     const useCase = new ServeInboundMessagesUseCase(deps);
 
     await useCase.handleGmailDeliveries([delivery]);
-    await useCase.handleGmailDeliveries([delivery]);
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery,
+    ]);
 
     expect(recordIngestResult).toHaveBeenCalledTimes(1);
     expect(recordIngestResult).toHaveBeenCalledWith(
-      expect.objectContaining({ outcomes: [outcome] }),
+      expect.objectContaining({
+        outcomes: [outcome],
+        mayAlreadyBeRecorded: true,
+      }),
     );
   });
 
@@ -6489,11 +6494,16 @@ describe('ServeInboundMessagesUseCase durable ingest records', () => {
     await expect(useCase.handleGmailDeliveries([delivery])).rejects.toThrow(
       'queue save unavailable',
     );
-    await useCase.handleGmailDeliveries([delivery]);
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery,
+    ]);
 
     expect(recordIngestResult).toHaveBeenCalledTimes(1);
     expect(recordIngestResult).toHaveBeenCalledWith(
-      expect.objectContaining({ outcomes: [outcome] }),
+      expect.objectContaining({
+        outcomes: [outcome],
+        mayAlreadyBeRecorded: true,
+      }),
     );
   });
 
