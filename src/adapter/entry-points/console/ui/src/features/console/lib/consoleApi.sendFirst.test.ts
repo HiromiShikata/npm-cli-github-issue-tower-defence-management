@@ -11,7 +11,7 @@ const response = {
 
 describe('console send foreground priority', () => {
   beforeEach(() => {
-    jest.spyOn(sharedConsoleRequestPriorityGate, 'runForeground');
+    jest.spyOn(sharedConsoleRequestPriorityGate, 'runForegroundWrite');
     global.fetch = jest
       .fn()
       .mockResolvedValue(response) as unknown as typeof fetch;
@@ -23,7 +23,7 @@ describe('console send foreground priority', () => {
     await postConsoleOperation('/api/operation', { item: 'item-1' });
 
     expect(
-      sharedConsoleRequestPriorityGate.runForeground,
+      sharedConsoleRequestPriorityGate.runForegroundWrite,
     ).toHaveBeenCalledTimes(1);
     expect(global.fetch).toHaveBeenCalledWith(
       '/api/operation',
@@ -40,7 +40,7 @@ describe('console send foreground priority', () => {
     await postConsoleComment(request);
 
     expect(
-      sharedConsoleRequestPriorityGate.runForeground,
+      sharedConsoleRequestPriorityGate.runForegroundWrite,
     ).toHaveBeenCalledTimes(1);
     expect(global.fetch).toHaveBeenCalledWith(
       '/api/comment',
