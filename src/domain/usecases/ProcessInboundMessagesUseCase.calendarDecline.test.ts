@@ -238,11 +238,11 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
   });
 
   it.each([
-    ['record', 'actionOnExistingTask'],
-    ['action', 'actionOnExistingTask'],
+    ['record'],
+    ['action'],
   ] as const)(
-    'comments on an ordinary candidate for a %s decline judgement',
-    async (category, expectedOutcome) => {
+    'creates a task instead of using an ordinary candidate for a %s decline judgement',
+    async (category) => {
       const fakes = await run({
         judgement: {
           messageId: declineMessage().messageId,
@@ -252,12 +252,9 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
         candidates: [ordinaryTask],
       });
 
-      expect(fakes.commentOnTask).toHaveBeenCalledWith(
-        ordinaryTask.issueUrl,
-        expect.any(String),
-      );
-      expect(fakes.createTask).not.toHaveBeenCalled();
-      expect(fakes.result.outcomes[0]?.outcome).toBe(expectedOutcome);
+      expect(fakes.commentOnTask).not.toHaveBeenCalled();
+      expect(fakes.createTask).toHaveBeenCalledTimes(1);
+      expect(fakes.result.outcomes[0]?.outcome).toBe('taskCreated');
     },
   );
 
@@ -289,7 +286,7 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
     );
   });
 
-  it('triages even when a task already records the decline conversation', async () => {
+  it('creates a task when the recording task does not contain the decline conversation', async () => {
     const fakes = await run({
       judgement: {
         messageId: declineMessage().messageId,
@@ -300,11 +297,8 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
       recordingTasks: [ordinaryTask],
     });
 
-    expect(fakes.triage).toHaveBeenCalledTimes(1);
-    expect(fakes.commentOnTask).toHaveBeenCalledWith(
-      ordinaryTask.issueUrl,
-      expect.any(String),
-    );
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
   });
 
   it('creates a new task after the recording-conversation search when triage has no destination', async () => {
@@ -317,7 +311,7 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
       recordingTasks: [ordinaryTask],
     });
 
-    expect(fakes.triage).toHaveBeenCalledTimes(1);
+    expect(fakes.triage).not.toHaveBeenCalled();
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
   });
 
@@ -379,7 +373,7 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
     expect(fakes.createTask).toHaveBeenCalledTimes(1);
   });
 
-  it('leaves a decline unprocessed when triage fails', async () => {
+  it('delivers a decline when triage fails', async () => {
     const processed = new Set<string>();
     const fakes = await run({
       processed,
@@ -391,15 +385,10 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
       },
     });
 
-    expect(fakes.createTask).not.toHaveBeenCalled();
-    expect(processed).toEqual(new Set());
-    expect(fakes.result.outcomes).toEqual([
-      {
-        messageKey: `gmail:${declineMessage().messageId}`,
-        outcome: 'failed',
-        reason: 'triage failed',
-      },
-    ]);
+    expect(fakes.triage).not.toHaveBeenCalled();
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(processed).toEqual(new Set([`gmail:${declineMessage().messageId}`]));
+    expect(fakes.result.outcomes[0]?.outcome).toBe('taskCreated');
   });
 
   it('does not act twice when the same decline is repeated in one batch', async () => {
