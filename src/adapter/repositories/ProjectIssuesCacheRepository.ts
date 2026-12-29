@@ -340,8 +340,8 @@ type PendingReadResult = {
 
 const pendingReadSequence = function* (
   inbox: PendingReadInbox,
+  holdsLock: boolean,
 ): Generator<PendingReadRequest, PendingReadResult, void> {
-  let previousCandidates: PendingPatchEntry[];
   for (let attempt = 0; attempt < MAX_PENDING_PATCH_READ_ATTEMPTS; attempt++) {
     yield 'list';
     const firstListing = inbox.listing;
@@ -349,50 +349,41 @@ const pendingReadSequence = function* (
     yield 'body';
     const body = inbox.body;
     const candidates = pendingPatchesNotTakenIn(body, firstListing);
-    previousCandidates = candidates;
-    if (candidates.length === 0) {
+    if (holdsLock) {
       return {
         body,
         pendingPatches: firstListing,
-        patchesToFold: [],
+        patchesToFold: candidates,
         pendingFileNames: new Set(firstListing.map(({ fileName }) => fileName)),
       };
     }
     yield 'list';
     const secondListing = inbox.listing;
-    if (attempt === MAX_PENDING_PATCH_READ_ATTEMPTS - 1) {
-      yield 'body';
-      const finalBody = inbox.body;
-      const pendingPatches = pendingPatchesNotTakenIn(finalBody, secondListing);
+    const secondListingFileNames = new Set(
+      secondListing.map(({ fileName }) => fileName),
+    );
+    if (
+      candidates.every(({ fileName }) => secondListingFileNames.has(fileName))
+    ) {
+      const patchesToFold = pendingPatchesNotTakenIn(body, secondListing);
       return {
-        body: finalBody,
+        body,
         pendingPatches: secondListing,
-        patchesToFold: pendingPatches,
+        patchesToFold,
         pendingFileNames: new Set(
           secondListing.map(({ fileName }) => fileName),
         ),
       };
     }
-    const secondListingFileNames = new Set(
-      secondListing.map(({ fileName }) => fileName),
-    );
-    if (
-      previousCandidates.every(({ fileName }) =>
-        secondListingFileNames.has(fileName),
-      )
-    ) {
-      return {
-        body,
-        pendingPatches: firstListing,
-        patchesToFold: pendingPatchesNotTakenIn(body, firstListing),
-        pendingFileNames: new Set(firstListing.map(({ fileName }) => fileName)),
-      };
-    }
   }
+
+  yield 'body';
+  const finalBody = inbox.body;
+  const pendingPatches = pendingPatchesNotTakenIn(finalBody, inbox.listing);
   return {
-    body: inbox.body,
+    body: finalBody,
     pendingPatches: inbox.listing,
-    patchesToFold: pendingPatchesNotTakenIn(inbox.body, inbox.listing),
+    patchesToFold: pendingPatches,
     pendingFileNames: new Set(inbox.listing.map(({ fileName }) => fileName)),
   };
 };
@@ -400,9 +391,10 @@ const pendingReadSequence = function* (
 const readPendingPatches = async (
   readPending: () => Promise<PendingPatchEntry[] | null>,
   readBody: () => Promise<unknown>,
+  holdsLock: boolean,
 ): Promise<PendingReadResult> => {
   const inbox: PendingReadInbox = { listing: [], body: null };
-  const sequence = pendingReadSequence(inbox);
+  const sequence = pendingReadSequence(inbox, holdsLock);
   let step = sequence.next();
   while (!step.done) {
     if (step.value === 'list') inbox.listing = (await readPending()) ?? [];
@@ -417,7 +409,7 @@ const readPendingPatchesSynchronously = (
   readBody: () => unknown,
 ): PendingReadResult => {
   const inbox: PendingReadInbox = { listing: [], body: null };
-  const sequence = pendingReadSequence(inbox);
+  const sequence = pendingReadSequence(inbox, false);
   let step = sequence.next();
   while (!step.done) {
     if (step.value === 'list') inbox.listing = readPending() ?? [];
@@ -541,6 +533,7 @@ export class ProjectIssuesCacheRepository {
   private createSession = (
     projectId: Project['id'],
     appendedPatch?: PendingPatchEntry,
+    holdsLock = false,
   ): ProjectIssuesCacheSession => {
     const key = this.cacheKey(projectId);
     const pendingFileNames = new Set<string>();
@@ -554,6 +547,7 @@ export class ProjectIssuesCacheRepository {
       const settled = await readPendingPatches(
         () => this.localStorageCacheRepository.listPendingPatches(key),
         () => this.localStorageCacheRepository.getSingle(key),
+        holdsLock,
       );
       pendingPatches =
         appendedPatch !== undefined &&
@@ -718,7 +712,7 @@ export class ProjectIssuesCacheRepository {
     fn: (session: ProjectIssuesCacheSession) => Promise<T>,
   ): Promise<T> =>
     this.localStorageCacheRepository.withLock(this.cacheKey(projectId), () =>
-      fn(this.createSession(projectId)),
+      fn(this.createSession(projectId, undefined, true)),
     );
 
   withoutLock = <T>(
@@ -827,7 +821,7 @@ export class ProjectIssuesCacheRepository {
               payload,
             );
           await this.foldPending(
-            this.createSession(projectId, { fileName, payload }),
+            this.createSession(projectId, { fileName, payload }, true),
           );
         },
         undefined,
