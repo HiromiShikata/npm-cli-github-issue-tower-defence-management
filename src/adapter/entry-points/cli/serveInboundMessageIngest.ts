@@ -73,6 +73,7 @@ import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFile
 import { NodeFileInboundPendingIngestRecordRepository } from '../../repositories/NodeFileInboundPendingIngestRecordRepository';
 import { NodeFileInboundStageTimingWriter } from '../../repositories/NodeFileInboundStageTimingWriter';
 import {
+  agentCommentWakeUseCaseOf,
   createServeIngestRecorder,
   cycleSnapshotOf,
   inboundReadTokenSourceOf,
@@ -124,12 +125,14 @@ type ServeAdapters = {
     beginCycle(): void;
     endCycle(): void;
   };
+  agentCommentWake?: { run(sinceIso: string): Promise<void> };
 };
 export type ServeInboundMessageAdapterFactory = (input: {
   config: InboundServeConfig;
   configFilePath: string;
   processedStateFilePath: string;
   projectCode: string;
+  taskRepository: string;
   runner: LocalCommandRunner;
   tokenConfigFilePath?: string;
   tokenListJsonPath: string | null;
@@ -248,6 +251,7 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   configFilePath,
   processedStateFilePath,
   projectCode,
+  taskRepository,
   runner,
   tokenConfigFilePath,
   tokenListJsonPath,
@@ -299,6 +303,16 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
       managerLogin,
     ),
     taskRepository: new GhCliInboundTaskRepository(runner, managerLogin),
+    agentCommentWake: agentCommentWakeUseCaseOf({
+      projectUrl: projectOf(operationsConfig, projectCode).operations
+        .projectUrl,
+      taskRepository,
+      readTokenSource,
+      commandRunner: runner,
+      allowedIssueAuthors: authorsOf(
+        loadConfigFile(configFilePath).allowedIssueAuthors,
+      ),
+    }),
     processedStateRepository: new NodeFileInboundProcessedStateRepository(
       processedStateFilePath,
     ),
@@ -390,6 +404,7 @@ export const serveInboundMessageIngest = async (
     configFilePath: options.configFilePath,
     processedStateFilePath: ingest.stateFilePath,
     projectCode: options.projectCode,
+    taskRepository: project.taskRepository,
     runner,
     tokenConfigFilePath: options.tokenConfigFilePath,
     tokenListJsonPath,
@@ -781,6 +796,24 @@ export const serveInboundMessageIngest = async (
   interval('Chat subscription renewal', 10, null, () =>
     serve.ensureChatSubscription(),
   );
+  if (adapters.agentCommentWake !== undefined) {
+    const wake = adapters.agentCommentWake;
+    let watermarkMs = Date.now() - AGENT_COMMENT_WAKE_LOOKBACK_MILLISECONDS;
+    interval(
+      'Agent comment wake check',
+      AGENT_COMMENT_WAKE_INTERVAL_MINUTES,
+      null,
+      createNonOverlappingRun(async () => {
+        const startedMs = Date.now();
+        await wake.run(
+          new Date(
+            watermarkMs - AGENT_COMMENT_WAKE_OVERLAP_MILLISECONDS,
+          ).toISOString(),
+        );
+        watermarkMs = startedMs;
+      }),
+    );
+  }
   if (config.calendarDecline !== undefined)
     interval(
       'Calendar decline poll',
@@ -797,6 +830,16 @@ export const serveInboundMessageIngest = async (
     await Promise.allSettled([...inFlightBatches]);
   }
 };
+const AGENT_COMMENT_WAKE_INTERVAL_MINUTES = 0.5;
+const AGENT_COMMENT_WAKE_OVERLAP_MILLISECONDS = 60 * 1000;
+const AGENT_COMMENT_WAKE_LOOKBACK_MILLISECONDS = 5 * 60 * 1000;
+const authorsOf = (value: string | undefined): string[] | null =>
+  value === undefined
+    ? null
+    : value
+        .split(',')
+        .map((author) => author.trim())
+        .filter((author) => author !== '');
 const PULL_RETRY_MILLISECONDS = 5000;
 const CAP_EXPIRY_MARGIN_MILLISECONDS = 1000;
 const MAX_IN_FLIGHT_SOURCE_BATCHES = 2;

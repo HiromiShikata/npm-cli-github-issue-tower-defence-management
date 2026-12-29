@@ -11,6 +11,8 @@ import type { InboundIssueStatusRepository } from '../../../domain/usecases/adap
 import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
 import type { InboundUserSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundUserSlackSourceRepository';
+import { GhCliRecentlyCommentedIssueUrlRepository } from '../../repositories/GhCliRecentlyCommentedIssueUrlRepository';
+import { RecentlyUpdatedAgentCommentWakeUseCase } from '../../../domain/usecases/RecentlyUpdatedAgentCommentWakeUseCase';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
 import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
 import { parseInboundOperationsConfig } from '../../../domain/services/inboundMessage/inboundOperationsConfigParse';
@@ -333,6 +335,39 @@ export const runInboundInterimReplyTimer = async (
       dryRunGiven: options.dryRun,
       liveConfigured: config.interimReplyLive,
     }),
+  });
+};
+
+export const agentCommentWakeUseCaseOf = (params: {
+  projectUrl: string;
+  taskRepository: string;
+  readTokenSource?: ReadTokenSource;
+  commandRunner: LocalCommandRunner;
+  allowedIssueAuthors: string[] | null;
+}): RecentlyUpdatedAgentCommentWakeUseCase => {
+  const repositories = inboundGithubRepositories(params.readTokenSource);
+  const recentComments = new GhCliRecentlyCommentedIssueUrlRepository(
+    params.commandRunner,
+    [params.taskRepository],
+  );
+  return new RecentlyUpdatedAgentCommentWakeUseCase({
+    listRecentlyCommentedIssueUrls:
+      recentComments.listRecentlyCommentedIssueUrls,
+    projectOf: async () => {
+      const projectId = await repositories.projectRepository.findProjectIdByUrl(
+        params.projectUrl,
+      );
+      if (projectId === null)
+        throw new Error(`project not found: ${params.projectUrl}`);
+      const project =
+        await repositories.projectRepository.getProject(projectId);
+      if (project === null)
+        throw new Error(`project could not be read: ${params.projectUrl}`);
+      return project;
+    },
+    allowedIssueAuthors: params.allowedIssueAuthors,
+    issueRepository: repositories.issueRepository,
+    issueCommentRepository: repositories.issueCommentRepository,
   });
 };
 
