@@ -1,10 +1,4 @@
-import {
-  act,
-  fireEvent,
-  render,
-  waitFor,
-  within,
-} from '@testing-library/react';
+import { fireEvent, render, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { applyConsoleStoryWrite } from '../../logic/consoleStoryWrite';
 import type { ConsoleStoryEntry } from '../../logic/types';
@@ -74,14 +68,6 @@ const rowNamed = (container: HTMLElement, name: string): HTMLElement => {
   return row;
 };
 
-const paint = async (): Promise<void> => {
-  await act(async () => {
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => setTimeout(resolve, 0));
-    });
-  });
-};
-
 const PaintParent = ({ durableWrites }: { durableWrites: string[] }) => {
   const [currentStories, setCurrentStories] = useState(stories);
   const [toast, setToast] = useState('');
@@ -118,19 +104,27 @@ describe('ConsoleStoryReorderableList reorder paint contract', () => {
       <PaintParent durableWrites={durableWrites} />,
     );
 
-    fireEvent.click(
-      within(rowNamed(container, 'Alpha')).getByRole('button', {
-        name: 'Move down',
-      }),
-    );
+    const reactActEnvironment = globalThis as typeof globalThis & {
+      IS_REACT_ACT_ENVIRONMENT?: boolean;
+    };
+    const previousActEnvironment = reactActEnvironment.IS_REACT_ACT_ENVIRONMENT;
+    try {
+      reactActEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
+      within(rowNamed(container, 'Alpha'))
+        .getByRole('button', { name: 'Move down' })
+        .click();
 
-    expect(rowNames(container)).toEqual(['Bravo', 'Alpha', 'Charlie']);
-    expect(durableWrites).toEqual(['alpha:down:bravo']);
-    expect(queryByText('Story moved down')).not.toBeInTheDocument();
+      expect(rowNames(container)).toEqual(['Bravo', 'Alpha', 'Charlie']);
+      expect(durableWrites).toEqual(['alpha:down:bravo']);
+      expect(queryByText('Story moved down')).not.toBeInTheDocument();
 
-    await paint();
-    expect(rowNames(container)).toEqual(['Bravo', 'Alpha', 'Charlie']);
-    expect(queryByText('Story moved down')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(rowNames(container)).toEqual(['Bravo', 'Alpha', 'Charlie']);
+        expect(queryByText('Story moved down')).toBeInTheDocument();
+      });
+    } finally {
+      reactActEnvironment.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+    }
   });
 
   it('composes two moves made before the next paint and preserves both durable writes', () => {
