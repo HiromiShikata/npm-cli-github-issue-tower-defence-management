@@ -310,4 +310,41 @@ describe('ProcessInboundMessagesUseCase onAlreadyProcessed callback', () => {
     expect(triage).toHaveBeenCalledTimes(1);
     expect(onAlreadyProcessed).not.toHaveBeenCalled();
   });
+
+  it('calls onAlreadyProcessed when a message becomes processed during triage and is left unjudged', async () => {
+    const processed = new Set<string>();
+    const repositories = repositoriesOf(processed);
+    const triage = jest.fn<
+      Promise<InboundTriageRunResult>,
+      [{ model: string; prompt: string }]
+    >(async () => {
+      processed.add(retriedKey);
+      return {
+        rawText: JSON.stringify({ judgements: [] }),
+        inputTokens: 1,
+        outputTokens: 1,
+      };
+    });
+    const onAlreadyProcessed = jest.fn();
+
+    const result = await new ProcessInboundMessagesUseCase({
+      taskRepository: repositories.taskRepository,
+      triageRepository: { runTriage: triage },
+      processedStateRepository: repositories.processedStateRepository,
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+      sentMessagesOfThread: jest.fn(async () => []),
+    }).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [retriedMessage],
+      pendingRetryMessageKeys: new Set(),
+      reserveNewTask: () => true,
+      onAlreadyProcessed,
+    });
+
+    expect(onAlreadyProcessed).toHaveBeenCalledTimes(1);
+    expect(onAlreadyProcessed).toHaveBeenCalledWith(retriedKey);
+    expect(triage).toHaveBeenCalledTimes(1);
+  });
 });
