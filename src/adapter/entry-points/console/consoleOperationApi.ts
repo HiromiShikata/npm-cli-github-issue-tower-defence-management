@@ -2872,10 +2872,65 @@ export const handleReview = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
+  let writeStarted = false;
+  const reviewWriteMethods = new Set([
+    'createNewIssue',
+    'updateIssue',
+    'updateIssueTitle',
+    'updateIssueBody',
+    'updateIssueCommentBody',
+    'updateNextActionDate',
+    'updateNextActionHour',
+    'updateProjectTextField',
+    'updateStory',
+    'updateStoryOptionColor',
+    'updateStatus',
+    'clearProjectField',
+    'createComment',
+    'updateLabels',
+    'removeLabel',
+    'updateAssigneeList',
+    'update',
+    'approvePullRequest',
+    'mergePullRequest',
+    'requestChangesWithInlineComment',
+    'createPullRequestReviewComment',
+    'closePullRequest',
+    'closeIssueByUrl',
+    'reopenIssueByUrl',
+    'deletePullRequestBranch',
+    'createCommentByUrl',
+    'addIssueToProject',
+    'removeIssueFromProject',
+    'updateStoryByProjectItemId',
+    'setDependedIssueUrl',
+    'replaceDependedIssueUrlField',
+    'setIssueAgentField',
+    'deleteAllCommentsByUrl',
+  ]);
+  const trackedContext: ConsoleOperationContext = {
+    ...context,
+    resolveIssueRepository: (url) => {
+      const repository = context.resolveIssueRepository(url);
+      return new Proxy(repository, {
+        get(target, property) {
+          if (typeof property !== 'string') return undefined;
+          const value: unknown = Reflect.get(target, property);
+          if (reviewWriteMethods.has(property) && typeof value === 'function') {
+            return (...args: unknown[]): unknown => {
+              writeStarted = true;
+              return Reflect.apply(value, target, args);
+            };
+          }
+          return value;
+        },
+      });
+    },
+  };
   try {
     return requireOperationResponse(
       await runConsoleOperationOnce(
-        context,
+        trackedContext,
         body.actionId,
         (attemptContext) => handleReviewImpl(attemptContext, body),
         { markDuplicate: true, rethrowRateLimit: true },
@@ -2884,7 +2939,8 @@ export const handleReview = async (
   } catch (error: unknown) {
     if (
       !(error instanceof GitHubRateLimitError) ||
-      context.deferRateLimitedRequest === undefined
+      context.deferRateLimitedRequest === undefined ||
+      writeStarted
     )
       throw error;
     context.deferRateLimitedRequest({

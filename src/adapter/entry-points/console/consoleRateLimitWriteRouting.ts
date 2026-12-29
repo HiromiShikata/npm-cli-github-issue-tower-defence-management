@@ -412,10 +412,13 @@ export const createLiveIssueReplayGuard =
     params: LiveIssueReplayGuardParams,
   ): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
   async (item) => {
-    if (
-      item.method === 'updateIssueCommentBody' ||
-      item.method === 'deleteAllCommentsByUrl'
-    ) {
+    const commentBodyWasNotSeen =
+      item.method === 'updateIssueCommentBody' &&
+      (item.ownerSeen?.commentBody === null ||
+        item.ownerSeen?.commentBody === undefined);
+    const deleteAllCommentsHadNoIds =
+      item.method === 'deleteAllCommentsByUrl' && item.args.length === 1;
+    if (commentBodyWasNotSeen || deleteAllCommentsHadNoIds) {
       const live = await params.readLiveIssue(item.tokenKey, item);
       const changedAt = live?.commentsChangedAt ?? null;
       if (

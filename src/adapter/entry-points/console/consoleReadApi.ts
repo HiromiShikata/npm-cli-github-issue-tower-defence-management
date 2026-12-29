@@ -43,7 +43,8 @@ export const setProjectSettingsReadCountFilePath = (
     }
   } catch (error) {
     if (!(
-      error instanceof Error &&
+      error !== null &&
+      typeof error === 'object' &&
       'code' in error &&
       error.code === 'ENOENT'
     )) {
