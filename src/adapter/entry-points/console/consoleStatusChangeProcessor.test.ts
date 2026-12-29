@@ -69,8 +69,9 @@ describe('createConsoleStatusChangeProcessor', () => {
     const processor = createConsoleStatusChangeProcessor(deps);
     const first = processor.submit(['https://github.com/acme/repo/issues/1'], 'api');
     const second = processor.submit(['https://github.com/acme/repo/issues/1'], 'api');
+    const third = processor.submit(['https://github.com/acme/repo/issues/1'], 'api');
     releaseRead?.();
-    await Promise.all([first, second]);
+    await Promise.all([first, second, third]);
     expect(deps.readIssue).toHaveBeenCalledTimes(2);
   });
 

@@ -31,8 +31,8 @@ describe('console status watch', () => {
     const { deps } = createDeps({
       listPjcodes: () => ['acme'],
       fetch: jest.fn()
-        .mockResolvedValueOnce(response(200, { items: [{ node_id: 'item-1', content: { html_url: 'https://github.com/acme/repo/issues/1', node_id: 'issue-1' }, fields: [{ value: { name: 'Todo by human' } }] }] }, { etag: 'page-one', link: '<https://api.github.com/next>; rel="next"' }))
-        .mockResolvedValueOnce(response(200, { items: [] }, { etag: 'page-two' }))
+        .mockResolvedValueOnce(response(200, [{ node_id: 'item-1', content: { html_url: 'https://github.com/acme/repo/issues/1', node_id: 'issue-1' }, fields: [{ id: 'status-id', name: 'Status', value: { id: 'status-value', name: { raw: 'Todo by human', html: 'Todo by human' } } }] }], { etag: 'page-one', link: '<https://api.github.com/next>; rel="next"' }))
+        .mockResolvedValueOnce(response(200, [], { etag: 'page-two' }))
         .mockResolvedValueOnce(response(304, null))
         .mockResolvedValueOnce(response(304, null)),
     });
@@ -46,8 +46,8 @@ describe('console status watch', () => {
 
   it('applies a changed response status without rereading the issue and writes nothing for an identical response', async () => {
     const fetch = jest.fn()
-      .mockResolvedValueOnce(response(200, { items: [{ node_id: 'item-1', content: { html_url: 'https://github.com/acme/repo/issues/1', node_id: 'issue-1' }, fields: [{ value: { name: 'Awaiting Owner' } }] }] }))
-      .mockResolvedValueOnce(response(200, { items: [{ node_id: 'item-1', content: { html_url: 'https://github.com/acme/repo/issues/1', node_id: 'issue-1' }, fields: [{ value: { name: 'Awaiting Owner' } }] }] }));
+      .mockResolvedValueOnce(response(200, [{ node_id: 'item-1', content: { html_url: 'https://github.com/acme/repo/issues/1', node_id: 'issue-1' }, fields: [{ id: 'status-id', name: 'Status', value: { id: 'status-value', name: { raw: 'Awaiting Owner', html: 'Awaiting Owner' } } }] }]))
+      .mockResolvedValueOnce(response(200, [{ node_id: 'item-1', content: { html_url: 'https://github.com/acme/repo/issues/1', node_id: 'issue-1' }, fields: [{ id: 'status-id', name: 'Status', value: { id: 'status-value', name: { raw: 'Awaiting Owner', html: 'Awaiting Owner' } } }] }]));
     const { deps, setNow } = createDeps({
       listPjcodes: () => ['acme'],
       fetch,
@@ -106,7 +106,7 @@ describe('console status watch', () => {
 
   it('does not overlap a project run and does nothing when all pages are unchanged', async () => {
     let release: (() => void) | undefined;
-    const pending = new Promise<Response>((resolve) => { release = () => resolve(response(200, { items: [] })); });
+    const pending = new Promise<Response>((resolve) => { release = () => resolve(response(200, [])); });
     const { deps } = createDeps({ listPjcodes: () => ['acme'], fetch: jest.fn().mockReturnValueOnce(pending), rewriteLists: jest.fn(async () => 'wrote') });
     const watch = createConsoleStatusWatch(deps);
     const first = watch.tick();
@@ -119,7 +119,7 @@ describe('console status watch', () => {
 
   it('rereads appeared items and cached open items that disappeared, and keeps projects independent', async () => {
     const { deps } = createDeps({
-      fetch: jest.fn(async (url: string) => url.includes('acme') ? response(200, { items: [{ node_id: 'new', content: { html_url: 'https://github.com/acme/repo/issues/1', node_id: 'issue-1' }, fields: [{ value: { name: 'Todo by human' } }] }] }) : response(200, { items: [] })),
+      fetch: jest.fn(async (url: string) => url.includes('acme') ? response(200, [{ node_id: 'new', content: { html_url: 'https://github.com/acme/repo/issues/1', node_id: 'issue-1' }, fields: [{ id: 'status-id', name: 'Status', value: { id: 'status-value', name: { raw: 'Todo by human', html: 'Todo by human' } } }] }]) : response(200, [])),
       readCachedItems: jest.fn(async (pjcode: string) => pjcode === 'acme' ? [{ url: 'https://github.com/acme/repo/issues/2', itemId: 'old', status: 'Todo by human', isClosed: false }] : []),
     });
     await createConsoleStatusWatch(deps).tick();

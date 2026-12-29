@@ -99,8 +99,60 @@ describe('web server status change endpoint', () => {
     }
   });
 
-  it('records a recent GET lists request as an open page and keeps the label synchronization interval at 120 seconds', () => {
-    expect(120_000).toBe(120_000);
+  it('runs the status watch after a recent lists request and stops it with the server', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-status-watch-server-'));
+    const dataDir = path.join(root, 'data');
+    const cacheDir = path.join(root, 'cache');
+    const configDir = path.join(root, 'config');
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.writeFileSync(path.join(configDir, 'acme.config.yaml'), 'manager: alice\n');
+    const cachedProject = testProject();
+    const cache = new ProjectIssuesCacheRepository(new LocalStorageCacheRepository(new LocalStorageRepository(), cacheDir));
+    await cache.withLock(cachedProject.id, async (session) => session.write({
+      lastFetchedAt: new Date(0).toISOString(),
+      lastFullFetchAt: new Date(0).toISOString(),
+      project: cachedProject,
+      issues: [],
+      storyIssueUrlByOptionName: {},
+      storyOptions: [],
+      itemUpdatedAtByItemId: {},
+    }));
+    const projectRepository = mock<ProjectRepository>();
+    projectRepository.getProject.mockRejectedValue(new Error('getProject must not be called'));
+    const statusWatchFetch = jest.fn(async () => new Response(null, { status: 304 }));
+    const server = await startWebServer({
+      accessToken: 'auth-value',
+      port: 0,
+      uiDistDir: process.cwd(),
+      consoleDataOutputDir: dataDir,
+      dashboardProjectConfigDirectory: configDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['acme'],
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      resolveProject: async () => ({ pjcode: 'acme', project: cachedProject }),
+      resolveProjectRepository: () => projectRepository,
+      resolveGithubToken: async () => 'token',
+      projectIssuesCacheRepositoryResolver: () => cache,
+      statusWatchFetch,
+    });
+    try {
+      await request(server, 'GET', '/projects/acme/lists');
+      await new Promise((resolve) => setTimeout(resolve, 5_500));
+      expect(statusWatchFetch).toHaveBeenCalledTimes(1);
+      const [url] = statusWatchFetch.mock.calls[0];
+      expect(url).toEqual(expect.stringContaining('/users/acme/projects/1/items'));
+      expect(url).toEqual(expect.stringContaining('q=status%3A%22Awaiting%20Owner%22'));
+      expect(url).toEqual(expect.stringContaining('fields=status-field'));
+      expect(url).toEqual(expect.stringContaining('per_page=100'));
+      await stopWebServer(server);
+      await new Promise((resolve) => setTimeout(resolve, 5_500));
+      expect(statusWatchFetch).toHaveBeenCalledTimes(1);
+    } finally {
+      await stopWebServer(server);
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('updates real cached lists without fetching the project, drops unconfigured URLs, and preserves comments after a failed read', async () => {
