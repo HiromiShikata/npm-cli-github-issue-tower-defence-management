@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
 import { program } from './index';
+import { cycleSnapshotOf, issueStatusRepositoryOf } from './inboundOperations';
 
 const issueUrl = 'https://github.com/example/repo/issues/1';
 
@@ -76,6 +77,25 @@ jest.mock('../../repositories/issue/RestIssueRepository', () => ({
 jest.mock('../../repositories/issue/GraphqlProjectItemRepository', () => ({
   GraphqlProjectItemRepository: jest.fn().mockImplementation(() => ({
     updateProjectField: jest.fn().mockResolvedValue('updated'),
+    fetchProjectItemByUrl: jest.fn().mockResolvedValue({
+      id: 'item',
+      nameWithOwner: 'example/repo',
+      number: 1,
+      title: 'Task',
+      state: 'OPEN',
+      url: issueUrl,
+      body: '',
+      labels: [],
+      assignees: [],
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+      author: 'author',
+      closingIssueReferenceUrls: [],
+      plainCrossRepoIssueReferenceUrls: [],
+      isRepoArchived: false,
+      stateReason: null,
+      customFields: [],
+    }),
     fetchProjectItems: jest.fn().mockResolvedValue({
       issues: [
         {
@@ -115,6 +135,7 @@ jest.mock('../../repositories/LocalStorageCacheRepository', () => ({
     appendPendingPatch: jest.fn().mockResolvedValue(undefined),
     listPendingPatches: jest.fn().mockResolvedValue([]),
     removePendingPatches: jest.fn().mockResolvedValue(undefined),
+    patchIssueFields: jest.fn().mockResolvedValue(undefined),
   })),
 }));
 
@@ -152,6 +173,31 @@ const configOf = (directory: string, baseUrl: string) => {
 };
 
 describe('wakeInboundRecordedIssues status-change notification', () => {
+  it('reports a Status write when a shared inbound cycle snapshot was created without a notifier', async () => {
+    process.env.GH_TOKEN = 'test-github-token';
+    const projectUrl = 'https://github.com/orgs/example/projects/99';
+    const statusChangeNotifier = {
+      notifyStatusChanged: jest.fn().mockResolvedValue(undefined),
+    };
+    cycleSnapshotOf(projectUrl);
+    const repository = issueStatusRepositoryOf(
+      projectUrl,
+      undefined,
+      statusChangeNotifier,
+    );
+
+    repository.beginCycle();
+    try {
+      await repository.updateIssueStatus(issueUrl, 'Next');
+    } finally {
+      repository.endCycle();
+    }
+
+    expect(statusChangeNotifier.notifyStatusChanged).toHaveBeenCalledWith(
+      issueUrl,
+    );
+  });
+
   it('reports both the wake write and interim reply timer write', async () => {
     const requests: Array<{ body: string; token: string | undefined }> = [];
     const server = http.createServer((request, response) => {

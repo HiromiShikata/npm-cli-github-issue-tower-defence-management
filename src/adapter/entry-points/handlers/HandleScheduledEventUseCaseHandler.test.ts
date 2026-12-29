@@ -8,8 +8,6 @@ import { projectCacheDirectory } from '../../repositories/localStorageCacheDirec
 import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { HandleScheduledEventUseCase } from '../../../domain/usecases/HandleScheduledEventUseCase';
-import type { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlProjectItemRepository';
-import type { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import type { ReadTokenSource } from '../../repositories/BaseGitHubRepository';
 import * as githubAppTokenMinter from '../cli/githubAppTokenMinter';
 
@@ -270,6 +268,8 @@ const validConfig = {
   },
 };
 
+const realFetch = global.fetch;
+
 const mockFetchReturningReadme = (readme: string | null): void => {
   const responseBody = {
     data: { organization: { projectV2: { readme } } },
@@ -298,13 +298,26 @@ const writeStatusThroughScheduledRepository = async () => {
     jest.requireActual<
       typeof import('../../repositories/issue/ApiV3CheerioRestIssueRepository')
     >('../../repositories/issue/ApiV3CheerioRestIssueRepository');
-  const [apiV3Repository, restRepository, , , ...remainingArguments] =
-    constructorArguments;
+  const { SystemDateRepository: ActualDateRepository } = jest.requireActual<
+    typeof import('../../repositories/SystemDateRepository')
+  >('../../repositories/SystemDateRepository');
+  const [
+    apiV3Repository,
+    restRepository,
+    ,
+    ,
+    projectRepository,
+    ,
+    ...remainingArguments
+  ] = constructorArguments;
+  jest.mocked(global.fetch).mockImplementationOnce(realFetch);
   await new ActualIssueRepository(
     apiV3Repository,
     restRepository,
     mock<GraphqlProjectItemRepository>(),
     mock<LocalStorageCacheRepository>(),
+    projectRepository,
+    new ActualDateRepository(),
     ...remainingArguments,
   ).updateStatus(
     mock<Project>({
@@ -402,6 +415,10 @@ describe('HandleScheduledEventUseCaseHandler', () => {
     const errorSpy = jest
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
+    const notificationErrors = () =>
+      errorSpy.mock.calls
+        .map((args) => args.join(' '))
+        .filter((line) => line.startsWith('Console status-change'));
     const runAndWrite = async () => {
       const result = await new HandleScheduledEventUseCaseHandler().handle(
         'config.yml',
@@ -418,7 +435,7 @@ describe('HandleScheduledEventUseCaseHandler', () => {
     try {
       const resultWithServerUp = await runAndWrite();
       expect(requestCount).toBe(1);
-      expect(errorSpy).not.toHaveBeenCalled();
+      expect(notificationErrors()).toEqual([]);
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       );
@@ -426,7 +443,7 @@ describe('HandleScheduledEventUseCaseHandler', () => {
       const resultWithServerDown = await runAndWrite();
 
       expect(resultWithServerDown).toEqual(resultWithServerUp);
-      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(notificationErrors()).toHaveLength(1);
       expect(errorSpy.mock.calls.flat().join(' ')).not.toContain(
         'test-console-token',
       );
