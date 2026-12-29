@@ -804,6 +804,9 @@ describe('console action status latency HTTP contract', () => {
         if (typeof completion.durationMs !== 'number') {
           throw new Error('expected durationMs to be a number');
         }
+        if (actionId === 'receipt-completed') {
+          expect(completion.durationMs).toBeLessThanOrEqual(2000);
+        }
         expect(completion.durationMs).toBeGreaterThanOrEqual(writeDelayMs);
         expect(completion.receivedAt).toBe(actionReceipts[0].receivedAt);
       }

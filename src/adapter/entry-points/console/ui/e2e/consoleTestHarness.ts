@@ -418,7 +418,7 @@ const CONSOLE_E2E_STORIES_SNAPSHOT = {
       storyName: 'TDPM Console port',
       storyOptionId: '1491051e',
       color: 'BLUE',
-      openItemCount: 4,
+      openItemCount: 3,
       storyViewUrl:
         'https://github.com/orgs/HiromiShikata/projects/6/views/1?sliceBy%5Bvalue%5D=TDPM%20Console%20port',
       items: [
@@ -463,25 +463,6 @@ const CONSOLE_E2E_STORIES_SNAPSHOT = {
           createdAt: '2026-06-18T00:14:51.000Z',
           relatedOpenPullRequestUrls: [],
         },
-        {
-          number: 870,
-          title: 'Console latency fixture task for story reassignment',
-          url: `https://github.com/${REPO_NAME_WITH_OWNER}/issues/870`,
-          repo: REPO_NAME_WITH_OWNER,
-          nameWithOwner: REPO_NAME_WITH_OWNER,
-          projectItemId: 'PVTI_lADOABCD1234zgTODO00870',
-          itemId: 'PVTI_lADOABCD1234zgTODO00870',
-          isPr: false,
-          story: 'TDPM Console port',
-          status: null,
-          agent: null,
-          nextActionDate: null,
-          nextActionHour: null,
-          dependedIssueUrls: [],
-          labels: [],
-          createdAt: '2026-06-18T00:20:00.000Z',
-          relatedOpenPullRequestUrls: [],
-        },
       ],
     },
     {
@@ -517,6 +498,40 @@ const CONSOLE_E2E_STORIES_SNAPSHOT = {
   storyColors: STORY_COLORS,
   defaultNameWithOwner: REPO_NAME_WITH_OWNER,
 };
+
+const CONSOLE_E2E_ACTION_QUEUE_LATENCY_ITEM: ConsoleFixtureListItem = {
+  number: 870,
+  title: 'Console latency fixture task for story reassignment',
+  url: `https://github.com/${REPO_NAME_WITH_OWNER}/issues/870`,
+  repo: REPO_NAME_WITH_OWNER,
+  nameWithOwner: REPO_NAME_WITH_OWNER,
+  projectItemId: 'PVTI_lADOABCD1234zgTODO00870',
+  itemId: 'PVTI_lADOABCD1234zgTODO00870',
+  isPr: false,
+  isClosed: false,
+  story: 'TDPM Console port',
+  status: null,
+  agent: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  dependedIssueUrls: [],
+  labels: [],
+  createdAt: '2026-06-18T00:20:00.000Z',
+  relatedOpenPullRequestUrls: [],
+};
+
+const buildActionQueueLatencyStoriesSnapshot = () => ({
+  ...CONSOLE_E2E_STORIES_SNAPSHOT,
+  stories: CONSOLE_E2E_STORIES_SNAPSHOT.stories.map((story) =>
+    story.storyName === 'TDPM Console port'
+      ? {
+          ...story,
+          openItemCount: story.openItemCount + 1,
+          items: [...story.items, CONSOLE_E2E_ACTION_QUEUE_LATENCY_ITEM],
+        }
+      : story,
+  ),
+});
 
 export const CONSOLE_E2E_STORIES_ONLY_ITEM: ConsoleFixtureListItem = {
   ...issueItem(
@@ -739,6 +754,7 @@ const writeFixtureData = (
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions,
   relatedPullRequestBodyImage = false,
   offlineFirstListLayout = false,
+  includeConsoleActionQueueLatencyFixture = false,
 ): void => {
   for (const [tab, sourceItems] of Object.entries(
     consoleE2eTabItems(relatedPullRequestBodyImage),
@@ -770,13 +786,16 @@ const writeFixtureData = (
     'stories',
   );
   fs.mkdirSync(storiesTabDir, { recursive: true });
+  const storiesSnapshot = includeConsoleActionQueueLatencyFixture
+    ? buildActionQueueLatencyStoriesSnapshot()
+    : CONSOLE_E2E_STORIES_SNAPSHOT;
   fs.writeFileSync(
     path.join(storiesTabDir, 'list.json'),
     JSON.stringify(
       productionScaleTaskDetail !== undefined
         ? buildProductionScaleStoriesSnapshot(productionScaleTaskDetail)
         : offlineNeverOpenedTaskDetail === undefined
-          ? CONSOLE_E2E_STORIES_SNAPSHOT
+          ? storiesSnapshot
           : buildOfflineNeverOpenedStoriesSnapshot(
               offlineNeverOpenedTaskDetail.doneFillerCount,
               offlineNeverOpenedTaskDetail.iceboxFillerCount ?? 0,
@@ -1905,6 +1924,7 @@ export const startConsoleE2eHarness = async (options?: {
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions;
   relatedPullRequestBodyImage?: boolean;
   offlineFirstListLayout?: boolean;
+  includeConsoleActionQueueLatencyFixture?: boolean;
   offlineFirstListExecutiveSummaryLength?: number;
   consoleWebPush?: ConsoleWebPushOptions;
   commentSync?: ConsoleE2eCommentSyncOptions;
@@ -1917,6 +1937,7 @@ export const startConsoleE2eHarness = async (options?: {
     options?.productionScaleTaskDetail,
     options?.relatedPullRequestBodyImage === true,
     options?.offlineFirstListLayout === true,
+    options?.includeConsoleActionQueueLatencyFixture === true,
   );
   const productionScale = options?.productionScaleTaskDetail;
   const openedItemPriorityLoad =

@@ -1,8 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import {
-  type ConsoleE2eHarness,
-  startConsoleE2eHarness,
-} from './consoleTestHarness';
+import { startConsoleE2eHarness } from './consoleTestHarness';
 
 const firstStoryTaskTitle =
   'Serve the committed console UI bundle from serveConsole';
@@ -51,6 +48,7 @@ test('keeps console actions ordered and responsive across the complete flow', as
   const harness = await startConsoleE2eHarness({
     githubWriteDelayMs: 2001,
     githubWriteDelayMsByMethod: { createCommentByUrl: 2002 },
+    includeConsoleActionQueueLatencyFixture: true,
   });
   try {
     await page.clock.install();
