@@ -655,18 +655,7 @@ describe('counterpartyDomainSearchTermOf with configured notification platform d
 });
 
 describe('isNotificationPlatformSenderOf', () => {
-  it.each<{
-    name: string;
-    senderAddress: string;
-    configuredPlatformDomains?: readonly string[];
-    expected: boolean;
-  }>([
-    {
-      name: 'a notification platform sender address',
-      senderAddress: 'notification@platform.example',
-      configuredPlatformDomains: ['platform.example'],
-      expected: true,
-    },
+  it.each<{ name: string; senderAddress: string; expected: boolean }>([
     {
       name: 'a notification platform sender subdomain',
       senderAddress: 'noreply@news.amazon.co.jp',
@@ -681,6 +670,26 @@ describe('isNotificationPlatformSenderOf', () => {
       name: 'a company sender',
       senderAddress: 'staff@example-partner.test',
       expected: false,
+    },
+  ])('returns $expected for $name', ({ senderAddress, expected }) => {
+    expect(
+      isNotificationPlatformSenderOf(
+        messageWith({ senderAddress, channel: 'gmail' }),
+      ),
+    ).toBe(expected);
+  });
+
+  it.each<{
+    name: string;
+    senderAddress: string;
+    configuredPlatformDomains?: readonly string[];
+    expected: boolean;
+  }>([
+    {
+      name: 'a configured notification platform sender address',
+      senderAddress: 'notification@platform.example',
+      configuredPlatformDomains: ['platform.example'],
+      expected: true,
     },
     {
       name: 'a configured notification platform sender subdomain',
