@@ -19,13 +19,21 @@ const IMAGE_URL_MEMO_CACHE_KEY_PREFIX =
   'https://tdpm.invalid/console-image-url-memo-v1-shard-';
 const IMAGE_URL_MEMO_SHARD_COUNT = 64;
 const IMAGE_URL_MEMO_SLICE_BUDGET_MS = 16;
+const IMAGE_URL_MEMO_HASH_SAMPLE_COUNT = 8;
 
-const hashString = (value: string): number => {
-  let hash = 5381;
-  for (let index = 0; index < value.length; index += 1) {
-    hash = ((hash << 5) + hash + value.charCodeAt(index)) >>> 0;
+const shardIndex = (markdown: string): number => {
+  let hash = 5381 ^ markdown.length;
+  const sampleCount = Math.min(
+    IMAGE_URL_MEMO_HASH_SAMPLE_COUNT,
+    markdown.length,
+  );
+  for (let sampleIndex = 0; sampleIndex < sampleCount; sampleIndex += 1) {
+    const characterIndex = Math.floor(
+      (sampleIndex * (markdown.length - 1)) / Math.max(sampleCount - 1, 1),
+    );
+    hash = ((hash << 5) + hash + markdown.charCodeAt(characterIndex)) >>> 0;
   }
-  return hash;
+  return hash % IMAGE_URL_MEMO_SHARD_COUNT;
 };
 
 const isImageUrlMemoEntries = (value: unknown): value is ImageUrlMemoEntries =>
@@ -36,9 +44,6 @@ const isImageUrlMemoEntries = (value: unknown): value is ImageUrlMemoEntries =>
     (urls) =>
       Array.isArray(urls) && urls.every((url) => typeof url === 'string'),
   );
-
-const shardIndex = (signature: string): number =>
-  hashString(signature) % IMAGE_URL_MEMO_SHARD_COUNT;
 
 const cacheShardKey = (index: number): string =>
   `${IMAGE_URL_MEMO_CACHE_KEY_PREFIX}${index}.json`;
@@ -51,11 +56,13 @@ export const createCacheImageUrlMemoStore = (
 ): ImageUrlMemoStore => {
   const yieldToMainThread =
     options.yieldToMainThread ?? defaultYieldToMainThread;
-  const createYieldIfSliceExhausted = (): (() => Promise<void>) =>
+  const createYieldIfSliceExhausted = (
+    yieldNow: () => Promise<void>,
+  ): (() => Promise<void>) =>
     createSliceYield({
       budgetMs: IMAGE_URL_MEMO_SLICE_BUDGET_MS,
       now: options.now ?? (() => performance.now()),
-      yieldNow: yieldToMainThread,
+      yieldNow,
     });
   const loadedShardEntries = new Map<number, ImageUrlMemoEntries>();
   let hasLoaded = false;
@@ -85,11 +92,13 @@ export const createCacheImageUrlMemoStore = (
 
   const save = async (entries: ImageUrlMemoEntries): Promise<void> => {
     if (typeof caches === 'undefined') return;
-    const yieldIfSliceExhausted = createYieldIfSliceExhausted();
     if (options.yieldToMainThread === undefined) {
       await defaultYieldToMainThread();
     }
     const cache = await caches.open(IMAGE_URL_MEMO_CACHE_NAME);
+    let yieldIfSliceExhausted = createYieldIfSliceExhausted(
+      defaultYieldToMainThread,
+    );
     const nextShardEntries = new Map<number, ImageUrlMemoEntries>();
     for (const [markdown, urls] of Object.entries(entries)) {
       const shard = shardIndex(markdown);
@@ -100,6 +109,9 @@ export const createCacheImageUrlMemoStore = (
     }
 
     const changedShards: number[] = [];
+    yieldIfSliceExhausted = createYieldIfSliceExhausted(
+      defaultYieldToMainThread,
+    );
     for (let shard = 0; shard < IMAGE_URL_MEMO_SHARD_COUNT; shard += 1) {
       const previous = loadedShardEntries.get(shard) ?? {};
       const next = nextShardEntries.get(shard) ?? {};
