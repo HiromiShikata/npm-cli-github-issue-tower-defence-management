@@ -499,6 +499,7 @@ export const serveInboundMessageIngest = async (
   const processMessages = {
     beginCycle: () => adapters.cycleSnapshot?.beginCycle(),
     endCycle: () => adapters.cycleSnapshot?.endCycle(),
+    isProcessed: (messageKey: string) => processUseCase.isProcessed(messageKey),
     execute: (input: Parameters<ProcessInboundMessagesUseCase['execute']>[0]) =>
       processUseCase.execute({
         ...input,
