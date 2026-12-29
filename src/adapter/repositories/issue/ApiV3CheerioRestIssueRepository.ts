@@ -2248,17 +2248,22 @@ export class ApiV3CheerioRestIssueRepository
         ) {
           continue;
         }
-        const raw = readProjectCacheWithPendingPatches(cacheDirPath, () => {
-          const valueStr = this.localStorageRepository.read(
-            `${cacheDirPath}/latest.json`,
-          );
-          if (!valueStr) return null;
-          try {
-            return JSON.parse(valueStr);
-          } catch {
-            return null;
-          }
-        });
+        let raw: unknown;
+        try {
+          raw = readProjectCacheWithPendingPatches(cacheDirPath, () => {
+            const valueStr = this.localStorageRepository.read(
+              `${cacheDirPath}/latest.json`,
+            );
+            if (!valueStr) return null;
+            try {
+              return JSON.parse(valueStr);
+            } catch {
+              return null;
+            }
+          });
+        } catch {
+          continue;
+        }
         if (
           typeof raw !== 'object' ||
           raw === null ||

@@ -296,6 +296,7 @@ const foldPendingPatches = (
       );
       if (issue && typeof issue === 'object')
         Object.assign(issue, payload.patch);
+      else issues.push({ itemId: payload.itemId, ...payload.patch });
       if ('story' in payload.patch) storyFieldPatched = true;
     }
   }
@@ -325,6 +326,110 @@ const isObjectWithIssues = (
   value: unknown,
 ): value is { issues: unknown } & object =>
   typeof value === 'object' && value !== null && 'issues' in value;
+
+type PendingReadRequest = 'list' | 'body';
+type PendingReadResponse =
+  { pendingPatches: PendingPatchEntry[] } | { body: unknown };
+type PendingReadResult = {
+  body: unknown;
+  pendingPatches: PendingPatchEntry[];
+  patchesToFold: PendingPatchEntry[];
+  pendingFileNames: ReadonlySet<string>;
+};
+
+const pendingReadSequence = function* (): Generator<
+  PendingReadRequest,
+  PendingReadResult,
+  PendingReadResponse
+> {
+  let previousCandidates: PendingPatchEntry[] = [];
+  for (let attempt = 0; attempt < MAX_PENDING_PATCH_READ_ATTEMPTS; attempt++) {
+    const firstListingResponse = yield 'list';
+    if (!('pendingPatches' in firstListingResponse))
+      throw new Error('Expected pending patch listing');
+    const firstListing = firstListingResponse.pendingPatches;
+
+    const bodyResponse = yield 'body';
+    if (!('body' in bodyResponse)) throw new Error('Expected cache body');
+    const body = bodyResponse.body;
+    const candidates = pendingPatchesNotTakenIn(body, firstListing);
+    previousCandidates = candidates;
+    if (candidates.length === 0) {
+      return {
+        body,
+        pendingPatches: firstListing,
+        patchesToFold: [],
+        pendingFileNames: new Set(firstListing.map(({ fileName }) => fileName)),
+      };
+    }
+    const secondListingResponse = yield 'list';
+    if (!('pendingPatches' in secondListingResponse))
+      throw new Error('Expected pending patch listing');
+    const secondListing = secondListingResponse.pendingPatches;
+    if (attempt === MAX_PENDING_PATCH_READ_ATTEMPTS - 1) {
+      const pendingPatches = pendingPatchesNotTakenIn(body, secondListing);
+      return {
+        body,
+        pendingPatches: secondListing,
+        patchesToFold: pendingPatches,
+        pendingFileNames: new Set(
+          secondListing.map(({ fileName }) => fileName),
+        ),
+      };
+    }
+    const secondListingFileNames = new Set(
+      secondListing.map(({ fileName }) => fileName),
+    );
+    if (
+      previousCandidates.every(({ fileName }) =>
+        secondListingFileNames.has(fileName),
+      )
+    ) {
+      const pendingPatches = pendingPatchesNotTakenIn(body, secondListing);
+      return {
+        body,
+        pendingPatches: secondListing,
+        patchesToFold: pendingPatches,
+        pendingFileNames: new Set(
+          secondListing.map(({ fileName }) => fileName),
+        ),
+      };
+    }
+  }
+  throw new Error('Pending patch read did not settle');
+};
+
+const readPendingPatches = async (
+  readPending: () => Promise<PendingPatchEntry[] | null>,
+  readBody: () => Promise<unknown>,
+): Promise<PendingReadResult> => {
+  const sequence = pendingReadSequence();
+  let step = sequence.next();
+  while (!step.done) {
+    const response =
+      step.value === 'list'
+        ? { pendingPatches: (await readPending()) ?? [] }
+        : { body: await readBody() };
+    step = sequence.next(response);
+  }
+  return step.value;
+};
+
+const readPendingPatchesSynchronously = (
+  readPending: () => PendingPatchEntry[] | null,
+  readBody: () => unknown,
+): PendingReadResult => {
+  const sequence = pendingReadSequence();
+  let step = sequence.next();
+  while (!step.done) {
+    const response =
+      step.value === 'list'
+        ? { pendingPatches: readPending() ?? [] }
+        : { body: readBody() };
+    step = sequence.next(response);
+  }
+  return step.value;
+};
 
 export const storedIssueItemIds = (raw: unknown): ReadonlySet<string> => {
   if (typeof raw !== 'object' || raw === null || !('issues' in raw))
@@ -405,53 +510,34 @@ export class ProjectIssuesCacheRepository {
       storedItemIds: ReadonlySet<string>;
       pendingFileNames: ReadonlySet<string>;
     }> => {
-      let listed: PendingPatchEntry[] = [];
-      let body: unknown = null;
-      let candidates: PendingPatchEntry[] = [];
-      for (
-        let attempt = 0;
-        attempt < MAX_PENDING_PATCH_READ_ATTEMPTS;
-        attempt++
-      ) {
-        listed =
-          (await this.localStorageCacheRepository.listPendingPatches(key)) ??
-          [];
-        body = await this.localStorageCacheRepository.getSingle(key);
-        candidates = pendingPatchesNotTakenIn(body, listed);
-        if (candidates.length === 0) break;
-        const listedAfterBodyRead =
-          (await this.localStorageCacheRepository.listPendingPatches(key)) ??
-          [];
-        const listedAfterBodyReadFileNames = new Set(
-          listedAfterBodyRead.map(({ fileName }) => fileName),
-        );
-        if (
-          attempt === MAX_PENDING_PATCH_READ_ATTEMPTS - 1 ||
-          candidates.every(({ fileName }) =>
-            listedAfterBodyReadFileNames.has(fileName),
-          )
-        )
-          break;
-      }
-      const pending =
-        appendedPatch === undefined ||
-        listed.some(({ fileName }) => fileName === appendedPatch.fileName)
-          ? listed
-          : [...listed, appendedPatch];
-      pendingPatches = pending;
-      for (const { fileName } of pending) pendingFileNames.add(fileName);
-      const storedItemIds = storedIssueItemIds(body);
-      lastReadPendingChangesStoredItem = candidates.some(({ payload }) => {
-        const itemId = pendingPatchItemId(payload);
-        return (
-          itemId !== null &&
-          (storedItemIds.has(itemId) || isReplaceIssuePayload(payload))
-        );
-      });
+      const settled = await readPendingPatches(
+        () => this.localStorageCacheRepository.listPendingPatches(key),
+        () => this.localStorageCacheRepository.getSingle(key),
+      );
+      pendingPatches =
+        appendedPatch !== undefined &&
+        !settled.pendingFileNames.has(appendedPatch.fileName)
+          ? [...settled.pendingPatches, appendedPatch]
+          : settled.pendingPatches;
+      const allPendingFileNames = new Set(settled.pendingFileNames);
+      if (appendedPatch !== undefined)
+        allPendingFileNames.add(appendedPatch.fileName);
+      for (const fileName of allPendingFileNames)
+        pendingFileNames.add(fileName);
+      const storedItemIds = storedIssueItemIds(settled.body);
+      lastReadPendingChangesStoredItem = settled.pendingPatches.some(
+        ({ payload }) => {
+          const itemId = pendingPatchItemId(payload);
+          return (
+            itemId !== null &&
+            (storedItemIds.has(itemId) || isReplaceIssuePayload(payload))
+          );
+        },
+      );
       return {
-        raw: foldPendingPatches(body, candidates),
+        raw: foldPendingPatches(settled.body, settled.patchesToFold),
         storedItemIds,
-        pendingFileNames: new Set(pending.map(({ fileName }) => fileName)),
+        pendingFileNames: allPendingFileNames,
       };
     };
     const readRaw = async (): Promise<object | null> =>
@@ -493,8 +579,21 @@ export class ProjectIssuesCacheRepository {
           ([propertyName]) => propertyName !== 'takenInPendingFileNames',
         ),
       );
+      const comparisonBody = JSON.parse(
+        JSON.stringify(rawWithoutTakenInPendingFileNames),
+      );
+      const reapplied = foldPendingPatches(comparisonBody, pendingPatches);
+      const pendingChangesChangeBody =
+        JSON.stringify(
+          reapplied !== null && 'issues' in reapplied ? reapplied.issues : null,
+        ) !==
+        JSON.stringify(
+          'issues' in rawWithoutTakenInPendingFileNames
+            ? rawWithoutTakenInPendingFileNames.issues
+            : null,
+        );
       const body =
-        pendingFileNames.size === 0
+        pendingFileNames.size === 0 || !pendingChangesChangeBody
           ? rawWithoutTakenInPendingFileNames
           : {
               ...rawWithoutTakenInPendingFileNames,
@@ -759,28 +858,10 @@ export const readProjectCacheWithPendingPatches = (
     new LocalStorageRepository(),
     path.dirname(cacheDirectoryPath),
   );
-  let listed: PendingPatchEntry[];
-  let body: unknown = null;
-  let candidates: PendingPatchEntry[] = [];
-  for (let attempt = 0; attempt < MAX_PENDING_PATCH_READ_ATTEMPTS; attempt++) {
-    listed =
-      cache.listPendingPatchesSync(path.basename(cacheDirectoryPath)) ?? [];
-    body = readBody();
-    if (!isObjectWithIssues(body)) return body;
-    candidates = pendingPatchesNotTakenIn(body, listed);
-    if (candidates.length === 0) break;
-    const listedAfterBodyRead =
-      cache.listPendingPatchesSync(path.basename(cacheDirectoryPath)) ?? [];
-    const listedAfterBodyReadFileNames = new Set(
-      listedAfterBodyRead.map(({ fileName }) => fileName),
-    );
-    if (
-      attempt === MAX_PENDING_PATCH_READ_ATTEMPTS - 1 ||
-      candidates.every(({ fileName }) =>
-        listedAfterBodyReadFileNames.has(fileName),
-      )
-    )
-      break;
-  }
-  return foldPendingPatches(body, candidates);
+  const settled = readPendingPatchesSynchronously(
+    () => cache.listPendingPatchesSync(path.basename(cacheDirectoryPath)),
+    readBody,
+  );
+  if (!isObjectWithIssues(settled.body)) return settled.body;
+  return foldPendingPatches(settled.body, settled.pendingPatches);
 };
