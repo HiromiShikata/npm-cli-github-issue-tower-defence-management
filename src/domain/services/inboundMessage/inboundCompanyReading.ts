@@ -107,7 +107,7 @@ export const buildInboundCompanyReadingPrompt = (
   names: readonly string[],
 ): string =>
   [
-    'Give the katakana reading of each company name as it is pronounced in Japanese. Include every plausible reading.',
+    'Give the katakana reading of each company name as it is pronounced in Japanese. Include every plausible reading. A company name is often read with a mix of kun-readings and on-readings, so list every combination of the kun-reading and on-reading of each kanji, not only the combinations that are common words.',
     'The name is the company name without its legal form (株式会社 and similar).',
     'Use the name exactly as given in "name".',
     'Output only JSON shaped exactly as {"readings": [{"name": string, "reading": string}]}.',
