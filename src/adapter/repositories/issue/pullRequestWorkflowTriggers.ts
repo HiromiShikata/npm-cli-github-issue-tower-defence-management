@@ -141,6 +141,21 @@ const matchesPathFilter = (
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+export const isPullRequestTargetWorkflow = (workflowYaml: string): boolean => {
+  try {
+    const workflowDocument: unknown = YAML.parse(workflowYaml);
+    if (!isRecord(workflowDocument)) return false;
+    const trigger = workflowDocument.on;
+    if (trigger === 'pull_request_target') return true;
+    if (Array.isArray(trigger)) {
+      return trigger.includes('pull_request_target');
+    }
+    return isRecord(trigger) && Object.hasOwn(trigger, 'pull_request_target');
+  } catch {
+    return false;
+  }
+};
+
 export const isPullRequestWorkflowTriggered = (
   workflowYaml: string,
   input: { baseBranch: string; changedFiles: readonly string[] | null },
