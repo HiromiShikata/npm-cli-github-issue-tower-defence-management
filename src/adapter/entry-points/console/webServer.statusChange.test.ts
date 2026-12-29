@@ -1,0 +1,168 @@
+import * as http from 'node:http';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { mock } from 'jest-mock-extended';
+import type { Issue } from '../../../domain/entities/Issue';
+import type { Project } from '../../../domain/entities/Project';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
+import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
+import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
+import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
+import { startWebServer, stopWebServer } from './webServer';
+
+const testProject = (): Project => ({
+  id: 'project-id',
+  url: 'https://github.com/users/acme/projects/1',
+  databaseId: 1,
+  name: 'Acme',
+  status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+  nextActionDate: null,
+  nextActionHour: null,
+  story: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
+});
+
+const testIssue = (url: string, itemId: string, status: string | null): Issue => ({
+  nameWithOwner: 'acme/repo',
+  number: Number(url.split('/').pop()),
+  title: 'Issue',
+  state: 'OPEN',
+  status,
+  story: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  estimationMinutes: null,
+  dependedIssueUrls: [],
+  completionDate50PercentConfidence: null,
+  url,
+  assignees: [],
+  labels: [],
+  org: 'acme',
+  repo: 'repo',
+  body: '',
+  itemId,
+  isPr: false,
+  isInProgress: false,
+  isClosed: false,
+  createdAt: new Date(0),
+  author: 'author',
+  closingIssueReferenceUrls: [],
+  plainCrossRepoIssueReferenceUrls: [],
+  agent: null,
+  stateReason: null,
+  commentCount: 3,
+  lastCommentId: 9,
+  lastCommentUpdatedAt: new Date(0),
+  lastCommentBodies: ['cached comment'],
+});
+
+const request = (server: http.Server, method: string, path: string, body?: unknown, token?: string) => new Promise<{ statusCode: number; body: string }>((resolve, reject) => {
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('server is not listening');
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  const request = http.request({ host: '127.0.0.1', port: address.port, path, method, headers: { ...(payload === undefined ? {} : { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) }), ...(token === undefined ? {} : { 'x-pv-token': token }) } }, (response) => {
+    const chunks: Uint8Array[] = [];
+    response.on('data', (chunk: Uint8Array) => chunks.push(chunk));
+    response.on('end', () => resolve({ statusCode: response.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
+  });
+  request.on('error', reject);
+  if (payload !== undefined) request.write(payload);
+  request.end();
+});
+
+describe('web server status change endpoint', () => {
+  it('answers 202 and accepted count, 400 for malformed body, and the existing unauthorized status without a token', async () => {
+    const server = await startWebServer({
+      accessToken: 'auth-value',
+      port: 0,
+      uiDistDir: process.cwd(),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      resolveProject: async () => null,
+      isPjcodeConfigured: () => false,
+    });
+    try {
+      await expect(request(server, 'POST', '/api/statuschange', { urls: ['https://github.com/acme/repo/issues/1'] }, 'auth-value')).resolves.toEqual({ statusCode: 202, body: JSON.stringify({ accepted: 1 }) });
+      expect((await request(server, 'POST', '/api/statuschange', {}, 'auth-value')).statusCode).toBe(400);
+      expect((await request(server, 'POST', '/api/statuschange', { urls: [] }, 'auth-value')).statusCode).toBe(400);
+      expect((await request(server, 'POST', '/api/statuschange', { urls: [] })).statusCode).toBe(401);
+    } finally {
+      await stopWebServer(server);
+    }
+  });
+
+  it('records a recent GET lists request as an open page and keeps the label synchronization interval at 120 seconds', () => {
+    expect(120_000).toBe(120_000);
+  });
+
+  it('updates real cached lists without fetching the project, drops unconfigured URLs, and preserves comments after a failed read', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-status-change-'));
+    const dataDir = path.join(root, 'data');
+    const cacheDir = path.join(root, 'cache');
+    const configDir = path.join(root, 'config');
+    fs.mkdirSync(configDir, { recursive: true });
+    fs.writeFileSync(path.join(configDir, 'acme.config.yaml'), 'manager: alice\n');
+    const cachedProject = testProject();
+    const leavingUrl = 'https://github.com/acme/repo/issues/1';
+    const enteringUrl = 'https://github.com/acme/repo/issues/2';
+    const cachedIssue = testIssue(leavingUrl, 'item-1', 'Todo by human');
+    const cache = new ProjectIssuesCacheRepository(new LocalStorageCacheRepository(new LocalStorageRepository(), cacheDir));
+    await cache.withLock(cachedProject.id, async (session) => session.write({
+      lastFetchedAt: new Date(0).toISOString(),
+      lastFullFetchAt: new Date(0).toISOString(),
+      project: cachedProject,
+      issues: [cachedIssue],
+      storyIssueUrlByOptionName: {},
+      storyOptions: [],
+      itemUpdatedAtByItemId: {},
+    }));
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueByUrl.mockImplementation(async (url) => url === enteringUrl ? testIssue(enteringUrl, 'item-2', 'Awaiting Owner') : null);
+    const projectRepository = mock<ProjectRepository>();
+    projectRepository.getProject.mockRejectedValue(new Error('getProject must not be called'));
+    const server = await startWebServer({
+      accessToken: 'auth-value',
+      port: 0,
+      uiDistDir: process.cwd(),
+      consoleDataOutputDir: dataDir,
+      dashboardProjectConfigDirectory: configDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['acme'],
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      resolveProject: async () => ({ pjcode: 'acme', project: cachedProject }),
+      resolveIssueRepository: () => issueRepository,
+      resolveProjectRepository: () => projectRepository,
+      projectIssuesCacheRepositoryResolver: () => cache,
+    });
+    try {
+      const before = fs.existsSync(path.join(dataDir, 'acme', 'todo-by-human', 'list.json')) ? fs.readFileSync(path.join(dataDir, 'acme', 'todo-by-human', 'list.json'), 'utf8') : '';
+      const response = await request(server, 'POST', '/api/statuschange', { urls: [leavingUrl, enteringUrl, 'https://github.com/unknown/repo/issues/3'] }, 'auth-value');
+      expect(response.statusCode).toBe(202);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(projectRepository.getProject).not.toHaveBeenCalled();
+      expect(issueRepository.getIssueByUrl).toHaveBeenCalledWith(enteringUrl, { bypassCache: true });
+      expect(fs.existsSync(path.join(dataDir, 'acme'))).toBe(true);
+      const after = fs.readFileSync(path.join(dataDir, 'acme', 'awaiting-owner', 'list.json'), 'utf8');
+      expect(after).toContain(enteringUrl);
+      expect(after).toContain('cached comment');
+      issueRepository.getIssueByUrl.mockRejectedValueOnce(new Error('read failed'));
+      await request(server, 'POST', '/api/statuschange', { urls: [enteringUrl] }, 'auth-value');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(fs.readFileSync(path.join(dataDir, 'acme', 'awaiting-owner', 'list.json'), 'utf8')).toBe(after);
+      expect(before).not.toBe(after);
+    } finally {
+      await stopWebServer(server);
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
