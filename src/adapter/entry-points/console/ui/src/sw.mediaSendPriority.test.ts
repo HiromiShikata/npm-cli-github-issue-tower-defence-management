@@ -109,8 +109,9 @@ describe('service worker media send priority', () => {
   it('starts no more than four media network fetches and starts the next after a body is consumed', async () => {
     const harness = createHarness();
     const controls = Array.from({ length: 5 }, controlledResponse);
+    const pending = [...controls];
     harness.fetchMock.mockImplementation(
-      () => Promise.resolve(controls.shift()?.response as Response),
+      () => Promise.resolve(pending.shift()?.response as Response),
     );
 
     const events = Array.from({ length: 5 }, (_, index) =>
@@ -119,6 +120,7 @@ describe('service worker media send priority', () => {
     await macrotask();
 
     expect(harness.fetchMock).toHaveBeenCalledTimes(4);
+    controls[0]?.close();
     const firstResponse = (await events[0]?.respondWith.mock.calls[0]?.[0]) as Response;
     const firstBody = firstResponse.body?.getReader();
     await firstBody?.read();
@@ -189,11 +191,13 @@ describe('service worker media send priority', () => {
         dispatch(harness, requestFor('/api/media', `prefetch-${index}`));
       }
 
-      jest.advanceTimersByTime(19_999);
+      await jest.advanceTimersByTimeAsync(19_999);
       expect(signals).toHaveLength(4);
       expect(signals.every((signal) => !signal.aborted)).toBe(true);
-      jest.advanceTimersByTime(1);
-      expect(signals.every((signal) => signal.aborted)).toBe(true);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(signals.slice(0, 4).every((signal) => signal.aborted)).toBe(true);
+      expect(signals).toHaveLength(5);
+      expect(signals[4]?.aborted).toBe(false);
     } finally {
       jest.useRealTimers();
     }
