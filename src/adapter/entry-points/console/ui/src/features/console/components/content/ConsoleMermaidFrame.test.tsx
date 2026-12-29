@@ -1,12 +1,12 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import {
-  ConsoleMermaidFrame,
-  MERMAID_FRAME_RESPONSE_TIMEOUT_MS,
-} from './ConsoleMermaidFrame';
-import {
   MERMAID_FRAME_SCRIPT_MESSAGE_TYPE,
   MERMAID_FRAME_SCRIPT_READY_MESSAGE_TYPE,
 } from '../../../../../../mermaidFrameInlineDocument';
+import {
+  ConsoleMermaidFrame,
+  MERMAID_FRAME_RESPONSE_TIMEOUT_MS,
+} from './ConsoleMermaidFrame';
 
 const getFrame = (): HTMLIFrameElement =>
   screen.getByTitle('Mermaid diagram') as HTMLIFrameElement;

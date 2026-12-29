@@ -57,11 +57,15 @@ type ReceiverHarness = {
 };
 
 const createReceiverHarness = (): ReceiverHarness => {
-  const handlers: Array<(event: { source: object; data: unknown }) => void> = [];
+  const handlers: Array<(event: { source: object; data: unknown }) => void> =
+    [];
   const parent = { postMessage: jest.fn() };
   const window = {
     addEventListener: jest.fn(
-      (_type: string, handler: (event: { source: object; data: unknown }) => void) => {
+      (
+        _type: string,
+        handler: (event: { source: object; data: unknown }) => void,
+      ) => {
         handlers.push(handler);
       },
     ),
@@ -93,7 +97,10 @@ describe('MERMAID_FRAME_RECEIVER_SCRIPT', () => {
     {
       name: 'a message from another source',
       source: {},
-      data: { type: MERMAID_FRAME_SCRIPT_MESSAGE_TYPE, script: 'window.ran = true;' },
+      data: {
+        type: MERMAID_FRAME_SCRIPT_MESSAGE_TYPE,
+        script: 'window.ran = true;',
+      },
     },
     {
       name: 'a message with the wrong type',
@@ -122,7 +129,8 @@ describe('MERMAID_FRAME_RECEIVER_SCRIPT', () => {
 
   it('executes only the first valid parent script and acknowledges it once', () => {
     const harness = createReceiverHarness();
-    const firstScript = 'window.executedScripts = (window.executedScripts || 0) + 1;';
+    const firstScript =
+      'window.executedScripts = (window.executedScripts || 0) + 1;';
     const secondScript = 'window.executedScripts = 99;';
 
     harness.handlers[0]({

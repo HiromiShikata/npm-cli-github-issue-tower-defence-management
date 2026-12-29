@@ -4,10 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-import {
-  MERMAID_FRAME_RECEIVER_SCRIPT,
-  toInlineScriptText,
-} from './mermaidFrameInlineDocument';
+import { toInlineScriptText } from './mermaidFrameInlineDocument';
 import { readMermaidFrameReceiverScriptHashSource } from './mermaidFrameScriptHash';
 import { startWebServer } from './webServer';
 
@@ -57,7 +54,10 @@ const startAssetServer = async (
   fs.writeFileSync(path.join(uiDistDir, 'index.html'), indexHtml);
   if (frameScript !== undefined) {
     fs.mkdirSync(path.join(uiDistDir, 'assets'), { recursive: true });
-    fs.writeFileSync(path.join(uiDistDir, 'assets', 'mermaid-frame.js'), frameScript);
+    fs.writeFileSync(
+      path.join(uiDistDir, 'assets', 'mermaid-frame.js'),
+      frameScript,
+    );
   }
   const server = await startWebServer({
     accessToken: 'index-csp-test-token',

@@ -1,9 +1,9 @@
 import { type MutableRefObject, useEffect, useRef, useState } from 'react';
-import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import {
   MERMAID_FRAME_SCRIPT_MESSAGE_TYPE,
   MERMAID_FRAME_SCRIPT_READY_MESSAGE_TYPE,
 } from '../../../../../../mermaidFrameInlineDocument';
+import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import {
   createMermaidFrameFillRequest,
   createMermaidFrameRenderRequest,
