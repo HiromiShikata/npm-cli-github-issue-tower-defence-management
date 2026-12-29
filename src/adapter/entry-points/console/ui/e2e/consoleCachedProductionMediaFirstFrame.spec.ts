@@ -402,19 +402,6 @@ test('shows every cached production-size list video within 200 ms', async ({
     await expect
       .poll(() => page.locator('.console-detail-body video').count())
       .toBe(8);
-    for (const source of mediaSources) {
-      await expect
-        .poll(() =>
-          page.evaluate(async (expectedSource) => {
-            const cache = await caches.open('console-image-v1');
-            return (await cache.keys()).some(
-              (entry) =>
-                new URL(entry.url).searchParams.get('url') === expectedSource,
-            );
-          }, source),
-        )
-        .toBe(true);
-    }
     await expect
       .poll(() =>
         page.evaluate(async (sources) => {
@@ -428,14 +415,32 @@ test('shows every cached production-size list video within 200 ms', async ({
         }, imageSources),
       )
       .toBe(true);
+    for (const source of mediaSources) {
+      await expect
+        .poll(() =>
+          page.evaluate(async (expectedSource) => {
+            const cache = await caches.open('console-image-v1');
+            return (await cache.keys()).some(
+              (entry) =>
+                new URL(entry.url).searchParams.get('url') === expectedSource,
+            );
+          }, source),
+        )
+        .toBe(true);
+    }
     harness.setMediaResponseDelayMs(2_000);
     await page.goto(harness.appRootUrl);
     await page.getByText('Awaiting Owner', { exact: true }).click();
     await expect(row).toBeVisible();
+    const rowHandle = await row.elementHandle();
+    if (rowHandle === null) {
+      throw new Error('The production-size list row was not found');
+    }
+    await rowHandle.scrollIntoViewIfNeeded();
     await installProductionMediaMeasurement(page);
     const client = await page.context().newCDPSession(page);
     await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    await row.click();
+    await rowHandle.click();
     await expect
       .poll(() => page.locator('.console-detail-body video').count())
       .toBe(8);
