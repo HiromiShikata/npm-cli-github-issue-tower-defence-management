@@ -1,7 +1,9 @@
-import { useOptimistic, useTransition } from 'react';
-import { waitForNextPaint } from '../../logic/consoleNextPaint';
-import type { ConsoleStoryWrite } from '../../logic/consoleStoryWrite';
-import { applyConsoleStoryWrite } from '../../logic/consoleStoryWrite';
+import { useState, useTransition } from 'react';
+import { flushSync } from 'react-dom';
+import {
+  applyConsoleStoryWrite,
+  type ConsoleStoryWrite,
+} from '../../logic/consoleStoryWrite';
 import {
   ConsoleStoryList,
   type ConsoleStoryListProps,
@@ -10,42 +12,57 @@ import {
 export type { ConsoleStoryListProps };
 
 export const ConsoleStoryReorderableList = (props: ConsoleStoryListProps) => {
-  const [optimisticStories, addOptimisticStoryWrite] = useOptimistic(
-    props.stories,
-    (currentStories: typeof props.stories, write: ConsoleStoryWrite) =>
-      applyConsoleStoryWrite(currentStories, write),
-  );
+  const [pendingWrites, setPendingWrites] = useState<ConsoleStoryWrite[]>([]);
   const [, startTransition] = useTransition();
+  const renderedStories = pendingWrites.reduce(
+    (stories: typeof props.stories, write: ConsoleStoryWrite) =>
+      applyConsoleStoryWrite(stories, write),
+    props.stories,
+  );
 
   const handleReorderStory: ConsoleStoryListProps['onReorderStory'] = (
     storyOptionId,
     direction,
     targetStoryOptionId,
-  ) =>
-    new Promise<void>((resolve, reject) => {
-      startTransition(async () => {
-        const write: ConsoleStoryWrite = {
-          type: 'reorder',
-          storyOptionId,
-          direction,
-          targetStoryOptionId,
-        };
-        addOptimisticStoryWrite(write);
-        await waitForNextPaint();
-        const written = props.onReorderStory(
-          storyOptionId,
-          direction,
-          targetStoryOptionId,
-        );
-        written.then(resolve, reject);
-        await written;
-      });
+  ) => {
+    const write: ConsoleStoryWrite = {
+      type: 'reorder',
+      storyOptionId,
+      direction,
+      targetStoryOptionId,
+    };
+    flushSync(() => setPendingWrites((writes) => [...writes, write]));
+
+    let written: ReturnType<ConsoleStoryListProps['onReorderStory']> | null =
+      null;
+    startTransition(() => {
+      written = props.onReorderStory(
+        storyOptionId,
+        direction,
+        targetStoryOptionId,
+      );
     });
+    const writtenPromise =
+      written ??
+      Promise.reject(new Error('Reorder writer did not return a promise'));
+
+    void writtenPromise
+      .finally(() => {
+        startTransition(() =>
+          setPendingWrites((writes) =>
+            writes.filter((pending) => pending !== write),
+          ),
+        );
+      })
+      .catch(() => undefined);
+
+    return writtenPromise;
+  };
 
   return (
     <ConsoleStoryList
       {...props}
-      stories={optimisticStories}
+      stories={renderedStories}
       onReorderStory={handleReorderStory}
     />
   );
