@@ -41,6 +41,7 @@ const body = {
   pullRequest: null,
   relatedPullRequests: [],
   updatedAt: '2026-12-24T01:02:03.000Z',
+  issueOperationsEnabled: true,
 };
 
 describe('createHttpServerProjectItemDetailGateway', () => {
@@ -63,6 +64,7 @@ describe('createHttpServerProjectItemDetailGateway', () => {
         projectItemId: 'item/a',
         body: 'Issue body',
         updatedAt: new Date('2026-12-24T01:02:03.000Z'),
+        issueOperationsEnabled: true,
         url: body.url,
         title: body.title,
         labels: body.labels,

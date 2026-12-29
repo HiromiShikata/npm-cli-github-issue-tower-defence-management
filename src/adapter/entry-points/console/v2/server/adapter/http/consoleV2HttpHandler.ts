@@ -52,6 +52,7 @@ export type ConsoleV2HttpHandlerDependencies = {
     projectCode: string,
     operation: import('../../domain/consoleOperation').ConsoleOperation,
   ) => Promise<ConsoleOperationApplyResult>;
+  issueOperationsEnabled?: boolean;
   readProjectPreparationLimits?: () => Promise<
     ConsoleProjectPreparationLimit[]
   >;
@@ -219,10 +220,10 @@ export const createConsoleV2HttpHandler =
             return consoleV2Error('unknownProject', 404);
           if (result.kind === 'unknownItem')
             return consoleV2Error('unknownItem', 404);
-          return consoleV2Json(
-            200,
-            consoleV2ProjectItemDetailDtoOf(result.detail),
-          );
+          return consoleV2Json(200, {
+            ...consoleV2ProjectItemDetailDtoOf(result.detail),
+            issueOperationsEnabled: dependencies.issueOperationsEnabled === true,
+          });
         } catch (error) {
           if (error instanceof GitHubRateLimitError)
             return consoleV2Error('rateLimit', 429);

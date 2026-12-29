@@ -78,6 +78,7 @@ const responseSchema = z.object({
   pullRequest: pullRequest.nullable(),
   relatedPullRequests: z.array(relatedPullRequest),
   updatedAt: date,
+  issueOperationsEnabled: z.boolean(),
 });
 
 export const createHttpServerProjectItemDetailGateway = (
@@ -109,6 +110,7 @@ export const createHttpServerProjectItemDetailGateway = (
         projectItemId: parsed.projectItemId,
         body: parsed.body,
         updatedAt: new Date(parsed.updatedAt),
+        issueOperationsEnabled: parsed.issueOperationsEnabled,
         url: parsed.url,
         title: parsed.title,
         labels: parsed.labels,

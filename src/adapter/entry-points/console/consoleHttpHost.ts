@@ -237,6 +237,9 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       resolveContentRepository,
     }),
     operationApply: createOperationApply(),
+    issueOperationsEnabled:
+      input.v2.isRepositoryConfigured !== undefined &&
+      input.v2.attachmentRepository !== undefined,
     ...(input.v2.listProjectCodes === undefined ||
     input.v2.resolveProject === undefined
       ? {}

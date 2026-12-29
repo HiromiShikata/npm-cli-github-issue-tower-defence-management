@@ -20,4 +20,6 @@ export type ProjectItemDetail = {
   crossReferences?: CrossReference[];
   pullRequest?: PullRequestContent | null;
   relatedPullRequests?: RelatedPullRequest[];
+  /** True only when the server applies issue operations (edit title, toggle checkboxes). */
+  issueOperationsEnabled?: boolean;
 };
