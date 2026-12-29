@@ -46,6 +46,15 @@ const project = (stories: FieldOption[]): Project => ({
 
 type JsonResponse = { statusCode: number; body: Record<string, unknown> };
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
+const parseObject = (text: string): Record<string, unknown> => {
+  const value: unknown = JSON.parse(text);
+  if (!isObject(value)) throw new Error('response is not an object');
+  return value;
+};
+
 jest.setTimeout(120_000);
 
 const waitDeadlineMs = 60_000;
@@ -76,7 +85,7 @@ const post = (
         response.on('end', () =>
           resolve({
             statusCode: response.statusCode ?? 0,
-            body: JSON.parse(text),
+            body: parseObject(text),
           }),
         );
       },
