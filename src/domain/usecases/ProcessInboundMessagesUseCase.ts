@@ -106,6 +106,7 @@ import type {
   InboundTriageRunResult,
 } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundWorkNeedGateConfig } from '../entities/inboundMessage/InboundWorkNeedGateConfig';
+import type { PersonToUsJudgement } from '../services/inboundMessage/inboundStatusWakeTrigger';
 import type { InboundWorkNeedGateRepository } from './adapter-interfaces/InboundWorkNeedGateRepository';
 import type {
   InboundWorkNeedGateDecisionLog,
@@ -115,6 +116,7 @@ import {
   buildInboundWorkNeedGateSystemPrompt,
   buildInboundWorkNeedGateUserPrompt,
   parseInboundWorkNeedGateReply,
+  personToUsJudgementOf,
   type InboundWorkNeedGateJudgement,
 } from '../services/inboundMessage/inboundWorkNeedGate';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
@@ -255,7 +257,10 @@ export type InboundOutcomeBody =
   | { outcome: 'unjudged'; reason: string }
   | { outcome: 'failed'; reason: string };
 
-export type InboundMessageOutcome = InboundOutcomeBody & { messageKey: string };
+export type InboundMessageOutcome = InboundOutcomeBody & {
+  messageKey: string;
+  writtenByPerson?: boolean;
+};
 
 export type InboundTriageUsage = { inputTokens: number; outputTokens: number };
 
@@ -285,6 +290,14 @@ export type ProcessInboundMessagesDependencies = {
   counterpartyKeyRules?: InboundCounterpartyKeyRules;
   sentMessagesOfThread?: (threadId: string) => Promise<SentMessage[]>;
   threadIdOfRfcMessageId: (rfcMessageId: string) => Promise<string | null>;
+  inboundStatusWake?: {
+    run(params: {
+      issueUrl: string;
+      message: InboundMessage;
+      personToUs: PersonToUsJudgement;
+      commentedAt: Date;
+    }): Promise<unknown>;
+  };
   workNeedGate?: {
     repository: InboundWorkNeedGateRepository;
     config: InboundWorkNeedGateConfig;
@@ -506,8 +519,60 @@ const withMatchedKey = (tasks: CandidateTask[], key: string): CandidateTask[] =>
   }));
 
 export class ProcessInboundMessagesUseCase {
+  private readonly gateWrittenByPersonByKey = new Map<string, boolean>();
+
+  private withGateAnswer(
+    outcome: InboundMessageOutcome,
+  ): InboundMessageOutcome {
+    const writtenByPerson = this.gateWrittenByPersonByKey.get(
+      outcome.messageKey,
+    );
+    return writtenByPerson === undefined
+      ? outcome
+      : { ...outcome, writtenByPerson };
+  }
+
+  private readonly gateAnswerByMessage = new WeakMap<
+    InboundMessage,
+    { personToUs: boolean; writtenByPersonMissing: boolean }
+  >();
+
   private readonly dependencies: ProcessInboundMessagesDependencies;
   private readonly companyReadingCache = new Map<string, string[] | null>();
+
+  private async commentInboundMessageOnTask(
+    issueUrl: string,
+    message: InboundMessage,
+  ): Promise<void> {
+    await this.dependencies.taskRepository.commentOnTask(
+      issueUrl,
+      inboundTaskCommentBodyOf(message),
+    );
+    const statusWake = this.dependencies.inboundStatusWake;
+    if (statusWake === undefined) return;
+    const gateAnswer = this.gateAnswerByMessage.get(message);
+    if (gateAnswer === undefined)
+      console.error(
+        `ProcessInboundMessagesUseCase: no model answer on whether message ${message.messageId} was written to us; only the deterministic exclusions were applied to ${issueUrl}`,
+      );
+    else if (gateAnswer.writtenByPersonMissing)
+      console.error(
+        `ProcessInboundMessagesUseCase: the gate reply for message ${message.messageId} has no writtenByPerson; ${issueUrl} is not moved to Awaiting Workspace`,
+      );
+    const commentedAt = new Date();
+    try {
+      await statusWake.run({
+        issueUrl,
+        message,
+        personToUs: gateAnswer?.personToUs ?? null,
+        commentedAt,
+      });
+    } catch (error) {
+      console.error(
+        `ProcessInboundMessagesUseCase: moving ${issueUrl} to Awaiting Workspace failed after the comment for message ${message.messageId} was written: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
 
   constructor(dependencies: ProcessInboundMessagesDependencies) {
     this.dependencies = {
@@ -792,6 +857,16 @@ export class ProcessInboundMessagesUseCase {
                 latencyMs,
               };
               gateJudgement = parsed.judgement;
+              if (parsed.judgement.writtenByPerson !== undefined)
+                this.gateWrittenByPersonByKey.set(
+                  inboundMessageKeyOf(message),
+                  parsed.judgement.writtenByPerson,
+                );
+              this.gateAnswerByMessage.set(message, {
+                personToUs: personToUsJudgementOf(parsed.judgement),
+                writtenByPersonMissing:
+                  parsed.judgement.writtenByPerson === undefined,
+              });
             } catch (error) {
               gateError = error;
             }
@@ -844,9 +919,9 @@ export class ProcessInboundMessagesUseCase {
                 ...new Set(counterpartyTasks.map((task) => task.issueUrl)),
               ];
               if (counterpartyTaskUrls.length === 1) {
-                await this.dependencies.taskRepository.commentOnTask(
+                await this.commentInboundMessageOnTask(
                   counterpartyTaskUrls[0],
-                  inboundTaskCommentBodyOf(message),
+                  message,
                 );
                 outcomes.push({
                   messageKey,
@@ -1174,9 +1249,9 @@ export class ProcessInboundMessagesUseCase {
             candidateResult.trustedCounterpartyOwnerUrl !== undefined &&
             message.origin !== 'calendarDecline'
           ) {
-            await this.dependencies.taskRepository.commentOnTask(
+            await this.commentInboundMessageOnTask(
               candidateResult.trustedCounterpartyOwnerUrl,
-              inboundTaskCommentBodyOf(message),
+              message,
             );
             onGithubWritten?.(messageKey);
             await this.clearNextActionAfterRecord(
@@ -1329,7 +1404,9 @@ export class ProcessInboundMessagesUseCase {
           deferredProcessedMessageKeys.delete(messageKey);
         await input.onBatchOutcomes?.({
           messages: messageBatch,
-          outcomes: outcomes.slice(outcomesBeforeBatch),
+          outcomes: outcomes
+            .slice(outcomesBeforeBatch)
+            .map((outcome) => this.withGateAnswer(outcome)),
           triageUsages: triageUsages.slice(triageUsagesBeforeBatch),
         });
       });
@@ -1346,7 +1423,7 @@ export class ProcessInboundMessagesUseCase {
               (messageOrder.get(right.outcome.messageKey) ??
                 uniqueMessages.length) || left.index - right.index,
         )
-        .map(({ outcome }) => outcome),
+        .map(({ outcome }) => this.withGateAnswer(outcome)),
       triageUsages,
     };
   }
@@ -2994,10 +3071,7 @@ export class ProcessInboundMessagesUseCase {
         isDeliveryFailureInboundMessage(item.message) &&
         threadTaskUrl !== undefined
       ) {
-        await this.dependencies.taskRepository.commentOnTask(
-          threadTaskUrl,
-          inboundTaskCommentBodyOf(item.message),
-        );
+        await this.commentInboundMessageOnTask(threadTaskUrl, item.message);
         onGithubWritten?.(messageKey);
         if (threadMatchIsActualByMessageKey.get(messageKey) === true)
           await this.clearNextActionAfterRecord(threadTaskUrl);
@@ -3022,10 +3096,7 @@ export class ProcessInboundMessagesUseCase {
         threadMatchIsActualByMessageKey.get(messageKey) === true &&
         trustedSentThreadMatchByMessageKey.get(messageKey) === true
       ) {
-        await this.dependencies.taskRepository.commentOnTask(
-          threadTaskUrl,
-          inboundTaskCommentBodyOf(item.message),
-        );
+        await this.commentInboundMessageOnTask(threadTaskUrl, item.message);
         onGithubWritten?.(messageKey);
         await this.clearNextActionAfterRecord(threadTaskUrl);
         outcomes.push({
@@ -3598,10 +3669,7 @@ export class ProcessInboundMessagesUseCase {
         continue;
       }
       try {
-        await this.dependencies.taskRepository.commentOnTask(
-          task.issueUrl,
-          inboundTaskCommentBodyOf(message),
-        );
+        await this.commentInboundMessageOnTask(task.issueUrl, message);
         onGithubWritten?.(messageKey);
         await this.clearNextActionAfterRecord(task.issueUrl);
         succeededIssueUrls.push(task.issueUrl);
@@ -3730,17 +3798,11 @@ export class ProcessInboundMessagesUseCase {
       createdOwnerReplyTask = true;
     }
     ownerReplyTaskUrlByThread.set(memoKey, replyTaskUrl);
-    await this.dependencies.taskRepository.commentOnTask(
-      replyTaskUrl,
-      inboundTaskCommentBodyOf(message),
-    );
+    await this.commentInboundMessageOnTask(replyTaskUrl, message);
     onGithubWritten?.(messageKey);
     if (!createdOwnerReplyTask)
       await this.clearNextActionAfterRecord(replyTaskUrl);
-    await this.dependencies.taskRepository.commentOnTask(
-      ownerHeldIssueUrl,
-      inboundTaskCommentBodyOf(message),
-    );
+    await this.commentInboundMessageOnTask(ownerHeldIssueUrl, message);
     onGithubWritten?.(messageKey);
     await this.clearNextActionAfterRecord(ownerHeldIssueUrl);
     return {
@@ -3775,10 +3837,7 @@ export class ProcessInboundMessagesUseCase {
         ? phoneTaskUrls
         : [];
     for (const issueUrl of phoneRecordTaskUrls) {
-      await this.dependencies.taskRepository.commentOnTask(
-        issueUrl,
-        inboundTaskCommentBodyOf(message),
-      );
+      await this.commentInboundMessageOnTask(issueUrl, message);
       onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(issueUrl);
     }
@@ -3788,10 +3847,7 @@ export class ProcessInboundMessagesUseCase {
         (!threadMatchIsActual && judgement.connectedTaskUrl !== threadTaskUrl)
       )
         return { outcome: 'ignored' };
-      await this.dependencies.taskRepository.commentOnTask(
-        threadTaskUrl,
-        inboundTaskCommentBodyOf(message),
-      );
+      await this.commentInboundMessageOnTask(threadTaskUrl, message);
       onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(threadTaskUrl);
       return {
@@ -3808,10 +3864,7 @@ export class ProcessInboundMessagesUseCase {
         const destination = rankedCounterpartyTasks.filter(
           (task) => task.counterpartySendRecordRank === 'latestBeforeReceipt',
         )[0];
-        await this.dependencies.taskRepository.commentOnTask(
-          destination.issueUrl,
-          inboundTaskCommentBodyOf(message),
-        );
+        await this.commentInboundMessageOnTask(destination.issueUrl, message);
         onGithubWritten?.(messageKey);
         await this.clearNextActionAfterRecord(destination.issueUrl);
         return {
@@ -3842,10 +3895,7 @@ export class ProcessInboundMessagesUseCase {
         threadMatchIsActual &&
         judgement.category === 'action'
       ) {
-        await this.dependencies.taskRepository.commentOnTask(
-          threadTaskUrl,
-          inboundTaskCommentBodyOf(message),
-        );
+        await this.commentInboundMessageOnTask(threadTaskUrl, message);
         onGithubWritten?.(messageKey);
         await this.clearNextActionAfterRecord(threadTaskUrl);
         return {
@@ -3861,10 +3911,7 @@ export class ProcessInboundMessagesUseCase {
       trustedSentThreadMatch &&
       judgement.category === 'record'
     ) {
-      await this.dependencies.taskRepository.commentOnTask(
-        threadTaskUrl,
-        inboundTaskCommentBodyOf(message),
-      );
+      await this.commentInboundMessageOnTask(threadTaskUrl, message);
       onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(threadTaskUrl);
       return {
@@ -3887,10 +3934,7 @@ export class ProcessInboundMessagesUseCase {
           issueUrl: threadTaskUrl,
           category: 'record',
         };
-      await this.dependencies.taskRepository.commentOnTask(
-        threadTaskUrl,
-        inboundTaskCommentBodyOf(message),
-      );
+      await this.commentInboundMessageOnTask(threadTaskUrl, message);
       onGithubWritten?.(messageKey);
       return {
         outcome: 'threadMatchedNotWoken',
@@ -3902,10 +3946,7 @@ export class ProcessInboundMessagesUseCase {
       return { outcome: 'recorded', issueUrl: phoneRecordTaskUrls[0] };
     if (judgement.destination.kind === 'existingTask') {
       const issueUrl = judgement.destination.issueUrl;
-      await this.dependencies.taskRepository.commentOnTask(
-        issueUrl,
-        inboundTaskCommentBodyOf(message),
-      );
+      await this.commentInboundMessageOnTask(issueUrl, message);
       onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(issueUrl);
       if (threadMatchIsActual)
@@ -4056,10 +4097,7 @@ export class ProcessInboundMessagesUseCase {
         this.digestIssueUrlByDate.delete(cacheKey);
       throw error;
     }
-    await this.dependencies.taskRepository.commentOnTask(
-      issueUrl,
-      inboundTaskCommentBodyOf(message),
-    );
+    await this.commentInboundMessageOnTask(issueUrl, message);
     onGithubWritten?.(messageKey);
     return { messageKey, outcome: 'recordedToDigest', issueUrl };
   }
@@ -4096,10 +4134,7 @@ export class ProcessInboundMessagesUseCase {
     onGithubWritten?: (messageKey: string) => void,
   ): Promise<InboundOutcomeBody> {
     const messageKey = inboundMessageKeyOf(message);
-    await this.dependencies.taskRepository.commentOnTask(
-      task.issueUrl,
-      inboundTaskCommentBodyOf(message),
-    );
+    await this.commentInboundMessageOnTask(task.issueUrl, message);
     onGithubWritten?.(messageKey);
     await this.clearNextActionAfterRecord(task.issueUrl);
     if (threadMatchIsActual)

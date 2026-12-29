@@ -1,3 +1,5 @@
+import type { Project } from '../../../domain/entities/Project';
+import { InboundMessageStatusWakeUseCase } from '../../../domain/usecases/InboundMessageStatusWakeUseCase';
 import fs from 'fs';
 import path from 'path';
 import YAML from 'yaml';
@@ -472,6 +474,20 @@ export const runInboundTriageCheck = async (
     triageLogRepository: new NodeFileInboundTriageLogRepository(
       path.join(config.operations.stateDirectoryPath, 'triage-log.json'),
     ),
+    ...(options.dryRun
+      ? {}
+      : {
+          inboundStatusWake: inboundStatusWakeUseCaseOf({
+            projectUrl: projectOf(config, options.projectCode).operations
+              .projectUrl,
+            ownerSenderIds: config.ownerSenderIds,
+            ownMailboxDomains: [
+              (readInboundMailboxAddress(options.configFilePath) ?? '')
+                .split('@')
+                .at(-1) ?? '',
+            ],
+          }),
+        }),
     triageRepository: new ClaudeCliInboundTriageRepository(
       deps.commandRunner,
       new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),
@@ -861,4 +877,38 @@ export const runIngestSlackInboundMessages = async (
     channelFailures: polled.channelFailures,
     baselineIsoByChannel: baselineIsoByChannelOf(polled.initialCursors),
   };
+};
+
+export const inboundStatusWakeUseCaseOf = (params: {
+  projectUrl: string;
+  readTokenSource?: ReadTokenSource;
+  ownerSenderIds: readonly string[];
+  ownMailboxDomains: readonly string[];
+}): InboundMessageStatusWakeUseCase => {
+  const repositories = inboundGithubRepositories(params.readTokenSource);
+  let projectLoad: Promise<Project> | null = null;
+  const projectOf = (): Promise<Project> => {
+    projectLoad ??= (async () => {
+      const projectId = await repositories.projectRepository.findProjectIdByUrl(
+        params.projectUrl,
+      );
+      if (projectId === null)
+        throw new Error(`project not found: ${params.projectUrl}`);
+      const project =
+        await repositories.projectRepository.getProject(projectId);
+      if (project === null)
+        throw new Error(`project could not be read: ${params.projectUrl}`);
+      return project;
+    })().catch((error: unknown) => {
+      projectLoad = null;
+      throw error;
+    });
+    return projectLoad;
+  };
+  return new InboundMessageStatusWakeUseCase({
+    issueRepository: repositories.issueRepository,
+    projectOf,
+    ownerSenderIds: params.ownerSenderIds,
+    ownMailboxDomains: params.ownMailboxDomains,
+  });
 };
