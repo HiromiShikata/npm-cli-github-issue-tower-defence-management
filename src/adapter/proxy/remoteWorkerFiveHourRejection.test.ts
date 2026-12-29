@@ -202,6 +202,42 @@ describe('remote worker five-hour rejection', () => {
     }
   });
 
+  it('does not reread an unchanged log from the start after five hours', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'o_r_1_20261213_100000.log');
+    try {
+      fs.writeFileSync(logPath, logText('x'.repeat(12 * 1024)));
+      fs.utimesSync(logPath, NOW - 6 * 3600, NOW - 6 * 3600);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      const readSyncSpy = jest.spyOn(fs, 'readSync');
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      const bytesRead = readSyncSpy.mock.results.reduce(
+        (total, result) =>
+          total + (result.type === 'return' ? result.value : 0),
+        0,
+      );
+      expect(bytesRead).toBeLessThanOrEqual(8192);
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
   it('applies a rejection that lies beyond the first chunk', () => {
     const logsDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'worker-logs-'),
@@ -493,7 +529,7 @@ describe('remote worker five-hour rejection', () => {
     }
   });
 
-  it('prunes index entries for files that are gone or older than five hours', () => {
+  it('prunes index entries for files that are gone or older than seven days', () => {
     const logsDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'worker-logs-'),
     );
@@ -502,12 +538,13 @@ describe('remote worker five-hour rejection', () => {
     );
     const firstLogPath = path.join(logsDirectory, 'a_r_1_20261213_100000.log');
     const secondLogPath = path.join(logsDirectory, 'b_r_2_20261213_100000.log');
+    const thirdLogPath = path.join(logsDirectory, 'c_r_3_20261213_100000.log');
     const indexPath = path.join(
       cacheBaseDirectory,
       'worker-log-scan-index.json',
     );
     try {
-      for (const logPath of [firstLogPath, secondLogPath]) {
+      for (const logPath of [firstLogPath, secondLogPath, thirdLogPath]) {
         fs.writeFileSync(logPath, logText(''));
         fs.utimesSync(logPath, NOW, NOW);
       }
@@ -519,6 +556,7 @@ describe('remote worker five-hour rejection', () => {
       });
       fs.unlinkSync(firstLogPath);
       fs.utimesSync(secondLogPath, NOW - 6 * 3600, NOW - 6 * 3600);
+      fs.utimesSync(thirdLogPath, NOW - 8 * 24 * 3600, NOW - 8 * 24 * 3600);
       ingestFiveHourRejectionsFromWorkerLogs({
         tokens: [TOKEN],
         logsDirectory,
@@ -528,8 +566,11 @@ describe('remote worker five-hour rejection', () => {
       expect(JSON.parse(fs.readFileSync(indexPath, 'utf8'))).not.toHaveProperty(
         firstLogPath,
       );
-      expect(JSON.parse(fs.readFileSync(indexPath, 'utf8'))).not.toHaveProperty(
+      expect(JSON.parse(fs.readFileSync(indexPath, 'utf8'))).toHaveProperty(
         secondLogPath,
+      );
+      expect(JSON.parse(fs.readFileSync(indexPath, 'utf8'))).not.toHaveProperty(
+        thirdLogPath,
       );
     } finally {
       fs.rmSync(logsDirectory, { recursive: true, force: true });
