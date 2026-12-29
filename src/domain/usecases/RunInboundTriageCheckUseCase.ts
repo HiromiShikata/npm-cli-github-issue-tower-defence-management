@@ -191,11 +191,20 @@ export class RunInboundTriageCheckUseCase {
       triageLogRepository: { readAll(): Promise<InboundTriageRecord[]> };
       triageRepository: InboundTriageRepository;
       taskRepository: InboundTaskRepository;
+      inboundStatusWake?: {
+        run(params: {
+          issueUrl: string;
+          message: InboundMessage;
+          personToUs: boolean;
+          commentedAt: Date;
+        }): Promise<unknown>;
+      };
     },
   ) {}
   private async commentUnlessRecorded(
     issueUrl: string,
     message: InboundMessage,
+    writtenByPerson: boolean | undefined,
   ): Promise<void> {
     const taskRepository = this.dependencies.taskRepository;
     if (
@@ -207,6 +216,24 @@ export class RunInboundTriageCheckUseCase {
       issueUrl,
       inboundTaskCommentBodyOf(message),
     );
+    const statusWake = this.dependencies.inboundStatusWake;
+    if (statusWake === undefined) return;
+    if (writtenByPerson === undefined)
+      console.error(
+        `RunInboundTriageCheckUseCase: the record of message ${message.messageId} has no writtenByPerson; ${issueUrl} is not moved to Awaiting Workspace`,
+      );
+    try {
+      await statusWake.run({
+        issueUrl,
+        message,
+        personToUs: writtenByPerson ?? false,
+        commentedAt: new Date(),
+      });
+    } catch (error) {
+      console.error(
+        `RunInboundTriageCheckUseCase: moving ${issueUrl} to Awaiting Workspace failed after the comment for message ${message.messageId} was written: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
   private async createTaskUnlessCreated(
     project: InboundIngestProjectConfig,
@@ -327,6 +354,7 @@ export class RunInboundTriageCheckUseCase {
             await this.commentUnlessRecorded(
               pending.correctIssueUrl,
               pending.message,
+              pending.writtenByPerson,
             );
           else
             await this.createTaskUnlessCreated(input.project, pending.message);
@@ -528,6 +556,7 @@ export class RunInboundTriageCheckUseCase {
             await this.commentUnlessRecorded(
               error.correctIssueUrl,
               record.message,
+              record.writtenByPerson,
             );
         } else {
           followUps.push({ messageId: error.messageId, kind: 'createTask' });
@@ -541,6 +570,7 @@ export class RunInboundTriageCheckUseCase {
         });
         pendingFollowUps.push({
           message: record.message,
+          writtenByPerson: record.writtenByPerson,
           correctCategory: error.correctCategory,
           correctIssueUrl: error.correctIssueUrl,
           reason: error.reason,

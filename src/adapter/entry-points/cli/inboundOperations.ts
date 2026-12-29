@@ -452,6 +452,20 @@ export const runInboundTriageCheck = async (
     triageLogRepository: new NodeFileInboundTriageLogRepository(
       path.join(config.operations.stateDirectoryPath, 'triage-log.json'),
     ),
+    ...(options.dryRun
+      ? {}
+      : {
+          inboundStatusWake: inboundStatusWakeUseCaseOf({
+            projectUrl: projectOf(config, options.projectCode).operations
+              .projectUrl,
+            ownerSenderIds: config.ownerSenderIds,
+            ownMailboxDomains: [
+              (readInboundMailboxAddress(options.configFilePath) ?? '')
+                .split('@')
+                .at(-1) ?? '',
+            ],
+          }),
+        }),
     triageRepository: new ClaudeCliInboundTriageRepository(
       deps.commandRunner,
       new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),

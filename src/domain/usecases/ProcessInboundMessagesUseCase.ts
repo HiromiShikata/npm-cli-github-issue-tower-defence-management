@@ -257,7 +257,10 @@ export type InboundOutcomeBody =
   | { outcome: 'unjudged'; reason: string }
   | { outcome: 'failed'; reason: string };
 
-export type InboundMessageOutcome = InboundOutcomeBody & { messageKey: string };
+export type InboundMessageOutcome = InboundOutcomeBody & {
+  messageKey: string;
+  writtenByPerson?: boolean;
+};
 
 export type InboundTriageUsage = { inputTokens: number; outputTokens: number };
 
@@ -516,6 +519,19 @@ const withMatchedKey = (tasks: CandidateTask[], key: string): CandidateTask[] =>
   }));
 
 export class ProcessInboundMessagesUseCase {
+  private readonly gateWrittenByPersonByKey = new Map<string, boolean>();
+
+  private withGateAnswer(
+    outcome: InboundMessageOutcome,
+  ): InboundMessageOutcome {
+    const writtenByPerson = this.gateWrittenByPersonByKey.get(
+      outcome.messageKey,
+    );
+    return writtenByPerson === undefined
+      ? outcome
+      : { ...outcome, writtenByPerson };
+  }
+
   private readonly gateAnswerByMessage = new WeakMap<
     InboundMessage,
     { personToUs: boolean; writtenByPersonMissing: boolean }
@@ -841,6 +857,11 @@ export class ProcessInboundMessagesUseCase {
                 latencyMs,
               };
               gateJudgement = parsed.judgement;
+              if (parsed.judgement.writtenByPerson !== undefined)
+                this.gateWrittenByPersonByKey.set(
+                  inboundMessageKeyOf(message),
+                  parsed.judgement.writtenByPerson,
+                );
               this.gateAnswerByMessage.set(message, {
                 personToUs: personToUsJudgementOf(parsed.judgement),
                 writtenByPersonMissing:
@@ -1378,7 +1399,9 @@ export class ProcessInboundMessagesUseCase {
           deferredProcessedMessageKeys.delete(messageKey);
         await input.onBatchOutcomes?.({
           messages: messageBatch,
-          outcomes: outcomes.slice(outcomesBeforeBatch),
+          outcomes: outcomes
+            .slice(outcomesBeforeBatch)
+            .map((outcome) => this.withGateAnswer(outcome)),
           triageUsages: triageUsages.slice(triageUsagesBeforeBatch),
         });
       });
@@ -1395,7 +1418,7 @@ export class ProcessInboundMessagesUseCase {
               (messageOrder.get(right.outcome.messageKey) ??
                 uniqueMessages.length) || left.index - right.index,
         )
-        .map(({ outcome }) => outcome),
+        .map(({ outcome }) => this.withGateAnswer(outcome)),
       triageUsages,
     };
   }
