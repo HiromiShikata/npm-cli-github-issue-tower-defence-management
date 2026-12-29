@@ -51,9 +51,16 @@ const declineMessage = (): InboundMessage & { origin: 'calendarDecline' } =>
   );
 
 const normalMessage = (): InboundMessage => ({
-  ...declineMessage(),
   messageId: 'normal-message-1',
+  channel: 'gmail',
   conversationId: 'normal-conversation-1',
+  senderAddress: 'alex.example@example.com',
+  senderDisplayName: 'Alex Morgan',
+  sentAtIso: '2026-12-29T01:02:03Z',
+  subject: 'Calendar decline: Quarterly Planning Sync (2026-12-29T10:00:00Z)',
+  body: 'Calendar decline for Quarterly Planning Sync.',
+  labelIds: [],
+  isSentByMailbox: false,
 });
 
 type TriageJudgement = {
@@ -77,6 +84,28 @@ type RunOptions = {
   triageError?: Error;
 };
 
+// The triage prompt asks the model for candidateIssueUrl (not destination),
+// so the fake triage output uses that production wire format.
+const triageWireJudgementOf = (judgement: TriageJudgement) => {
+  if (judgement.destination === undefined)
+    return {
+      messageId: judgement.messageId,
+      category: judgement.category,
+      candidateIssueUrl: judgement.candidateIssueUrl ?? null,
+    };
+  const candidateIssueUrl =
+    judgement.destination.kind === 'existingTask'
+      ? judgement.destination.issueUrl
+      : judgement.category === 'action'
+        ? 'new'
+        : null;
+  return {
+    messageId: judgement.messageId,
+    category: judgement.category,
+    candidateIssueUrl,
+  };
+};
+
 const run = async ({
   message = declineMessage(),
   judgement,
@@ -93,7 +122,9 @@ const run = async ({
   >(async () => {
     if (triageError) throw triageError;
     return {
-      rawText: JSON.stringify({ judgements: [judgement] }),
+      rawText: JSON.stringify({
+        judgements: [triageWireJudgementOf(judgement)],
+      }),
       inputTokens: 1,
       outputTokens: 1,
     };
@@ -187,7 +218,7 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
   });
 
   it.each([
-    ['record', 'recordedToExistingTask'],
+    ['record', 'actionOnExistingTask'],
     ['action', 'actionOnExistingTask'],
   ] as const)(
     'comments on an ordinary candidate for a %s decline judgement',
