@@ -36,6 +36,7 @@ import {
 } from '../services/commentCreateWithDedupRetry';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { isOrphanedWorkerProcess } from './isOrphanedWorkerProcess';
+import { createWorkerProcessSnapshot } from './workerProcessSnapshot';
 import { isRefusedLaunchAttempt } from './isRefusedLaunchAttempt';
 import { isSignalTerminatedSession } from './isSignalTerminatedSession';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
@@ -151,12 +152,17 @@ export class RevertOrphanedPreparationUseCase {
       awaitingWorkspaceStatusOption.id;
 
     const failures: Array<{ issueUrl: string; error: unknown }> = [];
+    const workerProcessSnapshot = createWorkerProcessSnapshot(
+      params.preparationProcessCheckCommand,
+      this.localCommandRunner,
+    );
     for (const issue of preparationIssues) {
       try {
         const isOrphaned = await isOrphanedWorkerProcess(
           issue,
           this.localCommandRunner,
           params,
+          workerProcessSnapshot,
         );
         if (!isOrphaned) {
           continue;

@@ -1,6 +1,7 @@
 import fs from 'fs';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
+import { createWorkerProcessSnapshot } from '../../../domain/usecases/workerProcessSnapshot';
 
 export type SituationFileParams = {
   cachePath: string;
@@ -58,9 +59,15 @@ const countRunningProcesses = async (
   commandTemplate: string,
   localCommandRunner: LocalCommandRunner,
 ): Promise<number> => {
+  const snapshot = createWorkerProcessSnapshot(
+    commandTemplate,
+    localCommandRunner,
+  );
   const resolvedTemplate = commandTemplate.replace('{URL}', '$1');
   const checks = await Promise.all(
     preparationIssues.map(async (issue) => {
+      const listingResult = await snapshot.findWorker(issue.url);
+      if (listingResult === 'checkCommandMatched') return true;
       const { exitCode } = await localCommandRunner.runCommand('sh', [
         '-c',
         resolvedTemplate,

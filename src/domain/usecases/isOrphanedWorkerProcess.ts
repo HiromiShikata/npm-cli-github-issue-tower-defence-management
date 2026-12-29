@@ -1,5 +1,9 @@
 import { Issue } from '../entities/Issue';
 import { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
+import {
+  isAwLauncherAliveForIssue as isAwLauncherListedForIssue,
+  WorkerProcessSnapshot,
+} from './workerProcessSnapshot';
 
 export const isOrphanedWorkerProcess = async (
   issue: Pick<Issue, 'url' | 'org' | 'repo' | 'number'>,
@@ -9,7 +13,22 @@ export const isOrphanedWorkerProcess = async (
     awLogDirectoryPath?: string;
     awLogStaleThresholdMinutes?: number;
   },
+  workerProcessSnapshot?: WorkerProcessSnapshot,
 ): Promise<boolean> => {
+  if (workerProcessSnapshot) {
+    const listingResult = await workerProcessSnapshot.findWorker(issue.url);
+    if (listingResult === 'awLauncherListed') return false;
+    if (listingResult === 'checkCommandMatched') {
+      const { awLogDirectoryPath, awLogStaleThresholdMinutes } = params;
+      if (!awLogDirectoryPath || !awLogStaleThresholdMinutes) return false;
+      return isAwLogStale(
+        issue,
+        localCommandRunner,
+        awLogDirectoryPath,
+        awLogStaleThresholdMinutes,
+      );
+    }
+  }
   const commandTemplate = params.preparationProcessCheckCommand.replace(
     '{URL}',
     '$1',
@@ -46,14 +65,7 @@ const isAwLauncherAliveForIssue = async (
       `isOrphanedWorkerProcess: ps failed, so an aw launcher for ${issueUrl} cannot be seen: ${stderr.trim()}`,
     );
   }
-  return stdout.split('\n').some((line) => {
-    const tokens = line.trim().split(/\s+/);
-    return tokens.some(
-      (token, index) =>
-        (token === 'aw' || token.endsWith('/aw')) &&
-        tokens[index + 1] === issueUrl,
-    );
-  });
+  return isAwLauncherListedForIssue(stdout, issueUrl);
 };
 
 const isAwLogStale = async (
