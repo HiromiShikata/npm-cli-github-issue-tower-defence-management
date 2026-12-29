@@ -621,4 +621,70 @@ describe('serveInboundMessageIngest calendar decline polling', () => {
     ).toEqual([EXTERNAL_ATTENDEE]);
     expect(stateFileMentions(stateFilePath, EXTERNAL_ATTENDEE)).toBe(true);
   }, 60000);
+
+  it('does not start a calendar decline poll while the previous poll is still processing, so one decline is recorded once', async () => {
+    const stateFilePath = newStateFilePath();
+    let releaseTriage: () => void = () => undefined;
+    const triageReleased = new Promise<void>((resolve) => {
+      releaseTriage = resolve;
+    });
+    let triageCalls = 0;
+    const fake = fakes(
+      {
+        before: [calendarEvent([attendee(EXTERNAL_ATTENDEE, 'accepted')])],
+        after: [calendarEvent([attendee(EXTERNAL_ATTENDEE, 'declined')])],
+      },
+      {
+        triageRun: async ({ prompt }) => {
+          triageCalls += 1;
+          await triageReleased;
+          return {
+            rawText: JSON.stringify({
+              judgements: [...prompt.matchAll(/messageId: (\S+)/g)].map(
+                (match) => ({ messageId: match[1], category: 'ignore' }),
+              ),
+            }),
+            inputTokens: 3,
+            outputTokens: 1,
+          };
+        },
+      },
+    );
+    let finished = false;
+    const served = serveInboundMessageIngest(
+      {
+        configFilePath: writeConfig(stateFilePath),
+        projectCode: 'example',
+        dryRun: false,
+      },
+      { runCommand: jest.fn(), spawnInteractive: jest.fn() },
+      fake.factory,
+    ).then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+    void served.finally(() => {
+      finished = true;
+    });
+    await advanceTimersUntil(
+      () => triageCalls === 1,
+      CALENDAR_POLL_INTERVAL_MILLISECONDS,
+    );
+    await jest.advanceTimersByTimeAsync(CALENDAR_POLL_INTERVAL_MILLISECONDS * 3);
+    await yieldRealTurns(20);
+    expect({ triageCallsWhilePollPending: triageCalls }).toEqual({
+      triageCallsWhilePollPending: 1,
+    });
+
+    releaseTriage();
+    await yieldRealTurns(20);
+    await jest.advanceTimersByTimeAsync(CALENDAR_POLL_INTERVAL_MILLISECONDS * 2);
+    await yieldRealTurns(20);
+    expect(
+      recordedMessages(fake).map((message) => message.senderAddress),
+    ).toEqual([EXTERNAL_ATTENDEE]);
+
+    fake.control.gmailFailing = true;
+    await advanceTimersUntil(() => finished, ONE_SECOND_MILLISECONDS);
+  }, 120000);
 });
