@@ -121,6 +121,8 @@ const readVideoBody = async (
   }
 };
 
+const MAX_ATTEMPTS_WITHOUT_PROGRESS = 3;
+
 const downloadVideo = async (
   proxyUrl: string,
   cacheKey: string | null,
@@ -141,6 +143,7 @@ const downloadVideo = async (
     responses: 0,
   };
   let retryInterruptedDownload = true;
+  let attemptsWithoutProgress = 0;
   while (retryInterruptedDownload) {
     retryInterruptedDownload = false;
     await whenImagesIdle();
@@ -193,10 +196,16 @@ const downloadVideo = async (
       unsubscribeForeground();
       release();
     }
+    attemptsWithoutProgress =
+      download.receivedBytes > receivedAtAttemptStart
+        ? 0
+        : attemptsWithoutProgress + 1;
     retryInterruptedDownload =
       !completed &&
       (foregroundStarted ||
-        (!sizeMismatch && download.receivedBytes > receivedAtAttemptStart));
+        (!sizeMismatch &&
+          download.receivedBytes > 0 &&
+          attemptsWithoutProgress < MAX_ATTEMPTS_WITHOUT_PROGRESS));
   }
 };
 
