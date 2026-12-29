@@ -11,7 +11,6 @@ import {
   wrapWithRateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
-import { runWithWriteJournal } from './consoleOperationWriteJournal';
 import {
   createConsolePressedOperationQueue,
   type ConsoleOperationResponse,
@@ -55,10 +54,6 @@ describe('consolePressedOperationQueue', () => {
         return { title: 'read' };
       },
     };
-    const journal = {
-      completed: [],
-      onRecorded: async () => undefined,
-    };
     const wrapped = wrapWithRateLimitWriteQueue({
       target,
       methodNames: ['postComment', 'updateStatus'],
@@ -66,7 +61,6 @@ describe('consolePressedOperationQueue', () => {
       queue: writeQueue,
       now: () => now,
       log: () => undefined,
-      journal,
     });
     const dispatch = async (
       requestPath: string,
@@ -124,22 +118,74 @@ describe('consolePressedOperationQueue', () => {
     expect(writeQueue.list()).toEqual([]);
   });
 
-  it('records a completed write before a following rate-limited read is replayed', async () => {
-    const completed: {
-      method: string;
-      argsJson: string;
-      result: unknown;
-    }[] = [];
-    const result = await runWithWriteJournal(
-      {
-        completed,
-        onRecorded: async (write: (typeof completed)[number]) =>
-          completed.push(write),
+  it('replays a rate-limited read without repeating a completed write, including after restart', async () => {
+    let pressed = 0;
+    let written = 0;
+    let writtenTwice = 0;
+    let lost = 0;
+    let successfulReads = 0;
+    let limitedRead = true;
+    const target = {
+      write: async (value: string) => {
+        written += 1;
+        if (written > 1) writtenTwice += 1;
+        return value;
       },
-      async () => ({ ok: true }),
-    );
+      read: async () => {
+        if (limitedRead) throw new GitHubRateLimitError('exhausted', resetAt);
+        successfulReads += 1;
+        return 'read';
+      },
+    };
+    const queuePath = join(directory, 'pressed.json');
+    const createQueue = () =>
+      createConsolePressedOperationQueue({
+        queue: createFileRateLimitWriteQueue(queuePath),
+        now: () => now,
+        log: (line: string) => {
+          if (line.includes('lost')) lost += 1;
+        },
+        dispatch: async (
+          _requestPath: string,
+          body: Record<string, unknown>,
+        ): Promise<ConsoleOperationResponse> => ({
+          statusCode: 200,
+          body: {
+            written: await wrapped.write(String(body.value)),
+            read: await target.read(),
+          },
+        }),
+      });
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['write'],
+      tokenKey: 'https://github.com/example/repository/issues/1',
+      queue: writeQueue,
+      now: () => now,
+      log: () => undefined,
+    });
 
-    expect(result).toEqual({ ok: true });
-    expect(completed).toEqual([]);
+    const queue = createQueue();
+    pressed += 1;
+    await expect(queue.run('/api/read-after-write', { value: 'once' })).resolves
+      .toEqual({ statusCode: 200, body: { ok: true, queued: true } });
+    expect(written).toBe(1);
+    expect(successfulReads).toBe(0);
+    expect(createFileRateLimitWriteQueue(queuePath).list()).toHaveLength(1);
+
+    await queue.resend();
+    expect(createFileRateLimitWriteQueue(queuePath).list()).toHaveLength(1);
+
+    limitedRead = false;
+    now = new Date(resetAt);
+    const restartedQueue = createQueue();
+    await restartedQueue.resend();
+
+    expect(pressed).toBe(1);
+    expect(written).toBe(1);
+    expect(writtenTwice).toBe(0);
+    expect(successfulReads).toBe(1);
+    expect(lost).toBe(0);
+    expect(createFileRateLimitWriteQueue(queuePath).list()).toEqual([]);
   });
 });
