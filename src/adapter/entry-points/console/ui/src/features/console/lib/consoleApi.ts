@@ -2050,6 +2050,7 @@ export type ConsoleUnwrittenOperation = {
   id: string;
   issueUrl: string | null;
   acceptedAt: string;
+  failed?: boolean;
 };
 
 export const fetchConsoleUnwrittenOperations = async (): Promise<
@@ -2066,10 +2067,14 @@ export const fetchConsoleUnwrittenOperations = async (): Promise<
         isRecord(item) &&
         typeof item.id === 'string' &&
         (item.issueUrl === null || typeof item.issueUrl === 'string') &&
-        typeof item.acceptedAt === 'string',
+        typeof item.acceptedAt === 'string' &&
+        (item.failed === undefined || typeof item.failed === 'boolean'),
     )
   ) {
     throw new Error('Invalid unwritten operations response');
   }
-  return body.operations;
+  return body.operations.map((item) => ({
+    ...item,
+    failed: item.failed ?? false,
+  }));
 };

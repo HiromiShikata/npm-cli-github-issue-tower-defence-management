@@ -10,7 +10,7 @@ export default meta;
 
 export const Empty: StoryObj<typeof meta> = { args: { operations: [] } };
 
-export const Unwritten: StoryObj<typeof meta> = {
+export const Unwritten = {
   args: {
     operations: [
       {
@@ -22,6 +22,20 @@ export const Unwritten: StoryObj<typeof meta> = {
         id: 'operation-2',
         issueUrl: null,
         acceptedAt: '2026-12-29T00:01:00.000Z',
+      },
+    ],
+  },
+} satisfies StoryObj<typeof meta>;
+
+export const Failed: StoryObj<typeof meta> = {
+  args: {
+    operations: [
+      ...Unwritten.args.operations,
+      {
+        id: 'operation-3',
+        issueUrl: 'https://github.com/example/repository/issues/43',
+        acceptedAt: '2026-12-29T00:02:00.000Z',
+        failed: true,
       },
     ],
   },

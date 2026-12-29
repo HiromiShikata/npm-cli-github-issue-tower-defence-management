@@ -15,6 +15,7 @@ export const ConsoleUnwrittenOperationsBar = ({
   operations: ConsoleUnwrittenOperation[];
 }) => {
   if (operations.length === 0) return null;
+  const failedCount = operations.filter(({ failed }) => failed).length;
   return (
     <section
       className="console-offline-bar"
@@ -23,6 +24,7 @@ export const ConsoleUnwrittenOperationsBar = ({
     >
       <div className="console-offline-bar-summary" role="status">
         <span>未送信</span> <span>{operations.length}</span>
+        {failedCount > 0 && <span>送信失敗 {failedCount}件</span>}
       </div>
       <ul className="console-offline-bar-list">
         {operations.map(({ id, issueUrl }) => {

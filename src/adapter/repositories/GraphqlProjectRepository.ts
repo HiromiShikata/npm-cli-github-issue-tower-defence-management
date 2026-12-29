@@ -519,7 +519,10 @@ export class GraphqlProjectRepository
     try {
       return await this.restProjectRepository.listFieldNames(location);
     } catch (error) {
-      if (!isRateLimitWaitAllowed() || !isHttpStatusResponse(error, 403)) {
+      if (
+        !isHttpStatusResponse(error, 403) ||
+        (!isRateLimitWaitAllowed() && isGitHubRateLimitError(error))
+      ) {
         throw error;
       }
       console.warn(

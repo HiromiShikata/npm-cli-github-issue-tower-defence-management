@@ -5,6 +5,7 @@ import {
   createNonOverlappingRunner,
   createFileRateLimitWriteQueue,
   resendQueuedRateLimitWrites,
+  RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
   type RateLimitQueuedWrite,
   type RateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
@@ -176,6 +177,7 @@ export type ConsoleUnwrittenOperation = {
   id: string;
   issueUrl: string | null;
   acceptedAt: string;
+  failed: boolean;
 };
 
 const issueUrlOf = (value: unknown): string | null =>
@@ -194,7 +196,7 @@ export const consoleOperationIssueUrlOf = (
 export const listConsoleUnwrittenOperations = (params: {
   pressed: RateLimitWriteQueue;
   writes: RateLimitWriteQueue;
-  running: Iterable<ConsoleUnwrittenOperation>;
+  running: Iterable<Omit<ConsoleUnwrittenOperation, 'failed'>>;
   nowMs: number;
 }): ConsoleUnwrittenOperation[] =>
   [
@@ -207,6 +209,7 @@ export const listConsoleUnwrittenOperations = (params: {
           id: item.id,
           issueUrl: consoleOperationIssueUrlOf(operation.body),
           acceptedAt: operation.acceptedAt,
+          failed: item.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
         };
       }),
     ...params.writes
@@ -223,8 +226,9 @@ export const listConsoleUnwrittenOperations = (params: {
             .find((url) => url !== null) ??
           null,
         acceptedAt: item.acceptedAt ?? item.enqueuedAt,
+        failed: false,
       })),
-    ...params.running,
+    ...Array.from(params.running, (item) => ({ ...item, failed: false })),
   ].filter((item) => params.nowMs - Date.parse(item.acceptedAt) >= 60_000);
 
 export const defaultConsoleActionsDir = (
@@ -246,7 +250,7 @@ export const createPressedOperationRuntime = (
   const writes = createFileRateLimitWriteQueue(
     join(directory, 'rate-limit-write-queue.json'),
   );
-  const running = new Map<string, ConsoleUnwrittenOperation>();
+  const running = new Map<string, Omit<ConsoleUnwrittenOperation, 'failed'>>();
   const queueOptions = {
     queue: pressed,
     now: () => new Date(Date.now()),
