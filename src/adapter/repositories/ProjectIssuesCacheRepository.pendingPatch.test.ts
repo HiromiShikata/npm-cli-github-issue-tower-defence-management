@@ -230,14 +230,11 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
                 itemId: 'item-1',
                 patch: { status: 'B' },
               });
-              await foldingRepository.withLock(
-                projectId,
-                async (session) => {
-                  const raw = await session.readRaw();
-                  if (raw === null) throw new Error('expected a cache body');
-                  await session.writeRaw(raw);
-                },
-              );
+              await foldingRepository.withLock(projectId, async (session) => {
+                const raw = await session.readRaw();
+                if (raw === null) throw new Error('expected a cache body');
+                await session.writeRaw(raw);
+              });
             }
             return cache.getSingle(requestedKey);
           },
@@ -363,15 +360,15 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
       setSingle: jest.fn(),
       withLock: jest.fn(),
       appendPendingPatch: jest.fn(),
-      listPendingPatches: jest.fn(async () =>
-        pendingSnapshots[pendingListReadCount++],
+      listPendingPatches: jest.fn(
+        async () => pendingSnapshots[pendingListReadCount++],
       ),
       removePendingPatches: jest.fn(),
     };
 
-    const result = await new ProjectIssuesCacheRepository(
-      dependencies,
-    ).readRaw('race-project');
+    const result = await new ProjectIssuesCacheRepository(dependencies).readRaw(
+      'race-project',
+    );
 
     expect(result).toEqual({
       issues: [
@@ -403,10 +400,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
     const pendingFilePath = (fileName: string): string =>
       path.join(pendingPath, fileName);
     writeJson(bodyPath, { issues: [{ itemId: 'item-1', status: 'initial' }] });
-    writeJson(
-      pendingFilePath('p1.json'),
-      pendingPayload('item-1', 'old-1'),
-    );
+    writeJson(pendingFilePath('p1.json'), pendingPayload('item-1', 'old-1'));
     let bodyReadCount = 0;
     try {
       const result = readProjectCacheWithPendingPatches(cachePath, () => {
@@ -480,23 +474,20 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
       itemId: 'item-1',
       patch: { status },
     });
-    const initialBody = {
+    const sessionInitialBody = {
       issues: [{ itemId: 'item-1', status: 'Initial' }],
     };
-    const foldedBody = {
-      issues: [{ itemId: 'item-1', status: 'B' }],
-    };
-    const firstPendingPatch = {
+    const sessionFirstPendingPatch = {
       fileName: 'p.json',
       payload: pendingPatch('A'),
     };
-    const secondPendingPatch = {
+    const sessionSecondPendingPatch = {
       fileName: 'q.json',
       payload: pendingPatch('B'),
     };
     const { cache, state } = buildRepository({
-      raw: initialBody,
-      pending: [firstPendingPatch],
+      raw: sessionInitialBody,
+      pending: [sessionFirstPendingPatch],
     });
     const foldingRepository = new ProjectIssuesCacheRepository({
       getSingle: cache.getSingle,
@@ -516,14 +507,19 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
         const listing = await cache.listPendingPatches(key);
         if (firstListing) {
           firstListing = false;
-          state.pending.push(secondPendingPatch);
+          state.pending.push(sessionSecondPendingPatch);
           await foldingRepository.withLock('project-id', async (session) => {
             const raw = await session.readRaw();
             if (raw === null) throw new Error('expected a cache body');
-            await session.writeRaw({ ...raw, issues: foldedBody.issues });
+            await session.writeRaw({
+              ...raw,
+              issues: [{ itemId: 'item-1', status: 'B' }],
+            });
           });
-          state.raw = foldedBody;
-          state.pending = [firstPendingPatch, secondPendingPatch];
+          state.raw = {
+            issues: [{ itemId: 'item-1', status: 'B' }],
+          };
+          state.pending = [sessionFirstPendingPatch, sessionSecondPendingPatch];
         }
         return listing;
       },
@@ -534,7 +530,9 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
       new ProjectIssuesCacheRepository(readerDependencies).readRaw(
         'project-id',
       ),
-    ).resolves.toEqual(foldedBody);
+    ).resolves.toEqual({
+      issues: [{ itemId: 'item-1', status: 'B' }],
+    });
 
     const cacheDirectoryPath = fs.mkdtempSync(
       path.join(os.tmpdir(), 'project-issues-cache-appended-'),
@@ -546,28 +544,43 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
     const writeJson = (filePath: string, value: unknown): void => {
       fs.writeFileSync(filePath, JSON.stringify(value), 'utf8');
     };
+    const fileInitialBody = {
+      issues: [{ itemId: 'item-1', status: 'Initial' }],
+    };
+    const fileFirstPendingPatch = {
+      fileName: 'p.json',
+      payload: pendingPatch('A'),
+    };
+    const fileSecondPendingPatch = {
+      fileName: 'q.json',
+      payload: pendingPatch('B'),
+    };
     try {
-      writeJson(path.join(cachePath, 'latest.json'), initialBody);
+      writeJson(path.join(cachePath, 'latest.json'), fileInitialBody);
       writeJson(
-        path.join(pendingPath, firstPendingPatch.fileName),
-        firstPendingPatch.payload,
+        path.join(pendingPath, fileFirstPendingPatch.fileName),
+        fileFirstPendingPatch.payload,
       );
       let bodyRead = false;
       const result = readProjectCacheWithPendingPatches(cachePath, () => {
         if (!bodyRead) {
           bodyRead = true;
           writeJson(
-            path.join(pendingPath, secondPendingPatch.fileName),
-            secondPendingPatch.payload,
+            path.join(pendingPath, fileSecondPendingPatch.fileName),
+            fileSecondPendingPatch.payload,
           );
-          writeJson(path.join(cachePath, 'latest.json'), foldedBody);
+          writeJson(path.join(cachePath, 'latest.json'), {
+            issues: [{ itemId: 'item-1', status: 'B' }],
+          });
         }
         return JSON.parse(
           fs.readFileSync(path.join(cachePath, 'latest.json'), 'utf8'),
         );
       });
 
-      expect(result).toEqual(foldedBody);
+      expect(result).toEqual({
+        issues: [{ itemId: 'item-1', status: 'B' }],
+      });
     } finally {
       fs.rmSync(cacheDirectoryPath, { recursive: true, force: true });
     }
