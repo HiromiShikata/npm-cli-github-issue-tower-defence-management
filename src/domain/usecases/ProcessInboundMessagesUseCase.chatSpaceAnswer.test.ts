@@ -20,7 +20,6 @@ const project: InboundIngestProjectConfig = {
   newTaskLabelNames: ['inbound-message'],
   newTaskLabelRules: [],
   maxNewTasksPer10Minutes: 5,
-  counterpartyKeyRules: inboundCounterpartyKeyRulesTestFixture,
 };
 
 type ChatMessage = InboundMessage & { chatSpaceName?: string };
