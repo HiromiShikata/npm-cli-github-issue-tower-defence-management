@@ -158,6 +158,7 @@ const downloadVideo = async (
     let foregroundStarted = false;
     let completed = false;
     let sizeMismatch = false;
+    let responseRejected = false;
     const unsubscribeForeground = gate.onForegroundStart(() => {
       foregroundStarted = true;
       controller.abort();
@@ -169,7 +170,12 @@ const downloadVideo = async (
           ? { Range: `bytes=${download.receivedBytes}-` }
           : undefined;
       const response = await fetchUrl(proxyUrl, controller.signal, headers);
-      acceptVideoResponse(response, download);
+      try {
+        acceptVideoResponse(response, download);
+      } catch (cause: unknown) {
+        responseRejected = true;
+        throw cause;
+      }
       await readVideoBody(response, download);
       if (
         download.totalBytes !== null &&
@@ -204,6 +210,7 @@ const downloadVideo = async (
       !completed &&
       (foregroundStarted ||
         (!sizeMismatch &&
+          !responseRejected &&
           download.receivedBytes > 0 &&
           attemptsWithoutProgress < MAX_ATTEMPTS_WITHOUT_PROGRESS));
   }
