@@ -1,8 +1,18 @@
 import { PREPARATION_STATUS_NAME } from '../../../domain/entities/WorkflowStatus';
+import type { Issue } from '../../../domain/entities/Issue';
+import type { Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { UpdateIssueStatusByLabelUseCase } from '../../../domain/usecases/UpdateIssueStatusByLabelUseCase';
 import { extractProjectOwner } from './consoleGithubTokenResolver';
 import type { ConsoleOperationContext } from './consoleOperationApi';
+import { formatConsoleGeneratedAt } from '../handlers/consoleListsWriter';
+
+export type ConsoleListsSyncWriter = (read: {
+  pjcode: string;
+  project: Project;
+  issues: Issue[];
+  generatedAt: string;
+}) => boolean;
 
 export type ConsoleStatusLabelSyncIssueRepository = Pick<
   IssueRepository,
@@ -14,6 +24,7 @@ export type ConsoleStatusLabelSyncContext = {
   resolveIssueRepository: (
     issueOrPullRequestUrl: string,
   ) => ConsoleStatusLabelSyncIssueRepository;
+  writeConsoleListsFromRead?: ConsoleListsSyncWriter;
 };
 
 const withPreparationWriteGuard = (
@@ -48,9 +59,29 @@ export const syncStatusLabelsOfProject = async (
   const issueRepository = context.resolveIssueRepository(
     `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
   );
-  const { issues, project } = await issueRepository.getAllIssues(
+  const readStartedAt = new Date();
+  const { issues, project, cacheUsed } = await issueRepository.getAllIssues(
     binding.project.id,
     { refresh: true },
+  );
+  let listsResult: 'wrote' | 'skipped' | 'failed' = 'skipped';
+  if (context.writeConsoleListsFromRead !== undefined && !cacheUsed) {
+    try {
+      listsResult = context.writeConsoleListsFromRead({
+        pjcode,
+        project,
+        issues,
+        generatedAt: formatConsoleGeneratedAt(readStartedAt),
+      })
+        ? 'wrote'
+        : 'skipped';
+    } catch (error) {
+      listsResult = 'failed';
+      console.error(`Failed to write console lists for ${pjcode}:`, error);
+    }
+  }
+  console.log(
+    `project=${pjcode} readDurationMs=${Math.max(0, Date.now() - readStartedAt.getTime())} lists=${listsResult}`,
   );
   const issuesNotOwnedByDispatch = issues.filter(
     (issue) => issue.status !== PREPARATION_STATUS_NAME,

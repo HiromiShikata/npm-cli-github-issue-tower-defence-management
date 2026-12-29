@@ -20,6 +20,7 @@ import type { ProjectRepository } from '../../../domain/usecases/adapter-interfa
 import {
   CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES,
   CONSOLE_DONE_STORY_SELECTED_TAB_NAMES,
+  CONSOLE_DONE_TAB_NAMES,
   recordDoneProjectItemIdAcrossTabs,
   recordDoneProjectItemIdForTabs,
 } from './consoleDoneStore';
@@ -54,6 +55,18 @@ import {
   formatConsoleGeneratedAt,
   writeConsoleLists,
 } from '../handlers/consoleListsWriter';
+import {
+  appendConsoleOwnerMove,
+  type ConsoleListTabName,
+} from './consoleOwnerMoveStore';
+import { CONSOLE_LIST_TAB_NAMES } from './consoleTabNames';
+
+const isConsoleListTabName = (tab: string): tab is ConsoleListTabName =>
+  CONSOLE_LIST_TAB_NAMES.some((knownTab) => knownTab === tab) ||
+  tab === 'in-tmux-by-human';
+
+const consoleOwnerMoveTabs = (tabs: string[]): ConsoleListTabName[] =>
+  tabs.filter(isConsoleListTabName);
 import {
   consoleListsProjectConfigPath,
   readConsoleListsProjectSettings,
@@ -599,6 +612,11 @@ const recordDone = (
     pjcode,
     projectItemId,
   );
+  appendConsoleOwnerMove(context.consoleDataOutputDir, pjcode, {
+    projectItemId,
+    tabs: consoleOwnerMoveTabs(CONSOLE_DONE_TAB_NAMES),
+    movedAtMs: Date.now(),
+  });
 };
 
 const recordDoneForStatusChange = (
@@ -615,6 +633,11 @@ const recordDoneForStatusChange = (
     projectItemId,
     CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES,
   );
+  appendConsoleOwnerMove(context.consoleDataOutputDir, pjcode, {
+    projectItemId,
+    tabs: consoleOwnerMoveTabs(CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES),
+    movedAtMs: Date.now(),
+  });
 };
 
 const recordDoneForStoryChange = (
@@ -631,6 +654,11 @@ const recordDoneForStoryChange = (
     projectItemId,
     CONSOLE_DONE_STORY_SELECTED_TAB_NAMES,
   );
+  appendConsoleOwnerMove(context.consoleDataOutputDir, pjcode, {
+    projectItemId,
+    tabs: consoleOwnerMoveTabs(CONSOLE_DONE_STORY_SELECTED_TAB_NAMES),
+    movedAtMs: Date.now(),
+  });
 };
 
 const recordTaskClose = (
@@ -4885,6 +4913,11 @@ const removeFromConsoleLists = (
     pjcode,
     projectItemId,
   );
+  appendConsoleOwnerMove(context.consoleDataOutputDir, pjcode, {
+    projectItemId,
+    tabs: CONSOLE_LIST_TAB_NAMES,
+    movedAtMs: Date.now(),
+  });
 };
 
 const handleDeletedStoryItemsInBackground = async (
