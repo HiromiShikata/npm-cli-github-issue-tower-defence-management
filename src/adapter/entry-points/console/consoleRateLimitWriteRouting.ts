@@ -234,11 +234,13 @@ export const storyOptionsSnapshotOf = (project: unknown): string[] | null => {
   if (!isRecord(project) || !isRecord(project.story)) return null;
   const options = project.story.stories;
   if (!isUnknownArray(options)) return null;
-  return options.map((option: unknown) =>
-    isRecord(option)
-      ? JSON.stringify([option.id, option.name, option.color])
-      : JSON.stringify(null),
-  );
+  return options.map((option: unknown) => {
+    if (!isRecord(option)) return JSON.stringify(null);
+    const snapshot = [option.id, option.name, option.color];
+    return JSON.stringify(
+      'description' in option ? [...snapshot, option.description] : snapshot,
+    );
+  });
 };
 
 const projectReplayFieldByName: Readonly<Record<string, ReplayField>> = {

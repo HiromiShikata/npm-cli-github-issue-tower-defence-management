@@ -20,6 +20,19 @@ export const ISSUE_TITLE_CACHE_TTL_MS = 300 * 1000;
 
 export const PULL_REQUEST_STATUS_CACHE_TTL_MS = 30 * 1000;
 
+const projectSettingsReadCountByUrl = new Map<string, number | null>();
+
+export const recordProjectSettingsReadCount = (
+  projectUrl: string,
+  count: number | null,
+): void => {
+  projectSettingsReadCountByUrl.set(projectUrl, count);
+};
+
+export const projectSettingsReadCountOf = (
+  projectUrl: string,
+): number | null | undefined => projectSettingsReadCountByUrl.get(projectUrl);
+
 export type IssueOrPullRequestState = {
   state: string;
   merged: boolean;
@@ -526,12 +539,17 @@ export const handleProjectReadmeConfig = async (
   try {
     const readme = await fetchProjectReadme(binding.project.url, githubToken);
     if (readme === null) {
+      recordProjectSettingsReadCount(binding.project.url, null);
       return {
         statusCode: 200,
         body: { maximumPreparingIssuesCount: null },
       };
     }
     const config = parseProjectReadmeConfig(readme, binding.project.url);
+    recordProjectSettingsReadCount(
+      binding.project.url,
+      config.maximumPreparingIssuesCount ?? null,
+    );
     return {
       statusCode: 200,
       body: {

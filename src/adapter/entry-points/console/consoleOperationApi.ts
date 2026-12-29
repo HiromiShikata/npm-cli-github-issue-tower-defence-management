@@ -48,6 +48,10 @@ import {
   fetchProjectReadme,
   parseProjectReadmeConfig,
 } from '../cli/projectConfig';
+import {
+  projectSettingsReadCountOf,
+  recordProjectSettingsReadCount,
+} from './consoleReadApi';
 import { removeItemFromConsoleLists } from '../handlers/FileSystemConsoleTabsRepository';
 import {
   formatConsoleGeneratedAt,
@@ -152,8 +156,6 @@ export type ConsoleOperationResponse = {
   body: unknown;
   backgroundTask?: Promise<void>;
 };
-
-const projectSettingsReadCountByUrl = new Map<string, number | null>();
 
 const createDefaultProjectSettingsWriteTarget = (
   resolveGithubToken: (owner: string) => string,
@@ -1666,9 +1668,17 @@ const handleReviewImpl = async (
       isReviewCommentSide(body.side)
         ? { line: body.line, side: body.side }
         : null;
-    const pullRequestDetail = await context
-      .resolveIssueRepository(prUrl)
-      .getPullRequestDetail(prUrl);
+    const requestHeadSha = isNonEmptyString(body.headSha) ? body.headSha : null;
+    let pullRequestDetail = null;
+    if (requestHeadSha === null) {
+      try {
+        pullRequestDetail = await context
+          .resolveIssueRepository(prUrl)
+          .getPullRequestDetail(prUrl);
+      } catch (error) {
+        if (!(error instanceof GitHubRateLimitError)) throw error;
+      }
+    }
     const requestChanges = () =>
       context
         .resolveIssueRepository(prUrl)
@@ -1679,9 +1689,10 @@ const handleReviewImpl = async (
           inlineCommentLocation,
         );
     const ownerSeenHeadSha =
-      typeof pullRequestDetail?.headSha === 'string'
+      requestHeadSha ??
+      (typeof pullRequestDetail?.headSha === 'string'
         ? pullRequestDetail.headSha
-        : null;
+        : null);
     await (ownerSeenHeadSha === null
       ? requestChanges()
       : runWithOwnerSeen({ headSha: ownerSeenHeadSha }, requestChanges));
@@ -5462,7 +5473,7 @@ export const handleProjectMaxPreparingUpdate = async (
         ? null
         : (parseProjectReadmeConfig(existingReadme, project.url)
             .maximumPreparingIssuesCount ?? null);
-    projectSettingsReadCountByUrl.set(project.url, seenCount);
+    recordProjectSettingsReadCount(project.url, seenCount);
   } catch (error) {
     if (!(error instanceof GitHubRateLimitError)) {
       return badGateway(
@@ -5471,15 +5482,7 @@ export const handleProjectMaxPreparingUpdate = async (
           : 'failed to update project README',
       );
     }
-    const cachedCount = projectSettingsReadCountByUrl.get(project.url);
-    if (cachedCount === undefined) {
-      return badGateway(
-        error instanceof Error
-          ? error.message
-          : 'failed to update project README',
-      );
-    }
-    seenCount = cachedCount;
+    seenCount = projectSettingsReadCountOf(project.url) ?? null;
   }
   try {
     const target =
@@ -5495,7 +5498,7 @@ export const handleProjectMaxPreparingUpdate = async (
         if (isQueuedRateLimitWriteResult(result)) {
           return { statusCode: 200, body: result };
         }
-        projectSettingsReadCountByUrl.set(project.url, count);
+        recordProjectSettingsReadCount(project.url, count);
         return ok();
       },
     );

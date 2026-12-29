@@ -217,6 +217,7 @@ export const reviewRequest = (
       projectItemId: item.projectItemId,
       commentBody: buildRequestChangesBody(pendingReviewComments),
       expectedStatusName: item.status,
+      ...(headSha === undefined ? {} : { headSha }),
       ...(actionId === undefined ? {} : { actionId }),
       ...(openedToActionMs === undefined ? {} : { openedToActionMs }),
       ...consoleActionRecordBodyFields(actionRecord),
