@@ -5,7 +5,9 @@ import { mock } from 'jest-mock-extended';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { Project } from '../../../domain/entities/Project';
 import { appendConsoleOwnerMove } from '../console/consoleOwnerMoveStore';
-import { CONSOLE_LIST_TAB_NAMES } from '../console/consoleTabNames';
+import { CONSOLE_DONE_TAB_NAMES } from '../console/consoleDoneStore';
+import { CONSOLE_LIST_TAB_NAMES, isRecord } from '../console/consoleTabNames';
+import { readConsoleTabListJson } from './FileSystemConsoleTabsRepository';
 import { writeConsoleLists } from './consoleListsWriter';
 
 const project = mock<Project>({
@@ -58,13 +60,15 @@ describe('writeConsoleLists guards concurrent and stale console list writes', ()
       generatedAt,
     });
 
-  const generatedAtOf = (tab: string): string =>
-    JSON.parse(
-      fs.readFileSync(
-        path.join(outputDirectory, 'example', tab, 'list.json'),
-        'utf8',
-      ),
-    ).generatedAt as string;
+  const generatedAtOf = (tab: string): string => {
+    const list = readConsoleTabListJson(
+      path.join(outputDirectory, 'example', tab, 'list.json'),
+    );
+    if (list === null || typeof list.generatedAt !== 'string') {
+      throw new Error('invalid list');
+    }
+    return list.generatedAt;
+  };
 
   it.each([
     [
@@ -93,16 +97,15 @@ describe('writeConsoleLists guards concurrent and stale console list writes', ()
   it('skips a scheduled-path write when server lists are newer', () => {
     expect(write('2026-01-03T00:00:00Z', 'server-item')).toBe(true);
     expect(write('2026-01-02T00:00:00Z', 'scheduled-item')).toBe(false);
-    const list = JSON.parse(
-      fs.readFileSync(
-        path.join(outputDirectory, 'example', 'queued', 'list.json'),
-        'utf8',
-      ),
-    ) as { generatedAt: string; items: { itemId: string }[] };
-    expect(list.generatedAt).toBe('2026-01-03T00:00:00Z');
-    expect(list.items.map((item) => item.itemId)).not.toContain(
-      'scheduled-item',
+    const list = readConsoleTabListJson(
+      path.join(outputDirectory, 'example', 'queued', 'list.json'),
     );
+    if (list === null || !Array.isArray(list.items))
+      throw new Error('invalid list');
+    expect(list.generatedAt).toBe('2026-01-03T00:00:00Z');
+    expect(
+      list.items.filter(isRecord).map((item) => item.itemId),
+    ).not.toContain('scheduled-item');
   });
 
   it('writes the first lists when no list file exists', () => {
@@ -137,14 +140,19 @@ describe('writeConsoleLists guards concurrent and stale console list writes', ()
     }
     for (const tab of CONSOLE_LIST_TAB_NAMES) {
       const listPath = path.join(outputDirectory, 'example', tab, 'list.json');
-      const parsed = JSON.parse(fs.readFileSync(listPath, 'utf8')) as {
-        generatedAt: string;
-      };
+      const parsed = readConsoleTabListJson(listPath);
+      if (parsed === null || typeof parsed.generatedAt !== 'string') {
+        throw new Error('invalid list');
+      }
       expect([original.get(tab), '2026-01-02T00:00:00Z']).toContain(
         parsed.generatedAt,
       );
       if (tab === 'prs') expect(parsed.generatedAt).toBe(original.get(tab));
-      expect(fs.readdirSync(path.dirname(listPath))).toEqual(['list.json']);
+      expect(fs.readdirSync(path.dirname(listPath)).sort()).toEqual(
+        CONSOLE_DONE_TAB_NAMES.includes(tab)
+          ? ['.done.json', 'list.json']
+          : ['list.json'],
+      );
     }
   });
 
@@ -196,22 +204,22 @@ describe('writeConsoleLists guards concurrent and stale console list writes', ()
       movedAtMs: Date.parse('2026-01-02T00:00:00Z'),
     });
     expect(write('2026-01-01T12:00:00Z', 'moved-item', true)).toBe(true);
-    const filteredPrs = JSON.parse(
-      fs.readFileSync(
-        path.join(outputDirectory, 'example', 'prs', 'list.json'),
-        'utf8',
-      ),
-    ) as { items: { itemId: string }[] };
-    expect(filteredPrs.items.map((item) => item.itemId)).not.toContain(
-      'moved-item',
+    const filteredPrs = readConsoleTabListJson(
+      path.join(outputDirectory, 'example', 'prs', 'list.json'),
     );
+    if (filteredPrs === null || !Array.isArray(filteredPrs.items))
+      throw new Error('invalid list');
+    expect(
+      filteredPrs.items.filter(isRecord).map((item) => item.itemId),
+    ).not.toContain('moved-item');
     expect(write('2026-01-03T00:00:00Z', 'moved-item', true)).toBe(true);
-    const currentPrs = JSON.parse(
-      fs.readFileSync(
-        path.join(outputDirectory, 'example', 'prs', 'list.json'),
-        'utf8',
-      ),
-    ) as { items: { itemId: string }[] };
-    expect(currentPrs.items.map((item) => item.itemId)).toContain('moved-item');
+    const currentPrs = readConsoleTabListJson(
+      path.join(outputDirectory, 'example', 'prs', 'list.json'),
+    );
+    if (currentPrs === null || !Array.isArray(currentPrs.items))
+      throw new Error('invalid list');
+    expect(
+      currentPrs.items.filter(isRecord).map((item) => item.itemId),
+    ).toContain('moved-item');
   });
 });

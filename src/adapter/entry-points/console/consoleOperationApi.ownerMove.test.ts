@@ -275,6 +275,42 @@ describe('console owner move records used by console operations', () => {
     ]);
   });
 
+  it('takes the console list lock before recording an owner move', async () => {
+    const nextProject = project();
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getProjectItemById.mockResolvedValue({
+      itemId: 'locked-item',
+      projectId: nextProject.id,
+      url: 'https://github.com/example-owner/repository/issues/1',
+      isPr: false,
+    });
+    issueRepository.updateStatus.mockResolvedValue(undefined);
+    const lockPath = path.join(
+      outputDirectory,
+      'example',
+      '.console-list-write.lock',
+    );
+    const originalOpenSync = fs.openSync;
+    const openSync = jest.spyOn(fs, 'openSync').mockImplementation(
+      (filePath, flags, mode) => originalOpenSync(filePath, flags, mode),
+    );
+
+    try {
+      await handleTriage(operationContext(issueRepository, nextProject), {
+        pjcode: 'example',
+        action: 'set_status',
+        issueUrl: 'https://github.com/example-owner/repository/issues/1',
+        projectItemId: 'locked-item',
+        statusName: 'Todo',
+      });
+      expect(
+        openSync.mock.calls.some(([filePath]) => String(filePath) === lockPath),
+      ).toBe(true);
+    } finally {
+      openSync.mockRestore();
+    }
+  });
+
   it('prunes records older than 24 hours and tolerates unreadable lines', () => {
     jest.setSystemTime(new Date('2026-01-03T00:00:01Z'));
     const recordPath = path.join(

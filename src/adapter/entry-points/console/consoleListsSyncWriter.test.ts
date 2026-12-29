@@ -9,8 +9,37 @@ import { createConsoleListsSyncWriter } from './consoleListsSyncWriter';
 const project = mock<Project>({
   status: { name: 'Status', fieldId: 'status', statuses: [] },
   story: null,
+  url: 'https://github.com/orgs/example-owner/projects/1',
 });
-const issue = mock<Issue>({ itemId: 'item-1', status: 'Awaiting Workspace' });
+const issue: Issue = {
+  nameWithOwner: 'example-owner/repository',
+  number: 1,
+  title: 'Task',
+  state: 'OPEN',
+  status: 'Awaiting Workspace',
+  story: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  estimationMinutes: null,
+  dependedIssueUrls: [],
+  completionDate50PercentConfidence: null,
+  url: 'https://github.com/example-owner/repository/issues/1',
+  assignees: ['owner'],
+  labels: [],
+  org: 'example-owner',
+  repo: 'repository',
+  body: '',
+  itemId: 'item-1',
+  isPr: false,
+  isInProgress: false,
+  isClosed: false,
+  createdAt: new Date('2026-01-01T00:00:00.000Z'),
+  author: 'owner',
+  closingIssueReferenceUrls: [],
+  plainCrossRepoIssueReferenceUrls: [],
+  agent: null,
+  stateReason: null,
+};
 
 describe('createConsoleListsSyncWriter', () => {
   let outputDirectory: string;

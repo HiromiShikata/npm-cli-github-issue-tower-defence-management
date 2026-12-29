@@ -9,7 +9,7 @@ import { syncStatusLabelsOfProject } from './consoleStatusLabelSync';
 
 const project = mock<Project>({
   id: 'project-id',
-  url: 'https://github.com/example-owner/projects/1',
+  url: 'https://github.com/orgs/example-owner/projects/1',
   status: {
     name: 'Status',
     fieldId: 'status-field',
@@ -20,13 +20,33 @@ const project = mock<Project>({
 });
 
 const issue = (status: string, labels: string[]): Issue => ({
-  ...mock<Issue>(),
+  nameWithOwner: 'example-owner/repository',
+  number: 1,
+  title: 'Task',
+  state: 'OPEN',
   url: 'https://github.com/example-owner/repository/issues/1',
   status,
+  story: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  estimationMinutes: null,
+  dependedIssueUrls: [],
+  completionDate50PercentConfidence: null,
   labels,
   itemId: 'item-1',
+  assignees: ['owner'],
+  org: 'example-owner',
+  repo: 'repository',
+  body: '',
   isClosed: false,
   isPr: false,
+  isInProgress: false,
+  createdAt: new Date('2026-01-01T00:00:00.000Z'),
+  author: 'owner',
+  closingIssueReferenceUrls: [],
+  plainCrossRepoIssueReferenceUrls: [],
+  agent: null,
+  stateReason: null,
 });
 
 describe('syncStatusLabelsOfProject list writing', () => {
