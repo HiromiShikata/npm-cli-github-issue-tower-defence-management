@@ -721,6 +721,71 @@ describe('ProjectIssuesCacheRepository removeIssueByItemId', () => {
   });
 });
 
+describe('ProjectIssuesCacheRepository JSON date restoration', () => {
+  const buildJsonRoundTripCache = (): ProjectIssuesCacheDependencies => {
+    const storedValues = new Map<string, string>();
+    return withInMemoryPendingPatches({
+      getSingle: async (key) => {
+        const storedValue = storedValues.get(key);
+        return storedValue === undefined ? null : JSON.parse(storedValue);
+      },
+      setSingle: async (key, value) => {
+        storedValues.set(key, JSON.stringify(value));
+      },
+      withLock: async (_key, fn) => fn(),
+    });
+  };
+
+  it.each([
+    {
+      name: 'restores an ISO string to a Date',
+      storedNextActionDate: '2027-01-22T00:00:00.000Z',
+      expectedNextActionDate: new Date('2027-01-22T00:00:00.000Z'),
+    },
+    {
+      name: 'keeps a null date as null',
+      storedNextActionDate: null,
+      expectedNextActionDate: null,
+    },
+  ])(
+    '$name when read follows a JSON round trip',
+    async ({ storedNextActionDate, expectedNextActionDate }) => {
+      const cache = buildJsonRoundTripCache();
+      await cache.setSingle(`allIssues-${projectId}`, {
+        lastFetchedAt: '2027-01-01T00:00:00.000Z',
+        lastFullFetchAt: '2027-01-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [
+          {
+            nameWithOwner: 'owner/repo',
+            number: 1,
+            title: 'Cached issue',
+            url: 'https://github.com/owner/repo/issues/1',
+            itemId: 'item-1',
+            nextActionDate: storedNextActionDate,
+            status: 'Todo',
+            labels: [],
+          },
+        ],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: { 'item-1': '2027-01-01T00:00:00.000Z' },
+      });
+
+      const result = await new ProjectIssuesCacheRepository(cache).read(
+        projectId,
+      );
+
+      expect(result?.issues[0].nextActionDate).toEqual(expectedNextActionDate);
+      expect(result?.issues[0].title).toBe('Cached issue');
+      expect(result?.issues[0].status).toBe('Todo');
+      expect(result?.itemUpdatedAtByItemId['item-1']).toBe(
+        '2027-01-01T00:00:00.000Z',
+      );
+    },
+  );
+});
+
 describe('ProjectIssuesCacheRepository concurrent writes on the same on-disk cache file', () => {
   const buildIssueEntry = (itemId: string, url: string): Issue => ({
     nameWithOwner: 'o/r',

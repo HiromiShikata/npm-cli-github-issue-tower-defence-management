@@ -1,6 +1,11 @@
 import type { CachedProjectIssues } from '../../../../../../repositories/ProjectIssuesCacheRepository';
 import type { Project } from '../../../../../../../domain/entities/Project';
 import type { Issue } from '../../../../../../../domain/entities/Issue';
+import {
+  ProjectIssuesCacheRepository,
+  ProjectIssuesCacheDependencies,
+} from '../../../../../../repositories/ProjectIssuesCacheRepository';
+import { withInMemoryPendingPatches } from '../../../../../../repositories/projectIssuesCacheTestHelper';
 import { createLocalStorageCacheConsoleProjectItemSource } from './localStorageCacheConsoleProjectItemSource';
 
 const createIssue = (overrides: Partial<Issue> = {}): Issue => ({
@@ -94,6 +99,47 @@ describe('createLocalStorageCacheConsoleProjectItemSource', () => {
     readSettings: async () => ({}),
     readMaximumPreparingIssuesCount: async () => null,
   };
+
+  it('formats a next action date read from JSON cache data', async () => {
+    const storedValues = new Map<string, string>();
+    const cache: ProjectIssuesCacheDependencies = withInMemoryPendingPatches({
+      getSingle: async (key) => {
+        const storedValue = storedValues.get(key);
+        return storedValue === undefined ? null : JSON.parse(storedValue);
+      },
+      setSingle: async (key, value) => {
+        storedValues.set(key, JSON.stringify(value));
+      },
+      withLock: async (_key, fn) => fn(),
+    });
+    await cache.setSingle('allIssues-project-1', {
+      lastFetchedAt: '2026-12-24T00:00:00.000Z',
+      lastFullFetchAt: '2026-12-24T00:00:00.000Z',
+      project,
+      issues: [
+        {
+          ...createIssue(),
+          nextActionDate: '2027-01-22T00:00:00.000Z',
+        },
+      ],
+      storyIssueUrlByOptionName: {},
+      storyOptions: [],
+      itemUpdatedAtByItemId: { 'item-1': '2026-12-24T00:00:00.000Z' },
+    });
+    const source = createLocalStorageCacheConsoleProjectItemSource({
+      resolveProjectId: async () => 'project-1',
+      projectIssuesCacheReader: {
+        read: (projectId) =>
+          new ProjectIssuesCacheRepository(cache).read(projectId),
+      },
+      settingsReader,
+    });
+
+    await expect(source.readCurrent('UMINO-1')).resolves.toMatchObject({
+      kind: 'found',
+      projectItems: [{ nextActionDate: '2027-01-22' }],
+    });
+  });
 
   it('returns unknownProject without reading when project resolution returns null', async () => {
     const read = jest.fn(async () => cached([], {}));
