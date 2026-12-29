@@ -3309,6 +3309,7 @@ export const handleCreateIssue = async (
 
 export const createConsoleRequestReplayTarget = (
   context: ConsoleOperationContext,
+  options: { createIssueContext?: ConsoleOperationContext } = {},
 ): {
   replayConsoleRequest: (operation: unknown, body: unknown) => Promise<void>;
 } => ({
@@ -3319,9 +3320,19 @@ export const createConsoleRequestReplayTarget = (
     const replayContext: ConsoleOperationContext = {
       ...context,
       deferRateLimitedRequest: undefined,
+      actionOnceClaimed: true,
     };
     if (operation === 'create_issue') {
-      const response = await handleCreateIssue(replayContext, body);
+      const response = await handleCreateIssue(
+        options.createIssueContext === undefined
+          ? replayContext
+          : {
+              ...options.createIssueContext,
+              deferRateLimitedRequest: undefined,
+              actionOnceClaimed: true,
+            },
+        body,
+      );
       if (
         response.statusCode >= 400 ||
         (isRecord(response.body) && response.body.ok === false)

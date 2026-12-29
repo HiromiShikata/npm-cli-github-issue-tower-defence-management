@@ -76,6 +76,7 @@ import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlPr
 import { RestIssueRepository } from '../../repositories/issue/RestIssueRepository';
 import {
   createFileRateLimitWriteQueue,
+  createRateLimitRequestDeferrer,
   createNonOverlappingRunner,
   resendQueuedRateLimitWrites,
   wrapWithRateLimitWriteQueue,
@@ -182,7 +183,13 @@ import {
   PullRequestStatusCache,
 } from '../console/consoleReadApi';
 import { ensureConsoleRunning } from '../console/ensureConsoleRunning';
-import { DEFAULT_WEB_PORT, startWebServer } from '../console/webServer';
+import {
+  DEFAULT_WEB_PORT,
+  createConsoleOperationContext,
+  startWebServer,
+  type StartWebServerOptions,
+} from '../console/webServer';
+import { createConsoleRequestReplayTarget } from '../console/consoleOperationApi';
 import {
   createInTmuxListRefresherBindingsResolver,
   startInTmuxByHumanListRefresher,
@@ -1782,6 +1789,9 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       log: console.log,
       currentExpectedStatusName,
     });
+  const consoleRequestTargetHolder: {
+    current?: () => object;
+  } = {};
   const resolveQueuedWriteTarget = createQueuedWriteTargetResolver({
     resolveProjectTarget: (projectUrl) =>
       rawResolveProjectRepository(projectUrl),
@@ -1794,6 +1804,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       ...CONSOLE_RATE_LIMIT_WRITE_METHODS,
       ...CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
     ],
+    resolveConsoleRequestTarget: () =>
+      consoleRequestTargetHolder.current?.() ?? {},
   });
   const readProjectIssues = async (
     project: Project,
@@ -1852,6 +1864,17 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       (message: string) => console.error(message),
     ),
   );
+  const { resolve: resolveUnqueuedProject } = createConsoleProjectResolver(
+    pjcodeToProjectUrl,
+    createConsoleProjectLoader(
+      rawResolveProjectRepository,
+      (targetProjectUrl: string, targetProjectId: string) =>
+        resolveProjectIssuesCacheRepositoryForPjcode(
+          resolvePjcodeForProjectUrl(targetProjectUrl),
+        ).readProject(targetProjectId),
+      (message: string) => console.error(message),
+    ),
+  );
 
   const uiDistDir = path.join(__dirname, '..', 'console', 'ui-dist');
   const inTmuxDataDir = options.inTmuxDataDir ?? DEFAULT_IN_TMUX_DATA_DIR;
@@ -1886,7 +1909,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   });
   const consoleWebPush = consoleWebPushOptionsFromConfig(config);
 
-  await startWebServer({
+  const webServerOptions: StartWebServerOptions = {
     accessToken,
     previousAccessToken: previousResolution.previous,
     previousAccessTokens: previousListResolution.previous,
@@ -1913,12 +1936,18 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     resolveIssueRepository,
     resolveUnqueuedIssueRepository: rawResolveIssueRepository,
     resolveProject,
+    resolveUnqueuedProject,
     isPjcodeConfigured,
     isRepositoryConfigured: (owner, repository) =>
       resolveProjectName(owner, repository) !== null,
     resolveProjectRepository,
     resolveProjectSettingsRepository,
     resolveUnqueuedProjectRepository: rawResolveProjectRepository,
+    deferRateLimitedRequest: createRateLimitRequestDeferrer({
+      queue: rateLimitWriteQueue,
+      now: () => new Date(),
+      log: console.log,
+    }),
     invalidateProject,
     updateProjectCacheEntry,
     issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(
@@ -1936,7 +1965,22 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     acmeDataDirectory:
       options.acmeDataDirectory ?? path.join(tdpmCacheDirectory(), 'acme'),
     acmeServerUrl: options.acmeServerUrl ?? LETS_ENCRYPT_STAGING_DIRECTORY_URL,
-  });
+  };
+  webServerOptions.resolveConsoleRequestTarget = () => {
+    const queuedContext = createConsoleOperationContext(webServerOptions);
+    if (queuedContext === null) return {};
+    const createContext = createConsoleOperationContext(webServerOptions, {
+      resolveIssueRepository: rawResolveIssueRepository,
+      resolveProjectRepository: rawResolveProjectRepository,
+      resolveProject: resolveUnqueuedProject,
+    });
+    return createConsoleRequestReplayTarget(queuedContext, {
+      createIssueContext: createContext ?? undefined,
+    });
+  };
+  await startWebServer(webServerOptions);
+  consoleRequestTargetHolder.current =
+    webServerOptions.resolveConsoleRequestTarget;
   startConsoleAgentCommentWake({
     projects: consoleAgentCommentWakeProjectsBuild({
       consoleProjects: config.consoleProjects ?? null,

@@ -137,6 +137,7 @@ import {
   handleProjectMaxPreparingUpdate,
   handleReorderStory,
   handleReview,
+  createConsoleRequestReplayTarget,
   handleReviewComment,
   handleSetDependedIssueUrl,
   handleSortStoriesByColor,
@@ -150,6 +151,7 @@ import {
   resumeConsoleElapsedCommentRetries,
   warmConsoleIssueCaches,
 } from './consoleOperationApi';
+import type { RateLimitedConsoleRequest } from '../../repositories/issue/rateLimitWriteQueue';
 import type { ProjectSettingsWriteTarget } from './projectSettingsWriteTarget';
 import { createProjectIssuesCacheRepositoryResolver } from './consoleProjectResolver';
 import {
@@ -678,6 +680,7 @@ export type WebServerOptions = {
   liveSessionCloser?: LiveSessionCloser | null;
   resolveIssueRepository?: ConsoleIssueRepositoryResolver | null;
   resolveUnqueuedIssueRepository?: ConsoleIssueRepositoryResolver | null;
+  resolveUnqueuedProject?: ConsoleProjectResolver | null;
   resolveProject?: ConsoleProjectResolver | null;
   isPjcodeConfigured?: ConsolePjcodeValidator | null;
   isRepositoryConfigured?:
@@ -687,6 +690,8 @@ export type WebServerOptions = {
     project: Project,
   ) => ProjectSettingsWriteTarget;
   resolveUnqueuedProjectRepository?: ConsoleProjectRepositoryResolver | null;
+  deferRateLimitedRequest?: (request: RateLimitedConsoleRequest) => void;
+  resolveConsoleRequestTarget?: () => object;
   invalidateProject?: ((pjcode: string) => void) | null;
   issueAttachmentRepository?: IssueAttachmentRepository | null;
   updateProjectCacheEntry?:
@@ -2016,11 +2021,17 @@ const creationBodyOf = (
   };
 };
 
-const operationContextOf = (
+export const createConsoleOperationContext = (
   options: WebServerOptions,
+  overrides: {
+    resolveIssueRepository?: ConsoleIssueRepositoryResolver | null;
+    resolveProjectRepository?: ConsoleProjectRepositoryResolver | null;
+    resolveProject?: ConsoleProjectResolver | null;
+  } = {},
 ): ConsoleOperationContext | null => {
   const issueRepository = options.issueRepository ?? null;
-  const resolveProject = options.resolveProject ?? null;
+  const resolveProject =
+    overrides.resolveProject ?? options.resolveProject ?? null;
   const isPjcodeConfigured = options.isPjcodeConfigured ?? null;
   if (
     issueRepository === null ||
@@ -2030,20 +2041,24 @@ const operationContextOf = (
     return null;
   }
   const resolveIssueRepository =
-    options.resolveIssueRepository ?? ((): IssueRepository => issueRepository);
+    overrides.resolveIssueRepository ??
+    options.resolveIssueRepository ??
+    ((): IssueRepository => issueRepository);
   const consoleDataOutputDir = options.consoleDataOutputDir;
   const nameWithOwnerByPjcode = buildNameWithOwnerByPjcode(options);
   const workflowOwningPjcode = resolveWorkflowOwningPjcode(
     options,
     nameWithOwnerByPjcode,
   );
+  const resolveProjectRepository =
+    overrides.resolveProjectRepository ?? options.resolveProjectRepository;
   const rebuildConsoleLists =
-    consoleDataOutputDir !== null && options.resolveProjectRepository
+    consoleDataOutputDir !== null && resolveProjectRepository
       ? createConsoleListsRebuilder({
           consoleDataOutputDir,
           consoleProjectConfigDirectory:
             options.dashboardProjectConfigDirectory ?? null,
-          resolveProjectRepository: options.resolveProjectRepository,
+          resolveProjectRepository,
           resolveIssueRepository,
           updateProjectCacheEntry: options.updateProjectCacheEntry ?? null,
         })
@@ -2061,7 +2076,7 @@ const operationContextOf = (
     createdIssueListingDelaysMs: options.createdIssueListingDelaysMs,
     duplicateSweeper: resolveDuplicateSweeper(options),
     issueAttachmentRepository: options.issueAttachmentRepository ?? null,
-    resolveProjectRepository: options.resolveProjectRepository ?? null,
+    resolveProjectRepository: resolveProjectRepository ?? null,
     resolveProjectSettingsRepository: options.resolveProjectSettingsRepository,
     invalidateProject: options.invalidateProject ?? null,
     updateProjectCacheEntry: options.updateProjectCacheEntry ?? null,
@@ -2096,8 +2111,13 @@ const operationContextOf = (
           }
         : null,
     priorAttempt: null,
+    deferRateLimitedRequest: options.deferRateLimitedRequest,
   };
 };
+
+const operationContextOf = (
+  options: WebServerOptions,
+): ConsoleOperationContext | null => createConsoleOperationContext(options);
 
 const adoptedCreationContinuationOf = (
   options: WebServerOptions,
@@ -3687,6 +3707,27 @@ export const startWebServer = async (
     options.attachmentOutbox = new ConsoleAttachmentOutbox({
       directory: path.join(outboxDirectoryParent, 'attachment-outbox'),
     });
+  }
+  const operationContext = createConsoleOperationContext(options);
+  if (
+    operationContext !== null &&
+    options.resolveConsoleRequestTarget === undefined
+  ) {
+    options.resolveConsoleRequestTarget = () =>
+      createConsoleRequestReplayTarget(operationContext, {
+        createIssueContext:
+          options.resolveUnqueuedIssueRepository === undefined ||
+          options.resolveUnqueuedIssueRepository === null
+            ? undefined
+            : (createConsoleOperationContext(options, {
+                resolveIssueRepository: options.resolveUnqueuedIssueRepository,
+                resolveProjectRepository:
+                  options.resolveUnqueuedProjectRepository ??
+                  options.resolveProjectRepository,
+                resolveProject:
+                  options.resolveUnqueuedProject ?? options.resolveProject,
+              }) ?? undefined),
+      });
   }
   const server = createWebServer(options);
   const retryContext = operationContextOf(options);
