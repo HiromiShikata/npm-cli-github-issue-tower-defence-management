@@ -543,6 +543,22 @@ describe('RevertOrphanedPreparationUseCase with fleet launch records', () => {
     expect(harness.hostReadCount.value).toBe(HOSTS.length);
   });
 
+  it('checks the local host even when the worker host list is empty', async () => {
+    const harness = createHarness([]);
+    harness.hostStates.set('local', reachable({ runningIssueUrls: [ISSUE_URL] }));
+
+    await harness.useCase.run({
+      projectUrl: PROJECT_URL,
+      preparationProcessCheckCommand: 'unused-when-fleet-hosts-are-configured',
+      thresholdForAutoReject: 3,
+      awLogStaleThresholdMinutes: STALE_THRESHOLD_MINUTES,
+      workerHosts: [],
+    });
+
+    expect(harness.hostReadCount.value).toBe(1);
+    expect(harness.statusWrites).toEqual([]);
+  });
+
   it('returns a launch whose record host was removed from the host list without counting it', async () => {
     const harness = createHarness([record({ hostName: 'retired-host' })]);
 

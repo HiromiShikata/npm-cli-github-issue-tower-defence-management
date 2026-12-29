@@ -139,4 +139,69 @@ describe('SelectWorkerLaunchHostUseCase', () => {
     expect(selection.launchHost).toBe('remote-b');
     expect(readOrder).toEqual(['remote-b']);
   });
+
+  it('returns the selected host boot ID with the selection', async () => {
+    const { useCase } = buildUseCase({});
+
+    const selection = await useCase.select({
+      localOnly: false,
+      excludedHostNames: [],
+    });
+
+    expect(selection).toEqual({
+      launchHost: 'remote-a',
+      launchHostBootId: 'boot-remote-a',
+      refusals: [],
+    });
+  });
+
+  it('refuses a paused host without reading its state', async () => {
+    const readWorkerHostState = jest.fn(async () => ({ ...HEALTHY }));
+    const useCase = new SelectWorkerLaunchHostUseCase({
+      settings: DEFAULT_WORKER_LAUNCH_SETTINGS,
+      remoteTargets: [remote('remote-a')],
+      localTarget,
+      stateRepository: {
+        readWorkerHostState,
+      } as unknown as WorkerHostStateRepository,
+      nowEpochSeconds: () => NOW,
+      priorityDispatch: false,
+      pauseStore: { pausedHostNames: () => ['remote-a'] },
+    } as unknown as ConstructorParameters<typeof SelectWorkerLaunchHostUseCase>[0]);
+
+    await expect(
+      useCase.select({ localOnly: false, excludedHostNames: [] }),
+    ).resolves.toEqual({
+      launchHost: 'local',
+      refusals: [{ host: 'remote-a', reasons: ['paused'] }],
+    });
+    expect(readWorkerHostState).not.toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'remote-a' }),
+    );
+  });
+
+  it('refuses a remote host whose TDPM version differs from this machine', async () => {
+    const useCase = new SelectWorkerLaunchHostUseCase({
+      settings: DEFAULT_WORKER_LAUNCH_SETTINGS,
+      remoteTargets: [remote('remote-a')],
+      localTarget,
+      stateRepository: {
+        readWorkerHostState: jest.fn(async () => ({
+          ...HEALTHY,
+          tdpmVersion: '2.311.0',
+          bootId: 'boot-remote-a',
+        })),
+      } as unknown as WorkerHostStateRepository,
+      nowEpochSeconds: () => NOW,
+      priorityDispatch: false,
+      tdpmVersion: '2.312.0',
+    } as unknown as ConstructorParameters<typeof SelectWorkerLaunchHostUseCase>[0]);
+
+    await expect(
+      useCase.select({ localOnly: false, excludedHostNames: [] }),
+    ).resolves.toEqual({
+      launchHost: 'local',
+      refusals: [{ host: 'remote-a', reasons: ['tdpmVersion'] }],
+    });
+  });
 });

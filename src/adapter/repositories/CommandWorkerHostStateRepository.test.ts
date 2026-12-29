@@ -10,6 +10,8 @@ const STATE_OUTPUT = [
   'rootAvailableKib=6000000',
   'homeAvailableKib=2000000',
   'runQueueStateLine=1000 0 0 0 0 0 0 0 12 0 0 ok 0 0 0 0',
+  'bootId=boot-a',
+  'tdpmVersion=2.312.0',
 ].join('\n');
 
 const runnerWith = (
@@ -40,6 +42,8 @@ describe('parseWorkerHostStateOutput', () => {
       homeAvailableKib: 2000000,
       runQueueStateLine: '1000 0 0 0 0 0 0 0 12 0 0 ok 0 0 0 0',
       liveSessionCount: null,
+      bootId: 'boot-a',
+      tdpmVersion: '2.312.0',
     });
   });
 
@@ -58,6 +62,14 @@ describe('buildWorkerHostStateScript', () => {
     expect(buildWorkerHostStateScript("/run/it's/cpu.state")).toContain(
       "rq='/run/it'\\''s/cpu.state'",
     );
+  });
+
+  it('reads the host boot ID and installed version in the remote state script', () => {
+    const script = buildWorkerHostStateScript(null);
+
+    expect(script).toContain('bootId=');
+    expect(script).toContain('tdpmVersion=');
+    expect(script).toContain('.local/share/tdpm/current');
   });
 });
 

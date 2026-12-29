@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { loadWorkerLaunchDispatchRepeatIntervalSeconds } from './fleetConfig';
+import { loadWorkerLaunchFleetConfig } from './fleetConfig';
 
 const KEY_LEAF_NAME = 'dispatchRepeatIntervalSeconds';
 
@@ -91,6 +92,16 @@ describe('loadWorkerLaunchDispatchRepeatIntervalSeconds', () => {
 
     expect(outcomes).toEqual(
       cases.map((testCase) => ({ name: testCase.name, ...testCase.expected })),
+    );
+  });
+});
+
+describe('loadWorkerLaunchFleetConfig', () => {
+  it('uses the configured launch record directory for both fleet dependencies', () => {
+    const config = loadWorkerLaunchFleetConfig(null);
+
+    expect(config.workerLaunchRecordDirectoryPath).toBe(
+      expect.stringContaining('worker-launches'),
     );
   });
 });
