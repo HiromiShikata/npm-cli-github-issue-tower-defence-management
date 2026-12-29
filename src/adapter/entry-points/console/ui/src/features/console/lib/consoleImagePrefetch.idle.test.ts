@@ -49,3 +49,50 @@ describe('createImagePrefetcher whenIdle', () => {
     await expect(prefetcher.whenIdle()).resolves.toBeUndefined();
   });
 });
+
+describe('shared console image prefetcher whenIdle during a network retry', () => {
+  const IMAGE_NETWORK_RETRY_BASE_MS = 1000;
+  const originalFetch = global.fetch;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('stays busy until an image that failed with a network error has been retried', async () => {
+    jest.resetModules();
+    const { sharedConsoleImagePrefetcher } =
+      require('./consoleImagePrefetch') as typeof import('./consoleImagePrefetch');
+    const fetchMock = jest
+      .fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce({ ok: true, blob: async () => new Blob() });
+    global.fetch = fetchMock;
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    sharedConsoleImagePrefetcher.enqueue('https://github.com/o/r/issues/1', [
+      '![image](https://github.com/user-attachments/assets/idle-retry)',
+    ]);
+    let idle = false;
+    void sharedConsoleImagePrefetcher.whenIdle().then(() => {
+      idle = true;
+    });
+
+    await jest.advanceTimersByTimeAsync(0);
+    await flushMicrotasks();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(sharedConsoleImagePrefetcher.isIdle()).toBe(false);
+    expect(idle).toBe(false);
+
+    await jest.advanceTimersByTimeAsync(IMAGE_NETWORK_RETRY_BASE_MS);
+    await flushMicrotasks();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sharedConsoleImagePrefetcher.isIdle()).toBe(true);
+    expect(idle).toBe(true);
+  });
+});
