@@ -3319,12 +3319,20 @@ export const ConsolePage = () => {
           dependedIssueUrls: parseDependedIssueUrlsInput(dependedIssueUrl),
         },
         { dependedIssueUrls: item.dependedIssueUrls },
-        () => operations.replaceDependedIssueUrl(item, dependedIssueUrl),
-        () => ({
+        (actionId) =>
+          operations.replaceDependedIssueUrl(
+            item,
+            dependedIssueUrl,
+            undefined,
+            undefined,
+            actionId,
+          ),
+        (actionId) => ({
           ...buildSetDependedIssueUrlOfflinePayload(
             pjcode ?? '',
             item,
             dependedIssueUrl,
+            actionId,
           ),
         }),
       ),
