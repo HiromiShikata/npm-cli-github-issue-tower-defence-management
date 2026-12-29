@@ -77,9 +77,7 @@ const createdTask: CandidateTask = {
   title: 'Created task',
 };
 
-const declineRoutingCases: Array<
-  [string, CandidateTask[], CandidateTask[]]
-> = [
+const declineRoutingCases: Array<[string, CandidateTask[], CandidateTask[]]> = [
   ['no matching task', [], []],
   ['only a closed matching task', [], [unrelatedTask]],
   ['matching daily record task', [digestTask], [digestTask]],
@@ -132,7 +130,11 @@ const runBatch = async (
     ReturnType<InboundWorkNeedGateRepository['judge']>,
     Parameters<InboundWorkNeedGateRepository['judge']>
   >(async () => ({
-    text: JSON.stringify({ workNeeded: true, duty: 'sample', reason: 'sample' }),
+    text: JSON.stringify({
+      workNeeded: true,
+      duty: 'sample',
+      reason: 'sample',
+    }),
     inputTokens: 1,
     outputTokens: 1,
     latencyMs: 0,
@@ -189,7 +191,10 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
           },
         },
       ],
-      { candidates: [unrelatedTask, matchingTask], recordingTasks: [matchingTask] },
+      {
+        candidates: [unrelatedTask, matchingTask],
+        recordingTasks: [matchingTask],
+      },
     );
 
     expect(fakes.triage).not.toHaveBeenCalled();
@@ -204,15 +209,23 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
   it.each(declineRoutingCases)(
     'creates one task when there is %s',
     async (_caseName, candidates, recordingTasks) => {
-    const fakes = await runBatch(
-      [{ message: declineMessage(), judgement: { messageId: declineMessage().messageId, category: 'record' } }],
-      { candidates, recordingTasks, digest: digestTask },
-    );
+      const fakes = await runBatch(
+        [
+          {
+            message: declineMessage(),
+            judgement: {
+              messageId: declineMessage().messageId,
+              category: 'record',
+            },
+          },
+        ],
+        { candidates, recordingTasks, digest: digestTask },
+      );
 
-    expect(fakes.triage).not.toHaveBeenCalled();
-    expect(fakes.gate).not.toHaveBeenCalled();
-    expect(fakes.createTask).toHaveBeenCalledTimes(1);
-    expect(fakes.commentOnTask).not.toHaveBeenCalled();
+      expect(fakes.triage).not.toHaveBeenCalled();
+      expect(fakes.gate).not.toHaveBeenCalled();
+      expect(fakes.createTask).toHaveBeenCalledTimes(1);
+      expect(fakes.commentOnTask).not.toHaveBeenCalled();
     },
   );
 
@@ -223,8 +236,14 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
       'second@example.com',
     );
     const fakes = await runBatch([
-      { message: first, judgement: { messageId: first.messageId, category: 'record' } },
-      { message: second, judgement: { messageId: second.messageId, category: 'record' } },
+      {
+        message: first,
+        judgement: { messageId: first.messageId, category: 'record' },
+      },
+      {
+        message: second,
+        judgement: { messageId: second.messageId, category: 'record' },
+      },
     ]);
 
     expect(fakes.triage).not.toHaveBeenCalled();
@@ -249,13 +268,18 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
     });
     const besideDecline = await runBatch(
       [
-        { message: declineMessage(), judgement: { messageId: 'unused', category: 'record' } },
+        {
+          message: declineMessage(),
+          judgement: { messageId: 'unused', category: 'record' },
+        },
         { message: normal, judgement },
       ],
       { candidates: [digestTask], digest: digestTask },
     );
 
-    expect(besideDecline.triage).toHaveBeenCalledWith(alone.triage.mock.calls[0][0]);
+    expect(besideDecline.triage).toHaveBeenCalledWith(
+      alone.triage.mock.calls[0][0],
+    );
     expect(besideDecline.commentOnTask).toHaveBeenCalledWith(
       digestTask.issueUrl,
       expect.any(String),
@@ -265,7 +289,15 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
 
   it('delivers a decline when triage throws', async () => {
     const fakes = await runBatch(
-      [{ message: declineMessage(), judgement: { messageId: declineMessage().messageId, category: 'record' } }],
+      [
+        {
+          message: declineMessage(),
+          judgement: {
+            messageId: declineMessage().messageId,
+            category: 'record',
+          },
+        },
+      ],
       { triageError: new Error('triage failed') },
     );
 
@@ -279,15 +311,28 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
     const processed = new Set<string>();
     const message = declineMessage();
     const createTask = jest
-      .fn<ReturnType<InboundTaskRepository['createTask']>, Parameters<InboundTaskRepository['createTask']>>()
+      .fn<
+        ReturnType<InboundTaskRepository['createTask']>,
+        Parameters<InboundTaskRepository['createTask']>
+      >()
       .mockRejectedValueOnce(new Error('create failed'))
       .mockResolvedValueOnce(createdTask);
     const first = await runBatch(
-      [{ message, judgement: { messageId: message.messageId, category: 'record' } }],
+      [
+        {
+          message,
+          judgement: { messageId: message.messageId, category: 'record' },
+        },
+      ],
       { processed, createTask },
     );
     const second = await runBatch(
-      [{ message, judgement: { messageId: message.messageId, category: 'record' } }],
+      [
+        {
+          message,
+          judgement: { messageId: message.messageId, category: 'record' },
+        },
+      ],
       { processed, createTask },
     );
 
@@ -303,7 +348,12 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
   it('does nothing for a processed decline read again', async () => {
     const message = declineMessage();
     const fakes = await runBatch(
-      [{ message, judgement: { messageId: message.messageId, category: 'record' } }],
+      [
+        {
+          message,
+          judgement: { messageId: message.messageId, category: 'record' },
+        },
+      ],
       { processed: new Set([`gmail:${message.messageId}`]) },
     );
 

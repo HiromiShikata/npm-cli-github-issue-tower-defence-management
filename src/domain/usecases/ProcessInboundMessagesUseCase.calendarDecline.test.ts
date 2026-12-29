@@ -237,10 +237,7 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
     expect(fakes.result.outcomes[0]?.outcome).toBe('taskCreated');
   });
 
-  it.each([
-    ['record'],
-    ['action'],
-  ] as const)(
+  it.each([['record'], ['action']] as const)(
     'creates a task instead of using an ordinary candidate for a %s decline judgement',
     async (category) => {
       const fakes = await run({
