@@ -23,33 +23,34 @@ const option = (id: string, name: string): FieldOption => ({
   description: '',
 });
 
-const projectOf = (): Project =>
-  ({
-    id: 'project-1',
-    url: 'https://github.com/users/example-org/projects/1',
-    databaseId: 1,
-    name: 'Test Project',
-    status: {
-      name: 'Status',
-      fieldId: 'status-field-id',
-      statuses: [
-        option(AWAITING_WORKSPACE_OPTION_ID, AWAITING_WORKSPACE_STATUS_NAME),
-        option('todo-id', TODO_STATUS_NAME),
-        option('awaiting-owner-id', AWAITING_OWNER_STATUS_NAME),
-        option('quality-id', AWAITING_QUALITY_CHECK_STATUS_NAME),
-        option('in-tmux-id', IN_TMUX_STATUS_NAME),
-      ],
-    },
-    nextActionDate: { name: 'Next Action Date', fieldId: 'date-field-id' },
-    nextActionHour: {
-      name: 'Next Action Hour',
-      fieldId: 'hour-field-id',
-      options: [],
-    },
-    story: null,
-    remainingEstimationMinutes: null,
-    dependedIssueUrlSeparatedByComma: null,
-  }) as unknown as Project;
+const projectOf = (): Project => ({
+  id: 'project-1',
+  url: 'https://github.com/users/example-org/projects/1',
+  databaseId: 1,
+  name: 'Test Project',
+  status: {
+    name: 'Status',
+    fieldId: 'status-field-id',
+    statuses: [
+      option(AWAITING_WORKSPACE_OPTION_ID, AWAITING_WORKSPACE_STATUS_NAME),
+      option('todo-id', TODO_STATUS_NAME),
+      option('awaiting-owner-id', AWAITING_OWNER_STATUS_NAME),
+      option('quality-id', AWAITING_QUALITY_CHECK_STATUS_NAME),
+      option('in-tmux-id', IN_TMUX_STATUS_NAME),
+    ],
+  },
+  nextActionDate: { name: 'Next Action Date', fieldId: 'date-field-id' },
+  nextActionHour: {
+    name: 'Next Action Hour',
+    fieldId: 'hour-field-id',
+    options: [],
+  },
+  story: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
+});
 
 const issueOf = (overrides: Partial<Issue> = {}): Issue => ({
   nameWithOwner: 'example-org/example-repo',
@@ -136,7 +137,7 @@ const fakeIssueRepositoryOf = (issue: Issue | null): FakeIssueRepository => {
 
 const useCaseOf = (fake: FakeIssueRepository) =>
   new InboundMessageStatusWakeUseCase({
-    issueRepository: fake as never,
+    issueRepository: fake,
     projectOf: async () => projectOf(),
     ownerSenderIds: [OWNER_ADDRESS],
     ownMailboxDomains: [FLEET_DOMAIN],
@@ -312,16 +313,16 @@ describe('InboundMessageStatusWakeUseCase', () => {
     expect(fake.updateStatus).toHaveBeenCalledTimes(1);
   });
 
-  test('a failing Status write surfaces as a rejection', async () => {
+  test('a failing Status write stays pending and does not reject', async () => {
     const fake = fakeIssueRepositoryOf(issueOf());
     fake.updateStatusError = new Error('GitHub refused the Status write');
-    await expect(
-      useCaseOf(fake).run({
-        issueUrl: ISSUE_URL,
-        message: messageOf(),
-        personToUs: true,
-      }),
-    ).rejects.toThrow('GitHub refused the Status write');
+    const result = await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf(),
+      personToUs: true,
+    });
+    expect(result).toEqual({ kind: 'pending' });
+    expect(fake.updateStatus).toHaveBeenCalledTimes(1);
   });
 
   test('an issue missing from the project is skipped', async () => {

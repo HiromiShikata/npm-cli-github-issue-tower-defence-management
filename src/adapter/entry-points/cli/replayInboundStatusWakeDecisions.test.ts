@@ -45,7 +45,7 @@ describe('replayInboundStatusWakeDecisionLines', () => {
         line({ messageId: 'c', senderAddress: 'owner@owner-domain.test' }),
       ].join('\n'),
       config,
-    ).map((text) => JSON.parse(text));
+    ).map((text): unknown => JSON.parse(text));
     expect(out).toEqual([
       { messageId: 'a', decision: 'wake', reason: null },
       { messageId: 'b', decision: 'skip', reason: 'notHumanCounterparty' },
@@ -57,7 +57,7 @@ describe('replayInboundStatusWakeDecisionLines', () => {
     const out = replayInboundStatusWakeDecisionLines(
       `\n${line({ messageId: 'd', status: 'In Tmux by human' })}\n\n`,
       config,
-    ).map((text) => JSON.parse(text));
+    ).map((text): unknown => JSON.parse(text));
     expect(out).toEqual([
       { messageId: 'd', decision: 'skip', reason: 'statusNotTarget' },
     ]);

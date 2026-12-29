@@ -822,8 +822,6 @@ export class ProcessInboundMessagesUseCase {
               latencyMs += run.latencyMs ?? 0;
               const parsed = parseInboundWorkNeedGateReply(run.text);
               if (!parsed.ok) throw new Error(parsed.error);
-              if (parsed.judgement.writtenByPerson === null)
-                throw new Error('gate reply has no usable writtenByPerson');
               gateRun = {
                 ...run,
                 inputTokens,
@@ -831,10 +829,11 @@ export class ProcessInboundMessagesUseCase {
                 latencyMs,
               };
               gateJudgement = parsed.judgement;
-              this.personToUsByMessage.set(
-                message,
-                parsed.judgement.writtenByPerson,
-              );
+              if (parsed.judgement.writtenByPerson !== undefined)
+                this.personToUsByMessage.set(
+                  message,
+                  parsed.judgement.writtenByPerson,
+                );
             } catch (error) {
               gateError = error;
             }

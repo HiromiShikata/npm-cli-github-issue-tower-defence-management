@@ -168,7 +168,8 @@ describe('humanCounterpartyVerdictOf', () => {
     {
       name: 'a calendar RSVP notice is not human',
       message: {
-        subject: 'Accepted: Quarterly Planning Sync',
+        subject:
+          'Accepted: Quarterly Planning Sync @ Tue Dec 29, 2026 10:00 - 11:00 (GMT+09:00) (Example Zone)',
         senderAddress: 'calendar-notification@google.com',
       },
       expected: { kind: 'notHuman', reason: 'calendarNotice' },

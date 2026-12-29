@@ -21,14 +21,14 @@ export type InboundWorkNeedGateJudgement =
       workNeeded: true;
       duty: string;
       reason: string;
-      writtenByPerson: boolean | null;
+      writtenByPerson?: boolean;
     }
   | {
       workNeeded: false;
       duty: string;
       reason: string;
       category: 'record' | 'ignore';
-      writtenByPerson: boolean | null;
+      writtenByPerson?: boolean;
     };
 
 export type InboundWorkNeedGateReply =
@@ -88,8 +88,8 @@ export const parseInboundWorkNeedGateReply = (
       return { ok: false, error: 'gate reply has invalid fields' };
     const writtenByPerson =
       typeof parsed.writtenByPerson === 'boolean'
-        ? parsed.writtenByPerson
-        : null;
+        ? { writtenByPerson: parsed.writtenByPerson }
+        : {};
     if (parsed.workNeeded === false) {
       if (parsed.category !== 'record' && parsed.category !== 'ignore')
         return { ok: false, error: 'gate reply has invalid category' };
@@ -100,7 +100,7 @@ export const parseInboundWorkNeedGateReply = (
           duty: parsed.duty,
           reason: parsed.reason,
           category: parsed.category,
-          writtenByPerson,
+          ...writtenByPerson,
         },
       };
     }
@@ -110,7 +110,7 @@ export const parseInboundWorkNeedGateReply = (
         workNeeded: true,
         duty: parsed.duty,
         reason: parsed.reason,
-        writtenByPerson,
+        ...writtenByPerson,
       },
     };
   } catch {

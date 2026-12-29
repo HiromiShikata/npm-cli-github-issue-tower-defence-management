@@ -109,7 +109,7 @@ export const isBulkByHeadersOf = (params: {
 };
 
 const isFleetOrOwnerSender = (input: HumanCounterpartyInput): boolean => {
-  const { message, ownerSenderIds, ownMailboxDomains } = input;
+  const { message, ownMailboxDomains } = input;
   const ownDomains = ownMailboxDomains.map((domain) => domain.toLowerCase());
   return (
     message.isSentByMailbox ||
