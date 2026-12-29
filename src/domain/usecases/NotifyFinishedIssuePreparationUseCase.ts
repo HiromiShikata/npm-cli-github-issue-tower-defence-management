@@ -600,7 +600,6 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           lastAgentReport,
-          comments,
         ))
       ) {
         return;
@@ -820,7 +819,6 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           lastAgentReport,
-          comments,
         ))
       ) {
         return;
@@ -875,7 +873,6 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           lastAgentReport,
-          comments,
         ))
       ) {
         return;
@@ -976,7 +973,6 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
-          comments,
         ))
       ) {
         return;
@@ -1039,7 +1035,6 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
-          comments,
         ))
       ) {
         return;
@@ -1095,7 +1090,6 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
-          comments,
         ))
       ) {
         return;
@@ -1366,7 +1360,6 @@ export class NotifyFinishedIssuePreparationUseCase {
     statusAtRunStart: string | null,
     isTrustedAuthor: TrustedAuthorCheck,
     decisionReport: Comment | null,
-    decisionComments: Comment[],
   ): Promise<boolean> => {
     const decision = await resolveAwaitingOwnerWrite({
       issue,

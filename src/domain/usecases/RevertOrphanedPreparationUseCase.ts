@@ -47,6 +47,7 @@ const ORPHANED_PREPARATION_REJECTION_DETAIL = 'ORPHANED_PREPARATION';
 type OrphanedPreparationOutcome =
   | 'advanceToQualityCheck'
   | 'advanceClosedIssueToQualityCheck'
+  | 'advanceClosedIssueToQualityCheckWithoutComments'
   | 'advanceToWorkspace'
   | 'reject'
   | 'returnCiFailingPullRequestToWorkspace'
@@ -269,6 +270,14 @@ export class RevertOrphanedPreparationUseCase {
           ) {
             continue;
           }
+        }
+        if (outcome === 'advanceClosedIssueToQualityCheckWithoutComments') {
+          await this.issueRepository.updateStatus(
+            project,
+            issue,
+            advanceToQualityCheckStatusOptionId,
+          );
+          continue;
         }
         if (outcome === 'advanceClosedIssueToQualityCheck') {
           if (awaitingOwnerStatusOption) {
@@ -573,7 +582,7 @@ export class RevertOrphanedPreparationUseCase {
           error,
         );
         return {
-          outcome: 'advanceClosedIssueToQualityCheck',
+          outcome: 'advanceClosedIssueToQualityCheckWithoutComments',
           comments: [],
           latestReopenedAt: null,
         };
