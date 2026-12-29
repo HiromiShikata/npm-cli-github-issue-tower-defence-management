@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify';
+import { imageSourceOf } from './ProjectItemMediaSource';
 
 const SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:/i;
 const SAFE_LINK_PATTERN = /^(https?:|mailto:)/i;
@@ -43,12 +44,34 @@ const installHooks = (): void => {
   });
 };
 
-export const sanitizeProjectItemHtml = (html: string): string => {
+export const sanitizeProjectItemHtml = (
+  html: string,
+  itemUrl?: string | null,
+): string => {
   installHooks();
-  return DOMPurify.sanitize(html, {
+  const sanitized = DOMPurify.sanitize(html, {
     FORBID_TAGS: ['style'],
     FORBID_ATTR: ['style'],
   });
+  if (itemUrl === undefined) return sanitized;
+  const template = document.createElement('template');
+  template.innerHTML = sanitized;
+  for (const image of template.content.querySelectorAll('img')) {
+    const source = image.getAttribute('src');
+    if (source === null) continue;
+    const imageSource = imageSourceOf(source, itemUrl);
+    if (imageSource !== null) {
+      image.setAttribute('src', imageSource);
+      continue;
+    }
+    const link = document.createElement('a');
+    link.href = source;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = image.getAttribute('alt') || source;
+    image.replaceWith(link);
+  }
+  return template.innerHTML;
 };
 
 export const sanitizeProjectItemSvg = (svg: string): string => {

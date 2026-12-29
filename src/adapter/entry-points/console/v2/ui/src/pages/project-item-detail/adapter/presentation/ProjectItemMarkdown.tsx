@@ -97,7 +97,7 @@ const lineNodes = (
       nodes.push(
         <ProjectItemSanitizedHtml
           className="console-markdown-inline-html"
-          html={sanitizeProjectItemHtml(token)}
+          html={sanitizeProjectItemHtml(token, references.itemUrl)}
           key={key}
           tagName="span"
         />,
@@ -604,7 +604,7 @@ const markdown = (
       blocks.push(
         <ProjectItemSanitizedHtml
           className="console-markdown-html"
-          html={sanitizeProjectItemHtml(html.join('\n'))}
+          html={sanitizeProjectItemHtml(html.join('\n'), references.itemUrl)}
           key={`html-${index}`}
         />,
       );

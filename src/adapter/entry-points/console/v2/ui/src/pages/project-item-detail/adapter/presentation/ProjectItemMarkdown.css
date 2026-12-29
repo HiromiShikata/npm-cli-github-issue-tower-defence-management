@@ -47,6 +47,10 @@
   max-width: 100%;
   height: auto;
 }
+.console-markdown svg {
+  max-width: 100%;
+  height: auto;
+}
 .console-mermaid-enlarge {
   margin-top: 4px;
   padding: 2px 8px;
