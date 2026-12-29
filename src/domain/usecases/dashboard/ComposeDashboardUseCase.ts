@@ -50,9 +50,9 @@ export type ComposeDashboardMachineStatus = {
 };
 
 export type ComposeDashboardRunqueue = {
-  epochSeconds: number;
-  minPerCpu: number;
-  avgPerCpu: number;
+  epochSeconds?: number;
+  minPerCpu?: number;
+  avgPerCpu?: number;
 };
 
 export type ComposeDashboardRemoteMachine = {
@@ -319,10 +319,12 @@ export const formatMachineStatusLines = (
           queueDrainTimeMs >= RUNQUEUE_YELLOW_DRAIN_MS));
     const statusDot = red ? '🔴' : yellow ? '🟡' : '🟢';
     const paddedName = padEndByCodePoint(name, nameWidth);
-    const formattedValues = values.slice(0, 9)
+    const formattedValues = values
+      .slice(0, 9)
       .map((value, index) => {
         const width = index >= 3 && index <= 5 ? 3 : 2;
-        if (index === 6 && typeof value === 'number') value = Math.min(value, 9);
+        if (index === 6 && typeof value === 'number')
+          value = Math.min(value, 9);
         const text =
           typeof value === 'string'
             ? padStart(value, width)
@@ -330,8 +332,8 @@ export const formatMachineStatusLines = (
         return ` ${text}`;
       })
       .join('');
-    const workerCpu = values[9] as number | null;
-    const toolCalls = values[10] as number | null;
+    const workerCpu = typeof values[9] === 'number' ? values[9] : null;
+    const toolCalls = typeof values[10] === 'number' ? values[10] : null;
     const workerCpuCell = ` ${workerCpu === null ? '?' : String(Math.min(Math.max(roundHalfToEven(workerCpu), 0), 99)).padStart(2)}`;
     const toolCallCell = ` ${toolCalls === null ? '?' : `${Math.min(Math.floor(toolCalls / 1000 + 0.5), 99)}K`.padStart(3)}`;
     return `${statusDot}${paddedName}${formattedValues}${workerCpuCell}${toolCallCell}`;
@@ -340,14 +342,25 @@ export const formatMachineStatusLines = (
     machineStatus?.disks?.find((disk) => disk.title === 'S')?.pct ?? null;
   const freshRunqueue = (
     status: ComposeDashboardMachineStatus | ComposeDashboardRemoteMachine,
-  ): ComposeDashboardRunqueue | null => {
+  ): Required<ComposeDashboardRunqueue> | null => {
     const runqueue: ComposeDashboardRunqueue | null = status.runqueue ?? null;
     const capturedAtMs: number | null = status.capturedAtMs ?? null;
-    if (runqueue === null || capturedAtMs === null) return null;
+    if (
+      runqueue === null ||
+      capturedAtMs === null ||
+      runqueue.epochSeconds === undefined ||
+      runqueue.minPerCpu === undefined ||
+      runqueue.avgPerCpu === undefined
+    )
+      return null;
     return capturedAtMs - runqueue.epochSeconds * 1000 >
       RUNQUEUE_STALENESS_LIMIT_MS
       ? null
-      : runqueue;
+      : {
+          epochSeconds: runqueue.epochSeconds,
+          minPerCpu: runqueue.minPerCpu,
+          avgPerCpu: runqueue.avgPerCpu,
+        };
   };
   const mainRunqueue =
     machineStatus === null ? null : freshRunqueue(machineStatus);
@@ -370,10 +383,12 @@ export const formatMachineStatusLines = (
     formatRow(rowNames[0], mainValues, machineStatus === null),
   ];
   for (const [index, remote] of remoteRows.entries()) {
+    const capturedAtMs: number | null = remote.capturedAtMs ?? null;
     lines.push(
       formatRow(
         rowNames[index + 1],
-        remote.reachable || (remote.capturedAtMs !== null && composedAtMs - remote.capturedAtMs <= 600000)
+        remote.reachable ||
+          (capturedAtMs !== null && composedAtMs - capturedAtMs <= 600000)
           ? [
               remote.memPct,
               remote.diskPct,
@@ -386,7 +401,8 @@ export const formatMachineStatusLines = (
               remote.toolCallCount60m ?? null,
             ]
           : [null, null, null, null, null, null, '-', '-', '-', null, null],
-        !remote.reachable && (remote.capturedAtMs === null || composedAtMs - remote.capturedAtMs > 600000),
+        !remote.reachable &&
+          (capturedAtMs === null || composedAtMs - capturedAtMs > 600000),
       ),
     );
   }
@@ -406,8 +422,10 @@ export const formatAggrTotalLines = (
   if (aggregateLine !== null && sessionTotalLine !== null) {
     return [aggregateLine, formatTokenSectionHeaderLine()];
   }
-  if (aggregateLine !== null) return [aggregateLine, formatTokenSectionHeaderLine()];
-  if (sessionTotalLine !== null) return ['', sessionTotalLine, formatTokenSectionHeaderLine()];
+  if (aggregateLine !== null)
+    return [aggregateLine, formatTokenSectionHeaderLine()];
+  if (sessionTotalLine !== null)
+    return ['', sessionTotalLine, formatTokenSectionHeaderLine()];
   return [''];
 };
 
@@ -812,7 +830,10 @@ export class ComposeDashboardUseCase {
       sortedTokens,
       runningCodexWorkerCount,
     );
-    const aggrTotalLines = formatAggrTotalLines(aggregateLine, sessionTotalLine);
+    const aggrTotalLines = formatAggrTotalLines(
+      aggregateLine,
+      sessionTotalLine,
+    );
     const codexLines = formatCodexSevenDayWindowLines(
       input.codexSevenDayWindows ?? null,
       {

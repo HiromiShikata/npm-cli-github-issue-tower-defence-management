@@ -621,19 +621,26 @@ export const buildComposeDashboardInput = (
   );
   const tokenStatusFile = readTokenStatusFile(options.dashboardDataDir);
   const toolState = readToolCallState(options.dashboardDataDir);
-  const toolStateFresh = toolState !== null && nowMs - Date.parse(toolState.capturedAt) <= 600000;
+  const toolStateFresh =
+    toolState !== null && nowMs - Date.parse(toolState.capturedAt) <= 600000;
   const toolCounts = (hostname: string | null | undefined): number | null =>
     !toolStateFresh || hostname == null
       ? null
-      : countToolCallsInWindow(toolState.toolCallTimesMsByHostname[hostname] ?? [], nowMs);
+      : countToolCallsInWindow(
+          toolState.toolCallTimesMsByHostname[hostname] ?? [],
+          nowMs,
+        );
   const machineStatus = readMachineStatus(options.dashboardDataDir);
   const remoteMachines = readRemoteMachineStatus(options.dashboardDataDir);
-  if (machineStatus) machineStatus.toolCallCount60m = toolCounts(machineStatus.hostname);
-  if (machineStatus) machineStatus.workerCpuPct = machineStatus.workerCpuPct ?? null;
-  const countedRemoteMachines = remoteMachines?.map((machine) => ({
-    ...machine,
-    toolCallCount60m: toolCounts(machine.hostname),
-  })) ?? null;
+  if (machineStatus)
+    machineStatus.toolCallCount60m = toolCounts(machineStatus.hostname);
+  if (machineStatus)
+    machineStatus.workerCpuPct = machineStatus.workerCpuPct ?? null;
+  const countedRemoteMachines =
+    remoteMachines?.map((machine) => ({
+      ...machine,
+      toolCallCount60m: toolCounts(machine.hostname),
+    })) ?? null;
   const codexSevenDayWindowFiles = readCodexSevenDayWindowFiles(
     options.dashboardDataDir,
   );

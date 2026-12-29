@@ -41,8 +41,8 @@ export type MachineStatusFile = {
   configuredName?: string | null;
   runqueue?: ReturnType<typeof parseCpuRunqueueStateLine>;
   ioPressureSome60?: number | null;
-  workerCpuPct: number | null;
-  workerCpuSample: WorkerCpuUsageSample | null;
+  workerCpuPct?: number | null;
+  workerCpuSample?: WorkerCpuUsageSample | null;
 };
 
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
@@ -79,11 +79,19 @@ const readWorkerCpuSample = (filePath: string): WorkerCpuUsageSample | null => {
   try {
     const value: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
     if (typeof value !== 'object' || value === null) return null;
-    const sample = (value as Record<string, unknown>).workerCpuSample;
+    if (!isRecord(value)) return null;
+    const sample = value.workerCpuSample;
     if (typeof sample !== 'object' || sample === null) return null;
-    const data = sample as Record<string, unknown>;
-    return typeof data.userUsec === 'number' && typeof data.capturedAtMs === 'number' && typeof data.logicalCpuCount === 'number'
-      ? { userUsec: data.userUsec, capturedAtMs: data.capturedAtMs, logicalCpuCount: data.logicalCpuCount }
+    if (!isRecord(sample)) return null;
+    const data = sample;
+    return typeof data.userUsec === 'number' &&
+      typeof data.capturedAtMs === 'number' &&
+      typeof data.logicalCpuCount === 'number'
+      ? {
+          userUsec: data.userUsec,
+          capturedAtMs: data.capturedAtMs,
+          logicalCpuCount: data.logicalCpuCount,
+        }
       : null;
   } catch {
     return null;
@@ -116,11 +124,14 @@ export const writeMachineStatus = async (
     hostMetricsRepository.readIoPressureText() ?? '',
   );
   const now = params.now ?? new Date();
-  const workerCpu = generateWorkerCpuUsage(readWorkerCpuSample(machineStatusPath), {
-    userUsec: hostMetricsRepository.readWorkerCpuUserUsec(),
-    capturedAtMs: now.getTime(),
-    logicalCpuCount: hostMetricsRepository.readLogicalCpuCount(),
-  });
+  const workerCpu = generateWorkerCpuUsage(
+    readWorkerCpuSample(machineStatusPath),
+    {
+      userUsec: hostMetricsRepository.readWorkerCpuUserUsec(),
+      capturedAtMs: now.getTime(),
+      logicalCpuCount: hostMetricsRepository.readLogicalCpuCount(),
+    },
+  );
 
   const configuredDisks = params.disks ?? [];
   const disks: MachineStatusDisk[] = configuredDisks.map((disk) => ({

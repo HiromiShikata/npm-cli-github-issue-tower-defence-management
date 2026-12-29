@@ -245,7 +245,9 @@ export class ProcHostMetricsRepository {
 
   readWorkerCpuUserUsec = (): number | null => {
     try {
-      const uid = process.getuid();
+      const getuid = process.getuid;
+      if (typeof getuid !== 'function') return null;
+      const uid = getuid();
       return parseWorkerCpuUserUsec(
         fs.readFileSync(
           `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service/aiagents.slice/cpu.stat`,

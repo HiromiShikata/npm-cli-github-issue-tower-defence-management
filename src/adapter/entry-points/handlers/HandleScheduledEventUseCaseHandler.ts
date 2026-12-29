@@ -846,7 +846,9 @@ export class HandleScheduledEventUseCaseHandler {
           reportError: (message) => console.error(message),
         });
       } catch (error) {
-        console.error(`Failed to write tool call counts: ${error instanceof Error ? error.message : String(error)}`);
+        console.error(
+          `Failed to write tool call counts: ${error instanceof Error ? error.message : String(error)}`,
+        );
       }
 
       try {

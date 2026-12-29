@@ -39,7 +39,8 @@ export const generateWorkerCpuUsage = (
   if (current.userUsec < previous.userUsec) return { percent: null, sample };
   const elapsedSeconds = (current.capturedAtMs - previous.capturedAtMs) / 1000;
   const percent =
-    ((current.userUsec - previous.userUsec) / 1e6 /
+    ((current.userUsec - previous.userUsec) /
+      1e6 /
       (elapsedSeconds * current.logicalCpuCount)) *
     100;
   return { percent, sample };
