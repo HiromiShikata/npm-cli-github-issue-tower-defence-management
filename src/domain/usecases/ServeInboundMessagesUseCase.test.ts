@@ -3547,7 +3547,10 @@ describe('ServeInboundMessagesUseCase', () => {
       triageUsages: [],
     };
     const { deps, acked } = dependencies({
-      processMessages: { execute: jest.fn().mockResolvedValue(rateLimited) },
+      processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
+        execute: jest.fn().mockResolvedValue(rateLimited),
+      },
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
@@ -3607,7 +3610,10 @@ describe('ServeInboundMessagesUseCase', () => {
       triageUsages: [],
     };
     const { deps } = dependencies({
-      processMessages: { execute: jest.fn().mockResolvedValue(rateLimited) },
+      processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
+        execute: jest.fn().mockResolvedValue(rateLimited),
+      },
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
@@ -3663,7 +3669,10 @@ describe('ServeInboundMessagesUseCase', () => {
       triageUsages: [],
     };
     const { deps } = dependencies({
-      processMessages: { execute: jest.fn().mockResolvedValue(rateLimited) },
+      processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
+        execute: jest.fn().mockResolvedValue(rateLimited),
+      },
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
@@ -5174,7 +5183,10 @@ describe('ServeInboundMessagesUseCase', () => {
           },
         );
         const { deps, acked } = dependencies({
-          processMessages: { execute },
+          processMessages: {
+            isProcessed: jest.fn().mockResolvedValue(false),
+            execute,
+          },
           gmailApi: {
             ...dependencies().deps.gmailApi,
             getMessage: jest.fn(async (messageId: string) =>
@@ -5928,6 +5940,7 @@ describe('ServeInboundMessagesUseCase', () => {
   });
   describe('search rate limit', () => {
     const rateLimitedOutcome = (resetAtEpochSeconds: number | null) => ({
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn().mockResolvedValue({
         outcomes: [
           {
