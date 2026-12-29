@@ -1,0 +1,137 @@
+import fs from 'fs';
+import YAML from 'yaml';
+import { isRecord } from '../../../domain/usecases/isRecord';
+import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
+import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueRepository';
+import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlProjectItemRepository';
+import { RestIssueRepository } from '../../repositories/issue/RestIssueRepository';
+import { GitHubIssueCommentRepository } from '../../repositories/GitHubIssueCommentRepository';
+import { GitHubRecentCommentListingRepository } from '../../repositories/GitHubRecentCommentListingRepository';
+import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
+import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
+import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
+import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
+import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
+import { SystemDateRepository } from '../../repositories/SystemDateRepository';
+import { ConsoleAgentCommentWakeProject } from '../handlers/consoleAgentCommentWake';
+import { consoleListsProjectConfigPath } from './consoleListsProjectSettings';
+import { loadConfigFile } from './projectConfig';
+
+type WakeProjectSettings =
+  { kind: 'disabled' } | { kind: 'enabled'; allowedIssueAuthors: string[] };
+
+const wakeProjectSettingsRead = (
+  configFilePath: string,
+): WakeProjectSettings => {
+  const parsed: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf-8'));
+  if (isRecord(parsed) && parsed.disabled) return { kind: 'disabled' };
+  const allowedIssueAuthors = (
+    loadConfigFile(configFilePath).allowedIssueAuthors ?? ''
+  )
+    .split(',')
+    .map((author) => author.trim())
+    .filter(Boolean);
+  if (allowedIssueAuthors.length === 0)
+    throw new Error(`allowedIssueAuthors is not set in ${configFilePath}`);
+  return { kind: 'enabled', allowedIssueAuthors };
+};
+
+const wakeProjectBuild = (params: {
+  projectName: string;
+  projectUrl: string;
+  token: string;
+  allowedIssueAuthors: string[];
+  localStorageRepository: LocalStorageRepository;
+  logError: (message: string) => void;
+}): ConsoleAgentCommentWakeProject => {
+  const { projectName, projectUrl, token, localStorageRepository } = params;
+  const cache = new LocalStorageCacheRepository(
+    localStorageRepository,
+    projectCacheDirectory(projectName),
+  );
+  const repositoryParams = [localStorageRepository, token] as const;
+  const projectRepository = new GraphqlProjectRepository(
+    ...repositoryParams,
+    cache,
+  );
+  const issueRepository = new ApiV3CheerioRestIssueRepository(
+    new ApiV3IssueRepository(...repositoryParams),
+    new RestIssueRepository(...repositoryParams),
+    new GraphqlProjectItemRepository(...repositoryParams),
+    cache,
+    projectRepository,
+    new SystemDateRepository(),
+    ...repositoryParams,
+  );
+  const boardCacheRepository = new ProjectIssuesCacheRepository(cache);
+  let resolvedProjectId: string | null = null;
+  let isMissingBoardCacheLogged = false;
+  return {
+    projectName,
+    readBoard: async () => {
+      if (resolvedProjectId === null) {
+        resolvedProjectId =
+          await projectRepository.findProjectIdByUrl(projectUrl);
+        if (resolvedProjectId === null)
+          throw new Error(`project not found: ${projectUrl}`);
+      }
+      const cached = await boardCacheRepository.read(resolvedProjectId);
+      if (cached === null) {
+        if (!isMissingBoardCacheLogged)
+          params.logError(
+            `[${projectName}] agent comment wake check waits for the board cache of ${projectUrl}`,
+          );
+        isMissingBoardCacheLogged = true;
+        return null;
+      }
+      isMissingBoardCacheLogged = false;
+      return { project: cached.project, issues: cached.issues };
+    },
+    listRecentComments: new GitHubRecentCommentListingRepository(token)
+      .listRecentComments,
+    allowedIssueAuthors: params.allowedIssueAuthors,
+    issueRepository,
+    issueCommentRepository: new GitHubIssueCommentRepository(token, cache),
+  };
+};
+
+export const consoleAgentCommentWakeProjectsBuild = (params: {
+  consoleProjects: Record<string, string> | null;
+  consoleGithubTokens: Record<string, string> | null;
+  consoleProjectConfigDirectory: string | null;
+  defaultToken: string;
+  localStorageRepository: LocalStorageRepository;
+  logError: (message: string) => void;
+}): ConsoleAgentCommentWakeProject[] =>
+  Object.entries(params.consoleProjects ?? {}).flatMap(
+    ([projectName, projectUrl]) => {
+      try {
+        if (params.consoleProjectConfigDirectory === null)
+          throw new Error('consoleProjectConfigDirectory is not set');
+        const settings = wakeProjectSettingsRead(
+          consoleListsProjectConfigPath(
+            params.consoleProjectConfigDirectory,
+            projectName,
+          ),
+        );
+        if (settings.kind === 'disabled') return [];
+        return [
+          wakeProjectBuild({
+            projectName,
+            projectUrl,
+            token:
+              params.consoleGithubTokens?.[projectName]?.trim() ||
+              params.defaultToken,
+            allowedIssueAuthors: settings.allowedIssueAuthors,
+            localStorageRepository: params.localStorageRepository,
+            logError: params.logError,
+          }),
+        ];
+      } catch (error) {
+        params.logError(
+          `[${projectName}] agent comment wake check is not started: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return [];
+      }
+    },
+  );

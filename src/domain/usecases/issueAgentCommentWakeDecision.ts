@@ -2,7 +2,6 @@ import { Comment } from '../entities/Comment';
 import { Issue } from '../entities/Issue';
 import { isConsoleElapsedTimeCommentBody } from './consoleElapsedTimeComment';
 import { isAgentComment, TrustedAuthorCheck } from './isAgentComment';
-import { extractAgentNameFromReportBody } from './isAgentReportBody';
 import { isTdpmNotificationCommentBody } from './isTdpmNotificationCommentBody';
 import { isOwnerAnswerComment } from './isOwnerAnswerComment';
 
@@ -29,15 +28,10 @@ const isOwnerActionComment = (
 
 const isWakeTriggerComment = (
   comment: Comment,
-  issue: Issue,
   isTrustedAuthor: TrustedAuthorCheck,
 ): boolean =>
   isAgentComment(comment, isTrustedAuthor) &&
-  !isTdpmNotificationCommentBody(comment.content) &&
-  !(
-    issue.agent !== null &&
-    extractAgentNameFromReportBody(comment.content) === issue.agent
-  );
+  !isTdpmNotificationCommentBody(comment.content);
 
 const latestOwnerActionTimeMsOf = (
   comments: Comment[],
@@ -76,7 +70,7 @@ export const agentCommentWakeDecisionOf = (params: {
     .filter(
       (comment) =>
         comment.createdAt.getTime() > thresholdMs &&
-        isWakeTriggerComment(comment, issue, isTrustedAuthor),
+        isWakeTriggerComment(comment, isTrustedAuthor),
     )
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
   if (triggeringComment === undefined) {

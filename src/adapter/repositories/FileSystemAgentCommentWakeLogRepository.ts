@@ -1,6 +1,12 @@
 import * as path from 'path';
-import { AgentCommentWakeLogRepository } from '../../domain/usecases/adapter-interfaces/AgentCommentWakeLogRepository';
-import { AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS } from '../../domain/usecases/agentCommentWakeRateLimit';
+import {
+  AgentCommentWakeClaim,
+  AgentCommentWakeLogRepository,
+} from '../../domain/usecases/adapter-interfaces/AgentCommentWakeLogRepository';
+import {
+  AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS,
+  isAgentCommentWakeRateLimited,
+} from '../../domain/usecases/agentCommentWakeRateLimit';
 import { withInboundStateFileLock } from './inboundStateFileLock';
 import {
   readJsonFileOrNull,
@@ -8,7 +14,17 @@ import {
 } from './inboundStateJsonFile';
 import { tdpmCacheDirectory } from './localStorageCacheDirectory';
 
-type WakeLogFile = { wakes: Record<string, number[]> };
+type AgentCommentWake = { commentKey: string; atMs: number };
+
+type WakeLogFile = { wakes: Record<string, AgentCommentWake[]> };
+
+const isAgentCommentWake = (value: unknown): value is AgentCommentWake =>
+  typeof value === 'object' &&
+  value !== null &&
+  'commentKey' in value &&
+  typeof value.commentKey === 'string' &&
+  'atMs' in value &&
+  typeof value.atMs === 'number';
 
 const isWakeLogFile = (value: unknown): value is WakeLogFile =>
   typeof value === 'object' &&
@@ -18,8 +34,7 @@ const isWakeLogFile = (value: unknown): value is WakeLogFile =>
   value.wakes !== null &&
   !Array.isArray(value.wakes) &&
   Object.values(value.wakes).every(
-    (times) =>
-      Array.isArray(times) && times.every((time) => typeof time === 'number'),
+    (wakes) => Array.isArray(wakes) && wakes.every(isAgentCommentWake),
   );
 
 export const defaultAgentCommentWakeLogFilePath = (): string =>
@@ -30,7 +45,7 @@ export class FileSystemAgentCommentWakeLogRepository implements AgentCommentWake
     private readonly filePath: string = defaultAgentCommentWakeLogFilePath(),
   ) {}
 
-  private readWakes = async (): Promise<Record<string, number[]>> => {
+  private readWakes = async (): Promise<Record<string, AgentCommentWake[]>> => {
     const value = await readJsonFileOrNull(this.filePath);
     if (value === null) return {};
     if (!isWakeLogFile(value))
@@ -40,25 +55,53 @@ export class FileSystemAgentCommentWakeLogRepository implements AgentCommentWake
     return value.wakes;
   };
 
-  recentWakeTimesMs = async (
-    issueUrl: string,
-    sinceMs: number,
-  ): Promise<number[]> => {
-    const wakes = await this.readWakes();
-    return (wakes[issueUrl] ?? []).filter((time) => time >= sinceMs);
-  };
+  claimWake = async (params: {
+    issueUrl: string;
+    commentKey: string;
+    atMs: number;
+  }): Promise<AgentCommentWakeClaim> =>
+    withInboundStateFileLock(
+      this.filePath,
+      async (): Promise<AgentCommentWakeClaim> => {
+        const { issueUrl, commentKey, atMs } = params;
+        const cutoffMs = atMs - AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS;
+        const kept: Record<string, AgentCommentWake[]> = {};
+        for (const [url, wakes] of Object.entries(await this.readWakes())) {
+          const recent = wakes.filter((wake) => wake.atMs >= cutoffMs);
+          if (recent.length > 0) kept[url] = recent;
+        }
+        const issueWakes = kept[issueUrl] ?? [];
+        if (issueWakes.some((wake) => wake.commentKey === commentKey))
+          return { kind: 'alreadyClaimed' };
+        const wakeTimesMs = issueWakes.map((wake) => wake.atMs);
+        if (isAgentCommentWakeRateLimited(wakeTimesMs, atMs))
+          return {
+            kind: 'rateLimited',
+            retryAtMs:
+              Math.min(...wakeTimesMs) +
+              AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS +
+              1,
+          };
+        kept[issueUrl] = [...issueWakes, { commentKey, atMs }];
+        await writeJsonFileAtomically(this.filePath, { wakes: kept });
+        return { kind: 'claimed' };
+      },
+    );
 
-  recordWake = async (issueUrl: string, atMs: number): Promise<void> => {
+  releaseWake = async (params: {
+    issueUrl: string;
+    commentKey: string;
+  }): Promise<void> => {
     await withInboundStateFileLock(this.filePath, async () => {
       const wakes = await this.readWakes();
-      const cutoffMs = atMs - AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS;
-      const kept: Record<string, number[]> = {};
-      for (const [url, times] of Object.entries(wakes)) {
-        const recent = times.filter((time) => time >= cutoffMs);
-        if (recent.length > 0) kept[url] = recent;
-      }
-      kept[issueUrl] = [...(kept[issueUrl] ?? []), atMs];
-      await writeJsonFileAtomically(this.filePath, { wakes: kept });
+      await writeJsonFileAtomically(this.filePath, {
+        wakes: {
+          ...wakes,
+          [params.issueUrl]: (wakes[params.issueUrl] ?? []).filter(
+            (wake) => wake.commentKey !== params.commentKey,
+          ),
+        },
+      });
     });
   };
 }

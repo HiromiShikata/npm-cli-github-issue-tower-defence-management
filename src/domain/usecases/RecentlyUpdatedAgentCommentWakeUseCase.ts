@@ -34,7 +34,10 @@ const messageOf = (error: unknown): string =>
 
 export class RecentlyUpdatedAgentCommentWakeUseCase {
   private readonly watermarkMsByRepository = new Map<string, number>();
-  private readonly pendingIssueUrls = new Set<string>();
+  private readonly retryNotBeforeMsByPendingIssueUrl = new Map<
+    string,
+    number
+  >();
 
   constructor(
     readonly dependencies: {
@@ -73,8 +76,10 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
     const board = await readBoard();
     if (board === null) return;
     const startedMs = nowMs();
-    const issueUrls = new Set<string>(this.pendingIssueUrls);
-    this.pendingIssueUrls.clear();
+    const issueUrls = new Set<string>();
+    for (const [url, notBeforeMs] of this.retryNotBeforeMsByPendingIssueUrl) {
+      if (notBeforeMs <= startedMs) issueUrls.add(url);
+    }
     for (const repository of waitingRepositoriesOf(board)) {
       const sinceMs =
         (this.watermarkMsByRepository.get(repository) ??
@@ -94,6 +99,12 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
           issueUrls.add(comment.issueUrl);
       }
     }
+    for (const url of issueUrls) {
+      this.retryNotBeforeMsByPendingIssueUrl.delete(url);
+    }
+    for (const url of this.retryNotBeforeMsByPendingIssueUrl.keys()) {
+      issueUrls.delete(url);
+    }
     try {
       const issues: Issue[] = [];
       for (const url of issueUrls) {
@@ -106,13 +117,13 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
           logError(
             `reading ${url} for an agent comment wake failed: ${messageOf(error)}`,
           );
-          this.pendingIssueUrls.add(url);
+          this.retryNotBeforeMsByPendingIssueUrl.set(url, startedMs);
           continue;
         }
         if (issue !== null) issues.push(issue);
       }
       if (issues.length === 0) return;
-      await new IssueAgentCommentWakeUseCase({
+      const { rateLimited } = await new IssueAgentCommentWakeUseCase({
         issueRepository,
         issueCommentRepository,
         wakeLog: this.dependencies.wakeLog,
@@ -122,8 +133,13 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
         issues,
         allowedIssueAuthors: this.dependencies.allowedIssueAuthors,
       });
+      for (const { issueUrl, retryAtMs } of rateLimited) {
+        this.retryNotBeforeMsByPendingIssueUrl.set(issueUrl, retryAtMs);
+      }
     } catch (error) {
-      for (const url of issueUrls) this.pendingIssueUrls.add(url);
+      for (const url of issueUrls) {
+        this.retryNotBeforeMsByPendingIssueUrl.set(url, startedMs);
+      }
       throw error;
     }
   };

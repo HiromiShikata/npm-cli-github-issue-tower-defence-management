@@ -18,10 +18,6 @@ import {
 } from './issueAgentCommentWakeDecision';
 import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
 import { AgentCommentWakeLogRepository } from './adapter-interfaces/AgentCommentWakeLogRepository';
-import {
-  AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS,
-  isAgentCommentWakeRateLimited,
-} from './agentCommentWakeRateLimit';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 
 export const agentCommentWakeTargetStatusNamesOf = (
@@ -58,6 +54,11 @@ const alreadyWokenByTrigger = (
       comment.content.split('\n').includes(`- ${triggeringCommentUrl}`),
   );
 
+export type RateLimitedAgentCommentWake = {
+  issueUrl: string;
+  retryAtMs: number;
+};
+
 export class IssueAgentCommentWakeUseCase {
   constructor(
     readonly dependencies: {
@@ -81,8 +82,9 @@ export class IssueAgentCommentWakeUseCase {
     project: Project;
     issues: Issue[];
     allowedIssueAuthors?: string[] | null;
-  }): Promise<void> => {
+  }): Promise<{ rateLimited: RateLimitedAgentCommentWake[] }> => {
     const { project, allowedIssueAuthors } = params;
+    const rateLimited: RateLimitedAgentCommentWake[] = [];
     const awaitingWorkspaceStatusOption = project.status.statuses.find(
       (statusOption) => statusOption.name === AWAITING_WORKSPACE_STATUS_NAME,
     );
@@ -90,10 +92,10 @@ export class IssueAgentCommentWakeUseCase {
       console.error(
         `IssueAgentCommentWakeUseCase: status option '${AWAITING_WORKSPACE_STATUS_NAME}' not found in project ${project.url}.`,
       );
-      return;
+      return { rateLimited };
     }
     if (!allowedIssueAuthors || allowedIssueAuthors.length === 0) {
-      return;
+      return { rateLimited };
     }
     const isTrustedAuthor: TrustedAuthorCheck = (author) =>
       isAuthorAuthorizedForAutoStatusCheck(author, allowedIssueAuthors);
@@ -131,58 +133,67 @@ export class IssueAgentCommentWakeUseCase {
         });
         if (staleness.type !== 'current') continue;
         const liveIssue = staleness.liveIssue;
-        const wakeLog = this.dependencies.wakeLog;
-        const wakeAtMs = (this.dependencies.nowMs ?? Date.now)();
-        if (wakeLog) {
-          const recentWakeTimesMs = await wakeLog.recentWakeTimesMs(
-            liveIssue.url,
-            wakeAtMs - AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS,
-          );
-          if (isAgentCommentWakeRateLimited(recentWakeTimesMs, wakeAtMs)) {
-            console.warn(
-              `IssueAgentCommentWakeUseCase: ${liveIssue.url} already woke twice within the last hour, not waking it again.`,
-            );
-            continue;
-          }
-        }
-
         const triggeringCommentUrl = commentUrlOf(
           liveIssue,
           decision.triggeringComment,
         );
-        if (!alreadyWokenByTrigger(comments, triggeringCommentUrl)) {
-          await this.dependencies.issueCommentRepository.createComment(
-            liveIssue,
-            wakeReasonCommentBody(triggeringCommentUrl),
-          );
+        const wakeLog = this.dependencies.wakeLog;
+        const wakeClaimKey = {
+          issueUrl: liveIssue.url,
+          commentKey: triggeringCommentUrl,
+        };
+        if (wakeLog) {
+          const claim = await wakeLog.claimWake({
+            ...wakeClaimKey,
+            atMs: (this.dependencies.nowMs ?? Date.now)(),
+          });
+          if (claim.kind === 'alreadyClaimed') continue;
+          if (claim.kind === 'rateLimited') {
+            console.warn(
+              `IssueAgentCommentWakeUseCase: ${liveIssue.url} already woke twice within the last hour, not waking it again before ${new Date(claim.retryAtMs).toISOString()}.`,
+            );
+            rateLimited.push({
+              issueUrl: liveIssue.url,
+              retryAtMs: claim.retryAtMs,
+            });
+            continue;
+          }
         }
-        if (
-          liveIssue.nextActionDate !== null &&
-          project.nextActionDate !== null
-        ) {
-          await this.dependencies.issueRepository.clearProjectField(
-            project,
-            project.nextActionDate.fieldId,
-            liveIssue,
-          );
-        }
-        if (
-          liveIssue.nextActionHour !== null &&
-          project.nextActionHour !== null
-        ) {
-          await this.dependencies.issueRepository.clearProjectField(
-            project,
-            project.nextActionHour.fieldId,
-            liveIssue,
-          );
-        }
+
         try {
+          if (!alreadyWokenByTrigger(comments, triggeringCommentUrl)) {
+            await this.dependencies.issueCommentRepository.createComment(
+              liveIssue,
+              wakeReasonCommentBody(triggeringCommentUrl),
+            );
+          }
+          if (
+            liveIssue.nextActionDate !== null &&
+            project.nextActionDate !== null
+          ) {
+            await this.dependencies.issueRepository.clearProjectField(
+              project,
+              project.nextActionDate.fieldId,
+              liveIssue,
+            );
+          }
+          if (
+            liveIssue.nextActionHour !== null &&
+            project.nextActionHour !== null
+          ) {
+            await this.dependencies.issueRepository.clearProjectField(
+              project,
+              project.nextActionHour.fieldId,
+              liveIssue,
+            );
+          }
           await this.dependencies.issueRepository.updateStatus(
             project,
             liveIssue,
             awaitingWorkspaceStatusOption.id,
           );
         } catch (error) {
+          if (wakeLog) await wakeLog.releaseWake(wakeClaimKey);
           if (error instanceof StaleProjectItemError) {
             console.warn(
               `IssueAgentCommentWakeUseCase: project item no longer exists in GitHub, skipping. issueUrl: ${issue.url} itemId: ${error.itemId}`,
@@ -191,7 +202,6 @@ export class IssueAgentCommentWakeUseCase {
           }
           throw error;
         }
-        if (wakeLog) await wakeLog.recordWake(liveIssue.url, wakeAtMs);
       } catch (error) {
         failures.push({ issueUrl: issue.url, error });
       }
@@ -206,5 +216,6 @@ export class IssueAgentCommentWakeUseCase {
         `IssueAgentCommentWakeUseCase: failed to wake ${failures.length} issue(s) on an agent comment: ${failureDescriptions.join(', ')}`,
       );
     }
+    return { rateLimited };
   };
 }

@@ -1,4 +1,13 @@
+export type AgentCommentWakeClaim =
+  | { kind: 'claimed' }
+  | { kind: 'alreadyClaimed' }
+  | { kind: 'rateLimited'; retryAtMs: number };
+
 export interface AgentCommentWakeLogRepository {
-  recentWakeTimesMs(issueUrl: string, sinceMs: number): Promise<number[]>;
-  recordWake(issueUrl: string, atMs: number): Promise<void>;
+  claimWake(params: {
+    issueUrl: string;
+    commentKey: string;
+    atMs: number;
+  }): Promise<AgentCommentWakeClaim>;
+  releaseWake(params: { issueUrl: string; commentKey: string }): Promise<void>;
 }
