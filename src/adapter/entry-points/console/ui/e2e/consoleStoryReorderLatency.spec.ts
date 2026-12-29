@@ -464,19 +464,22 @@ test('presses during post-reload prefetch stay under the phone CPU budget', asyn
   try {
     await page.addInitScript(() => {
       const state = window as unknown as {
-        reloadScanLongTasks: Array<{ startTime: number; duration: number }>;
         scanClicks: number[];
+        reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
       };
-      state.reloadScanLongTasks = [];
       state.scanClicks = [];
-      new PerformanceObserver((list) => {
-        state.reloadScanLongTasks.push(
-          ...list.getEntries().map((entry) => ({
-            startTime: entry.startTime,
-            duration: entry.duration,
-          })),
-        );
-      }).observe({ type: 'longtask', buffered: true });
+      state.reloadScanCacheReadUrls = [];
+      const originalMatch = Cache.prototype.match;
+      Cache.prototype.match = function (...args) {
+        state.reloadScanCacheReadUrls.push({
+          url: new URL(
+            args[0] instanceof Request ? args[0].url : String(args[0]),
+            location.href,
+          ).href,
+          time: performance.now(),
+        });
+        return originalMatch.apply(this, args);
+      };
       document.addEventListener(
         'click',
         (event) => state.scanClicks.push(event.timeStamp),
@@ -501,8 +504,12 @@ test('presses during post-reload prefetch stay under the phone CPU budget', asyn
     await page.locator('.console-tab', { hasText: 'Stories' }).click();
     await expect(page.locator('.console-story-list-row')).toHaveCount(65);
     await page.evaluate(() => {
-      const state = window as unknown as { scanClicks: number[] };
+      const state = window as unknown as {
+        scanClicks: number[];
+        reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
+      };
       state.scanClicks.length = 0;
+      state.reloadScanCacheReadUrls.length = 0;
     });
     await installPressMeasurement(page);
     const measurements: StoryReorderMeasurement[] = [];
@@ -518,17 +525,22 @@ test('presses during post-reload prefetch stay under the phone CPU budget', asyn
     }
     const scanWindow = await page.evaluate(() => {
       const state = window as unknown as {
-        reloadScanLongTasks: Array<{ startTime: number; duration: number }>;
         scanClicks: number[];
+        reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
       };
-      const scanStart = Math.min(
-        ...state.reloadScanLongTasks.map((task) => task.startTime),
+      const scanCacheReads = state.reloadScanCacheReadUrls.filter(
+        ({ url }) =>
+          url.includes('/api/itembody') || url.includes('/api/comments'),
       );
-      const scanEnd = Math.max(
-        ...state.reloadScanLongTasks.map(
-          (task) => task.startTime + task.duration,
+      expect(scanCacheReads.length).toBeGreaterThan(0);
+      expect(
+        scanCacheReads.every(
+          ({ url }) =>
+            url.includes('/api/itembody') || url.includes('/api/comments'),
         ),
-      );
+      ).toBe(true);
+      const scanStart = Math.min(...scanCacheReads.map(({ time }) => time));
+      const scanEnd = Math.max(...scanCacheReads.map(({ time }) => time));
       return state.scanClicks.filter(
         (time) => time >= scanStart && time <= scanEnd,
       ).length;

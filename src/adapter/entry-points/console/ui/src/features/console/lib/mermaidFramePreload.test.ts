@@ -20,7 +20,10 @@ describe('preloadMermaidFrame', () => {
     jest.restoreAllMocks();
   });
 
-  it('loads the Mermaid frame once in the same isolated sandbox the diagrams use', () => {
+  it('does not load or mount the Mermaid frame during background preload', () => {
+    const loadDocument = jest
+      .spyOn(mermaidFrameDocumentLoader, 'loadMermaidFrameDocument')
+      .mockResolvedValue('<html></html>');
     const scheduled: { callback: () => void; delayMs: number }[] = [];
     preloadMermaidFrame({
       document,
@@ -34,12 +37,9 @@ describe('preloadMermaidFrame', () => {
 
     scheduled[0].callback();
 
-    const frames = findPreloadFrames();
-    expect(frames).toHaveLength(1);
-    expect(frames[0].getAttribute('src')).toBe(MERMAID_FRAME_SOURCE);
-    expect(frames[0].getAttribute('sandbox')).toBe('allow-scripts');
-    expect(frames[0].hidden).toBe(true);
-    expect(frames[0].getAttribute('aria-hidden')).toBe('true');
+    expect(findPreloadFrames()).toHaveLength(0);
+    expect(loadDocument).not.toHaveBeenCalled();
+    expect(document.querySelectorAll('iframe')).toHaveLength(0);
   });
 
   it('does nothing while the device is offline', () => {
@@ -49,6 +49,26 @@ describe('preloadMermaidFrame', () => {
       schedule: (callback) => callback(),
     });
 
+    expect(findPreloadFrames()).toHaveLength(0);
+  });
+
+  it('does not build or mount a frame while a Mermaid diagram is mounted', () => {
+    const scheduled: { callback: () => void; delayMs: number }[] = [];
+    const diagram = document.createElement('div');
+    diagram.className = 'console-mermaid';
+    document.body.appendChild(diagram);
+
+    preloadMermaidFrame({
+      document,
+      isOnline: () => true,
+      schedule: (callback, delayMs) => scheduled.push({ callback, delayMs }),
+    });
+
+    scheduled[0].callback();
+
+    expect(findPreloadFrames()).toHaveLength(0);
+
+    diagram.remove();
     expect(findPreloadFrames()).toHaveLength(0);
   });
 
@@ -78,6 +98,8 @@ describe('preloadMermaidFrame', () => {
     scheduled[1].callback();
 
     expect(loadDocument).toHaveBeenCalledTimes(2);
-    expect(findPreloadFrames()).toHaveLength(1);
+    const frames = findPreloadFrames();
+    expect(frames).toHaveLength(1);
+    expect(frames[0].getAttribute('src')).toBe(MERMAID_FRAME_SOURCE);
   });
 });

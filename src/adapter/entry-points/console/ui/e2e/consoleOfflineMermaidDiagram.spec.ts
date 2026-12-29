@@ -44,50 +44,21 @@ test('keeps the Mermaid frame ready for offline use once the console was opened 
 }) => {
   const harness = await startConsoleE2eHarness({ itemBody: MERMAID_BODY });
   try {
-    const frameScript = page.waitForResponse((response) =>
-      response.url().includes('/assets/mermaid-frame.js?v='),
-    );
     await page.goto(harness.appRootUrl);
-    const script = await frameScript;
-    expect(script.headers()['cache-control']).toBe(
-      'public, max-age=31536000, immutable',
-    );
-    const frameDocumentUrl = await page.evaluate(
-      () =>
-        document.querySelector<HTMLIFrameElement>(
-          'iframe[title="Mermaid frame preload"]',
-        )?.src ?? '',
-    );
-    expect(frameDocumentUrl).toContain('/mermaid-frame.html?v=');
+    await openDetailWithDiagrams(page);
+    await expect(
+      page.frameLocator('iframe[title="Mermaid diagram"]').locator('svg'),
+    ).toBeVisible();
 
     await context.setOffline(true);
-    const rendered = await page.evaluate(
-      (source) =>
-        new Promise<string>((resolve) => {
-          const frame = document.createElement('iframe');
-          frame.setAttribute('sandbox', 'allow-scripts');
-          window.addEventListener('message', (event) => {
-            if (event.source === frame.contentWindow) {
-              resolve(String((event.data as { type?: string }).type));
-            }
-          });
-          frame.addEventListener('load', () =>
-            frame.contentWindow?.postMessage(
-              {
-                type: 'render',
-                requestId: 1,
-                code: 'graph TD; A-->B;',
-                fillWidth: false,
-              },
-              '*',
-            ),
-          );
-          frame.src = source;
-          document.body.appendChild(frame);
-        }),
-      frameDocumentUrl,
-    );
-    expect(rendered).toBe('size');
+    await page.reload();
+    await openDetailWithDiagrams(page);
+    await expect(
+      page.frameLocator('iframe[title="Mermaid diagram"]').locator('svg'),
+    ).toBeVisible();
+    await expect(
+      page.getByText('Mermaid render error', { exact: false }),
+    ).toHaveCount(0);
   } finally {
     await context.setOffline(false);
     await harness.stop();

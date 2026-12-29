@@ -89,7 +89,7 @@ test('stores every image of 1,324 production-sized tasks within the 10-minute wi
         },
         {
           timeout: Math.max(0, storeDeadlineMs - Date.now()),
-          intervals: [1000],
+          intervals: [250],
         },
       )
       .toBe(imageUrls.length);
