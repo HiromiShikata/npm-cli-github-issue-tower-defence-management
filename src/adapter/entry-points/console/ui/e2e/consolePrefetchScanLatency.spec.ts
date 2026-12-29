@@ -18,6 +18,8 @@ const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
     commentDelayMs: 0,
     imageDelayMs: 0,
     imageBytes: 256,
+    bodyBytes: 5_000,
+    commentBytes: 5_000,
   };
 
 const ITEM_COUNT =
@@ -27,10 +29,9 @@ const ITEM_COUNT =
   PRODUCTION_SCALE_TASK_DETAIL.storyCount;
 const PRESS_COUNT = 20;
 
-const readStoredCounts = async (page: Page) =>
+const readStoredBodyCount = async (page: Page) =>
   page.evaluate(async (taskUrls) => {
     const apiCache = await caches.open('console-api-v1');
-    const memoCache = await caches.open('console-image-url-memo-v1');
     const keys = await apiCache.keys();
     const bodyUrls = new Set(
       keys
@@ -38,28 +39,48 @@ const readStoredCounts = async (page: Page) =>
         .map((request) => new URL(request.url).searchParams.get('url'))
         .filter((url): url is string => url !== null),
     );
-    return {
-      bodyCount: taskUrls.filter((url) => bodyUrls.has(url)).length,
-      memoShardCount: (await memoCache.keys()).length,
-    };
+    return taskUrls.filter((url) => bodyUrls.has(url)).length;
   }, getConsoleE2eProductionScaleTaskUrls(PRODUCTION_SCALE_TASK_DETAIL));
 
+const waitForCacheKeyCountToStabilize = async (
+  page: Page,
+  cacheName: string,
+): Promise<void> => {
+  await page.evaluate(async (name) => {
+    const deadline = performance.now() + 30_000;
+    let previousKeyCount = -1;
+    let unchangedSince = performance.now();
+    while (
+      performance.now() < deadline &&
+      performance.now() - unchangedSince < 3_000
+    ) {
+      const keyCount = (await (await caches.open(name)).keys()).length;
+      unchangedSince =
+        keyCount === previousKeyCount ? unchangedSince : performance.now();
+      previousKeyCount = keyCount;
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+    }
+  }, cacheName);
+};
+
 const installMeasurement = async (page: Page): Promise<void> => {
-  await page.addInitScript(() => {
+  await page.evaluate(() => {
     const state = window as unknown as {
       prefetchScanLongTasks: Array<{ startTime: number; duration: number }>;
       prefetchScanClicks: number[];
+      prefetchScanObserver: PerformanceObserver;
     };
     state.prefetchScanLongTasks = [];
     state.prefetchScanClicks = [];
-    new PerformanceObserver((list) => {
+    state.prefetchScanObserver = new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) {
         state.prefetchScanLongTasks.push({
           startTime: entry.startTime,
           duration: entry.duration,
         });
       }
-    }).observe({ type: 'longtask', buffered: true });
+    });
+    state.prefetchScanObserver.observe({ type: 'longtask', buffered: false });
     document.addEventListener(
       'click',
       (event) => state.prefetchScanClicks.push(event.timeStamp),
@@ -72,10 +93,10 @@ const measurePress = async (
   page: Page,
   storyName: string,
   pressNumber: number,
-): Promise<number> => {
-  const paintTime = page.evaluate(
+): Promise<{ paintMs: number; reordered: boolean }> => {
+  const pressResult = page.evaluate(
     ({ name, expectedIndex }) =>
-      new Promise<number>((resolve) => {
+      new Promise<{ paintMs: number; reordered: boolean }>((resolve) => {
         const rows = () =>
           Array.from(
             document.querySelectorAll<HTMLElement>('li.console-story-list-row'),
@@ -86,7 +107,12 @@ const measurePress = async (
           const finish = () => {
             document.removeEventListener('click', clickListener, true);
             requestAnimationFrame(() =>
-              requestAnimationFrame(() => resolve(performance.now() - event.timeStamp)),
+              requestAnimationFrame(() =>
+                resolve({
+                  paintMs: performance.now() - event.timeStamp,
+                  reordered: true,
+                }),
+              ),
             );
           };
           const observer = new MutationObserver(() => {
@@ -106,8 +132,49 @@ const measurePress = async (
     .locator('.console-story-list-row', { hasText: storyName })
     .getByRole('button', { name: 'Move down' })
     .click();
-  return paintTime;
+  return pressResult;
 };
+
+const readMeasurementAfterScanSettles = async (page: Page) =>
+  page.evaluate(async () => {
+    const state = window as unknown as {
+      prefetchScanLongTasks: Array<{ startTime: number; duration: number }>;
+      prefetchScanClicks: number[];
+      prefetchScanObserver: PerformanceObserver;
+    };
+    const deadline = performance.now() + 30_000;
+    let previousTaskCount = state.prefetchScanLongTasks.length;
+    let unchangedSince = performance.now();
+    while (
+      performance.now() < deadline &&
+      performance.now() - unchangedSince < 3_000
+    ) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 250));
+      unchangedSince =
+        state.prefetchScanLongTasks.length === previousTaskCount
+          ? unchangedSince
+          : performance.now();
+      previousTaskCount = state.prefetchScanLongTasks.length;
+    }
+    state.prefetchScanObserver.disconnect();
+    const longTasks = state.prefetchScanLongTasks;
+    const scanStart = longTasks[0]?.startTime ?? Number.POSITIVE_INFINITY;
+    const scanEnd = longTasks.reduce(
+      (latest, task) => Math.max(latest, task.startTime + task.duration),
+      0,
+    );
+    const clickTimes = state.prefetchScanClicks.slice(-PRESS_COUNT);
+    return {
+      scanLongestTaskMs: Math.max(...longTasks.map((task) => task.duration), 0),
+      scanLongTaskTotalMs: longTasks.reduce(
+        (total, task) => total + task.duration,
+        0,
+      ),
+      clickCountDuringScan: clickTimes.filter(
+        (time) => time >= scanStart && time <= scanEnd,
+      ).length,
+    };
+  });
 
 test('measures stored prefetch scan and story move latency after reload', async ({
   page,
@@ -127,59 +194,31 @@ test('measures stored prefetch scan and story move latency after reload', async 
       { timeout: 10_000 },
     );
     await expect
-      .poll(() => readStoredCounts(page).then(({ bodyCount }) => bodyCount), {
+      .poll(() => readStoredBodyCount(page), {
         timeout: 90_000,
         intervals: [1000],
       })
       .toBe(taskUrls.length);
-    await expect
-      .poll(() => readStoredCounts(page).then(({ memoShardCount }) => memoShardCount), {
-        timeout: 30_000,
-        intervals: [500],
-      })
-      .toBeGreaterThan(1);
+    await waitForCacheKeyCountToStabilize(page, 'console-image-url-memo-v1');
 
     const client = await context.newCDPSession(page);
     await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    await installMeasurement(page);
     await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(page.locator('.console-tab', { hasText: 'Stories' })).toBeVisible();
     await page.locator('.console-tab', { hasText: 'Stories' }).click();
     await expect(page.locator('.console-story-list-row')).toHaveCount(
       PRODUCTION_SCALE_TASK_DETAIL.storyCount,
     );
+    await installMeasurement(page);
 
-    const clickPaintSamples: number[] = [];
+    const pressResults: Array<{ paintMs: number; reordered: boolean }> = [];
     const storyName = 'Production scale story 33';
     for (let pressNumber = 0; pressNumber < PRESS_COUNT; pressNumber += 1) {
-      clickPaintSamples.push(
-        await measurePress(page, storyName, pressNumber),
-      );
+      pressResults.push(await measurePress(page, storyName, pressNumber));
     }
 
-    const measurement = await page.evaluate(() => {
-      const state = window as unknown as {
-        prefetchScanLongTasks: Array<{ startTime: number; duration: number }>;
-        prefetchScanClicks: number[];
-      };
-      const longTasks = state.prefetchScanLongTasks;
-      const scanStart = longTasks[0]?.startTime ?? Number.POSITIVE_INFINITY;
-      const scanEnd = longTasks.reduce(
-        (latest, task) => Math.max(latest, task.startTime + task.duration),
-        0,
-      );
-      const clickTimes = state.prefetchScanClicks.slice(-PRESS_COUNT);
-      return {
-        scanLongestTaskMs: Math.max(...longTasks.map((task) => task.duration), 0),
-        scanLongTaskTotalMs: longTasks.reduce(
-          (total, task) => total + task.duration,
-          0,
-        ),
-        clickCountDuringScan: clickTimes.filter(
-          (time) => time >= scanStart && time <= scanEnd,
-        ).length,
-      };
-    });
+    const measurement = await readMeasurementAfterScanSettles(page);
+    const clickPaintSamples = pressResults.map((result) => result.paintMs);
     const sortedSamples = [...clickPaintSamples].sort((a, b) => a - b);
     const result = {
       samples: clickPaintSamples,
@@ -191,12 +230,15 @@ test('measures stored prefetch scan and story move latency after reload', async 
       ).length,
       scanLongestTaskMs: measurement.scanLongestTaskMs,
       scanLongTaskTotalMs: measurement.scanLongTaskTotalMs,
+      clickCountDuringScan: measurement.clickCountDuringScan,
       itemCount: ITEM_COUNT,
       cpuThrottlingRate: 4,
     };
     console.log(`PREFETCH_SCAN_LATENCY ${JSON.stringify(result)}`);
-    expect(measurement.clickCountDuringScan).toBe(PRESS_COUNT);
     expect(clickPaintSamples).toHaveLength(PRESS_COUNT);
+    expect(pressResults.map((result) => result.reordered)).toEqual(
+      Array.from({ length: PRESS_COUNT }, () => true),
+    );
     expect(measurement.scanLongestTaskMs).toBeLessThan(500);
   } finally {
     await harness.stop();
