@@ -5,15 +5,13 @@ const firstStoryTaskTitle =
   'Serve the committed console UI bundle from serveConsole';
 const secondStoryTaskTitle =
   'Auto-advance to the next non-empty console tab when one empties';
-const thirdStoryTaskTitle =
-  'Console latency fixture task for story reassignment';
 const workflowItemTitle =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
 const failedPreparationItemTitle =
   'Add inline review comments on the related pull request diff';
 const queuedItemTitle = 'Add telemetry to the TDPM cost dashboard';
 const reassignedTaskIssueUrl =
-  'https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/870';
+  'https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/869';
 const reassignedStoryOptionId = 'a3b9c4d2';
 
 const tabByLabel = (page: Page, label: string) =>
@@ -48,7 +46,6 @@ test('keeps console actions ordered and responsive across the complete flow', as
   const harness = await startConsoleE2eHarness({
     githubWriteDelayMs: 2001,
     githubWriteDelayMsByMethod: { createCommentByUrl: 2002 },
-    includeConsoleActionQueueLatencyFixture: true,
   });
   try {
     await page.clock.install();
@@ -148,7 +145,7 @@ test('keeps console actions ordered and responsive across the complete flow', as
     const storyChangeRow = storyRowByName(page, 'TDPM Console port');
     await storyChangeRow.getByRole('button', { name: 'Show tasks' }).click();
     const task = storyChangeRow.locator('.console-story-task-row', {
-      hasText: thirdStoryTaskTitle,
+      hasText: secondStoryTaskTitle,
     });
     const setStoryCallsBeforeChange = harness.setStoryCalls.length;
     await task
