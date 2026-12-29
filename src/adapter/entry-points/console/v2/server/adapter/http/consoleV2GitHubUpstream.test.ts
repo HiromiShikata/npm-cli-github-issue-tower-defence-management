@@ -26,6 +26,10 @@ describe('parseConsoleV2UpstreamUrl', () => {
         allowed: true,
       },
       { input: 'https://avatars3.githubusercontent.com/u/1', allowed: true },
+      {
+        input: 'https://user.images.githubusercontent.com/1/a.png',
+        allowed: true,
+      },
       { input: 'https://github.com/owner/repo/blob/main/a.md', allowed: false },
       { input: 'https://example.com/user-attachments/x', allowed: false },
       { input: 'https://evil.githubusercontent.com.example/x', allowed: false },

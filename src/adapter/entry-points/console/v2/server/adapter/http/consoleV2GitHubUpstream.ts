@@ -20,21 +20,9 @@ export type ConsoleV2UpstreamFailure = {
 const GITHUB_ATTACHMENT_PATH = /^\/user-attachments\/.+/;
 const LEGACY_GITHUB_ASSET_PATH =
   /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/assets\/[0-9]+\/[A-Za-z0-9_-]+$/;
-const GITHUB_CONTENT_HOSTS: ReadonlySet<string> = new Set([
-  'avatars.githubusercontent.com',
-  'avatars0.githubusercontent.com',
-  'avatars1.githubusercontent.com',
-  'avatars2.githubusercontent.com',
-  'avatars3.githubusercontent.com',
-  'camo.githubusercontent.com',
-  'media.githubusercontent.com',
-  'objects.githubusercontent.com',
-  'private-user-images.githubusercontent.com',
-  'raw.githubusercontent.com',
-  'release-assets.githubusercontent.com',
-  'repository-images.githubusercontent.com',
-  'user-images.githubusercontent.com',
-]);
+// The same host rule as V1: any subdomain of githubusercontent.com.
+const GITHUB_CONTENT_HOST_PATTERN =
+  /^[a-z0-9][a-z0-9.-]*\.githubusercontent\.com$/;
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
   301, 302, 303, 307, 308,
 ]);
@@ -63,7 +51,7 @@ export const parseConsoleV2UpstreamUrl = (value: string): URL | null => {
       ? url
       : null;
   }
-  return GITHUB_CONTENT_HOSTS.has(url.hostname) ? url : null;
+  return GITHUB_CONTENT_HOST_PATTERN.test(url.hostname) ? url : null;
 };
 
 export const consoleV2RepositoryOwnerOf = (itemUrl: string): string | null => {

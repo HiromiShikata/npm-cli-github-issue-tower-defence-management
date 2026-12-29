@@ -3,7 +3,7 @@
 // only. These rules decide which URLs take that route; every other URL is shown
 // as a link.
 const GITHUB_CONTENT_HOST_PATTERN =
-  /^[a-z0-9][a-z0-9-]*\.githubusercontent\.com$/;
+  /^[a-z0-9][a-z0-9.-]*\.githubusercontent\.com$/;
 const LEGACY_GITHUB_ASSET_PATH =
   /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/assets\/[0-9]+\/[A-Za-z0-9_-]+$/;
 const LOCAL_ATTACHMENT_PATTERN = /^server-attachment:([0-9a-f-]+)$/i;

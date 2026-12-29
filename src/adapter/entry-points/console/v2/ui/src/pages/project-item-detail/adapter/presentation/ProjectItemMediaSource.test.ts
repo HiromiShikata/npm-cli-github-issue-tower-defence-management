@@ -24,6 +24,10 @@ describe('isProxyableGitHubUrl', () => {
         expected: false,
       },
       { url: 'https://a.example.com.evil/x', expected: false },
+      {
+        url: 'https://user.images.githubusercontent.com/1/a.png',
+        expected: true,
+      },
     ];
     for (const { url, expected } of cases) {
       expect(isProxyableGitHubUrl(url)).toBe(expected);
