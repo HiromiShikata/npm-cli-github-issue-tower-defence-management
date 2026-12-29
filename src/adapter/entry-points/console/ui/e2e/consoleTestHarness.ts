@@ -1863,6 +1863,7 @@ export const startConsoleE2eHarness = async (options?: {
   secondProjectAwaitingOwnerItemTitle?: string;
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions;
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions;
+  reorderStoryDelayMs?: number;
   relatedPullRequestBodyImage?: boolean;
   offlineFirstListLayout?: boolean;
   offlineFirstListExecutiveSummaryLength?: number;
@@ -2297,6 +2298,9 @@ export const startConsoleE2eHarness = async (options?: {
               });
             }
           } else {
+            await new Promise<void>((resolve) =>
+              setTimeout(resolve, options?.reorderStoryDelayMs ?? 0),
+            );
             reorderStoryCalls.push({
               storyOptionIds: stories
                 .map((s) => s.id)

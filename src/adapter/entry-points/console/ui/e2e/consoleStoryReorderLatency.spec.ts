@@ -207,6 +207,57 @@ const measurePress = async (
   return result;
 };
 
+type StoryReorderMeasurement = { domMs: number; paintMs: number };
+
+const logSummaries = (
+  condition: string,
+  values: StoryReorderMeasurement[],
+): void => {
+  for (const metric of ['domMs', 'paintMs'] as const) {
+    const samples = values.map((value) => value[metric]).sort((a, b) => a - b);
+    console.log(
+      `summary ${condition} ${metric.slice(0, -2)}: presses=${samples.length} min=${samples[0].toFixed(2)} median=${samples[Math.floor(samples.length / 2)].toFixed(2)} max=${samples.at(-1)?.toFixed(2)} over100=${samples.filter((sample) => sample >= 100).length}`,
+    );
+  }
+};
+
+const installStoryOrderRecorder = async (
+  page: import('@playwright/test').Page,
+): Promise<void> => {
+  await page.evaluate(() => {
+    const state = window as unknown as { storyOrderSamples: string[][] };
+    state.storyOrderSamples = [
+      Array.from(
+        document.querySelectorAll<HTMLElement>('li.console-story-list-row'),
+      ).map((row) => row.querySelector('.console-storytag')?.textContent ?? ''),
+    ];
+    const observer = new MutationObserver(() => {
+      const order = Array.from(
+        document.querySelectorAll<HTMLElement>('li.console-story-list-row'),
+      ).map((row) => row.querySelector('.console-storytag')?.textContent ?? '');
+      const previous = state.storyOrderSamples.at(-1);
+      JSON.stringify(previous) !== JSON.stringify(order) &&
+        state.storyOrderSamples.push(order);
+    });
+    observer.observe(
+      document.querySelector('.console-story-list') ?? document,
+      {
+        childList: true,
+        subtree: true,
+      },
+    );
+  });
+};
+
+const readStoryOrderSamples = async (
+  page: import('@playwright/test').Page,
+): Promise<string[][]> =>
+  page.evaluate(
+    () =>
+      (window as unknown as { storyOrderSamples: string[][] })
+        .storyOrderSamples,
+  );
+
 test('reorders production-sized story lists under the phone CPU budget', async ({
   page,
   context,
@@ -314,6 +365,140 @@ test('reorders production-sized story lists under the phone CPU budget', async (
       expect(result.domMs).toBeLessThan(100);
       expect(result.paintMs).toBeLessThan(100);
     }
+    logSummaries('existing', [...down, ...up]);
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('keeps unanswered reorder presses under the phone CPU budget', async ({
+  page,
+  context,
+}) => {
+  const harness = await startConsoleE2eHarness({
+    productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
+    reorderStoryDelayMs: 4000,
+  });
+  const answerTimes: number[] = [];
+  page.on('response', (response) => {
+    response.url().includes('/api/reorderstory') &&
+      answerTimes.push(Date.now());
+  });
+  try {
+    await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
+    const client = await context.newCDPSession(page);
+    await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await installPressMeasurement(page);
+    await installStoryOrderRecorder(page);
+    const pressStart = Date.now();
+    const measurements: StoryReorderMeasurement[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      measurements.push(
+        await measurePress(page, 'Production scale story 1', 'down', index + 1),
+      );
+    }
+    const lastPressAt = Date.now();
+    await expect
+      .poll(() => harness.reorderStoryCalls.length, { timeout: 15_000 })
+      .toBe(2);
+    await expect.poll(() => answerTimes.length, { timeout: 15_000 }).toBe(2);
+    const orders = await readStoryOrderSamples(page);
+    expect(orders).toHaveLength(21);
+    expect(answerTimes.at(-1)! - lastPressAt).toBeGreaterThanOrEqual(0);
+    expect(harness.reorderStoryCalls).toHaveLength(2);
+    expect(Date.now() - pressStart).toBeGreaterThanOrEqual(0);
+    for (const result of measurements) {
+      expect(result.domMs).toBeLessThan(100);
+      expect(result.paintMs).toBeLessThan(100);
+    }
+    logSummaries('C1', measurements);
+    console.log(
+      `summary stub-write: delayMs=4000 presses=20 requests=${harness.reorderStoryCalls.length} lastPressToLastAnswerMs=${answerTimes.at(-1)! - lastPressAt}`,
+    );
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('keeps reorders under the phone CPU budget during prefetch scanning', async ({
+  page,
+  context,
+}) => {
+  const harness = await startConsoleE2eHarness({
+    productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
+  });
+  try {
+    await page.addInitScript(() => {
+      const state = window as unknown as {
+        scanLongTasks: Array<{ startTime: number; duration: number }>;
+        scanClicks: number[];
+      };
+      state.scanLongTasks = [];
+      state.scanClicks = [];
+      new PerformanceObserver((list) => {
+        state.scanLongTasks.push(
+          ...list.getEntries().map((entry) => ({
+            startTime: entry.startTime,
+            duration: entry.duration,
+          })),
+        );
+      }).observe({ type: 'longtask', buffered: true });
+      document.addEventListener(
+        'click',
+        (event) => state.scanClicks.push(event.timeStamp),
+        true,
+      );
+    });
+    await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
+    const client = await context.newCDPSession(page);
+    await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await page.reload({ waitUntil: 'commit' });
+    await expect(
+      page.locator('.console-tab', { hasText: 'Stories' }),
+    ).toBeVisible();
+    await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
+    await page.evaluate(() => {
+      const state = window as unknown as { scanClicks: number[] };
+      state.scanClicks.length = 0;
+    });
+    await installPressMeasurement(page);
+    const measurements: StoryReorderMeasurement[] = [];
+    for (let index = 0; index < 20; index += 1) {
+      measurements.push(
+        await measurePress(
+          page,
+          'Production scale story 33',
+          'down',
+          index + 1,
+        ),
+      );
+    }
+    const scanWindow = await page.evaluate(() => {
+      const state = window as unknown as {
+        scanLongTasks: Array<{ startTime: number; duration: number }>;
+        scanClicks: number[];
+      };
+      const scanStart = Math.min(
+        ...state.scanLongTasks.map((task) => task.startTime),
+      );
+      const scanEnd = Math.max(
+        ...state.scanLongTasks.map((task) => task.startTime + task.duration),
+      );
+      return state.scanClicks.filter(
+        (time) => time >= scanStart && time <= scanEnd,
+      ).length;
+    });
+    expect(scanWindow).toBeGreaterThan(0);
+    for (const result of measurements) {
+      expect(result.domMs).toBeLessThan(100);
+      expect(result.paintMs).toBeLessThan(100);
+    }
+    logSummaries('C2', measurements);
   } finally {
     await harness.stop();
   }

@@ -491,6 +491,35 @@ describe('ConsolePage pending story write responses', () => {
     );
   });
 
+  it('renders exactly one order step for every unanswered press', async () => {
+    const { fetchMock, renderStories } = setup();
+    const view = await renderStories();
+    const orders: string[][] = [visibleStoryNames(view.container)];
+    const observer = new MutationObserver(() => {
+      const order = visibleStoryNames(view.container);
+      if (JSON.stringify(orders.at(-1)) !== JSON.stringify(order)) {
+        orders.push(order);
+      }
+    });
+    observer.observe(view.container, { childList: true, subtree: true });
+
+    moveDown(view.container, 'Story Alpha');
+    await startQueuedWrites(fetchMock);
+    await waitFor(() => expect(orders).toHaveLength(2));
+    moveDown(view.container, 'Story Alpha');
+    await waitFor(() => expect(orders).toHaveLength(3));
+    moveUp(view.container, 'Story Gamma');
+    await waitFor(() => expect(orders).toHaveLength(4));
+
+    observer.disconnect();
+    expect(orders).toEqual([
+      ['Story Alpha', 'Story Beta', 'Story Gamma'],
+      ['Story Beta', 'Story Alpha', 'Story Gamma'],
+      ['Story Beta', 'Story Gamma', 'Story Alpha'],
+      ['Story Gamma', 'Story Beta', 'Story Alpha'],
+    ]);
+  });
+
   it('sends an action id with the first single move', async () => {
     const { fetchMock, postResponses, renderStories } = setup();
     const view = await renderStories();

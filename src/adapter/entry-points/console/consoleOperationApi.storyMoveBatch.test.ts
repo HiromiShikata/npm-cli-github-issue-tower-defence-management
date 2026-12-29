@@ -541,4 +541,61 @@ describe('story move batches', () => {
     await Promise.all([first, resend]);
     expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
   });
+
+  it('serializes batches from two tabs and applies every move once', async () => {
+    let currentStories = fourStories();
+    let activeWrites = 0;
+    let maximumActiveWrites = 0;
+    projectRepository.getProject.mockImplementation(async () =>
+      projectWithStories(currentStories),
+    );
+    projectRepository.updateStoryList.mockImplementation(
+      async (_project, stories) => {
+        activeWrites += 1;
+        maximumActiveWrites = Math.max(maximumActiveWrites, activeWrites);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        currentStories = stories.map((story) => ({
+          ...story,
+          id: story.id ?? 'new-option',
+        }));
+        activeWrites -= 1;
+        return currentStories;
+      },
+    );
+
+    const firstTab = handleReorderStory(context(), {
+      pjcode: 'acme',
+      moves: [
+        { actionId: 'tab-one-a', storyOptionId: 'opt-a', direction: 'down' },
+        { actionId: 'tab-one-b', storyOptionId: 'opt-a', direction: 'down' },
+      ],
+    });
+    const secondTab = handleReorderStory(context(), {
+      pjcode: 'acme',
+      moves: [
+        { actionId: 'tab-two-a', storyOptionId: 'opt-d', direction: 'up' },
+        { actionId: 'tab-two-b', storyOptionId: 'opt-d', direction: 'up' },
+      ],
+    });
+    const responses = await Promise.all([firstTab, secondTab]);
+
+    expect(
+      responses.flatMap((response) => {
+        const body = response.body as { moveResults: unknown[] };
+        return body.moveResults;
+      }),
+    ).toEqual([
+      { actionId: 'tab-one-a', ok: true },
+      { actionId: 'tab-one-b', ok: true },
+      { actionId: 'tab-two-a', ok: true },
+      { actionId: 'tab-two-b', ok: true },
+    ]);
+    expect(maximumActiveWrites).toBe(1);
+    expect(currentStories.map((story) => story.id)).toEqual([
+      'opt-b',
+      'opt-d',
+      'opt-c',
+      'opt-a',
+    ]);
+  });
 });
