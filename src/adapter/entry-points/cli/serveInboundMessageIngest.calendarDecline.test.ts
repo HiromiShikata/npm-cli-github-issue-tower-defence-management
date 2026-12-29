@@ -670,7 +670,9 @@ describe('serveInboundMessageIngest calendar decline polling', () => {
       () => triageCalls === 1,
       CALENDAR_POLL_INTERVAL_MILLISECONDS,
     );
-    await jest.advanceTimersByTimeAsync(CALENDAR_POLL_INTERVAL_MILLISECONDS * 3);
+    await jest.advanceTimersByTimeAsync(
+      CALENDAR_POLL_INTERVAL_MILLISECONDS * 3,
+    );
     await yieldRealTurns(20);
     expect({ triageCallsWhilePollPending: triageCalls }).toEqual({
       triageCallsWhilePollPending: 1,
@@ -678,7 +680,9 @@ describe('serveInboundMessageIngest calendar decline polling', () => {
 
     releaseTriage();
     await yieldRealTurns(20);
-    await jest.advanceTimersByTimeAsync(CALENDAR_POLL_INTERVAL_MILLISECONDS * 2);
+    await jest.advanceTimersByTimeAsync(
+      CALENDAR_POLL_INTERVAL_MILLISECONDS * 2,
+    );
     await yieldRealTurns(20);
     expect(
       recordedMessages(fake).map((message) => message.senderAddress),
