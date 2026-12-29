@@ -54,6 +54,7 @@ const harness = (args: {
   withChatSpaceRepository?: boolean;
   recordAnswerError?: Error;
   trustedCounterpartyOwnerUrl?: string;
+  processedMarkError?: Error;
   commentOnTaskError?: Error | (() => Error | undefined);
   onCommentOnTask?: () => void;
   createTaskError?: Error | (() => Error | undefined);
@@ -148,6 +149,7 @@ const harness = (args: {
   const processedStateRepository: InboundProcessedStateRepository = {
     isProcessed: async (key) => processed.has(key),
     markProcessed: async (keys) => {
+      if (args.processedMarkError) throw args.processedMarkError;
       keys.forEach((key) => processed.add(key));
     },
   };
@@ -703,6 +705,16 @@ describe('ProcessInboundMessagesUseCase owner reply keyed by chat space', () => 
 
     expect(h.commentOnTask).toHaveBeenCalledTimes(2);
     expect(h.processed.has('gmail:M1')).toBe(true);
+  });
+
+  it('rejects when saving a trusted-counterparty message fails', async () => {
+    const h = harness({
+      messages: [gmailMessage({ messageId: 'M1' })],
+      trustedCounterpartyOwnerUrl: 'https://github.com/example/tasks/issues/10',
+      processedMarkError: new Error('processed mark failed'),
+    });
+
+    await expect(h.execute()).rejects.toThrow('processed mark failed');
   });
 
   it('leaves a failed thread-answer record unprocessed', async () => {
