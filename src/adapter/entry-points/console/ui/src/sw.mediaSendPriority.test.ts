@@ -18,7 +18,11 @@ type FetchRequest = {
   url: string;
   headers: RequestHeaders;
 };
-type FetchOptions = { signal?: AbortSignal };
+type FetchOptions = {
+  signal?: AbortSignal;
+  headers?: Record<string, string>;
+  mode?: string;
+};
 type FetchEvent = {
   request: FetchRequest;
   respondWith: jest.Mock;
@@ -218,9 +222,9 @@ describe('service worker media send priority', () => {
     harness.fetchMock.mockResolvedValue(body.response);
     dispatch(harness, requestFor('/api/media', undefined, 'bytes=0-'));
     await macrotask();
-    const forwardedRequest = harness.fetchMock.mock.calls[0]?.[0];
-    expect(forwardedRequest?.headers.get('Range')).toBe('bytes=0-2097151');
-    expect(forwardedRequest?.mode).toBe('same-origin');
+    const forwardedInit = harness.fetchMock.mock.calls[0]?.[1];
+    expect(forwardedInit?.headers).toEqual({ Range: 'bytes=0-2097151' });
+    expect(forwardedInit?.mode).toBe('same-origin');
     body.close();
   });
 
