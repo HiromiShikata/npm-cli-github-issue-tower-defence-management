@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock, type MockProxy } from 'jest-mock-extended';
 import type { Issue } from '../../../domain/entities/Issue';
+import type { IssueComment } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
@@ -112,6 +113,71 @@ const rateLimitError = () =>
     '2026-12-20T01:00:00.000Z',
   );
 
+const comment = (id: number): IssueComment => ({
+  id,
+  author: 'owner',
+  body: 'comment body',
+  createdAt: new Date('2026-12-20T00:00:00.000Z'),
+});
+
+const replayTargetFor = (
+  repository: IssueRepository,
+): Record<string, (...args: unknown[]) => Promise<unknown>> => ({
+  updateIssueCommentBody: async (...args) => {
+    const [commentValue, body] = args;
+    if (
+      typeof body !== 'string' ||
+      typeof commentValue !== 'object' ||
+      commentValue === null ||
+      !('org' in commentValue) ||
+      !('repo' in commentValue) ||
+      !('commentId' in commentValue) ||
+      typeof commentValue.org !== 'string' ||
+      typeof commentValue.repo !== 'string' ||
+      typeof commentValue.commentId !== 'number'
+    ) {
+      throw new Error('invalid queued comment edit');
+    }
+    await repository.updateIssueCommentBody(
+      {
+        org: commentValue.org,
+        repo: commentValue.repo,
+        commentId: commentValue.commentId,
+      },
+      body,
+    );
+  },
+  deleteAllCommentsByUrl: async (...args) => {
+    const [url, commentIds] = args;
+    if (typeof url !== 'string') throw new Error('invalid queued comment URL');
+    if (
+      commentIds !== undefined &&
+      (!Array.isArray(commentIds) ||
+        !commentIds.every(
+          (id) => typeof id === 'number' || typeof id === 'string',
+        ))
+    ) {
+      throw new Error('invalid queued comment IDs');
+    }
+    if (commentIds === undefined) {
+      await repository.deleteAllCommentsByUrl(url);
+    } else {
+      await repository.deleteAllCommentsByUrl(url, commentIds);
+    }
+  },
+});
+
+const rejectQueuedWrite = (
+  repository: MockProxy<IssueRepository>,
+  methodName: 'updateIssueCommentBody' | 'deleteAllCommentsByUrl',
+): void => {
+  if (methodName === 'updateIssueCommentBody') {
+    repository.updateIssueCommentBody.mockRejectedValue(rateLimitError());
+    return;
+  }
+  repository.deleteAllCommentsByUrl.mockRejectedValue(rateLimitError());
+};
+
 const prUrl = 'https://github.com/acme/portal/pull/1';
 
 const reviewBody = (overrides: Record<string, unknown> = {}) => ({
@@ -186,7 +252,8 @@ describe('console writes with a rate-limited pre-read', () => {
   it.each([
     {
       name: 'issue comment body update',
-      methodName: 'updateIssueCommentBody' as const,
+      methodName: 'updateIssueCommentBody' satisfies
+        'updateIssueCommentBody' | 'deleteAllCommentsByUrl',
       run: (repository: IssueRepository) =>
         handleIssueCommentBodyUpdate(contextFor(repository), {
           issueUrl,
@@ -202,7 +269,8 @@ describe('console writes with a rate-limited pre-read', () => {
     },
     {
       name: 'delete all comments',
-      methodName: 'deleteAllCommentsByUrl' as const,
+      methodName: 'deleteAllCommentsByUrl' satisfies
+        'updateIssueCommentBody' | 'deleteAllCommentsByUrl',
       run: (repository: IssueRepository) =>
         handleDeleteAllComments(contextFor(repository), { issueUrl }),
       arrange: (repository: MockProxy<IssueRepository>) => {
@@ -216,7 +284,13 @@ describe('console writes with a rate-limited pre-read', () => {
     async ({ methodName, run, arrange }) => {
       const repository = mock<IssueRepository>();
       arrange(repository);
-      repository[methodName].mockRejectedValue(rateLimitError());
+      if (
+        methodName !== 'updateIssueCommentBody' &&
+        methodName !== 'deleteAllCommentsByUrl'
+      ) {
+        throw new Error(`unsupported rate-limited write: ${methodName}`);
+      }
+      rejectQueuedWrite(repository, methodName);
       const items: RateLimitQueuedWrite[] = [];
       const queuedRepository = wrapWithRateLimitWriteQueue({
         target: repository,
@@ -306,9 +380,7 @@ describe('console writes with a rate-limited pre-read', () => {
   it('keeps the ordinary issue comment body update path non-queued', async () => {
     const repository = mock<IssueRepository>();
     repository.getIssueByUrl.mockResolvedValue(issue);
-    repository.getIssueOrPullRequestComments.mockResolvedValue([
-      { id: 7, body: 'old comment body' },
-    ] as never);
+    repository.getIssueOrPullRequestComments.mockResolvedValue([comment(7)]);
     repository.updateIssueCommentBody.mockResolvedValue(undefined);
 
     const response = await handleIssueCommentBodyUpdate(
@@ -326,9 +398,7 @@ describe('console writes with a rate-limited pre-read', () => {
 
   it('keeps the ordinary delete all comments path non-queued', async () => {
     const repository = mock<IssueRepository>();
-    repository.getIssueOrPullRequestComments.mockResolvedValue([
-      { id: 7, body: 'comment body' },
-    ] as never);
+    repository.getIssueOrPullRequestComments.mockResolvedValue([comment(7)]);
     repository.deleteAllCommentsByUrl.mockResolvedValue(undefined);
 
     const response = await handleDeleteAllComments(contextFor(repository), {
@@ -359,6 +429,27 @@ describe('console writes with a rate-limited pre-read', () => {
     expect(repository.approvePullRequest).not.toHaveBeenCalled();
   });
 
+  it('does not defer when a review write already ran and a later read is rate limited', async () => {
+    const repository = mock<IssueRepository>();
+    arrangeSuccessfulReviewReplay(repository);
+    repository.getIssueByUrl
+      .mockResolvedValueOnce(issue)
+      .mockRejectedValue(rateLimitError());
+    const deferred = jest.fn();
+
+    const response = await handleReview(
+      contextFor(repository, { deferRateLimitedRequest: deferred }),
+      reviewBody({ actionId: 'action-review-after-write' }),
+    );
+
+    expect(response).toMatchObject({
+      statusCode: 500,
+      body: { ok: false, merged: true },
+    });
+    expect(deferred).not.toHaveBeenCalled();
+    expect(repository.mergePullRequest).toHaveBeenCalledTimes(1);
+  });
+
   it('defers a rate-limited create pre-read while preserving actionId', async () => {
     const repository = mock<IssueRepository>();
     repository.getAuthenticatedUserLogin.mockRejectedValue(rateLimitError());
@@ -373,7 +464,7 @@ describe('console writes with a rate-limited pre-read', () => {
     };
 
     const response = await handleCreateIssue(
-      contextFor(repository, { deferRateLimitedRequest: deferred } as never),
+      contextFor(repository, { deferRateLimitedRequest: deferred }),
       body,
     );
 
@@ -440,9 +531,7 @@ describe('console writes with a rate-limited pre-read', () => {
 
   it('propagates a rate limit from delete-all after a successful list read', async () => {
     const repository = mock<IssueRepository>();
-    repository.getIssueOrPullRequestComments.mockResolvedValue([
-      { id: 7, body: 'comment body' },
-    ] as never);
+    repository.getIssueOrPullRequestComments.mockResolvedValue([comment(7)]);
     repository.deleteAllCommentsByUrl.mockRejectedValue(rateLimitError());
 
     await expect(
@@ -525,29 +614,28 @@ describe('console writes with a rate-limited pre-read', () => {
       name: 'pull request is conflicted',
       overrides: { status: { isConflicted: true } },
     },
-  ])('records a changed target when $name and never sends the operation', async ({ overrides }) => {
-    const repository = mock<IssueRepository>();
-    arrangeSuccessfulReviewReplay(repository, overrides);
-    const target = createConsoleRequestReplayTarget(contextFor(repository));
+  ])(
+    'records a changed target when $name and never sends the operation',
+    async ({ overrides }) => {
+      const repository = mock<IssueRepository>();
+      arrangeSuccessfulReviewReplay(repository, overrides);
+      const target = createConsoleRequestReplayTarget(contextFor(repository));
 
-    try {
-      await target.replayConsoleRequest(
-        'review',
-        reviewBody({ actionAt: '2026-12-20T00:00:00.000Z' }),
-      );
-      fail('expected a skipped write notice');
-    } catch (error) {
-      expect(error).toEqual(expect.any(SkippedWriteNotice));
-      expect(error).toMatchObject({
-        record: {
-          issueUrl: prUrl,
-          text: expect.stringContaining('approve_and_merge'),
-        },
-      });
-    }
-    expect(repository.approvePullRequest).not.toHaveBeenCalled();
-    expect(repository.mergePullRequest).not.toHaveBeenCalled();
-  });
+      try {
+        await target.replayConsoleRequest(
+          'review',
+          reviewBody({ actionAt: '2026-12-20T00:00:00.000Z' }),
+        );
+        fail('expected a skipped write notice');
+      } catch (error: unknown) {
+        if (!(error instanceof SkippedWriteNotice)) throw error;
+        expect(error.record.issueUrl).toBe(prUrl);
+        expect(error.record.text).toContain('approve_and_merge');
+      }
+      expect(repository.approvePullRequest).not.toHaveBeenCalled();
+      expect(repository.mergePullRequest).not.toHaveBeenCalled();
+    },
+  );
 
   it('does not queue a non-rate-limit error', async () => {
     const items: RateLimitQueuedWrite[] = [];
@@ -598,18 +686,19 @@ describe('console writes with a rate-limited pre-read', () => {
 
   it('queues a story list write when project refresh is rate limited', async () => {
     const items: RateLimitQueuedWrite[] = [];
-    const projectWithStory = {
-      ...project,
-      story: {
-        name: 'Story',
-        fieldId: 'story-field',
-        databaseId: 1,
-        stories: [
-          { id: 'todo', name: 'Todo', color: 'GRAY' as const, description: '' },
-        ],
-        workflowManagementStory: { id: 'todo', name: 'Todo' },
-      },
-    };
+    const projectWithStory: Project & { story: NonNullable<Project['story']> } =
+      {
+        ...project,
+        story: {
+          name: 'Story',
+          fieldId: 'story-field',
+          databaseId: 1,
+          stories: [
+            { id: 'todo', name: 'Todo', color: 'GRAY', description: '' },
+          ],
+          workflowManagementStory: { id: 'todo', name: 'Todo' },
+        },
+      };
     const projectRepository = {
       getProject: jest.fn().mockRejectedValue(rateLimitError()),
       updateStoryList: jest.fn().mockRejectedValue(rateLimitError()),
@@ -643,6 +732,57 @@ describe('console writes with a rate-limited pre-read', () => {
     expect(items[0]?.method).toBe('updateStoryList');
   });
 
+  it('queues a story color write when project refresh is rate limited', async () => {
+    const items: RateLimitQueuedWrite[] = [];
+    const projectWithStory: Project & {
+      story: NonNullable<Project['story']>;
+    } = {
+      ...project,
+      story: {
+        name: 'Story',
+        fieldId: 'story-field',
+        databaseId: 1,
+        stories: [{ id: 'todo', name: 'Todo', color: 'GRAY', description: '' }],
+        workflowManagementStory: { id: 'todo', name: 'Todo' },
+      },
+    };
+    const projectRepository = {
+      getProject: jest.fn().mockRejectedValue(rateLimitError()),
+      updateStoryList: jest.fn(),
+    };
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.updateStoryOptionColor.mockRejectedValue(rateLimitError());
+    const queuedIssueRepository = wrapWithRateLimitWriteQueue({
+      target: issueRepository,
+      methodNames: ['updateStoryOptionColor'],
+      tokenKey: projectUrl,
+      queue: queueFor(items),
+      now: () => new Date('2026-12-20T00:00:00.000Z'),
+      log: () => undefined,
+    });
+
+    const response = await handleStoryColor(
+      contextFor(mock<IssueRepository>(), {
+        resolveProject: async () => ({
+          pjcode: 'acme',
+          project: projectWithStory,
+        }),
+        resolveProjectRepository: () => projectRepository,
+        resolveIssueRepository: () => queuedIssueRepository,
+      }),
+      {
+        pjcode: 'acme',
+        nameWithOwner: 'acme/portal',
+        storyOptionId: 'todo',
+        newColor: 'BLUE',
+      },
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(items).toHaveLength(1);
+    expect(items[0]?.method).toBe('updateStoryOptionColor');
+  });
+
   it('replays a comment edit when comments have not changed since enqueue', async () => {
     const items: RateLimitQueuedWrite[] = [];
     const repository = mock<IssueRepository>();
@@ -668,16 +808,11 @@ describe('console writes with a rate-limited pre-read', () => {
     repository.updateIssueCommentBody.mockResolvedValue(undefined);
     const replay = {
       queue: queueFor(items),
-      resolveTarget: () =>
-        repository as unknown as Record<
-          string,
-          (...args: unknown[]) => Promise<unknown>
-        >,
+      resolveTarget: () => replayTargetFor(repository),
       shouldSend: createLiveIssueReplayGuard({
-        readLiveIssue: async () =>
-          ({
-            commentsChangedAt: '2026-12-20T00:00:00.000Z',
-          }) as never,
+        readLiveIssue: async () => ({
+          commentsChangedAt: '2026-12-20T00:00:00.000Z',
+        }),
         log: () => undefined,
       }),
       now: () => new Date('2026-12-20T01:00:00.000Z'),
@@ -717,16 +852,11 @@ describe('console writes with a rate-limited pre-read', () => {
     const postSkippedWriteRecord = jest.fn().mockResolvedValue(undefined);
     const replay = {
       queue: queueFor(items),
-      resolveTarget: () =>
-        repository as unknown as Record<
-          string,
-          (...args: unknown[]) => Promise<unknown>
-        >,
+      resolveTarget: () => replayTargetFor(repository),
       shouldSend: createLiveIssueReplayGuard({
-        readLiveIssue: async () =>
-          ({
-            commentsChangedAt: '2026-12-20T00:00:01.000Z',
-          }) as never,
+        readLiveIssue: async () => ({
+          commentsChangedAt: '2026-12-20T00:00:01.000Z',
+        }),
         log: () => undefined,
       }),
       postSkippedWriteRecord,
@@ -762,13 +892,9 @@ describe('console writes with a rate-limited pre-read', () => {
     repository.deleteAllCommentsByUrl.mockResolvedValue(undefined);
     const replay = {
       queue: queueFor(items),
-      resolveTarget: () =>
-        repository as unknown as Record<
-          string,
-          (...args: unknown[]) => Promise<unknown>
-        >,
+      resolveTarget: () => replayTargetFor(repository),
       shouldSend: createLiveIssueReplayGuard({
-        readLiveIssue: async () => ({ commentsChangedAt: null }) as never,
+        readLiveIssue: async () => ({ commentsChangedAt: null }),
         log: () => undefined,
       }),
       now: () => new Date('2026-12-20T01:00:00.000Z'),
@@ -783,6 +909,42 @@ describe('console writes with a rate-limited pre-read', () => {
     expect(repository.deleteAllCommentsByUrl).toHaveBeenCalledTimes(2);
     expect(repository.deleteAllCommentsByUrl).toHaveBeenLastCalledWith(
       issueUrl,
+    );
+  });
+
+  it('replays an id-based delete-all even when a newer comment exists', async () => {
+    const items: RateLimitQueuedWrite[] = [
+      {
+        id: 'delete-comments-with-ids',
+        method: 'deleteAllCommentsByUrl',
+        tokenKey: issueUrl,
+        args: [issueUrl, [7]],
+        enqueuedAt: '2026-12-20T00:00:00.000Z',
+        rateLimitResetAt: '2026-12-20T01:00:00.000Z',
+        resendAttempts: 0,
+        ownerSeen: { commentIds: [7] },
+      },
+    ];
+    const repository = mock<IssueRepository>();
+    const replay = {
+      queue: queueFor(items),
+      resolveTarget: () => replayTargetFor(repository),
+      shouldSend: createLiveIssueReplayGuard({
+        readLiveIssue: async () => ({
+          commentsChangedAt: '2026-12-20T00:00:01.000Z',
+        }),
+        log: () => undefined,
+      }),
+      now: () => new Date('2026-12-20T01:00:00.000Z'),
+      log: () => undefined,
+    };
+
+    await expect(resendQueuedRateLimitWrites(replay)).resolves.toEqual(
+      expect.objectContaining({ sent: 1 }),
+    );
+    expect(repository.deleteAllCommentsByUrl).toHaveBeenCalledWith(
+      issueUrl,
+      [7],
     );
   });
 
@@ -805,16 +967,11 @@ describe('console writes with a rate-limited pre-read', () => {
     const postSkippedWriteRecord = jest.fn().mockResolvedValue(undefined);
     const replay = {
       queue: queueFor(items),
-      resolveTarget: () =>
-        repository as unknown as Record<
-          string,
-          (...args: unknown[]) => Promise<unknown>
-        >,
+      resolveTarget: () => replayTargetFor(repository),
       shouldSend: createLiveIssueReplayGuard({
-        readLiveIssue: async () =>
-          ({
-            commentsChangedAt: '2026-12-20T00:00:01.000Z',
-          }) as never,
+        readLiveIssue: async () => ({
+          commentsChangedAt: '2026-12-20T00:00:01.000Z',
+        }),
         log: () => undefined,
       }),
       postSkippedWriteRecord,
@@ -880,7 +1037,7 @@ describe('console writes with a rate-limited pre-read', () => {
     const response = await handleCreateIssue(
       contextFor(queuedRepository, {
         deferRateLimitedRequest: deferred,
-      } as never),
+      }),
       body,
     );
     expect(response.body).toMatchObject({ ok: false });
