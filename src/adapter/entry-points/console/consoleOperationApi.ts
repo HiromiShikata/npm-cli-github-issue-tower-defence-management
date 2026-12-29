@@ -53,6 +53,7 @@ import {
 import { removeItemFromConsoleLists } from '../handlers/FileSystemConsoleTabsRepository';
 import {
   formatConsoleGeneratedAt,
+  withConsoleListsWriteLock,
   writeConsoleLists,
 } from '../handlers/consoleListsWriter';
 import {
@@ -607,15 +608,18 @@ const recordDone = (
   if (context.consoleDataOutputDir === null) {
     return;
   }
-  recordDoneProjectItemIdAcrossTabs(
-    context.consoleDataOutputDir,
-    pjcode,
-    projectItemId,
-  );
-  appendConsoleOwnerMove(context.consoleDataOutputDir, pjcode, {
-    projectItemId,
-    tabs: consoleOwnerMoveTabs(CONSOLE_DONE_TAB_NAMES),
-    movedAtMs: Date.now(),
+  const consoleDataOutputDir = context.consoleDataOutputDir;
+  withConsoleListsWriteLock(consoleDataOutputDir, pjcode, () => {
+    recordDoneProjectItemIdAcrossTabs(
+      consoleDataOutputDir,
+      pjcode,
+      projectItemId,
+    );
+    appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
+      projectItemId,
+      tabs: consoleOwnerMoveTabs(CONSOLE_DONE_TAB_NAMES),
+      movedAtMs: Date.now(),
+    });
   });
 };
 
@@ -627,16 +631,19 @@ const recordDoneForStatusChange = (
   if (context.consoleDataOutputDir === null) {
     return;
   }
-  recordDoneProjectItemIdForTabs(
-    context.consoleDataOutputDir,
-    pjcode,
-    projectItemId,
-    CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES,
-  );
-  appendConsoleOwnerMove(context.consoleDataOutputDir, pjcode, {
-    projectItemId,
-    tabs: consoleOwnerMoveTabs(CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES),
-    movedAtMs: Date.now(),
+  const consoleDataOutputDir = context.consoleDataOutputDir;
+  withConsoleListsWriteLock(consoleDataOutputDir, pjcode, () => {
+    recordDoneProjectItemIdForTabs(
+      consoleDataOutputDir,
+      pjcode,
+      projectItemId,
+      CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES,
+    );
+    appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
+      projectItemId,
+      tabs: consoleOwnerMoveTabs(CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES),
+      movedAtMs: Date.now(),
+    });
   });
 };
 
@@ -648,16 +655,19 @@ const recordDoneForStoryChange = (
   if (context.consoleDataOutputDir === null) {
     return;
   }
-  recordDoneProjectItemIdForTabs(
-    context.consoleDataOutputDir,
-    pjcode,
-    projectItemId,
-    CONSOLE_DONE_STORY_SELECTED_TAB_NAMES,
-  );
-  appendConsoleOwnerMove(context.consoleDataOutputDir, pjcode, {
-    projectItemId,
-    tabs: consoleOwnerMoveTabs(CONSOLE_DONE_STORY_SELECTED_TAB_NAMES),
-    movedAtMs: Date.now(),
+  const consoleDataOutputDir = context.consoleDataOutputDir;
+  withConsoleListsWriteLock(consoleDataOutputDir, pjcode, () => {
+    recordDoneProjectItemIdForTabs(
+      consoleDataOutputDir,
+      pjcode,
+      projectItemId,
+      CONSOLE_DONE_STORY_SELECTED_TAB_NAMES,
+    );
+    appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
+      projectItemId,
+      tabs: consoleOwnerMoveTabs(CONSOLE_DONE_STORY_SELECTED_TAB_NAMES),
+      movedAtMs: Date.now(),
+    });
   });
 };
 
@@ -4908,15 +4918,14 @@ const removeFromConsoleLists = (
   if (context.consoleDataOutputDir === null || !projectItemId) {
     return;
   }
-  removeItemFromConsoleLists(
-    context.consoleDataOutputDir,
-    pjcode,
-    projectItemId,
-  );
-  appendConsoleOwnerMove(context.consoleDataOutputDir, pjcode, {
-    projectItemId,
-    tabs: CONSOLE_LIST_TAB_NAMES,
-    movedAtMs: Date.now(),
+  const consoleDataOutputDir = context.consoleDataOutputDir;
+  withConsoleListsWriteLock(consoleDataOutputDir, pjcode, () => {
+    removeItemFromConsoleLists(consoleDataOutputDir, pjcode, projectItemId);
+    appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
+      projectItemId,
+      tabs: CONSOLE_LIST_TAB_NAMES,
+      movedAtMs: Date.now(),
+    });
   });
 };
 
