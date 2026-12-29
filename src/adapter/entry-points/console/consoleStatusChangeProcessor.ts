@@ -4,7 +4,11 @@ import type { ConsoleGithubRateLimitPause } from './consoleGithubRateLimitPause'
 export type ConsoleStatusChangeTrigger = 'api' | 'watch';
 export type ConsoleStatusChangeProcessorDeps = {
   resolvePjcodeOfUrl: (url: string) => Promise<string | null>;
-  readIssue: (pjcode: string, url: string) => Promise<Issue | null>;
+  readIssue: (
+    pjcode: string,
+    url: string,
+    onRequest: () => void,
+  ) => Promise<Issue | null>;
   writeIssue: (
     pjcode: string,
     url: string,
@@ -61,8 +65,11 @@ export const createConsoleStatusChangeProcessor = (
           return true;
         }
         if (deps.rateLimitPause.isPaused(pjcode)) return false;
+        let requests = 0;
         try {
-          const issue = await deps.readIssue(pjcode, url);
+          const issue = await deps.readIssue(pjcode, url, () => {
+            requests++;
+          });
           if (issue === null) await deps.writeIssue(pjcode, url, null);
           else await deps.writeIssue(pjcode, url, issue);
           const previousRewrite =
@@ -76,7 +83,7 @@ export const createConsoleStatusChangeProcessor = (
           if (projectRewrites.get(pjcode) === rewrite)
             projectRewrites.delete(pjcode);
           deps.log(
-            `status change project=${pjcode} trigger=${trigger} durationMs=${deps.now() - started} ${result} requests=1`,
+            `status change project=${pjcode} trigger=${trigger} durationMs=${deps.now() - started} ${result} requests=${requests}`,
           );
           succeeded = true;
         } catch (error) {
@@ -90,7 +97,7 @@ export const createConsoleStatusChangeProcessor = (
                 )
               : 'unknown error';
           deps.log(
-            `status change project=${pjcode} trigger=${trigger} durationMs=${deps.now() - started} skipped requests=1 failed ${message}`,
+            `status change project=${pjcode} trigger=${trigger} durationMs=${deps.now() - started} skipped requests=${requests} failed ${message}`,
           );
         }
       } while (entry.repeat);

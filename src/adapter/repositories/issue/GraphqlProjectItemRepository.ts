@@ -1708,6 +1708,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
   fetchProjectItemByUrl = async (
     issueUrl: string,
     projectId?: string,
+    onRequest?: () => void,
   ): Promise<ProjectItem | null> => {
     const { owner, repo, issueNumber } = this.extractIssueFromUrl(issueUrl);
     const graphql = `query GetIssueOrPullRequest($owner: String!, $repo: String!, $number: Int!) {
@@ -1928,6 +1929,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
       };
     };
     const response = await callWithRateLimitRetry(async () => {
+      onRequest?.();
       const result = await postGithubGraphqlJson<{
         data?: {
           repository: {
