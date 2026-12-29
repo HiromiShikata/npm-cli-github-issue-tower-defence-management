@@ -39,8 +39,8 @@ jest.mock('./consoleApi', () => ({
 }));
 
 import { sharedConsoleImagePrefetcher } from './consoleImagePrefetch';
-import { prefetchAttachmentVideos } from './consoleVideoPrefetch';
 import { enqueueConsoleItemDetailPrefetch } from './consoleItemDetailPrefetch';
+import { prefetchAttachmentVideos } from './consoleVideoPrefetch';
 
 const flushMicrotasks = async (): Promise<void> => {
   for (let step = 0; step < 50; step += 1) await Promise.resolve();
