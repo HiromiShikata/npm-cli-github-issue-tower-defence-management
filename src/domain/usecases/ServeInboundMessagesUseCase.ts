@@ -468,6 +468,7 @@ export class ServeInboundMessagesUseCase {
         : initialState.chatLastSuccessAtIso;
     const previousCommit = this.commitLocks[source];
     const cycleMessageIds = new Set<string>();
+    const cycleFinishedMessageIds = new Set<string>();
     const cycleProcessingFailed = { value: false };
     const cyclePersistedIngestFailure = { value: false };
     const cycleSuccessTime: { value: string | null } = { value: null };
@@ -491,6 +492,7 @@ export class ServeInboundMessagesUseCase {
         previousCommit,
         releaseCommit,
         cycleMessageIds,
+        cycleFinishedMessageIds,
         cycleProcessingFailed,
         cyclePersistedIngestFailure,
         cycleSuccessTime,
@@ -526,7 +528,8 @@ export class ServeInboundMessagesUseCase {
             ]),
           );
           const firstFailedAtIso = this.d.clock.nowIso();
-          for (const messageId of cycleMessageIds)
+          for (const messageId of cycleMessageIds) {
+            if (cycleFinishedMessageIds.has(messageId)) continue;
             pendingRetries.set(
               messageId,
               pendingRetries.get(messageId) ?? {
@@ -534,6 +537,7 @@ export class ServeInboundMessagesUseCase {
                 firstFailedAtIso,
               },
             );
+          }
           return {
             gmailLastSuccessAtIso: initialSuccessTime,
             gmailPendingRetries: [...pendingRetries.values()],
@@ -581,6 +585,7 @@ export class ServeInboundMessagesUseCase {
     previousCommit: Promise<void> = Promise.resolve(),
     releaseCommit: () => void = () => undefined,
     cycleMessageIds: Set<string> = new Set(),
+    cycleFinishedMessageIds: Set<string> = new Set(),
     cycleProcessingFailed: { value: boolean } = { value: false },
     cyclePersistedIngestFailure: { value: boolean } = { value: false },
     cycleSuccessTime: { value: string | null } = { value: null },
@@ -733,6 +738,9 @@ export class ServeInboundMessagesUseCase {
                     ackIds: [],
                     publishTimeIso: this.d.clock.nowIso(),
                     messages: pendingMessages,
+                    recheckedMessageIds: new Set(
+                      pendingMessages.map((message) => message.messageId),
+                    ),
                   },
                 ]
               : units.map((unit, unitIndex) =>
@@ -740,6 +748,12 @@ export class ServeInboundMessagesUseCase {
                     ? {
                         ...unit,
                         messages: [...pendingMessages, ...unit.messages],
+                        recheckedMessageIds: new Set([
+                          ...(unit.recheckedMessageIds ?? []),
+                          ...pendingMessages.map(
+                            (message) => message.messageId,
+                          ),
+                        ]),
                       }
                     : unit,
                 );
@@ -1054,6 +1068,15 @@ export class ServeInboundMessagesUseCase {
           }
           for (const o of unitOutcomes) {
             const attemptKey = o.messageKey;
+            if (
+              source === 'gmail' &&
+              o.outcome !== 'rateLimited' &&
+              o.outcome !== 'searchRateLimited' &&
+              o.outcome !== 'failed' &&
+              o.outcome !== 'unjudged' &&
+              o.messageKey.startsWith('gmail:')
+            )
+              cycleFinishedMessageIds.add(o.messageKey.slice('gmail:'.length));
             if (
               o.outcome !== 'rateLimited' &&
               o.outcome !== 'searchRateLimited' &&
