@@ -1,7 +1,10 @@
 import { BaseGitHubRepository } from './BaseGitHubRepository';
 import { postGithubGraphqlJson } from './githubGraphqlClient';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
-import { ProjectIssuesCacheRepository } from './ProjectIssuesCacheRepository';
+import {
+  ProjectIssuesCacheDependencies,
+  ProjectIssuesCacheRepository,
+} from './ProjectIssuesCacheRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
 import { ProjectRepository } from '../../domain/usecases/adapter-interfaces/ProjectRepository';
 import { FieldOption, Project } from '../../domain/entities/Project';
@@ -67,7 +70,7 @@ export class GraphqlProjectRepository
     ghToken: string = process.env.GH_TOKEN || 'dummy',
     projectCache?: Pick<
       LocalStorageCacheRepository,
-      'getLatest' | 'set' | 'getSingle' | 'setSingle' | 'withLock'
+      'getLatest' | 'set' | keyof ProjectIssuesCacheDependencies
     >,
   ) {
     super(localStorageRepository, ghToken);

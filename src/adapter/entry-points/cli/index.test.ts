@@ -62,6 +62,9 @@ jest.mock('../../repositories/LocalStorageCacheRepository', () => ({
     getSingle: jest.fn().mockResolvedValue(undefined),
     setSingle: jest.fn().mockResolvedValue(undefined),
     withLock: jest.fn(async (_key: string, fn: () => Promise<unknown>) => fn()),
+    appendPendingPatch: jest.fn().mockResolvedValue(undefined),
+    listPendingPatches: jest.fn().mockResolvedValue([]),
+    removePendingPatches: jest.fn().mockResolvedValue(undefined),
   })),
 }));
 jest.mock('../../repositories/GraphqlProjectRepository', () => ({
