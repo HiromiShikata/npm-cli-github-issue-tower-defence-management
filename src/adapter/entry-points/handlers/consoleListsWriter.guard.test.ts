@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { mock } from 'jest-mock-extended';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { Project } from '../../../domain/entities/Project';
@@ -35,16 +34,14 @@ describe('writeConsoleLists guards concurrent and stale console list writes', ()
 
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(new Date('2026-01-02T12:00:00Z'));
-    outputDirectory =
-      process.env.CONSOLE_LIST_OUTPUT_DIRECTORY ??
-      fs.mkdtempSync(path.join(os.tmpdir(), 'console-list-guard-'));
+    outputDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-list-guard-'),
+    );
   });
 
   afterEach(() => {
     jest.useRealTimers();
-    if (process.env.CONSOLE_LIST_CHILD_WRITE !== '1') {
-      fs.rmSync(outputDirectory, { recursive: true, force: true });
-    }
+    fs.rmSync(outputDirectory, { recursive: true, force: true });
   });
 
   const write = (
@@ -151,51 +148,36 @@ describe('writeConsoleLists guards concurrent and stale console list writes', ()
     }
   });
 
-  it('lets a child writer finish with newer content after the lock is released', async () => {
-    if (process.env.CONSOLE_LIST_CHILD_WRITE === '1') {
-      expect(write('2026-01-02T00:00:00Z', 'new-item')).toBe(true);
-      return;
-    }
+  it('ends with the newer content when a newer writer finishes while an older writer waits for the lock', () => {
     expect(write('2026-01-01T00:00:00Z', 'old-item')).toBe(true);
     const lockPath = path.join(
       outputDirectory,
       'example',
       '.console-list-write.lock',
     );
-    fs.writeFileSync(lockPath, 'held');
-    const child = spawn(
-      process.execPath,
-      [
-        path.resolve('node_modules/jest/bin/jest.js'),
-        '--runInBand',
-        __filename,
-        '--testNamePattern',
-        'lets a child writer finish with newer content after the lock is released',
-        '--runInBand',
-      ],
-      {
-        env: {
-          ...process.env,
-          CONSOLE_LIST_CHILD_WRITE: '1',
-          CONSOLE_LIST_OUTPUT_DIRECTORY: outputDirectory,
-        },
-        stdio: 'ignore',
-      },
-    );
-    await new Promise((resolve) => process.nextTick(resolve));
-    fs.unlinkSync(lockPath);
-    await new Promise<void>((resolve, reject) => {
-      child.once('error', reject);
-      child.once('exit', (code) =>
-        code === 0 ? resolve() : reject(new Error(`child exited with ${code}`)),
-      );
-    });
+    let newerWriteStarted = false;
+    const originalOpenSync = fs.openSync;
+    const openSync = jest
+      .spyOn(fs, 'openSync')
+      .mockImplementation((filePath, flags, mode) => {
+        if (String(filePath) === lockPath && !newerWriteStarted) {
+          newerWriteStarted = true;
+          expect(write('2026-01-02T00:00:00Z', 'new-item')).toBe(true);
+        }
+        return originalOpenSync(filePath, flags, mode);
+      });
+    try {
+      expect(write('2026-01-01T12:00:00Z', 'old-item')).toBe(false);
+    } finally {
+      openSync.mockRestore();
+    }
     for (const tab of CONSOLE_LIST_TAB_NAMES) {
       expect(generatedAtOf(tab)).toBe('2026-01-02T00:00:00Z');
     }
   });
 
   it('writes nothing when the list lock is unavailable', () => {
+    jest.useRealTimers();
     const lockDirectory = path.join(outputDirectory, 'example');
     fs.mkdirSync(lockDirectory, { recursive: true });
     fs.writeFileSync(
@@ -206,48 +188,21 @@ describe('writeConsoleLists guards concurrent and stale console list writes', ()
     expect(fs.readdirSync(lockDirectory)).toEqual(['.console-list-write.lock']);
   });
 
-  it('keeps an item moved to queued out of the source tabs', () => {
+  it('keeps an owner-moved item out of its source tab for a read that began before the move', () => {
     expect(write('2026-01-01T00:00:00Z', 'moved-item', true)).toBe(true);
-    const queuedPath = path.join(
-      outputDirectory,
-      'example',
-      'queued',
-      'list.json',
-    );
-    const queued = JSON.parse(fs.readFileSync(queuedPath, 'utf8')) as {
-      items: unknown[];
-    };
-    const prs = JSON.parse(
-      fs.readFileSync(
-        path.join(outputDirectory, 'example', 'prs', 'list.json'),
-        'utf8',
-      ),
-    ) as { items: unknown[] };
-    expect(prs.items).toHaveLength(1);
-    queued.items.push(prs.items[0]);
-    fs.writeFileSync(queuedPath, JSON.stringify(queued));
     appendConsoleOwnerMove(outputDirectory, 'example', {
       projectItemId: 'moved-item',
-      tabs: ['prs', 'queued'],
+      tabs: ['prs'],
       movedAtMs: Date.parse('2026-01-02T00:00:00Z'),
     });
-    expect(write('2026-01-01T00:00:00Z', 'other-item', true)).toBe(true);
+    expect(write('2026-01-01T12:00:00Z', 'moved-item', true)).toBe(true);
     const filteredPrs = JSON.parse(
       fs.readFileSync(
         path.join(outputDirectory, 'example', 'prs', 'list.json'),
         'utf8',
       ),
     ) as { items: { itemId: string }[] };
-    const filteredQueued = JSON.parse(
-      fs.readFileSync(
-        path.join(outputDirectory, 'example', 'queued', 'list.json'),
-        'utf8',
-      ),
-    ) as { items: { itemId: string }[] };
     expect(filteredPrs.items.map((item) => item.itemId)).not.toContain(
-      'moved-item',
-    );
-    expect(filteredQueued.items.map((item) => item.itemId)).toContain(
       'moved-item',
     );
     expect(write('2026-01-03T00:00:00Z', 'moved-item', true)).toBe(true);

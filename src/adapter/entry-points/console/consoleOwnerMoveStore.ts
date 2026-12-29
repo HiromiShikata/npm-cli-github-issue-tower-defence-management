@@ -71,12 +71,6 @@ export const listConsoleOwnerMoves = (
       );
     }
   }
-  if (
-    moves.length !== raw.split('\n').filter((line) => line.trim() !== '').length
-  ) {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    writeMoves(filePath, moves);
-  }
   return moves;
 };
 
