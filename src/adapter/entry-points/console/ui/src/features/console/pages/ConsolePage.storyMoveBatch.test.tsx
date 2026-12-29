@@ -72,7 +72,7 @@ const setup = (): {
   renderStories: () => Promise<ReturnType<typeof render>>;
 } => {
   const postResponses: DeferredResponse[] = [];
-  let serverStoryNames = [...storyNames];
+  const serverStoryNames = [...storyNames];
   const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
     const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
     if (listMatch !== null) {
@@ -486,6 +486,52 @@ describe('ConsolePage pending story write responses', () => {
       ['Story Beta', 'Story Alpha', 'Story Gamma'],
       ['Story Beta', 'Story Gamma', 'Story Alpha'],
       ['Story Gamma', 'Story Beta', 'Story Alpha'],
+    ]);
+  });
+
+  it('sends three quick moves as separate requests in press order', async () => {
+    const { fetchMock, postResponses, renderStories } = setup();
+    const view = await renderStories();
+    moveDown(view.container, 'Story Alpha');
+    await startQueuedWrites(fetchMock);
+    moveDown(view.container, 'Story Alpha');
+    moveUp(view.container, 'Story Gamma');
+
+    await resolveSuccess(postResponses[0], [
+      'Story Beta',
+      'Story Alpha',
+      'Story Gamma',
+    ]);
+    await waitForPostCount(fetchMock, 2);
+    await resolveSuccess(postResponses[1], [
+      'Story Beta',
+      'Story Gamma',
+      'Story Alpha',
+    ]);
+    await waitForPostCount(fetchMock, 3);
+    await resolveSuccess(postResponses[2], [
+      'Story Gamma',
+      'Story Beta',
+      'Story Alpha',
+    ]);
+
+    expect(
+      postRequestBodies(fetchMock).map(({ storyOptionId, direction }) => ({
+        storyOptionId,
+        direction,
+      })),
+    ).toEqual([
+      { storyOptionId: 'story-alpha', direction: 'down' },
+      { storyOptionId: 'story-alpha', direction: 'down' },
+      { storyOptionId: 'story-gamma', direction: 'up' },
+    ]);
+    expect(
+      postRequestBodies(fetchMock).every((body) => !('moves' in body)),
+    ).toBe(true);
+    expect(visibleStoryNames(view.container)).toEqual([
+      'Story Gamma',
+      'Story Beta',
+      'Story Alpha',
     ]);
   });
 });

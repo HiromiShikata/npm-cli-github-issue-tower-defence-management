@@ -45,10 +45,29 @@ test('keeps the Mermaid frame ready for offline use once the console was opened 
   const harness = await startConsoleE2eHarness({ itemBody: MERMAID_BODY });
   try {
     await page.goto(harness.appRootUrl);
-    await openDetailWithDiagrams(page);
-    await expect(
-      page.frameLocator('iframe[title="Mermaid diagram"]').locator('svg'),
-    ).toBeVisible();
+    await expect
+      .poll(
+        () =>
+          page.evaluate(async () => {
+            const cachesToCheck = await caches.keys();
+            for (const cacheName of cachesToCheck) {
+              const cache = await caches.open(cacheName);
+              const keys = await cache.keys();
+              if (
+                keys.some(
+                  (request) =>
+                    new URL(request.url).pathname ===
+                    '/assets/mermaid-frame.js',
+                )
+              ) {
+                return true;
+              }
+            }
+            return false;
+          }),
+        { timeout: 10_000, intervals: [250] },
+      )
+      .toBe(true);
 
     await context.setOffline(true);
     await page.reload();

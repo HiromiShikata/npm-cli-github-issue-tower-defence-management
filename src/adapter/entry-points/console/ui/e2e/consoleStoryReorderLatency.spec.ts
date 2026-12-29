@@ -533,12 +533,6 @@ test('presses during post-reload prefetch stay under the phone CPU budget', asyn
           url.includes('/api/itembody') || url.includes('/api/comments'),
       );
       expect(scanCacheReads.length).toBeGreaterThan(0);
-      expect(
-        scanCacheReads.every(
-          ({ url }) =>
-            url.includes('/api/itembody') || url.includes('/api/comments'),
-        ),
-      ).toBe(true);
       const scanStart = Math.min(...scanCacheReads.map(({ time }) => time));
       const scanEnd = Math.max(...scanCacheReads.map(({ time }) => time));
       return state.scanClicks.filter(
