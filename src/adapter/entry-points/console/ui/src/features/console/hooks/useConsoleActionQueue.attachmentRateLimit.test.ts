@@ -511,4 +511,47 @@ describe('useConsoleActionQueue attachment submit that fails transiently with a 
       ACTION_ID,
     ]);
   });
+
+  it('delivers a later operation while an attachment submit waits on HTTP 429', async () => {
+    const attachmentDeliver = jest
+      .fn<Promise<void>, []>()
+      .mockRejectedValue(transientFailure(true, RETRY_NOT_BEFORE_EPOCH_MS));
+    setAttachmentTaskDeliverer(attachmentDeliver);
+    setPersistedConsoleActionsForStory([attachmentEntry()]);
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+
+    const laterPayload = attachmentEntry({
+      id: 'later-operation',
+      actionId: 'later-operation',
+      message: 'Later operation',
+      apiPath: '/api/triage',
+      requestBody: {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: ISSUE_URL,
+        projectItemId: 'project-item-later',
+        actionId: 'later-operation',
+      },
+    });
+    const laterCommit = jest
+      .fn<Promise<void>, []>()
+      .mockResolvedValue(undefined);
+    act(() => {
+      result.current.enqueue({
+        message: laterPayload.message,
+        color: laterPayload.color,
+        commit: laterCommit,
+        advance: jest.fn(),
+        offline: [laterPayload],
+      });
+    });
+    await advanceByMs(ACTION_TOAST_DELAY_MS + 1000);
+
+    expect(attachmentDeliver).toHaveBeenCalledTimes(1);
+    expect(laterCommit).toHaveBeenCalledTimes(1);
+    expect(
+      result.current.consoleFailedSubmits.map((submit) => submit.id),
+    ).toEqual([ACTION_ID]);
+  });
 });
