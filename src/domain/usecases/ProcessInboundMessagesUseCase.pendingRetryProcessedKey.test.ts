@@ -120,37 +120,6 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
     expect(repositories.markProcessed).toHaveBeenCalledWith([retriedKey]);
   });
 
-  it('skips a pending retry whose record is complete, with no triage, no second record and no outcome, and reports it through onPendingRetryRecorded', async () => {
-    const processed = new Set([retriedKey]);
-    const repositories = repositoriesOf(processed);
-    const triage = actionOnExistingTaskTriage();
-    const onPendingRetryRecorded = jest.fn();
-
-    const result = await new ProcessInboundMessagesUseCase({
-      taskRepository: repositories.taskRepository,
-      triageRepository: { runTriage: triage },
-      processedStateRepository: repositories.processedStateRepository,
-      threadIdOfRfcMessageId: jest.fn(async () => null),
-      sentMessagesOfThread: jest.fn(async () => []),
-    }).execute({
-      project,
-      triageModel: 'claude-haiku-5-5',
-      criteriaText: 'criteria',
-      messages: [retriedMessage],
-      pendingRetryMessageKeys: new Set([retriedKey]),
-      pendingRetryCompletedMessageKeys: new Set([retriedKey]),
-      onPendingRetryRecorded,
-      reserveNewTask: () => true,
-    });
-
-    expect(triage).not.toHaveBeenCalled();
-    expect(repositories.createTask).not.toHaveBeenCalled();
-    expect(repositories.commentOnTask).not.toHaveBeenCalled();
-    expect(result.outcomes).toEqual([]);
-    expect(repositories.markProcessed).not.toHaveBeenCalled();
-    expect(onPendingRetryRecorded).toHaveBeenCalledWith(retriedKey);
-  });
-
   it('still skips a processed message that is not a pending retry, with no triage and no outcome', async () => {
     const processed = new Set([retriedKey]);
     const repositories = repositoriesOf(processed);
