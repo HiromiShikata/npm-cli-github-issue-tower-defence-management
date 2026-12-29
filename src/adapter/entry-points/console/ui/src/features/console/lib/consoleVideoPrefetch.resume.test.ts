@@ -320,4 +320,63 @@ describe('prefetchAttachmentVideos resumes an interrupted download', () => {
       expect.any(Error),
     );
   });
+  it('does not store an error response that answers a resumed request', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let attempts = 0;
+    let firstAttemptHeld: () => void = () => undefined;
+    const firstAttemptReachedHold = new Promise<void>((resolve) => {
+      firstAttemptHeld = resolve;
+    });
+    const fetchUrl: ConsoleMediaFetch = jest.fn(
+      async (url: string, signal?: AbortSignal) => {
+        if (url.startsWith('/api/attachment-kind')) {
+          return attachmentKindResponse(url);
+        }
+        attempts += 1;
+        if (attempts === 1) {
+          return streamResponse({
+            status: 200,
+            headers: { 'content-type': 'video/mp4', 'content-length': '10' },
+            chunks: [firstPart],
+            holdAfterChunks: true,
+            signal,
+            onHold: firstAttemptHeld,
+          });
+        }
+        return streamResponse({
+          status: 502,
+          headers: { 'content-type': 'application/json', 'content-length': '2' },
+          chunks: [new Uint8Array([123, 125])],
+          holdAfterChunks: false,
+          signal,
+        });
+      },
+    );
+    const stored: StoredVideo[] = [];
+
+    const prefetchPromise = prefetchAttachmentVideos(
+      itemUrl,
+      [videoSource],
+      fetchUrl,
+      gate,
+      {
+        storeAssembledVideo: async (cacheKey, chunks, contentType) => {
+          stored.push({ cacheKey, chunks, contentType });
+        },
+      },
+    );
+    await firstAttemptReachedHold;
+    const endMediaHold = gate.beginForegroundMedia();
+    await flushMicrotasks();
+    endMediaHold();
+    await prefetchPromise;
+
+    expect(attempts).toBe(2);
+    expect(stored).toHaveLength(0);
+    expect(warn).toHaveBeenCalledWith(
+      'Failed to prefetch an attachment video:',
+      expect.any(Error),
+    );
+  });
 });

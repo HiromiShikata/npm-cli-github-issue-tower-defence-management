@@ -59,3 +59,53 @@ describe('prefetchAttachmentVideos waits for pending image prefetch', () => {
     expect(mediaRequests).toHaveLength(1);
   });
 });
+
+describe('prefetchAttachmentVideos re-checks pending images after the background slot is granted', () => {
+  afterEach(() => {
+    resetAttachmentKindCacheForTests();
+  });
+
+  it('starts no video download when images were queued while the video waited for its slot', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const heldSlot = gate.tryStartBackground('speculative', 'detail');
+    expect(heldSlot).not.toBeNull();
+    const idle = { current: true, waiters: [] as Array<() => void> };
+    const whenImagesIdle = (): Promise<void> =>
+      idle.current
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            idle.waiters.push(resolve);
+          });
+    const mediaRequests: string[] = [];
+    const fetchUrl: ConsoleMediaFetch = jest.fn(async (url: string) => {
+      if (url.startsWith('/api/attachment-kind')) {
+        return fakeJsonResponse({ kind: 'video' });
+      }
+      mediaRequests.push(url);
+      return fakeJsonResponse(null);
+    });
+
+    const prefetchPromise = prefetchAttachmentVideos(
+      itemUrl,
+      [videoSource],
+      fetchUrl,
+      gate,
+      {
+        whenImagesIdle,
+        isImagesIdle: () => idle.current,
+      },
+    );
+    await flushMicrotasks();
+    idle.current = false;
+    heldSlot?.();
+    await flushMicrotasks();
+
+    expect(mediaRequests).toHaveLength(0);
+
+    idle.current = true;
+    for (const resolve of idle.waiters.splice(0)) resolve();
+    await prefetchPromise;
+
+    expect(mediaRequests).toHaveLength(1);
+  });
+});

@@ -1,4 +1,5 @@
 import { resetAttachmentKindCacheForTests } from '../hooks/useAttachmentKinds';
+import { createImagePrefetcher } from './consoleImagePrefetch';
 import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import {
   type ConsoleMediaFetch,
@@ -10,7 +11,7 @@ const videoSource = 'https://github.com/user-attachments/assets/clip-1';
 const CONTENT_SIZE = 4 * 1024 * 1024;
 const INTERRUPTIONS = 4;
 const CHUNKS_BEFORE_INTERRUPTION = 6;
-const SLICE_SECONDS = 0.25;
+const SLICE_LATENCY_SECONDS = 0.25;
 
 const content = Uint8Array.from(
   { length: CONTENT_SIZE },
@@ -49,37 +50,35 @@ describe('prefetchAttachmentVideos over a throttled link with repeated interrupt
     'completes the video at $name with every resume continuing at the received byte and no download while images are pending',
     async ({ bytesPerSecond }) => {
       const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
-      const sliceBytes = Math.round(bytesPerSecond * SLICE_SECONDS);
+      const sliceBytes = Math.round(bytesPerSecond / 4);
+      const images = createImagePrefetcher({
+        concurrency: 1,
+        buildProxyUrl: (src: string, url: string) => `${url}|${src}`,
+        fetchImage: () => flushMicrotasks(),
+      });
+      images.enqueue(itemUrl, [
+        '![first](https://github.com/user-attachments/assets/first)',
+      ]);
       let interruptionsLeft = INTERRUPTIONS;
-      let imagesPending = true;
       const violations: string[] = [];
       const requestStarts: number[] = [];
       const stored: Uint8Array[] = [];
-
-      const whenImagesIdle = async (): Promise<void> => {
-        if (!imagesPending) return;
-        await flushMicrotasks();
-        imagesPending = false;
-      };
+      let virtualSeconds = 0;
 
       const fetchUrl: ConsoleMediaFetch = jest.fn(
-        async (
-          url: string,
-          signal?: AbortSignal,
-          headers?: Record<string, string>,
-        ) => {
+        async (url: string, signal?: AbortSignal, headers?: Record<string, string>) => {
           if (url.startsWith('/api/attachment-kind')) {
             return attachmentKindResponse(url);
           }
-          if (imagesPending)
-            violations.push(
-              `media request at ${requestStarts.length} while images pending`,
-            );
+          if (!images.isIdle()) {
+            violations.push(`media request at ${requestStarts.length} while images pending`);
+          }
           const rangeStart =
             headers?.Range === undefined
               ? 0
               : Number(/^bytes=(\d+)-$/.exec(headers.Range)?.[1]);
           requestStarts.push(rangeStart);
+          virtualSeconds += SLICE_LATENCY_SECONDS;
           let position = rangeStart;
           let sliceCount = 0;
           return {
@@ -100,19 +99,25 @@ describe('prefetchAttachmentVideos over a throttled link with repeated interrupt
               getReader: () => ({
                 read: async () => {
                   if (signal?.aborted === true) throw abortError();
-                  if (position >= CONTENT_SIZE)
+                  if (position >= CONTENT_SIZE) {
                     return { done: true, value: undefined };
+                  }
                   if (
                     sliceCount === CHUNKS_BEFORE_INTERRUPTION &&
                     interruptionsLeft > 0
                   ) {
                     interruptionsLeft -= 1;
-                    imagesPending = interruptionsLeft === INTERRUPTIONS - 2;
+                    if (interruptionsLeft === INTERRUPTIONS - 2) {
+                      images.enqueue(itemUrl, [
+                        '![second](https://github.com/user-attachments/assets/second)',
+                      ]);
+                    }
                     gate.beginForegroundMedia()();
                     throw abortError();
                   }
                   const end = Math.min(position + sliceBytes, CONTENT_SIZE);
                   const value = content.slice(position, end);
+                  virtualSeconds += value.byteLength / bytesPerSecond;
                   position = end;
                   sliceCount += 1;
                   return { done: false, value };
@@ -125,7 +130,8 @@ describe('prefetchAttachmentVideos over a throttled link with repeated interrupt
       );
 
       await prefetchAttachmentVideos(itemUrl, [videoSource], fetchUrl, gate, {
-        whenImagesIdle,
+        whenImagesIdle: () => images.whenIdle(),
+        isImagesIdle: () => images.isIdle(),
         storeAssembledVideo: async (_cacheKey, chunks) => {
           stored.push(...chunks);
         },
@@ -138,6 +144,10 @@ describe('prefetchAttachmentVideos over a throttled link with repeated interrupt
           { length: INTERRUPTIONS + 1 },
           (_, index) => index * perInterruption,
         ),
+      );
+      expect(virtualSeconds).toBeCloseTo(
+        (INTERRUPTIONS + 1) * SLICE_LATENCY_SECONDS + CONTENT_SIZE / bytesPerSecond,
+        6,
       );
       const assembled = new Uint8Array(
         stored.reduce((sum, part) => sum + part.byteLength, 0),
@@ -153,4 +163,29 @@ describe('prefetchAttachmentVideos over a throttled link with repeated interrupt
       );
     },
   );
+
+  it('fetches the preferred item image before other queued images', async () => {
+    const started: string[] = [];
+    const images = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src: string, url: string) => `${url}|${src}`,
+      fetchImage: async (proxyUrl: string) => {
+        started.push(proxyUrl.split('|')[0]);
+        await flushMicrotasks();
+      },
+    });
+    images.setPreferredItemUrls([`${itemUrl}-preferred`]);
+    images.enqueue(itemUrl, [
+      '![first](https://github.com/user-attachments/assets/first)',
+    ]);
+    images.enqueue(itemUrl, [
+      '![plain](https://github.com/user-attachments/assets/plain)',
+    ]);
+    images.enqueue(`${itemUrl}-preferred`, [
+      '![preferred](https://github.com/user-attachments/assets/preferred)',
+    ]);
+    await images.whenIdle();
+
+    expect(started).toEqual([itemUrl, `${itemUrl}-preferred`, itemUrl]);
+  });
 });

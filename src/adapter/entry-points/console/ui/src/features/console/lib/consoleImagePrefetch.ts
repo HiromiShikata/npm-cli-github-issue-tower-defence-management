@@ -720,6 +720,7 @@ export const createImagePrefetcher = (options: {
   addBackgroundBoardItemUrls: (boardKey: string, itemUrls: string[]) => void;
   pendingCount: () => number;
   whenIdle: () => Promise<void>;
+  isIdle: () => boolean;
   setPreferredItemUrls: (itemUrls: string[]) => void;
   retryFailed: () => void;
   retryNetworkFailed: () => void;
@@ -1288,6 +1289,7 @@ export const createImagePrefetcher = (options: {
         : new Promise<void>((resolve) => {
             idleWaiters.push(resolve);
           }),
+    isIdle: () => isIdle(),
     setPreferredItemUrls: (itemUrls) => {
       preferredItemUrls = new Set(itemUrls);
       reorderQueue();

@@ -22,6 +22,7 @@ export type ConsoleMediaFetch = (
 
 export type VideoPrefetchDependencies = {
   whenImagesIdle?: () => Promise<void>;
+  isImagesIdle?: () => boolean;
   storeAssembledVideo?: (
     cacheKey: string,
     chunks: Uint8Array[],
