@@ -1,3 +1,5 @@
+import { ConsoleUnwrittenOperationsBar } from '../components/operations/ConsoleUnwrittenOperationsBar';
+import { useConsoleUnwrittenOperations } from '../hooks/useConsoleUnwrittenOperations';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { consoleTimerLandedTabAdvanceDecide } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
@@ -873,6 +875,7 @@ const resolveStoryStatusSelectionFromLocation = (): string[] | null => {
 type IssueCreateSourceDialog = 'header' | 'fleet' | 'comment';
 
 export const ConsolePage = () => {
+  const unwrittenOperations = useConsoleUnwrittenOperations();
   const pjcode = useConsolePjcode();
   const pjcodeRef = useRef(pjcode);
   useEffect(() => {
@@ -3744,6 +3747,7 @@ export const ConsolePage = () => {
             : null
         }
       />
+      <ConsoleUnwrittenOperationsBar operations={unwrittenOperations} />
       {isFleetTaskCreateDialogOpen && (
         <IssueCreateModalDialog
           storyEntries={fleetDialogOptions.storyEntries}

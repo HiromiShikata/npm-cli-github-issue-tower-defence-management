@@ -1,13 +1,23 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
+import {
+  replayFieldOfMethod,
+  type ReplayField,
+} from '../../repositories/issue/rateLimitWriteQueue';
+
+export {
+  currentExpectedStatusName,
+  currentOwnerSeen,
+  hasExpectedStatusNameContext,
+  replayFieldOfMethod,
+  runWithExpectedStatusName,
+  runWithOwnerSeen,
+  type ReplayField,
+} from '../../repositories/issue/rateLimitWriteQueue';
 import {
   extractProjectOwner,
   extractRepositoryReference,
 } from './consoleGithubTokenResolver';
 import type { Project } from '../../../domain/entities/Project';
-import type {
-  OwnerSeenIssueFields,
-  RateLimitQueuedWrite,
-} from '../../repositories/issue/rateLimitWriteQueue';
+import type { RateLimitQueuedWrite } from '../../repositories/issue/rateLimitWriteQueue';
 
 export const isProjectArgument = (value: unknown): value is Project =>
   typeof value === 'object' &&
@@ -18,29 +28,6 @@ export const isProjectArgument = (value: unknown): value is Project =>
 
 export type QueuedWriteRoute =
   { kind: 'project' } | { kind: 'repository'; owner: string; repo: string };
-
-const expectedStatusNameStorage = new AsyncLocalStorage<string | null>();
-
-export const runWithExpectedStatusName = <T>(
-  statusName: string | null,
-  task: () => Promise<T>,
-): Promise<T> => expectedStatusNameStorage.run(statusName, task);
-
-export const currentExpectedStatusName = (): string | null =>
-  expectedStatusNameStorage.getStore() ?? null;
-
-export const hasExpectedStatusNameContext = (): boolean =>
-  expectedStatusNameStorage.getStore() !== undefined;
-
-const ownerSeenStorage = new AsyncLocalStorage<OwnerSeenIssueFields>();
-
-export const runWithOwnerSeen = <T>(
-  fields: OwnerSeenIssueFields,
-  task: () => Promise<T>,
-): Promise<T> => ownerSeenStorage.run(fields, task);
-
-export const currentOwnerSeen = (): OwnerSeenIssueFields | null =>
-  ownerSeenStorage.getStore() ?? null;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -79,27 +66,6 @@ type LiveIssueFields = {
   agentOptionId?: string | null;
   dependedIssueUrls?: string[] | null;
   projectField?: string | number | string[] | null;
-};
-
-export type ReplayField = Exclude<keyof OwnerSeenIssueFields, 'commentIds'>;
-
-export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
-  approvePullRequest: 'headSha',
-  mergePullRequest: 'headSha',
-  updateStatus: 'status',
-  updateIssueTitle: 'title',
-  updateIssueBody: 'body',
-  updateLabels: 'labels',
-  removeLabel: 'labels',
-  closeIssueByUrl: 'state',
-  reopenIssueByUrl: 'state',
-  updateStory: 'story',
-  updateNextActionDate: 'nextActionDate',
-  updateNextActionHour: 'nextActionHour',
-  setIssueAgentField: 'agentOptionId',
-  setDependedIssueUrl: 'dependedIssueUrls',
-  replaceDependedIssueUrlField: 'dependedIssueUrls',
-  clearProjectField: 'projectField',
 };
 
 const projectReplayFieldByName: Readonly<Record<string, ReplayField>> = {

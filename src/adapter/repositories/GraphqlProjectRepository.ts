@@ -1,3 +1,5 @@
+import { isGitHubRateLimitError } from './issue/githubRateLimitRetry';
+import { isRateLimitWaitAllowed } from './issue/githubRateLimitWaitPolicy';
 import { BaseGitHubRepository } from './BaseGitHubRepository';
 import { postGithubGraphqlJson } from './githubGraphqlClient';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
@@ -296,6 +298,8 @@ export class GraphqlProjectRepository
         variables: graphqlQuery.variables,
       });
     } catch (error) {
+      if (!isRateLimitWaitAllowed() && isGitHubRateLimitError(error))
+        throw error;
       this.fetchProjectIdFailedAt.set(cacheKey, Date.now());
       throw new Error(
         `fetchProjectId network error for ${login}/${projectNumber}: ${String(error)}`,
@@ -515,7 +519,7 @@ export class GraphqlProjectRepository
     try {
       return await this.restProjectRepository.listFieldNames(location);
     } catch (error) {
-      if (!isHttpStatusResponse(error, 403)) {
+      if (!isRateLimitWaitAllowed() || !isHttpStatusResponse(error, 403)) {
         throw error;
       }
       console.warn(

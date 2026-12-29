@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -7,14 +8,15 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname } from 'node:path';
-import { GitHubRateLimitError } from './githubRateLimitRetry';
 import {
-  currentExpectedStatusName,
-  currentOwnerSeen as currentOwnerSeenContext,
-  hasExpectedStatusNameContext,
-  replayFieldOfMethod,
-} from '../../entry-points/console/consoleRateLimitWriteRouting';
-
+  githubRateLimitResetAt,
+  isGitHubRateLimitError,
+} from './githubRateLimitRetry';
+import {
+  consoleWriteAcceptedAt,
+  hasConsoleWriteJournal,
+  recordConsoleWrite,
+} from './consoleOperationWriteJournal';
 export type OwnerSeenIssueFields = {
   headSha?: string | null;
   commentIds?: Array<number | string> | null;
@@ -31,12 +33,57 @@ export type OwnerSeenIssueFields = {
   projectField?: string | number | string[] | null;
 };
 
+const expectedStatusNameStorage = new AsyncLocalStorage<string | null>();
+
+export const runWithExpectedStatusName = <T>(
+  statusName: string | null,
+  task: () => Promise<T>,
+): Promise<T> => expectedStatusNameStorage.run(statusName, task);
+
+export const currentExpectedStatusName = (): string | null =>
+  expectedStatusNameStorage.getStore() ?? null;
+
+export const hasExpectedStatusNameContext = (): boolean =>
+  expectedStatusNameStorage.getStore() !== undefined;
+
+const ownerSeenStorage = new AsyncLocalStorage<OwnerSeenIssueFields>();
+
+export const runWithOwnerSeen = <T>(
+  fields: OwnerSeenIssueFields,
+  task: () => Promise<T>,
+): Promise<T> => ownerSeenStorage.run(fields, task);
+
+export const currentOwnerSeen = (): OwnerSeenIssueFields | null =>
+  ownerSeenStorage.getStore() ?? null;
+
+export type ReplayField = Exclude<keyof OwnerSeenIssueFields, 'commentIds'>;
+
+export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
+  approvePullRequest: 'headSha',
+  mergePullRequest: 'headSha',
+  updateStatus: 'status',
+  updateIssueTitle: 'title',
+  updateIssueBody: 'body',
+  updateLabels: 'labels',
+  removeLabel: 'labels',
+  closeIssueByUrl: 'state',
+  reopenIssueByUrl: 'state',
+  updateStory: 'story',
+  updateNextActionDate: 'nextActionDate',
+  updateNextActionHour: 'nextActionHour',
+  setIssueAgentField: 'agentOptionId',
+  setDependedIssueUrl: 'dependedIssueUrls',
+  replaceDependedIssueUrlField: 'dependedIssueUrls',
+  clearProjectField: 'projectField',
+};
+
 export type RateLimitQueuedWrite = {
   id: string;
   tokenKey: string;
   method: string;
   args: unknown[];
   enqueuedAt: string;
+  acceptedAt?: string;
   rateLimitResetAt: string | null;
   resendAttempts: number;
   attemptedAt?: string;
@@ -262,6 +309,7 @@ const isRateLimitQueuedWrite = (
     typeof value.rateLimitResetAt === 'string') &&
   'resendAttempts' in value &&
   typeof value.resendAttempts === 'number' &&
+  (!('acceptedAt' in value) || typeof value.acceptedAt === 'string') &&
   (!('attemptedAt' in value) || typeof value.attemptedAt === 'string') &&
   (!('expectedStatusName' in value) ||
     value.expectedStatusName === null ||
@@ -293,6 +341,7 @@ const writeQueueItems = (
   writeFileSync(
     temporaryPath,
     JSON.stringify(items.map(withoutDerivedOwnerSeen)),
+    { mode: 0o600 },
   );
   renameSync(temporaryPath, filePath);
 };
@@ -350,38 +399,43 @@ export const createNonOverlappingRunner = (
   };
 };
 
-const isGraphqlErrorResponse = (error: unknown): error is { errors: unknown } =>
-  typeof error === 'object' && error !== null && 'errors' in error;
+export const isRateLimitWriteError = isGitHubRateLimitError;
 
-const isGraphqlErrorItem = (item: unknown): item is { type: unknown } =>
-  typeof item === 'object' && item !== null && 'type' in item;
-
-const graphqlRateLimitErrorTypeOf = (error: unknown): string | null => {
-  if (!isGraphqlErrorResponse(error)) return null;
-  const errors = error.errors;
-  if (!Array.isArray(errors)) return null;
-  for (const item of errors) {
-    if (
-      isGraphqlErrorItem(item) &&
-      typeof item.type === 'string' &&
-      (item.type === 'RATE_LIMITED' || item.type === 'RATE_LIMIT')
-    ) {
-      return item.type;
+export const runWithRateLimitFallback = async <T>(
+  primary: () => Promise<T>,
+  fallbacks: () => readonly (() => Promise<T>)[],
+): Promise<T> => {
+  try {
+    return await primary();
+  } catch (error) {
+    if (!isRateLimitWriteError(error)) throw error;
+    const nowMs = Date.now();
+    let firstResetError = error;
+    let firstResetAt = githubRateLimitResetAt(error, nowMs);
+    for (const fallback of fallbacks()) {
+      try {
+        return await fallback();
+      } catch (fallbackError) {
+        if (!isRateLimitWriteError(fallbackError)) throw fallbackError;
+        const resetAt = githubRateLimitResetAt(fallbackError, nowMs);
+        if (
+          resetAt !== null &&
+          (firstResetAt === null ||
+            Date.parse(resetAt) < Date.parse(firstResetAt))
+        ) {
+          firstResetError = fallbackError;
+          firstResetAt = resetAt;
+        }
+      }
     }
+    throw firstResetError;
   }
-  return null;
 };
-
-export const isRateLimitWriteError = (error: unknown): boolean =>
-  error instanceof GitHubRateLimitError ||
-  graphqlRateLimitErrorTypeOf(error) !== null;
-
-const rateLimitResetAtOf = (error: unknown): string | null =>
-  error instanceof GitHubRateLimitError ? error.rateLimitResetAt : null;
 
 export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
   target: T;
   methodNames: readonly string[];
+  journalOnlyMethodNames?: readonly string[];
   tokenKey: string;
   queue: RateLimitWriteQueue;
   now: () => Date;
@@ -390,96 +444,116 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
   currentOwnerSeen?: () => OwnerSeenIssueFields | null;
 }): T => {
   const methodNames = new Set(params.methodNames);
+  const journalOnlyMethodNames = new Set(params.journalOnlyMethodNames);
   const readCurrentExpectedStatusName =
     params.currentExpectedStatusName ?? currentExpectedStatusName;
-  const readCurrentOwnerSeen =
-    params.currentOwnerSeen ?? currentOwnerSeenContext;
+  const readCurrentOwnerSeen = params.currentOwnerSeen ?? currentOwnerSeen;
   return new Proxy(params.target, {
     get(target, property, receiver) {
       const value = Reflect.get(target, property, receiver);
       if (
         typeof property !== 'string' ||
-        !methodNames.has(property) ||
+        (!methodNames.has(property) && !journalOnlyMethodNames.has(property)) ||
         NEVER_QUEUED_WRITE_METHODS.has(property) ||
         typeof value !== 'function'
       )
         return value;
-      return (...args: unknown[]) => {
-        const result: unknown = Reflect.apply(value, target, args);
-        return Promise.resolve(result).catch((error: unknown) => {
-          if (!isRateLimitWriteError(error)) throw error;
+      return (...args: unknown[]) =>
+        recordConsoleWrite(property, args, async () => {
           try {
-            JSON.stringify(args);
-          } catch {
-            throw error;
-          }
-          let expectedStatusName: string | null | undefined;
-          if (hasExpectedStatusNameContext()) {
-            expectedStatusName = readCurrentExpectedStatusName();
-          }
-          const contextOwnerSeen = readCurrentOwnerSeen();
-          const projectOwnerSeen = PROJECT_REPLAY_METHODS.has(property)
-            ? projectOwnerSeenOf(property, args)
-            : undefined;
-          let ownerSeen: OwnerSeenIssueFields | undefined =
-            expectedStatusName === undefined
-              ? (contextOwnerSeen ?? projectOwnerSeen)
-              : {
-                  ...contextOwnerSeen,
-                  ...projectOwnerSeen,
-                  status: expectedStatusName,
-                };
-          const guardedField = replayFieldOfMethod[property];
-          if (
-            guardedField !== undefined &&
-            guardedField !== 'state' &&
-            ownerSeen?.[guardedField] === undefined &&
-            property !== 'approvePullRequest' &&
-            property !== 'mergePullRequest'
-          ) {
-            if (PROJECT_REPLAY_METHODS.has(property)) {
-              ownerSeen = { ...ownerSeen, [guardedField]: null };
-            } else {
+            const result: unknown = await Reflect.apply(value, target, args);
+            return result;
+          } catch (error) {
+            if (
+              !isRateLimitWriteError(error) ||
+              !methodNames.has(property) ||
+              (journalOnlyMethodNames.has(property) && hasConsoleWriteJournal())
+            )
+              throw error;
+            try {
+              JSON.stringify(args);
+            } catch {
               throw error;
             }
+            let expectedStatusName: string | null | undefined;
+            if (hasExpectedStatusNameContext()) {
+              expectedStatusName = readCurrentExpectedStatusName();
+            }
+            const contextOwnerSeen = readCurrentOwnerSeen();
+            const projectOwnerSeen = PROJECT_REPLAY_METHODS.has(property)
+              ? projectOwnerSeenOf(property, args)
+              : undefined;
+            let ownerSeen: OwnerSeenIssueFields | undefined =
+              expectedStatusName === undefined
+                ? (contextOwnerSeen ?? projectOwnerSeen)
+                : {
+                    ...contextOwnerSeen,
+                    ...projectOwnerSeen,
+                    status: expectedStatusName,
+                  };
+            const guardedField = replayFieldOfMethod[property];
+            if (
+              guardedField !== undefined &&
+              guardedField !== 'state' &&
+              ownerSeen?.[guardedField] === undefined &&
+              property !== 'approvePullRequest' &&
+              property !== 'mergePullRequest'
+            ) {
+              if (
+                PROJECT_REPLAY_METHODS.has(property) ||
+                (property === 'updateStatus' && typeof args[0] === 'string')
+              ) {
+                ownerSeen = { ...ownerSeen, [guardedField]: null };
+              } else {
+                throw error;
+              }
+            }
+            const acceptedAt = consoleWriteAcceptedAt();
+            const item: RateLimitQueuedWrite = {
+              id: randomUUID(),
+              tokenKey: params.tokenKey,
+              method: property,
+              args: argsWithOwnerSeenReplayData(
+                property,
+                args,
+                contextOwnerSeen,
+              ),
+              enqueuedAt: params.now().toISOString(),
+              ...(acceptedAt === undefined ? {} : { acceptedAt }),
+              rateLimitResetAt:
+                githubRateLimitResetAt(error, params.now().getTime()) ??
+                new Date(
+                  params.now().getTime() +
+                    RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
+                ).toISOString(),
+              resendAttempts: 0,
+              ...(expectedStatusName === undefined
+                ? {}
+                : { expectedStatusName }),
+              ...(ownerSeen === undefined ? {} : { ownerSeen }),
+            };
+            params.queue.append(item);
+            params.log(
+              `[console-write-queue] enqueued id=${item.id} method=${item.method} tokenKey=${item.tokenKey}`,
+            );
+            const queuedResult: QueuedRateLimitWriteResult = {
+              ok: true,
+              queued: true,
+              queueEntryId: item.id,
+            };
+            Object.defineProperties(queuedResult, {
+              error: {
+                value: error instanceof Error ? error.message : String(error),
+                enumerable: false,
+              },
+              rateLimitResetAt: {
+                value: item.rateLimitResetAt,
+                enumerable: false,
+              },
+            });
+            return queuedResult;
           }
-          const item: RateLimitQueuedWrite = {
-            id: randomUUID(),
-            tokenKey: params.tokenKey,
-            method: property,
-            args: argsWithOwnerSeenReplayData(property, args, contextOwnerSeen),
-            enqueuedAt: params.now().toISOString(),
-            rateLimitResetAt:
-              rateLimitResetAtOf(error) ??
-              new Date(
-                params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
-              ).toISOString(),
-            resendAttempts: 0,
-            ...(expectedStatusName === undefined ? {} : { expectedStatusName }),
-            ...(ownerSeen === undefined ? {} : { ownerSeen }),
-          };
-          params.queue.append(item);
-          params.log(
-            `[console-write-queue] enqueued id=${item.id} method=${item.method} tokenKey=${item.tokenKey}`,
-          );
-          const queuedResult: QueuedRateLimitWriteResult = {
-            ok: true,
-            queued: true,
-            queueEntryId: item.id,
-          };
-          Object.defineProperties(queuedResult, {
-            error: {
-              value: error instanceof Error ? error.message : String(error),
-              enumerable: false,
-            },
-            rateLimitResetAt: {
-              value: item.rateLimitResetAt,
-              enumerable: false,
-            },
-          });
-          return queuedResult;
         });
-      };
     },
   });
 };
@@ -488,7 +562,9 @@ export const resendQueuedRateLimitWrites = async (params: {
   queue: RateLimitWriteQueue;
   resolveTarget: (
     tokenKey: string,
+    item: RateLimitQueuedWrite,
   ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
+  retainFailed?: boolean;
   shouldSend?: (item: RateLimitQueuedWrite) => Promise<boolean>;
   confirmAcceptedBeforeRestart?: (
     item: RateLimitQueuedWrite,
@@ -557,7 +633,7 @@ export const resendQueuedRateLimitWrites = async (params: {
         );
         if (isRateLimitWriteError(error)) {
           waitingUntil =
-            rateLimitResetAtOf(error) ??
+            githubRateLimitResetAt(error, params.now().getTime()) ??
             new Date(
               params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
             ).toISOString();
@@ -614,9 +690,9 @@ export const resendQueuedRateLimitWrites = async (params: {
         break;
       }
     }
-    const target = params.resolveTarget(item.tokenKey);
+    const target = params.resolveTarget(item.tokenKey, item);
     if (target === undefined || typeof target[item.method] !== 'function') {
-      params.queue.deadLetter(item.id);
+      if (!params.retainFailed) params.queue.deadLetter(item.id);
       failed += 1;
       params.log(
         `[console-write-queue] id=${item.id} method=${item.method} tokenKey=${item.tokenKey} failure target unavailable`,
@@ -662,15 +738,21 @@ export const resendQueuedRateLimitWrites = async (params: {
       }
       if (isRateLimitWriteError(error)) {
         waitingUntil =
-          rateLimitResetAtOf(error) ??
-          new Date(
-            params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
-          ).toISOString();
+          githubRateLimitResetAt(error, params.now().getTime()) ??
+          (params.retainFailed
+            ? null
+            : new Date(
+                params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
+              ).toISOString());
         item.rateLimitResetAt = waitingUntil;
         params.queue.update({ ...item, rateLimitResetAt: waitingUntil });
         break;
       }
       const resendAttempts = item.resendAttempts + 1;
+      if (params.retainFailed) {
+        params.queue.update({ ...item, resendAttempts });
+        continue;
+      }
       if (resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
         params.queue.deadLetter(item.id);
         params.log(
