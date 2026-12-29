@@ -267,7 +267,9 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
       console.error(`Unable to read worker log file ${filePath}.`, error);
       continue;
     }
-    if (stat.mtimeMs / 1000 < input.nowEpochSeconds - 5 * 3600) continue;
+    if (stat.mtimeMs / 1000 < input.nowEpochSeconds - 7 * 24 * 3600) continue;
+    const isWithinFiveHours =
+      stat.mtimeMs / 1000 >= input.nowEpochSeconds - 5 * 3600;
     const existingEntry = index[filePath];
     let entry =
       existingEntry !== undefined &&
@@ -298,7 +300,7 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
       } catch (error) {
         if (isRecord(error) && error.code === 'ENOENT') continue;
         console.error(`Unable to read worker log file ${filePath}.`, error);
-        nextIndex[filePath] = entry;
+        if (isWithinFiveHours) nextIndex[filePath] = entry;
         continue;
       } finally {
         if (verificationFileDescriptor !== null)
@@ -310,12 +312,13 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
       scanWorkerLog(filePath, entry, stat.size);
     } catch (error) {
       if (isRecord(error) && error.code === 'ENOENT') continue;
-      nextIndex[filePath] = entry;
+      if (isWithinFiveHours) nextIndex[filePath] = entry;
       console.error(`Unable to read worker log file ${filePath}.`, error);
       continue;
     }
-    nextIndex[filePath] = entry;
+    if (isWithinFiveHours) nextIndex[filePath] = entry;
     if (
+      isWithinFiveHours &&
       entry.fingerprintPrefix !== null &&
       entry.resetsAt > input.nowEpochSeconds
     ) {
