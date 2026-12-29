@@ -899,60 +899,53 @@ const releaseConsoleMediaFetch = () => {
   startConsoleMediaFetches();
 };
 
-const responseWithNetworkBodyDrain = (response, controller, release) => {
+const responseWithCancellableBody = (response, controller, release) => {
   if (
     response.body === null ||
     response.body === undefined ||
-    typeof response.clone !== 'function'
+    typeof ReadableStream !== 'function'
   ) {
     release();
     return response;
   }
-  let drainResponse;
-  try {
-    drainResponse = response.clone();
-  } catch {
-    release();
-    return response;
-  }
-  if (drainResponse.body === null || drainResponse.body === undefined) {
-    release();
-    return response;
-  }
-  const drainReader = drainResponse.body.getReader();
-  const readChunk = () =>
-    new Promise((resolve, reject) => {
-      const timeoutId = setTimeout(() => {
-        controller.abort();
-        void drainReader.cancel().catch(() => undefined);
-        reject(new Error('Console media body timed out'));
-      }, IMAGE_NETWORK_TIMEOUT_MS);
-      drainReader.read().then(
-        (result) => {
+  const reader = response.body.getReader();
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(stream) {
+      const pump = async () => {
+        let timeoutId;
+        try {
+          for (;;) {
+            timeoutId = setTimeout(
+              () => controller.abort(),
+              IMAGE_NETWORK_TIMEOUT_MS,
+            );
+            const result = await reader.read();
+            clearTimeout(timeoutId);
+            if (cancelled) return;
+            if (result.done) {
+              stream.close();
+              return;
+            }
+            stream.enqueue(result.value);
+          }
+        } catch (cause) {
           clearTimeout(timeoutId);
-          resolve(result);
-        },
-        (cause) => {
-          clearTimeout(timeoutId);
-          reject(cause);
-        },
-      );
-    });
-  const drain = async () => {
-    try {
-      for (;;) {
-        const result = await readChunk();
-        if (result.done) {
+          if (!cancelled) stream.error(cause);
+        } finally {
           release();
-          return;
         }
-      }
-    } catch {
+      };
+      void pump();
+    },
+    cancel(reason) {
+      cancelled = true;
+      controller.abort();
       release();
-    }
-  };
-  void drain();
-  return response;
+      return reader.cancel(reason);
+    },
+  });
+  return new Response(body, response);
 };
 
 const startConsoleMediaFetches = () => {
@@ -976,7 +969,7 @@ const startConsoleMediaFetches = () => {
     fetchImageWithTimeoutUnqueued(entry.request, entry.prefetchId)
       .then(({ response, controller }) => {
         entry.resolve(
-          responseWithNetworkBodyDrain(response, controller, () => {
+          responseWithCancellableBody(response, controller, () => {
             if (entry.prefetchId !== null && entry.prefetchId !== undefined) {
               consolePrefetchControllers.delete(entry.prefetchId);
             }
