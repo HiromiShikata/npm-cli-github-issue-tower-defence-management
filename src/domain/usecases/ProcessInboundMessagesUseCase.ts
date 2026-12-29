@@ -143,6 +143,7 @@ import {
   counterpartyRecordOwnerIssueUrls,
   isBulkSenderMessage,
   isRoleSenderAddress,
+  type CounterpartyKey,
   type CounterpartyRecordTask,
 } from '../services/inboundMessage/inboundCounterpartyKey';
 import {
@@ -1183,6 +1184,12 @@ export class ProcessInboundMessagesUseCase {
               issueUrl: candidateResult.trustedCounterpartyOwnerUrl,
               createdTask: false,
             });
+            await input.onBeforeProcessedMark?.(
+              messageKey,
+              outcomesOfMessage(outcomes, messageKey),
+            );
+            await state.markProcessed([messageKey]);
+            notifyMessageSucceeded(messageKey);
             continue;
           }
 
@@ -1875,11 +1882,20 @@ export class ProcessInboundMessagesUseCase {
           (identifier) => task.body?.includes(identifier) === true,
         ),
     );
-    const counterpartyKeys = counterpartyKeysOfInboundMessage(
-      message,
-      ownMailboxDomains,
-      counterpartyKeyRules,
-    );
+    const counterpartyKeys: CounterpartyKey[] =
+      counterpartyKeysOfInboundMessage(
+        message,
+        ownMailboxDomains,
+        counterpartyKeyRules,
+      );
+    if (message.channel === 'chat' && !message.isSentByMailbox) {
+      const senderMatch = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/);
+      if (senderMatch !== null)
+        counterpartyKeys.push({
+          kind: 'emailDomain',
+          value: senderMatch[1].toLowerCase(),
+        });
+    }
     const counterpartyTasks: CounterpartyRecordTask[] =
       counterpartyKeys.length > 0 &&
       this.dependencies.taskRepository
@@ -1923,9 +1939,24 @@ export class ProcessInboundMessagesUseCase {
       recordedCounterpartyTasks.filter(
         (task) => !storyCounterpartyUrlsToExclude.has(task.issueUrl),
       );
+    const chatCounterpartyOwnerUrls =
+      message.channel === 'chat'
+        ? ownerSelectableRecordedCounterpartyTasks
+            .filter((task) =>
+              task.recordedCounterpartyKeys?.some((record) =>
+                counterpartyKeys.some(
+                  (key) =>
+                    key.kind === record.key.kind &&
+                    key.value === record.key.value,
+                ),
+              ),
+            )
+            .map((task) => task.issueUrl)
+        : [];
     const counterpartyOwnerUrls = [
       ...new Set([
         ...unrecordedCounterpartyUrls,
+        ...chatCounterpartyOwnerUrls,
         ...counterpartyRecordOwnerIssueUrls(
           message,
           ownerSelectableRecordedCounterpartyTasks,
@@ -3190,6 +3221,7 @@ export class ProcessInboundMessagesUseCase {
       if (message === undefined) continue;
       if (failedContinuationMessageIds.has(judgement.messageId)) continue;
       const messageKey = inboundMessageKeyOf(message);
+      let completedMessageKey: string | null = null;
       try {
         const candidateItem = aiItems.find(
           (item) => item.message.messageId === judgement.messageId,
@@ -3403,12 +3435,7 @@ export class ProcessInboundMessagesUseCase {
           });
           continue;
         }
-        await input.onBeforeProcessedMark?.(
-          messageKey,
-          outcomesOfMessage(outcomes, messageKey),
-        );
-        await state.markProcessed([messageKey]);
-        notifyMessageSucceeded(messageKey);
+        completedMessageKey = messageKey;
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
           outcomes.push({
@@ -3424,6 +3451,14 @@ export class ProcessInboundMessagesUseCase {
           outcome: 'failed',
           reason: errorReasonOf(error),
         });
+      }
+      if (completedMessageKey !== null) {
+        await input.onBeforeProcessedMark?.(
+          completedMessageKey,
+          outcomesOfMessage(outcomes, completedMessageKey),
+        );
+        await state.markProcessed([completedMessageKey]);
+        notifyMessageSucceeded(completedMessageKey);
       }
     }
     releaseGithubTurn?.();
