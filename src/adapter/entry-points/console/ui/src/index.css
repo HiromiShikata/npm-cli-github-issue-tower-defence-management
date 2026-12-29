@@ -344,6 +344,19 @@ body {
   line-height: 1.2;
 }
 
+/* At 412 px and below the upper row has no room for its items at their
+   regular spacing. A narrower selector and no status padding keep the row
+   within the viewport, so the sticky selector never shifts over the status text. */
+@media (max-width: 412px) {
+  .console-tab-version-selector .console-version-selector {
+    width: 40px;
+  }
+
+  .console-tab-geninfo {
+    padding: 0;
+  }
+}
+
 .console-tab-settings {
   align-self: center;
   padding: 0 4px;

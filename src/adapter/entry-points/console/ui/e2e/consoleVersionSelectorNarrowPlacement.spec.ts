@@ -137,6 +137,71 @@ for (const width of NARROW_WIDTHS) {
   });
 }
 
+test('at 412 px the submit indicator covers no selector and the tabs under it stay reachable by scrolling', async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 412, height: 850 });
+  const harness = await startConsoleE2eHarness({
+    fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
+  });
+  try {
+    await openFixtureItem(page, harness);
+    await goOffline(page, context, harness);
+    const header = await measureHeader(page);
+    expect(header.bar.x + header.bar.width).toBeLessThanOrEqual(
+      header.bottom.x + header.bottom.width,
+    );
+    expect(header.bar.x + header.bar.width).toBeGreaterThanOrEqual(
+      header.bottom.x + header.bottom.width - 16,
+    );
+    expect(
+      header.bar.x + header.bar.width <= header.selector.x ||
+        header.selector.x + header.selector.width <= header.bar.x ||
+        header.bar.y >= header.selector.y + header.selector.height ||
+        header.selector.y >= header.bar.y + header.bar.height,
+    ).toBe(true);
+
+    const selectorCovered = await page.evaluate(() => {
+      const selector = document.querySelector<HTMLElement>(
+        '.console-tab-version-selector button',
+      );
+      if (selector === null) throw new Error('Version selector is missing');
+      const box = selector.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        box.x + box.width / 2,
+        box.y + box.height / 2,
+      );
+      return hit !== null && selector.contains(hit);
+    });
+    expect(selectorCovered).toBe(true);
+
+    const lastTabReachable = await page.evaluate(() => {
+      const scroll = document.querySelector<HTMLElement>(
+        '.console-tabbar-bottom .console-tab-scroll',
+      );
+      const tabs = document.querySelectorAll<HTMLElement>(
+        '.console-tabbar-bottom .console-tab',
+      );
+      if (scroll === null || tabs.length === 0) {
+        throw new Error('Tab row is missing');
+      }
+      scroll.scrollLeft = scroll.scrollWidth;
+      const last = tabs[tabs.length - 1];
+      const box = last.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        box.x + box.width / 2,
+        box.y + box.height / 2,
+      );
+      return hit !== null && last.contains(hit);
+    });
+    expect(lastTabReachable).toBe(true);
+  } finally {
+    await context.setOffline(false);
+    await harness.stop();
+  }
+});
+
 test('at 1280 px the submit indicator stays in the upper row with the selector at its top-right', async ({
   page,
   context,
