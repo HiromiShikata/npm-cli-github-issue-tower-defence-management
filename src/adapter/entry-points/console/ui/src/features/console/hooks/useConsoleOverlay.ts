@@ -94,13 +94,8 @@ export const overlayCloseSuccessRecord = (
     success.key,
     success.closedAtMs,
   );
-  const delivered = overlayEntryDeliveryStamp(
-    next,
-    success.key,
-    Date.now(),
-  );
-  if (delivered !== current) {
-    persistOverlay(success.pjcode, delivered);
+  if (next !== current) {
+    persistOverlay(success.pjcode, next);
   }
   for (const listener of overlayCloseSuccessListeners) {
     listener(success);
@@ -185,11 +180,7 @@ export const useConsoleOverlay = (pjcode: string): ConsoleOverlayState => {
       }
       updateOverlay(
         (current) =>
-          overlayEntryDeliveryStamp(
-            overlayEntryClosedAtUpdate(current, success.key, success.closedAtMs),
-            success.key,
-            Date.now(),
-          ),
+          overlayEntryClosedAtUpdate(current, success.key, success.closedAtMs),
         false,
       );
     };

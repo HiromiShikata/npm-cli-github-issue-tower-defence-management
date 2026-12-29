@@ -919,21 +919,15 @@ const boundedMediaRangeRequest = (request) => {
   if (!Number.isSafeInteger(start) || (end !== null && !Number.isSafeInteger(end))) return request;
   if (end !== null && end - start + 1 <= MEDIA_RANGE_MAX_BYTES) return request;
   const boundedRange = `bytes=${start}-${start + MEDIA_RANGE_MAX_BYTES - 1}`;
-  if (typeof request.headers?.set === 'function') {
-    const headers = new Headers(request.headers);
-    headers.set('Range', boundedRange);
-    return new Request(request, { headers });
-  }
-  return {
-    ...request,
-    headers: {
-      ...request.headers,
-      get(name) {
-        if (name.toLowerCase() === 'range') return boundedRange;
-        return request.headers.get(name);
-      },
-    },
-  };
+  const headers = new Headers(request.headers);
+  headers.set('Range', boundedRange);
+  return new Request(request.url, {
+    method: request.method,
+    headers,
+    mode: 'same-origin',
+    credentials: 'same-origin',
+    signal: request.signal,
+  });
 };
 
 const releaseConsoleMediaFetch = () => {

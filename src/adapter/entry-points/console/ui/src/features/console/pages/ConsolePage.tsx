@@ -971,20 +971,11 @@ export const ConsolePage = () => {
   const effectiveOverlay = useMemo(
     () => {
       if (!actionQueue.consoleActionQueueHydrated) {
-        const hiddenOverlay = { ...overlayState.overlay };
-        for (const tab of CONSOLE_TABS) {
-          if (tab.name === 'stories') continue;
-          const snapshot = snapshots[tab.name];
-          if (snapshot === null) continue;
-          for (const item of snapshot.items) {
-            hiddenOverlay[overlayKeyForItem(item)] = {
-              ts: Number.MAX_SAFE_INTEGER,
-              mode: tab.name,
-              done: true,
-            };
-          }
-        }
-        return hiddenOverlay;
+        return computeEffectiveOverlay(
+          overlayState.overlay,
+          snapshots,
+          new Set(Object.keys(overlayState.overlay)),
+        );
       }
       const unsettledItemKeys = new Set(
         [
