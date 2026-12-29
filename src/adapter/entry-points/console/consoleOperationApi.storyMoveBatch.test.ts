@@ -101,8 +101,12 @@ describe('story reorder HTTP contract', () => {
       project(currentStories),
     );
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
-      currentStories = stories;
-      return stories;
+      const updatedStories = stories.map((story): FieldOption => {
+        if (story.id === null) throw new Error('story option id is required');
+        return { ...story, id: story.id };
+      });
+      currentStories = updatedStories;
+      return updatedStories;
     });
     issueRepository.getAllIssues.mockResolvedValue({
       issues: [],
@@ -112,7 +116,7 @@ describe('story reorder HTTP contract', () => {
     server = await startWebServer({
       accessToken: 'synthetic-token',
       uiDistDir: process.cwd(),
-      consoleDataOutputDir: process.cwd(),
+      consoleDataOutputDir: null,
       inTmuxDataDir: null,
       dashboardDir: null,
       dashboardDataDir: null,
@@ -181,8 +185,12 @@ describe('story reorder HTTP contract', () => {
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       if (release === undefined)
         await new Promise<void>((resolve) => (release = resolve));
-      currentStories = stories;
-      return stories;
+      const updatedStories = stories.map((story): FieldOption => {
+        if (story.id === null) throw new Error('story option id is required');
+        return { ...story, id: story.id };
+      });
+      currentStories = updatedStories;
+      return updatedStories;
     });
     const first = post(port(), {
       pjcode: 'demo',
@@ -256,9 +264,13 @@ describe('story reorder HTTP contract', () => {
       activeWrites += 1;
       maximumActiveWrites = Math.max(maximumActiveWrites, activeWrites);
       await new Promise((resolve) => setImmediate(resolve));
-      currentStories = stories;
+      const updatedStories = stories.map((story): FieldOption => {
+        if (story.id === null) throw new Error('story option id is required');
+        return { ...story, id: story.id };
+      });
+      currentStories = updatedStories;
       activeWrites -= 1;
-      return stories;
+      return updatedStories;
     });
     const first = post(port(), {
       pjcode: 'demo',

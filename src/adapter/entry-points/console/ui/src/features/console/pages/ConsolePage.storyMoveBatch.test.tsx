@@ -179,32 +179,6 @@ const moveUp = (container: HTMLElement, name: string): void => {
   );
 };
 
-const waitForMoveDownEnabled = async (
-  container: HTMLElement,
-  name: string,
-): Promise<void> => {
-  await waitFor(() =>
-    expect(
-      within(storyRow(container, name)).getByRole('button', {
-        name: 'Move down',
-      }),
-    ).toBeEnabled(),
-  );
-};
-
-const waitForMoveUpEnabled = async (
-  container: HTMLElement,
-  name: string,
-): Promise<void> => {
-  await waitFor(() =>
-    expect(
-      within(storyRow(container, name)).getByRole('button', {
-        name: 'Move up',
-      }),
-    ).toBeEnabled(),
-  );
-};
-
 const rename = (container: HTMLElement, from: string, to: string): void => {
   fireEvent.click(
     within(storyRow(container, from)).getByRole('button', {
@@ -369,6 +343,29 @@ describe('ConsolePage pending story write responses', () => {
     ]);
   });
 
+  it('does not write a move undone before delivery', async () => {
+    const { fetchMock, renderStories } = setup();
+    const view = await renderStories();
+    moveDown(view.container, 'Story Alpha');
+    await waitFor(() =>
+      expect(visibleStoryNames(view.container)).toEqual([
+        'Story Beta',
+        'Story Alpha',
+        'Story Gamma',
+      ]),
+    );
+    fireEvent.click(view.getByRole('button', { name: 'Undo' }));
+    await waitFor(() =>
+      expect(visibleStoryNames(view.container)).toEqual(storyNames),
+    );
+    await settlePersistence();
+    expect(
+      postRequestBodies(fetchMock).filter(
+        (body) => body.storyOptionId === 'story-alpha',
+      ),
+    ).toHaveLength(0);
+  });
+
   it('accepts another press while the first write is unanswered', async () => {
     const { fetchMock, postResponses, renderStories } = setup();
     const view = await renderStories();
@@ -409,6 +406,12 @@ describe('ConsolePage pending story write responses', () => {
       'Story Gamma',
     ]);
     await waitForPostCount(fetchMock, 2);
+    await resolveSuccess(postResponses[1], [
+      'Story Beta',
+      'Story Renamed',
+      'Story Gamma',
+    ]);
+    await waitForPostCount(fetchMock, 3);
     const bodies = postRequestBodies(fetchMock);
     expect(
       bodies.filter((body) => body.storyOptionId === 'story-gamma'),
