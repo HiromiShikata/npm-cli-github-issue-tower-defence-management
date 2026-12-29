@@ -4574,9 +4574,8 @@ const handleReorderStoryUnlocked = async (
         ? adjustedTargetIndex
         : adjustedTargetIndex + 1;
   reordered.splice(insertionIndex, 0, storyToMove);
-  await projectRepository.updateStoryList(
-    projectWithFreshStoryFieldId,
-    reordered,
+  await runWithOwnerSeen({ storyRecordOptionId: storyOptionId }, () =>
+    projectRepository.updateStoryList(projectWithFreshStoryFieldId, reordered),
   );
   return finishStoryWrite(context, pjcode, project, reordered);
 };
@@ -5022,9 +5021,11 @@ const handleDeleteStoryUnlocked = async (
     });
   }
   const filteredStories = freshStories.filter((s) => s.id !== storyOptionId);
-  await projectRepository.updateStoryList(
-    projectWithFreshStoryFieldId,
-    filteredStories,
+  await runWithOwnerSeen({ storyRecordOptionId: storyOptionId }, () =>
+    projectRepository.updateStoryList(
+      projectWithFreshStoryFieldId,
+      filteredStories,
+    ),
   );
   context.invalidateProject?.(pjcode);
   const backgroundTask = handleDeletedStoryItemsInBackground(
@@ -5282,9 +5283,11 @@ const handleStoryRenameUnlocked = async (
   const renamedStories = freshStories.map((s) =>
     s.id === storyOptionId ? { ...s, name: newName } : s,
   );
-  await projectRepository.updateStoryList(
-    projectWithFreshStoryFieldId,
-    renamedStories,
+  await runWithOwnerSeen({ storyRecordOptionId: storyOptionId }, () =>
+    projectRepository.updateStoryList(
+      projectWithFreshStoryFieldId,
+      renamedStories,
+    ),
   );
   context.invalidateProject?.(pjcode);
   const backgroundTask = handleRenamedStoryIssueInBackground(
@@ -5354,9 +5357,11 @@ const handleStoryUpdateDescriptionUnlocked = async (
   const updatedStories = freshStories.map((s) =>
     s.id === storyOptionId ? { ...s, description } : s,
   );
-  await projectRepository.updateStoryList(
-    projectWithFreshStoryFieldId,
-    updatedStories,
+  await runWithOwnerSeen({ storyRecordOptionId: storyOptionId }, () =>
+    projectRepository.updateStoryList(
+      projectWithFreshStoryFieldId,
+      updatedStories,
+    ),
   );
   return finishStoryWrite(context, pjcode, project, updatedStories);
 };

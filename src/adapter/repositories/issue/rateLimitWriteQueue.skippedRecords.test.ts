@@ -1,0 +1,116 @@
+import { SkippedWriteNotice } from '../../entry-points/console/consoleRateLimitWriteRouting';
+import {
+  type RateLimitQueuedWrite,
+  type RateLimitWriteQueue,
+  resendQueuedRateLimitWrites,
+} from './rateLimitWriteQueue';
+
+const memoryQueue = (initial: RateLimitQueuedWrite[]) => {
+  let items = [...initial];
+  const queue: RateLimitWriteQueue = {
+    append: (item) => {
+      items.push(item);
+    },
+    list: () => [...items],
+    update: (item) => {
+      items = items.map((current) => (current.id === item.id ? item : current));
+    },
+    remove: (id) => {
+      items = items.filter((current) => current.id !== id);
+    },
+    deadLetter: (id) => {
+      items = items.filter((current) => current.id !== id);
+    },
+  };
+  return { queue, snapshot: () => items };
+};
+
+const queuedWrite = (id: string, method: string): RateLimitQueuedWrite => ({
+  id,
+  tokenKey: 'https://github.com/acme/portal/issues/9',
+  method,
+  args: [],
+  enqueuedAt: '2026-12-29T00:00:00.000Z',
+  rateLimitResetAt: null,
+  resendAttempts: 0,
+});
+
+const skipStoryWrite = async (item: RateLimitQueuedWrite): Promise<boolean> => {
+  if (item.id === 'story-1') {
+    throw new SkippedWriteNotice({
+      issueUrl: 'https://github.com/acme/portal/issues/3',
+      text: 'The updateStoryList write was not sent.',
+    });
+  }
+  return true;
+};
+
+describe('a skipped write is never sent, and its record never blocks the queue', () => {
+  it('posts the record on the Story issue and still sends the write behind it', async () => {
+    const { queue, snapshot } = memoryQueue([
+      queuedWrite('story-1', 'updateStoryList'),
+      queuedWrite('after-1', 'updateIssueTitle'),
+    ]);
+    const updateIssueTitle = jest.fn().mockResolvedValue(undefined);
+    const updateStoryList = jest.fn().mockResolvedValue(undefined);
+    const postSkippedWriteRecord = jest.fn().mockResolvedValue(undefined);
+
+    const result = await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ updateIssueTitle, updateStoryList }),
+      shouldSend: skipStoryWrite,
+      postSkippedWriteRecord,
+      now: () => new Date('2026-12-29T01:00:00.000Z'),
+      log: () => undefined,
+    });
+
+    expect(updateStoryList).not.toHaveBeenCalled();
+    expect(updateIssueTitle).toHaveBeenCalledTimes(1);
+    expect(postSkippedWriteRecord).toHaveBeenCalledWith({
+      issueUrl: 'https://github.com/acme/portal/issues/3',
+      text: 'The updateStoryList write was not sent.',
+    });
+    expect(result.sent).toBe(1);
+    expect(snapshot()).toEqual([]);
+  });
+
+  it('keeps the item with its record when posting fails, sends the rest, and posts it on a later pass', async () => {
+    const { queue, snapshot } = memoryQueue([
+      queuedWrite('story-1', 'updateStoryList'),
+      queuedWrite('after-1', 'updateIssueTitle'),
+    ]);
+    const updateIssueTitle = jest.fn().mockResolvedValue(undefined);
+    const postSkippedWriteRecord = jest
+      .fn<Promise<void>, [unknown]>()
+      .mockRejectedValueOnce(new Error('comment could not be posted'))
+      .mockResolvedValue(undefined);
+    const resolveTarget = () => ({ updateIssueTitle });
+
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget,
+      shouldSend: skipStoryWrite,
+      postSkippedWriteRecord,
+      now: () => new Date('2026-12-29T01:00:00.000Z'),
+      log: () => undefined,
+    });
+    expect(updateIssueTitle).toHaveBeenCalledTimes(1);
+    const [pending] = snapshot();
+    expect(pending?.id).toBe('story-1');
+    expect(pending?.skipRecord?.issueUrl).toBe(
+      'https://github.com/acme/portal/issues/3',
+    );
+
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget,
+      shouldSend: skipStoryWrite,
+      postSkippedWriteRecord,
+      now: () => new Date('2026-12-29T01:05:00.000Z'),
+      log: () => undefined,
+    });
+    expect(postSkippedWriteRecord).toHaveBeenCalledTimes(2);
+    expect(updateIssueTitle).toHaveBeenCalledTimes(1);
+    expect(snapshot()).toEqual([]);
+  });
+});

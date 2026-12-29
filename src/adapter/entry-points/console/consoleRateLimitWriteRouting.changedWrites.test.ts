@@ -1,5 +1,7 @@
 import {
   createLiveIssueReplayGuard,
+  SkippedWriteNotice,
+  type SkippedWriteRecord,
   storyOptionsSnapshotOf,
 } from './consoleRateLimitWriteRouting';
 import type { RateLimitQueuedWrite } from '../../repositories/issue/rateLimitWriteQueue';
@@ -25,10 +27,11 @@ const seenStoryOptions = [
 const runGuard = async (
   item: RateLimitQueuedWrite,
   live: Record<string, unknown> | null,
-) => {
-  const createCommentByUrl = jest
-    .fn<Promise<unknown>, unknown[]>()
-    .mockResolvedValue(undefined);
+): Promise<{
+  sent: boolean;
+  skipped: boolean;
+  record: SkippedWriteRecord | null;
+}> => {
   const guard = createLiveIssueReplayGuard({
     readLiveIssue: jest.fn().mockResolvedValue(
       live === null
@@ -43,13 +46,16 @@ const runGuard = async (
             ...live,
           },
     ),
-    resolveTarget: () => ({ createCommentByUrl }),
     log: () => undefined,
   });
-  return {
-    sent: await guard(item),
-    commentCount: createCommentByUrl.mock.calls.length,
-  };
+  try {
+    return { sent: await guard(item), skipped: false, record: null };
+  } catch (error) {
+    if (error instanceof SkippedWriteNotice) {
+      return { sent: false, skipped: true, record: error.record };
+    }
+    throw error;
+  }
 };
 
 describe('updateIssue replay compares every field the Story rename sends', () => {
@@ -83,7 +89,7 @@ describe('updateIssue replay compares every field the Story rename sends', () =>
         live,
       );
       expect(result.sent).toBe(sent);
-      expect(result.commentCount).toBe(sent ? 0 : 1);
+      expect(result.skipped).toBe(!sent);
     },
   );
 });
@@ -126,12 +132,12 @@ describe('each queued write refuses to send over a change made meanwhile', () =>
         queuedWrite({ method, ownerSeen }),
         changed,
       );
-      expect(changedResult).toEqual({ sent: false, commentCount: 1 });
+      expect(changedResult).toMatchObject({ sent: false, skipped: true });
       const unchangedResult = await runGuard(
         queuedWrite({ method, ownerSeen }),
         unchanged,
       );
-      expect(unchangedResult).toEqual({ sent: true, commentCount: 0 });
+      expect(unchangedResult).toMatchObject({ sent: true, skipped: false });
     },
   );
 });
@@ -163,29 +169,21 @@ describe('storyOptionsSnapshotOf', () => {
 });
 
 describe('a skipped issue write names the issue it wrote to', () => {
-  it('comments on the Story issue, not on the proxy key the write was routed by', async () => {
-    const createCommentByUrl = jest
-      .fn<Promise<unknown>, unknown[]>()
-      .mockResolvedValue(undefined);
-    const guard = createLiveIssueReplayGuard({
-      readLiveIssue: jest.fn().mockResolvedValue({ title: 'T2' }),
-      resolveTarget: () => ({ createCommentByUrl }),
-      log: () => undefined,
-    });
-
-    const sent = await guard(
+  it('records on the issue the write targets, not on the proxy key the write was routed by', async () => {
+    const result = await runGuard(
       queuedWrite({
         method: 'updateIssue',
         tokenKey: 'https://github.com/acme/acme/issues/0',
         ownerSeen: { title: 'T1', body: 'B1', labels: [], assignees: [] },
         args: [{ org: 'acme', repo: 'portal', number: 7, title: 'T3' }],
       }),
+      { title: 'T2' },
     );
 
-    expect(sent).toBe(false);
-    expect(createCommentByUrl).toHaveBeenCalledWith(
+    expect(result.sent).toBe(false);
+    expect(result.record?.issueUrl).toBe(
       'https://github.com/acme/portal/issues/7',
-      expect.stringContaining('was not sent'),
     );
+    expect(result.record?.text).toContain('was not sent');
   });
 });

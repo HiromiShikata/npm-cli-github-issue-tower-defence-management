@@ -1,11 +1,13 @@
 import { mock } from 'jest-mock-extended';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { FieldOption, Project } from '../../../domain/entities/Project';
+import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import {
   type ConsoleStatusLabelSyncContext,
   type ConsoleStatusLabelSyncIssueRepository,
   startConsoleStatusLabelSync,
   startConsoleStatusLabelSyncForProjects,
+  statusLabelSyncContextOf,
   syncStatusLabelsOfProject,
 } from './consoleStatusLabelSync';
 
@@ -577,5 +579,74 @@ describe('startConsoleStatusLabelSyncForProjects', () => {
       writeCount: 4,
       onErrorCalls: 0,
     });
+  });
+});
+
+describe('the status label sync is never queued', () => {
+  const project = mock<Project>({
+    id: 'project-1',
+    url: 'https://github.com/users/example-owner/projects/3',
+    status: {
+      name: 'Status',
+      fieldId: 'status-field',
+      statuses: [
+        { id: 'todo-option', name: 'Todo', color: 'GRAY', description: '' },
+      ],
+    },
+  });
+  const issue = mock<Issue>({
+    url: 'https://github.com/example-owner/repo-a/issues/1',
+    status: 'Backlog',
+    labels: ['status:todo'],
+  });
+
+  it('uses the unqueued resolver for its writes when one is given', () => {
+    const queued = jest.fn();
+    const unqueued = jest.fn();
+    const context: ConsoleStatusLabelSyncContext = {
+      resolveProject: async () => null,
+      resolveIssueRepository: queued,
+    };
+    const resolved = statusLabelSyncContextOf(context, unqueued);
+    resolved.resolveIssueRepository(
+      'https://github.com/example-owner/repo-a/issues/1',
+    );
+    expect(unqueued).toHaveBeenCalledTimes(1);
+    expect(queued).not.toHaveBeenCalled();
+  });
+
+  it('keeps the given context when no unqueued resolver is wired', () => {
+    const context: ConsoleStatusLabelSyncContext = {
+      resolveProject: async () => null,
+      resolveIssueRepository: jest.fn(),
+    };
+    expect(statusLabelSyncContextOf(context, undefined)).toBe(context);
+  });
+
+  it('surfaces a rate-limited status write to the caller for the next tick, without queueing it', async () => {
+    const rateLimited = new GitHubRateLimitError(
+      'exhausted',
+      '2026-12-29T02:00:00.000Z',
+    );
+    const issueRepository: ConsoleStatusLabelSyncIssueRepository = {
+      getAllIssues: async () => ({
+        issues: [issue],
+        project,
+        cacheUsed: false,
+      }),
+      getIssueByUrl: async () => issue,
+      updateStatus: jest.fn().mockRejectedValue(rateLimited),
+      removeLabel: jest.fn().mockResolvedValue(undefined),
+    };
+    const context: ConsoleStatusLabelSyncContext = {
+      resolveProject: async () => ({ pjcode: 'pj', project }),
+      resolveIssueRepository: () => issueRepository,
+    };
+
+    await expect(syncStatusLabelsOfProject(context, 'pj')).rejects.toThrow(
+      'Failed to update issue status by label',
+    );
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
+    expect(issueRepository.removeLabel).not.toHaveBeenCalled();
   });
 });

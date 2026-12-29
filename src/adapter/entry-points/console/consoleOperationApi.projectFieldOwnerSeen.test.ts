@@ -292,7 +292,6 @@ describe('console project-field owner-seen values', () => {
     const createCommentByUrl = jest.fn().mockResolvedValue(undefined);
     const guard = createLiveIssueReplayGuard({
       readLiveIssue: async () => ({ agentOptionId: 'agent-before' }),
-      resolveTarget: () => ({ createCommentByUrl }),
       log: () => undefined,
     });
     repository.setIssueAgentField.mockResolvedValue('applied');
@@ -314,7 +313,6 @@ describe('console project-field owner-seen values', () => {
     secondQueue.items.push({ ...item, id: 'second-write' });
     const changedGuard = createLiveIssueReplayGuard({
       readLiveIssue: async () => ({ agentOptionId: 'agent-changed' }),
-      resolveTarget: () => ({ createCommentByUrl }),
       log: () => undefined,
     });
     const changed = await resendQueuedRateLimitWrites({
@@ -324,6 +322,9 @@ describe('console project-field owner-seen values', () => {
           setIssueAgentFieldFromUnknownArgs(repository, args),
       }),
       shouldSend: changedGuard,
+      postSkippedWriteRecord: async (record) => {
+        await createCommentByUrl(record.issueUrl, record.text);
+      },
       now: () => new Date('2026-10-25T00:02:00.000Z'),
       log: () => undefined,
     });

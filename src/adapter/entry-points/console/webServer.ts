@@ -172,6 +172,7 @@ import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSele
 import {
   startConsoleStatusLabelSync,
   startConsoleStatusLabelSyncForProjects,
+  statusLabelSyncContextOf,
 } from './consoleStatusLabelSync';
 import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
 import {
@@ -3613,7 +3614,10 @@ const startConsoleStatusLabelSyncForWebServer = (
       options.dashboardProjectNames.filter(
         (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
       ),
-    context,
+    context: statusLabelSyncContextOf(
+      context,
+      options.resolveUnqueuedIssueRepository,
+    ),
     onError: (target, error) => {
       const targetLabel = target === '' ? '' : ` for project ${target}`;
       console.error(

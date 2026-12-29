@@ -123,6 +123,7 @@ import { FileSystemWorkerSessionLogRepository } from '../../repositories/FileSys
 import {
   createConsoleGithubTokenResolver,
   createConsoleGithubTokenResolverByProjectUrl,
+  extractProjectOwner,
   createConsoleGithubTokenResolverByRepository,
   createConsoleGithubTokenResolverByItemUrl,
   createConsoleRepositoryProjectNameResolver,
@@ -130,6 +131,7 @@ import {
 } from '../console/consoleGithubTokenResolver';
 import {
   createLiveIssueReplayGuard,
+  createSkippedWriteRecordPoster,
   issueUrlOfQueuedWrite,
   storyOptionsSnapshotOf,
   createQueuedWriteTargetResolver,
@@ -1915,6 +1917,9 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     resendQueuedRateLimitWrites({
       queue: rateLimitWriteQueue,
       resolveTarget: resolveQueuedWriteTarget,
+      postSkippedWriteRecord: createSkippedWriteRecordPoster(
+        resolveQueuedWriteTarget,
+      ),
       confirmAcceptedBeforeRestart: (item) =>
         confirmAcceptedConsoleCreate(item, rawResolveIssueRepository),
       now: () => new Date(),
@@ -2010,7 +2015,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
               : { headSha: pullRequest.headSha ?? null };
           }
           const issue = await repository.getIssueByUrl(
-            issueUrlOfQueuedWrite(item),
+            issueUrlOfQueuedWrite(item) ?? item.tokenKey,
             {
               bypassCache: true,
             },
@@ -2026,8 +2031,19 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
                 assignees: issue.assignees,
               };
         },
+        readProjectIssues: async (project) => {
+          const projectOwner = extractProjectOwner(project.url);
+          if (projectOwner === null) {
+            throw new Error(
+              `cannot determine project owner from project URL ${project.url}`,
+            );
+          }
+          const { issues } = await rawResolveIssueRepository(
+            `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
+          ).getAllIssues(project.id, { refresh: true });
+          return issues;
+        },
         log: console.log,
-        resolveTarget: resolveQueuedWriteTarget,
       }),
     }).then(() => undefined),
   );

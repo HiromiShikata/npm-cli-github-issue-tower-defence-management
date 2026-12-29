@@ -1,5 +1,7 @@
 import {
-  createLiveIssueReplayGuard,
+  createLiveIssueReplayGuard as createRawLiveIssueReplayGuard,
+  SkippedWriteNotice,
+  type SkippedWriteRecord,
   currentExpectedStatusName,
   currentOwnerSeen,
   routeQueuedWriteTokenKey,
@@ -84,12 +86,49 @@ const ownerSeenForField = (
     [field]: typeof value === 'string' || value === null ? value : null,
   };
 };
-const createLiveIssueReplayGuardTyped: (params: {
+// The guard reports a changed item by throwing a SkippedWriteNotice. In
+// production the resend loop posts that record; this adapter posts it on the
+// issue the record names, so the expectations below keep their meaning.
+const createLiveIssueReplayGuardTyped = (params: {
   readLiveIssue: (tokenKey: string) => Promise<LiveIssue | null>;
   resolveTarget?: (tokenKey: string) => ReplayTarget | undefined;
   log: (line: string) => void;
-}) => (item: RateLimitQueuedWrite) => Promise<boolean> =
-  createLiveIssueReplayGuard;
+}): ((item: RateLimitQueuedWrite) => Promise<boolean>) => {
+  const guard = createRawLiveIssueReplayGuard({
+    readLiveIssue: params.readLiveIssue,
+    log: params.log,
+  });
+  return async (item) => {
+    try {
+      return await guard(item);
+    } catch (error) {
+      if (!(error instanceof SkippedWriteNotice)) throw error;
+      const createCommentByUrl = params.resolveTarget?.(
+        item.tokenKey,
+      )?.createCommentByUrl;
+      if (createCommentByUrl === undefined || error.record.issueUrl === null) {
+        throw error;
+      }
+      await createCommentByUrl(error.record.issueUrl, error.record.text);
+      return false;
+    }
+  };
+};
+
+type ReplayGuard = ReturnType<typeof createRawLiveIssueReplayGuard>;
+
+const skippedRecordOf = async (
+  guard: ReplayGuard,
+  item: Parameters<ReplayGuard>[0],
+): Promise<SkippedWriteRecord> => {
+  try {
+    await guard(item);
+  } catch (error) {
+    if (error instanceof SkippedWriteNotice) return error.record;
+    throw error;
+  }
+  throw new Error('expected the queued write to be skipped');
+};
 
 describe('routeQueuedWriteTokenKey', () => {
   it('routes repository and project token keys and rejects unsupported keys', () => {
@@ -692,9 +731,8 @@ describe('project-field replay guards', () => {
       const createCommentByUrl = jest
         .fn<Promise<unknown>, unknown[]>()
         .mockResolvedValue(undefined);
-      const guard = createLiveIssueReplayGuard({
+      const guard = createRawLiveIssueReplayGuard({
         readLiveIssue: jest.fn().mockResolvedValue({ [field]: live }),
-        resolveTarget: () => ({ createCommentByUrl }),
         log: () => undefined,
       });
       const item = queuedWrite({
@@ -703,11 +741,11 @@ describe('project-field replay guards', () => {
         args: ['intended-value'],
       });
 
-      await expect(guard(item)).resolves.toBe(false);
-      expect(createCommentByUrl).toHaveBeenCalledTimes(1);
-      const commentBody = String(createCommentByUrl.mock.calls[0]?.[1]);
-      expect(commentBody).toContain(method);
-      expect(commentBody).toContain(item.enqueuedAt);
+      const record = await skippedRecordOf(guard, item);
+      expect(record.issueUrl).toBe(item.tokenKey);
+      expect(record.text).toContain(method);
+      expect(record.text).toContain(item.enqueuedAt);
+      expect(createCommentByUrl).not.toHaveBeenCalled();
     },
   );
 
@@ -723,11 +761,8 @@ describe('project-field replay guards', () => {
     'treats unknown %s owner-seen value as null, rather than replaying blindly',
     async (method, field) => {
       const target = jest.fn().mockResolvedValue(undefined);
-      const guard = createLiveIssueReplayGuard({
+      const guard = createLiveIssueReplayGuardTyped({
         readLiveIssue: jest.fn().mockResolvedValue({ [field]: null }),
-        resolveTarget: () => ({
-          createCommentByUrl: jest.fn().mockResolvedValue(undefined),
-        }),
         log: () => undefined,
       });
       const item = queuedWrite({ method, args: ['intended-value'] });

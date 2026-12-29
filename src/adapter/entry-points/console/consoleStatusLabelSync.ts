@@ -16,6 +16,20 @@ export type ConsoleStatusLabelSyncContext = {
   ) => ConsoleStatusLabelSyncIssueRepository;
 };
 
+// The label sync is not a user action and is not queued: a write it cannot
+// make now is retried by the next tick, which reads the same label again.
+export const statusLabelSyncContextOf = (
+  context: ConsoleStatusLabelSyncContext,
+  resolveUnqueuedIssueRepository:
+    | ((issueOrPullRequestUrl: string) => ConsoleStatusLabelSyncIssueRepository)
+    | null
+    | undefined,
+): ConsoleStatusLabelSyncContext =>
+  resolveUnqueuedIssueRepository === null ||
+  resolveUnqueuedIssueRepository === undefined
+    ? context
+    : { ...context, resolveIssueRepository: resolveUnqueuedIssueRepository };
+
 const withPreparationWriteGuard = (
   repository: ConsoleStatusLabelSyncIssueRepository,
 ): Pick<IssueRepository, 'updateStatus' | 'removeLabel'> => ({

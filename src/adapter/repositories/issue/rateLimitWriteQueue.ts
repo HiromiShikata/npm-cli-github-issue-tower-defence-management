@@ -18,10 +18,13 @@ import {
   currentOwnerSeen as currentOwnerSeenContext,
   guardedReplayFieldsOfMethod,
   hasExpectedStatusNameContext,
+  SkippedWriteNotice,
   storyOptionsSnapshotOf,
+  type SkippedWriteRecord,
 } from '../../entry-points/console/consoleRateLimitWriteRouting';
 
 export type OwnerSeenIssueFields = {
+  storyRecordOptionId?: string | null;
   headSha?: string | null;
   commentIds?: Array<number | string> | null;
   status?: string | null;
@@ -52,6 +55,7 @@ export type RateLimitQueuedWrite = {
   completedAt?: string;
   expectedStatusName?: string | null;
   ownerSeen?: OwnerSeenIssueFields;
+  skipRecord?: SkippedWriteRecord;
 };
 
 export type RateLimitWriteQueue = {
@@ -564,6 +568,7 @@ export const resendQueuedRateLimitWrites = async (params: {
     tokenKey: string,
   ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
   shouldSend?: (item: RateLimitQueuedWrite) => Promise<boolean>;
+  postSkippedWriteRecord?: (record: SkippedWriteRecord) => Promise<void>;
   confirmAcceptedBeforeRestart?: (
     item: RateLimitQueuedWrite,
   ) => Promise<boolean>;
@@ -574,6 +579,24 @@ export const resendQueuedRateLimitWrites = async (params: {
   let failed = 0;
   let waitingUntil: string | null = null;
   const locallyRemovedIds = new Set<string>();
+  // A skipped write is never sent. Its record is posted on the issue it
+  // names; when posting fails the item stays queued with the record and is
+  // retried on a later pass, and the items behind it still run.
+  const postSkipRecord = async (
+    item: RateLimitQueuedWrite,
+    record: SkippedWriteRecord,
+  ): Promise<boolean> => {
+    if (params.postSkippedWriteRecord === undefined) return false;
+    try {
+      await params.postSkippedWriteRecord(record);
+      return true;
+    } catch (error) {
+      params.log(
+        `[console-write-queue] id=${item.id} method=${item.method} skip record not posted, kept for retry: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return false;
+    }
+  };
   const completedRateLimitWriteIds =
     completedRateLimitWriteIdsByQueue.get(params.queue) ?? new Set<string>();
   completedRateLimitWriteIdsByQueue.set(
@@ -613,6 +636,15 @@ export const resendQueuedRateLimitWrites = async (params: {
       }
       continue;
     }
+    if (item.skipRecord !== undefined) {
+      if (await postSkipRecord(item, item.skipRecord)) {
+        removeLocally(item.id);
+        params.log(
+          `[console-write-queue] id=${item.id} method=${item.method} skip record posted`,
+        );
+      }
+      continue;
+    }
     if (
       item.rateLimitResetAt !== null &&
       new Date(item.rateLimitResetAt).getTime() > params.now().getTime()
@@ -625,6 +657,17 @@ export const resendQueuedRateLimitWrites = async (params: {
       try {
         shouldSend = await params.shouldSend(item);
       } catch (error) {
+        if (error instanceof SkippedWriteNotice) {
+          if (await postSkipRecord(item, error.record)) {
+            removeLocally(item.id);
+          } else {
+            params.queue.update({ ...item, skipRecord: error.record });
+          }
+          params.log(
+            `[console-write-queue] id=${item.id} method=${item.method} skipped`,
+          );
+          continue;
+        }
         failed += 1;
         params.log(
           `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,

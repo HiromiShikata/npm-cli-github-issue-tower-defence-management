@@ -3,7 +3,9 @@ import {
   extractProjectOwner,
   extractRepositoryReference,
 } from './consoleGithubTokenResolver';
+import type { Issue } from '../../../domain/entities/Issue';
 import type { Project } from '../../../domain/entities/Project';
+import { buildStoryObjectMap } from '../../../domain/entities/StoryObjectMap';
 import type {
   OwnerSeenIssueFields,
   RateLimitQueuedWrite,
@@ -84,7 +86,10 @@ type LiveIssueFields = {
   storyOptions?: string[] | null;
 };
 
-export type ReplayField = Exclude<keyof OwnerSeenIssueFields, 'commentIds'>;
+export type ReplayField = Exclude<
+  keyof OwnerSeenIssueFields,
+  'commentIds' | 'storyRecordOptionId'
+>;
 
 export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
   approvePullRequest: 'headSha',
@@ -109,18 +114,101 @@ export const replayFieldOfMethod: Readonly<Record<string, ReplayField>> = {
   clearProjectField: 'projectField',
 };
 
-export const issueUrlOfQueuedWrite = (item: RateLimitQueuedWrite): string => {
-  const issue = item.args[0];
-  if (
-    isRecord(issue) &&
-    typeof issue.org === 'string' &&
-    typeof issue.repo === 'string' &&
-    typeof issue.number === 'number'
-  ) {
-    return `https://github.com/${issue.org}/${issue.repo}/issues/${issue.number}`;
-  }
-  return item.tokenKey;
+export type SkippedWriteRecord = {
+  issueUrl: string | null;
+  text: string;
 };
+
+export class SkippedWriteNotice extends Error {
+  readonly record: SkippedWriteRecord;
+
+  constructor(record: SkippedWriteRecord) {
+    super('queued write was not sent because the item changed meanwhile');
+    this.name = 'SkippedWriteNotice';
+    this.record = record;
+  }
+}
+
+const issueUrlPattern = /\/(issues|pull)\/\d+$/;
+
+// A project-field write passes an issue-shaped object whose org and repo are
+// empty, so its url is the reference to use.
+const issueReferenceUrlOf = (value: unknown): string | null => {
+  if (!isRecord(value)) return null;
+  if (typeof value.url === 'string' && issueUrlPattern.test(value.url)) {
+    return value.url;
+  }
+  return typeof value.org === 'string' &&
+    value.org !== '' &&
+    typeof value.repo === 'string' &&
+    value.repo !== '' &&
+    typeof value.number === 'number' &&
+    value.number > 0
+    ? `https://github.com/${value.org}/${value.repo}/issues/${value.number}`
+    : null;
+};
+
+export const issueUrlOfQueuedWrite = (
+  item: RateLimitQueuedWrite,
+): string | null => {
+  for (const arg of item.args) {
+    const url = issueReferenceUrlOf(arg);
+    if (url !== null) return url;
+  }
+  return issueUrlPattern.test(item.tokenKey) ? item.tokenKey : null;
+};
+
+export const isStoryWriteMethod = (method: string): boolean =>
+  method === 'updateStoryList' || method === 'updateStoryOptionColor';
+
+export const storyRecordOptionIdOf = (
+  item: RateLimitQueuedWrite,
+): string | null => {
+  if (item.method === 'updateStoryOptionColor') {
+    return typeof item.args[1] === 'string' ? item.args[1] : null;
+  }
+  return item.ownerSeen?.storyRecordOptionId ?? null;
+};
+
+export const storyRecordIssueUrlOf = (input: {
+  project: Project;
+  issues: readonly Issue[];
+  operatedStoryId: string | null;
+}): string | null => {
+  const storyObjectMap = buildStoryObjectMap({
+    project: input.project,
+    issues: [...input.issues],
+  });
+  const operatedUrl =
+    input.operatedStoryId === null
+      ? undefined
+      : storyObjectMap.get(input.operatedStoryId)?.storyIssue?.url;
+  if (operatedUrl !== undefined) return operatedUrl;
+  for (const story of input.project.story?.stories ?? []) {
+    const url = storyObjectMap.get(story.id)?.storyIssue?.url;
+    if (url !== undefined) return url;
+  }
+  return null;
+};
+
+export const createSkippedWriteRecordPoster =
+  (
+    resolveTarget: (
+      tokenKey: string,
+    ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined,
+  ) =>
+  async (record: SkippedWriteRecord): Promise<void> => {
+    if (record.issueUrl === null) {
+      throw new Error('skipped write has no issue to record on');
+    }
+    const createCommentByUrl = resolveTarget(
+      record.issueUrl,
+    )?.createCommentByUrl;
+    if (createCommentByUrl === undefined) {
+      throw new Error('skipped write record target unavailable');
+    }
+    await createCommentByUrl(record.issueUrl, record.text);
+  };
 
 export const replayFieldsOfMethod: Readonly<
   Record<string, readonly ReplayField[]>
@@ -225,28 +313,35 @@ type LiveIssueReplayGuardParams = {
     tokenKey: string,
     item: RateLimitQueuedWrite,
   ) => Promise<LiveIssueFields | null>;
-  resolveTarget?: (
-    tokenKey: string,
-  ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
+  readProjectIssues?: (project: Project) => Promise<readonly Issue[]>;
   log: (line: string) => void;
 };
 
-const commentOnSkippedWrite = async (
+const recordTargetUrlOf = async (
+  params: LiveIssueReplayGuardParams,
+  item: RateLimitQueuedWrite,
+): Promise<string | null> => {
+  if (!isStoryWriteMethod(item.method)) return issueUrlOfQueuedWrite(item);
+  const project = item.args[0];
+  if (!isProjectArgument(project) || params.readProjectIssues === undefined) {
+    return null;
+  }
+  return storyRecordIssueUrlOf({
+    project,
+    issues: await params.readProjectIssues(project),
+    operatedStoryId: storyRecordOptionIdOf(item),
+  });
+};
+
+const skippedWriteNoticeOf = async (
   params: LiveIssueReplayGuardParams,
   item: RateLimitQueuedWrite,
   text: string,
-): Promise<void> => {
-  if (params.resolveTarget === undefined) {
-    throw new Error('changed-item comment target unavailable');
-  }
-  const createCommentByUrl = params.resolveTarget(
-    item.tokenKey,
-  )?.createCommentByUrl;
-  if (createCommentByUrl === undefined) {
-    throw new Error('changed-item comment target unavailable');
-  }
-  await createCommentByUrl(issueUrlOfQueuedWrite(item), text);
-};
+): Promise<SkippedWriteNotice> =>
+  new SkippedWriteNotice({
+    issueUrl: await recordTargetUrlOf(params, item),
+    text,
+  });
 
 const guardMultipleFields = async (
   params: LiveIssueReplayGuardParams,
@@ -274,12 +369,11 @@ const guardMultipleFields = async (
         `${entry.field}: before (value the owner saw): ${describeValue(entry.seen)}; live value now: ${describeValue(entry.liveValue)}`,
     )
     .join('; ');
-  await commentOnSkippedWrite(
+  throw await skippedWriteNoticeOf(
     params,
     item,
     `The ${item.method} write queued because of the GitHub rate limit was not sent because the item had already changed. ${details}; intended: ${JSON.stringify(item.args)}; owner's action time: ${item.enqueuedAt}.`,
   );
-  return false;
 };
 
 export const createLiveIssueReplayGuard =
@@ -328,24 +422,15 @@ export const createLiveIssueReplayGuard =
     params.log(
       `[console-write-queue] id=${item.id} method=${item.method} issue=${item.tokenKey} field=${effectiveField} before=${describeValue(effectiveSeenValue)} live=${describeValue(liveValue)} skipped because changed`,
     );
-    if (params.resolveTarget === undefined) {
-      throw new Error('changed-item comment target unavailable');
-    }
-    const createCommentByUrl = params.resolveTarget(
-      item.tokenKey,
-    )?.createCommentByUrl;
-    if (createCommentByUrl === undefined) {
-      throw new Error('changed-item comment target unavailable');
-    }
     const intended =
       item.method === 'updateStatus'
         ? `"${requestedStatusNameOf(item.args)}"`
         : JSON.stringify(item.args);
-    await createCommentByUrl(
-      item.tokenKey,
+    throw await skippedWriteNoticeOf(
+      params,
+      item,
       `The ${item.method} write queued because of the GitHub rate limit was not sent because the item had already changed. Before (value the owner saw): ${describeValue(effectiveSeenValue)}; intended: ${intended}; live value now: ${describeValue(liveValue)}; owner's action time: ${item.enqueuedAt}.`,
     );
-    return false;
   };
 
 export const routeQueuedWriteTokenKey = (
