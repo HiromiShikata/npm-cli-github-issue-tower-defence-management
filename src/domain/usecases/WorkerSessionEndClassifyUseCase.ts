@@ -11,9 +11,6 @@ export type WorkerSessionEndClassifyInput = {
   sessionLogFilePath: string;
   sessionWasResumed: boolean;
   missingAgentNameReported: boolean;
-  // The latest comment that resets the consecutive-failure count (an owner
-  // comment, an accepted progress report, or a move to Failed Preparation).
-  // A streak last counted before this instant starts again from zero.
   failureStreakBoundaryAt?: Date | null;
 };
 
