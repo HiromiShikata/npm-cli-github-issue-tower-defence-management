@@ -47,11 +47,11 @@ jobs:
       - name: Build
         run: npm run build
 
-      - name: Typecheck backend and tests
-        run: npm run typecheck:backend
-
       - name: Build console UI and copy to served bundle path
         run: npm run build:console-ui && node scripts/copyConsoleUiDist.mjs
+
+      - name: Typecheck backend and tests
+        run: npm run typecheck:backend
 
       - name: Run tests
         run: npm run test -- --shard=${{ matrix.shard }}/3
