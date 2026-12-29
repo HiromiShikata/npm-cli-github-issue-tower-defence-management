@@ -1,0 +1,68 @@
+jest.mock('./consoleImagePrefetch', () => ({
+  extractProxyableImageUrlsFromMarkdown: jest.fn(() => []),
+  sharedConsoleImagePrefetcher: {
+    enqueue: jest.fn(),
+    isIdle: jest.fn(() => true),
+    retryNetworkFailed: jest.fn(),
+    whenIdle: jest.fn(() => Promise.resolve()),
+  },
+}));
+
+jest.mock('./consoleVideoPrefetch', () => ({
+  RETAINED_STORED_VIDEO_LIMIT: 8,
+  prefetchAttachmentVideos: jest.fn(() => Promise.resolve()),
+  retainStoredVideo: jest.fn(),
+}));
+
+jest.mock('./consoleApi', () => ({
+  CONSOLE_SERVER_REACHABLE_EVENT: 'console-server-reachable',
+  ConsoleNetworkError: class ConsoleNetworkError extends Error {},
+  ConsoleUpstreamUnavailableError: class ConsoleUpstreamUnavailableError extends Error {},
+  createConsoleApiClient: jest.fn(() => ({
+    fetchComments: jest.fn(async () => []),
+    fetchItemBody: jest.fn(
+      async () => '![image](https://github.com/user-attachments/assets/image)',
+    ),
+    fetchIssueState: jest.fn(async () => ({})),
+    fetchPrCommits: jest.fn(async () => []),
+    fetchPrFiles: jest.fn(async () => []),
+    fetchPullRequestStatus: jest.fn(async () => ({})),
+    fetchRelatedPrs: jest.fn(async () => []),
+  })),
+  hasLocalItemDetailCopy: jest.fn(async () => false),
+  hasLocalItemEssentialsCopy: jest.fn(async () => false),
+  readLocalItemDetailCopies: jest.fn(async () => null),
+  readLocalItemMarkdownSources: jest.fn(async () => null),
+  storeLocalItemDetailCopies: jest.fn(async () => undefined),
+}));
+
+import { prefetchAttachmentVideos } from './consoleVideoPrefetch';
+import { enqueueConsoleItemDetailPrefetch } from './consoleItemDetailPrefetch';
+
+const flushMicrotasks = async (): Promise<void> => {
+  for (let step = 0; step < 50; step += 1) await Promise.resolve();
+};
+
+describe('shared item detail prefetch video gate wiring', () => {
+  it('passes task-specific image gate functions to attachment video prefetch', async () => {
+    const itemUrl = 'https://github.com/owner/repo/issues/1';
+    enqueueConsoleItemDetailPrefetch(
+      { items: [{ url: itemUrl, number: 1, title: 'Issue', isPr: false }] },
+      'workflow-blocker',
+    );
+    await flushMicrotasks();
+
+    expect(prefetchAttachmentVideos).toHaveBeenCalledWith(
+      itemUrl,
+      expect.any(Array),
+      undefined,
+      expect.anything(),
+      expect.objectContaining({
+        whenImagesIdle: expect.any(Function),
+        isImagesIdle: expect.any(Function),
+        whenVideoPrefetchMayStart: expect.any(Function),
+        mayStartVideoPrefetch: expect.any(Function),
+      }),
+    );
+  });
+});
