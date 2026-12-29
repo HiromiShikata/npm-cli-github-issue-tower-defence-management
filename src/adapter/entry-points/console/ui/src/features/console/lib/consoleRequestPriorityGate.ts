@@ -5,6 +5,7 @@ export type ConsoleBackgroundRequestLane = 'detail' | 'image';
 
 export type ConsoleRequestPriorityGate = {
   runForeground: <T>(task: () => Promise<T>) => Promise<T>;
+  runForegroundWrite: <T>(task: () => Promise<T>) => Promise<T>;
   beginForegroundMedia: () => () => void;
   tryStartBackground: (
     priority?: ConsoleBackgroundRequestPriority,
@@ -34,6 +35,7 @@ export const createConsoleRequestPriorityGate = (options: {
   foregroundPriorityMs?: number;
 }): ConsoleRequestPriorityGate => {
   let pendingForegroundCount = 0;
+  let pendingWriteCount = 0;
   let pendingMediaCount = 0;
   let detailInFlight = 0;
   let imageInFlight = 0;
@@ -68,6 +70,15 @@ export const createConsoleRequestPriorityGate = (options: {
     listeners.forEach((listener) => {
       listener();
     });
+  };
+  const notifyBackgroundMayStartWhenIdle = (): void => {
+    if (
+      pendingForegroundCount === 0 &&
+      pendingMediaCount === 0 &&
+      pendingWriteCount === 0
+    ) {
+      notifyBackgroundMayStart();
+    }
   };
   return {
     beginForegroundMedia: (): (() => void) => {
@@ -119,11 +130,42 @@ export const createConsoleRequestPriorityGate = (options: {
         }
       }
     },
+    runForegroundWrite: async <T>(task: () => Promise<T>): Promise<T> => {
+      const writeWasIdle =
+        pendingForegroundCount === 0 &&
+        pendingMediaCount === 0 &&
+        pendingWriteCount === 0;
+      pendingWriteCount += 1;
+      if (writeWasIdle) {
+        foregroundStartListeners.forEach((listener) => {
+          listener();
+        });
+      }
+      let writePriorityExpired = false;
+      const writePriorityTimer = setTimeout(() => {
+        writePriorityExpired = true;
+        pendingWriteCount -= 1;
+        notifyBackgroundMayStartWhenIdle();
+      }, options.foregroundPriorityMs ?? CONSOLE_FOREGROUND_PRIORITY_MS);
+      try {
+        return await task();
+      } finally {
+        clearTimeout(writePriorityTimer);
+        if (!writePriorityExpired) {
+          pendingWriteCount -= 1;
+          notifyBackgroundMayStartWhenIdle();
+        }
+      }
+    },
     tryStartBackground: (
       priority: ConsoleBackgroundRequestPriority = 'speculative',
       lane: ConsoleBackgroundRequestLane = 'detail',
     ): (() => void) | null => {
-      if (pendingForegroundCount > 0 || pendingMediaCount > 0) {
+      if (
+        pendingForegroundCount > 0 ||
+        pendingMediaCount > 0 ||
+        (priority === 'speculative' && pendingWriteCount > 0)
+      ) {
         return null;
       }
       if (
@@ -143,6 +185,9 @@ export const createConsoleRequestPriorityGate = (options: {
         return null;
       }
       if (priority === 'visible') {
+        if (pendingWriteCount > 0) {
+          return () => undefined;
+        }
         visibleInFlight += 1;
       } else {
         if (lane === 'image') imageInFlight += 1;

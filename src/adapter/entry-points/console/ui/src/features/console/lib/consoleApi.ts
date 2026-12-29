@@ -1069,7 +1069,7 @@ const postConsoleOperationPayload = async (
   ) {
     return { ok: true, state: 'in_progress', actionId: requestBody.actionId };
   }
-  const response = await sharedConsoleRequestPriorityGate.runForeground(() =>
+  const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
     fetch(apiPath, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1257,7 +1257,7 @@ export const postConsoleComment = async (
       };
     }
   } else {
-    const response = await sharedConsoleRequestPriorityGate.runForeground(() =>
+    const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
       fetch(COMMENT_OPERATION_PATH, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

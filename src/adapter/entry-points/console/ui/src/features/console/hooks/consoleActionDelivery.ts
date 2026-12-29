@@ -899,7 +899,7 @@ const deliverConsoleActionRequest = async (
   let requestStartedAt: number;
   try {
     requestStartedAt = performance.now();
-    response = await sharedConsoleRequestPriorityGate.runForeground(() =>
+    response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
       fetch(action.apiPath, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
