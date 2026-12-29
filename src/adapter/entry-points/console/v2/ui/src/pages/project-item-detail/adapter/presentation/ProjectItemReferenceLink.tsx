@@ -5,8 +5,6 @@ export type ProjectItemReferenceLinkProps = {
   title: string | null;
 };
 
-// An issue or pull request reference. With a known title it shows the title and
-// the number; otherwise it shows the text as written.
 export const ProjectItemReferenceLink = ({
   href,
   fallbackText,

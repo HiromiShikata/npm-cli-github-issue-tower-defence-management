@@ -16,9 +16,6 @@ const jsonError = (
   body: { error },
 });
 
-// Streams an attachment that GitHub serves as a video, with Range requests
-// passed through so the browser can seek. Any other content type is refused
-// before its body is read.
 export const consoleV2AttachmentMediaResponse = async (input: {
   url: string;
   itemUrl: string;

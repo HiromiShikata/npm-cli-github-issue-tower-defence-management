@@ -1,8 +1,6 @@
 import { useState } from 'react';
 import { consoleAttachmentMediaUrl } from './ProjectItemMediaSource';
 
-// GitHub does not provide captions for an attachment. This track holds no cues,
-// so it shows no caption text and invents none.
 const NO_CAPTIONS_TRACK_URL = 'data:text/vtt,WEBVTT';
 
 export type ProjectItemAttachmentMediaProps = {
@@ -10,9 +8,6 @@ export type ProjectItemAttachmentMediaProps = {
   itemUrl: string;
 };
 
-// A GitHub attachment that the browser can play is shown as a video. When the
-// browser cannot play it, the attachment is shown as a link, as V1 does for a
-// file that is not a video.
 export const ProjectItemAttachmentMedia = ({
   url,
   itemUrl,

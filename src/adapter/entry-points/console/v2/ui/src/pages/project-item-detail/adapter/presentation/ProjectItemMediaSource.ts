@@ -1,7 +1,3 @@
-// The console serves GitHub images and attachment videos through its own
-// routes, because its content policy allows images from the console origin
-// only. These rules decide which URLs take that route; every other URL is shown
-// as a link.
 const GITHUB_CONTENT_HOST_PATTERN =
   /^[a-z0-9][a-z0-9.-]*\.githubusercontent\.com$/;
 const LEGACY_GITHUB_ASSET_PATH =
@@ -47,7 +43,6 @@ export const localAttachmentUrlOf = (target: string): string | null => {
     : `/v2/api/attachment-local?id=${encodeURIComponent(match[1])}`;
 };
 
-// The image source to draw, or null when the image must be a link instead.
 export const imageSourceOf = (
   target: string,
   itemUrl: string | null,

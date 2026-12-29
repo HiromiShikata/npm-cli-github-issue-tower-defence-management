@@ -21,8 +21,6 @@ export type ReferenceTitleSource = {
 const GITHUB_ISSUE_OR_PULL_URL =
   /^https:\/\/github\.com\/([^/\s]+)\/([^/\s]+)\/(?:issues|pull)\/(\d+)(?:[#?].*)?$/;
 
-// `#12` in the item's own repository, or `owner/repo#12` anywhere. A reference
-// glued to a preceding word, path or `@` is not a reference.
 const ISSUE_NUMBER_REFERENCE_PATTERN =
   /(?<![\w/:@-])(?:([\w.-]+)\/([\w.-]+))?#(\d+)\b/g;
 

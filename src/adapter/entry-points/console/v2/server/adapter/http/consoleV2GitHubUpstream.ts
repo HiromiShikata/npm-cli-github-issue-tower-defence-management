@@ -20,7 +20,6 @@ export type ConsoleV2UpstreamFailure = {
 const GITHUB_ATTACHMENT_PATH = /^\/user-attachments\/.+/;
 const LEGACY_GITHUB_ASSET_PATH =
   /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/assets\/[0-9]+\/[A-Za-z0-9_-]+$/;
-// The same host rule as V1: any subdomain of githubusercontent.com.
 const GITHUB_CONTENT_HOST_PATTERN =
   /^[a-z0-9][a-z0-9.-]*\.githubusercontent\.com$/;
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
@@ -28,8 +27,6 @@ const REDIRECT_STATUSES: ReadonlySet<number> = new Set([
 ]);
 const MAX_REDIRECTS = 5;
 
-// The hosts and paths the V2 server fetches on behalf of the console. Anything
-// else, including plain http and a non-default port, is refused.
 export const parseConsoleV2UpstreamUrl = (value: string): URL | null => {
   let url: URL;
   try {
@@ -85,8 +82,6 @@ export const resolveConsoleV2RepositoryToken = (
   return { ok: true, token };
 };
 
-// Each redirect hop is checked against the same allowlist before it is
-// followed. The token is sent only to the github.com origin it was issued for.
 export const fetchConsoleV2UpstreamFollowingRedirects = async (
   start: URL,
   token: string,
@@ -127,8 +122,6 @@ export const fetchConsoleV2UpstreamFollowingRedirects = async (
   return { ok: false, statusCode: 502, error: 'too many redirects' };
 };
 
-// Reads the body up to maxBytes. A longer body is refused and its stream is
-// cancelled, so the server never holds more than the limit.
 export const readConsoleV2UpstreamBody = async (
   body: ReadableStream<Uint8Array> | null,
   maxBytes: number,

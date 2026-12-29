@@ -28,10 +28,6 @@ const jsonError = (
   body: { error },
 });
 
-// Fetches one image from an allowed GitHub host for the console. An image that
-// is not a raster type, or is larger than the limit, is refused. A response
-// that GitHub marks as an immutable asset may be cached by the browser for a
-// year; any other image for five minutes.
 export const consoleV2ImageProxyResponse = async (input: {
   url: string;
   itemUrl: string;

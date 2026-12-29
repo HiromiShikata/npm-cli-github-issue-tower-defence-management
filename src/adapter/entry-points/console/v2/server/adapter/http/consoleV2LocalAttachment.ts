@@ -9,9 +9,6 @@ export type ConsoleV2LocalAttachmentReader = (
   id: string,
 ) => Promise<ConsoleV2LocalAttachment | null>;
 
-// Serves an attachment that the console has not sent yet, referenced by a
-// `server-attachment:{id}` link in a comment body. Without a reader there is
-// no store to serve from, so every id is not found.
 export const consoleV2LocalAttachmentResponse = async (
   id: string | null,
   readLocalAttachment: ConsoleV2LocalAttachmentReader | undefined,

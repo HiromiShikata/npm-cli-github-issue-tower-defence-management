@@ -54,8 +54,6 @@ const referenceLinkNode = (
   />
 );
 
-// Plain text carries issue number references and emoji shortcodes; code spans
-// and raw HTML are handled before this point and are never rewritten here.
 const textNodes = (
   text: string,
   keyPrefix: string,
