@@ -7,12 +7,17 @@ import {
 } from './consoleTestHarness';
 
 const ITEM_TITLE = 'Priority issue 40';
+const NEXT_ITEM_TITLE = 'Priority issue 41';
 const ACTION_BODY = 'send-first acceptance comment';
 const UNDO_WINDOW_SECONDS = 5;
 
 const showDescription = async (
   page: import('@playwright/test').Page,
+  expectedItemTitle: string,
 ): Promise<void> => {
+  await expect(page.locator('.console-detail-title-text')).toContainText(
+    expectedItemTitle,
+  );
   const commentList = page.locator('.console-comment-list');
   await expect(commentList).toBeVisible();
   await expect(commentList.locator('.console-comment-loading')).toHaveCount(0);
@@ -70,7 +75,7 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
       }
     });
     await openPriorityItem(page, harness);
-    await showDescription(page);
+    await showDescription(page, ITEM_TITLE);
     await expect(page.locator('.console-detail img')).toHaveCount(8);
     await expect
       .poll(() => harness.loadStats().githubPeakInFlightImageFetches, {
@@ -109,7 +114,7 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
       harness.loadStats().consoleProxyMediaRequestsAtLastCommentPost,
     ).toBeGreaterThan(0);
 
-    await showDescription(page);
+    await showDescription(page, NEXT_ITEM_TITLE);
     await expect(page.locator('.console-detail img')).toHaveCount(8);
     await expect(page.locator('.console-detail video')).toHaveCount(1);
     await expect
