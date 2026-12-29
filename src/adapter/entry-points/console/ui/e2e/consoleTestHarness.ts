@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { request as createHttpRequest, createServer } from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
@@ -1833,6 +1834,7 @@ export const startConsoleE2eHarness = async (options?: {
   commentBody?: string;
   mediaResponse?: { body: Buffer; contentType: string };
   mediaResponseDelayMs?: number;
+  mediaTcpProxy?: { bytesPerSecond: number };
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
   getIssueOrPullRequestComments?: (url?: string) => Promise<IssueComment[]>;
@@ -2374,8 +2376,55 @@ export const startConsoleE2eHarness = async (options?: {
     throw new Error('console E2E server is not listening on a TCP port');
   }
   const baseUrl = `http://127.0.0.1:${address.port}`;
-  const appUrl = `${baseUrl}/projects/${CONSOLE_E2E_PJCODE}/prs?k=${CONSOLE_E2E_TOKEN}`;
-  const appRootUrl = `${baseUrl}/projects/${CONSOLE_E2E_PJCODE}?k=${CONSOLE_E2E_TOKEN}`;
+  let proxyServer: ReturnType<typeof createServer> | null = null;
+  let appBaseUrl = baseUrl;
+  if (options?.mediaTcpProxy !== undefined) {
+    const mediaTcpProxy = options.mediaTcpProxy;
+    proxyServer = createServer((request, response) => {
+      const upstream = createHttpRequest(
+        {
+          hostname: '127.0.0.1',
+          port: address.port,
+          method: request.method,
+          path: request.url,
+          headers: request.headers,
+        },
+        (upstreamResponse) => {
+          response.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
+          const isMedia =
+            request.url?.startsWith('/api/img') === true ||
+            request.url?.startsWith('/api/media') === true;
+          if (!isMedia) {
+            upstreamResponse.pipe(response);
+            return;
+          }
+          const intervalMs =
+            (64 * 1024 * 1000) / mediaTcpProxy.bytesPerSecond;
+          upstreamResponse.on('data', (chunk: Buffer) => {
+            upstreamResponse.pause();
+            response.write(chunk);
+            setTimeout(() => upstreamResponse.resume(), intervalMs);
+          });
+          upstreamResponse.once('end', () => response.end());
+        },
+      );
+      upstream.once('error', () => response.destroy());
+      request.pipe(upstream);
+    });
+    await new Promise<void>((resolve, reject) => {
+      proxyServer?.once('error', reject);
+      proxyServer?.listen(0, '127.0.0.1', () => resolve());
+    });
+    const proxyAddress = proxyServer.address();
+    if (proxyAddress === null || typeof proxyAddress === 'string') {
+      await stopWebServer(server);
+      fs.rmSync(tmpRoot, { recursive: true, force: true });
+      throw new Error('console E2E media proxy is not listening on a TCP port');
+    }
+    appBaseUrl = `http://127.0.0.1:${proxyAddress.port}`;
+  }
+  const appUrl = `${appBaseUrl}/projects/${CONSOLE_E2E_PJCODE}/prs?k=${CONSOLE_E2E_TOKEN}`;
+  const appRootUrl = `${appBaseUrl}/projects/${CONSOLE_E2E_PJCODE}?k=${CONSOLE_E2E_TOKEN}`;
 
   return {
     baseUrl,
@@ -2482,6 +2531,9 @@ export const startConsoleE2eHarness = async (options?: {
     releaseUploadAttachment,
     loadStats: (): ConsoleE2eLoadStats => load.snapshot(),
     stop: async (): Promise<void> => {
+      if (proxyServer !== null) {
+        await new Promise<void>((resolve) => proxyServer?.close(() => resolve()));
+      }
       await stopWebServer(server);
       fs.rmSync(tmpRoot, { recursive: true, force: true });
     },

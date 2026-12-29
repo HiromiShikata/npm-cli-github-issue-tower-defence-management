@@ -731,4 +731,38 @@ describe('computeEffectiveOverlay', () => {
     };
     expect(computeEffectiveOverlay(overlay, snapshots)).toEqual(overlay);
   });
+
+  it('keeps a pressed item while its persisted action is unsettled', () => {
+    const overlay: ConsoleOverlay = {
+      PVTI_1: { ts: tsBeforeSnapshot, mode: 'prs', done: true },
+    };
+    const computeWithUnsettledItems = computeEffectiveOverlay as unknown as (
+      overlay: ConsoleOverlay,
+      snapshots: Record<ConsoleTabName, { items: ConsoleListItem[]; generatedAt: string } | null>,
+      unsettledItemKeys: ReadonlySet<string>,
+    ) => ConsoleOverlay;
+
+    expect(
+      computeWithUnsettledItems(overlay, snapshotWith('prs', [item(1)]), new Set(['PVTI_1'])),
+    ).toEqual(overlay);
+    expect(
+      computeWithUnsettledItems(overlay, snapshotWith('prs', [item(1)]), new Set()),
+    ).toEqual({});
+  });
+
+  it('restores a pressed item when undo removes its overlay entry', () => {
+    const overlay: ConsoleOverlay = {
+      PVTI_1: { ts: tsAfterSnapshot, mode: 'prs', done: true },
+    };
+
+    expect(removeOverlayEntry(overlay, 'PVTI_1')).toEqual({});
+  });
+
+  it('keeps a delivered item hidden when delivery stamps the overlay after the snapshot', () => {
+    const overlay: ConsoleOverlay = {
+      PVTI_1: { ts: tsAfterSnapshot, mode: 'prs', done: true },
+    };
+
+    expect(computeEffectiveOverlay(overlay, snapshotWith('prs', [item(1)]))).toEqual(overlay);
+  });
 });
