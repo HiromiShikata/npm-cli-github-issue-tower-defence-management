@@ -127,13 +127,18 @@ export const humanCounterpartyVerdictOf = (
   if (message.origin === 'calendarDecline') return HUMAN;
   if (isCalendarNotificationInboundMessage(message))
     return notHuman('calendarNotice');
-  if (personToUs === true) return HUMAN;
+  const isBulk = isBulkByHeadersOf({ message, ownMailboxDomains });
+  const isAutomatic = isAutomaticSenderAddress(message.senderAddress);
+  const isRelayed = isRelayedSenderMessage(message);
+  if (personToUs === null) {
+    if (isBulk) return notHuman('bulkSender');
+    if (isAutomatic) return notHuman('automaticSender');
+    if (isRelayed) return notHuman('relayedSender');
+    return HUMAN;
+  }
+  if (isAutomatic) return notHuman('automaticSender');
   if (personToUs === false) return notHuman('modelNotPersonToUs');
-  if (isBulkByHeadersOf({ message, ownMailboxDomains }))
-    return notHuman('bulkSender');
-  if (isAutomaticSenderAddress(message.senderAddress))
-    return notHuman('automaticSender');
-  if (isRelayedSenderMessage(message)) return notHuman('relayedSender');
+  if (isBulk && !isRelayed) return notHuman('bulkSender');
   return HUMAN;
 };
 
