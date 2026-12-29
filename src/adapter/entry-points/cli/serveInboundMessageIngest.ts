@@ -59,6 +59,7 @@ import { GoogleChatInboundSubscriptionApi } from '../../repositories/GoogleChatI
 import { GoogleChatSpaceApi } from '../../repositories/GoogleChatSpaceApi';
 import { googleServiceAccountClient } from './googleServiceAccountClient';
 import { GoogleCalendarDeclineSource } from './googleCalendarDeclineSource';
+import { createNonOverlappingRun } from './createNonOverlappingRun';
 import {
   calendarDeclineConversationIdPrefix,
   calendarDeclineKeyOf,
@@ -785,7 +786,7 @@ export const serveInboundMessageIngest = async (
       'Calendar decline poll',
       config.calendarDecline.pollIntervalMinutes,
       null,
-      pollCalendarDeclines,
+      createNonOverlappingRun(pollCalendarDeclines),
     );
   try {
     await fatal;
