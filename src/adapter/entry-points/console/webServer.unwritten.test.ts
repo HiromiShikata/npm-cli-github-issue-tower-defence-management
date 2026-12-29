@@ -1,3 +1,4 @@
+import { expect } from '@jest/globals';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
@@ -70,7 +71,12 @@ describe('webServer unwritten operations endpoint', () => {
           new Date(Date.now() + 300).toISOString(),
         );
       successfulWrites += 1;
-      return mock();
+      return {
+        id: 1,
+        author: 'example-user',
+        body: 'comment',
+        createdAt: new Date(),
+      };
     });
   });
 
@@ -79,6 +85,8 @@ describe('webServer unwritten operations endpoint', () => {
   });
 
   it('keeps a rate-limited comment unwritten until it is written once', async () => {
+    const project = mock<Project>();
+    project.id = 'PVT_1';
     const server = createWebServer({
       accessToken: 'access-token',
       uiDistDir: path.join(dataDir, 'ui-dist'),
@@ -89,27 +97,36 @@ describe('webServer unwritten operations endpoint', () => {
       dashboardProjectNames: [],
       issueRepository,
       resolveIssueRepository: () => issueRepository,
+      resolveProject: async () => ({ pjcode: 'example', project }),
       isRepositoryConfigured: () => true,
       isPjcodeConfigured: () => true,
       pressedOperationResendIntervalMs: 100,
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const actualNow = Date.now;
+    const acceptedAt = actualNow();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(acceptedAt);
+    issueRepository.createCommentByUrl.mockRejectedValueOnce(
+      new GitHubRateLimitError(
+        'exhausted',
+        new Date(acceptedAt + 120000).toISOString(),
+      ),
+    );
     try {
-      const acceptedAt = Date.now();
       const pressed = await request(server, 'POST', '/api/comment', {
         pjcode: 'example',
         url: 'https://github.com/example/repository/issues/42',
         body: 'comment',
       });
-      expect(Date.now() - acceptedAt).toBeLessThan(2000);
+      expect(actualNow() - acceptedAt).toBeLessThan(2000);
       expect(pressed.body).toEqual({ ok: true, queued: true });
       expect((await request(server, 'GET', '/api/unwritten')).body).toEqual({
         operations: [],
       });
 
-      const afterMinute = jest
-        .spyOn(Date, 'now')
-        .mockReturnValue(acceptedAt + 61000);
+      clock.mockReturnValue(acceptedAt + 61000);
       const listed = await request(server, 'GET', '/api/unwritten');
       expect(listed.body).toEqual({
         operations: [
@@ -122,17 +139,73 @@ describe('webServer unwritten operations endpoint', () => {
       });
 
       limited = false;
+      clock.mockReturnValue(acceptedAt + 121000);
       for (let attempt = 0; attempt < 100; attempt += 1) {
-        if (successfulWrites === 1) break;
+        const { body } = await request(server, 'GET', '/api/unwritten');
+        if (
+          typeof body === 'object' &&
+          body !== null &&
+          'operations' in body &&
+          Array.isArray(body.operations) &&
+          body.operations.length === 0
+        ) {
+          break;
+        }
         await new Promise<void>((resolve) => setTimeout(resolve, 100));
       }
       expect(successfulWrites).toBe(1);
       expect((await request(server, 'GET', '/api/unwritten')).body).toEqual({
         operations: [],
       });
-      afterMinute.mockRestore();
     } finally {
+      clock.mockRestore();
       await stopWebServer(server);
+    }
+  });
+
+  it('does not write state under XDG_STATE_HOME after a rate-limited press without data directories', async () => {
+    const stateHome = path.join(dataDir, 'state');
+    fs.mkdirSync(stateHome);
+    const previousStateHome = process.env.XDG_STATE_HOME;
+    process.env.XDG_STATE_HOME = stateHome;
+    const rateLimitError = new GraphqlRateLimitError('exhausted');
+    issueRepository.createNewIssue.mockRejectedValue(rateLimitError);
+    const consoleErrorReporter = jest.fn(async () => {});
+    try {
+      const server = createWebServer({
+        accessToken: 'access-token',
+        uiDistDir: path.join(dataDir, 'ui-dist'),
+        consoleDataOutputDir: null,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        issueRepository,
+        isRepositoryConfigured: () => true,
+        consoleErrorReporter,
+      });
+      await new Promise<void>((resolve) =>
+        server.listen(0, '127.0.0.1', resolve),
+      );
+      try {
+        expect(
+          await request(server, 'POST', '/api/createworkflowissue', {
+            nameWithOwner: 'example/repository',
+            title: 'New workflow issue',
+          }),
+        ).toEqual({
+          statusCode: 502,
+          body: { error: rateLimitError.message },
+        });
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        expect(consoleErrorReporter).not.toHaveBeenCalled();
+      } finally {
+        await stopWebServer(server);
+      }
+      expect(fs.readdirSync(stateHome)).toEqual([]);
+    } finally {
+      if (previousStateHome === undefined) delete process.env.XDG_STATE_HOME;
+      else process.env.XDG_STATE_HOME = previousStateHome;
     }
   });
 
@@ -140,12 +213,10 @@ describe('webServer unwritten operations endpoint', () => {
     const issueUrl = 'https://github.com/example/repository/issues/42';
     const project = mock<Project>();
     project.id = 'PVT_1';
+    const acceptedAt = Date.now();
+    const resetAt = new Date(acceptedAt + 120000).toISOString();
     issueRepository.getProjectItemById.mockImplementation(async () => {
-      if (limited)
-        throw new GraphqlRateLimitError(
-          'exhausted',
-          new Date(Date.now() + 300).toISOString(),
-        );
+      if (limited) throw new GraphqlRateLimitError('exhausted', resetAt);
       const item: ProjectItemReference = {
         itemId: 'PVTI_42',
         projectId: project.id,
@@ -170,9 +241,11 @@ describe('webServer unwritten operations endpoint', () => {
       isPjcodeConfigured: () => true,
       pressedOperationResendIntervalMs: 100,
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(acceptedAt);
     try {
-      const acceptedAt = Date.now();
       const pressed = await request(server, 'POST', '/api/triage', {
         pjcode: 'example',
         action: 'close',
@@ -181,18 +254,19 @@ describe('webServer unwritten operations endpoint', () => {
         projectItemId: 'PVTI_42',
       });
       expect(pressed.body).toEqual({ ok: true, queued: true });
-      jest.spyOn(Date, 'now').mockReturnValue(acceptedAt + 61000);
+      clock.mockReturnValue(acceptedAt + 61000);
       expect((await request(server, 'GET', '/api/unwritten')).body).toEqual({
         operations: [expect.objectContaining({ issueUrl })],
       });
       limited = false;
+      clock.mockReturnValue(acceptedAt + 121000);
       for (let attempt = 0; attempt < 100; attempt += 1) {
         if (issueRepository.closeIssueByUrl.mock.calls.length === 1) break;
         await new Promise<void>((resolve) => setTimeout(resolve, 100));
       }
       expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
     } finally {
-      jest.restoreAllMocks();
+      clock.mockRestore();
       await stopWebServer(server);
     }
   });

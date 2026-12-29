@@ -3,7 +3,9 @@ import { ConsoleUnwrittenOperationsBar } from './ConsoleUnwrittenOperationsBar';
 
 describe('ConsoleUnwrittenOperationsBar', () => {
   it('renders nothing when all accepted operations are written', () => {
-    const { container } = render(<ConsoleUnwrittenOperationsBar operations={[]} />);
+    const { container } = render(
+      <ConsoleUnwrittenOperationsBar operations={[]} />,
+    );
 
     expect(container.innerHTML).toBe('');
   });

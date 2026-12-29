@@ -36,12 +36,14 @@ describe('consolePressedOperationQueue', () => {
 
   it('returns promptly and persists several pressed operations while every later write is sent once', async () => {
     const target = {
-      postComment: async (body: string) => {
+      postComment: async (body: unknown) => {
+        if (typeof body !== 'string') throw new Error('Invalid comment');
         if (limited) throw new GitHubRateLimitError('exhausted', resetAt);
         writes.push(`comment:${body}`);
         return { ok: true, body };
       },
-      updateStatus: async (status: string) => {
+      postStatus: async (status: unknown) => {
+        if (typeof status !== 'string') throw new Error('Invalid status');
         if (limited) throw new GitHubRateLimitError('exhausted', resetAt);
         writes.push(`status:${status}`);
         return { ok: true, status };
@@ -53,7 +55,7 @@ describe('consolePressedOperationQueue', () => {
     };
     const wrapped = wrapWithRateLimitWriteQueue({
       target,
-      methodNames: ['postComment', 'updateStatus'],
+      methodNames: ['postComment', 'postStatus'],
       tokenKey: 'https://github.com/example/repository/issues/1',
       queue: writeQueue,
       now: () => now,
@@ -73,7 +75,7 @@ describe('consolePressedOperationQueue', () => {
         return {
           statusCode: 200,
           body: await wrapped
-            .updateStatus(String(body.status))
+            .postStatus(String(body.status))
             .then(() => wrapped.postComment(String(body.text))),
         };
       }
@@ -116,8 +118,7 @@ describe('consolePressedOperationQueue', () => {
     now = new Date(resetAt);
     await restartedQueue.resend();
     await restartedQueue.resend();
-    const resolveTarget = () =>
-      target as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const resolveTarget = () => target;
     await resendQueuedRateLimitWrites({
       queue: writeQueue,
       resolveTarget,
@@ -188,8 +189,9 @@ describe('consolePressedOperationQueue', () => {
 
     const queue = createQueue();
     pressed += 1;
-    await expect(queue.run('/api/read-after-write', { value: 'once' })).resolves
-      .toEqual({ statusCode: 200, body: { ok: true, queued: true } });
+    await expect(
+      queue.run('/api/read-after-write', { value: 'once' }),
+    ).resolves.toEqual({ statusCode: 200, body: { ok: true, queued: true } });
     expect(written).toBe(1);
     expect(successfulReads).toBe(0);
     expect(createFileRateLimitWriteQueue(queuePath).list()).toHaveLength(1);

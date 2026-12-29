@@ -21,9 +21,13 @@ describe('useConsoleUnwrittenOperations', () => {
     jest.useFakeTimers();
 
     const { result } = renderHook(() => useConsoleUnwrittenOperations());
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(result.current).toEqual([]);
     await act(async () => {
+      jest.advanceTimersByTime(5000);
       await Promise.resolve();
     });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.current).toEqual([
       {
         id: 'operation-1',

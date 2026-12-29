@@ -3631,6 +3631,9 @@ describe('consoleOperationApi', () => {
     const requestTriage = async (
       action: string,
       targetUrl = issueUrl,
+      consoleErrorReporter?: NonNullable<
+        Parameters<typeof createWebServer>[0]['consoleErrorReporter']
+      >,
     ): Promise<{ statusCode: number; body: unknown }> => {
       issueRepository.getAllIssues.mockResolvedValueOnce({
         issues: [projectItemFor(projectItemId, targetUrl)],
@@ -3646,6 +3649,7 @@ describe('consoleOperationApi', () => {
         dashboardDataDir: null,
         dashboardProjectNames: [],
         issueRepository,
+        consoleErrorReporter,
         resolveProject: context.resolveProject,
         isPjcodeConfigured: context.isPjcodeConfigured,
         isRepositoryConfigured: context.isRepositoryConfigured,
@@ -3899,7 +3903,7 @@ describe('consoleOperationApi', () => {
       { action: 'close', rateLimited: true },
       { action: 'close_not_planned', rateLimited: true },
     ])(
-      'preserves HTTP failure response for $action with rate limit $rateLimited',
+      'acknowledges $action only when the failure is rate limited ($rateLimited)',
       async ({ action, rateLimited }) => {
         const resetAt = '2026-10-21T12:00:00Z';
         const closeError = rateLimited
@@ -3913,13 +3917,44 @@ describe('consoleOperationApi', () => {
           isPullRequest: false,
           title: 'Issue',
         });
-        const response = await requestTriage(action);
-        expect(response).toEqual({
-          statusCode: 502,
-          body: rateLimited
-            ? { error: closeError.message, rateLimitResetAt: resetAt }
-            : { error: closeError.message },
-        });
+        const consoleErrorReporter = jest.fn(async () => {});
+        const response = await requestTriage(
+          action,
+          issueUrl,
+          consoleErrorReporter,
+        );
+        expect(response).toEqual(
+          rateLimited
+            ? { statusCode: 200, body: { ok: true, queued: true } }
+            : { statusCode: 502, body: { error: closeError.message } },
+        );
+        if (rateLimited) {
+          expect(
+            JSON.parse(
+              fs.readFileSync(
+                path.join(baseDir, 'pressed-operation-queue.json'),
+                'utf8',
+              ),
+            ),
+          ).toEqual([
+            expect.objectContaining({
+              rateLimitResetAt: resetAt,
+              args: [
+                expect.objectContaining({
+                  requestPath: '/api/triage',
+                  body: {
+                    pjcode: 'acme',
+                    action,
+                    issueUrl,
+                    projectItemId,
+                    commentBody: 'Closing this issue',
+                  },
+                }),
+              ],
+            }),
+          ]);
+          expect(consoleErrorReporter).not.toHaveBeenCalled();
+        }
         expectCompletionCount(0);
       },
     );
@@ -6754,11 +6789,15 @@ describe('consoleOperationApi', () => {
         body: 'ok',
       });
       expect(response.statusCode).toBe(200);
-      expect(response.body).toEqual({ ok: true, queued: true });
+      expect(response.body).toEqual({
+        ok: false,
+        error: 'HTTP 403 GitHub API rate limit exceeded',
+        rateLimitResetAt: '2026-09-05T15:20:00.000Z',
+      });
       jest.restoreAllMocks();
     });
 
-    it('returns main rate-limit failure response and stores a queued comment', async () => {
+    it('acknowledges a queued comment and stores the write', async () => {
       const rateLimitError = new GitHubRateLimitError(
         'HTTP 403 GitHub API rate limit exceeded',
         '2026-09-05T15:20:00.000Z',
@@ -6794,11 +6833,7 @@ describe('consoleOperationApi', () => {
 
       expect(response).toEqual({
         statusCode: 200,
-        body: {
-          ok: false,
-          error: rateLimitError.message,
-          rateLimitResetAt: rateLimitError.rateLimitResetAt,
-        },
+        body: { ok: true, queued: true },
       });
       expect(queue.list()).toEqual([
         expect.objectContaining({ method: 'createCommentByUrl' }),
