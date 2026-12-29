@@ -33,7 +33,8 @@ const attachmentKindResponse = (url: string): Response => {
   } as unknown as Response;
 };
 
-const abortError = (): DOMException => new DOMException('Aborted', 'AbortError');
+const abortError = (): DOMException =>
+  new DOMException('Aborted', 'AbortError');
 
 describe('prefetchAttachmentVideos over a throttled link with repeated interruptions', () => {
   afterEach(() => {
@@ -62,14 +63,22 @@ describe('prefetchAttachmentVideos over a throttled link with repeated interrupt
       };
 
       const fetchUrl: ConsoleMediaFetch = jest.fn(
-        async (url: string, signal?: AbortSignal, headers?: Record<string, string>) => {
+        async (
+          url: string,
+          signal?: AbortSignal,
+          headers?: Record<string, string>,
+        ) => {
           if (url.startsWith('/api/attachment-kind')) {
             return attachmentKindResponse(url);
           }
-          if (imagesPending) violations.push(`media request at ${requestStarts.length} while images pending`);
-          const rangeStart = headers?.Range === undefined
-            ? 0
-            : Number(/^bytes=(\d+)-$/.exec(headers.Range)?.[1]);
+          if (imagesPending)
+            violations.push(
+              `media request at ${requestStarts.length} while images pending`,
+            );
+          const rangeStart =
+            headers?.Range === undefined
+              ? 0
+              : Number(/^bytes=(\d+)-$/.exec(headers.Range)?.[1]);
           requestStarts.push(rangeStart);
           let position = rangeStart;
           let sliceCount = 0;
@@ -91,8 +100,12 @@ describe('prefetchAttachmentVideos over a throttled link with repeated interrupt
               getReader: () => ({
                 read: async () => {
                   if (signal?.aborted === true) throw abortError();
-                  if (position >= CONTENT_SIZE) return { done: true, value: undefined };
-                  if (sliceCount === CHUNKS_BEFORE_INTERRUPTION && interruptionsLeft > 0) {
+                  if (position >= CONTENT_SIZE)
+                    return { done: true, value: undefined };
+                  if (
+                    sliceCount === CHUNKS_BEFORE_INTERRUPTION &&
+                    interruptionsLeft > 0
+                  ) {
                     interruptionsLeft -= 1;
                     imagesPending = interruptionsLeft === INTERRUPTIONS - 2;
                     gate.beginForegroundMedia()();
@@ -121,16 +134,23 @@ describe('prefetchAttachmentVideos over a throttled link with repeated interrupt
       const perInterruption = CHUNKS_BEFORE_INTERRUPTION * sliceBytes;
       expect(violations).toEqual([]);
       expect(requestStarts).toEqual(
-        Array.from({ length: INTERRUPTIONS + 1 }, (_, index) => index * perInterruption),
+        Array.from(
+          { length: INTERRUPTIONS + 1 },
+          (_, index) => index * perInterruption,
+        ),
       );
-      const assembled = new Uint8Array(stored.reduce((sum, part) => sum + part.byteLength, 0));
+      const assembled = new Uint8Array(
+        stored.reduce((sum, part) => sum + part.byteLength, 0),
+      );
       let offset = 0;
       for (const part of stored) {
         assembled.set(part, offset);
         offset += part.byteLength;
       }
       expect(assembled.byteLength).toBe(CONTENT_SIZE);
-      expect(assembled.every((byte, index) => byte === content[index])).toBe(true);
+      expect(assembled.every((byte, index) => byte === content[index])).toBe(
+        true,
+      );
     },
   );
 });
