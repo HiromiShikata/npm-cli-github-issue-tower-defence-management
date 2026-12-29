@@ -32,7 +32,7 @@ describe('console owner move records used by console operations', () => {
   const project = (): Project => ({
     ...mock<Project>(),
     id: 'project-id',
-    url: 'https://github.com/example-owner/projects/1',
+    url: 'https://github.com/users/example-owner/projects/1',
     status: {
       name: 'Status',
       fieldId: 'status-field',

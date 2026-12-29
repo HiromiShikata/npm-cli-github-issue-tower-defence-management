@@ -662,6 +662,7 @@ export type WebServerOptions = {
   dashboardDir: string | null;
   dashboardDataDir: string | null;
   dashboardProjectNames: string[];
+  writesConsoleListsFromStatusSync?: boolean;
   dashboardProjectConfigDirectory?: string | null;
   dashboardProjectUrls?: Record<string, string> | null;
   fleetTaskCreateUrl?: string | null;
@@ -3609,6 +3610,7 @@ const startConsoleStatusLabelSyncForWebServer = (
     return () => undefined;
   }
   const writeConsoleListsFromRead =
+    options.writesConsoleListsFromStatusSync !== false &&
     options.consoleDataOutputDir !== null &&
     options.dashboardProjectConfigDirectory !== undefined
       ? createConsoleListsSyncWriter({
