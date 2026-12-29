@@ -3199,14 +3199,107 @@ export class ApiV3CheerioRestIssueRepository
   ): Promise<boolean> => {
     if (requiredCheckNames.length > 0 || ciContexts.length > 0) return false;
 
-    const ownerSegment = encodeURIComponent(owner);
-    const repoSegment = encodeURIComponent(repo);
-    const readWorkflowList = async (): Promise<Map<string, string>> => {
-      const workflowStates = new Map<string, string>();
-      for (let page = 1; ; page += 1) {
-        const listUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/actions/workflows?per_page=100&page=${page}`;
+    try {
+      const ownerSegment = encodeURIComponent(owner);
+      const repoSegment = encodeURIComponent(repo);
+      const readWorkflowList = async (): Promise<Map<string, string>> => {
+        const workflowStates = new Map<string, string>();
+        for (let page = 1; ; page += 1) {
+          const listUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/actions/workflows?per_page=100&page=${page}`;
+          const response = await this.fetchReadWithRateLimitRetry((token) =>
+            fetch(listUrl, {
+              method: 'GET',
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: 'application/vnd.github+json',
+              },
+            }),
+          );
+          if (!response.ok) {
+            await this.throwGitHubError(
+              `Failed to fetch workflow list for ${owner}/${repo}`,
+              response,
+            );
+          }
+          const body: unknown = await response.json();
+          if (!isWorkflowListResponse(body)) {
+            throw new Error(
+              `Unexpected workflow list shape for ${owner}/${repo}`,
+            );
+          }
+          for (const workflow of body.workflows) {
+            workflowStates.set(workflow.path, workflow.state);
+          }
+          if (body.workflows.length < 100) return workflowStates;
+        }
+      };
+      const workflowStates = await readWorkflowList();
+      const readWorkflowDirectory = async (
+        ref: string,
+      ): Promise<Set<string>> => {
+        const directoryUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/contents/.github/workflows?ref=${encodeURIComponent(ref)}`;
         const response = await this.fetchReadWithRateLimitRetry((token) =>
-          fetch(listUrl, {
+          fetch(directoryUrl, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/vnd.github+json',
+            },
+          }),
+        );
+        if (response.status === 404) return new Set();
+        if (!response.ok) {
+          await this.throwGitHubError(
+            `Failed to fetch workflow directory for ${owner}/${repo}@${ref}`,
+            response,
+          );
+        }
+        const body: unknown = await response.json();
+        if (!Array.isArray(body)) {
+          throw new Error(
+            `Unexpected workflow directory shape for ${owner}/${repo}@${ref}`,
+          );
+        }
+        return new Set(
+          body.flatMap((entry) => {
+            if (!isRecord(entry) || typeof entry.path !== 'string') return [];
+            if (
+              !/^\.github\/workflows\/[^/]+\.(?:yml|yaml)$/.test(entry.path)
+            ) {
+              return [];
+            }
+            const workflowState = workflowStates.get(entry.path);
+            return workflowState === undefined || workflowState === 'active'
+              ? [entry.path]
+              : [];
+          }),
+        );
+      };
+
+      const headWorkflowPaths = await readWorkflowDirectory(headSha);
+      const baseWorkflowPaths = await readWorkflowDirectory(baseBranch);
+      const workflowPaths = new Set([
+        ...headWorkflowPaths,
+        ...baseWorkflowPaths,
+      ]);
+      if (workflowPaths.size === 0) return true;
+
+      const changedFiles = await this.getChangedFilesForWorkflowTrigger(
+        owner,
+        repo,
+        prNumber,
+      );
+      const readWorkflowFile = async (
+        workflowPath: string,
+        ref: string,
+      ): Promise<string> => {
+        const encodedPath = workflowPath
+          .split('/')
+          .map((segment) => encodeURIComponent(segment))
+          .join('/');
+        const fileUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/contents/${encodedPath}?ref=${encodeURIComponent(ref)}`;
+        const response = await this.fetchReadWithRateLimitRetry((token) =>
+          fetch(fileUrl, {
             method: 'GET',
             headers: {
               Authorization: `Bearer ${token}`,
@@ -3216,124 +3309,45 @@ export class ApiV3CheerioRestIssueRepository
         );
         if (!response.ok) {
           await this.throwGitHubError(
-            `Failed to fetch workflow list for ${owner}/${repo}`,
+            `Failed to fetch workflow file ${workflowPath} for ${owner}/${repo}@${ref}`,
             response,
           );
         }
         const body: unknown = await response.json();
-        if (!isWorkflowListResponse(body)) {
+        if (!isWorkflowFileResponse(body)) {
           throw new Error(
-            `Unexpected workflow list shape for ${owner}/${repo}`,
+            `Unexpected workflow file shape for ${workflowPath} in ${owner}/${repo}@${ref}`,
           );
         }
-        for (const workflow of body.workflows) {
-          workflowStates.set(workflow.path, workflow.state);
+        return Buffer.from(body.content, 'base64').toString('utf8');
+      };
+
+      for (const workflowPath of workflowPaths) {
+        const baseWorkflowText = baseWorkflowPaths.has(workflowPath)
+          ? await readWorkflowFile(workflowPath, baseBranch)
+          : null;
+        const workflowText =
+          baseWorkflowText !== null &&
+          (isPullRequestTargetWorkflow(baseWorkflowText) ||
+            !headWorkflowPaths.has(workflowPath))
+            ? baseWorkflowText
+            : await readWorkflowFile(workflowPath, headSha);
+        if (
+          isPullRequestWorkflowTriggered(workflowText, {
+            baseBranch,
+            changedFiles,
+          })
+        ) {
+          return false;
         }
-        if (body.workflows.length < 100) return workflowStates;
       }
-    };
-    const workflowStates = await readWorkflowList();
-    const readWorkflowDirectory = async (ref: string): Promise<Set<string>> => {
-      const directoryUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/contents/.github/workflows?ref=${encodeURIComponent(ref)}`;
-      const response = await this.fetchReadWithRateLimitRetry((token) =>
-        fetch(directoryUrl, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/vnd.github+json',
-          },
-        }),
+      return true;
+    } catch (error) {
+      console.warn(
+        `ApiV3CheerioRestIssueRepository: workflow-based CI absence check failed for ${owner}/${repo}: ${error instanceof Error ? error.message : String(error)}`,
       );
-      if (response.status === 404) return new Set();
-      if (!response.ok) {
-        await this.throwGitHubError(
-          `Failed to fetch workflow directory for ${owner}/${repo}@${ref}`,
-          response,
-        );
-      }
-      const body: unknown = await response.json();
-      if (!Array.isArray(body)) {
-        throw new Error(
-          `Unexpected workflow directory shape for ${owner}/${repo}@${ref}`,
-        );
-      }
-      return new Set(
-        body.flatMap((entry) => {
-          if (!isRecord(entry) || typeof entry.path !== 'string') return [];
-          if (!/^\.github\/workflows\/[^/]+\.(?:yml|yaml)$/.test(entry.path)) {
-            return [];
-          }
-          const workflowState = workflowStates.get(entry.path);
-          return workflowState === undefined || workflowState === 'active'
-            ? [entry.path]
-            : [];
-        }),
-      );
-    };
-
-    const headWorkflowPaths = await readWorkflowDirectory(headSha);
-    const baseWorkflowPaths = await readWorkflowDirectory(baseBranch);
-    const workflowPaths = new Set([...headWorkflowPaths, ...baseWorkflowPaths]);
-    if (workflowPaths.size === 0) return true;
-
-    const changedFiles = await this.getChangedFilesForWorkflowTrigger(
-      owner,
-      repo,
-      prNumber,
-    );
-    const readWorkflowFile = async (
-      workflowPath: string,
-      ref: string,
-    ): Promise<string> => {
-      const encodedPath = workflowPath
-        .split('/')
-        .map((segment) => encodeURIComponent(segment))
-        .join('/');
-      const fileUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/contents/${encodedPath}?ref=${encodeURIComponent(ref)}`;
-      const response = await this.fetchReadWithRateLimitRetry((token) =>
-        fetch(fileUrl, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/vnd.github+json',
-          },
-        }),
-      );
-      if (!response.ok) {
-        await this.throwGitHubError(
-          `Failed to fetch workflow file ${workflowPath} for ${owner}/${repo}@${ref}`,
-          response,
-        );
-      }
-      const body: unknown = await response.json();
-      if (!isWorkflowFileResponse(body)) {
-        throw new Error(
-          `Unexpected workflow file shape for ${workflowPath} in ${owner}/${repo}@${ref}`,
-        );
-      }
-      return Buffer.from(body.content, 'base64').toString('utf8');
-    };
-
-    for (const workflowPath of workflowPaths) {
-      const baseWorkflowText = baseWorkflowPaths.has(workflowPath)
-        ? await readWorkflowFile(workflowPath, baseBranch)
-        : null;
-      const workflowText =
-        baseWorkflowText !== null &&
-        (isPullRequestTargetWorkflow(baseWorkflowText) ||
-          !headWorkflowPaths.has(workflowPath))
-          ? baseWorkflowText
-          : await readWorkflowFile(workflowPath, headSha);
-      if (
-        isPullRequestWorkflowTriggered(workflowText, {
-          baseBranch,
-          changedFiles,
-        })
-      ) {
-        return false;
-      }
+      return false;
     }
-    return true;
   };
 
   private getChangedFilesForWorkflowTrigger = async (
@@ -3366,6 +3380,9 @@ export class ApiV3CheerioRestIssueRepository
         );
       }
       changedFiles.push(...body.map((file) => file.filename));
+      if (changedFiles.length >= 3000) {
+        throw new Error('Changed-file list reached the GitHub page limit');
+      }
       if (body.length < 100) return changedFiles;
     }
   };
@@ -3374,6 +3391,7 @@ export class ApiV3CheerioRestIssueRepository
     owner: string,
     repo: string,
     branch: string,
+    rejectForbidden = false,
   ): Promise<string[]> => {
     const inMemoryCacheKey = `${owner}/${repo}/${branch}`;
     const nowMs = (await this.dateRepository.now()).getTime();
@@ -3438,6 +3456,7 @@ export class ApiV3CheerioRestIssueRepository
       console.warn(
         `ApiV3CheerioRestIssueRepository: branch rules are not accessible for ${owner}/${repo}/${branch}, treating as no required checks. reason: ${reason}`,
       );
+      if (rejectForbidden) throw new Error('Branch rules are unreadable');
     } else if (rulesResponse.status !== 404) {
       await this.throwGitHubError(
         `Failed to fetch branch rules for ${owner}/${repo}/${branch}`,
@@ -3473,6 +3492,7 @@ export class ApiV3CheerioRestIssueRepository
       console.warn(
         `ApiV3CheerioRestIssueRepository: branch detail (classic protection) is not accessible for ${owner}/${repo}/${branch}, treating as no required checks. reason: ${reason}`,
       );
+      if (rejectForbidden) throw new Error('Branch detail is unreadable');
     } else if (branchResponse.status !== 404) {
       await this.throwGitHubError(
         `Failed to fetch branch detail for ${owner}/${repo}/${branch}`,
@@ -3628,6 +3648,7 @@ export class ApiV3CheerioRestIssueRepository
     owner: string,
     repo: string,
     commitSha: string,
+    rejectWhenBothEndpointsMissing = false,
   ): Promise<CiContextNode[]> => {
     const inMemoryCacheKey = `${owner}/${repo}/${commitSha}`;
     const inMemoryCached =
@@ -3718,6 +3739,11 @@ export class ApiV3CheerioRestIssueRepository
         repo,
         commitSha,
       );
+      if (rejectWhenBothEndpointsMissing && fallbackContexts.length === 0) {
+        throw new Error(
+          `Check runs are unreadable for ${owner}/${repo}@${commitSha}`,
+        );
+      }
       await this.writeCiContextDiskCache(
         owner,
         repo,
@@ -4049,15 +4075,6 @@ export class ApiV3CheerioRestIssueRepository
     const ciContexts = slimPullRequest.headRefOid
       ? await this.getCommitCiContexts(owner, repo, slimPullRequest.headRefOid)
       : [];
-    const isCiAbsentFromRepository = await this.isCiAbsentFromRepository(
-      owner,
-      repo,
-      Number(slimPullRequest.url.split('/').pop()),
-      slimPullRequest.baseRefName ?? '',
-      slimPullRequest.headRefOid ?? '',
-      requiredCheckNames,
-      ciContexts,
-    );
     return this.computePrStatus(
       slimPullRequest.url,
       slimPullRequest.headRefName,
@@ -4068,7 +4085,6 @@ export class ApiV3CheerioRestIssueRepository
         requiredCheckNames,
         ciContexts,
         reviewThreads: slimPullRequest.reviewThreads,
-        isCiAbsentFromRepository,
       },
     );
   };
@@ -5022,25 +5038,36 @@ export class ApiV3CheerioRestIssueRepository
       return null;
     }
 
-    const requiredCheckNames = await this.getRequiredCheckNames(
-      owner,
-      repo,
-      pullRequest.base.ref,
-    );
-    const ciContexts = await this.getCommitCiContexts(
-      owner,
-      repo,
-      pullRequest.head.sha,
-    );
-    const isCiAbsentFromRepository = await this.isCiAbsentFromRepository(
-      owner,
-      repo,
-      prNumber,
-      pullRequest.base.ref,
-      pullRequest.head.sha,
-      requiredCheckNames,
-      ciContexts,
-    );
+    let requiredCheckNames: string[] = [];
+    let ciContexts: CiContextNode[] = [];
+    let isCiAbsentFromRepository = false;
+    try {
+      requiredCheckNames = await this.getRequiredCheckNames(
+        owner,
+        repo,
+        pullRequest.base.ref,
+        true,
+      );
+      ciContexts = await this.getCommitCiContexts(
+        owner,
+        repo,
+        pullRequest.head.sha,
+        true,
+      );
+      isCiAbsentFromRepository = await this.isCiAbsentFromRepository(
+        owner,
+        repo,
+        prNumber,
+        pullRequest.base.ref,
+        pullRequest.head.sha,
+        requiredCheckNames,
+        ciContexts,
+      );
+    } catch (error) {
+      console.warn(
+        `ApiV3CheerioRestIssueRepository: CI gate read failed for ${prUrl}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     const status = this.computePrStatus(
       pullRequest.html_url,
       pullRequest.head.ref,
