@@ -1,5 +1,6 @@
 import {
   createLiveIssueReplayGuard as createRawLiveIssueReplayGuard,
+  createSkippedWriteRecordPoster,
   SkippedWriteNotice,
   type SkippedWriteRecord,
   currentExpectedStatusName,
@@ -728,7 +729,7 @@ describe('project-field replay guards', () => {
       const createCommentByUrl = jest
         .fn<Promise<unknown>, unknown[]>()
         .mockResolvedValue(undefined);
-      const guard = createRawLiveIssueReplayGuard({
+      const liveGuard = createRawLiveIssueReplayGuard({
         readLiveIssue: jest.fn().mockResolvedValue({ [field]: live }),
         log: () => undefined,
       });
@@ -738,11 +739,30 @@ describe('project-field replay guards', () => {
         args: ['intended-value'],
       });
 
-      const record = await skippedRecordOf(guard, item);
-      expect(record.issueUrl).toBe(item.tokenKey);
-      expect(record.text).toContain(method);
-      expect(record.text).toContain(item.enqueuedAt);
-      expect(createCommentByUrl).not.toHaveBeenCalled();
+      const postSkippedWriteRecord = createSkippedWriteRecordPoster(() => ({
+        createCommentByUrl,
+      }));
+      const guard = async (
+        guardedItem: RateLimitQueuedWrite,
+      ): Promise<boolean> => {
+        try {
+          return await liveGuard(guardedItem);
+        } catch (error) {
+          if (!(error instanceof SkippedWriteNotice)) throw error;
+          await postSkippedWriteRecord(error.record);
+          return false;
+        }
+      };
+
+      await expect(guard(item)).resolves.toBe(false);
+      expect(createCommentByUrl).toHaveBeenCalledTimes(1);
+      expect(createCommentByUrl).toHaveBeenCalledWith(
+        item.tokenKey,
+        expect.any(String),
+      );
+      const commentBody = String(createCommentByUrl.mock.calls[0]?.[1]);
+      expect(commentBody).toContain(method);
+      expect(commentBody).toContain(item.enqueuedAt);
     },
   );
 
