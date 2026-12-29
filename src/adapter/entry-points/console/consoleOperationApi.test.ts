@@ -15422,6 +15422,77 @@ describe('consoleOperationApi', () => {
 
       expect(response).toEqual({ statusCode: 200, body: queuedResult });
     });
+
+    it('uses the successfully written count when a later README read is rate limited', async () => {
+      const uniqueProject: Project = {
+        ...project,
+        id: 'PVT_seen_count_after_write',
+        url: 'https://github.com/orgs/acme/projects/987654321',
+      };
+      const queuedItems: RateLimitQueuedWrite[] = [];
+      const queue: RateLimitWriteQueue = {
+        append: (item) => queuedItems.push(item),
+        list: () => queuedItems,
+        update: () => undefined,
+        remove: () => undefined,
+        deadLetter: () => undefined,
+      };
+      const updateMaxPreparingIssuesCount = jest
+        .fn()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(
+          new GitHubRateLimitError('rate limited', '2026-09-05T15:20:00.000Z'),
+        );
+      const projectSettingsTarget = { updateMaxPreparingIssuesCount };
+      const queuedProjectSettingsTarget = wrapWithRateLimitWriteQueue({
+        target: projectSettingsTarget,
+        methodNames: ['updateMaxPreparingIssuesCount'],
+        tokenKey: uniqueProject.url,
+        queue,
+        now: () => new Date('2026-09-05T15:19:00.000Z'),
+        log: () => undefined,
+      });
+      let resolveProjectSettingsRepositoryCalls = 0;
+      const settingsContext: ConsoleOperationContext = {
+        ...context,
+        resolveProject: async (pjcode: string) =>
+          pjcode === 'acme' ? { pjcode, project: uniqueProject } : null,
+        resolveProjectSettingsRepository: () => {
+          resolveProjectSettingsRepositoryCalls += 1;
+          return resolveProjectSettingsRepositoryCalls === 1
+            ? projectSettingsTarget
+            : queuedProjectSettingsTarget;
+        },
+      };
+      fetchProjectReadmeSpy
+        .mockResolvedValueOnce(
+          '# P\n<details>\n<summary>config</summary>\nmaximumPreparingIssuesCount: 7\n</details>',
+        )
+        .mockRejectedValueOnce(
+          new GitHubRateLimitError('rate limited', '2026-09-05T15:20:00.000Z'),
+        );
+
+      const firstResponse = await handleProjectMaxPreparingUpdate(
+        settingsContext,
+        () => 'token',
+        { pjcode: 'acme', maximumPreparingIssuesCount: 9 },
+      );
+      const secondResponse = await handleProjectMaxPreparingUpdate(
+        settingsContext,
+        () => 'token',
+        { pjcode: 'acme', maximumPreparingIssuesCount: 11 },
+      );
+
+      expect(firstResponse).toEqual({ statusCode: 200, body: { ok: true } });
+      expect(secondResponse.statusCode).toBe(200);
+      expect(queuedItems).toHaveLength(1);
+      expect(queuedItems[0]).toEqual(
+        expect.objectContaining({
+          method: 'updateMaxPreparingIssuesCount',
+          ownerSeen: { maxPreparingIssuesCount: 9 },
+        }),
+      );
+    });
   });
 
   describe('handleCreateWorkflowIssue', () => {
