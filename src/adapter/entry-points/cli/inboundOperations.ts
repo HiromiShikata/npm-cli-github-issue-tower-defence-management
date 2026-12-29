@@ -577,13 +577,8 @@ export const persistInboundRecords = async (input: {
       messages,
       recordedAtIso: input.nowIso,
     });
-    if (input.mayAlreadyBeRecorded) {
-      await wakeStateRepository.appendPending(wakeEntries);
-      await triageLogRepository.append(triageRecords);
-    } else {
-      await triageLogRepository.append(triageRecords);
-      await wakeStateRepository.appendPending(wakeEntries);
-    }
+    await wakeStateRepository.appendPending(wakeEntries);
+    await triageLogRepository.append(triageRecords);
   });
 };
 const inboundStateDirectoryLocks = new Map<string, Promise<void>>();

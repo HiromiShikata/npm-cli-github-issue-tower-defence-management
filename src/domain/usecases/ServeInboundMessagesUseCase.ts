@@ -1082,20 +1082,10 @@ export class ServeInboundMessagesUseCase {
                 )
               : batch.outcomes;
           if (!this.d.dryRun && unitOutcomes.length > 0) {
-            const markedMessageKey =
-              source === 'gmail'
-                ? unitOutcomes.find((outcome) =>
-                    this.pendingIngestRecords.some(
-                      (record) =>
-                        record.markedMessageKey === outcome.messageKey,
-                    ),
-                  )?.messageKey
-                : undefined;
             const ingestRecord = {
               outcomes: unitOutcomes,
               messages: batch.messages,
               nowIso: this.d.clock.nowIso(),
-              ...(markedMessageKey === undefined ? {} : { markedMessageKey }),
             };
             try {
               await this.persistIngestRecord({
@@ -1337,7 +1327,7 @@ export class ServeInboundMessagesUseCase {
                   !drainedMarkedMessageKeys.has(messageKey)
                 )
                   this.d.logWriter.write(
-                    `Gmail pending retry skipped after processing; ingest record unavailable for ${messageId}`,
+                    `Gmail pending retry removed for a processed message without a queued ingest record: ${messageId}`,
                   );
                 if (!this.d.dryRun)
                   this.namedState.update((current) => ({
