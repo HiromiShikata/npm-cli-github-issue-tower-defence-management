@@ -13,7 +13,12 @@ const resetFromError = (error: unknown, now: number): number | null => {
     if (retryAfter !== null) return now + Number(retryAfter[1]) * 1000;
   }
   if (typeof error !== 'object' || error === null) return null;
-  const response = 'response' in error ? error.response : null;
+  const response =
+    error instanceof Response
+      ? error
+      : 'response' in error
+        ? error.response
+        : null;
   if (!(response instanceof Response)) {
     if (
       typeof response !== 'object' ||

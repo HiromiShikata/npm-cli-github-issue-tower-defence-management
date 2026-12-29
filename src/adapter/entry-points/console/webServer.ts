@@ -86,7 +86,10 @@ import {
   type ConsoleSyncService,
   createConsoleSyncService,
 } from './consoleSyncDelivery';
-import { openConsoleListStream } from './consoleListStreamHub';
+import {
+  hasOpenListStream,
+  openConsoleListStream,
+} from './consoleListStreamHub';
 import {
   createDuplicateSweeper,
   type DuplicateSweeper,
@@ -3860,7 +3863,7 @@ export const startWebServer = async (
       consoleDataOutputDir: options.consoleDataOutputDir,
       projectIssuesCacheRepositoryResolver: statusChangeCacheResolver,
       hasOpenListStream: (pjcode) =>
-        (options.hasOpenListStream?.(pjcode) ?? false) ||
+        (options.hasOpenListStream ?? hasOpenListStream)(pjcode) ||
         Date.now() - (recentListRequests.get(pjcode) ?? -Infinity) < 60_000,
     });
     if (statusChangeProcessor === undefined)
