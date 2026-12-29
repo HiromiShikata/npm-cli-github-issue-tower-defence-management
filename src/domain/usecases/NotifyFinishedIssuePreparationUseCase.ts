@@ -1358,10 +1358,6 @@ export class NotifyFinishedIssuePreparationUseCase {
     return null;
   };
 
-  // Every write to Awaiting Owner goes through here. Comments are read fresh
-  // from GitHub just before the write; an owner reply posted after the agent
-  // report the decision was based on keeps the issue in Awaiting Workspace.
-  // A failing read throws, so no Awaiting Owner write happens over an unknown state.
   private writeAwaitingOwnerStatus = async (
     project: Project,
     issue: Issue,

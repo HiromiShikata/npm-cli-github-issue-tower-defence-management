@@ -103,7 +103,6 @@ const comment = (
   updatedAt: new Date(createdAt),
 });
 
-// The agent report the finish decision is based on: it asks the owner to decide.
 const AGENT_REPORT_AT = '2026-12-29T08:00:00Z';
 const agentReport = (): Comment =>
   comment(
@@ -112,7 +111,6 @@ const agentReport = (): Comment =>
     AGENT_REPORT_AT,
   );
 
-// Each route is a use-case input that ends in an Awaiting Owner write.
 const AWAITING_OWNER_ROUTES: {
   name: string;
   params: Record<string, boolean>;
@@ -459,5 +457,139 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     await runFinish();
 
     expect(writtenStatusIds()).toEqual([AWAITING_WORKSPACE_ID]);
+  });
+
+  const agentSendBack = (): Comment =>
+    comment(
+      OWNER,
+      'From: :robot: developer (model)\nPlease revise the preparation.',
+      '2026-12-29T09:00:00Z',
+    );
+
+  const useCaseWithConsoleTabs = (): jest.Mock => {
+    const patchIssueTabTransition = jest.fn();
+    useCase = new NotifyFinishedIssuePreparationUseCase(
+      mockProjectRepository,
+      mockIssueRepository,
+      mockIssueCommentRepository,
+      { sendGetRequest: mockExternalRequest },
+      {
+        listRepositoryNamesWithOwner: () => [],
+        patchIssueUpdates: () => false,
+        patchIssueTabTransition,
+      },
+    );
+    return patchIssueTabTransition;
+  };
+
+  it('does not patch the console tabs when a send-back arriving before the write keeps Awaiting Workspace, on every route', async () => {
+    const cases = AWAITING_OWNER_ROUTES.flatMap((route) => [
+      {
+        ...route,
+        firstComments: [agentReport()],
+        freshComments: [agentReport(), agentSendBack()],
+        expectedStatusIds: [AWAITING_WORKSPACE_ID],
+        expectedPatchCount: 0,
+      },
+      {
+        ...route,
+        firstComments: [agentReport()],
+        freshComments: [agentReport()],
+        expectedStatusIds: [AWAITING_OWNER_ID],
+        expectedPatchCount: 1,
+      },
+    ]);
+    for (const testCase of cases) {
+      jest.clearAllMocks();
+      mockIssueCommentRepository.getCommentsFromIssue.mockReset();
+      const patchIssueTabTransition = useCaseWithConsoleTabs();
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(createMockIssue());
+      mockIssueCommentRepository.getCommentsFromIssue
+        .mockResolvedValueOnce(testCase.firstComments)
+        .mockResolvedValue(testCase.freshComments);
+
+      await runFinish(testCase.params);
+
+      expect({
+        route: testCase.name,
+        statusIds: writtenStatusIds(),
+        patchCount: patchIssueTabTransition.mock.calls.length,
+      }).toEqual({
+        route: testCase.name,
+        statusIds: testCase.expectedStatusIds,
+        patchCount: testCase.expectedPatchCount,
+      });
+    }
+  });
+
+  it('writes and patches nothing when Status is already Awaiting Workspace at the start of a normal finish', async () => {
+    const patchIssueTabTransition = useCaseWithConsoleTabs();
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(
+      createMockIssue({ status: 'Awaiting Workspace' }),
+    );
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      agentReport(),
+    ]);
+
+    await runFinish();
+
+    expect(writtenStatusIds()).toEqual([]);
+    expect(mockIssueRepository.update).not.toHaveBeenCalled();
+    expect(patchIssueTabTransition).not.toHaveBeenCalled();
+  });
+
+  it('applies the send-back check when Status is already Awaiting Workspace at the start of an interrupted-session finish', async () => {
+    const interruptedRoutes = AWAITING_OWNER_ROUTES.filter(
+      (route) => Object.keys(route.params).length > 0,
+    );
+    const cases = interruptedRoutes.flatMap((route) => [
+      {
+        ...route,
+        firstComments: [agentReport()],
+        freshComments: [agentReport(), agentSendBack()],
+        expectedStatusIds: [],
+        expectedPatchCount: 0,
+      },
+      {
+        ...route,
+        firstComments: [agentReport()],
+        freshComments: [agentReport()],
+        expectedStatusIds: [AWAITING_OWNER_ID],
+        expectedPatchCount: 1,
+      },
+      {
+        ...route,
+        firstComments: [agentReport(), agentSendBack()],
+        freshComments: [agentReport(), agentSendBack()],
+        expectedStatusIds: [AWAITING_WORKSPACE_ID],
+        expectedPatchCount: 1,
+      },
+    ]);
+    for (const testCase of cases) {
+      jest.clearAllMocks();
+      mockIssueCommentRepository.getCommentsFromIssue.mockReset();
+      const patchIssueTabTransition = useCaseWithConsoleTabs();
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(
+        createMockIssue({ status: 'Awaiting Workspace' }),
+      );
+      mockIssueCommentRepository.getCommentsFromIssue
+        .mockResolvedValueOnce(testCase.firstComments)
+        .mockResolvedValue(testCase.freshComments);
+
+      await runFinish(testCase.params);
+
+      expect({
+        route: testCase.name,
+        statusIds: writtenStatusIds(),
+        patchCount: patchIssueTabTransition.mock.calls.length,
+      }).toEqual({
+        route: testCase.name,
+        statusIds: testCase.expectedStatusIds,
+        patchCount: testCase.expectedPatchCount,
+      });
+    }
   });
 });
