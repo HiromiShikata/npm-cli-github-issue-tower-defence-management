@@ -242,6 +242,98 @@ describe('story reorder HTTP contract', () => {
     }
   });
 
+  it('fails waiting moves when their grouped write rejects and continues later moves', async () => {
+    let release: (() => void) | undefined;
+    let writeStarted = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writeStarted += 1;
+      if (writeStarted === 1)
+        await new Promise<void>((resolve) => (release = resolve));
+      if (writeStarted === 2) throw new Error('GitHub write failed');
+      currentStories = cloneStories(stories);
+      return currentStories;
+    });
+    try {
+      const first = post(port(), move('reject-first', 'option-a', 'down'));
+      await waitFor(() => writeStarted === 1);
+      const grouped = await Promise.all([
+        post(port(), move('reject-second', 'option-b', 'down')),
+        post(port(), move('reject-third', 'option-d', 'up')),
+      ]);
+      expect(
+        grouped.every((response) => response.body.state === 'in_progress'),
+      ).toBe(true);
+      release?.();
+      await first;
+      expect((await waitForResult(port(), 'reject-first')).body.state).toBe(
+        'completed',
+      );
+      expect(
+        (await Promise.all(
+          ['reject-second', 'reject-third'].map((id) =>
+            waitForResult(port(), id),
+          ),
+        )).map((response) => response.body.state),
+      ).toEqual(['failed', 'failed']);
+      const later = await post(
+        port(),
+        move('reject-later', 'option-a', 'down'),
+      );
+      expect(later.body.state).toBe('in_progress');
+      expect((await waitForResult(port(), 'reject-later')).body.state).toBe(
+        'completed',
+      );
+      expect(repository.updateStoryList).toHaveBeenCalledTimes(3);
+    } finally {
+      release?.();
+    }
+  });
+
+  it('fails waiting moves when their grouped list rebuild rejects', async () => {
+    let release: (() => void) | undefined;
+    let writeStarted = 0;
+    issueRepository.getAllIssues
+      .mockResolvedValueOnce({
+        issues: [],
+        project: project(currentStories),
+        cacheUsed: true,
+      })
+      .mockRejectedValueOnce(new Error('list rebuild failed'));
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writeStarted += 1;
+      if (writeStarted === 1)
+        await new Promise<void>((resolve) => (release = resolve));
+      currentStories = cloneStories(stories);
+      return currentStories;
+    });
+    try {
+      const first = post(port(), move('rebuild-first', 'option-a', 'down'));
+      await waitFor(() => writeStarted === 1);
+      const grouped = await Promise.all([
+        post(port(), move('rebuild-second', 'option-b', 'down')),
+        post(port(), move('rebuild-third', 'option-d', 'up')),
+      ]);
+      expect(
+        grouped.every((response) => response.body.state === 'in_progress'),
+      ).toBe(true);
+      release?.();
+      await first;
+      expect((await waitForResult(port(), 'rebuild-first')).body.state).toBe(
+        'completed',
+      );
+      expect(
+        (await Promise.all(
+          ['rebuild-second', 'rebuild-third'].map((id) =>
+            waitForResult(port(), id),
+          ),
+        )).map((response) => response.body.state),
+      ).toEqual(['failed', 'failed']);
+      expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
+    } finally {
+      release?.();
+    }
+  });
+
   it('keeps a rename between moves and does not overwrite the rename', async () => {
     let release: (() => void) | undefined;
     let writeStarted = 0;
