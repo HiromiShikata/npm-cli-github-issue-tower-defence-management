@@ -15535,6 +15535,9 @@ describe('consoleOperationApi', () => {
         new GitHubRateLimitError('pull request detail is rate limited'),
       );
       issueRepository.updateStatus.mockResolvedValue(undefined);
+      issueRepository.requestChangesWithInlineComment.mockRejectedValue(
+        new GitHubRateLimitError('write is rate limited'),
+      );
       const queuedRepository = wrapWithRateLimitWriteQueue({
         target: issueRepository,
         methodNames: ['requestChangesWithInlineComment'],
@@ -15592,7 +15595,9 @@ describe('consoleOperationApi', () => {
         url: 'https://github.com/orgs/acme/projects/987654323',
       };
       const { queue, items } = queueForReplay();
-      const updateMaxPreparingIssuesCount = jest.fn();
+      const updateMaxPreparingIssuesCount = jest
+        .fn()
+        .mockRejectedValue(new GitHubRateLimitError('write is rate limited'));
       const queuedSettingsTarget = wrapWithRateLimitWriteQueue({
         target: { updateMaxPreparingIssuesCount },
         methodNames: ['updateMaxPreparingIssuesCount'],
@@ -15675,6 +15680,9 @@ describe('consoleOperationApi', () => {
         new GitHubRateLimitError('pull request detail is rate limited'),
       );
       issueRepository.updateStatus.mockResolvedValue(undefined);
+      issueRepository.requestChangesWithInlineComment.mockRejectedValue(
+        new GitHubRateLimitError('write is rate limited'),
+      );
       const queuedRepository = wrapWithRateLimitWriteQueue({
         target: issueRepository,
         methodNames: ['requestChangesWithInlineComment'],
@@ -15692,12 +15700,13 @@ describe('consoleOperationApi', () => {
           prUrl: pullRequestUrl,
           projectItemId: 'PVTI_request_changes_rate_limited',
           commentBody: 'please fix',
+          headSha: 'owner-seen-head',
         },
       );
 
       expect(response.statusCode).toBe(200);
       expect(items).toHaveLength(1);
-      expect(items[0]?.ownerSeen).toEqual({ headSha: null });
+      expect(items[0]?.ownerSeen).toEqual({ headSha: 'owner-seen-head' });
 
       const skippedComment = jest.fn().mockResolvedValue(undefined);
       const replayTarget = {
@@ -15732,7 +15741,9 @@ describe('consoleOperationApi', () => {
         url: 'https://github.com/orgs/acme/projects/987654322',
       };
       const { queue, items } = queueForReplay();
-      const updateMaxPreparingIssuesCount = jest.fn();
+      const updateMaxPreparingIssuesCount = jest
+        .fn()
+        .mockRejectedValue(new GitHubRateLimitError('write is rate limited'));
       const queuedSettingsTarget = wrapWithRateLimitWriteQueue({
         target: { updateMaxPreparingIssuesCount },
         methodNames: ['updateMaxPreparingIssuesCount'],
