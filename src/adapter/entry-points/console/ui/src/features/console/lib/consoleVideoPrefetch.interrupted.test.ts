@@ -66,12 +66,18 @@ describe('prefetchAttachmentVideos over a throttled link with repeated interrupt
       let virtualSeconds = 0;
 
       const fetchUrl: ConsoleMediaFetch = jest.fn(
-        async (url: string, signal?: AbortSignal, headers?: Record<string, string>) => {
+        async (
+          url: string,
+          signal?: AbortSignal,
+          headers?: Record<string, string>,
+        ) => {
           if (url.startsWith('/api/attachment-kind')) {
             return attachmentKindResponse(url);
           }
           if (!images.isIdle()) {
-            violations.push(`media request at ${requestStarts.length} while images pending`);
+            violations.push(
+              `media request at ${requestStarts.length} while images pending`,
+            );
           }
           const rangeStart =
             headers?.Range === undefined
@@ -146,7 +152,8 @@ describe('prefetchAttachmentVideos over a throttled link with repeated interrupt
         ),
       );
       expect(virtualSeconds).toBeCloseTo(
-        (INTERRUPTIONS + 1) * SLICE_LATENCY_SECONDS + CONTENT_SIZE / bytesPerSecond,
+        (INTERRUPTIONS + 1) * SLICE_LATENCY_SECONDS +
+          CONTENT_SIZE / bytesPerSecond,
         6,
       );
       const assembled = new Uint8Array(

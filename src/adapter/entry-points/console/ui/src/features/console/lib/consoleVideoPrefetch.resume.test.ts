@@ -322,7 +322,9 @@ describe('prefetchAttachmentVideos resumes an interrupted download', () => {
   });
   it('does not store an error response that answers a resumed request', async () => {
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     let attempts = 0;
     let firstAttemptHeld: () => void = () => undefined;
     const firstAttemptReachedHold = new Promise<void>((resolve) => {
@@ -346,7 +348,10 @@ describe('prefetchAttachmentVideos resumes an interrupted download', () => {
         }
         return streamResponse({
           status: 502,
-          headers: { 'content-type': 'application/json', 'content-length': '2' },
+          headers: {
+            'content-type': 'application/json',
+            'content-length': '2',
+          },
           chunks: [new Uint8Array([123, 125])],
           holdAfterChunks: false,
           signal,
