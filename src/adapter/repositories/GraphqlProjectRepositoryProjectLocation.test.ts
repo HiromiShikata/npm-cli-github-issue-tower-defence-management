@@ -22,6 +22,7 @@ jest.mock('./githubGraphqlClient', () => ({
 
 import { GraphqlProjectRepository } from './GraphqlProjectRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
+import { withInMemoryPendingPatches } from './projectIssuesCacheTestHelper';
 import type { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
 import { GITHUB_REST_REQUEST_TIMEOUT_MS } from './RestProjectRepository';
 
@@ -108,9 +109,11 @@ const buildProjectCache = () => {
     set: jest.fn(async (key: string, value: unknown) => {
       stored.set(key, value);
     }),
-    getSingle: jest.fn(async () => null),
-    setSingle: jest.fn(async () => undefined),
-    withLock: projectCacheWithLock,
+    ...withInMemoryPendingPatches({
+      getSingle: jest.fn(async () => null),
+      setSingle: jest.fn(async () => undefined),
+      withLock: projectCacheWithLock,
+    }),
   };
 };
 

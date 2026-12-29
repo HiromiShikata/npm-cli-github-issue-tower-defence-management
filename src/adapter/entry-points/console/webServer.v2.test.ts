@@ -12,6 +12,7 @@ import { mock } from 'jest-mock-extended';
 import { createWebServer } from './webServer';
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
+import { withInMemoryPendingPatches } from '../../repositories/projectIssuesCacheTestHelper';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
 import { projectReadmeDiskCacheKey } from '../cli/projectConfig';
 
@@ -280,11 +281,13 @@ describe('createWebServer V2 routing', () => {
       storyOptions: [{ name: 'First', description: 'First description' }],
       itemUpdatedAtByItemId: {},
     };
-    const cacheKey = new ProjectIssuesCacheRepository({
-      getSingle: jest.fn(),
-      setSingle: jest.fn(),
-      withLock: jest.fn(),
-    }).cacheKey;
+    const cacheKey = new ProjectIssuesCacheRepository(
+      withInMemoryPendingPatches({
+        getSingle: jest.fn(),
+        setSingle: jest.fn(),
+        withLock: jest.fn(),
+      }),
+    ).cacheKey;
     const cachedEntries = new Map([
       [cacheKey(projectNodeId), cachedProjectIssues],
     ]);
