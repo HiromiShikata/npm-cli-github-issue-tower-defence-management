@@ -349,6 +349,20 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     expect(writtenStatusIds()).toEqual([AWAITING_WORKSPACE_ID]);
   });
 
+  it('keeps an open issue in Awaiting Workspace when the first read has a report-less trusted comment', async () => {
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      comment(
+        OWNER,
+        'Please revise the preparation without a result report.',
+        '2026-12-29T09:00:00Z',
+      ),
+    ]);
+
+    await runFinish({ deferPreparation: true });
+
+    expect(writtenStatusIds()).toEqual([AWAITING_WORKSPACE_ID]);
+  });
+
   it('raises the failure and writes no status when the fresh comment read fails', async () => {
     mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
     mockIssueCommentRepository.getCommentsFromIssue.mockRejectedValue(
