@@ -173,6 +173,10 @@ export const ProjectItemDetailView = ({
   const markdownReferences: ProjectItemMarkdownReferences = {
     repositoryNameWithOwner: item?.repositoryNameWithOwner ?? null,
     titles: buildReferenceTitles(screen.items),
+    itemUrl:
+      item?.repositoryNameWithOwner === undefined
+        ? null
+        : `https://github.com/${item.repositoryNameWithOwner}/${item.kind === 'PullRequest' ? 'pull' : 'issues'}/${item.number}`,
   };
   if (!item || !detail)
     return <div role="status">Item detail is not available</div>;

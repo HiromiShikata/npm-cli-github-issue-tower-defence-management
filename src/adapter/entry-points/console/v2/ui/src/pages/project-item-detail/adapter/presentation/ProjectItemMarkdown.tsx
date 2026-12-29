@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ProjectItemAttachmentMedia } from './ProjectItemAttachmentMedia';
 import { ProjectItemCopyCodeButton } from './ProjectItemCopyCodeButton';
 import { replaceEmojiShortcodes } from './ProjectItemEmoji';
 import { ProjectItemInlineCodeCopy } from './ProjectItemInlineCodeCopy';
@@ -10,6 +11,11 @@ import {
   splitIssueReferences,
 } from './ProjectItemIssueReference';
 import { sanitizeProjectItemHtml } from './ProjectItemMarkdownSanitizer';
+import {
+  BARE_GITHUB_ATTACHMENT_URL_PATTERN,
+  imageSourceOf,
+  localAttachmentUrlOf,
+} from './ProjectItemMediaSource';
 import { ProjectItemMermaidDiagram } from './ProjectItemMermaidDiagram';
 import { ProjectItemReferenceLink } from './ProjectItemReferenceLink';
 import { ProjectItemSanitizedHtml } from './ProjectItemSanitizedHtml';
@@ -224,15 +230,27 @@ const inlineMarkdown = (
     const link = part.match(/^(!?)\[([^\]]+)\]\(([^)]*)\)$/);
     if (link) {
       const target = link[3].trim();
-      const href = safeExternalHref(target);
-      const imageSrc = href?.toLowerCase().startsWith('https:') ? href : null;
-      return link[1] ? (
-        imageSrc ? (
+      const href = safeExternalHref(target) ?? localAttachmentUrlOf(target);
+      const imageSrc = imageSourceOf(target, references.itemUrl);
+      if (link[1] && imageSrc !== null) {
+        return (
           <img
             alt={link[2]}
             key={`image-${link[2]}-${target}`}
             src={imageSrc}
           />
+        );
+      }
+      return link[1] ? (
+        href ? (
+          <a
+            href={href}
+            key={`image-link-${link[2]}-${target}`}
+            rel="noreferrer"
+            target="_blank"
+          >
+            {link[2]}
+          </a>
         ) : (
           link[2]
         )
@@ -606,6 +624,21 @@ const markdown = (
     ) {
       paragraph.push(lines[index]);
       index += 1;
+    }
+    const attachmentUrl = paragraph.length === 1 ? paragraph[0].trim() : '';
+    if (
+      references.itemUrl !== null &&
+      BARE_GITHUB_ATTACHMENT_URL_PATTERN.test(attachmentUrl)
+    ) {
+      blocks.push(
+        <p key={`attachment-${index}`}>
+          <ProjectItemAttachmentMedia
+            itemUrl={references.itemUrl}
+            url={attachmentUrl}
+          />
+        </p>,
+      );
+      continue;
     }
     blocks.push(
       <p key={`paragraph-${index}`}>

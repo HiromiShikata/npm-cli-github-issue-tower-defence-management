@@ -98,9 +98,11 @@ export const splitIssueReferences = (
 export type ProjectItemMarkdownReferences = {
   repositoryNameWithOwner: string | null;
   titles: ReadonlyMap<string, string>;
+  itemUrl: string | null;
 };
 
 export const noProjectItemMarkdownReferences: ProjectItemMarkdownReferences = {
   repositoryNameWithOwner: null,
   titles: new Map(),
+  itemUrl: null,
 };

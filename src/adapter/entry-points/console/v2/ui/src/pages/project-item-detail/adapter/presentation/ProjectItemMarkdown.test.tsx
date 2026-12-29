@@ -265,6 +265,7 @@ describe('ProjectItemMarkdown emoji and issue number references', () => {
     const element = await mount('see #12', {
       repositoryNameWithOwner: 'o/r',
       titles: new Map(),
+      itemUrl: null,
     });
     const link = element.querySelector('a');
     expect(link?.getAttribute('href')).toBe('https://github.com/o/r/issues/12');
@@ -276,6 +277,7 @@ describe('ProjectItemMarkdown emoji and issue number references', () => {
     const element = await mount('see #12', {
       repositoryNameWithOwner: 'o/r',
       titles: new Map([['o/r#12', 'Fix login']]),
+      itemUrl: null,
     });
     const link = element.querySelector('a');
     expect(link?.textContent).toBe('Fix login#12');
@@ -300,6 +302,7 @@ describe('ProjectItemMarkdown emoji and issue number references', () => {
       const element = await mount(body, {
         repositoryNameWithOwner,
         titles: new Map(),
+        itemUrl: null,
       });
       const link = element.querySelector('a');
       expect(link?.getAttribute('href') ?? null).toBe(href);
@@ -310,15 +313,107 @@ describe('ProjectItemMarkdown emoji and issue number references', () => {
     const withTitle = await mount('https://github.com/o/r/issues/12', {
       repositoryNameWithOwner: null,
       titles: new Map([['o/r#12', 'Fix login']]),
+      itemUrl: null,
     });
     expect(withTitle.querySelector('a')?.textContent).toBe('Fix login#12');
 
     const withoutTitle = await mount('https://github.com/o/r/issues/12', {
       repositoryNameWithOwner: null,
       titles: new Map(),
+      itemUrl: null,
     });
     expect(withoutTitle.querySelector('a')?.textContent).toBe(
       'https://github.com/o/r/issues/12',
+    );
+  });
+});
+
+describe('ProjectItemMarkdown images, local attachments and videos', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  const itemUrl = 'https://github.com/o/r/issues/1';
+  const references: ProjectItemMarkdownReferences = {
+    repositoryNameWithOwner: 'o/r',
+    titles: new Map(),
+    itemUrl,
+  };
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const mount = async (body: string): Promise<HTMLElement> => {
+    await act(async () => {
+      root.render(<ProjectItemMarkdown body={body} references={references} />);
+    });
+    await flush();
+    return container.querySelector('.console-markdown') as HTMLElement;
+  };
+
+  it('routes each image source to the route that serves it, or shows a link', async () => {
+    const cases: Array<{
+      body: string;
+      imageSrcPrefix: string | null;
+      linkHref: string | null;
+    }> = [
+      {
+        body: '![shot](https://github.com/user-attachments/assets/a1)',
+        imageSrcPrefix: '/v2/api/img?url=',
+        linkHref: null,
+      },
+      {
+        body: '![shot](server-attachment:0f1e)',
+        imageSrcPrefix: '/v2/api/attachment-local?id=0f1e',
+        linkHref: null,
+      },
+      {
+        body: '![shot](https://example.com/a.png)',
+        imageSrcPrefix: null,
+        linkHref: 'https://example.com/a.png',
+      },
+    ];
+    for (const { body, imageSrcPrefix, linkHref } of cases) {
+      const element = await mount(body);
+      const src = element.querySelector('img')?.getAttribute('src') ?? null;
+      if (imageSrcPrefix === null) {
+        expect(src).toBeNull();
+      } else {
+        expect(src?.startsWith(imageSrcPrefix)).toBe(true);
+      }
+      expect(element.querySelector('a')?.getAttribute('href') ?? null).toBe(
+        linkHref,
+      );
+    }
+  });
+
+  it('plays a bare attachment line as a video through the media route', async () => {
+    const element = await mount(
+      'https://github.com/user-attachments/assets/v1',
+    );
+    const video = element.querySelector('video');
+    expect(video?.getAttribute('src')).toContain('/v2/api/media?url=');
+    expect(element.querySelector('a')).toBeNull();
+  });
+
+  it('shows the attachment as a link once the browser cannot play it', async () => {
+    const element = await mount(
+      'https://github.com/user-attachments/assets/v1',
+    );
+    const video = element.querySelector('video');
+    await act(async () => {
+      video?.dispatchEvent(new Event('error'));
+    });
+    await flush();
+    expect(element.querySelector('video')).toBeNull();
+    expect(element.querySelector('a')?.getAttribute('href')).toBe(
+      'https://github.com/user-attachments/assets/v1',
     );
   });
 });

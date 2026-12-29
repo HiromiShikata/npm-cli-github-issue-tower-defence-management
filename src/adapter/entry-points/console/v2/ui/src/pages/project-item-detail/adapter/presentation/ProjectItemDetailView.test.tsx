@@ -131,12 +131,12 @@ describe('ProjectItemDetailView', () => {
       links: [{ text: 'a [b', href: 'https://example.com' }],
     },
     {
-      name: 'two https images',
+      name: 'two https images from another host, shown as links',
       body: '![a](https://example.com/a.png) and ![b](https://example.com/b.png)',
-      paragraphText: ' and ',
-      images: [
-        { alt: 'a', src: 'https://example.com/a.png' },
-        { alt: 'b', src: 'https://example.com/b.png' },
+      paragraphText: 'a and b',
+      links: [
+        { text: 'a', href: 'https://example.com/a.png' },
+        { text: 'b', href: 'https://example.com/b.png' },
       ],
     },
     {
@@ -171,7 +171,6 @@ describe('ProjectItemDetailView', () => {
       strong = [],
       code = [],
       links = [],
-      images = [],
     }) => {
       const markup = renderToStaticMarkup(
         <ProjectItemDetailView
@@ -190,7 +189,7 @@ describe('ProjectItemDetailView', () => {
       expect(markdown?.querySelectorAll('strong')).toHaveLength(strong.length);
       expect(markdown?.querySelectorAll('code')).toHaveLength(code.length);
       expect(markdown?.querySelectorAll('a')).toHaveLength(links.length);
-      expect(markdown?.querySelectorAll('img')).toHaveLength(images.length);
+      expect(markdown?.querySelectorAll('img')).toHaveLength(0);
       expect(
         Array.from(markdown?.querySelectorAll('em') ?? []).map(
           (element) => element.textContent,
@@ -212,12 +211,6 @@ describe('ProjectItemDetailView', () => {
           href: element.getAttribute('href'),
         })),
       ).toEqual(links);
-      expect(
-        Array.from(markdown?.querySelectorAll('img') ?? []).map((element) => ({
-          alt: element.getAttribute('alt'),
-          src: element.getAttribute('src'),
-        })),
-      ).toEqual(images);
     },
   );
 
@@ -500,12 +493,12 @@ describe('ProjectItemDetailView', () => {
       expected: { kind: 'link', label: 'link', href: 'https://example.com' },
     },
     {
-      name: 'https image',
+      name: 'https image from another host',
       body: '![alt](https://example.com/image.png)',
       expected: {
-        kind: 'image',
-        alt: 'alt',
-        src: 'https://example.com/image.png',
+        kind: 'link',
+        label: 'alt',
+        href: 'https://example.com/image.png',
       },
     },
     {
@@ -576,11 +569,6 @@ describe('ProjectItemDetailView', () => {
       expect(link?.getAttribute('target')).toBe('_blank');
       expect(link?.getAttribute('rel')).toBe('noreferrer');
     }
-    if ('kind' in expected && expected.kind === 'image') {
-      const image = renderedBody.querySelector('img');
-      expect(image?.getAttribute('src')).toBe(expected.src);
-      expect(image?.getAttribute('alt')).toBe(expected.alt);
-    }
     if ('noLinkLabel' in expected) {
       expect(
         Array.from(renderedBody.querySelectorAll('a')).some(
@@ -592,9 +580,9 @@ describe('ProjectItemDetailView', () => {
 
   it.each([
     {
-      name: 'https image source',
+      name: 'https image source from another host',
       source: 'https://example.com/image.png',
-      hasImage: true,
+      hasImage: false,
     },
     {
       name: 'javascript image source',

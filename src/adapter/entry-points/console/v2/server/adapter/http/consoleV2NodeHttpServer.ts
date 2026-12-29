@@ -1,17 +1,20 @@
 import http from 'node:http';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import { readBoundedRequestBody } from '../../../../../../http/boundedRequestBody';
 import {
   isClientDisconnect,
   logClientDisconnect,
 } from '../../../../../../http/clientDisconnect';
-import type {
-  ConsoleV2HttpRequest,
-  ConsoleV2HttpResponse,
-} from './consoleV2HttpRequest';
 import {
   consoleV2AccessTokenMatches,
   consoleV2AccessTokenPresented,
 } from './consoleV2AccessToken';
+import type {
+  ConsoleV2HttpRequest,
+  ConsoleV2HttpResponse,
+} from './consoleV2HttpRequest';
 
 export const consoleV2WaitMilliseconds = (
   milliseconds: number,
@@ -102,6 +105,19 @@ export const handleConsoleV2NodeHttpRequest = async (
         'content-type': 'text/plain; charset=utf-8',
       });
       response.end(result.body);
+      return;
+    }
+    if (result.kind === 'bytes') {
+      response.writeHead(result.statusCode, result.headers);
+      response.end(Buffer.from(result.body));
+      return;
+    }
+    if (result.kind === 'stream') {
+      response.writeHead(result.statusCode, result.headers);
+      await pipeline(
+        Readable.fromWeb(result.body as NodeWebReadableStream<Uint8Array>),
+        response,
+      );
       return;
     }
     const streamController = new AbortController();
