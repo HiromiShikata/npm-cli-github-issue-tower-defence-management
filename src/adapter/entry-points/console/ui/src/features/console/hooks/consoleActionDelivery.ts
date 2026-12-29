@@ -1059,7 +1059,12 @@ export const deliverConsoleAction = async (
 
 const acceptPersistedConsoleAction = async (id: string): Promise<void> => {
   const action = persistedActions.find((entry) => entry.id === id);
-  if (action === undefined || acceptedActions.has(id)) return;
+  if (
+    action === undefined ||
+    action.apiPath === CREATE_TASK_WITH_ATTACHMENTS_PATH ||
+    acceptedActions.has(id)
+  )
+    return;
   acceptedActions.set(id, action);
   persistedActions = persistedActions.filter((entry) => entry.id !== id);
   const write = durableAcceptedConsoleActionStore
