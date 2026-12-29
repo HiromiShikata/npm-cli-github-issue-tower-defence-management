@@ -1845,6 +1845,7 @@ export type ConsoleE2eHarness = {
   droppedRequests: { method: string; url: string }[];
   cutNetwork: () => void;
   restoreNetwork: () => void;
+  liftSlowLink: () => void;
   setMediaResponseDelayMs: (mediaResponseDelayMs: number) => void;
   setOpenedItemBodyDelayMs: (bodyDelayMs: number) => void;
   restart: (options: { downMs: number }) => Promise<number>;
@@ -2187,6 +2188,9 @@ export const startConsoleE2eHarness = async (options?: {
     now: () => Date.now() + outboxOffsetMs,
   });
   let mediaResponseDelayMs = options?.mediaResponseDelayMs ?? 0;
+  const imageResponseDelayMs = {
+    value: openedItemPriorityLoad?.imageDelayMs ?? 800,
+  };
 
   const load = createConsoleE2eLoadCounter();
   const server = await startWebServer({
@@ -2208,7 +2212,7 @@ export const startConsoleE2eHarness = async (options?: {
           const endImageFetch = load.beginImageFetch();
           try {
             await new Promise<void>((resolve) =>
-              setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
+              setTimeout(resolve, imageResponseDelayMs.value),
             );
             return {
               status: 200,
@@ -2244,7 +2248,7 @@ export const startConsoleE2eHarness = async (options?: {
               };
             }
             await new Promise<void>((resolve) =>
-              setTimeout(resolve, openedItemPriorityLoad?.imageDelayMs ?? 800),
+              setTimeout(resolve, imageResponseDelayMs.value),
             );
             return {
               status: 200,
@@ -2406,6 +2410,7 @@ export const startConsoleE2eHarness = async (options?: {
   }
   const baseUrl = `http://127.0.0.1:${address.port}`;
   let proxyServer: ReturnType<typeof createServer> | null = null;
+  let mediaTcpProxyBytesPerSecond = options?.mediaTcpProxy?.bytesPerSecond;
   let appBaseUrl = baseUrl;
   let proxyInFlightRequests = 0;
   let proxyInFlightMediaRequests = 0;
@@ -2417,7 +2422,6 @@ export const startConsoleE2eHarness = async (options?: {
     body: Buffer;
   }[] = [];
   if (options?.mediaTcpProxy !== undefined) {
-    const mediaTcpProxy = options.mediaTcpProxy;
     const forwardProxyRequest = (
       request: IncomingMessage,
       response: ServerResponse,
@@ -2449,10 +2453,15 @@ export const startConsoleE2eHarness = async (options?: {
             upstreamResponse.pipe(response);
             return;
           }
-          const intervalMs = (64 * 1024 * 1000) / mediaTcpProxy.bytesPerSecond;
           upstreamResponse.on('data', (chunk: Buffer) => {
             upstreamResponse.pause();
             response.write(chunk);
+            const bytesPerSecond = mediaTcpProxyBytesPerSecond;
+            if (bytesPerSecond === undefined) {
+              upstreamResponse.resume();
+              return;
+            }
+            const intervalMs = (64 * 1024 * 1000) / bytesPerSecond;
             setTimeout(() => upstreamResponse.resume(), intervalMs);
           });
           upstreamResponse.once('end', () => response.end());
@@ -2577,6 +2586,10 @@ export const startConsoleE2eHarness = async (options?: {
     },
     restoreNetwork: (): void => {
       networkCut = false;
+    },
+    liftSlowLink: (): void => {
+      imageResponseDelayMs.value = 0;
+      mediaTcpProxyBytesPerSecond = undefined;
     },
     setMediaResponseDelayMs: (delayMs: number): void => {
       mediaResponseDelayMs = delayMs;

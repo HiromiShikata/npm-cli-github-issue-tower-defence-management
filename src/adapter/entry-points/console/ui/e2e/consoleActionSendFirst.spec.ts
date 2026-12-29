@@ -127,6 +127,8 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
       harness.loadStats().consoleProxyMediaRequestsAtLastCommentPost,
     ).toBeGreaterThan(0);
 
+    harness.liftSlowLink();
+    harness.setMediaResponseDelayMs(0);
     await showDescription(page, NEXT_ITEM_TITLE);
     await expect(page.locator('.console-detail img')).toHaveCount(8);
     await expect(page.locator('.console-detail video')).toHaveCount(1);
