@@ -1226,12 +1226,13 @@ export class ProcessInboundMessagesUseCase {
               input.releaseNewTaskReservation,
               onGithubWritten,
             );
+            outcomes.push({ messageKey, ...body });
+            if (body.outcome === 'rateLimited') continue;
             if ('issueUrl' in body && message.conversationId !== '')
               calendarDeclineTaskUrlByConversationId.set(
                 message.conversationId,
                 body.issueUrl,
               );
-            outcomes.push({ messageKey, ...body });
             input.onBeforeProcessedMark?.(
               messageKey,
               outcomesOfMessage(outcomes, messageKey),

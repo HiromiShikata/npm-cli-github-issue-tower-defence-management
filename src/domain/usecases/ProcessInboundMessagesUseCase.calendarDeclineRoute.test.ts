@@ -98,6 +98,7 @@ type RunOptions = {
   processed?: Set<string>;
   triageError?: Error;
   createTask?: InboundTaskRepository['createTask'];
+  reserveNewTask?: () => boolean;
 };
 
 const runBatch = async (
@@ -109,6 +110,7 @@ const runBatch = async (
     processed = new Set<string>(),
     triageError,
     createTask = jest.fn(async () => createdTask),
+    reserveNewTask = () => true,
   }: RunOptions = {},
 ) => {
   const triage = jest.fn<
@@ -172,7 +174,7 @@ const runBatch = async (
     triageModel: 'triage-model',
     criteriaText: 'criteria',
     messages: items.map(({ message }) => message),
-    reserveNewTask: () => true,
+    reserveNewTask,
   });
   return { result, triage, gate, commentOnTask, createTask, markProcessed };
 };
@@ -361,5 +363,34 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
     expect(fakes.createTask).not.toHaveBeenCalled();
     expect(fakes.commentOnTask).not.toHaveBeenCalled();
     expect(fakes.result.outcomes).toEqual([]);
+  });
+
+  it('leaves a decline unprocessed when the new-task cap rejects it, then delivers it on the next read', async () => {
+    const message = declineMessage();
+    const messageKey = `gmail:${message.messageId}`;
+    const processed = new Set<string>();
+    const createTask = jest.fn(async () => createdTask);
+    const judgement = {
+      messageId: message.messageId,
+      category: 'record' as const,
+    };
+    const capped = await runBatch([{ message, judgement }], {
+      processed,
+      createTask,
+      reserveNewTask: () => false,
+    });
+
+    expect(capped.result.outcomes).toEqual([
+      { messageKey, outcome: 'rateLimited' },
+    ]);
+    expect(processed.has(messageKey)).toBe(false);
+
+    const retried = await runBatch([{ message, judgement }], {
+      processed,
+      createTask,
+    });
+
+    expect(retried.result.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(createTask).toHaveBeenCalledTimes(1);
   });
 });
