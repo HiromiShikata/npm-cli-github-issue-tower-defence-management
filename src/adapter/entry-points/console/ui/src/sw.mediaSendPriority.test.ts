@@ -132,8 +132,9 @@ describe('service worker media send priority', () => {
   it('starts an unmarked media request before queued prefetch requests', async () => {
     const harness = createHarness();
     const bodies = Array.from({ length: 6 }, controlledResponse);
+    const pending = [...bodies];
     harness.fetchMock.mockImplementation(
-      () => Promise.resolve(bodies.shift()?.response as Response),
+      () => Promise.resolve(pending.shift()?.response as Response),
     );
 
     for (let index = 0; index < 4; index += 1) {
@@ -141,6 +142,8 @@ describe('service worker media send priority', () => {
     }
     dispatch(harness, requestFor('/api/img', 'prefetch-queued'));
     dispatch(harness, requestFor('/api/img'));
+    await macrotask();
+    bodies[0]?.close();
     await macrotask();
 
     const foregroundRequest = harness.fetchMock.mock.calls[4]?.[0];
@@ -168,13 +171,15 @@ describe('service worker media send priority', () => {
     }
     const queued = dispatch(harness, requestFor('/api/media', 'queued'));
     const queuedResponse = queued.respondWith.mock.calls[0]?.[0] as Promise<unknown>;
+    const rejection = expect(queuedResponse).rejects.toThrow();
+    await macrotask();
 
     harness.listeners.message?.({
       data: { type: 'abort-console-prefetch', id: 'queued' },
       waitUntil: jest.fn(),
     });
 
-    await expect(queuedResponse).rejects.toThrow();
+    await rejection;
     expect(harness.fetchMock).toHaveBeenCalledTimes(4);
   });
 
@@ -188,7 +193,13 @@ describe('service worker media send priority', () => {
         return new Promise<Response>(() => undefined);
       });
       for (let index = 0; index < 5; index += 1) {
-        dispatch(harness, requestFor('/api/media', `prefetch-${index}`));
+        const event = dispatch(
+          harness,
+          requestFor('/api/media', `prefetch-${index}`),
+        );
+        (event.respondWith.mock.calls[0]?.[0] as Promise<unknown>).catch(
+          () => undefined,
+        );
       }
 
       await jest.advanceTimersByTimeAsync(19_999);
