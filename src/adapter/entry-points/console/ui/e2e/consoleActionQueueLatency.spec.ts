@@ -15,6 +15,9 @@ const workflowItemTitle =
 const failedPreparationItemTitle =
   'Add inline review comments on the related pull request diff';
 const queuedItemTitle = 'Add telemetry to the TDPM cost dashboard';
+const reassignedTaskIssueUrl =
+  'https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/870';
+const reassignedStoryOptionId = 'a3b9c4d2';
 
 const tabByLabel = (page: Page, label: string) =>
   page.locator('.console-tab', { hasText: label });
@@ -123,6 +126,7 @@ test('keeps console actions ordered and responsive across the complete flow', as
     await dialog
       .locator('.console-modal-input')
       .fill('latency task while close is pending');
+    const createIssueCallsBeforeTask = harness.createIssueCalls.length;
     await dialog.getByRole('button', { name: 'Create' }).click();
     await page.clock.runFor(5100);
     await expect(page.locator('.console-action-toast-stack-entry')).toHaveCount(
@@ -130,7 +134,15 @@ test('keeps console actions ordered and responsive across the complete flow', as
       { timeout: 2000 },
     );
     await expect
-      .poll(() => harness.createIssueCalls.length, { timeout: 10000 })
+      .poll(
+        () =>
+          harness.createIssueCalls
+            .slice(createIssueCallsBeforeTask)
+            .filter(
+              (call) => call.title === 'latency task while close is pending',
+            ).length,
+        { timeout: 10000 },
+      )
       .toBe(1);
     await savePoint(page, testInfo, 'create-task-queue-cleared');
 
@@ -140,6 +152,7 @@ test('keeps console actions ordered and responsive across the complete flow', as
     const task = storyChangeRow.locator('.console-story-task-row', {
       hasText: thirdStoryTaskTitle,
     });
+    const setStoryCallsBeforeChange = harness.setStoryCalls.length;
     await task
       .getByRole('combobox', { name: 'Set story' })
       .selectOption({ index: 3 });
@@ -149,8 +162,18 @@ test('keeps console actions ordered and responsive across the complete flow', as
       { timeout: 2000 },
     );
     await expect
-      .poll(() => harness.setStoryCalls.length, { timeout: 10000 })
-      .toBeGreaterThan(0);
+      .poll(
+        () =>
+          harness.setStoryCalls
+            .slice(setStoryCallsBeforeChange)
+            .filter(
+              (call) =>
+                call.issueUrl === reassignedTaskIssueUrl &&
+                call.storyOptionId === reassignedStoryOptionId,
+            ).length,
+        { timeout: 10000 },
+      )
+      .toBe(1);
     await savePoint(page, testInfo, 'story-change-queue-cleared');
 
     await openItemFromTab(
@@ -158,21 +181,34 @@ test('keeps console actions ordered and responsive across the complete flow', as
       'Failed Preparation',
       failedPreparationItemTitle,
     );
+    const failedCloseCountBefore = harness.closeIssueCalls.length;
     harness.setGithubWriteError(new Error('simulated GitHub write failure'));
-    await page
-      .locator('.console-composer-input')
-      .fill('failed after acceptance');
-    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.clock.runFor(5100);
-    await expect(
-      page.locator('.console-action-toast-stack-entry'),
-    ).toContainText('Operation failed: simulated GitHub write failure');
+    await page.clock.runFor(5100);
+    const failedBar = page.locator('.console-offline-bar[data-state="failed"]');
+    await expect.poll(() => failedBar.count()).toBe(1);
+    await failedBar.locator('.console-offline-bar-summary').click();
+    const failedPreparationRow = failedBar
+      .locator(
+        'li.console-offline-bar-row:not(.console-offline-bar-show-when-tight)',
+      )
+      .filter({ hasText: failedPreparationItemTitle });
+    await expect(failedPreparationRow).toContainText(
+      'simulated GitHub write failure',
+    );
     await savePoint(page, testInfo, 'failed-write-visible');
 
     harness.setGithubWriteError(undefined);
     await page.getByRole('button', { name: 'Retry all' }).click();
     await page.clock.runFor(5100);
+    await page.clock.runFor(5100);
     await expect(page.locator('.console-offline-bar')).toHaveCount(0);
+    await expect
+      .poll(() => harness.closeIssueCalls.length - failedCloseCountBefore, {
+        timeout: 10000,
+      })
+      .toBe(1);
     await openItemFromTab(page, 'Queued', queuedItemTitle);
     harness.cutNetwork();
     await page.locator('.console-composer-input').fill('held during outage');
@@ -181,16 +217,19 @@ test('keeps console actions ordered and responsive across the complete flow', as
     await expect(page.locator('.console-offline-bar')).toContainText(
       '1 queued',
     );
+    const heldCommentCountBeforeRestore = harness.githubWriteOrder.filter(
+      (write) => write.method === 'createCommentByUrl',
+    ).length;
     harness.restoreNetwork();
     await expect
       .poll(
         () =>
-          harness.commentCalls.some((call) =>
-            call.body.includes('held during outage'),
-          ),
+          harness.githubWriteOrder.filter(
+            (write) => write.method === 'createCommentByUrl',
+          ).length - heldCommentCountBeforeRestore,
         { timeout: 10000 },
       )
-      .toBe(true);
+      .toBe(1);
     await savePoint(page, testInfo, 'held-and-resent');
   } finally {
     await harness.stop();
