@@ -186,13 +186,10 @@ const fakes = (
     _keys: readonly CounterpartyKey[],
     _ownDomains: readonly string[],
     _rules: InboundCounterpartyKeyRules,
-  ) => Promise<CandidateTask[]> = async () => [],
+  ) => Promise<CounterpartyRecordTask[]> = async () => [],
   messageOverrides: Partial<typeof gmailMessage> = {},
   processedKeys: Set<string> = new Set<string>(),
   chatSpaceLookup?: (spaceName: string) => Promise<boolean>,
-  searchOpenTasksRecordingCounterpartyKeys: () => Promise<
-    CounterpartyRecordTask[]
-  > = async () => [],
 ) => {
   const message = { ...gmailMessage, ...messageOverrides };
   const logs: string[] = [];
@@ -524,7 +521,7 @@ describe('serveInboundMessageIngest', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
+      async () => [trustedTask],
       undefined,
       persistedProcessedKeys,
       async () => {
@@ -534,7 +531,6 @@ describe('serveInboundMessageIngest', () => {
           spaceName: 'spaces/A',
         });
       },
-      async () => [trustedTask],
     );
     await expect(
       serveInboundMessageIngest(
@@ -565,7 +561,7 @@ describe('serveInboundMessageIngest', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
+      async () => [trustedTask],
       undefined,
       persistedProcessedKeys,
       async () => {
@@ -575,7 +571,6 @@ describe('serveInboundMessageIngest', () => {
           spaceName: 'spaces/A',
         });
       },
-      async () => [trustedTask],
     );
     await expect(
       serveInboundMessageIngest(
