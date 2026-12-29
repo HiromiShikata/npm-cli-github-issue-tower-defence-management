@@ -4592,6 +4592,7 @@ const runStoryReorderGroup = async (
   context: ConsoleOperationContext,
   group: StoryReorderGroup,
 ): Promise<void> => {
+  if (openStoryReorderGroup === group) openStoryReorderGroup = null;
   try {
     if (context.resolveProjectRepository === null) {
       throw new Error('project repository is not configured');
@@ -4609,8 +4610,6 @@ const runStoryReorderGroup = async (
     if (isOperationResponse(freshProject)) {
       throw new Error(String(freshProject.body));
     }
-    await new Promise<void>((resolve) => setTimeout(resolve, 10));
-    if (openStoryReorderGroup === group) openStoryReorderGroup = null;
     let stories = freshProject.story.stories;
     const results = new Map<
       StoryReorderEntry,
