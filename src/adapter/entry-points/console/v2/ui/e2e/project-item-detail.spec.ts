@@ -1076,10 +1076,9 @@ test('sends a checkbox toggle and a title change, and clears them when the serve
   await expect
     .poll(() => readPendingOperations(page), { timeout: 5000 })
     .toHaveLength(0);
-  expect(sent.map(({ kind }) => kind).sort()).toEqual([
-    'IssueBodyUpdate',
-    'IssueRename',
-  ]);
+  await expect
+    .poll(() => sent.map(({ kind }) => kind).sort(), { timeout: 5000 })
+    .toEqual(['IssueBodyUpdate', 'IssueRename']);
   expect(sent.find(({ kind }) => kind === 'IssueBodyUpdate')?.value).toEqual({
     kind: 'IssueBodyUpdate',
     body: checkedBody,
@@ -1155,12 +1154,15 @@ test('stores a checkbox toggle made offline and sends it when the connection ret
   await page.getByRole('checkbox').nth(1).click();
   await expect(page.getByRole('checkbox').nth(1)).toBeChecked();
   await expect
-    .poll(() => readPendingOperations(page), { timeout: 5000 })
-    .toHaveLength(1);
-  const queued = await readPendingOperations(page);
-  expect(queued.map(({ kind, state }) => ({ kind, state }))).toEqual([
-    { kind: 'IssueBodyUpdate', state: 'Queued' },
-  ]);
+    .poll(
+      async () =>
+        (await readPendingOperations(page)).map(({ kind, state }) => ({
+          kind,
+          state,
+        })),
+      { timeout: 5000 },
+    )
+    .toEqual([{ kind: 'IssueBodyUpdate', state: 'Queued' }]);
   offline = false;
   await context.setOffline(false);
   await expect
