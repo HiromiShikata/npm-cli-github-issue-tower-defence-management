@@ -110,25 +110,25 @@ export class LocalStorageCacheRepository {
     key: string,
   ): Promise<Array<{ fileName: string; payload: unknown }> | null> => {
     const dirPath = `${this.cachePath}/${key}.pending`;
-    const patches = this.localStorageRepository
+    const fileNames = this.localStorageRepository
       .listFiles(dirPath)
       .filter((fileName) => fileName.endsWith('.json'))
-      .sort()
-      .flatMap((fileName) => {
-        try {
-          const content =
-            this.localStorageRepository.read(`${dirPath}/${fileName}`) ?? '';
-          const payload: unknown = JSON.parse(content);
-          return [{ fileName, payload }];
-        } catch (error) {
-          console.error(
-            `Failed to parse pending patch ${dirPath}/${fileName}`,
-            error,
-          );
-          return [];
-        }
-      });
-    return patches.length === 0 ? null : patches;
+      .sort();
+    if (fileNames.length === 0) return null;
+    return fileNames.flatMap((fileName) => {
+      try {
+        const content =
+          this.localStorageRepository.read(`${dirPath}/${fileName}`) ?? '';
+        const payload: unknown = JSON.parse(content);
+        return [{ fileName, payload }];
+      } catch (error) {
+        console.error(
+          `Failed to parse pending patch ${dirPath}/${fileName}`,
+          error,
+        );
+        return [];
+      }
+    });
   };
   removePendingPatches = async (
     key: string,
