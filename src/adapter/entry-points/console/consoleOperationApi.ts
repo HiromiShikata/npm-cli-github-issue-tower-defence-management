@@ -20,7 +20,6 @@ import type { ProjectRepository } from '../../../domain/usecases/adapter-interfa
 import {
   CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES,
   CONSOLE_DONE_STORY_SELECTED_TAB_NAMES,
-  CONSOLE_DONE_TAB_NAMES,
   recordDoneProjectItemIdAcrossTabs,
   recordDoneProjectItemIdForTabs,
 } from './consoleDoneStore';
@@ -68,6 +67,15 @@ const isConsoleListTabName = (tab: string): tab is ConsoleListTabName =>
 
 const consoleOwnerMoveTabs = (tabs: string[]): ConsoleListTabName[] =>
   tabs.filter(isConsoleListTabName);
+
+const CONSOLE_OWNER_REMOVAL_TABS: ConsoleListTabName[] = [
+  'workflow-blocker',
+  'prs',
+  'failed-preparation',
+  'todo-by-human',
+  'queued',
+  'stories',
+];
 import {
   consoleListsProjectConfigPath,
   readConsoleListsProjectSettings,
@@ -617,7 +625,7 @@ const recordDone = (
     );
     appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
       projectItemId,
-      tabs: consoleOwnerMoveTabs(CONSOLE_DONE_TAB_NAMES),
+      tabs: CONSOLE_OWNER_REMOVAL_TABS,
       movedAtMs: Date.now(),
     });
   });
@@ -4923,7 +4931,7 @@ const removeFromConsoleLists = (
     removeItemFromConsoleLists(consoleDataOutputDir, pjcode, projectItemId);
     appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
       projectItemId,
-      tabs: CONSOLE_LIST_TAB_NAMES,
+      tabs: CONSOLE_OWNER_REMOVAL_TABS,
       movedAtMs: Date.now(),
     });
   });

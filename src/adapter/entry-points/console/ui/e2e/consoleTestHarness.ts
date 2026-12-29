@@ -2204,6 +2204,7 @@ export const startConsoleE2eHarness = async (options?: {
     consoleDataOutputDir,
     attachmentOutbox,
     dashboardProjectConfigDirectory: consoleProjectConfigDirectory,
+    writesConsoleListsFromStatusSync: false,
     issueAttachmentRepository: {
       uploadAttachment,
     },
