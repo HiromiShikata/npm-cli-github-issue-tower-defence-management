@@ -104,6 +104,74 @@ const rateLimitError = () =>
     '2026-12-20T01:00:00.000Z',
   );
 
+const prUrl = 'https://github.com/acme/portal/pull/1';
+
+const reviewBody = (overrides: Record<string, unknown> = {}) => ({
+  pjcode: 'acme',
+  action: 'approve_and_merge',
+  prUrl,
+  issueUrl,
+  projectItemId: 'PVTI_item',
+  expectedStatusName: 'Todo',
+  headSha: 'head-1',
+  actionId: 'action-review',
+  ...overrides,
+});
+
+const arrangeSuccessfulReviewReplay = (
+  repository: MockProxy<IssueRepository>,
+  overrides: {
+    issue?: Partial<Issue>;
+    detail?: Record<string, unknown>;
+    status?: Record<string, unknown>;
+  } = {},
+) => {
+  repository.getProjectItemById.mockResolvedValue({
+    itemId: 'PVTI_item',
+    projectId: project.id,
+    url: prUrl,
+    isPr: true,
+  });
+  repository.getOpenPullRequest.mockResolvedValue({
+    url: prUrl,
+    branchName: 'feature',
+    createdAt: new Date(),
+    isDraft: false,
+    isConflicted: false,
+    mergeable: 'MERGEABLE',
+    isPassedAllCiJob: true,
+    isCiStateSuccess: true,
+    isResolvedAllReviewComments: true,
+    isBranchOutOfDate: false,
+    missingRequiredCheckNames: [],
+    reviewDecision: null,
+    ciStatusAvailability: 'AVAILABLE',
+    ...overrides.status,
+  });
+  repository.getPullRequestDetail.mockResolvedValue({
+    title: 'PR',
+    state: 'OPEN',
+    merged: false,
+    isDraft: false,
+    additions: 1,
+    deletions: 1,
+    changedFiles: 1,
+    headRefName: 'feature',
+    baseRefName: 'main',
+    headSha: 'head-1',
+    author: 'contributor',
+    files: [],
+    ...overrides.detail,
+  });
+  repository.getAuthenticatedUserLogin.mockResolvedValue('owner');
+  repository.getIssueByUrl.mockResolvedValue({
+    ...issue,
+    ...overrides.issue,
+  });
+  repository.approvePullRequest.mockResolvedValue(undefined);
+  repository.mergePullRequest.mockResolvedValue(undefined);
+};
+
 describe('console writes with a rate-limited pre-read', () => {
   afterEach(() => jest.restoreAllMocks());
 
@@ -265,17 +333,12 @@ describe('console writes with a rate-limited pre-read', () => {
 
   it('defers a rate-limited review pre-read without calling a write', async () => {
     const repository = mock<IssueRepository>();
+    arrangeSuccessfulReviewReplay(repository);
     repository.getPullRequestDetail.mockRejectedValue(rateLimitError());
     const deferred = jest.fn();
     const response = await handleReview(
-      contextFor(repository, { deferRateLimitedRequest: deferred } as never),
-      {
-        action: 'approve_and_merge',
-        prUrl: 'https://github.com/acme/portal/pull/1',
-        projectItemId: 'PVTI_item',
-        headSha: 'head-1',
-        actionId: 'action-1',
-      },
+      contextFor(repository, { deferRateLimitedRequest: deferred }),
+      reviewBody(),
     );
 
     expect(response).toEqual({
@@ -283,7 +346,7 @@ describe('console writes with a rate-limited pre-read', () => {
       body: { ok: true, queued: true },
     });
     expect(deferred).toHaveBeenCalledWith(
-      expect.objectContaining({ operation: 'review' }),
+      expect.objectContaining({ operation: 'review', body: reviewBody() }),
     );
     expect(repository.approvePullRequest).not.toHaveBeenCalled();
   });
@@ -295,8 +358,10 @@ describe('console writes with a rate-limited pre-read', () => {
     const body = {
       actionId: 'action-2',
       pjcode: 'acme',
+      nameWithOwner: 'acme/portal',
       title: 'Queued issue',
       body: 'Issue body',
+      storyName: '',
     };
 
     const response = await handleCreateIssue(
@@ -314,6 +379,69 @@ describe('console writes with a rate-limited pre-read', () => {
       rateLimitResetAt: '2026-12-20T01:00:00.000Z',
     });
     expect(repository.createNewIssue).not.toHaveBeenCalled();
+  });
+
+  it('does not defer a non-rate-limit review pre-read', async () => {
+    const repository = mock<IssueRepository>();
+    arrangeSuccessfulReviewReplay(repository);
+    repository.getPullRequestDetail.mockRejectedValue(
+      Object.assign(new Error('not found'), { status: 404 }),
+    );
+    const deferred = jest.fn();
+
+    await expect(
+      handleReview(
+        contextFor(repository, { deferRateLimitedRequest: deferred }),
+        reviewBody(),
+      ),
+    ).resolves.toMatchObject({
+      statusCode: 500,
+      body: { ok: false, error: 'not found' },
+    });
+    expect(deferred).not.toHaveBeenCalled();
+    expect(repository.approvePullRequest).not.toHaveBeenCalled();
+  });
+
+  it('does not defer a non-rate-limit create pre-read', async () => {
+    const repository = mock<IssueRepository>();
+    repository.getAuthenticatedUserLogin.mockRejectedValue(
+      Object.assign(new Error('not found'), { status: 404 }),
+    );
+    const deferred = jest.fn();
+    const body = {
+      actionId: 'action-404',
+      pjcode: 'acme',
+      nameWithOwner: 'acme/portal',
+      title: 'Queued issue',
+      body: 'Issue body',
+      storyName: '',
+    };
+
+    await expect(
+      handleCreateIssue(
+        contextFor(repository, { deferRateLimitedRequest: deferred }),
+        body,
+      ),
+    ).resolves.toMatchObject({
+      statusCode: 500,
+      body: { ok: false, error: 'not found' },
+    });
+    expect(deferred).not.toHaveBeenCalled();
+    expect(repository.createNewIssue).not.toHaveBeenCalled();
+  });
+
+  it('propagates a rate limit from delete-all after a successful list read', async () => {
+    const repository = mock<IssueRepository>();
+    repository.getIssueOrPullRequestComments.mockResolvedValue([
+      { id: 7, body: 'comment body' },
+    ] as never);
+    repository.deleteAllCommentsByUrl.mockRejectedValue(rateLimitError());
+
+    await expect(
+      handleDeleteAllComments(contextFor(repository), { issueUrl }),
+    ).rejects.toEqual(expect.any(GitHubRateLimitError));
+    expect(repository.deleteAllCommentsByUrl).toHaveBeenCalledTimes(1);
+    expect(repository.deleteAllCommentsByUrl).toHaveBeenCalledWith(issueUrl);
   });
 
   it('appends a console request queue entry and removes a replaced entry', () => {
@@ -372,24 +500,45 @@ describe('console writes with a rate-limited pre-read', () => {
     expect(replayConsoleRequest).toHaveBeenCalledTimes(1);
   });
 
-  it('records a changed target and never sends the operation', async () => {
+  it.each([
+    {
+      name: 'status differs',
+      overrides: { issue: { status: 'Done' } },
+    },
+    {
+      name: 'head SHA differs',
+      overrides: { detail: { headSha: 'head-2' } },
+    },
+    {
+      name: 'CI is failing',
+      overrides: { status: { isPassedAllCiJob: false } },
+    },
+    {
+      name: 'pull request is conflicted',
+      overrides: { status: { isConflicted: true } },
+    },
+  ])('records a changed target when $name and never sends the operation', async ({ overrides }) => {
     const repository = mock<IssueRepository>();
-    repository.getIssueByUrl.mockResolvedValue({ ...issue, status: 'Done' });
+    arrangeSuccessfulReviewReplay(repository, overrides);
     const target = createConsoleRequestReplayTarget(contextFor(repository));
-    const body = {
-      action: 'approve_and_merge',
-      prUrl: 'https://github.com/acme/portal/pull/1',
-      issueUrl,
-      projectItemId: 'PVTI_item',
-      expectedStatusName: 'Todo',
-      headSha: 'head-1',
-      actionAt: '2026-12-20T00:00:00.000Z',
-    };
 
-    await expect(target.replayConsoleRequest('review', body)).rejects.toEqual(
-      expect.any(SkippedWriteNotice),
-    );
+    try {
+      await target.replayConsoleRequest(
+        'review',
+        reviewBody({ actionAt: '2026-12-20T00:00:00.000Z' }),
+      );
+      fail('expected a skipped write notice');
+    } catch (error) {
+      expect(error).toEqual(expect.any(SkippedWriteNotice));
+      expect(error).toMatchObject({
+        record: {
+          issueUrl: prUrl,
+          text: expect.stringContaining('approve_and_merge'),
+        },
+      });
+    }
     expect(repository.approvePullRequest).not.toHaveBeenCalled();
+    expect(repository.mergePullRequest).not.toHaveBeenCalled();
   });
 
   it('does not queue a non-rate-limit error', async () => {
@@ -675,56 +824,11 @@ describe('console writes with a rate-limited pre-read', () => {
 
   it('replays an unchanged approve and merge request exactly once', async () => {
     const repository = mock<IssueRepository>();
-    const prUrl = 'https://github.com/acme/portal/pull/1';
-    repository.getProjectItemById.mockResolvedValue({
-      itemId: 'PVTI_item',
-      projectId: project.id,
-      url: prUrl,
-      isPr: true,
-    });
-    repository.getOpenPullRequest.mockResolvedValue({
-      url: prUrl,
-      branchName: 'feature',
-      createdAt: new Date(),
-      isDraft: false,
-      isConflicted: false,
-      mergeable: 'MERGEABLE',
-      isPassedAllCiJob: true,
-      isCiStateSuccess: true,
-      isResolvedAllReviewComments: true,
-      isBranchOutOfDate: false,
-      missingRequiredCheckNames: [],
-      reviewDecision: null,
-      ciStatusAvailability: 'AVAILABLE',
-    });
-    repository.getPullRequestDetail.mockResolvedValue({
-      title: 'PR',
-      state: 'OPEN',
-      merged: false,
-      isDraft: false,
-      additions: 1,
-      deletions: 1,
-      changedFiles: 1,
-      headRefName: 'feature',
-      baseRefName: 'main',
-      headSha: 'head-1',
-      author: 'contributor',
-      files: [],
-    });
-    repository.getAuthenticatedUserLogin.mockResolvedValue('owner');
-    repository.approvePullRequest.mockResolvedValue(undefined);
-    repository.mergePullRequest.mockResolvedValue(undefined);
-    repository.getIssueByUrl.mockResolvedValue(issue);
+    arrangeSuccessfulReviewReplay(repository);
     const target = createConsoleRequestReplayTarget(contextFor(repository));
-    const body = {
-      action: 'approve_and_merge',
-      prUrl,
-      issueUrl,
-      projectItemId: 'PVTI_item',
-      expectedStatusName: 'Todo',
-      headSha: 'head-1',
+    const body = reviewBody({
       actionAt: '2026-12-20T00:00:00.000Z',
-    };
+    });
 
     await expect(
       target.replayConsoleRequest('review', body),
@@ -733,71 +837,12 @@ describe('console writes with a rate-limited pre-read', () => {
     expect(repository.mergePullRequest).toHaveBeenCalledTimes(1);
   });
 
-  it('skips an approve and merge request whose head changed', async () => {
-    const repository = mock<IssueRepository>();
-    repository.getIssueByUrl.mockResolvedValue({ ...issue, status: 'Todo' });
-    repository.getProjectItemById.mockResolvedValue({
-      itemId: 'PVTI_item',
-      projectId: project.id,
-      url: 'https://github.com/acme/portal/pull/1',
-      isPr: true,
-    });
-    repository.getOpenPullRequest.mockResolvedValue({
-      url: 'https://github.com/acme/portal/pull/1',
-      branchName: 'feature',
-      createdAt: new Date(),
-      isDraft: false,
-      isConflicted: false,
-      mergeable: 'MERGEABLE',
-      isPassedAllCiJob: true,
-      isCiStateSuccess: true,
-      isResolvedAllReviewComments: true,
-      isBranchOutOfDate: false,
-      missingRequiredCheckNames: [],
-      reviewDecision: null,
-      ciStatusAvailability: 'AVAILABLE',
-    });
-    repository.getPullRequestDetail.mockResolvedValue({
-      title: 'PR',
-      state: 'OPEN',
-      merged: false,
-      isDraft: false,
-      additions: 1,
-      deletions: 1,
-      changedFiles: 1,
-      headRefName: 'feature',
-      baseRefName: 'main',
-      headSha: 'head-2',
-      author: 'contributor',
-      files: [],
-    });
-    const target = createConsoleRequestReplayTarget(contextFor(repository));
-    await expect(
-      target.replayConsoleRequest('review', {
-        action: 'approve_and_merge',
-        prUrl: 'https://github.com/acme/portal/pull/1',
-        issueUrl,
-        projectItemId: 'PVTI_item',
-        expectedStatusName: 'Todo',
-        headSha: 'head-1',
-        actionAt: '2026-12-20T00:00:00.000Z',
-      }),
-    ).rejects.toEqual(expect.any(SkippedWriteNotice));
-    expect(repository.approvePullRequest).not.toHaveBeenCalled();
-  });
-
   it('keeps a console replay queued while the rate limit is still exhausted', async () => {
     const repository = mock<IssueRepository>();
     repository.getPullRequestDetail.mockRejectedValue(rateLimitError());
     const target = createConsoleRequestReplayTarget(contextFor(repository));
     await expect(
-      target.replayConsoleRequest('review', {
-        action: 'approve_and_merge',
-        prUrl: 'https://github.com/acme/portal/pull/1',
-        issueUrl,
-        projectItemId: 'PVTI_item',
-        headSha: 'head-1',
-      }),
+      target.replayConsoleRequest('review', reviewBody()),
     ).rejects.toEqual(expect.any(GitHubRateLimitError));
   });
 
