@@ -7,10 +7,12 @@ export type GoogleCalendarDeclineSourceConfig = {
   serviceAccountKeyFilePath: string;
 };
 type JwtOptions = { keyFile: string; subject: string; scopes: string[] };
+const CALENDAR_LIST_TIMEOUT_MILLISECONDS = 60 * 1000;
 type CalendarClient = {
   events: {
     list: (
       request: calendar_v3.Params$Resource$Events$List,
+      options: { timeout: number },
     ) => Promise<{ data: calendar_v3.Schema$Events }>;
   };
 };
@@ -51,15 +53,18 @@ export class GoogleCalendarDeclineSource {
       Date.parse(input.nowIso) + input.lookAheadDays * 24 * 60 * 60 * 1000,
     ).toISOString();
     do {
-      const response = await this.client.events.list({
-        calendarId: this.config.calendarId,
-        singleEvents: true,
-        orderBy: 'startTime',
-        showDeleted: false,
-        timeMin: input.nowIso,
-        timeMax,
-        pageToken,
-      });
+      const response = await this.client.events.list(
+        {
+          calendarId: this.config.calendarId,
+          singleEvents: true,
+          orderBy: 'startTime',
+          showDeleted: false,
+          timeMin: input.nowIso,
+          timeMax,
+          pageToken,
+        },
+        { timeout: CALENDAR_LIST_TIMEOUT_MILLISECONDS },
+      );
       events.push(...(response.data.items ?? []).map(calendarEventToInput));
       pageToken = response.data.nextPageToken ?? undefined;
     } while (pageToken !== undefined);
