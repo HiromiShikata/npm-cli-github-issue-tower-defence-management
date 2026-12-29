@@ -36,12 +36,16 @@ const savePoint = async (
   });
 };
 
-test('two different story items leave the action queue within two seconds after their five second undo windows', async ({
+test('keeps console actions ordered and responsive across the complete flow', async ({
   page,
 }, testInfo) => {
-  const harness = await startConsoleE2eHarness({ githubWriteDelayMs: 7000 });
+  const harness = await startConsoleE2eHarness({
+    githubWriteDelayMs: 7000,
+    githubWriteDelayMsByMethod: { createCommentByUrl: 8000 },
+  });
   try {
     await page.clock.install();
+
     await page.goto(harness.appRootUrl);
     await tabByLabel(page, 'Stories').click();
     const storyRow = storyRowByName(page, 'TDPM Console port');
@@ -61,6 +65,7 @@ test('two different story items leave the action queue within two seconds after 
     await page.clock.runFor(5100);
     await expect(page.locator('.console-action-toast-stack-entry')).toHaveCount(
       0,
+      { timeout: 2000 },
     );
     await expect
       .poll(
@@ -68,17 +73,7 @@ test('two different story items leave the action queue within two seconds after 
       )
       .toBe(2);
     await savePoint(page, testInfo, 'two-items-queue-cleared');
-  } finally {
-    await harness.stop();
-  }
-});
 
-test('a comment reaches the server before a status change on the same item', async ({
-  page,
-}, testInfo) => {
-  const harness = await startConsoleE2eHarness({ githubWriteDelayMs: 7000 });
-  try {
-    await page.clock.install();
     await openWorkflowItem(page, harness);
     await page
       .locator('.console-composer-input')
@@ -86,29 +81,17 @@ test('a comment reaches the server before a status change on the same item', asy
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await page.getByTitle('Change agent or story').click();
     await page
-      .getByRole('combobox', { name: 'Set status' })
-      .selectOption('d1c19cce');
+      .getByRole('button', { name: 'Awaiting Workspace', exact: true })
+      .click();
     await page.clock.runFor(5100);
     await expect
-      .poll(() => harness.githubWriteOrder.slice(0, 2))
+      .poll(() => harness.githubWriteOrder.slice(-2), { timeout: 10000 })
       .toEqual(['createCommentByUrl', 'updateStatus']);
     await savePoint(page, testInfo, 'comment-before-status');
-  } finally {
-    await harness.stop();
-  }
-});
 
-test('creating a task while another action is pending leaves both actions out of the queue within two seconds', async ({
-  page,
-}, testInfo) => {
-  const harness = await startConsoleE2eHarness({ githubWriteDelayMs: 7000 });
-  try {
-    await page.clock.install();
-    await openWorkflowItem(page, harness);
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
     await tabByLabel(page, 'Stories').click();
-    const storyRow = storyRowByName(page, 'TDPM Console port');
-    await storyRow
+    const taskStoryRow = storyRowByName(page, 'TDPM Console port');
+    await taskStoryRow
       .locator('.console-op-button', { hasText: 'Add task' })
       .click();
     const dialog = page.getByRole('dialog', {
@@ -121,25 +104,18 @@ test('creating a task while another action is pending leaves both actions out of
     await page.clock.runFor(5100);
     await expect(page.locator('.console-action-toast-stack-entry')).toHaveCount(
       0,
+      { timeout: 2000 },
     );
-    await expect.poll(() => harness.createIssueCalls.length).toBe(1);
+    await expect
+      .poll(() => harness.createIssueCalls.length, { timeout: 10000 })
+      .toBe(1);
     await savePoint(page, testInfo, 'create-task-queue-cleared');
-  } finally {
-    await harness.stop();
-  }
-});
 
-test('a story change leaves the action queue within two seconds after acceptance', async ({
-  page,
-}, testInfo) => {
-  const harness = await startConsoleE2eHarness({ githubWriteDelayMs: 7000 });
-  try {
-    await page.clock.install();
     await page.goto(harness.appRootUrl);
     await tabByLabel(page, 'Stories').click();
-    const storyRow = storyRowByName(page, 'TDPM Console port');
-    await storyRow.getByRole('button', { name: 'Show tasks' }).click();
-    const task = storyRow.locator('.console-story-task-row', {
+    const storyChangeRow = storyRowByName(page, 'TDPM Console port');
+    await storyChangeRow.getByRole('button', { name: 'Show tasks' }).click();
+    const task = storyChangeRow.locator('.console-story-task-row', {
       hasText: secondStoryTaskTitle,
     });
     await task
@@ -148,24 +124,15 @@ test('a story change leaves the action queue within two seconds after acceptance
     await page.clock.runFor(5100);
     await expect(page.locator('.console-action-toast-stack-entry')).toHaveCount(
       0,
+      { timeout: 2000 },
     );
-    await expect.poll(() => harness.setStoryCalls.length).toBe(1);
+    await expect
+      .poll(() => harness.setStoryCalls.length, { timeout: 10000 })
+      .toBe(1);
     await savePoint(page, testInfo, 'story-change-queue-cleared');
-  } finally {
-    await harness.stop();
-  }
-});
 
-test('a write failure after acceptance is shown in the failed action list', async ({
-  page,
-}, testInfo) => {
-  const harness = await startConsoleE2eHarness({
-    githubWriteDelayMs: 7000,
-    githubWriteError: new Error('simulated GitHub write failure'),
-  });
-  try {
-    await page.clock.install();
     await openWorkflowItem(page, harness);
+    harness.setGithubWriteError(new Error('simulated GitHub write failure'));
     await page
       .locator('.console-composer-input')
       .fill('failed after acceptance');
@@ -175,17 +142,8 @@ test('a write failure after acceptance is shown in the failed action list', asyn
       page.locator('.console-action-toast-stack-entry'),
     ).toContainText('Operation failed: simulated GitHub write failure');
     await savePoint(page, testInfo, 'failed-write-visible');
-  } finally {
-    await harness.stop();
-  }
-});
 
-test('an unreachable server holds the action and resends it successfully when reachable', async ({
-  page,
-}, testInfo) => {
-  const harness = await startConsoleE2eHarness();
-  try {
-    await page.clock.install();
+    harness.setGithubWriteError(undefined);
     await openWorkflowItem(page, harness);
     harness.cutNetwork();
     await page.locator('.console-composer-input').fill('held during outage');
@@ -196,10 +154,12 @@ test('an unreachable server holds the action and resends it successfully when re
     );
     harness.restoreNetwork();
     await expect
-      .poll(() =>
-        harness.commentCalls.some((call) =>
-          call.body.includes('held during outage'),
-        ),
+      .poll(
+        () =>
+          harness.commentCalls.some((call) =>
+            call.body.includes('held during outage'),
+          ),
+        { timeout: 10000 },
       )
       .toBe(true);
     await savePoint(page, testInfo, 'held-and-resent');

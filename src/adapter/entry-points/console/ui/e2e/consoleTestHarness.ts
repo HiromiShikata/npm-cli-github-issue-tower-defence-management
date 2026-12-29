@@ -1133,13 +1133,22 @@ type ConsoleE2eOpenedItemPriorityLoad = {
 };
 
 const waitForGithubWrite = async (
-  control: { delayMs: number; error?: Error; order?: string[] } | undefined,
+  control:
+    | {
+        delayMs: number;
+        delayMsByMethod?: Record<string, number>;
+        error?: Error;
+        order?: string[];
+      }
+    | undefined,
   method: string,
 ): Promise<void> => {
   if (control === undefined) return;
-  control.order?.push(method);
-  await new Promise<void>((resolve) => setTimeout(resolve, control.delayMs));
+  await new Promise<void>((resolve) =>
+    setTimeout(resolve, control.delayMsByMethod?.[method] ?? control.delayMs),
+  );
   if (control.error !== undefined) throw control.error;
+  control.order?.push(method);
 };
 
 const buildE2eCommentBodies = (
@@ -1203,7 +1212,12 @@ const createStubIssueRepository = (
     comments: IssueComment[];
     latestUpdatedAt: Date | null;
   },
-  githubWriteControl?: { delayMs: number; error?: Error; order?: string[] },
+  githubWriteControl?: {
+    delayMs: number;
+    delayMsByMethod?: Record<string, number>;
+    error?: Error;
+    order?: string[];
+  },
 ): IssueRepository => ({
   listRecentlyUpdatedIssues: async (_repositoryNameWithOwner, since) => {
     if (commentSync === undefined || commentSync.latestUpdatedAt === null) {
@@ -1769,6 +1783,7 @@ export type ConsoleE2eHarness = {
   createIssueCalls: ConsoleE2eCreateIssueCall[];
   commentCalls: ConsoleE2eCommentCall[];
   githubWriteOrder: string[];
+  setGithubWriteError: (error: Error | undefined) => void;
   addServerComment: (body: string) => void;
   reorderStoryCalls: ConsoleE2eReorderStoryCall[];
   addStoryCalls: ConsoleE2eAddStoryCall[];
@@ -1823,6 +1838,7 @@ export const startConsoleE2eHarness = async (options?: {
   };
   createNewIssueError?: Error;
   githubWriteDelayMs?: number;
+  githubWriteDelayMsByMethod?: Record<string, number>;
   githubWriteError?: Error;
   uploadAttachmentFailure?: {
     fileName: string;
@@ -2022,6 +2038,12 @@ export const startConsoleE2eHarness = async (options?: {
   const createIssueCalls: ConsoleE2eCreateIssueCall[] = [];
   const commentCalls: ConsoleE2eCommentCall[] = [];
   const githubWriteOrder: string[] = [];
+  const githubWriteControl = {
+    delayMs: options?.githubWriteDelayMs ?? 0,
+    delayMsByMethod: options?.githubWriteDelayMsByMethod,
+    error: options?.githubWriteError,
+    order: githubWriteOrder,
+  };
   const commentSync =
     options?.commentSync === undefined
       ? undefined
@@ -2224,11 +2246,7 @@ export const startConsoleE2eHarness = async (options?: {
         options?.offlineNeverOpenedTaskDetail,
         options?.relatedPullRequestBodyImage === true,
         commentSync,
-        {
-          delayMs: options?.githubWriteDelayMs ?? 0,
-          error: options?.githubWriteError,
-          order: githubWriteOrder,
-        },
+        githubWriteControl,
       ),
       ...(options?.mergePullRequest !== undefined
         ? { mergePullRequest: options.mergePullRequest }
@@ -2355,6 +2373,9 @@ export const startConsoleE2eHarness = async (options?: {
     createIssueCalls,
     commentCalls,
     githubWriteOrder,
+    setGithubWriteError: (error: Error | undefined): void => {
+      githubWriteControl.error = error;
+    },
     addServerComment: (body: string): void => {
       if (commentSync === undefined) {
         throw new Error('Comment sync is not configured');
