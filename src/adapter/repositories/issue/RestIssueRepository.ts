@@ -56,6 +56,7 @@ export type StoredIssueComment = {
   author: string;
   body: string;
   createdAt: string;
+  updatedAt?: string;
 };
 
 export type StoredIssueCommentPage = {
@@ -166,6 +167,7 @@ export type IssueCommentResponseItem = {
   user: { login: string } | null;
   body: string | null;
   created_at: string;
+  updated_at?: string;
 };
 
 export const convertIssueCommentResponseItemsToStoredIssueCommentPage = (
@@ -178,6 +180,9 @@ export const convertIssueCommentResponseItemsToStoredIssueCommentPage = (
     author: comment.user?.login ?? '',
     body: comment.body ?? '',
     createdAt: comment.created_at,
+    ...(comment.updated_at === undefined
+      ? {}
+      : { updatedAt: comment.updated_at }),
   })),
 });
 
@@ -190,6 +195,9 @@ export const convertStoredIssueCommentPagesToIssueComments = (
       author: comment.author,
       body: comment.body,
       createdAt: new Date(comment.createdAt),
+      ...(comment.updatedAt === undefined
+        ? {}
+        : { updatedAt: new Date(comment.updatedAt) }),
     })),
   );
 

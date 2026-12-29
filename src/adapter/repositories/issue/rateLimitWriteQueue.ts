@@ -67,12 +67,49 @@ export type RateLimitWriteQueue = {
   deadLetter(id: string): void;
 };
 
+export type RateLimitedConsoleRequest = {
+  operation: 'create_issue' | 'review';
+  body: Record<string, unknown>;
+  rateLimitResetAt: string | null;
+  replacesQueueEntryId?: string;
+};
+
+export const createRateLimitRequestDeferrer =
+  (params: {
+    queue: RateLimitWriteQueue;
+    now: () => Date;
+    log: (line: string) => void;
+  }): ((request: RateLimitedConsoleRequest) => void) =>
+  (request) => {
+    if (request.replacesQueueEntryId !== undefined) {
+      params.queue.remove(request.replacesQueueEntryId);
+    }
+    const item: RateLimitQueuedWrite = {
+      id: randomUUID(),
+      tokenKey: 'console-request',
+      method: 'replayConsoleRequest',
+      args: [request.operation, request.body],
+      enqueuedAt: params.now().toISOString(),
+      rateLimitResetAt: request.rateLimitResetAt,
+      resendAttempts: 0,
+    };
+    params.queue.append(item);
+    params.log(
+      `[console-write-queue] enqueued id=${item.id} method=${item.method} tokenKey=${item.tokenKey}`,
+    );
+  };
+
 export type QueuedRateLimitWriteResult = {
   ok: true;
   queued: true;
   queueEntryId: string;
   error?: string;
   rateLimitResetAt?: string | null;
+  replaceWithConsoleRequest?: (
+    operation: RateLimitedConsoleRequest['operation'],
+    body: Record<string, unknown>,
+    rateLimitResetAt: string | null,
+  ) => void;
 };
 
 export const isQueuedRateLimitWriteResult = (
@@ -547,6 +584,28 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
             queued: true,
             queueEntryId: item.id,
           };
+          Object.defineProperty(queuedResult, 'replaceWithConsoleRequest', {
+            value: (
+              operation: RateLimitedConsoleRequest['operation'],
+              body: Record<string, unknown>,
+              rateLimitResetAt: string | null,
+            ) => {
+              if (
+                !params.queue.list().some((queued) => queued.id === item.id)
+              ) {
+                return;
+              }
+              params.queue.update({
+                ...item,
+                method: 'replayConsoleRequest',
+                tokenKey: 'console-request',
+                args: [operation, body],
+                enqueuedAt: params.now().toISOString(),
+                rateLimitResetAt,
+              });
+            },
+            enumerable: false,
+          });
           Object.defineProperties(queuedResult, {
             error: {
               value: error instanceof Error ? error.message : String(error),

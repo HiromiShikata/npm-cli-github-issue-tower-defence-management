@@ -146,6 +146,7 @@ import {
   CONSOLE_RATE_LIMIT_WRITE_METHODS,
 } from '../console/consoleRateLimitWriteMethods';
 import { createProjectSettingsWriteTarget } from '../console/projectSettingsWriteTarget';
+import { setProjectSettingsReadCountFilePath } from '../console/consoleReadApi';
 import { projectRepositoryListsByPjcodeLoad } from '../../repositories/projectRepositoryListsLoad';
 import { projectRepositoryScopeLoad } from '../../repositories/projectRepositoryScopeLoad';
 import { buildReadIssueRepositoryResolver } from '../console/readOnlyTokenRotator';
@@ -1684,6 +1685,9 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   const rateLimitWriteQueue = createFileRateLimitWriteQueue(
     path.join(consoleActionStoreDir, 'rate-limit-write-queue.json'),
   );
+  setProjectSettingsReadCountFilePath(
+    path.join(consoleActionStoreDir, 'project-settings-read-counts.json'),
+  );
   const issueRepositoryByToken = new Map<string, IssueRepository>();
   issueRepositoryByToken.set(token, issueRepository);
   const buildIssueRepositoryForToken = (
@@ -1979,7 +1983,26 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
               ? null
               : { storyOptions: storyOptionsSnapshotOf(freshProject) };
           }
-          if (item.method === 'updateIssueCommentBody') {
+          if (
+            item.method === 'updateIssueCommentBody' ||
+            item.method === 'deleteAllCommentsByUrl'
+          ) {
+            const comments =
+              await repository.getIssueOrPullRequestComments(tokenKey);
+            const commentsChangedAt = comments.reduce<string | null>(
+              (latest, comment) => {
+                const changedAt = (
+                  comment.updatedAt ?? comment.createdAt
+                ).toISOString();
+                return latest === null || changedAt > latest
+                  ? changedAt
+                  : latest;
+              },
+              null,
+            );
+            if (item.method === 'deleteAllCommentsByUrl') {
+              return { commentsChangedAt };
+            }
             const comment = item.args[0];
             const commentId =
               typeof comment === 'object' &&
@@ -1987,12 +2010,13 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
               'commentId' in comment
                 ? comment.commentId
                 : null;
-            const comments =
-              await repository.getIssueOrPullRequestComments(tokenKey);
             const liveComment = comments.find(
               (candidate) => candidate.id === commentId,
             );
-            return { commentBody: liveComment?.body ?? null };
+            return {
+              commentBody: liveComment?.body ?? null,
+              commentsChangedAt,
+            };
           }
           if (item.method === 'updateStatus') {
             const project = item.args[0];

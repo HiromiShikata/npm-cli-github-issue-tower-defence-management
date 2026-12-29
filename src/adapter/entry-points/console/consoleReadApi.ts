@@ -21,12 +21,39 @@ export const ISSUE_TITLE_CACHE_TTL_MS = 300 * 1000;
 export const PULL_REQUEST_STATUS_CACHE_TTL_MS = 30 * 1000;
 
 const projectSettingsReadCountByUrl = new Map<string, number | null>();
+let projectSettingsReadCountFilePath: string | null = null;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export const setProjectSettingsReadCountFilePath = (
+  filePath: string | null,
+): void => {
+  projectSettingsReadCountFilePath = filePath;
+  projectSettingsReadCountByUrl.clear();
+  if (filePath === null) return;
+  try {
+    const values: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+    if (!isRecord(values)) return;
+    for (const [url, count] of Object.entries(values)) {
+      if (count === null || typeof count === 'number') {
+        projectSettingsReadCountByUrl.set(url, count);
+      }
+    }
+  } catch {}
+};
 
 export const recordProjectSettingsReadCount = (
   projectUrl: string,
   count: number | null,
 ): void => {
   projectSettingsReadCountByUrl.set(projectUrl, count);
+  if (projectSettingsReadCountFilePath !== null) {
+    mkdirSync(dirname(projectSettingsReadCountFilePath), { recursive: true });
+    writeFileSync(
+      projectSettingsReadCountFilePath,
+      JSON.stringify(Object.fromEntries(projectSettingsReadCountByUrl)),
+    );
+  }
 };
 
 export const projectSettingsReadCountOf = (
@@ -560,3 +587,5 @@ export const handleProjectReadmeConfig = async (
     return upstreamError(binding.project.url, error);
   }
 };
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';

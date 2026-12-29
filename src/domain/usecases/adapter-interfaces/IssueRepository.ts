@@ -54,6 +54,7 @@ export type IssueComment = {
   author: string;
   body: string;
   createdAt: Date;
+  updatedAt?: Date;
 };
 
 export type IssueCrossReferenceSource = {

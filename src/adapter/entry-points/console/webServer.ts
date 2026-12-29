@@ -2134,7 +2134,9 @@ const handleOperationApi = async (
       }
       try {
         const result = await handleCreateWorkflowIssue(
-          issueRepository,
+          (options.resolveIssueRepository ?? (() => issueRepository))(
+            `https://github.com/${typeof body.nameWithOwner === 'string' ? body.nameWithOwner : ''}/issues/0`,
+          ),
           body,
           options.isRepositoryConfigured ?? null,
         );

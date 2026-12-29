@@ -35,6 +35,7 @@ import { GraphqlRateLimitError } from '../../repositories/issue/throwIfGraphqlRa
 import {
   isQueuedRateLimitWriteError,
   isQueuedRateLimitWriteResult,
+  type RateLimitedConsoleRequest,
 } from '../../repositories/issue/rateLimitWriteQueue';
 import {
   extractProjectOwner,
@@ -82,6 +83,7 @@ import {
 import {
   runWithExpectedStatusName,
   runWithOwnerSeen,
+  SkippedWriteNotice,
 } from './consoleRateLimitWriteRouting';
 import { ConsoleAttachmentOutbox } from './consoleAttachmentOutbox';
 import type { ProjectSettingsWriteTarget } from './projectSettingsWriteTarget';
@@ -144,6 +146,7 @@ export type ConsoleOperationContext = {
     (() => Promise<ConsoleProjectBinding | null>) | null;
   workflowRepositoryNameWithOwner: string | null;
   listProjectBindings?: (() => Promise<ConsoleProjectBinding[]>) | null;
+  deferRateLimitedRequest?: (request: RateLimitedConsoleRequest) => void;
   resolveProjectSettingsRepository?: (
     project: Project,
   ) => ProjectSettingsWriteTarget;
@@ -824,9 +827,17 @@ const resolveFreshStoryOption = async (
     }
   | ConsoleOperationResponse
 > => {
-  const freshProject = requireFreshProjectWithStory(
-    await projectRepository.getProject(project.id),
-  );
+  let freshProject: ProjectWithStory | ConsoleOperationResponse;
+  try {
+    freshProject = requireFreshProjectWithStory(
+      await projectRepository.getProject(project.id),
+    );
+  } catch (error) {
+    if (!(error instanceof GitHubRateLimitError) || project.story === null) {
+      throw error;
+    }
+    freshProject = { ...project, story: project.story };
+  }
   if (isOperationResponse(freshProject)) {
     return freshProject;
   }
@@ -2854,12 +2865,48 @@ export const handleTriage = async (
 export const handleReview = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
-): Promise<ConsoleOperationResponse> =>
-  requireOperationResponse(
-    await runConsoleOperationOnce(context, body.actionId, (attemptContext) =>
-      handleReviewImpl(attemptContext, body),
-    ),
-  );
+): Promise<ConsoleOperationResponse> => {
+  try {
+    if (
+      context.deferRateLimitedRequest !== undefined &&
+      !isNonEmptyString(body.pjcode) &&
+      isNonEmptyString(body.prUrl)
+    ) {
+      try {
+        await context
+          .resolveIssueRepository(body.prUrl)
+          .getPullRequestDetail(body.prUrl);
+      } catch (error) {
+        if (error instanceof GitHubRateLimitError) {
+          context.deferRateLimitedRequest({
+            operation: 'review',
+            body,
+            rateLimitResetAt: error.rateLimitResetAt,
+          });
+          return { statusCode: 200, body: { ok: true, queued: true } };
+        }
+        throw error;
+      }
+    }
+    return requireOperationResponse(
+      await runConsoleOperationOnce(context, body.actionId, (attemptContext) =>
+        handleReviewImpl(attemptContext, body),
+      ),
+    );
+  } catch (error: unknown) {
+    if (
+      !(error instanceof GitHubRateLimitError) ||
+      context.deferRateLimitedRequest === undefined
+    )
+      throw error;
+    context.deferRateLimitedRequest({
+      operation: 'review',
+      body,
+      rateLimitResetAt: error.rateLimitResetAt,
+    });
+    return { statusCode: 200, body: { ok: true, queued: true } };
+  }
+};
 
 export const handleComment = async (
   context: ConsoleOperationContext,
@@ -3191,22 +3238,146 @@ export const handleActionStatus = async (
 export const handleCreateIssue = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
-): Promise<ConsoleOperationResponse> =>
-  requireOperationResponse(
-    await runConsoleOperationOnce(
-      {
-        ...context,
-        consoleDataOutputDir:
-          context.consoleActionStoreDir ?? context.consoleDataOutputDir,
+): Promise<ConsoleOperationResponse> => {
+  try {
+    if (
+      context.deferRateLimitedRequest !== undefined &&
+      !isNonEmptyString(body.nameWithOwner)
+    ) {
+      try {
+        await context
+          .resolveIssueRepository('https://github.com/unknown/unknown/issues/0')
+          .getAuthenticatedUserLogin();
+      } catch (error) {
+        if (error instanceof GitHubRateLimitError) {
+          context.deferRateLimitedRequest({
+            operation: 'create_issue',
+            body,
+            rateLimitResetAt: error.rateLimitResetAt,
+          });
+          return {
+            statusCode: 200,
+            body: {
+              ok: false,
+              error: error.message,
+              rateLimitResetAt: error.rateLimitResetAt,
+            },
+          };
+        }
+        throw error;
+      }
+    }
+    return requireOperationResponse(
+      await runConsoleOperationOnce(
+        {
+          ...context,
+          consoleDataOutputDir:
+            context.consoleActionStoreDir ?? context.consoleDataOutputDir,
+        },
+        body.actionId,
+        (attemptContext) =>
+          handleCreateIssueImpl(attemptContext, body, () =>
+            handleCreateIssue(context, body),
+          ),
+        { markDuplicate: false },
+      ),
+    );
+  } catch (error: unknown) {
+    if (
+      !(error instanceof GitHubRateLimitError) ||
+      context.deferRateLimitedRequest === undefined
+    )
+      throw error;
+    context.deferRateLimitedRequest({
+      operation: 'create_issue',
+      body,
+      rateLimitResetAt: error.rateLimitResetAt,
+    });
+    return {
+      statusCode: 200,
+      body: {
+        ok: false,
+        error: error.message,
+        rateLimitResetAt: error.rateLimitResetAt,
       },
-      body.actionId,
-      (attemptContext) =>
-        handleCreateIssueImpl(attemptContext, body, () =>
-          handleCreateIssue(context, body),
-        ),
-      { markDuplicate: false },
-    ),
-  );
+    };
+  }
+};
+
+export const createConsoleRequestReplayTarget = (
+  context: ConsoleOperationContext,
+): {
+  replayConsoleRequest: (operation: unknown, body: unknown) => Promise<void>;
+} => ({
+  replayConsoleRequest: async (operation, body) => {
+    if (typeof operation !== 'string' || !isRecord(body)) {
+      throw new Error('invalid queued console request');
+    }
+    const replayContext: ConsoleOperationContext = {
+      ...context,
+      deferRateLimitedRequest: undefined,
+    };
+    if (operation === 'create_issue') {
+      const response = await handleCreateIssue(replayContext, body);
+      if (
+        response.statusCode >= 400 ||
+        (isRecord(response.body) && response.body.ok === false)
+      ) {
+        throw new Error(operationErrorMessage(response.body));
+      }
+      return;
+    }
+    if (operation !== 'review')
+      throw new Error(`unknown queued console operation ${operation}`);
+    const action = body.action;
+    const prUrl = body.prUrl;
+    if (!isNonEmptyString(prUrl))
+      throw new Error('queued review has no pull request URL');
+    if (action === 'approve_and_merge' && !isNonEmptyString(body.headSha)) {
+      throw new SkippedWriteNotice({
+        issueUrl: prUrl,
+        text: `The approve_and_merge operation was not sent because it had no head SHA; owner's action time: ${typeof body.actionAt === 'string' ? body.actionAt : 'unknown'}.`,
+      });
+    }
+    const repository = replayContext.resolveIssueRepository(prUrl);
+    const detail = await repository.getPullRequestDetail(prUrl);
+    if (detail === null || detail === undefined) {
+      throw new SkippedWriteNotice({
+        issueUrl: prUrl,
+        text: `The ${String(action)} operation was not sent because the pull request no longer exists; owner's action time: ${typeof body.actionAt === 'string' ? body.actionAt : 'unknown'}.`,
+      });
+    }
+    if (isNonEmptyString(body.headSha) && detail.headSha !== body.headSha) {
+      throw new SkippedWriteNotice({
+        issueUrl: prUrl,
+        text: `The ${String(action)} operation was not sent because the pull request head changed; owner's action time: ${typeof body.actionAt === 'string' ? body.actionAt : 'unknown'}.`,
+      });
+    }
+    if (action === 'approve_and_merge') {
+      const status = await repository.getOpenPullRequest(prUrl);
+      if (status === null || status.isConflicted || !status.isPassedAllCiJob) {
+        throw new SkippedWriteNotice({
+          issueUrl: prUrl,
+          text: `The ${String(action)} operation was not sent because the pull request was not ready; owner's action time: ${typeof body.actionAt === 'string' ? body.actionAt : 'unknown'}.`,
+        });
+      }
+    }
+    const response = await handleReview(replayContext, {
+      ...body,
+      ...(typeof body.pjcode === 'string' ? {} : { pjcode: 'acme' }),
+    });
+    if (
+      response.statusCode >= 400 &&
+      !(
+        response.statusCode === 400 &&
+        isRecord(response.body) &&
+        typeof response.body.error === 'string' &&
+        response.body.error.startsWith('status option ')
+      )
+    )
+      throw new Error(operationErrorMessage(response.body));
+  },
+});
 
 const creationRequestOf = (
   body: Record<string, unknown>,
@@ -3545,6 +3716,17 @@ const handleCreateIssueImpl = async (
         [],
       );
       if (isQueuedRateLimitWriteResult(issueNumber)) {
+        context.deferRateLimitedRequest?.({
+          operation: 'create_issue',
+          body,
+          rateLimitResetAt: issueNumber.rateLimitResetAt ?? null,
+          replacesQueueEntryId: issueNumber.queueEntryId,
+        });
+        issueNumber.replaceWithConsoleRequest?.(
+          'create_issue',
+          body,
+          issueNumber.rateLimitResetAt ?? null,
+        );
         return {
           kind: 'rateLimited',
           error: issueNumber.error ?? 'GitHub API rate limit exceeded',
@@ -3556,6 +3738,7 @@ const handleCreateIssueImpl = async (
         url: `https://github.com/${nameWithOwner}/issues/${issueNumber}`,
       };
     } catch (error) {
+      if (error instanceof GitHubRateLimitError) throw error;
       const errorMessage =
         error instanceof Error ? error.message : String(error);
       console.error('[handleCreateIssue] issue creation failed:', error);
@@ -4895,12 +5078,23 @@ export const handleDeleteAllComments = async (
     return repositoryFailure;
   }
   const issueRepository = context.resolveIssueRepository(issueUrl);
-  const comments =
-    (await issueRepository.getIssueOrPullRequestComments(issueUrl)) ?? [];
-  await runWithOwnerSeen(
-    { commentIds: comments.map((comment) => comment.id) },
-    () => issueRepository.deleteAllCommentsByUrl(issueUrl),
-  );
+  try {
+    const comments =
+      (await issueRepository.getIssueOrPullRequestComments(issueUrl)) ?? [];
+    const deleteResult = await runWithOwnerSeen(
+      { commentIds: comments.map((comment) => comment.id) },
+      () => issueRepository.deleteAllCommentsByUrl(issueUrl),
+    );
+    if (isQueuedRateLimitWriteResult(deleteResult)) {
+      return { statusCode: 200, body: { ok: true, queued: true } };
+    }
+  } catch (error) {
+    if (!(error instanceof GitHubRateLimitError)) throw error;
+    const deleteResult = await issueRepository.deleteAllCommentsByUrl(issueUrl);
+    if (isQueuedRateLimitWriteResult(deleteResult)) {
+      return { statusCode: 200, body: { ok: true, queued: true } };
+    }
+  }
   return ok();
 };
 
@@ -5204,10 +5398,15 @@ export const handleIssueCommentBodyUpdate = async (
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
-  const seenCommentBody =
-    (await issueRepository.getIssueOrPullRequestComments(issueUrl)).find(
-      (comment) => comment.id === commentId,
-    )?.body ?? null;
+  let seenCommentBody: string | null = null;
+  try {
+    seenCommentBody =
+      (await issueRepository.getIssueOrPullRequestComments(issueUrl)).find(
+        (comment) => comment.id === commentId,
+      )?.body ?? null;
+  } catch (error) {
+    if (!(error instanceof GitHubRateLimitError)) throw error;
+  }
   let resolution =
     context.attachmentOutbox === undefined
       ? { pending: false, text: newBody }
@@ -5217,12 +5416,17 @@ export const handleIssueCommentBodyUpdate = async (
       await context.attachmentOutbox.resolveTextAfterUploads(newBody, 1_000);
     if (!boundedResolution.pending) resolution = boundedResolution;
   }
-  await runWithOwnerSeen({ commentBody: seenCommentBody }, () =>
-    issueRepository.updateIssueCommentBody(
-      { org: issue.org, repo: issue.repo, commentId },
-      resolution.text,
-    ),
+  const updateResult = await runWithOwnerSeen(
+    { commentBody: seenCommentBody },
+    () =>
+      issueRepository.updateIssueCommentBody(
+        { org: issue.org, repo: issue.repo, commentId },
+        resolution.text,
+      ),
   );
+  if (isQueuedRateLimitWriteResult(updateResult)) {
+    return { statusCode: 200, body: { ok: true, queued: true } };
+  }
   if (resolution.pending && context.attachmentOutbox !== undefined) {
     void context.attachmentOutbox
       .resolveTextAfterUploads(newBody)

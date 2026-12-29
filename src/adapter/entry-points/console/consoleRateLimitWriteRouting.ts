@@ -85,6 +85,7 @@ type LiveIssueFields = {
   commentBody?: string | null;
   storyOptions?: string[] | null;
   maxPreparingIssuesCount?: number | null;
+  commentsChangedAt?: string | null;
 };
 
 export type ReplayField = Exclude<
@@ -411,6 +412,24 @@ export const createLiveIssueReplayGuard =
     params: LiveIssueReplayGuardParams,
   ): ((item: RateLimitQueuedWrite) => Promise<boolean>) =>
   async (item) => {
+    if (
+      item.method === 'updateIssueCommentBody' ||
+      item.method === 'deleteAllCommentsByUrl'
+    ) {
+      const live = await params.readLiveIssue(item.tokenKey, item);
+      const changedAt = live?.commentsChangedAt ?? null;
+      if (
+        changedAt === null ||
+        new Date(changedAt).getTime() <= new Date(item.enqueuedAt).getTime()
+      ) {
+        return true;
+      }
+      throw await skippedWriteNoticeOf(
+        params,
+        item,
+        `The ${item.method} write queued because of the GitHub rate limit was not sent because comments changed after the owner's action. Intended: ${JSON.stringify(item.args)}; owner's action time: ${item.enqueuedAt}.`,
+      );
+    }
     const multipleFields = replayFieldsOfMethod[item.method];
     if (multipleFields !== undefined) {
       return guardMultipleFields(params, item, multipleFields);
@@ -517,10 +536,17 @@ export const createQueuedWriteTargetResolver =
     ) => object | undefined;
     projectMethodNames: readonly string[];
     repositoryMethodNames: readonly string[];
+    resolveConsoleRequestTarget?: () => object;
   }): ((
     tokenKey: string,
   ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined) =>
   (tokenKey) => {
+    if (tokenKey === 'console-request') {
+      const target = params.resolveConsoleRequestTarget?.();
+      return target === undefined
+        ? undefined
+        : resolveQueuedWriteMethods(target, ['replayConsoleRequest']);
+    }
     const route = routeQueuedWriteTokenKey(tokenKey);
     if (route === null) return undefined;
     if (route.kind === 'project') {
