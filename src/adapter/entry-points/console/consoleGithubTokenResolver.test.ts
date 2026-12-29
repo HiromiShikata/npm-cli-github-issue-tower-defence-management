@@ -1,5 +1,6 @@
 import {
   createConsoleGithubTokenResolver,
+  createConsoleGithubTokenCandidatesResolver,
   createConsoleGithubTokenResolverByProjectUrl,
   createConsoleGithubTokenResolverByItemUrl,
   createConsoleIssueRepositoryResolver,
@@ -326,6 +327,29 @@ describe('createConsoleGithubTokenResolver', () => {
         token: ownTokenCase.expectedToken,
       })),
     );
+  });
+
+  it('returns distinct write-token candidates for one owner in project order', () => {
+    const resolveCandidates = createConsoleGithubTokenCandidatesResolver(
+      'default-token',
+      {
+        first: 'https://github.com/orgs/acme-labs/projects/1',
+        second: 'https://github.com/orgs/acme-labs/projects/2',
+        other: 'https://github.com/orgs/other-owner/projects/3',
+      },
+      {
+        first: 'token-first',
+        second: 'token-second',
+        other: 'token-other',
+      },
+    );
+
+    expect(resolveCandidates('acme-labs')).toEqual([
+      'token-first',
+      'token-second',
+    ]);
+    expect(resolveCandidates('other-owner')).toEqual(['token-other']);
+    expect(resolveCandidates('unconfigured-owner')).toEqual(['default-token']);
   });
 });
 

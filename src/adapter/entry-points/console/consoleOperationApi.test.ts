@@ -6754,11 +6754,7 @@ describe('consoleOperationApi', () => {
         body: 'ok',
       });
       expect(response.statusCode).toBe(200);
-      expect(response.body).toEqual({
-        ok: false,
-        error: 'HTTP 403 GitHub API rate limit exceeded',
-        rateLimitResetAt: '2026-09-05T15:20:00.000Z',
-      });
+      expect(response.body).toEqual({ ok: true, queued: true });
       jest.restoreAllMocks();
     });
 
