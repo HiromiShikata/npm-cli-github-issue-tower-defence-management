@@ -134,6 +134,7 @@ describe('ProjectItemDetailView', () => {
       name: 'two https images from another host, shown as links',
       body: '![a](https://example.com/a.png) and ![b](https://example.com/b.png)',
       paragraphText: 'a and b',
+      images: [],
       links: [
         { text: 'a', href: 'https://example.com/a.png' },
         { text: 'b', href: 'https://example.com/b.png' },
