@@ -155,41 +155,42 @@ export const isPullRequestWorkflowTriggered = (
     return true;
   }
   const trigger = workflowDocument.on;
-  let triggerConfiguration: unknown;
+  let triggerConfigurations: unknown[];
   if (typeof trigger === 'string') {
     if (!pullRequestTriggerNames.has(trigger)) return false;
-    triggerConfiguration = {};
+    triggerConfigurations = [{}];
   } else if (Array.isArray(trigger)) {
     if (!trigger.every((name) => typeof name === 'string')) return true;
     if (!trigger.some((name) => pullRequestTriggerNames.has(name)))
       return false;
-    triggerConfiguration = {};
+    triggerConfigurations = [{}];
   } else if (isRecord(trigger)) {
-    const triggerName = [...pullRequestTriggerNames].find((name) =>
-      Object.hasOwn(trigger, name),
-    );
-    if (!triggerName) return false;
-    triggerConfiguration = trigger[triggerName] ?? {};
+    triggerConfigurations = [...pullRequestTriggerNames]
+      .filter((name) => Object.hasOwn(trigger, name))
+      .map((name) => trigger[name] ?? {});
+    if (triggerConfigurations.length === 0) return false;
   } else {
     return true;
   }
-  if (!isRecord(triggerConfiguration)) return true;
-  try {
-    if (!matchesBranchFilter(input.baseBranch, triggerConfiguration))
-      return false;
-    const types = triggerConfiguration.types;
-    if (types !== undefined) {
-      if (
-        !Array.isArray(types) ||
-        !types.every((type) => typeof type === 'string')
-      )
-        return true;
-      if (!types.some((type) => defaultPullRequestTypes.has(type)))
+  return triggerConfigurations.some((triggerConfiguration) => {
+    if (!isRecord(triggerConfiguration)) return true;
+    try {
+      if (!matchesBranchFilter(input.baseBranch, triggerConfiguration))
         return false;
+      const types = triggerConfiguration.types;
+      if (types !== undefined) {
+        if (
+          !Array.isArray(types) ||
+          !types.every((type) => typeof type === 'string')
+        )
+          return true;
+        if (!types.some((type) => defaultPullRequestTypes.has(type)))
+          return false;
+      }
+      if (input.changedFiles === null) return true;
+      return matchesPathFilter(input.changedFiles, triggerConfiguration);
+    } catch {
+      return true;
     }
-    if (input.changedFiles === null) return true;
-    return matchesPathFilter(input.changedFiles, triggerConfiguration);
-  } catch {
-    return true;
-  }
+  });
 };
