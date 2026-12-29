@@ -242,7 +242,8 @@ const mockFetchRoutes = (routes: FetchRoutes) =>
           return toResponse({ workflows: [] });
         if (url.includes('/contents/.github/workflows'))
           return new Response('Not Found', { status: 404 });
-        if (url.includes('/contents')) return toResponse([]);
+        if (url.includes('/contents'))
+          return toResponse([{ name: 'README.md', type: 'file' }]);
         throw new Error(`Unexpected fetch URL: ${url}`);
       },
     );
