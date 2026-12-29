@@ -1,0 +1,36 @@
+name: tmp-console-prefetch-measure
+on:
+  push:
+    branches:
+      - fix/console-prefetch-scan-yield
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [branch, main]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 26.15.0
+          cache: npm
+      - name: Use main sources with the branch measurement spec
+        if: ${{ matrix.target == 'main' }}
+        run: |
+          git checkout origin/main
+          git checkout "$GITHUB_SHA" -- src/adapter/entry-points/console/ui/e2e/consolePrefetchScanLatency.spec.ts src/adapter/entry-points/console/ui/e2e/consoleTestHarness.ts
+          git log -1 --format=%H
+      - run: npm ci
+      - run: npm run build:console-ui
+      - run: node scripts/copyConsoleUiDist.mjs
+      - run: bash scripts/ensureUbuntuAptArchiveSource.sh
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts consolePrefetchScanLatency --repeat-each=3 --workers=1 --retries=0 --reporter=list
