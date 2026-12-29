@@ -5,9 +5,24 @@ import path from 'node:path';
 import YAML from 'yaml';
 import { loadConfigFile, mergeConfigs, program } from './index';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { Project } from '../../../domain/entities/Project';
 
 const issueUrl = 'https://github.com/example/repo/issues/1';
 const realFetch = global.fetch;
+const project: Project = {
+  id: 'project',
+  url: 'https://github.com/example/projects/1',
+  databaseId: 1,
+  name: 'Example project',
+  status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+  nextActionDate: null,
+  nextActionHour: null,
+  story: null,
+  remainingEstimationMinutes: null,
+  dependedIssueUrlSeparatedByComma: null,
+  completionDate50PercentConfidence: null,
+  agent: null,
+};
 
 const updateStatus = async (issueRepository: {
   updateStatus: IssueRepository['updateStatus'];
@@ -65,10 +80,7 @@ jest.mock(
 jest.mock('../../repositories/GraphqlProjectRepository', () => ({
   GraphqlProjectRepository: jest.fn().mockImplementation(() => ({
     findProjectIdByUrl: jest.fn().mockResolvedValue('project'),
-    getProject: jest.fn().mockResolvedValue({
-      id: 'project',
-      status: { fieldId: 'status-field', statuses: [] },
-    }),
+    getProject: jest.fn().mockResolvedValue(project),
   })),
 }));
 jest.mock('../../repositories/issue/ApiV3IssueRepository', () => ({
