@@ -131,6 +131,18 @@ const passUndoWindow = async (): Promise<void> => {
   await settle();
 };
 
+const advanceInSteps = async (
+  durationMs: number,
+  stepMs: number = MAX_UNSENT_RECHECK_MS,
+): Promise<void> => {
+  for (let elapsedMs = 0; elapsedMs < durationMs; elapsedMs += stepMs) {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(Math.min(stepMs, durationMs - elapsedMs));
+    });
+    await settle();
+  }
+};
+
 const enqueue = (
   queue: ConsoleActionQueue,
   payload: ConsoleOfflineQueuedAction,
@@ -171,10 +183,7 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
     act(() => {
       result.current.reportOffline();
     });
-    await act(async () => {
-      jest.advanceTimersByTime(2 * 60 * MINUTE_MS);
-    });
-    await settle();
+    await advanceInSteps(2 * 60 * MINUTE_MS);
 
     expect(probes.length).toBeGreaterThan(200);
     expect(
@@ -193,10 +202,7 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
       result.current.reportNetworkUnavailable();
     });
     await settle();
-    await act(async () => {
-      jest.advanceTimersByTime(MINUTE_MS + 1);
-    });
-    await settle();
+    await advanceInSteps(MINUTE_MS + 1);
     const probeCountBeforePress = probes.length;
     const pressedAt = Date.now();
     const payload = makePayload('pressed-during-backoff', 'Pressed during backoff');
@@ -204,20 +210,23 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
       await fetch(OPERATION_PATH, { body: JSON.stringify(payload.requestBody) });
     });
     await passUndoWindow();
-    await act(async () => {
-      jest.advanceTimersByTime(MAX_UNSENT_RECHECK_MS);
-    });
-    await settle();
+    await advanceInSteps(10 * MINUTE_MS);
 
-    expect(probes.length).toBeGreaterThan(probeCountBeforePress);
-    expect(probes.some((at) => at >= pressedAt && at - pressedAt <= MAX_UNSENT_RECHECK_MS)).toBe(true);
+    const probesAfterPress = probes.filter((at) => at >= pressedAt);
+    expect(probesAfterPress.length).toBeGreaterThan(probeCountBeforePress);
+    expect(probesAfterPress[0] - pressedAt).toBeLessThanOrEqual(MAX_UNSENT_RECHECK_MS);
+    expect(
+      probesAfterPress
+        .slice(1)
+        .every((at, index) => at - probesAfterPress[index] <= MAX_UNSENT_RECHECK_MS),
+    ).toBe(true);
   });
 
-  it('replays persisted operations in press order exactly once after reconnecting, including a reload while offline', async () => {
+  it('replays unsent operations in press order after reconnecting without a reload', async () => {
     let reachable = false;
     const { submits } = installFetch(() => reachable);
-    const first = makePayload('first-after-reload', 'First after reload');
-    const second = makePayload('second-after-reload', 'Second after reload');
+    const first = makePayload('first-after-outage', 'First after outage');
+    const second = makePayload('second-after-outage', 'Second after outage');
     const firstCommit = async (): Promise<void> => {
       const responseValue = await fetch(OPERATION_PATH, {
         body: JSON.stringify(first.requestBody),
@@ -230,12 +239,59 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
       });
       if (!responseValue.ok) throw new Error('submit failed');
     };
-    const firstMount = renderHook(() => useConsoleActionQueue());
+    const mount = renderHook(() => useConsoleActionQueue());
 
-    enqueue(firstMount.result.current, first, firstCommit);
-    enqueue(firstMount.result.current, second, secondCommit);
+    act(() => {
+      mount.result.current.reportNetworkUnavailable();
+    });
+    await settle();
+
+    enqueue(mount.result.current, first, firstCommit);
+    enqueue(mount.result.current, second, secondCommit);
     await passUndoWindow();
     expect(await durableSubmitQueueStore.listActions()).toHaveLength(2);
+    await advanceInSteps(10 * MINUTE_MS);
+
+    reachable = true;
+    await advanceInSteps(MAX_UNSENT_RECHECK_MS);
+
+    expect(submits.map(({ actionId }) => actionId)).toEqual([
+      first.actionId,
+      second.actionId,
+    ]);
+    expect(submits).toHaveLength(2);
+    expect(submits.map(({ body }) => body)).toEqual([
+      first.requestBody,
+      second.requestBody,
+    ]);
+    expect(mount.result.current.consoleQueuedSubmits).toEqual([]);
+    expect(mount.result.current.consoleFailedSubmits).toEqual([]);
+    expect(await durableSubmitQueueStore.listActions()).toEqual([]);
+    mount.unmount();
+  });
+
+  it('replays persisted operations after a reload while offline and later reconnecting', async () => {
+    let reachable = false;
+    const { submits } = installFetch(() => reachable);
+    const first = makePayload('first-after-reload', 'First after reload');
+    const second = makePayload('second-after-reload', 'Second after reload');
+    const commit = (payload: ConsoleOfflineQueuedAction) => async (): Promise<void> => {
+      const responseValue = await fetch(OPERATION_PATH, {
+        body: JSON.stringify(payload.requestBody),
+      });
+      if (!responseValue.ok) throw new Error('submit failed');
+    };
+    const firstMount = renderHook(() => useConsoleActionQueue());
+
+    act(() => {
+      firstMount.result.current.reportNetworkUnavailable();
+    });
+    await settle();
+    enqueue(firstMount.result.current, first, commit(first));
+    enqueue(firstMount.result.current, second, commit(second));
+    await passUndoWindow();
+    expect(await durableSubmitQueueStore.listActions()).toHaveLength(2);
+    await advanceInSteps(10 * MINUTE_MS);
     firstMount.unmount();
 
     const offlineReload = renderHook(() => useConsoleActionQueue());
@@ -245,10 +301,7 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
 
     reachable = true;
     const onlineReload = renderHook(() => useConsoleActionQueue());
-    await act(async () => {
-      jest.advanceTimersByTime(MAX_UNSENT_RECHECK_MS);
-    });
-    await settle();
+    await advanceInSteps(MAX_UNSENT_RECHECK_MS);
 
     expect(submits.map(({ actionId }) => actionId)).toEqual([
       first.actionId,
