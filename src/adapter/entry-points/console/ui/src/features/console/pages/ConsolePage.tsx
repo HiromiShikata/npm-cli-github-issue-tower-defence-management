@@ -1964,6 +1964,9 @@ export const ConsolePage = () => {
             : undefined,
         advance: () => {
           input.onAdvance?.();
+          if (committedNavigationPositionRef.current.pjcode !== pjcode) {
+            return;
+          }
           if (!input.skipAdvance && actionAdvances(input.kind, activeTab)) {
             const nextKey = advanceToNext(actedKey);
             if (dependedIssueSubmission !== null) {
