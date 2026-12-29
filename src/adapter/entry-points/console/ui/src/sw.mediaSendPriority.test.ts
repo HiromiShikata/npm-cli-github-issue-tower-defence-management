@@ -113,20 +113,20 @@ const dispatch = (
 };
 
 describe('service worker media send priority', () => {
-  it('starts no more than four media network fetches and starts the next after a body is consumed', async () => {
+  it('starts no more than five media network fetches and starts the next after a body is consumed', async () => {
     const harness = createHarness();
-    const controls = Array.from({ length: 5 }, controlledResponse);
+    const controls = Array.from({ length: 6 }, controlledResponse);
     const pending = [...controls];
     harness.fetchMock.mockImplementation(() =>
       Promise.resolve(pending.shift()?.response as Response),
     );
 
-    const events = Array.from({ length: 5 }, (_, index) =>
+    const events = Array.from({ length: 6 }, (_, index) =>
       dispatch(harness, requestFor('/api/media', `prefetch-${index}`)),
     );
     await macrotask();
 
-    expect(harness.fetchMock).toHaveBeenCalledTimes(4);
+    expect(harness.fetchMock).toHaveBeenCalledTimes(5);
     controls[0]?.close();
     const firstResponse = (await events[0]?.respondWith.mock
       .calls[0]?.[0]) as Response;
@@ -134,10 +134,42 @@ describe('service worker media send priority', () => {
     await firstBody?.read();
     await firstBody?.read();
     await macrotask();
-    expect(harness.fetchMock).toHaveBeenCalledTimes(5);
+    expect(harness.fetchMock).toHaveBeenCalledTimes(6);
   });
 
-  it('starts a queued prefetch before an unmarked media request', async () => {
+  it('starts an unmarked media request before a queued prefetch', async () => {
+    const harness = createHarness();
+    const bodies = Array.from({ length: 7 }, controlledResponse);
+    const pending = [...bodies];
+    harness.fetchMock.mockImplementation(() =>
+      Promise.resolve(pending.shift()?.response as Response),
+    );
+
+    for (let index = 0; index < 5; index += 1) {
+      dispatch(harness, requestFor('/api/img', `prefetch-${index}`));
+    }
+    dispatch(harness, requestFor('/api/img', 'prefetch-queued'));
+    dispatch(harness, requestFor('/api/img'));
+    await macrotask();
+    expect(harness.fetchMock).toHaveBeenCalledTimes(5);
+    bodies[0]?.close();
+    await macrotask();
+
+    expect(harness.fetchMock).toHaveBeenCalledTimes(6);
+    const foregroundRequest = harness.fetchMock.mock.calls[5]?.[0];
+    expect(foregroundRequest).toMatchObject({
+      url: expect.stringContaining('/api/img'),
+    });
+    expect(foregroundRequest?.headers.get('x-console-prefetch-id')).toBeNull();
+    bodies[5]?.close();
+    await macrotask();
+    expect(harness.fetchMock).toHaveBeenCalledTimes(7);
+    expect(
+      harness.fetchMock.mock.calls[6]?.[0].headers.get('x-console-prefetch-id'),
+    ).toBe('prefetch-queued');
+  });
+
+  it('starts a queued prefetch in the next free slot after unmarked media requests', async () => {
     const harness = createHarness();
     const bodies = Array.from({ length: 6 }, controlledResponse);
     const pending = [...bodies];
@@ -145,39 +177,13 @@ describe('service worker media send priority', () => {
       Promise.resolve(pending.shift()?.response as Response),
     );
 
-    for (let index = 0; index < 4; index += 1) {
-      dispatch(harness, requestFor('/api/img', `prefetch-${index}`));
-    }
-    dispatch(harness, requestFor('/api/img', 'prefetch-queued'));
-    dispatch(harness, requestFor('/api/img'));
-    await macrotask();
-    bodies[0]?.close();
-    await macrotask();
-
-    const foregroundRequest = harness.fetchMock.mock.calls[4]?.[0];
-    expect(foregroundRequest).toMatchObject({
-      url: expect.stringContaining('/api/img'),
-    });
-    expect(foregroundRequest?.headers.get('x-console-prefetch-id')).toBe(
-      'prefetch-queued',
-    );
-  });
-
-  it('starts a queued prefetch in the next free slot after unmarked media requests', async () => {
-    const harness = createHarness();
-    const bodies = Array.from({ length: 5 }, controlledResponse);
-    const pending = [...bodies];
-    harness.fetchMock.mockImplementation(() =>
-      Promise.resolve(pending.shift()?.response as Response),
-    );
-
-    const events = Array.from({ length: 4 }, () =>
+    const events = Array.from({ length: 5 }, () =>
       dispatch(harness, requestFor('/api/img')),
     );
     dispatch(harness, requestFor('/api/img', 'prefetch-queued'));
     await macrotask();
 
-    expect(harness.fetchMock).toHaveBeenCalledTimes(4);
+    expect(harness.fetchMock).toHaveBeenCalledTimes(5);
     bodies[0]?.close();
     const response = (await events[0]?.respondWith.mock
       .calls[0]?.[0]) as Response;
@@ -186,19 +192,19 @@ describe('service worker media send priority', () => {
     await reader?.read();
     await macrotask();
 
-    expect(harness.fetchMock).toHaveBeenCalledTimes(5);
+    expect(harness.fetchMock).toHaveBeenCalledTimes(6);
     expect(
-      harness.fetchMock.mock.calls[4]?.[0].headers.get('x-console-prefetch-id'),
+      harness.fetchMock.mock.calls[5]?.[0].headers.get('x-console-prefetch-id'),
     ).toBe('prefetch-queued');
   });
 
   it('rejects a queued prefetch when its abort message arrives', async () => {
     const harness = createHarness();
-    const bodies = Array.from({ length: 4 }, controlledResponse);
+    const bodies = Array.from({ length: 5 }, controlledResponse);
     harness.fetchMock.mockImplementation(() =>
       Promise.resolve(bodies.shift()?.response as Response),
     );
-    for (let index = 0; index < 4; index += 1) {
+    for (let index = 0; index < 5; index += 1) {
       dispatch(harness, requestFor('/api/media', `prefetch-${index}`));
     }
     const queued = dispatch(harness, requestFor('/api/media', 'queued'));
@@ -213,7 +219,7 @@ describe('service worker media send priority', () => {
     });
 
     await rejection;
-    expect(harness.fetchMock).toHaveBeenCalledTimes(4);
+    expect(harness.fetchMock).toHaveBeenCalledTimes(5);
   });
 
   it('starts the network timeout at the start of an admitted request', async () => {
@@ -236,12 +242,11 @@ describe('service worker media send priority', () => {
       }
 
       await jest.advanceTimersByTimeAsync(19_999);
-      expect(signals).toHaveLength(4);
+      expect(signals).toHaveLength(5);
       expect(signals.every((signal) => !signal.aborted)).toBe(true);
       await jest.advanceTimersByTimeAsync(1);
-      expect(signals.slice(0, 4).every((signal) => signal.aborted)).toBe(true);
+      expect(signals.every((signal) => signal.aborted)).toBe(true);
       expect(signals).toHaveLength(5);
-      expect(signals[4]?.aborted).toBe(false);
     } finally {
       jest.useRealTimers();
     }
