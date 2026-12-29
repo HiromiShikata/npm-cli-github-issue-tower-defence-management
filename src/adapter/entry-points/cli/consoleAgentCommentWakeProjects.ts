@@ -1,6 +1,7 @@
 import fs from 'fs';
 import YAML from 'yaml';
 import { isRecord } from '../../../domain/usecases/isRecord';
+import { resolveAllowedIssueAuthors } from '../../../domain/usecases/resolveAllowedIssueAuthors';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
 import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueRepository';
 import { GraphqlProjectItemRepository } from '../../repositories/issue/GraphqlProjectItemRepository';
@@ -14,33 +15,39 @@ import { projectCacheDirectory } from '../../repositories/localStorageCacheDirec
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import { SystemDateRepository } from '../../repositories/SystemDateRepository';
 import { ConsoleAgentCommentWakeProject } from '../handlers/consoleAgentCommentWake';
+import { normalizeAllowedIssueAuthors } from '../handlers/normalizeAllowedIssueAuthors';
 import { consoleListsProjectConfigPath } from './consoleListsProjectSettings';
-import { loadConfigFile } from './projectConfig';
 
 type WakeProjectSettings =
-  { kind: 'disabled' } | { kind: 'enabled'; allowedIssueAuthors: string[] };
+  | { kind: 'disabled' }
+  | { kind: 'enabled'; allowedIssueAuthors: string[] | null };
 
 const wakeProjectSettingsRead = (
   configFilePath: string,
 ): WakeProjectSettings => {
-  const parsed: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf-8'));
-  if (isRecord(parsed) && parsed.disabled) return { kind: 'disabled' };
-  const allowedIssueAuthors = (
-    loadConfigFile(configFilePath).allowedIssueAuthors ?? ''
-  )
-    .split(',')
-    .map((author) => author.trim())
-    .filter(Boolean);
-  if (allowedIssueAuthors.length === 0)
-    throw new Error(`allowedIssueAuthors is not set in ${configFilePath}`);
-  return { kind: 'enabled', allowedIssueAuthors };
+  const parsed: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf-8'), {
+    prettyErrors: false,
+  });
+  if (!isRecord(parsed))
+    throw new Error(`configuration is not a mapping in ${configFilePath}`);
+  if (parsed.disabled) return { kind: 'disabled' };
+  const { startPreparation } = parsed;
+  return {
+    kind: 'enabled',
+    allowedIssueAuthors: resolveAllowedIssueAuthors({
+      topLevel: normalizeAllowedIssueAuthors(parsed.allowedIssueAuthors),
+      startPreparation: isRecord(startPreparation)
+        ? normalizeAllowedIssueAuthors(startPreparation.allowedIssueAuthors)
+        : null,
+    }),
+  };
 };
 
 const wakeProjectBuild = (params: {
   projectName: string;
   projectUrl: string;
   token: string;
-  allowedIssueAuthors: string[];
+  allowedIssueAuthors: string[] | null;
   localStorageRepository: LocalStorageRepository;
   logError: (message: string) => void;
 }): ConsoleAgentCommentWakeProject => {

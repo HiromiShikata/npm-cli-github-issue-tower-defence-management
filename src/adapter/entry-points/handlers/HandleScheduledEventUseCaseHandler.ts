@@ -1,4 +1,5 @@
 import YAML from 'yaml';
+import { normalizeAllowedIssueAuthors } from './normalizeAllowedIssueAuthors';
 import {
   queryToAddProjectExcludedAuthorsParse,
   queryToAddProjectExcludedRepositoriesParse,
@@ -455,21 +456,6 @@ export class HandleScheduledEventUseCaseHandler {
       );
       return match ? match[1] : null;
     })();
-
-    const normalizeAllowedIssueAuthors = (
-      value: string | string[] | null | undefined,
-    ): string[] | null => {
-      if (value === null || value === undefined) {
-        return null;
-      }
-      if (Array.isArray(value)) {
-        return value;
-      }
-      return value
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-    };
 
     const mergedInput = {
       ...input,
