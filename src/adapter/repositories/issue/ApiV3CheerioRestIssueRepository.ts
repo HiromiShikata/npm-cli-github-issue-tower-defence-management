@@ -4100,17 +4100,7 @@ export class ApiV3CheerioRestIssueRepository
     const ciContexts: CommitCiContextsRead = slimPullRequest.headRefOid
       ? await this.getCommitCiContexts(owner, repo, slimPullRequest.headRefOid)
       : { contexts: [], isReadComplete: false };
-    const isCiAbsentFromRepository = slimPullRequest.headRefOid
-      ? await this.isCiAbsentFromRepository(
-          owner,
-          repo,
-          this.parseIssueUrl(slimPullRequest.url).issueNumber,
-          slimPullRequest.baseRefName ?? '',
-          slimPullRequest.headRefOid,
-          requiredChecks,
-          ciContexts,
-        )
-      : false;
+    const isCiAbsentFromRepository = false;
     return this.computePrStatus(
       slimPullRequest.url,
       slimPullRequest.headRefName,
