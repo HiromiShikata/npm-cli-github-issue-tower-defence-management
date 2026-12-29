@@ -1,3 +1,5 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type {
   IssueComment,
   IssueCrossReference,
@@ -39,7 +41,18 @@ export const setProjectSettingsReadCountFilePath = (
         projectSettingsReadCountByUrl.set(url, count);
       }
     }
-  } catch {}
+  } catch (error) {
+    if (!(
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'ENOENT'
+    )) {
+      console.error(
+        '[console-read] project settings read count load failed:',
+        error,
+      );
+    }
+  }
 };
 
 export const recordProjectSettingsReadCount = (
@@ -48,11 +61,18 @@ export const recordProjectSettingsReadCount = (
 ): void => {
   projectSettingsReadCountByUrl.set(projectUrl, count);
   if (projectSettingsReadCountFilePath !== null) {
-    mkdirSync(dirname(projectSettingsReadCountFilePath), { recursive: true });
-    writeFileSync(
-      projectSettingsReadCountFilePath,
-      JSON.stringify(Object.fromEntries(projectSettingsReadCountByUrl)),
-    );
+    try {
+      mkdirSync(dirname(projectSettingsReadCountFilePath), { recursive: true });
+      writeFileSync(
+        projectSettingsReadCountFilePath,
+        JSON.stringify(Object.fromEntries(projectSettingsReadCountByUrl)),
+      );
+    } catch (error) {
+      console.error(
+        '[console-read] project settings read count save failed:',
+        error,
+      );
+    }
   }
 };
 
@@ -587,5 +607,3 @@ export const handleProjectReadmeConfig = async (
     return upstreamError(binding.project.url, error);
   }
 };
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
