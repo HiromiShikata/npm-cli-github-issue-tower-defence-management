@@ -92,8 +92,9 @@ describe('prefetchAttachmentVideos resumes an interrupted download', () => {
 
   it('continues from the received bytes with a Range request and stores the whole video', async () => {
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
-    const mediaRequests: Array<{ headers: Record<string, string> | undefined }> =
-      [];
+    const mediaRequests: Array<{
+      headers: Record<string, string> | undefined;
+    }> = [];
     let firstAttemptHeld: () => void = () => undefined;
     const firstAttemptReachedHold = new Promise<void>((resolve) => {
       firstAttemptHeld = resolve;
@@ -161,7 +162,9 @@ describe('prefetchAttachmentVideos resumes an interrupted download', () => {
       storedMediaCacheKeyOf(buildAttachmentMediaUrl(videoSource, itemUrl)),
     );
     expect(stored[0].contentType).toBe('video/mp4');
-    expect(concatenate(stored[0].chunks)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(concatenate(stored[0].chunks)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
   });
 
   it('stores nothing when the video arrived in one response, which the service worker already keeps', async () => {
@@ -191,7 +194,9 @@ describe('prefetchAttachmentVideos resumes an interrupted download', () => {
 
   it('drops the partial data and stores nothing when the resumed range starts at another byte', async () => {
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     let attempts = 0;
     let firstAttemptHeld: () => void = () => undefined;
     const firstAttemptReachedHold = new Promise<void>((resolve) => {
@@ -253,7 +258,9 @@ describe('prefetchAttachmentVideos resumes an interrupted download', () => {
   });
   it('stores nothing when the resumed body ends before the announced video size', async () => {
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     let attempts = 0;
     let firstAttemptHeld: () => void = () => undefined;
     const firstAttemptReachedHold = new Promise<void>((resolve) => {

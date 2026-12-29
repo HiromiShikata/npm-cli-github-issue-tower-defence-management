@@ -465,9 +465,7 @@ export const prefetchUpdatedItems = (
     }
   }
   sharedConsoleImagePrefetcher.setPreferredItemUrls(
-    Array.from(
-      new Set([...awaitingOwnerItemUrls(stored), ...updatedItemUrls]),
-    ),
+    Array.from(new Set([...awaitingOwnerItemUrls(stored), ...updatedItemUrls])),
   );
 };
 

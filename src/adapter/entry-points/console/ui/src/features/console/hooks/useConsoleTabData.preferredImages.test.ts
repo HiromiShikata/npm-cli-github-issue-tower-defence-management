@@ -36,23 +36,24 @@ const item = (id: string, updatedAt: string): Item => ({
   updatedAt,
 });
 
-const awaitingOwnerLists = (items: Item[]): ConsoleStoredLists => ({
-  pjcode: 'acme',
-  revision: 11,
-  tabs: {
-    prs: {
-      document: { statusOptions: [] },
-      hasItems: true,
-      order: items.map(({ projectItemId }) => projectItemId),
-      rows: Object.fromEntries(
-        items.map((value) => [value.projectItemId, value]),
-      ),
+const awaitingOwnerLists = (items: Item[]): ConsoleStoredLists =>
+  ({
+    pjcode: 'acme',
+    revision: 11,
+    tabs: {
+      prs: {
+        document: { statusOptions: [] },
+        hasItems: true,
+        order: items.map(({ projectItemId }) => projectItemId),
+        rows: Object.fromEntries(
+          items.map((value) => [value.projectItemId, value]),
+        ),
+      },
     },
-  },
-} as unknown as ConsoleStoredLists);
+  }) as unknown as ConsoleStoredLists;
 
-const setPreferredItemUrls = sharedConsoleImagePrefetcher
-  .setPreferredItemUrls as unknown as jest.Mock;
+const setPreferredItemUrls =
+  sharedConsoleImagePrefetcher.setPreferredItemUrls as unknown as jest.Mock;
 
 describe('prefetchUpdatedItems marks images to fetch first', () => {
   beforeEach(() => {
@@ -60,7 +61,10 @@ describe('prefetchUpdatedItems marks images to fetch first', () => {
   });
 
   it('prefers the awaiting-owner items when the tab has no earlier snapshot', () => {
-    const items = [item('item-1', '2026-12-29T00:00:00Z'), item('item-2', '2026-12-29T00:00:00Z')];
+    const items = [
+      item('item-1', '2026-12-29T00:00:00Z'),
+      item('item-2', '2026-12-29T00:00:00Z'),
+    ];
 
     prefetchUpdatedItems(awaitingOwnerLists(items), undefined);
 
@@ -71,7 +75,10 @@ describe('prefetchUpdatedItems marks images to fetch first', () => {
 
   it('prefers the updated items together with the awaiting-owner items', () => {
     const previousItem = item('item-1', '2026-12-28T00:00:00Z');
-    const items = [item('item-1', '2026-12-29T00:00:00Z'), item('item-2', '2026-12-28T00:00:00Z')];
+    const items = [
+      item('item-1', '2026-12-29T00:00:00Z'),
+      item('item-2', '2026-12-28T00:00:00Z'),
+    ];
     const previousSnapshots = {
       prs: { items: [previousItem, items[1]], stories: [] },
     } as unknown as Parameters<typeof prefetchUpdatedItems>[1];
