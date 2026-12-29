@@ -569,7 +569,7 @@ describe('LocalStorageCacheRepository', () => {
       expect(localStorageRepository.remove).toHaveBeenCalledWith(
         `${cachePath}/throwing-key/.write.lock`,
       );
-      expect(localStorageRepository.write).toHaveBeenCalledWith(
+      expect(localStorageRepository.tryCreateExclusive).toHaveBeenCalledWith(
         `${cachePath}/throwing-key/.write.lock`,
         expect.any(String),
       );

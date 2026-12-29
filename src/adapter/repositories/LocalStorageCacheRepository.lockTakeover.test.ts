@@ -1,5 +1,6 @@
 import {
   LocalStorageCacheRepository,
+  PROJECT_CACHE_LOCK_STALE_TIMEOUT_MS,
   Sleep,
 } from './LocalStorageCacheRepository';
 
@@ -18,11 +19,13 @@ const buildRepository = () => {
     rename: jest.fn(),
     mkdir: jest.fn(),
     remove: jest.fn((path: string) => files.delete(path)),
-    tryCreateExclusive: jest.fn((path: string, content = '') => {
-      if (files.has(path)) return false;
-      files.set(path, content);
-      return true;
-    }),
+    tryCreateExclusive: jest.fn<boolean, [path: string, content?: string]>(
+      (path: string, content = '') => {
+        if (files.has(path)) return false;
+        files.set(path, content);
+        return true;
+      },
+    ),
     statMtimeMs: jest.fn((path: string) => mtimes.get(path) ?? null),
     isProcessAlive: jest.fn((pid: number) => pid === process.pid),
     readProcessStartTime: jest.fn(() => 'start-time'),
@@ -44,7 +47,8 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
     expect(localStorageRepository.tryCreateExclusive).toHaveBeenCalled();
     const lockPath = './tmp/cache/project-key/.write.lock';
     const lockCalls = localStorageRepository.tryCreateExclusive.mock.calls;
-    const record: unknown = JSON.parse(lockCalls[0][1]);
+    const lockContent = lockCalls[0]?.[1] ?? '';
+    const record: unknown = JSON.parse(lockContent);
     expect(record).toMatchObject({
       pid: process.pid,
       processStartTime: 'start-time',
@@ -140,6 +144,27 @@ describe('LocalStorageCacheRepository lock records and takeover', () => {
     );
 
     expect(result).toEqual({ acquired: true, value: 'ran' });
+  });
+
+  test('does not take over a young legacy lock when its holder is dead', async () => {
+    const { repository, localStorageRepository, files, mtimes } =
+      buildRepository();
+    const lockPath = './tmp/cache/legacy-key/.write.lock';
+    const legacyContent = '123e4567-e89b-12d3-a456-426614174000';
+    files.set(lockPath, legacyContent);
+    mtimes.set(
+      lockPath,
+      Date.now() - PROJECT_CACHE_LOCK_STALE_TIMEOUT_MS + 1_000,
+    );
+    localStorageRepository.isProcessAlive.mockReturnValue(false);
+
+    const result = await repository.tryWithLock(
+      'legacy-key',
+      async () => 'ran',
+    );
+
+    expect(result).toEqual({ acquired: false });
+    expect(files.get(lockPath)).toBe(legacyContent);
   });
 
   test('reports holder diagnostics when acquisition times out', async () => {

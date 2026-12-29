@@ -34,7 +34,7 @@ const callAndCaptureRenderedWarnings = <T>(
 
 describe('LocalStorageRepository', () => {
   let repository: LocalStorageRepository;
-  let mockWriteFileSync: jest.SpyInstance;
+  let mockWriteFileSync: jest.SpiedFunction<typeof fs.writeFileSync>;
   let mockReadFileSync: jest.SpyInstance;
   let mockReaddirSync: jest.SpyInstance;
   let mockMkdirSync: jest.SpyInstance;
@@ -268,7 +268,7 @@ describe('LocalStorageRepository', () => {
       const mockRmSync = jest.spyOn(fs, 'rmSync').mockImplementation();
 
       const result = repository.tryCreateExclusive('/tmp/target', 'content');
-      const tempPath = mockWriteFileSync.mock.calls[0][0];
+      const tempPath = mockWriteFileSync.mock.calls[0]?.[0];
 
       expect(result).toBe(true);
       expect(mockWriteFileSync).toHaveBeenCalledWith(
@@ -290,7 +290,7 @@ describe('LocalStorageRepository', () => {
       const mockRmSync = jest.spyOn(fs, 'rmSync').mockImplementation();
 
       const result = repository.tryCreateExclusive('/tmp/target', 'content');
-      const tempPath = mockWriteFileSync.mock.calls[0][0];
+      const tempPath = mockWriteFileSync.mock.calls[0]?.[0];
 
       expect(result).toBe(false);
       expect(mockLinkSync).toHaveBeenCalledWith(tempPath, '/tmp/target');
@@ -309,7 +309,7 @@ describe('LocalStorageRepository', () => {
       expect(() =>
         repository.tryCreateExclusive('/tmp/target', 'content'),
       ).toThrow(permissionError);
-      const tempPath = mockWriteFileSync.mock.calls[0][0];
+      const tempPath = mockWriteFileSync.mock.calls[0]?.[0];
       expect(mockLinkSync).toHaveBeenCalledWith(tempPath, '/tmp/target');
       expect(mockRmSync).toHaveBeenCalledWith(tempPath, { force: true });
     });
