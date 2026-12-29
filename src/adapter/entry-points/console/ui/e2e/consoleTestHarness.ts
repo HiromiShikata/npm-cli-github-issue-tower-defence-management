@@ -2418,13 +2418,15 @@ export const startConsoleE2eHarness = async (options?: {
           headers: request.headers,
         },
         (upstreamResponse) => {
-          response.writeHead(upstreamResponse.statusCode ?? 502, upstreamResponse.headers);
+          response.writeHead(
+            upstreamResponse.statusCode ?? 502,
+            upstreamResponse.headers,
+          );
           if (!isMedia) {
             upstreamResponse.pipe(response);
             return;
           }
-          const intervalMs =
-            (64 * 1024 * 1000) / mediaTcpProxy.bytesPerSecond;
+          const intervalMs = (64 * 1024 * 1000) / mediaTcpProxy.bytesPerSecond;
           upstreamResponse.on('data', (chunk: Buffer) => {
             upstreamResponse.pause();
             response.write(chunk);
@@ -2438,7 +2440,10 @@ export const startConsoleE2eHarness = async (options?: {
       else upstream.end(body);
     };
     proxyServer = createServer((request, response) => {
-      if (request.method === 'POST' && request.url?.startsWith('/api/comment')) {
+      if (
+        request.method === 'POST' &&
+        request.url?.startsWith('/api/comment')
+      ) {
         proxyConnectionsAtLastCommentPost = proxyInFlightRequests;
         proxyMediaRequestsAtLastCommentPost = proxyInFlightMediaRequests;
         if (options.holdCommentPosts === true) {
@@ -2475,9 +2480,11 @@ export const startConsoleE2eHarness = async (options?: {
       throw new Error('console E2E media proxy is not listening on a TCP port');
     }
     appBaseUrl = `http://127.0.0.1:${proxyAddress.port}`;
-    (proxyServer as ReturnType<typeof createServer> & {
-      releaseHeldCommentPosts?: () => void;
-    }).releaseHeldCommentPosts = releaseHeldCommentPosts;
+    (
+      proxyServer as ReturnType<typeof createServer> & {
+        releaseHeldCommentPosts?: () => void;
+      }
+    ).releaseHeldCommentPosts = releaseHeldCommentPosts;
   }
   const appUrl = `${appBaseUrl}/projects/${CONSOLE_E2E_PJCODE}/prs?k=${CONSOLE_E2E_TOKEN}`;
   const appRootUrl = `${appBaseUrl}/projects/${CONSOLE_E2E_PJCODE}?k=${CONSOLE_E2E_TOKEN}`;
@@ -2587,17 +2594,25 @@ export const startConsoleE2eHarness = async (options?: {
     releaseUploadAttachment,
     loadStats: (): ConsoleE2eLoadStats => ({
       ...load.snapshot(),
-      consoleProxyConnectionsAtLastCommentPost: proxyConnectionsAtLastCommentPost,
-      consoleProxyMediaRequestsAtLastCommentPost: proxyMediaRequestsAtLastCommentPost,
+      consoleProxyConnectionsAtLastCommentPost:
+        proxyConnectionsAtLastCommentPost,
+      consoleProxyMediaRequestsAtLastCommentPost:
+        proxyMediaRequestsAtLastCommentPost,
     }),
     releaseHeldCommentPosts: (): void => {
-      (proxyServer as (ReturnType<typeof createServer> & {
-        releaseHeldCommentPosts?: () => void;
-      }) | null)?.releaseHeldCommentPosts?.();
+      (
+        proxyServer as
+          | (ReturnType<typeof createServer> & {
+              releaseHeldCommentPosts?: () => void;
+            })
+          | null
+      )?.releaseHeldCommentPosts?.();
     },
     stop: async (): Promise<void> => {
       if (proxyServer !== null) {
-        await new Promise<void>((resolve) => proxyServer?.close(() => resolve()));
+        await new Promise<void>((resolve) =>
+          proxyServer?.close(() => resolve()),
+        );
       }
       await stopWebServer(server);
       fs.rmSync(tmpRoot, { recursive: true, force: true });

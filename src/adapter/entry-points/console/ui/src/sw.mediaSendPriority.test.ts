@@ -95,7 +95,10 @@ const controlledResponse = (): {
   return { response: new Response(stream), close: closeStream };
 };
 
-const dispatch = (harness: ReturnType<typeof createHarness>, request: FetchRequest): FetchEvent => {
+const dispatch = (
+  harness: ReturnType<typeof createHarness>,
+  request: FetchRequest,
+): FetchEvent => {
   const event: FetchEvent = {
     request,
     respondWith: jest.fn(),
@@ -110,8 +113,8 @@ describe('service worker media send priority', () => {
     const harness = createHarness();
     const controls = Array.from({ length: 5 }, controlledResponse);
     const pending = [...controls];
-    harness.fetchMock.mockImplementation(
-      () => Promise.resolve(pending.shift()?.response as Response),
+    harness.fetchMock.mockImplementation(() =>
+      Promise.resolve(pending.shift()?.response as Response),
     );
 
     const events = Array.from({ length: 5 }, (_, index) =>
@@ -121,7 +124,8 @@ describe('service worker media send priority', () => {
 
     expect(harness.fetchMock).toHaveBeenCalledTimes(4);
     controls[0]?.close();
-    const firstResponse = (await events[0]?.respondWith.mock.calls[0]?.[0]) as Response;
+    const firstResponse = (await events[0]?.respondWith.mock
+      .calls[0]?.[0]) as Response;
     const firstBody = firstResponse.body?.getReader();
     await firstBody?.read();
     await firstBody?.read();
@@ -133,8 +137,8 @@ describe('service worker media send priority', () => {
     const harness = createHarness();
     const bodies = Array.from({ length: 6 }, controlledResponse);
     const pending = [...bodies];
-    harness.fetchMock.mockImplementation(
-      () => Promise.resolve(pending.shift()?.response as Response),
+    harness.fetchMock.mockImplementation(() =>
+      Promise.resolve(pending.shift()?.response as Response),
     );
 
     for (let index = 0; index < 4; index += 1) {
@@ -150,22 +154,21 @@ describe('service worker media send priority', () => {
     expect(foregroundRequest).toMatchObject({
       url: expect.stringContaining('/api/img'),
     });
-    expect(
-      foregroundRequest?.headers.get('x-console-prefetch-id'),
-    ).toBeNull();
+    expect(foregroundRequest?.headers.get('x-console-prefetch-id')).toBeNull();
   });
 
   it('rejects a queued prefetch when its abort message arrives', async () => {
     const harness = createHarness();
     const bodies = Array.from({ length: 4 }, controlledResponse);
-    harness.fetchMock.mockImplementation(
-      () => Promise.resolve(bodies.shift()?.response as Response),
+    harness.fetchMock.mockImplementation(() =>
+      Promise.resolve(bodies.shift()?.response as Response),
     );
     for (let index = 0; index < 4; index += 1) {
       dispatch(harness, requestFor('/api/media', `prefetch-${index}`));
     }
     const queued = dispatch(harness, requestFor('/api/media', 'queued'));
-    const queuedResponse = queued.respondWith.mock.calls[0]?.[0] as Promise<unknown>;
+    const queuedResponse = queued.respondWith.mock
+      .calls[0]?.[0] as Promise<unknown>;
     const rejection = expect(queuedResponse).rejects.toThrow();
     await macrotask();
 
@@ -192,7 +195,7 @@ describe('service worker media send priority', () => {
           harness,
           requestFor('/api/media', `prefetch-${index}`),
         );
-        (event.respondWith.mock.calls[0]?.[0] as Promise<unknown>).catch(
+        void Promise.resolve(event.respondWith.mock.calls[0]?.[0]).catch(
           () => undefined,
         );
       }
@@ -224,8 +227,8 @@ describe('service worker media send priority', () => {
   it('does not queue a non-media request behind media slots', async () => {
     const harness = createHarness();
     const bodies = Array.from({ length: 4 }, controlledResponse);
-    harness.fetchMock.mockImplementation(
-      () => Promise.resolve(bodies.shift()?.response as Response),
+    harness.fetchMock.mockImplementation(() =>
+      Promise.resolve(bodies.shift()?.response as Response),
     );
     for (let index = 0; index < 4; index += 1) {
       dispatch(harness, requestFor('/api/media', `prefetch-${index}`));

@@ -39,7 +39,10 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
   try {
     const sentAtByRequest = new Map<string, number>();
     page.on('request', (request) => {
-      if (request.method() === 'POST' && request.url().endsWith('/api/comment')) {
+      if (
+        request.method() === 'POST' &&
+        request.url().endsWith('/api/comment')
+      ) {
         sentAtByRequest.set(request.url(), Date.now());
       }
     });
@@ -63,8 +66,7 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     const receiptSeconds =
-      (Date.now() -
-        (sentAtByRequest.values().next().value ?? pressedAt)) /
+      (Date.now() - (sentAtByRequest.values().next().value ?? pressedAt)) /
       1000;
     console.log(`SEND_TO_RECEIPT_SECONDS=${Math.max(0, receiptSeconds)}`);
     console.log(
@@ -74,20 +76,32 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
       harness.commentCalls.some((call) => call.body.includes(ACTION_BODY)),
     ).toBe(true);
     expect(receiptSeconds).toBeLessThan(5);
-    expect(harness.loadStats().githubPeakInFlightImageFetches).toBeGreaterThan(0);
-    expect(harness.loadStats().consoleProxyMediaRequestsAtLastCommentPost).toBeGreaterThan(0);
+    expect(harness.loadStats().githubPeakInFlightImageFetches).toBeGreaterThan(
+      0,
+    );
+    expect(
+      harness.loadStats().consoleProxyMediaRequestsAtLastCommentPost,
+    ).toBeGreaterThan(0);
 
     await expect(page.locator('.console-detail img')).toHaveCount(8);
     await expect(page.locator('.console-detail video')).toHaveCount(1);
     await expect
       .poll(() =>
-        page.locator('.console-detail img').evaluateAll((images) =>
-          images.every((image) => (image as HTMLImageElement).naturalWidth > 0),
-        ),
+        page
+          .locator('.console-detail img')
+          .evaluateAll((images) =>
+            images.every(
+              (image) => (image as HTMLImageElement).naturalWidth > 0,
+            ),
+          ),
       )
       .toBe(true);
     const video = page.locator('.console-detail video');
-    if (await video.evaluate((element) => (element as HTMLVideoElement).readyState > 0)) {
+    if (
+      await video.evaluate(
+        (element) => (element as HTMLVideoElement).readyState > 0,
+      )
+    ) {
       await expect(video).toHaveJSProperty('readyState', expect.any(Number));
     } else {
       await expect(video).toBeVisible();
@@ -98,7 +112,9 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
     await expect(
       page.locator('.console-item-row', { hasText: ITEM_TITLE }),
     ).toHaveCount(0);
-    await expect(page.locator('.console-tab', { hasText: 'Workflow Blocker' })).toContainText('75');
+    await expect(
+      page.locator('.console-tab', { hasText: 'Workflow Blocker' }),
+    ).toContainText('75');
     await page.screenshot({ path: 'test-results/send-first-reopened.png' });
 
     expect(sentAtByRequest.size).toBeGreaterThan(0);
@@ -142,11 +158,17 @@ test('keeps a held action hidden when a post-press snapshot still contains the i
     await expect(
       page.locator('.console-item-row', { hasText: ITEM_TITLE }),
     ).toHaveCount(0);
-    await expect(page.locator('.console-tab', { hasText: 'Workflow Blocker' })).toContainText('75');
+    await expect(
+      page.locator('.console-tab', { hasText: 'Workflow Blocker' }),
+    ).toContainText('75');
 
     harness.releaseHeldCommentPosts();
     await expect
-      .poll(() => harness.commentCalls.filter((call) => call.body.includes(ACTION_BODY)).length)
+      .poll(
+        () =>
+          harness.commentCalls.filter((call) => call.body.includes(ACTION_BODY))
+            .length,
+      )
       .toBe(1);
     await page.reload();
     await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();

@@ -738,15 +738,26 @@ describe('computeEffectiveOverlay', () => {
     };
     const computeWithUnsettledItems = computeEffectiveOverlay as unknown as (
       overlay: ConsoleOverlay,
-      snapshots: Record<ConsoleTabName, { items: ConsoleListItem[]; generatedAt: string } | null>,
+      snapshots: Record<
+        ConsoleTabName,
+        { items: ConsoleListItem[]; generatedAt: string } | null
+      >,
       unsettledItemKeys: ReadonlySet<string>,
     ) => ConsoleOverlay;
 
     expect(
-      computeWithUnsettledItems(overlay, snapshotWith('prs', [item(1)]), new Set(['PVTI_1'])),
+      computeWithUnsettledItems(
+        overlay,
+        snapshotWith('prs', [item(1)]),
+        new Set(['PVTI_1']),
+      ),
     ).toEqual(overlay);
     expect(
-      computeWithUnsettledItems(overlay, snapshotWith('prs', [item(1)]), new Set()),
+      computeWithUnsettledItems(
+        overlay,
+        snapshotWith('prs', [item(1)]),
+        new Set(),
+      ),
     ).toEqual({});
   });
 
@@ -763,7 +774,9 @@ describe('computeEffectiveOverlay', () => {
       PVTI_1: { ts: tsAfterSnapshot, mode: 'prs', done: true },
     };
 
-    expect(computeEffectiveOverlay(overlay, snapshotWith('prs', [item(1)]))).toEqual(overlay);
+    expect(
+      computeEffectiveOverlay(overlay, snapshotWith('prs', [item(1)])),
+    ).toEqual(overlay);
   });
 
   it('uses the delivery timestamp and excludes definitively refused actions from unsettled items', () => {
@@ -784,8 +797,16 @@ describe('computeEffectiveOverlay', () => {
       deliveredAt,
     );
     const persistedActions = [
-      { projectItemId: 'PVTI_1', failedReason: undefined, definitiveRefusal: false },
-      { projectItemId: 'PVTI_2', failedReason: 'rejected', definitiveRefusal: true },
+      {
+        projectItemId: 'PVTI_1',
+        failedReason: undefined,
+        definitiveRefusal: false,
+      },
+      {
+        projectItemId: 'PVTI_2',
+        failedReason: 'rejected',
+        definitiveRefusal: true,
+      },
     ];
     const unsettledItemKeys = new Set(
       persistedActions
@@ -795,7 +816,10 @@ describe('computeEffectiveOverlay', () => {
         )
         .map((action) => action.projectItemId),
     );
-    localStorage.setItem(overlayStorageKey('acme'), JSON.stringify(deliveredOverlay));
+    localStorage.setItem(
+      overlayStorageKey('acme'),
+      JSON.stringify(deliveredOverlay),
+    );
     const storedOverlay = JSON.parse(
       localStorage.getItem(overlayStorageKey('acme')) ?? '{}',
     ) as ConsoleOverlay;

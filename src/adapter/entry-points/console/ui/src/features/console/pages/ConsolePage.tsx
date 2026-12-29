@@ -968,39 +968,36 @@ export const ConsolePage = () => {
     projectSettings.isOpen,
   );
 
-  const effectiveOverlay = useMemo(
-    () => {
-      if (!actionQueue.consoleActionQueueHydrated) {
-        return computeEffectiveOverlay(
-          overlayState.overlay,
-          snapshots,
-          new Set(Object.keys(overlayState.overlay)),
-        );
-      }
-      const unsettledItemKeys = new Set(
-        [
-          ...actionQueue.consoleQueuedSubmits,
-          ...actionQueue.consoleFailedSubmits.filter(
-            (submit) => submit.definitiveRefusal !== true,
-          ),
-        ].flatMap((submit) =>
-          submit.projectItemId === undefined ? [] : [submit.projectItemId],
-        ),
-      );
+  const effectiveOverlay = useMemo(() => {
+    if (!actionQueue.consoleActionQueueHydrated) {
       return computeEffectiveOverlay(
         overlayState.overlay,
         snapshots,
-        unsettledItemKeys,
+        new Set(Object.keys(overlayState.overlay)),
       );
-    },
-    [
-      actionQueue.consoleFailedSubmits,
-      actionQueue.consoleActionQueueHydrated,
-      actionQueue.consoleQueuedSubmits,
+    }
+    const unsettledItemKeys = new Set(
+      [
+        ...actionQueue.consoleQueuedSubmits,
+        ...actionQueue.consoleFailedSubmits.filter(
+          (submit) => submit.definitiveRefusal !== true,
+        ),
+      ].flatMap((submit) =>
+        submit.projectItemId === undefined ? [] : [submit.projectItemId],
+      ),
+    );
+    return computeEffectiveOverlay(
       overlayState.overlay,
       snapshots,
-    ],
-  );
+      unsettledItemKeys,
+    );
+  }, [
+    actionQueue.consoleFailedSubmits,
+    actionQueue.consoleActionQueueHydrated,
+    actionQueue.consoleQueuedSubmits,
+    overlayState.overlay,
+    snapshots,
+  ]);
 
   const counts = useMemo(() => {
     const result = emptyCounts();
