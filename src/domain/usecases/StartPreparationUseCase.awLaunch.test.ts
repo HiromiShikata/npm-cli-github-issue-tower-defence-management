@@ -12,6 +12,8 @@ import type { ProjectRepository } from './adapter-interfaces/ProjectRepository';
 import type { TakeOwnershipSpawnRepository } from './adapter-interfaces/TakeOwnershipSpawnRepository';
 import { StartPreparationUseCase } from './StartPreparationUseCase';
 
+const anyLaunchId: unknown = expect.any(String);
+
 type Mocked<T> = jest.Mocked<T> & jest.MockedObject<T>;
 
 class InMemoryIssueLatestSessionBranchRepository implements IssueLatestSessionBranchRepository {
@@ -252,6 +254,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
         ],
         {
           env: {
+            AW_LAUNCH_ID: anyLaunchId,
             CLAUDE_CODE_OAUTH_TOKEN: SPAWN_TOKEN,
             ANTHROPIC_BASE_URL: PROXY_BASE_URL,
           },
@@ -327,7 +330,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
           'agent1',
           'zz-future-model-1',
         ]),
-        undefined,
+        { env: { AW_LAUNCH_ID: anyLaunchId } },
       ],
     ]);
   });
@@ -359,6 +362,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
         ]),
         {
           env: {
+            AW_LAUNCH_ID: anyLaunchId,
             CLAUDE_CODE_OAUTH_TOKEN: SPAWN_TOKEN,
             ANTHROPIC_BASE_URL: PROXY_BASE_URL,
           },
@@ -442,7 +446,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
           'agent1',
           'zz-future-model-1',
         ]),
-        undefined,
+        { env: { AW_LAUNCH_ID: anyLaunchId } },
       ],
     ]);
   });
@@ -501,7 +505,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
           'https://github.com/user/repo/issues/4',
           'zz-future-model-1',
         ]),
-        undefined,
+        { env: { AW_LAUNCH_ID: anyLaunchId } },
       ],
     ]);
   });
@@ -545,7 +549,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
       [
         'aw',
         expect.arrayContaining([codexIssue.url, 'zz-future-model-1']),
-        undefined,
+        { env: { AW_LAUNCH_ID: anyLaunchId } },
       ],
     ]);
   });
@@ -610,7 +614,11 @@ describe('StartPreparationUseCase.run aw spawn environment for the run-on:main-m
     const calls = harness.localCommandRunner.runCommand.mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toBe('aw');
-    expect(calls[0][2]).toBeUndefined();
+    expect(calls[0][2]).toEqual({
+      env: {
+        AW_LAUNCH_ID: anyLaunchId,
+      },
+    });
   });
 
   it('passes AW_RUN_LOCAL_ONLY=1 alongside the token environment for a labelled Claude candidate', async () => {
@@ -623,6 +631,7 @@ describe('StartPreparationUseCase.run aw spawn environment for the run-on:main-m
     expect(calls[0][0]).toBe('aw');
     expect(calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: SPAWN_TOKEN,
         ANTHROPIC_BASE_URL: PROXY_BASE_URL,
         AW_RUN_LOCAL_ONLY: '1',
@@ -642,7 +651,12 @@ describe('StartPreparationUseCase.run aw spawn environment for the run-on:main-m
     const calls = harness.localCommandRunner.runCommand.mock.calls;
     expect(calls).toHaveLength(1);
     expect(calls[0][0]).toBe('aw');
-    expect(calls[0][2]).toEqual({ env: { AW_RUN_LOCAL_ONLY: '1' } });
+    expect(calls[0][2]).toEqual({
+      env: {
+        AW_LAUNCH_ID: anyLaunchId,
+        AW_RUN_LOCAL_ONLY: '1',
+      },
+    });
   });
 
   it('does not set AW_RUN_LOCAL_ONLY for a label that is not exactly run-on:main-machine', async () => {
@@ -664,7 +678,7 @@ describe('StartPreparationUseCase.run aw spawn environment for the run-on:main-m
       expect({ label, calls: calls.length, options: calls[0]?.[2] }).toEqual({
         label,
         calls: 1,
-        options: undefined,
+        options: { env: { AW_LAUNCH_ID: anyLaunchId } },
       });
     }
   });

@@ -108,6 +108,11 @@ import {
   resolveAgentDefinitionsDirectoryPath,
 } from '../../repositories/FileSystemAgentDefinitionRepository';
 import { FileSystemPreviousDispatchOauthTokenRepository } from '../../repositories/FileSystemPreviousDispatchOauthTokenRepository';
+import {
+  defaultWorkerLaunchRecordDirectoryPath,
+  FileSystemWorkerLaunchRecordRepository,
+} from '../../repositories/FileSystemWorkerLaunchRecordRepository';
+import { createFleetLaunchDependencies } from '../../repositories/createFleetLaunchDependencies';
 import { ProcTakeOwnershipSpawnRepository } from '../../repositories/ProcTakeOwnershipSpawnRepository';
 import { secretaryScopeLibPath } from '../../repositories/secretaryScopeLibPath';
 import { CliGitHubGraphqlRateLimitRepository } from '../../repositories/CliGitHubGraphqlRateLimitRepository';
@@ -882,6 +887,8 @@ program
         issueRepository,
         revertIssueCommentRepository,
         localCommandRunner,
+        undefined,
+        createFleetLaunchDependencies(localCommandRunner),
       );
       await revertUseCase.run({
         projectUrl,
@@ -938,6 +945,9 @@ program
         localCommandRunner,
         priorityDispatch: process.env.AW_PRIORITY_DISPATCH === '1',
       }),
+      new FileSystemWorkerLaunchRecordRepository(
+        defaultWorkerLaunchRecordDirectoryPath(),
+      ),
     );
 
     const rawAllowedIssueAuthors = config.allowedIssueAuthors;

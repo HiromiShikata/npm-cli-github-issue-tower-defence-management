@@ -91,6 +91,11 @@ import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunne
 import { CliGitHubGraphqlRateLimitRepository } from '../../repositories/CliGitHubGraphqlRateLimitRepository';
 import { AwLogIssueLatestSessionBranchRepository } from '../../repositories/AwLogIssueLatestSessionBranchRepository';
 import { FileSystemPreviousDispatchOauthTokenRepository } from '../../repositories/FileSystemPreviousDispatchOauthTokenRepository';
+import {
+  defaultWorkerLaunchRecordDirectoryPath,
+  FileSystemWorkerLaunchRecordRepository,
+} from '../../repositories/FileSystemWorkerLaunchRecordRepository';
+import { createFleetLaunchDependencies } from '../../repositories/createFleetLaunchDependencies';
 import { resolveCacheDirectory } from './OauthTokenSelectHandler';
 import { previousDispatchRecordPathOf } from './previousDispatchOauthToken';
 import {
@@ -707,6 +712,9 @@ export class HandleScheduledEventUseCaseHandler {
         localCommandRunner: nodeLocalCommandRunner,
         priorityDispatch: process.env.AW_PRIORITY_DISPATCH === '1',
       }),
+      new FileSystemWorkerLaunchRecordRepository(
+        defaultWorkerLaunchRecordDirectoryPath(),
+      ),
     );
     const proxyRateLimitCacheRepository = new ProxyRateLimitCacheRepository(
       mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
@@ -720,6 +728,8 @@ export class HandleScheduledEventUseCaseHandler {
         issueRepository,
         issueCommentRepository,
         nodeLocalCommandRunner,
+        undefined,
+        createFleetLaunchDependencies(nodeLocalCommandRunner),
       );
     const nonPreparationWorkerScopeStopUseCase =
       new NonPreparationWorkerScopeStopUseCase(
