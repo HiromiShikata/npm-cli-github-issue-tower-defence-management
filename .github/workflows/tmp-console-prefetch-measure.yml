@@ -37,7 +37,12 @@ jobs:
           type DiagnosticCpuProfile = {
             nodes: Array<{
               id: number;
-              callFrame: { functionName?: string; url?: string };
+              callFrame: {
+                functionName?: string;
+                url?: string;
+                lineNumber?: number;
+                columnNumber?: number;
+              };
             }>;
             samples: number[];
             timeDeltas: number[];
@@ -58,6 +63,8 @@ jobs:
             const functions = profile.nodes.map((node) => ({
               functionName: node.callFrame.functionName ?? '(anonymous)',
               url: node.callFrame.url ?? '',
+              line: (node.callFrame.lineNumber ?? -1) + 1,
+              column: (node.callFrame.columnNumber ?? -1) + 1,
               selfTimeMs: (selfTimeByNode.get(node.id) ?? 0) / 1000,
             }));
             const top25Functions = functions
@@ -88,7 +95,21 @@ jobs:
               new = '      build: {\n        minify: false,\n        sourcemap: true,\n        outDir:'
               if text.count(old) != 1:
                   raise SystemExit(f'unexpected vite config in {vite}')
+              text = text.replace(old, new, 1)
+
+              old = '    build: {\n      outDir:'
+              new = '    build: {\n      minify: false,\n      sourcemap: true,\n      outDir:'
+              if text.count(old) != 1:
+                  raise SystemExit(f'unexpected main vite build in {vite}')
               vite.write_text(text.replace(old, new, 1))
+
+              v2vite = root / 'src/adapter/entry-points/console/v2/ui/vite.config.ts'
+              text = v2vite.read_text()
+              old = '  build: {\n    outDir:'
+              new = '  build: {\n    minify: false,\n    sourcemap: true,\n    outDir:'
+              if text.count(old) != 1:
+                  raise SystemExit(f'unexpected v2 vite config in {v2vite}')
+              v2vite.write_text(text.replace(old, new, 1))
 
               prefetch = root / 'src/adapter/entry-points/console/ui/src/features/console/lib/consoleImagePrefetch.ts'
               text = prefetch.read_text()
