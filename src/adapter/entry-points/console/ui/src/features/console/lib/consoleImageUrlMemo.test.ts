@@ -1,4 +1,5 @@
 import {
+  createCacheImageUrlMemoStore,
   createImageUrlMemo,
   type ImageUrlMemoEntries,
   type ImageUrlMemoStore,
@@ -21,6 +22,71 @@ const createMemoryStore = (
     },
   };
   return store;
+};
+
+type StoredResponse = { body: string; json: () => Promise<unknown> };
+
+const createCacheApi = (): {
+  cache: {
+    match: (key: string) => Promise<StoredResponse | undefined>;
+    put: (key: string, response: StoredResponse) => Promise<void>;
+    delete: (key: string) => Promise<boolean>;
+    keys: () => Promise<string[]>;
+  };
+  responses: Map<string, StoredResponse>;
+  puts: string[];
+  deletes: string[];
+} => {
+  const responses = new Map<string, StoredResponse>();
+  const puts: string[] = [];
+  const deletes: string[] = [];
+  const cache = {
+    match: async (key: string): Promise<StoredResponse | undefined> =>
+      responses.get(key),
+    put: async (key: string, response: StoredResponse): Promise<void> => {
+      puts.push(key);
+      responses.set(key, response);
+    },
+    delete: async (key: string): Promise<boolean> => {
+      deletes.push(key);
+      return responses.delete(key);
+    },
+    keys: async (): Promise<string[]> => [...responses.keys()],
+  };
+  return { cache, responses, puts, deletes };
+};
+
+const installCacheApi = (cache: ReturnType<typeof createCacheApi>['cache']) => {
+  const previousCaches = globalThis.caches;
+  const previousResponse = globalThis.Response;
+  Object.defineProperty(globalThis, 'caches', {
+    configurable: true,
+    value: { open: async () => cache },
+  });
+  Object.defineProperty(globalThis, 'Response', {
+    configurable: true,
+    value: class {
+      readonly body: string;
+
+      constructor(body: string) {
+        this.body = body;
+      }
+
+      async json(): Promise<unknown> {
+        return JSON.parse(this.body) as unknown;
+      }
+    },
+  });
+  return () => {
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: previousCaches,
+    });
+    Object.defineProperty(globalThis, 'Response', {
+      configurable: true,
+      value: previousResponse,
+    });
+  };
 };
 
 describe('createImageUrlMemo', () => {
@@ -157,5 +223,81 @@ describe('createImageUrlMemo', () => {
     expect(reloaded.imageUrls('new')).toEqual(['new:new']);
     reloaded.imageUrls('keep');
     expect(reloadedExtract).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not hash a recently repeated Markdown string', async () => {
+    const charCodeAt = jest.spyOn(String.prototype, 'charCodeAt');
+    const memo = createImageUrlMemo({
+      extract: () => ['url'],
+      store: createMemoryStore(),
+    });
+
+    memo.imageUrls('repeated markdown');
+    const callsAfterFirstLookup = charCodeAt.mock.calls.length;
+    memo.imageUrls('repeated markdown');
+
+    expect(charCodeAt.mock.calls.length).toBe(callsAfterFirstLookup);
+    charCodeAt.mockRestore();
+  });
+
+  it('stores changed cache shards, yields between writes, removes deleted shards, and reloads them', async () => {
+    const { cache, responses, puts, deletes } = createCacheApi();
+    const restoreCacheApi = installCacheApi(cache);
+    try {
+      const yields: number[] = [];
+      const store = createCacheImageUrlMemoStore({
+        yieldToMainThread: async () => {
+          yields.push(responses.size);
+        },
+      });
+      const entries = Object.fromEntries(
+        Array.from({ length: 256 }, (_, index) => [
+          `${index}:content-${index}`,
+          [`url:${index}`],
+        ]),
+      );
+
+      await store.save(entries);
+      const initialKeys = await cache.keys();
+      expect(initialKeys.length).toBeGreaterThan(1);
+      expect(initialKeys.length).toBeLessThanOrEqual(64);
+      expect(yields.length).toBe(initialKeys.length - 1);
+      const initialPutCount = puts.length;
+      expect(
+        [...responses.values()].every((response) =>
+          response.body.includes('content-'),
+        ),
+      ).toBe(true);
+
+      const changedEntries = { ...entries };
+      const removedKey = Object.keys(changedEntries)[0];
+      delete changedEntries[removedKey];
+      changedEntries['new:content'] = ['url:new'];
+      const writeCountBeforeChange = responses.size;
+      yields.length = 0;
+      await store.save(changedEntries);
+
+      expect(puts.length - initialPutCount).toBeLessThan(initialKeys.length);
+      expect(responses.size).toBe(writeCountBeforeChange);
+      expect(yields.length).toBeLessThanOrEqual(1);
+      expect(await store.load()).toEqual(changedEntries);
+
+      const reloadedExtract = jest.fn((_markdown: string): string[] => [
+        'reloaded',
+      ]);
+      const reloadedMemo = createImageUrlMemo({
+        extract: reloadedExtract,
+        store: createCacheImageUrlMemoStore(),
+      });
+      await reloadedMemo.hydrate();
+      expect(reloadedMemo.imageUrls('content-1')).toEqual(['url:1']);
+      expect(reloadedExtract).not.toHaveBeenCalled();
+
+      await store.save({});
+      expect(await cache.keys()).toHaveLength(0);
+      expect(deletes).toHaveLength(initialKeys.length);
+    } finally {
+      restoreCacheApi();
+    }
   });
 });
