@@ -181,7 +181,7 @@ const writeStatusAndReadCachedIssue = async (params: {
 
 const agentCommentAt = (createdAt: Date): Comment => ({
   author: TDPM_BOT,
-  content: 'From: :robot: reviewer\n\nreport',
+  content: 'From: :robot: developer\n\nreport',
   createdAt,
   updatedAt: createdAt,
 });

@@ -313,7 +313,7 @@ describe('IssueAgentCommentWakeUseCase', () => {
         issues: [issue],
         allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
       }),
-    ).resolves.toEqual({ rateLimited: [] });
+    ).resolves.toBeUndefined();
   });
 
   it('keeps processing other issues and then throws every collected failure', async () => {
@@ -529,25 +529,41 @@ describe('IssueAgentCommentWakeUseCase wake claim', () => {
         .fn<Promise<void>, [{ issueUrl: string; commentKey: string }]>()
         .mockResolvedValue(undefined),
     };
-    const useCase = new IssueAgentCommentWakeUseCase({
+    const onRateLimited = jest.fn<
+      void,
+      [{ issueUrl: string; retryAtMs: number }]
+    >();
+    const dependencies = {
       issueRepository,
       issueCommentRepository,
       wakeLog,
       nowMs: () => NOW_MS,
-    });
+      onRateLimited,
+    };
+    const useCase = new IssueAgentCommentWakeUseCase(dependencies);
     const run = () =>
       useCase.run({
         project: createProject(),
         issues: [createIssue()],
         allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
       });
-    return { issueRepository, issueCommentRepository, wakeLog, run };
+    return {
+      issueRepository,
+      issueCommentRepository,
+      wakeLog,
+      onRateLimited,
+      run,
+    };
   };
 
   it('claims the wake before changing the Status and keeps the claim', async () => {
-    const { issueRepository, wakeLog, run } = build({ kind: 'claimed' });
+    const { issueRepository, wakeLog, onRateLimited, run } = build({
+      kind: 'claimed',
+    });
 
-    await expect(run()).resolves.toEqual({ rateLimited: [] });
+    await expect(run()).resolves.toBeUndefined();
+
+    expect(onRateLimited).not.toHaveBeenCalled();
 
     const anyCommentKey: unknown = expect.any(String);
     expect(wakeLog.claimWake).toHaveBeenCalledWith({
@@ -563,24 +579,32 @@ describe('IssueAgentCommentWakeUseCase wake claim', () => {
   });
 
   it('does not wake on a comment already claimed', async () => {
-    const { issueRepository, issueCommentRepository, run } = build({
-      kind: 'alreadyClaimed',
-    });
+    const { issueRepository, issueCommentRepository, onRateLimited, run } =
+      build({
+        kind: 'alreadyClaimed',
+      });
 
-    await expect(run()).resolves.toEqual({ rateLimited: [] });
+    await expect(run()).resolves.toBeUndefined();
+
+    expect(onRateLimited).not.toHaveBeenCalled();
 
     expect(issueCommentRepository.createComment).not.toHaveBeenCalled();
     expect(issueRepository.updateStatus).not.toHaveBeenCalled();
   });
 
-  it('does not wake a rate limited issue and returns when to retry it', async () => {
-    const { issueRepository, issueCommentRepository, run } = build({
-      kind: 'rateLimited',
-      retryAtMs: RETRY_AT_MS,
-    });
+  it('does not wake a rate limited issue and reports when to retry it', async () => {
+    const { issueRepository, issueCommentRepository, onRateLimited, run } =
+      build({
+        kind: 'rateLimited',
+        retryAtMs: RETRY_AT_MS,
+      });
 
-    await expect(run()).resolves.toEqual({
-      rateLimited: [{ issueUrl: ISSUE_URL, retryAtMs: RETRY_AT_MS }],
+    await expect(run()).resolves.toBeUndefined();
+
+    expect(onRateLimited).toHaveBeenCalledTimes(1);
+    expect(onRateLimited).toHaveBeenCalledWith({
+      issueUrl: ISSUE_URL,
+      retryAtMs: RETRY_AT_MS,
     });
 
     expect(issueCommentRepository.createComment).not.toHaveBeenCalled();
