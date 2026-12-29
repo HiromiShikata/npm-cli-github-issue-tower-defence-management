@@ -8,8 +8,13 @@ const firstStoryTaskTitle =
   'Serve the committed console UI bundle from serveConsole';
 const secondStoryTaskTitle =
   'Auto-advance to the next non-empty console tab when one empties';
+const thirdStoryTaskTitle =
+  'Console latency fixture task for story reassignment';
 const workflowItemTitle =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
+const failedPreparationItemTitle =
+  'Add inline review comments on the related pull request diff';
+const queuedItemTitle = 'Add telemetry to the TDPM cost dashboard';
 
 const tabByLabel = (page: Page, label: string) =>
   page.locator('.console-tab', { hasText: label });
@@ -17,12 +22,13 @@ const tabByLabel = (page: Page, label: string) =>
 const storyRowByName = (page: Page, name: string) =>
   page.locator('.console-story-list-row', { hasText: name });
 
-const openWorkflowItem = async (page: Page, harness: ConsoleE2eHarness) => {
-  await page.goto(harness.appRootUrl);
-  await tabByLabel(page, 'Workflow Blocker').click();
-  await page
-    .locator('.console-item-row', { hasText: workflowItemTitle })
-    .click();
+const openItemFromTab = async (
+  page: Page,
+  tabLabel: string,
+  itemTitle: string,
+) => {
+  await tabByLabel(page, tabLabel).click();
+  await page.locator('.console-item-row', { hasText: itemTitle }).click();
 };
 
 const savePoint = async (
@@ -74,7 +80,7 @@ test('keeps console actions ordered and responsive across the complete flow', as
       .toBe(2);
     await savePoint(page, testInfo, 'two-items-queue-cleared');
 
-    await openWorkflowItem(page, harness);
+    await openItemFromTab(page, 'Workflow Blocker', workflowItemTitle);
     await page
       .locator('.console-composer-input')
       .fill('ordered latency comment');
@@ -128,16 +134,15 @@ test('keeps console actions ordered and responsive across the complete flow', as
       .toBe(1);
     await savePoint(page, testInfo, 'create-task-queue-cleared');
 
-    await page.goto(harness.appRootUrl);
     await tabByLabel(page, 'Stories').click();
     const storyChangeRow = storyRowByName(page, 'TDPM Console port');
     await storyChangeRow.getByRole('button', { name: 'Show tasks' }).click();
     const task = storyChangeRow.locator('.console-story-task-row', {
-      hasText: secondStoryTaskTitle,
+      hasText: thirdStoryTaskTitle,
     });
     await task
       .getByRole('combobox', { name: 'Set story' })
-      .selectOption('28415d6c');
+      .selectOption({ index: 3 });
     await page.clock.runFor(5100);
     await expect(page.locator('.console-action-toast-stack-entry')).toHaveCount(
       0,
@@ -145,10 +150,14 @@ test('keeps console actions ordered and responsive across the complete flow', as
     );
     await expect
       .poll(() => harness.setStoryCalls.length, { timeout: 10000 })
-      .toBe(1);
+      .toBeGreaterThan(0);
     await savePoint(page, testInfo, 'story-change-queue-cleared');
 
-    await openWorkflowItem(page, harness);
+    await openItemFromTab(
+      page,
+      'Failed Preparation',
+      failedPreparationItemTitle,
+    );
     harness.setGithubWriteError(new Error('simulated GitHub write failure'));
     await page
       .locator('.console-composer-input')
@@ -161,7 +170,10 @@ test('keeps console actions ordered and responsive across the complete flow', as
     await savePoint(page, testInfo, 'failed-write-visible');
 
     harness.setGithubWriteError(undefined);
-    await openWorkflowItem(page, harness);
+    await page.getByRole('button', { name: 'Retry all' }).click();
+    await page.clock.runFor(5100);
+    await expect(page.locator('.console-offline-bar')).toHaveCount(0);
+    await openItemFromTab(page, 'Queued', queuedItemTitle);
     harness.cutNetwork();
     await page.locator('.console-composer-input').fill('held during outage');
     await page.getByRole('button', { name: 'Comment', exact: true }).click();

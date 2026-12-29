@@ -463,6 +463,25 @@ const CONSOLE_E2E_STORIES_SNAPSHOT = {
           createdAt: '2026-06-18T00:14:51.000Z',
           relatedOpenPullRequestUrls: [],
         },
+        {
+          number: 870,
+          title: 'Console latency fixture task for story reassignment',
+          url: `https://github.com/${REPO_NAME_WITH_OWNER}/issues/870`,
+          repo: REPO_NAME_WITH_OWNER,
+          nameWithOwner: REPO_NAME_WITH_OWNER,
+          projectItemId: 'PVTI_lADOABCD1234zgTODO00870',
+          itemId: 'PVTI_lADOABCD1234zgTODO00870',
+          isPr: false,
+          story: 'TDPM Console port',
+          status: null,
+          agent: null,
+          nextActionDate: null,
+          nextActionHour: null,
+          dependedIssueUrls: [],
+          labels: [],
+          createdAt: '2026-06-18T00:20:00.000Z',
+          relatedOpenPullRequestUrls: [],
+        },
       ],
     },
     {
@@ -883,6 +902,18 @@ const buildE2eIssues = (
 ): Issue[] => [
   ...Object.values(consoleE2eTabItems(relatedPullRequestBodyImage))
     .flat()
+    .map((item) =>
+      withLastCommentBodies(
+        {
+          ...buildIssueForUrl(item.url),
+          itemId: item.projectItemId,
+        },
+        openedItemPriorityLoad,
+      ),
+    ),
+  ...CONSOLE_E2E_STORIES_SNAPSHOT.stories
+    .flatMap((story) => story.items)
+    .filter((item) => item.itemId === 'PVTI_lADOABCD1234zgTODO00870')
     .map((item) =>
       withLastCommentBodies(
         {
