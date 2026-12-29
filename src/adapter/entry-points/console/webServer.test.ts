@@ -8724,6 +8724,7 @@ describe('console status label sync wiring in the web server', () => {
     dashboardProjectNames: string[];
     resolveProject: (pjcode: string) => Promise<ConsoleProjectBinding | null>;
     isPjcodeConfigured: (pjcode: string) => boolean;
+    resolveUnqueuedIssueRepository?: (url: string) => IssueRepository;
   }): Promise<http.Server> => {
     const server = await startWebServer({
       accessToken: testToken,
@@ -8736,6 +8737,7 @@ describe('console status label sync wiring in the web server', () => {
       issueRepository,
       resolveProject: input.resolveProject,
       resolveIssueRepository: () => issueRepository,
+      resolveUnqueuedIssueRepository: input.resolveUnqueuedIssueRepository,
       isPjcodeConfigured: input.isPjcodeConfigured,
       isRepositoryConfigured: () => true,
       port: 0,
@@ -8784,6 +8786,38 @@ describe('console status label sync wiring in the web server', () => {
 
     expect(resolvedPjcodesOf(resolveProject)).toEqual(['alpha', 'beta']);
     expect(issueRepository.getAllIssues).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses the unqueued issue repository for the status label sync', async () => {
+    const resolveProject = jest.fn(async (pjcode: string) =>
+      projectBindingOf(pjcode),
+    );
+    const unqueuedIssueRepository = mock<IssueRepository>();
+    unqueuedIssueRepository.getAllIssues.mockResolvedValue({
+      issues: [],
+      project: { ...mock<Project>(), id: 'PVT_alpha' },
+      cacheUsed: false,
+    });
+    const resolveUnqueuedIssueRepository = jest.fn(
+      () => unqueuedIssueRepository,
+    );
+
+    await startServer({
+      dashboardProjectNames: ['alpha'],
+      resolveProject,
+      isPjcodeConfigured: () => true,
+      resolveUnqueuedIssueRepository,
+    });
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(resolveUnqueuedIssueRepository).toHaveBeenCalledWith(
+      'https://github.com/alpha-owner/alpha-owner/issues/0',
+    );
+    expect(unqueuedIssueRepository.getAllIssues).toHaveBeenCalledWith(
+      'PVT_alpha',
+      { refresh: true },
+    );
+    expect(issueRepository.getAllIssues).not.toHaveBeenCalled();
   });
 
   it('runs the status label sync again for each configured pjcode after 60000 ms', async () => {

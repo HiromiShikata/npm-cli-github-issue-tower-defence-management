@@ -20,6 +20,7 @@ import {
 } from './consoleReadApi';
 import * as projectConfig from '../cli/projectConfig';
 import type { ConsoleProjectResolver } from './consoleOperationApi';
+import { currentOwnerSeen } from './consoleRateLimitWriteRouting';
 
 describe('consoleReadApi', () => {
   const RATE_LIMIT_ERROR_MESSAGE =
@@ -245,6 +246,34 @@ describe('consoleReadApi', () => {
   });
 
   describe('handleComments', () => {
+    it('sets the original comment body as the owner-seen value while rewriting it', async () => {
+      const issueRepository = mock<IssueRepository>();
+      const originalBody = '![file](server-attachment:attachment-id)';
+      issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+        {
+          id: 42001,
+          author: 'octocat',
+          body: originalBody,
+          createdAt: new Date('2026-01-02T03:04:05Z'),
+        },
+      ]);
+      issueRepository.updateIssueCommentBody.mockImplementation(async () => {
+        expect(currentOwnerSeen()).toEqual({ commentBody: originalBody });
+      });
+      const attachmentOutbox = mock<ConsoleAttachmentOutbox>();
+      attachmentOutbox.resolveText.mockResolvedValue({
+        ids: [],
+        pending: false,
+        text: '![file](https://github.com/user-attachments/file)',
+      });
+
+      await handleComments(
+        issueRepository,
+        'https://github.com/o/r/issues/1',
+        attachmentOutbox,
+      );
+    });
+
     it('keeps every comment when resolving one attachment placeholder fails', async () => {
       const issueRepository = mock<IssueRepository>();
       issueRepository.getIssueOrPullRequestComments.mockResolvedValue([

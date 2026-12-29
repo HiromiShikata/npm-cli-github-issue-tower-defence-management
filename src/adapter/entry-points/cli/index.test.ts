@@ -113,6 +113,23 @@ jest.mock('../../repositories/NodeLocalCommandRunner', () => ({
     spawnInteractive: mockSpawnInteractive,
   })),
 }));
+type ServeWebReplayOptions = {
+  resolveSkippedWriteRecordTarget: unknown;
+  postSkippedWriteRecord: unknown;
+};
+const mockResendQueuedRateLimitWrites = jest.fn(
+  (input: ServeWebReplayOptions) => {
+    void input;
+    return Promise.resolve();
+  },
+);
+jest.mock('../../repositories/issue/rateLimitWriteQueue', () => ({
+  ...jest.requireActual<
+    typeof import('../../repositories/issue/rateLimitWriteQueue')
+  >('../../repositories/issue/rateLimitWriteQueue'),
+  resendQueuedRateLimitWrites: (input: ServeWebReplayOptions) =>
+    mockResendQueuedRateLimitWrites(input),
+}));
 jest.mock('../../repositories/OauthAPIClaudeRepository', () => ({
   OauthAPIClaudeRepository: jest.fn().mockImplementation(() => ({
     getUsage: jest.fn(),
@@ -152,6 +169,37 @@ jest.mock('../handlers/LiveSessionOauthTokenSelectHandler', () => ({
 jest.mock('../console/ensureConsoleRunning', () => ({
   ensureConsoleRunning: jest.fn().mockResolvedValue(null),
 }));
+const mockCreateLiveIssueReplayGuard = jest.fn(
+  (input: { readProjectIssues: unknown }) => {
+    void input;
+    return jest.fn();
+  },
+);
+const mockCreateSkippedWriteRecordPoster = jest.fn((input: unknown) => {
+  void input;
+  return jest.fn();
+});
+const mockCreateSkippedWriteRecordTargetResolver = jest.fn(
+  (input: { readProjectIssues: unknown }) => {
+    void input;
+    return jest.fn();
+  },
+);
+jest.mock('../console/consoleRateLimitWriteRouting', () => {
+  const actual = jest.requireActual<
+    typeof import('../console/consoleRateLimitWriteRouting')
+  >('../console/consoleRateLimitWriteRouting');
+  return {
+    ...actual,
+    createLiveIssueReplayGuard: (input: { readProjectIssues: unknown }) =>
+      mockCreateLiveIssueReplayGuard(input),
+    createSkippedWriteRecordPoster: (input: unknown) =>
+      mockCreateSkippedWriteRecordPoster(input),
+    createSkippedWriteRecordTargetResolver: (input: {
+      readProjectIssues: unknown;
+    }) => mockCreateSkippedWriteRecordTargetResolver(input),
+  };
+});
 import * as ensureConsoleRunningModule from '../console/ensureConsoleRunning';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 
@@ -5903,6 +5951,27 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       expect(callArg.resolveUnqueuedProjectRepository).not.toBe(
         callArg.resolveProjectRepository,
       );
+    });
+
+    it('should wire the skipped-write handlers and project issue reader to serveWeb replay', async () => {
+      await runServeWebWithConfig({});
+
+      expect(mockResendQueuedRateLimitWrites).toHaveBeenCalledTimes(1);
+      const resendOptions = mockResendQueuedRateLimitWrites.mock.calls[0][0];
+      const readProjectIssues =
+        mockCreateLiveIssueReplayGuard.mock.calls[0][0].readProjectIssues;
+
+      expect(resendOptions.resolveSkippedWriteRecordTarget).toBe(
+        mockCreateSkippedWriteRecordTargetResolver.mock.results[0].value,
+      );
+      expect(resendOptions.postSkippedWriteRecord).toBe(
+        mockCreateSkippedWriteRecordPoster.mock.results[0].value,
+      );
+      expect(
+        mockCreateSkippedWriteRecordTargetResolver.mock.calls[0][0]
+          .readProjectIssues,
+      ).toBe(readProjectIssues);
+      expect(readProjectIssues).toBeDefined();
     });
 
     it('should pass no app private key paths to the console read issue repository resolver when only the top-level githubAppPrivateKeyPaths is set', async () => {
