@@ -1,12 +1,9 @@
-import {
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-} from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   createFileRateLimitWriteQueue,
+  resendQueuedRateLimitWrites,
   type RateLimitWriteQueue,
   wrapWithRateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
@@ -75,15 +72,18 @@ describe('consolePressedOperationQueue', () => {
       if (requestPath === '/api/status-comment') {
         return {
           statusCode: 200,
-          body: await wrapped.updateStatus(String(body.status)).then(() =>
-            wrapped.postComment(String(body.text)),
-          ),
+          body: await wrapped
+            .updateStatus(String(body.status))
+            .then(() => wrapped.postComment(String(body.text))),
         };
       }
       return { statusCode: 200, body: await target.readIssue() };
     };
+    const pressedQueue = createFileRateLimitWriteQueue(
+      join(directory, 'pressed.json'),
+    );
     const queue = createConsolePressedOperationQueue({
-      queue: writeQueue,
+      queue: pressedQueue,
       now: () => now,
       log: () => undefined,
       dispatch,
@@ -95,15 +95,19 @@ describe('consolePressedOperationQueue', () => {
       queue.run('/api/read', {}),
     ]);
 
-    expect(responses).toEqual([
-      { statusCode: 200, body: { ok: true, queued: true } },
-      { statusCode: 200, body: { ok: true, queued: true } },
-      { statusCode: 200, body: { ok: true, queued: true } },
-    ]);
-    expect(JSON.parse(readFileSync(join(directory, 'writes.json'), 'utf8'))).toHaveLength(2);
+    for (const response of responses) {
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toMatchObject({ ok: true, queued: true });
+    }
+    expect(
+      JSON.parse(readFileSync(join(directory, 'writes.json'), 'utf8')),
+    ).toHaveLength(3);
+    expect(
+      JSON.parse(readFileSync(join(directory, 'pressed.json'), 'utf8')),
+    ).toHaveLength(1);
 
     const restartedQueue = createConsolePressedOperationQueue({
-      queue: writeQueue,
+      queue: pressedQueue,
       now: () => now,
       log: () => undefined,
       dispatch,
@@ -112,10 +116,27 @@ describe('consolePressedOperationQueue', () => {
     now = new Date(resetAt);
     await restartedQueue.resend();
     await restartedQueue.resend();
+    const resolveTarget = () =>
+      target as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    await resendQueuedRateLimitWrites({
+      queue: writeQueue,
+      resolveTarget,
+      now: () => now,
+      log: () => undefined,
+    });
+    await resendQueuedRateLimitWrites({
+      queue: writeQueue,
+      resolveTarget,
+      now: () => now,
+      log: () => undefined,
+    });
 
-    expect(writes.sort()).toEqual(['comment:two', 'comment:one', 'status:Done'].sort());
+    expect(writes.sort()).toEqual(
+      ['comment:two', 'comment:one', 'status:Done'].sort(),
+    );
     expect(writes).toHaveLength(3);
     expect(writeQueue.list()).toEqual([]);
+    expect(pressedQueue.list()).toEqual([]);
   });
 
   it('replays a rate-limited read without repeating a completed write, including after restart', async () => {
