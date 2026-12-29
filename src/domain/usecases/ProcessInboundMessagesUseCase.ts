@@ -1091,6 +1091,7 @@ export class ProcessInboundMessagesUseCase {
           });
           continue;
         }
+        let trustedCounterpartyOwnerUrlToMark: string | undefined;
         try {
           if (messageBatch.length > 1) startCandidatePreparations();
           const prepared =
@@ -1184,56 +1185,52 @@ export class ProcessInboundMessagesUseCase {
               issueUrl: candidateResult.trustedCounterpartyOwnerUrl,
               createdTask: false,
             });
-            await input.onBeforeProcessedMark?.(
-              messageKey,
-              outcomesOfMessage(outcomes, messageKey),
+            trustedCounterpartyOwnerUrlToMark =
+              candidateResult.trustedCounterpartyOwnerUrl;
+          } else {
+            const noWorkCounterpartyTasks =
+              noWorkCounterpartyTasksByMessageKey.get(messageKey);
+            aiItems.push(
+              noWorkCounterpartyTasks === undefined
+                ? candidateItemWithLinkedTask
+                : {
+                    ...candidateItemWithLinkedTask,
+                    candidates: mergeCandidateTasks(
+                      candidateItemWithLinkedTask.candidates,
+                      noWorkCounterpartyTasks,
+                    ),
+                  },
             );
-            await state.markProcessed([messageKey]);
-            notifyMessageSucceeded(messageKey);
-            continue;
+
+            if (
+              linkedTask === undefined &&
+              candidateResult.singleThreadMatchUrl !== null
+            )
+              threadTaskByMessageKey.set(
+                messageKey,
+                candidateResult.singleThreadMatchUrl,
+              );
+            threadMatchIsActualByMessageKey.set(
+              messageKey,
+              candidateResult.singleThreadMatchIsActual &&
+                linkedTask === undefined,
+            );
+            trustedSentThreadMatchByMessageKey.set(
+              messageKey,
+              candidateResult.trustedSentThreadMatch &&
+                linkedTask === undefined,
+            );
+            if (candidateResult.phoneMatchUrls.length > 0)
+              phoneTaskUrlsByMessageKey.set(
+                messageKey,
+                candidateResult.phoneMatchUrls,
+              );
+            sentRecordTasksByMessageKey.set(messageKey, partyResult.tasks);
+            rankedCounterpartyTasksByMessageKey.set(
+              messageKey,
+              candidateResult.rankedCounterpartyTasks,
+            );
           }
-
-          const noWorkCounterpartyTasks =
-            noWorkCounterpartyTasksByMessageKey.get(messageKey);
-          aiItems.push(
-            noWorkCounterpartyTasks === undefined
-              ? candidateItemWithLinkedTask
-              : {
-                  ...candidateItemWithLinkedTask,
-                  candidates: mergeCandidateTasks(
-                    candidateItemWithLinkedTask.candidates,
-                    noWorkCounterpartyTasks,
-                  ),
-                },
-          );
-
-          if (
-            linkedTask === undefined &&
-            candidateResult.singleThreadMatchUrl !== null
-          )
-            threadTaskByMessageKey.set(
-              messageKey,
-              candidateResult.singleThreadMatchUrl,
-            );
-          threadMatchIsActualByMessageKey.set(
-            messageKey,
-            candidateResult.singleThreadMatchIsActual &&
-              linkedTask === undefined,
-          );
-          trustedSentThreadMatchByMessageKey.set(
-            messageKey,
-            candidateResult.trustedSentThreadMatch && linkedTask === undefined,
-          );
-          if (candidateResult.phoneMatchUrls.length > 0)
-            phoneTaskUrlsByMessageKey.set(
-              messageKey,
-              candidateResult.phoneMatchUrls,
-            );
-          sentRecordTasksByMessageKey.set(messageKey, partyResult.tasks);
-          rankedCounterpartyTasksByMessageKey.set(
-            messageKey,
-            candidateResult.rankedCounterpartyTasks,
-          );
         } catch (error) {
           if (error instanceof InboundSearchRateLimitError) {
             searchRateLimitError = error;
@@ -1250,6 +1247,15 @@ export class ProcessInboundMessagesUseCase {
             outcome: 'failed',
             reason: errorReasonOf(error),
           });
+        }
+        if (trustedCounterpartyOwnerUrlToMark !== undefined) {
+          await input.onBeforeProcessedMark?.(
+            messageKey,
+            outcomesOfMessage(outcomes, messageKey),
+          );
+          await state.markProcessed([messageKey]);
+          notifyMessageSucceeded(messageKey);
+          continue;
         }
       }
       const triageBatches = chunkInboundItems(
