@@ -111,6 +111,11 @@ describe('ProjectItemMarkdown block elements', () => {
     expect(Reflect.get(window, '__pwned')).toBeUndefined();
   });
 
+  it('replaces a raw HTML image from a non-GitHub host instead of loading it', async () => {
+    const root = await mount('<img src="https://example.com/fictional.png">');
+    expect(root.querySelector('img[src^="https://example.com"]')).toBeNull();
+  });
+
   it('keeps a details block from raw HTML', async () => {
     const root = await mount(
       '<details>\n<summary>More</summary>\nHidden\n</details>',
