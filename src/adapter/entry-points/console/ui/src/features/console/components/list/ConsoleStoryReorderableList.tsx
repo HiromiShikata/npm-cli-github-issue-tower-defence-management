@@ -12,12 +12,10 @@ export type { ConsoleStoryListProps };
 export const ConsoleStoryReorderableList = (props: ConsoleStoryListProps) => {
   const [optimisticStories, addOptimisticStoryWrite] = useOptimistic(
     props.stories,
-    (currentStories: typeof props.stories, write: ConsoleStoryWrite | null) =>
-      write === null
-        ? props.stories
-        : applyConsoleStoryWrite(currentStories, write),
+    (currentStories: typeof props.stories, write: ConsoleStoryWrite) =>
+      applyConsoleStoryWrite(currentStories, write),
   );
-  const [isPending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
 
   const handleReorderStory: ConsoleStoryListProps['onReorderStory'] = (
     storyOptionId,
@@ -25,47 +23,28 @@ export const ConsoleStoryReorderableList = (props: ConsoleStoryListProps) => {
     targetStoryOptionId,
   ) =>
     new Promise<void>((resolve, reject) => {
-      startTransition(() => {
-        const actionPromise = (async () => {
-          const write: ConsoleStoryWrite = {
-            type: 'reorder',
-            storyOptionId,
-            direction,
-            targetStoryOptionId,
-          };
-          addOptimisticStoryWrite(write);
-
-          let writePromise: Promise<void>;
-          try {
-            writePromise = props.onReorderStory(
-              storyOptionId,
-              direction,
-              targetStoryOptionId,
-            );
-          } catch (error) {
-            writePromise = Promise.reject(error);
-          }
-
-          const [writeResult] = await Promise.allSettled([
-            writePromise,
-            waitForNextPaint(),
-          ]);
-          if (writeResult.status === 'rejected') {
-            addOptimisticStoryWrite(null);
-            setTimeout(() => reject(writeResult.reason), 0);
-            return;
-          }
-          queueMicrotask(resolve);
-        })();
-        void actionPromise.catch(() => undefined);
-        return actionPromise;
+      startTransition(async () => {
+        const write: ConsoleStoryWrite = {
+          type: 'reorder',
+          storyOptionId,
+          direction,
+          targetStoryOptionId,
+        };
+        addOptimisticStoryWrite(write);
+        const written = props.onReorderStory(
+          storyOptionId,
+          direction,
+          targetStoryOptionId,
+        );
+        written.then(resolve, reject);
+        await Promise.allSettled([written, waitForNextPaint()]);
       });
     });
 
   return (
     <ConsoleStoryList
       {...props}
-      stories={isPending ? optimisticStories : props.stories}
+      stories={optimisticStories}
       onReorderStory={handleReorderStory}
     />
   );
