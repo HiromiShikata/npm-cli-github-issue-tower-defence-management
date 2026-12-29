@@ -6450,10 +6450,10 @@ describe('ServeInboundMessagesUseCase durable ingest records', () => {
 
     expect(recordIngestResult).toHaveBeenCalledTimes(1);
     expect(recordIngestResult).toHaveBeenCalledWith(
-      expect.objectContaining({
-        outcomes: [outcome],
-        mayAlreadyBeRecorded: true,
-      }),
+      expect.objectContaining({ outcomes: [outcome] }),
+    );
+    expect(recordIngestResult.mock.calls[0][0]).not.toHaveProperty(
+      'mayAlreadyBeRecorded',
     );
   });
 
@@ -6498,8 +6498,14 @@ describe('ServeInboundMessagesUseCase durable ingest records', () => {
       delivery,
     ]);
 
-    expect(recordIngestResult).toHaveBeenCalledTimes(1);
-    expect(recordIngestResult).toHaveBeenCalledWith(
+    expect(recordIngestResult).toHaveBeenCalledTimes(2);
+    expect(recordIngestResult.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ outcomes: [outcome] }),
+    );
+    expect(recordIngestResult.mock.calls[0][0]).not.toHaveProperty(
+      'mayAlreadyBeRecorded',
+    );
+    expect(recordIngestResult.mock.calls[1][0]).toEqual(
       expect.objectContaining({
         outcomes: [outcome],
         mayAlreadyBeRecorded: true,
