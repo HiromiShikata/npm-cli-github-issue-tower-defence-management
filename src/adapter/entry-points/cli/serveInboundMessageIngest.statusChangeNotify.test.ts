@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
 import { serveInboundMessageIngest } from './serveInboundMessageIngest';
+import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 
 const issueUrl = 'https://github.com/example/repo/issues/1';
 
@@ -41,6 +42,49 @@ jest.mock('../../../domain/usecases/ServeInboundMessagesUseCase', () => ({
     ensureChatSubscription: jest.fn().mockResolvedValue(undefined),
   })),
 }));
+jest.mock('../../repositories/GooglePubSubInboundPushSubscription', () => ({
+  GooglePubSubInboundPushSubscription: jest.fn().mockImplementation(() => ({
+    pull: jest.fn().mockResolvedValue([]),
+  })),
+}));
+jest.mock('../../repositories/GraphqlProjectRepository', () => ({
+  GraphqlProjectRepository: jest.fn().mockImplementation(() => ({
+    findProjectIdByUrl: jest.fn().mockResolvedValue('project'),
+    getProject: jest.fn().mockResolvedValue({
+      id: 'project',
+      status: {
+        fieldId: 'status-field',
+        statuses: [{ id: 'awaiting', name: 'Awaiting Workspace' }],
+      },
+    }),
+  })),
+}));
+jest.mock('../../repositories/issue/ApiV3IssueRepository', () => ({
+  ApiV3IssueRepository: jest.fn().mockImplementation(() => ({})),
+}));
+jest.mock('../../repositories/issue/RestIssueRepository', () => ({
+  RestIssueRepository: jest.fn().mockImplementation(() => ({})),
+}));
+jest.mock('../../repositories/issue/GraphqlProjectItemRepository', () => ({
+  GraphqlProjectItemRepository: jest.fn().mockImplementation(() => ({
+    updateProjectField: jest.fn().mockResolvedValue('updated'),
+  })),
+}));
+jest.mock('../../repositories/LocalStorageRepository', () => ({
+  LocalStorageRepository: jest.fn().mockImplementation(() => ({})),
+}));
+jest.mock('../../repositories/LocalStorageCacheRepository', () => ({
+  LocalStorageCacheRepository: jest.fn().mockImplementation(() => ({
+    getSingle: jest.fn().mockResolvedValue(null),
+    setSingle: jest.fn().mockResolvedValue(undefined),
+    withLock: jest.fn(async (_key: string, callback: () => unknown) =>
+      callback(),
+    ),
+    appendPendingPatch: jest.fn().mockResolvedValue(undefined),
+    listPendingPatches: jest.fn().mockResolvedValue([]),
+    removePendingPatches: jest.fn().mockResolvedValue(undefined),
+  })),
+}));
 
 describe('serveInboundMessageIngest status-change notification', () => {
   it('executes the exported entry point and reports its Status write', async () => {
@@ -73,6 +117,30 @@ describe('serveInboundMessageIngest status-change notification', () => {
     const configFilePath = path.join(directory, 'config.yml');
     fs.writeFileSync(criteriaFilePath, 'criteria');
     fs.writeFileSync(rulesFilePath, 'rules');
+    const gmailOAuthCredentialsFilePath = path.join(
+      directory,
+      'gmail-oauth.json',
+    );
+    const chatOAuthCredentialsFilePath = path.join(
+      directory,
+      'chat-oauth.json',
+    );
+    fs.writeFileSync(
+      gmailOAuthCredentialsFilePath,
+      JSON.stringify({
+        client_id: 'client',
+        client_secret: 'secret',
+        refresh_token: 'refresh',
+      }),
+    );
+    fs.writeFileSync(
+      chatOAuthCredentialsFilePath,
+      JSON.stringify({
+        client_id: 'client',
+        client_secret: 'secret',
+        refresh_token: 'refresh',
+      }),
+    );
     fs.writeFileSync(
       configFilePath,
       YAML.stringify({
@@ -104,7 +172,7 @@ describe('serveInboundMessageIngest status-change notification', () => {
               topicName: 'topic',
               subscriptionName: 'gmail',
               serviceAccountKeyFilePath: 'key',
-              userOAuthCredentialsFilePath: 'oauth',
+              userOAuthCredentialsFilePath: gmailOAuthCredentialsFilePath,
               receivedLabelNames: {
                 recorded: 'recorded',
                 newTask: 'new',
@@ -119,35 +187,26 @@ describe('serveInboundMessageIngest status-change notification', () => {
               notificationTopicName: 'topic',
               subscriptionPullName: 'pull',
               serviceAccountKeyFilePath: 'key',
-              userOAuthCredentialsFilePath: 'oauth',
+              userOAuthCredentialsFilePath: chatOAuthCredentialsFilePath,
             },
           },
         },
       }),
     );
+    const previousGithubToken = process.env.GH_TOKEN;
     process.env.GH_TOKEN = 'test-github-token';
-    const adapters = {
-      pushSubscription: { pull: jest.fn().mockResolvedValue([]) },
-      gmailApi: { findThreadIdByRfcMessageId: jest.fn() },
-      chatSubscriptionApi: {},
-      stateRepository: { load: jest.fn(), update: jest.fn() },
-      stallIssueRepository: {},
-      taskRepository: {},
-      processedStateRepository: {},
-      triageRepository: {},
-      clock: { nowIso: () => new Date().toISOString() },
-      logWriter: { write: jest.fn() },
-      recordIngestResult: jest.fn(),
-      pendingIngestRecordRepository: {},
-      stageTimingWriter: {},
-      issueStatusRepository: undefined,
-      ownerSenderIds: [],
+    const runner: LocalCommandRunner = {
+      runCommand: jest.fn(async () => ({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+      })),
+      spawnInteractive: jest.fn(),
     };
     try {
       await serveInboundMessageIngest(
         { configFilePath, projectCode: 'example', dryRun: true },
-        { runCommand: jest.fn(), spawnInteractive: jest.fn() } as never,
-        async () => adapters as never,
+        runner,
       );
       expect(requests).toEqual([
         {
@@ -160,6 +219,8 @@ describe('serveInboundMessageIngest status-change notification', () => {
         server.close((error) => (error ? reject(error) : resolve())),
       );
       fs.rmSync(directory, { recursive: true, force: true });
+      if (previousGithubToken === undefined) delete process.env.GH_TOKEN;
+      else process.env.GH_TOKEN = previousGithubToken;
     }
   });
 });

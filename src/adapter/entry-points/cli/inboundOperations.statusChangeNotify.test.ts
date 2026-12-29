@@ -65,11 +65,9 @@ jest.mock('../../repositories/issue/RestIssueRepository', () => ({
   RestIssueRepository: jest.fn().mockImplementation(() => ({})),
 }));
 jest.mock('../../repositories/issue/GraphqlProjectItemRepository', () => ({
-  GraphqlProjectItemRepository: jest
-    .fn()
-    .mockImplementation(() => ({
-      updateProjectField: jest.fn().mockResolvedValue('updated'),
-    })),
+  GraphqlProjectItemRepository: jest.fn().mockImplementation(() => ({
+    updateProjectField: jest.fn().mockResolvedValue('updated'),
+  })),
 }));
 jest.mock('../../repositories/LocalStorageRepository', () => ({
   LocalStorageRepository: jest.fn().mockImplementation(() => ({})),

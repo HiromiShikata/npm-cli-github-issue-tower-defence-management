@@ -4,12 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
 import { loadConfigFile, mergeConfigs, program } from './index';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 
 const issueUrl = 'https://github.com/example/repo/issues/1';
-type ConfigWithConsoleUrl = { inTmuxConsoleBaseUrl?: string };
 const realFetch = global.fetch;
 
-const updateStatus = async (issueRepository: { updateStatus: Function }) =>
+const updateStatus = async (issueRepository: {
+  updateStatus: IssueRepository['updateStatus'];
+}) =>
   issueRepository.updateStatus(
     {
       id: 'project',
@@ -50,12 +52,10 @@ jest.mock(
 jest.mock('../../repositories/GraphqlProjectRepository', () => ({
   GraphqlProjectRepository: jest.fn().mockImplementation(() => ({
     findProjectIdByUrl: jest.fn().mockResolvedValue('project'),
-    getProject: jest
-      .fn()
-      .mockResolvedValue({
-        id: 'project',
-        status: { fieldId: 'status-field', statuses: [] },
-      }),
+    getProject: jest.fn().mockResolvedValue({
+      id: 'project',
+      status: { fieldId: 'status-field', statuses: [] },
+    }),
   })),
 }));
 jest.mock('../../repositories/issue/ApiV3IssueRepository', () => ({
@@ -65,11 +65,9 @@ jest.mock('../../repositories/issue/RestIssueRepository', () => ({
   RestIssueRepository: jest.fn().mockImplementation(() => ({})),
 }));
 jest.mock('../../repositories/issue/GraphqlProjectItemRepository', () => ({
-  GraphqlProjectItemRepository: jest
-    .fn()
-    .mockImplementation(() => ({
-      updateProjectField: jest.fn().mockResolvedValue('updated'),
-    })),
+  GraphqlProjectItemRepository: jest.fn().mockImplementation(() => ({
+    updateProjectField: jest.fn().mockResolvedValue('updated'),
+  })),
 }));
 jest.mock('../../repositories/LocalStorageRepository', () => ({
   LocalStorageRepository: jest.fn().mockImplementation(() => ({})),
@@ -159,12 +157,11 @@ describe('CLI status-change notification wiring', () => {
       inTmuxConsoleBaseUrl: 'http://127.0.0.1:12345',
     });
     try {
+      expect(loadConfigFile(file).inTmuxConsoleBaseUrl).toBe(
+        'http://127.0.0.1:12345',
+      );
       expect(
-        (loadConfigFile(file) as ConfigWithConsoleUrl).inTmuxConsoleBaseUrl,
-      ).toBe('http://127.0.0.1:12345');
-      expect(
-        (mergeConfigs(loadConfigFile(file), {}, {}) as ConfigWithConsoleUrl)
-          .inTmuxConsoleBaseUrl,
+        mergeConfigs(loadConfigFile(file), {}, {}).inTmuxConsoleBaseUrl,
       ).toBe('http://127.0.0.1:12345');
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
