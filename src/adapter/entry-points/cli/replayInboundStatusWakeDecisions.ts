@@ -86,7 +86,11 @@ const parseReplayLine = (text: string): InboundStatusWakeReplayLine => {
   if (!isRecord(messageRecord) || !isRecord(issueRecord))
     throw new Error('replay line needs message and issue objects');
   const personToUsValue = personToUsOfReplayLine(parsed);
-  const commentedAtIso = requiredString(parsed, 'commentedAtIso', 'replay line');
+  const commentedAtIso = requiredString(
+    parsed,
+    'commentedAtIso',
+    'replay line',
+  );
   if (Number.isNaN(Date.parse(commentedAtIso)))
     throw new Error('replay line: commentedAtIso must be an ISO time');
   const dependedValue = issueRecord.dependedIssueUrls;
