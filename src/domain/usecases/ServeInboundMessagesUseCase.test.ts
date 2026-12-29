@@ -6186,6 +6186,71 @@ describe('ServeInboundMessagesUseCase messages skipped as already processed', ()
     expect(state.state.gmailPendingRetries ?? []).toEqual([]);
   });
 
+  it.each([
+    {
+      name: 'drops a pending entry whose record is complete',
+      owedLabels: [],
+      expectedPendingIds: ['m2'],
+    },
+    {
+      name: 'keeps a pending entry whose outcome label is still owed',
+      owedLabels: [
+        {
+          messageId: 'm1',
+          labelName: 'inbound-owed',
+          firstFailedAtIso: '2026-12-12T00:00:00Z',
+        },
+      ],
+      expectedPendingIds: ['m1', 'm2'],
+    },
+  ])(
+    '$name, and does not record it again, when a later message in the cycle fails',
+    async ({ owedLabels, expectedPendingIds }) => {
+      const processMessages = {
+        execute: jest.fn(async (input: ProcessInput) => {
+          if (input.pendingRetryCompletedMessageKeys?.has('gmail:m1'))
+            input.onPendingRetryRecorded?.('gmail:m1');
+          if (input.messages.some((message) => message.messageId === 'm2'))
+            throw new Error('unit failed');
+          return { outcomes: [], triageUsages: [] };
+        }),
+      };
+      const { deps, state, recordIngestResult } = dependencies({
+        processMessages,
+        gmailApi: {
+          ...dependencies().deps.gmailApi,
+          listHistoryMessageIds: jest.fn().mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: ['m1', 'm2'],
+            otherMessageIds: [],
+          }),
+          getMessage: jest
+            .fn()
+            .mockImplementation(async (id: string) =>
+              gmailResource({ id, threadId: `thread-${id}` }),
+            ),
+        },
+      });
+      state.state.gmailHistoryId = 'h0';
+      state.state.gmailPendingRetries = [
+        { messageId: 'm1', firstFailedAtIso: '2026-12-12T00:00:00Z' },
+      ];
+      state.state.gmailPendingLabels = owedLabels;
+
+      await expect(
+        new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+          delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+        ]),
+      ).rejects.toThrow('unit failed');
+
+      expect(
+        (state.state.gmailPendingRetries ?? []).map((retry) => retry.messageId),
+      ).toEqual(expectedPendingIds);
+      expect(recordIngestResult).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps an existing pending-retry entry for a message skipped as already processed', async () => {
     const processMessages = {
       execute: jest.fn(async (input: ProcessInput) => {
