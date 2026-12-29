@@ -81,7 +81,7 @@ describe('HttpConsoleStatusChangeNotifier.notifyStatusChanged', () => {
   ])('sends nothing when the $name', async ({ baseUrl, accessToken }) => {
     const fetchFunction = fetchReturning(202);
     const notifier = createConsoleStatusChangeNotifier(
-      { inTmuxConsoleBaseUrl: baseUrl, consoleAccessToken: accessToken },
+      { inTmuxConsoleBaseUrl: baseUrl, inTmuxConsoleToken: accessToken },
       { fetchFunction },
     );
 
@@ -93,6 +93,10 @@ describe('HttpConsoleStatusChangeNotifier.notifyStatusChanged', () => {
   it.each([
     {
       name: 'base URL is missing',
+      settings: { inTmuxConsoleToken: MADE_UP_TOKEN },
+    },
+    {
+      name: 'only the legacy console access token is present',
       settings: { consoleAccessToken: MADE_UP_TOKEN },
     },
     {
@@ -245,7 +249,7 @@ describe('HttpConsoleStatusChangeNotifier against a loopback HTTP server', () =>
   it('delivers one request with the right path, token and body', async () => {
     const notifier = createConsoleStatusChangeNotifier({
       inTmuxConsoleBaseUrl: `http://127.0.0.1:${port}`,
-      consoleAccessToken: MADE_UP_TOKEN,
+      inTmuxConsoleToken: MADE_UP_TOKEN,
     });
 
     await notifier.notifyStatusChanged(ISSUE_URL);
@@ -264,7 +268,7 @@ describe('HttpConsoleStatusChangeNotifier against a loopback HTTP server', () =>
     respondWith = () => undefined;
     const notifier = createConsoleStatusChangeNotifier({
       inTmuxConsoleBaseUrl: `http://127.0.0.1:${port}`,
-      consoleAccessToken: MADE_UP_TOKEN,
+      inTmuxConsoleToken: MADE_UP_TOKEN,
     });
     const errorSpy = jest
       .spyOn(console, 'error')

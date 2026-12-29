@@ -1,4 +1,5 @@
 import fs from 'fs';
+import http from 'node:http';
 import * as os from 'os';
 import * as path from 'path';
 import YAML from 'yaml';
@@ -301,6 +302,76 @@ describe('HandleScheduledEventUseCaseHandler', () => {
       maximumPreparingIssuesCount: 80,
     });
     mockLoadWorkflowImprovementIssueUrl.mockReturnValue(null);
+  });
+
+  it('sends one Status notification through the scheduled command YAML configuration', async () => {
+    const requests: string[] = [];
+    const server = http.createServer((request, response) => {
+      request.on('data', () => undefined);
+      request.on('end', () => {
+        const token = request.headers['x-pv-token'];
+        requests.push(typeof token === 'string' ? token : '');
+        response.end();
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server address missing');
+    }
+    jest.mocked(fs.readFileSync).mockReturnValue(
+      YAML.stringify({
+        ...validConfig,
+        inTmuxConsoleBaseUrl: `http://127.0.0.1:${address.port}`,
+        inTmuxConsoleToken: 'test-console-token',
+      }),
+    );
+
+    try {
+      await new HandleScheduledEventUseCaseHandler().handle(
+        'config.yml',
+        false,
+      );
+      const notifier = MockedApiV3CheerioRestIssueRepository.mock
+        .calls[0]?.[10] as
+        | { notifyStatusChanged: (issueUrl: string) => Promise<void> }
+        | undefined;
+      await notifier?.notifyStatusChanged(
+        'https://github.com/example/repo/issues/1',
+      );
+      expect(requests).toEqual(['test-console-token']);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  });
+
+  it('keeps the scheduled command result unchanged when the console server is down', async () => {
+    jest.mocked(fs.readFileSync).mockReturnValue(
+      YAML.stringify({
+        ...validConfig,
+        inTmuxConsoleBaseUrl: 'http://127.0.0.1:1',
+        inTmuxConsoleToken: 'test-console-token',
+      }),
+    );
+    const result = await new HandleScheduledEventUseCaseHandler().handle(
+      'config.yml',
+      false,
+    );
+    const notifier = MockedApiV3CheerioRestIssueRepository.mock
+      .calls[0]?.[10] as
+      { notifyStatusChanged: (issueUrl: string) => Promise<void> } | undefined;
+    await expect(
+      notifier?.notifyStatusChanged('https://github.com/example/repo/issues/1'),
+    ).resolves.toBeUndefined();
+    expect(result).toMatchObject({
+      project: expect.anything(),
+      issues: [],
+      cacheUsed: false,
+    });
   });
 
   it('passes the configured excluded repositories to the scheduled-event use case', async () => {

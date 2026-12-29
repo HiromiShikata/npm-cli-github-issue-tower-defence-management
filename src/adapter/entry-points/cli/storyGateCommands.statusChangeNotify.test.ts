@@ -87,6 +87,9 @@ afterAll(() => {
 
 describe('startSpecificationTask status-change notification', () => {
   it('executes the CLI command and reports the Status write', async () => {
+    jest
+      .spyOn(process, 'exit')
+      .mockImplementation(jest.fn<never, Parameters<typeof process.exit>>());
     const requests: Array<{ body: string; token: string | undefined }> = [];
     const server = http.createServer((request, response) => {
       let body = '';
@@ -114,7 +117,7 @@ describe('startSpecificationTask status-change notification', () => {
       configFilePath,
       YAML.stringify({
         inTmuxConsoleBaseUrl: `http://127.0.0.1:${address.port}`,
-        consoleAccessToken: 'test-console-token',
+        inTmuxConsoleToken: 'test-console-token',
       }),
     );
     process.env.GH_TOKEN = 'test-github-token';

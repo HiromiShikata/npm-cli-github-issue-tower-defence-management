@@ -17,7 +17,9 @@ const updateStatus = async (issueRepository: {
       id: 'project',
       status: {
         fieldId: 'status-field',
-        statuses: [{ id: 'next', name: 'Next' }],
+        statuses: [
+          { id: 'next', name: 'Next', color: 'GRAY', description: '' },
+        ],
       },
     },
     { itemId: 'item', url: issueUrl },
@@ -178,6 +180,25 @@ describe('CLI status-change notification wiring', () => {
     }
   });
 
+  it('keeps inTmuxConsoleToken through file loading and config merging', () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'status-change-token-config-'),
+    );
+    const file = configFile(directory, {
+      inTmuxConsoleToken: 'test-console-token',
+    });
+    try {
+      expect(loadConfigFile(file)).toMatchObject({
+        inTmuxConsoleToken: 'test-console-token',
+      });
+      expect(mergeConfigs(loadConfigFile(file), {}, {})).toMatchObject({
+        inTmuxConsoleToken: 'test-console-token',
+      });
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('runs startDaemon and reports its Status write', async () => {
     const server = await loopbackServer(true);
     const directory = fs.mkdtempSync(
@@ -188,9 +209,12 @@ describe('CLI status-change notification wiring', () => {
       manager: 'manager',
       defaultAgentName: 'agent',
       inTmuxConsoleBaseUrl: server.url,
-      consoleAccessToken: 'test-console-token',
+      inTmuxConsoleToken: 'test-console-token',
     });
     try {
+      jest
+        .spyOn(process, 'exit')
+        .mockImplementation(jest.fn<never, Parameters<typeof process.exit>>());
       await program.parseAsync([
         'node',
         'test',
@@ -218,9 +242,12 @@ describe('CLI status-change notification wiring', () => {
     const file = configFile(directory, {
       projectUrl: 'https://github.com/example/projects/1',
       inTmuxConsoleBaseUrl: server.url,
-      consoleAccessToken: 'test-console-token',
+      inTmuxConsoleToken: 'test-console-token',
     });
     try {
+      jest
+        .spyOn(process, 'exit')
+        .mockImplementation(jest.fn<never, Parameters<typeof process.exit>>());
       await program.parseAsync([
         'node',
         'test',
@@ -246,7 +273,7 @@ describe('CLI status-change notification wiring', () => {
       projectUrl: 'https://github.com/example/projects/1',
       manager: 'manager',
       defaultAgentName: 'agent',
-      consoleAccessToken: 'test-console-token',
+      inTmuxConsoleToken: 'test-console-token',
     });
     try {
       await program.parseAsync([

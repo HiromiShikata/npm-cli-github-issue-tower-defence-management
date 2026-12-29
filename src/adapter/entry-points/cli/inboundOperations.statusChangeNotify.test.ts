@@ -104,7 +104,7 @@ const configOf = (directory: string, baseUrl: string) => {
     YAML.stringify({
       manager: 'manager',
       inTmuxConsoleBaseUrl: baseUrl,
-      consoleAccessToken: 'test-console-token',
+      inTmuxConsoleToken: 'test-console-token',
       inboundMessageIngest: {
         stateFilePath: path.join(directory, 'ingest-state.json'),
         stateDirectoryPath: directory,
@@ -116,6 +116,8 @@ const configOf = (directory: string, baseUrl: string) => {
             projectUrl: 'https://github.com/orgs/example/projects/1',
             criteriaFilePath,
             taskRepository: 'example/repo',
+            skipLabelIds: [],
+            newTaskLabelNames: [],
           },
         ],
       },

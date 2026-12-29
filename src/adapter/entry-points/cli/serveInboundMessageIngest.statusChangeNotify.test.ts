@@ -79,6 +79,7 @@ jest.mock('../../repositories/issue/RestIssueRepository', () => ({
 jest.mock('../../repositories/issue/GraphqlProjectItemRepository', () => ({
   GraphqlProjectItemRepository: jest.fn().mockImplementation(() => ({
     updateProjectField: jest.fn().mockResolvedValue('updated'),
+    fetchProjectItems: jest.fn().mockResolvedValue([]),
   })),
 }));
 jest.mock('../../repositories/LocalStorageRepository', () => ({
@@ -157,7 +158,7 @@ describe('serveInboundMessageIngest status-change notification', () => {
       YAML.stringify({
         manager: 'manager',
         inTmuxConsoleBaseUrl: `http://127.0.0.1:${address.port}`,
-        consoleAccessToken: 'test-console-token',
+        inTmuxConsoleToken: 'test-console-token',
         inboundMessageIngest: {
           stateFilePath: path.join(directory, 'serve-state.json'),
           stateDirectoryPath: directory,
