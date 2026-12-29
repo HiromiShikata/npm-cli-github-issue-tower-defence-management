@@ -329,28 +329,45 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
     ];
     let pendingListReadCount = 0;
     let bodyReadCount = 0;
-    let body: object = { issues: [{ itemId: 'item-1', status: 'initial' }] };
+    let body: object = {
+      issues: [
+        { itemId: 'item-1', status: 'initial' },
+        { itemId: 'item-2', status: 'Todo' },
+      ],
+    };
     const dependencies: ProjectIssuesCacheDependencies = {
       getSingle: jest.fn(async () => {
         const bodyBeforeWrite = body;
         if (bodyReadCount === 0) {
           body = {
-            issues: [{ itemId: 'item-1', status: 'value-1' }],
+            issues: [
+              { itemId: 'item-1', status: 'value-1' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
             takenInPendingFileNames: ['p1.json'],
           };
         } else if (bodyReadCount === 1) {
           body = {
-            issues: [{ itemId: 'item-1', status: 'value-2' }],
+            issues: [
+              { itemId: 'item-1', status: 'value-2' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
             takenInPendingFileNames: ['p2.json'],
           };
         } else if (bodyReadCount === 2) {
           body = {
-            issues: [{ itemId: 'item-1', status: 'value-3' }],
+            issues: [
+              { itemId: 'item-1', status: 'value-3' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
             takenInPendingFileNames: ['p3.json'],
           };
         } else {
           body = {
-            issues: [{ itemId: 'item-1', status: 'newest' }],
+            issues: [
+              { itemId: 'item-1', status: 'newest' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
             takenInPendingFileNames: ['p4.json'],
           };
         }
@@ -399,7 +416,12 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
     const bodyPath = path.join(cachePath, 'latest.json');
     const pendingFilePath = (fileName: string): string =>
       path.join(pendingPath, fileName);
-    writeJson(bodyPath, { issues: [{ itemId: 'item-1', status: 'initial' }] });
+    writeJson(bodyPath, {
+      issues: [
+        { itemId: 'item-1', status: 'initial' },
+        { itemId: 'item-2', status: 'Todo' },
+      ],
+    });
     writeJson(pendingFilePath('p1.json'), pendingPayload('item-1', 'old-1'));
     let bodyReadCount = 0;
     try {
@@ -408,7 +430,10 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
         bodyReadCount += 1;
         if (bodyReadCount === 1) {
           writeJson(bodyPath, {
-            issues: [{ itemId: 'item-1', status: 'value-1' }],
+            issues: [
+              { itemId: 'item-1', status: 'value-1' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
           });
           writeJson(
             pendingFilePath('p2.json'),
@@ -417,7 +442,10 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
           fs.rmSync(pendingFilePath('p1.json'));
         } else if (bodyReadCount === 2) {
           writeJson(bodyPath, {
-            issues: [{ itemId: 'item-1', status: 'value-2' }],
+            issues: [
+              { itemId: 'item-1', status: 'value-2' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
           });
           writeJson(
             pendingFilePath('p3.json'),
@@ -426,7 +454,10 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
           fs.rmSync(pendingFilePath('p2.json'));
         } else if (bodyReadCount === 3) {
           writeJson(bodyPath, {
-            issues: [{ itemId: 'item-1', status: 'value-3' }],
+            issues: [
+              { itemId: 'item-1', status: 'value-3' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
             takenInPendingFileNames: ['p3.json'],
           });
           writeJson(
@@ -440,7 +471,10 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
           fs.rmSync(pendingFilePath('p3.json'));
         } else {
           writeJson(bodyPath, {
-            issues: [{ itemId: 'item-1', status: 'newest' }],
+            issues: [
+              { itemId: 'item-1', status: 'newest' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
             takenInPendingFileNames: ['p4.json'],
           });
           writeJson(
