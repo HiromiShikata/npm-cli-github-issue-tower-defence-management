@@ -45,6 +45,7 @@ export type ConsoleConnectivity = {
 export const useConsoleConnectivity = (options: {
   probeOnline?: () => Promise<void>;
   onOnline: () => void;
+  hasUnsentActions?: () => boolean;
 }): ConsoleConnectivity => {
   const probeOnline = options.probeOnline ?? probeConsoleOnline;
   const [isOnline, setIsOnline] = useState(true);
@@ -57,6 +58,7 @@ export const useConsoleConnectivity = (options: {
   const mountedRef = useRef(true);
   const probeRef = useRef(probeOnline);
   const onOnlineRef = useRef(options.onOnline);
+  const hasUnsentActionsRef = useRef(options.hasUnsentActions);
   const checkRef = useRef<() => Promise<void>>(async () => undefined);
   const resumeCheckSequenceRef = useRef(0);
   const localCopyProbePendingRef = useRef(false);
@@ -103,6 +105,7 @@ export const useConsoleConnectivity = (options: {
     (cause?: unknown): void => {
       lastOfflineObservedAtRef.current = performance.now();
       if (!isOnlineRef.current) return;
+      resumeCheckSequenceRef.current += 1;
       isOnlineRef.current = false;
       setIsOnline(false);
       failedChecksRef.current = 1;
@@ -115,6 +118,7 @@ export const useConsoleConnectivity = (options: {
         connectivityRecheckDelayMs({
           consecutiveFailedChecks: 0,
           msSinceBrowserOnline: Date.now() - browserOnlineAtRef.current,
+          hasUnsentActions: hasUnsentActionsRef.current?.() ?? false,
         }),
       );
     },
@@ -144,6 +148,7 @@ export const useConsoleConnectivity = (options: {
   useEffect(() => {
     probeRef.current = probeOnline;
     onOnlineRef.current = options.onOnline;
+    hasUnsentActionsRef.current = options.hasUnsentActions;
     checkRef.current = async (): Promise<void> => {
       const sequence = ++resumeCheckSequenceRef.current;
       try {
@@ -173,6 +178,7 @@ export const useConsoleConnectivity = (options: {
           connectivityRecheckDelayMs({
             consecutiveFailedChecks: failedChecksRef.current - 1,
             msSinceBrowserOnline,
+            hasUnsentActions: hasUnsentActionsRef.current?.() ?? false,
           }),
         );
         return;

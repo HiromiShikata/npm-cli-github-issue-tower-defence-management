@@ -310,7 +310,15 @@ export const useConsoleActionQueue = (
   const autoRetriedActionIdsRef = useRef<Set<string>>(new Set());
   const autoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pageLoadAutoRetryRequestedRef = useRef(false);
+  const [persistedSubmits, setPersistedSubmits] = useState<
+    ConsoleOfflineQueuedAction[]
+  >(loadPersistedConsoleActions);
+  const persistedSubmitsRef = useRef(persistedSubmits);
   const connectivity = useConsoleConnectivity({
+    hasUnsentActions: () =>
+      persistedSubmitsRef.current.some(
+        (submit) => submit.failedReason === undefined,
+      ),
     onOnline: () => {
       if (offlineJudgedRef.current) {
         offlineJudgedRef.current = false;
@@ -426,11 +434,23 @@ export const useConsoleActionQueue = (
     [],
   );
 
-  const [persistedSubmits, setPersistedSubmits] = useState<
-    ConsoleOfflineQueuedAction[]
-  >(loadPersistedConsoleActions);
   const syncPersistedSubmits = useCallback((): void => {
-    setPersistedSubmits(loadPersistedConsoleActions());
+    const submits = loadPersistedConsoleActions();
+    const hadUnsentActions = persistedSubmitsRef.current.some(
+      (submit) => submit.failedReason === undefined,
+    );
+    const hasUnsentActions = submits.some(
+      (submit) => submit.failedReason === undefined,
+    );
+    persistedSubmitsRef.current = submits;
+    setPersistedSubmits(submits);
+    if (
+      !connectivityRef.current.isOnline &&
+      !hadUnsentActions &&
+      hasUnsentActions
+    ) {
+      connectivityRef.current.checkNow();
+    }
   }, []);
   const recordRateLimitedFailure = useCallback(
     (id: string, cause: unknown): void => {

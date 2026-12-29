@@ -81,6 +81,7 @@ import {
   type ConsoleSyncService,
   createConsoleSyncService,
 } from './consoleSyncDelivery';
+import { openConsoleListStream } from './consoleListStreamHub';
 import {
   createDuplicateSweeper,
   type DuplicateSweeper,
@@ -280,7 +281,7 @@ export const hasDotSegment = (requestPath: string): boolean =>
 export const requiresToken = (requestPath: string): boolean =>
   requestPath.startsWith('/api/') ||
   requestPath === '/api' ||
-  /^\/projects\/[^/]+\/(lists|details)$/.test(requestPath) ||
+  /^\/projects\/[^/]+\/(lists|lists\/stream|details)$/.test(requestPath) ||
   requestPath.endsWith('.json') ||
   requestPath.endsWith(OWNER_CALL_FILE_EXTENSION);
 
@@ -2638,6 +2639,29 @@ const handleTokenedRequest = async (
 
   if (method === 'GET') {
     const consoleSyncSegments = requestPath.split('/').filter(Boolean);
+    if (
+      consoleSyncSegments.length === 4 &&
+      consoleSyncSegments[0] === 'projects' &&
+      consoleSyncSegments[2] === 'lists' &&
+      consoleSyncSegments[3] === 'stream'
+    ) {
+      const syncService = options.consoleSyncService;
+      if (options.consoleDataOutputDir === null || syncService === undefined) {
+        sendJson(response, 500, { error: 'Console sync is unavailable' });
+        return;
+      }
+      const sinceParameter = searchParams.get('since');
+      const since = sinceParameter === null ? null : Number(sinceParameter);
+      openConsoleListStream({
+        response,
+        pjcode: consoleSyncSegments[1],
+        since,
+        dataDirectory: options.consoleDataOutputDir,
+        syncService,
+        browserKey: `${request.socket.remoteAddress ?? ''}\u0000${String(request.headers['user-agent'] ?? '')}`,
+      });
+      return;
+    }
     if (
       consoleSyncSegments.length === 3 &&
       consoleSyncSegments[0] === 'projects' &&

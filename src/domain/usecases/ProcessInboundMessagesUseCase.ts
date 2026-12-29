@@ -1714,9 +1714,11 @@ export class ProcessInboundMessagesUseCase {
         message.conversationId,
       ),
     ];
+    const isRelayedSender = isRelayedSenderMessage(message);
     if (
       taskRepository.searchOpenTasksRecordingSender !== undefined &&
       message.senderAddress.trim() !== '' &&
+      !isRelayedSender &&
       !isNotificationPlatformSenderOf(message) &&
       !isOwnDomainSenderOf(message, ownDomains)
     )
@@ -1730,6 +1732,7 @@ export class ProcessInboundMessagesUseCase {
         ),
       );
     const senderSearchTerms =
+      isRelayedSender ||
       isNotificationPlatformSenderOf(message) ||
       isOwnDomainSenderOf(message, ownDomains)
         ? []
@@ -1794,7 +1797,9 @@ export class ProcessInboundMessagesUseCase {
           callerPhoneTerm,
         ),
       );
-    const domainTerm = counterpartyDomainSearchTermOf(message, ownDomains);
+    const domainTerm = isRelayedSender
+      ? null
+      : counterpartyDomainSearchTermOf(message, ownDomains);
     if (domainTerm !== null)
       groups.push(
         withMatchedKey(
