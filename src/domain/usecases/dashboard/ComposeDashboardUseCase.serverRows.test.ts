@@ -126,7 +126,7 @@ describe('server row layout', () => {
     );
   });
 
-  it('renders the approved project sample with a three-digit pp cell', () => {
+  it('renders the sample project values with a three-digit pp cell in the current project layout', () => {
     const project: ComposeDashboardProject = {
       code: 'um',
       row: projectRow({
