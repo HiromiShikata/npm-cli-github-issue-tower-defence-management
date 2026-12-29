@@ -1005,7 +1005,7 @@ describe('HandleScheduledEventUseCase', () => {
             mockRevertNotReadyReviewQueueIssueUseCase.run,
           ).toHaveBeenCalledTimes(1);
           expect(mockIssueNoStatusUpdateUseCase.run).toHaveBeenCalledTimes(1);
-          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
           expect(consoleErrorSpy).toHaveBeenCalledWith(
             expect.stringContaining(
               'simulated conflictedIssueRevertUseCase failure',
@@ -1410,12 +1410,12 @@ describe('HandleScheduledEventUseCase', () => {
       });
       await useCase.run(input);
 
+      const launchArgs: unknown = expect.objectContaining({
+        llmModelNameByAgentName: { triager: 'claude-haiku-5-5' },
+      });
       expect(mockStartPreparationUseCase.run.mock.calls).toEqual([
-        [
-          expect.objectContaining({
-            llmModelNameByAgentName: { triager: 'claude-haiku-5-5' },
-          }),
-        ],
+        [launchArgs],
+        [launchArgs],
       ]);
     });
 
@@ -1450,20 +1450,20 @@ describe('HandleScheduledEventUseCase', () => {
       });
       await useCase.run(input);
 
+      const launchArgs: unknown = expect.objectContaining({
+        projectUrl: 'https://github.com/test-org/test-project',
+        manager: 'test-manager',
+        defaultAgentName: 'agent1',
+        defaultLlmModelName: 'claude-opus',
+        defaultLlmAgentName: 'llm-agent',
+        configFilePath: '/path/to/config.yml',
+        maximumPreparingIssuesCount: 12,
+        codexHomeCandidates: ['/codex/home-a', '/codex/home-b'],
+        agents: ['agent1', 'agent2'],
+      });
       expect(mockStartPreparationUseCase.run.mock.calls).toEqual([
-        [
-          expect.objectContaining({
-            projectUrl: 'https://github.com/test-org/test-project',
-            manager: 'test-manager',
-            defaultAgentName: 'agent1',
-            defaultLlmModelName: 'claude-opus',
-            defaultLlmAgentName: 'llm-agent',
-            configFilePath: '/path/to/config.yml',
-            maximumPreparingIssuesCount: 12,
-            codexHomeCandidates: ['/codex/home-a', '/codex/home-b'],
-            agents: ['agent1', 'agent2'],
-          }),
-        ],
+        [launchArgs],
+        [launchArgs],
       ]);
     });
 
@@ -1509,14 +1509,15 @@ describe('HandleScheduledEventUseCase', () => {
         });
         await useCase.run(input);
 
-        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
-        expect(
-          mockStartPreparationUseCase.run.mock.calls[0][0],
-        ).not.toHaveProperty('urgentStoryNames');
+        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
+        for (const [launchInput] of mockStartPreparationUseCase.run.mock
+          .calls) {
+          expect(launchInput).not.toHaveProperty('urgentStoryNames');
+        }
       },
     );
 
-    it('should invoke UpdateRateLimitCacheUseCase before StartPreparationUseCase when startPreparation is configured', async () => {
+    it('should invoke UpdateRateLimitCacheUseCase between the cycle-start and the final StartPreparationUseCase when startPreparation is configured', async () => {
       const callOrder: string[] = [];
       mockUpdateRateLimitCacheUseCase.run.mockImplementation(async () => {
         callOrder.push('updateRateLimitCache');
@@ -1549,8 +1550,11 @@ describe('HandleScheduledEventUseCase', () => {
       await useCase.run(input);
 
       expect(mockUpdateRateLimitCacheUseCase.run).toHaveBeenCalledTimes(1);
-      expect(callOrder.indexOf('updateRateLimitCache')).toBeLessThan(
-        callOrder.indexOf('startPreparation'),
+      expect(callOrder.indexOf('startPreparation')).toBeLessThan(
+        callOrder.indexOf('updateRateLimitCache'),
+      );
+      expect(callOrder.lastIndexOf('startPreparation')).toBeGreaterThan(
+        callOrder.indexOf('updateRateLimitCache'),
       );
     });
 
@@ -3157,7 +3161,7 @@ describe('HandleScheduledEventUseCase', () => {
           expect(mockDependedIssueURLRestoreUseCase.run).toHaveBeenCalledTimes(
             1,
           );
-          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
           expect(consoleErrorSpy).toHaveBeenCalledWith(
             expect.stringContaining('Slow sweep failed for project'),
             expect.any(Error),
@@ -3717,6 +3721,7 @@ describe('HandleScheduledEventUseCase', () => {
 
           expect(callOrder).toEqual([
             'updateIssueStatusByLabel',
+            'startPreparation',
             'issueNoStatusUpdate',
             'startPreparation',
           ]);
@@ -3743,7 +3748,7 @@ describe('HandleScheduledEventUseCase', () => {
           1,
         );
         expect(mockIssueNoStatusUpdateUseCase.run).toHaveBeenCalledTimes(1);
-        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
       });
 
       it('logs a daily security scan rejection and still starts preparation', async () => {
@@ -3773,7 +3778,7 @@ describe('HandleScheduledEventUseCase', () => {
             ),
           ).resolves.toEqual({ rotationOrder: null });
 
-          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
           expect(
             consoleErrorSpy.mock.calls
               .flat()
@@ -3879,7 +3884,7 @@ describe('HandleScheduledEventUseCase', () => {
           1,
         );
         expect(mockIssueNoStatusUpdateUseCase.run).toHaveBeenCalledTimes(1);
-        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
       });
     });
 
@@ -3978,6 +3983,7 @@ describe('HandleScheduledEventUseCase', () => {
           );
 
           expect(callOrder).toEqual([
+            'startPreparation',
             'setWorkflowManagementIssueToStory',
             'setNoStoryIssueToStory',
             'issueNoStatusUpdate',
@@ -4006,7 +4012,7 @@ describe('HandleScheduledEventUseCase', () => {
           mockSetWorkflowManagementIssueToStoryUseCase.run,
         ).toHaveBeenCalledTimes(1);
         expect(mockIssueNoStatusUpdateUseCase.run).toHaveBeenCalledTimes(1);
-        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
       });
 
       it('still invokes issueNoStatusUpdateUseCase.run and startPreparationUseCase.run in the same cycle when setNoStoryIssueToStoryUseCase.run rejects', async () => {
@@ -4027,7 +4033,7 @@ describe('HandleScheduledEventUseCase', () => {
 
         expect(mockSetNoStoryIssueToStoryUseCase.run).toHaveBeenCalledTimes(1);
         expect(mockIssueNoStatusUpdateUseCase.run).toHaveBeenCalledTimes(1);
-        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
       });
     });
 
@@ -4117,13 +4123,14 @@ describe('HandleScheduledEventUseCase', () => {
         resetDependedIssueUrlRemovalMocks();
       });
 
-      it('removes the resolved depended issue URLs of issues with a closed depended issue from the issue list the cycle fetched once, before start preparation, when the slow sweep is skipped', async () => {
+      it('removes the resolved depended issue URLs of issues with a closed depended issue from the issue list the cycle fetched once, before the final start preparation, when the slow sweep is skipped', async () => {
         skipSlowSweep();
         const callOrder = recordCallOrder();
 
         await useCase.run(baseInput);
 
         expect(callOrder).toEqual([
+          'startPreparation',
           'removeResolvedDependedIssueUrlsFromIssuesWithClosedDependedIssue',
           'startPreparation',
         ]);
@@ -4137,7 +4144,7 @@ describe('HandleScheduledEventUseCase', () => {
         expect(mockIssueRepository.getAllIssues).toHaveBeenCalledTimes(1);
       });
 
-      it('runs the full depended issue URL clear once with the cycle issue list before start preparation, and not the closed depended issue removal, when the slow sweep runs', async () => {
+      it('runs the full depended issue URL clear once with the cycle issue list before the final start preparation, and not the closed depended issue removal, when the slow sweep runs', async () => {
         scheduleSlowSweep();
         const callOrder = recordCallOrder();
 
@@ -4146,7 +4153,11 @@ describe('HandleScheduledEventUseCase', () => {
           allowedDependencyRepoNameWithOwner: 'some-org/some-repo',
         });
 
-        expect(callOrder).toEqual(['run', 'startPreparation']);
+        expect(callOrder).toEqual([
+          'startPreparation',
+          'run',
+          'startPreparation',
+        ]);
         const runCalls = mockClearDependedIssueURLUseCase.run.mock.calls;
         expect(runCalls).toHaveLength(1);
         expect(runCalls[0][0].project).toBe(project);
@@ -4172,7 +4183,11 @@ describe('HandleScheduledEventUseCase', () => {
           allowedDependencyRepoNameWithOwner: 'some-org/some-repo',
         });
 
-        expect(callOrder).toEqual(['run', 'startPreparation']);
+        expect(callOrder).toEqual([
+          'startPreparation',
+          'run',
+          'startPreparation',
+        ]);
         const runCalls = mockClearDependedIssueURLUseCase.run.mock.calls;
         expect(runCalls).toHaveLength(1);
         expect(runCalls[0][0].project).toBe(project);
@@ -4225,7 +4240,7 @@ describe('HandleScheduledEventUseCase', () => {
               removalError,
             ],
           ]);
-          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
           expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
         } finally {
           consoleErrorSpy.mockRestore();
@@ -4257,7 +4272,7 @@ describe('HandleScheduledEventUseCase', () => {
               'unexpected rejection value',
             ],
           ]);
-          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
         } finally {
           consoleErrorSpy.mockRestore();
         }
@@ -4272,7 +4287,7 @@ describe('HandleScheduledEventUseCase', () => {
           clearError.message,
         );
 
-        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+        expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
         expect(mockIssueRepository.createNewIssue).toHaveBeenCalledWith(
           'test-org',
           'test-repo',
@@ -5659,7 +5674,7 @@ describe('HandleScheduledEventUseCase', () => {
             }),
           ).resolves.not.toBeNull();
 
-          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
           expect(consoleErrorSpy.mock.calls).toEqual([
             [
               `[HandleScheduledEvent] Failed to set workflow-management issues to Story for project ${project.url}: ${rejectionError.message}`,
@@ -5693,7 +5708,7 @@ describe('HandleScheduledEventUseCase', () => {
             }),
           ).resolves.not.toBeNull();
 
-          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(1);
+          expect(mockStartPreparationUseCase.run).toHaveBeenCalledTimes(2);
           expect(consoleErrorSpy.mock.calls).toEqual([
             [
               `[HandleScheduledEvent] Failed to set NO STORY issues to Story for project ${project.url}: ${rejectionError.message}`,

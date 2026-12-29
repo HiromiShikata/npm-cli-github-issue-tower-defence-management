@@ -227,11 +227,64 @@ Options for workerRequestTextRead:
   --issueUrl <url>                                 GitHub issue URL the worker session takes ownership of (required)
 ```
 
-The local-command dispatch-host-load repository probes dispatch capacity before
-moving an issue to Preparation by invoking `aw --print-dispatch-host-load` with a 60-second
-timeout. The command prints `<host> <load1> <cpu count>` per usable dispatch
-host. A worker launch admitted by this probe receives
-`AW_CPU_LOAD_ADMITTED_HOSTS` with the space-separated names of the admitting hosts.
+### Worker launch host selection
+
+Before an issue moves to Preparation, TDPM chooses the host that will run its worker. The choice is made by the TDPM CLI, not by `aw`. The TDPM CLI reads each host's state in one SSH connection, or one local command for the main machine. Each remote host keeps one SSH connection open for reuse (`ControlMaster`, 600 seconds), and a read may wait up to 120 seconds for the connection to answer. A busy host answers slowly, so a slow answer does not count as unreachable. The TDPM CLI refuses a host when any of these holds:
+
+- `cpu`: the mean number of waiting tasks per logical CPU in the run queue state file is above `maximumMeanWaitingTasksPerCpu` (600). A mean exactly equal to the limit is admitted. A record that is missing, malformed, or older than 5 seconds never refuses for CPU.
+- `memory`: `MemAvailable` is below `minimumAvailableMemoryMib` (36864 MiB). On the main machine the limit rises by `reservedMemoryMibPerLiveSession` (5120 MiB) for each live session, up to `maximumReservedMemoryMib` (10240 MiB).
+- `disk`: the root filesystem has less than `minimumRootAvailableBytes` (5 GiB) free. A remote host also needs `minimumRemoteHomeAvailableBytes` (1 GiB) free in its home directory.
+- `unreachable`: the host cannot be read.
+- `paused`: a remote host's launcher pause marker is newer than `AW_REMOTE_PAUSE_SECONDS` (default 60 seconds).
+- `tdpmVersion`: the remote host's TDPM `current` link does not have the same basename as this machine's link.
+
+Remote hosts are tried first, in the order of the host list. The main machine is used only when no remote host is eligible. Waiting counts never change the order. A task labelled `run-on:main-machine` considers only the main machine. `AW_PRIORITY_DISPATCH=1` skips the CPU condition only.
+
+The fleet config file holds the `workerLaunch` section. When the file or the section is absent, only the main machine is a candidate and the built-in values above apply.
+
+| Key                                         | Type    | Default                                                      |
+| ------------------------------------------- | ------- | ------------------------------------------------------------ |
+| `workerHostsFilePath`                       | string  | unset                                                        |
+| `runQueueStateFilePath`                     | string  | `${XDG_RUNTIME_DIR:-/run/user/<uid>}/cpu-runqueue.state`     |
+| `launchRecordDirectoryPath`                 | string  | `${XDG_STATE_HOME:-$HOME/.local/state}/tdpm/worker-launches` |
+| `maximumMeanWaitingTasksPerCpu`             | number  | `600`                                                        |
+| `minimumAvailableMemoryMib`                 | number  | `36864`                                                      |
+| `minimumRootAvailableBytes`                 | number  | `5368709120`                                                 |
+| `minimumRemoteHomeAvailableBytes`           | number  | `1073741824`                                                 |
+| `localHost.liveSessionCountCommand`         | string  | unset                                                        |
+| `localHost.reservedMemoryMibPerLiveSession` | number  | `5120`                                                       |
+| `localHost.maximumReservedMemoryMib`        | number  | `10240`                                                      |
+| `dispatchRepeatIntervalSeconds`             | integer | `60`                                                         |
+
+Each `worker-hosts.yaml` row may also include `tdpmBin` (optional string). Its value identifies the TDPM installation root before `/node_modules/.bin/`; the host's `current` link basename must match this machine's version. A remote host with a fresh `<hostName>.paused` marker in `${AW_REMOTE_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/aw-remote}` is refused without a state read.
+
+```yaml
+workerLaunch:
+  workerHostsFilePath: ./worker-hosts.yaml # hosts[]: name, address, port, user, tdpmBin?
+  runQueueStateFilePath: /run/user/1000/cpu-runqueue.state # optional, main machine only
+  maximumMeanWaitingTasksPerCpu: 600
+  minimumAvailableMemoryMib: 36864
+  minimumRootAvailableBytes: 5368709120
+  minimumRemoteHomeAvailableBytes: 1073741824
+  localHost:
+    liveSessionCountCommand: count-live-sessions # prints one integer
+    reservedMemoryMibPerLiveSession: 5120
+    maximumReservedMemoryMib: 10240
+```
+
+`selectWorkerLaunchHost` prints the decision for one launch as one JSON line and exits with a status code:
+
+```
+selectWorkerLaunchHost [--fleetConfigFilePath <path>] [--localOnly] [--priorityDispatch]
+```
+
+- Exit 0: a host is eligible. The output is `{launchHost:remote-a,refusals:[{host:local,reasons:[memory]}]}`, with `launchHost` set to the host name or `local`.
+- Exit 75: no host is eligible. `launchHost` is `null`.
+- Exit 1: the decision could not be made.
+
+Each launch takes the lock of the host it selects. The lock is a directory shared by every schedule process on the machine, and it is held until `aw` returns its exit status. The state is read again under the lock before the task moves to Preparation. A launch that finds its selected host's lock held waits for it, without a fixed delay, and reads the state again once it has the lock. A later host is used only when the selected host is no longer eligible. A lock whose owning process has exited, or that is older than 10 minutes, is taken over.
+
+When `aw` is launched for a selected host, TDPM sets `AW_LAUNCH_HOST` to that host and `AW_LAUNCH_ID` to a new id for each attempt. When `aw` exits with a status other than 0, 75, or 77, TDPM pauses that host for 60 seconds, shared by every schedule process on the machine, and launches the same task on the next eligible host that is not paused. When no host is left after a failure, the last failure is counted as a failed launch, as before. When no host can be started at all, the task stays in Awaiting Workspace and is not counted as a failure.
 
 The `serveWeb` sub-command starts a local HTTP server that serves the TDPM web surface — the console tabs, the dashboard, and the in-tmux-by-human session list. It conditionally refreshes issue metadata for every repository represented in each project's lists every 10 seconds using REST requests rather than GraphQL, including comment-only updates, and stores each project's repository watermarks in `.issue-update-watermarks.json`, so unopened and open tasks receive current detail data. When no console tab has a stored watermark for a repository, the first sync queries changes from two hours before the current time; with a stored watermark, it queries from the oldest stored watermark. The console UI refreshes its device list copy every 45 seconds without making a GitHub request. `serveConsole` remains available as a deprecated alias that maps to the same handler, so existing invokers keep working during rollout; new usage should prefer `serveWeb`. One running instance serves every project: the user opens a per-project URL path `/projects/{pjcode}` (or `/projects/{pjcode}/{workflow-blocker|prs|triage|unread|failed-preparation|todo-by-human}`) and the bundled UI reads the `pjcode` from its own URL path and loads that project's list data. The server serves the bundled single-page-application `index.html` at `/`, `/index.html`, and every `/projects/{pjcode}` and `/projects/{pjcode}/{tab}` app route. Every response is sent with `Cache-Control: no-store`. Any request path containing a segment that begins with a dot (for example `/.git` or `/.env`) is rejected with HTTP 404. The UI bootstrap assets (HTML and JS) are served without authentication; served `*.json` files and `/api/*` paths require an access token supplied either as the `k` query parameter (`?k=<token>`) or the `X-PV-Token` request header. The access token is read from the `consoleAccessToken` config value and never appears on the command line. During rotation, a previous token can be accepted only over HTTPS during its configured grace window; the first accepted request replaces the browser cookie with the current token. When the built UI bundle directory (`ui-dist`) is absent the server still starts and serves a minimal placeholder index for `/`, `/index.html`, and the per-project app routes. HTTPS is opt-in: set both `--httpsPort` and `--acmeIpAddress` to obtain and serve an IP certificate with Let's Encrypt; the ACME data directory and directory URL are configurable with `--acmeDataDirectory` and `--acmeServerUrl`. Production issuance requires passing the production directory URL explicitly.
 
@@ -308,6 +361,8 @@ The `schedule` command (trigger `schedule`) supports a `startPreparation` mappin
   - Each entry's value must be a non-empty string. An entry whose value is null is ignored.
   - The model of a work session is chosen in this order: the `llm-model:` label, then `llmModelNameByAgentName`, then the token-routed model, then the agent definition `model:` line, then `defaultLlmModelName`.
 - The `run-on:main-machine` label (set per issue, like the `llm-model:` and `llm-agent:` labels; it has no config key): an issue carrying this exact label is launched with the environment variable `AW_RUN_LOCAL_ONLY=1`, so `aw` runs the work session on the machine that calls it instead of on the remote worker host. Issues without the label are launched exactly as before.
+
+The same file also supports a top-level `workerLaunch` mapping with the key `dispatchRepeatIntervalSeconds` (integer of at least 1, default `60`): the number of seconds between worker launches within one schedule cycle, where each cycle launches at its start, repeats at this interval while its other work runs, and makes one final launch at its end.
 
 A key the file omits keeps its built-in value; a `maximumPreparingIssuesCount` value that is not an integer of at least 1 is reported as an error. Example:
 
@@ -979,6 +1034,7 @@ The following use cases execute on every `schedule` trigger (cadence is determin
   - Unread pull requests: evaluates each open Unread PR for review-readiness using the same criteria above; if the PR is not yet ready, the status is moved to awaiting-workspace and the item's Story is set to "workflow management".
   - Items with an `llm-agent` label are skipped in both loops.
 - `RevertOrphanedPreparationUseCase` — reverts orphaned preparation issues back to awaiting-workspace
+  - When the run is given worker hosts and a launch record exists for the issue, the judgement reads each host once per run (one connection per host). A launch whose worker was stopped by the fleet (the host's boot ID changed, the worker was stopped by a signal, its API proxy was unreachable, or its host left the host list) returns to awaiting-workspace with a `Fleet interruption` comment and is not counted toward Failed Preparation. A launch refused at the spawn gate returns with a `Launch not started` comment and is not counted either. A host that cannot be reached is judged `unknown` and leaves the issue unchanged.
 - `StartPreparationUseCase` (early dispatch, when start-preparation settings are present) — the cycle first calls it, before all housekeeping, for issues that are `Awaiting Workspace`, already have an agent set, and have neither an agent label nor a status label. On a slow-sweep pass the early dispatch is skipped entirely and only the late dispatch runs. When the early dispatch throws, the failure is logged, the cycle still runs its housekeeping and the late dispatch, and the failure is rethrown after them.
 - `ClearDependedIssueURLUseCase` (items with a closed depended issue, on cycles that do not run the slow sweep) — runs during housekeeping on the issue list the cycle already fetched and does not fetch issues again. For every open item whose Depended Issue URL lists a closed issue, it removes the closed and Icebox URLs from the field, so a task whose blocker closed is dispatched in the same cycle. It calls GitHub only for an item it changes, with the same field write, comment read and notification comment the slow sweep would make for that item. Items whose depended issues are only open, in Icebox, absent from the issue list or circular are left to the slow sweep. A failure is logged with the failing item URLs and the cycle continues.
 - `StartPreparationUseCase` (late dispatch) — after housekeeping, starts preparation for issues ready to be worked on, does not spawn an issue already spawned by the early dispatch, and picks up issues made dispatchable only by housekeeping.

@@ -5,7 +5,6 @@ import type { FieldOption, Project } from '../entities/Project';
 import { NO_STORY_STORY_NAME } from '../entities/RequiredProjectField';
 import type { StoryObjectMap } from '../entities/StoryObjectMap';
 import type { ClaudeTokenUsageRepository } from './adapter-interfaces/ClaudeTokenUsageRepository';
-import type { DispatchHostLoadRepository } from './adapter-interfaces/DispatchHostLoadRepository';
 import type { GitHubGraphqlRateLimitRepository } from './adapter-interfaces/GitHubGraphqlRateLimitRepository';
 import type { IssueLatestSessionBranchRepository } from './adapter-interfaces/IssueLatestSessionBranchRepository';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
@@ -20,6 +19,8 @@ import {
   SpawnCandidateExclusionReason,
   StartPreparationUseCase,
 } from './StartPreparationUseCase';
+
+const anyLaunchId: unknown = expect.any(String);
 
 type Mocked<T> = jest.Mocked<T> & jest.MockedObject<T>;
 
@@ -254,6 +255,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
   });
 
@@ -1498,6 +1500,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
   });
   it('should exclude an Awaiting Workspace board item from the spawn loop when the item itself is a PR (isPr: true), even though its own URL is a pull request URL', async () => {
@@ -1778,6 +1781,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
   });
   describe('multiple related open PRs while the latest agent session works on the newer PR head branch', () => {
@@ -1903,6 +1907,7 @@ describe('StartPreparationUseCase', () => {
             '--dispatchStartedAt',
             expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
           ],
+          expect.anything(),
         ],
       ]);
     });
@@ -2134,6 +2139,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ],
     ]);
   });
@@ -2317,6 +2323,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ],
     ]);
   });
@@ -2993,6 +3000,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
   });
   it('should use configFilePath in aw command', async () => {
@@ -3040,6 +3048,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
   });
   it('falls back to defaultAgentName when Agent field is empty, ignoring llm-agent: labels', async () => {
@@ -3087,6 +3096,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
   });
   it('falls back to defaultAgentName when Agent field is empty, ignoring category: labels', async () => {
@@ -3134,6 +3144,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
   });
   it('falls back to defaultAgentName when Agent field is empty, ignoring defaultLlmAgentName', async () => {
@@ -3181,6 +3192,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
   });
   it('should use llm-model label over defaultLlmModelName', async () => {
@@ -3228,6 +3240,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
   });
   it('should log error and skip issue when no llm-model label and no defaultLlmModelName', async () => {
@@ -3381,6 +3394,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
     consoleErrorSpy.mockRestore();
   });
@@ -4542,6 +4556,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
   });
 
@@ -4592,6 +4607,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
   });
 
@@ -4644,6 +4660,7 @@ describe('StartPreparationUseCase', () => {
         '--codexHome',
         '.codex-dev1',
       ],
+      expect.anything(),
     ]);
   });
 
@@ -4957,6 +4974,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-a',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -5096,7 +5114,9 @@ describe('StartPreparationUseCase', () => {
     });
 
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
-    expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toBeUndefined();
+    expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
+      env: { AW_LAUNCH_ID: anyLaunchId },
+    });
     expect(
       mockClaudeTokenUsageRepository.ensureObservable.mock.calls,
     ).toHaveLength(0);
@@ -5402,6 +5422,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-soon-reset',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -5489,6 +5510,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-soon-reset',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -5555,6 +5577,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-ok',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -5622,6 +5645,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-ok',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -5763,6 +5787,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-a',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -6391,6 +6416,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-ok',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -6457,6 +6483,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-reset',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -6523,6 +6550,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-ok',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -6643,7 +6671,9 @@ describe('StartPreparationUseCase', () => {
     expect(mockProjectRepository.getByUrl).toHaveBeenCalled();
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
-    expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toBeUndefined();
+    expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
+      env: { AW_LAUNCH_ID: anyLaunchId },
+    });
   });
 
   it('should re-admit a token whose seven_day_sonnet rejection has been cleared by stale-reset expiry', async () => {
@@ -6709,6 +6739,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-recovered',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -6778,6 +6809,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-sonnet-exhausted',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -6847,6 +6879,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-ok',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -6924,6 +6957,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-a-soon-reset',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -7001,6 +7035,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-b-far-reset',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -7269,6 +7304,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-idle-5h',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -7341,6 +7377,7 @@ describe('StartPreparationUseCase', () => {
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(1);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: anyLaunchId,
         CLAUDE_CODE_OAUTH_TOKEN: 'token-idle-5h',
         ANTHROPIC_BASE_URL: 'http://127.0.0.1:8787',
       },
@@ -9061,6 +9098,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
     expect(mockLocalCommandRunner.runCommand.mock.calls[1]).toEqual([
       'aw',
@@ -9075,6 +9113,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
     expect(mockLocalCommandRunner.runCommand.mock.calls[2]).toEqual([
       'aw',
@@ -9089,6 +9128,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
     consoleWarnSpy.mockRestore();
   });
@@ -9138,6 +9178,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
     });
 
@@ -9205,6 +9246,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
       expect(mockLocalCommandRunner.runCommand.mock.calls[1]).toEqual([
         'aw',
@@ -9219,6 +9261,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
       expect(mockLocalCommandRunner.runCommand.mock.calls[2]).toEqual([
         'aw',
@@ -9233,6 +9276,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
     });
 
@@ -9285,6 +9329,7 @@ describe('StartPreparationUseCase', () => {
               '--dispatchStartedAt',
               expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
             ],
+            expect.anything(),
           ],
         );
       });
@@ -9366,6 +9411,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
       expect(mockLocalCommandRunner.runCommand.mock.calls[1]).toEqual([
         'aw',
@@ -9380,6 +9426,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
     });
 
@@ -9459,6 +9506,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
       expect(mockLocalCommandRunner.runCommand.mock.calls[1]).toEqual([
         'aw',
@@ -9473,6 +9521,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
       expect(mockLocalCommandRunner.runCommand.mock.calls[2]).toEqual([
         'aw',
@@ -9487,6 +9536,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
     });
 
@@ -9562,6 +9612,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
       expect(mockLocalCommandRunner.runCommand.mock.calls[1]).toEqual([
         'aw',
@@ -9576,6 +9627,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
     });
 
@@ -9651,6 +9703,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
       expect(mockLocalCommandRunner.runCommand.mock.calls[1]).toEqual([
         'aw',
@@ -9665,6 +9718,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
       expect(mockLocalCommandRunner.runCommand.mock.calls[2]).toEqual([
         'aw',
@@ -9679,6 +9733,7 @@ describe('StartPreparationUseCase', () => {
           '--dispatchStartedAt',
           expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
         ],
+        expect.anything(),
       ]);
     });
   });
@@ -10324,6 +10379,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ]);
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
     expect(mockIssueRepository.updateStatus.mock.calls[0][1]).toMatchObject({
@@ -10714,7 +10770,7 @@ describe('StartPreparationUseCase', () => {
       expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
     });
 
-    it('does not write Preparation, a comment, or a launch-slot reservation after CPU-gate refusal, and probes the same dispatch target only once', async () => {
+    it('does not write Preparation, a comment, or a launch-slot reservation after worker host refusal, and selects for the same dispatch target only once', async () => {
       const firstIssue = createMockIssue({
         url: 'https://github.com/user/repo/issues/201',
         number: 201,
@@ -10727,11 +10783,17 @@ describe('StartPreparationUseCase', () => {
         labels: ['category:impl'],
         status: 'Awaiting Workspace',
       });
-      const getDispatchHostLoads = jest
-        .fn()
-        .mockResolvedValue([{ hostName: 'delegated', load1: 13, cpuCount: 4 }]);
-      const dispatchHostLoadRepository: DispatchHostLoadRepository = {
-        getDispatchHostLoads,
+      const select = jest.fn().mockResolvedValue({
+        launchHost: null,
+        refusals: [{ host: 'delegated', reasons: ['cpu'] }],
+      });
+      const workerLaunchHostAdmission = {
+        selector: { select },
+        lock: { acquire: jest.fn().mockResolvedValue(() => undefined) },
+        pauseStore: {
+          pausedHostNames: jest.fn().mockReturnValue([]),
+          pause: jest.fn(),
+        },
       };
       useCase = new StartPreparationUseCase(
         mockProjectRepository,
@@ -10745,7 +10807,7 @@ describe('StartPreparationUseCase', () => {
         undefined,
         undefined,
         undefined,
-        dispatchHostLoadRepository,
+        workerLaunchHostAdmission,
       );
       mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
       mockIssueRepository.getStoryObjectMap.mockResolvedValue(
@@ -10766,8 +10828,11 @@ describe('StartPreparationUseCase', () => {
         normalConcurrentLimit: 6,
       });
 
-      expect(getDispatchHostLoads).toHaveBeenCalledTimes(1);
-      expect(getDispatchHostLoads).toHaveBeenCalledWith({ localOnly: false });
+      expect(select).toHaveBeenCalledTimes(1);
+      expect(select).toHaveBeenCalledWith({
+        localOnly: false,
+        excludedHostNames: [],
+      });
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
       expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
       expect(
@@ -10795,7 +10860,9 @@ describe('StartPreparationUseCase', () => {
         createdAt,
       });
 
-    const expectedAwCommandFor = (issue: Issue): [string, unknown[]] => [
+    const expectedAwCommandFor = (
+      issue: Issue,
+    ): [string, unknown[], unknown] => [
       'aw',
       [
         issue.url,
@@ -10808,6 +10875,7 @@ describe('StartPreparationUseCase', () => {
         '--dispatchStartedAt',
         expect.stringMatching(DISPATCH_STARTED_AT_PATTERN),
       ],
+      expect.anything(),
     ];
 
     const mockLiveRefetchReturningNullForIssueUrls = (

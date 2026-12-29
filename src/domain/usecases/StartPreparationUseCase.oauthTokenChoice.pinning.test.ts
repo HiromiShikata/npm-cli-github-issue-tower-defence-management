@@ -17,6 +17,8 @@ type Mocked<T> = jest.Mocked<T> & jest.MockedObject<T>;
 const ISSUE_URL = 'https://github.com/user/repo/issues/1';
 const PROJECT_URL = 'https://github.com/users/user/projects/1';
 const PROXY_BASE_URL = 'http://127.0.0.1:8787';
+const awLaunchIdPattern: unknown =
+  expect.stringMatching(/^[0-9A-Za-z-]{8,64}$/);
 
 const createIssue = (): Issue => ({
   nameWithOwner: 'user/repo',
@@ -223,6 +225,7 @@ describe('StartPreparationUseCase current OAuth token choice', () => {
     expect(harness.runCommand).toHaveBeenCalledTimes(1);
     expect(harness.runCommand.mock.calls[0][2]).toEqual({
       env: {
+        AW_LAUNCH_ID: awLaunchIdPattern,
         CLAUDE_CODE_OAUTH_TOKEN: expectedToken,
         ANTHROPIC_BASE_URL: PROXY_BASE_URL,
       },

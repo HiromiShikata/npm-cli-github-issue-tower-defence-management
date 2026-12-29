@@ -1,5 +1,7 @@
+import { randomUUID } from 'crypto';
 import type { ClaudeTokenUsage } from '../entities/ClaudeTokenUsage';
 import type { Issue } from '../entities/Issue';
+import type { WorkerLaunchRecordRepository } from './adapter-interfaces/WorkerLaunchRecordRepository';
 import {
   isOrganizationOwnedProjectUrl,
   type FieldOption,
@@ -33,10 +35,12 @@ import type {
   RelatedPullRequest,
 } from './adapter-interfaces/IssueRepository';
 import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
+import type { WorkerLaunchHostLock } from './adapter-interfaces/WorkerLaunchHostLock';
+import type { WorkerLaunchHostPauseStore } from './adapter-interfaces/WorkerLaunchHostPauseStore';
 import type {
-  DispatchHostLoadReading,
-  DispatchHostLoadRepository,
-} from './adapter-interfaces/DispatchHostLoadRepository';
+  WorkerLaunchHostRefusal,
+  WorkerLaunchHostSelector,
+} from './adapter-interfaces/WorkerLaunchHostSelector';
 import type { ProjectRepository } from './adapter-interfaces/ProjectRepository';
 import type { TakeOwnershipSpawnRepository } from './adapter-interfaces/TakeOwnershipSpawnRepository';
 import type { PreviousDispatchOauthTokenRepository } from './adapter-interfaces/PreviousDispatchOauthTokenRepository';
@@ -66,7 +70,6 @@ import { hasStatusLabelMismatch } from './statusLabelMismatch';
 export const NORMAL_CONCURRENT_LIMIT = 60;
 export const MAX_CONCURRENT_AW_LAUNCHES_PER_RUN = 8;
 export const DEFAULT_MAXIMUM_PREPARING_ISSUES_COUNT = 6;
-const AW_CPU_LOAD_ADMISSION_THRESHOLD = 3;
 const FIVE_HOUR_WINDOW_SECONDS = FIVE_HOUR_WINDOW_HOURS * 60 * 60;
 const SEVEN_DAY_THROTTLE_START_THRESHOLD = 0.8;
 const LLM_AGENT_LABEL_PREFIX = 'llm-agent:';
@@ -76,10 +79,29 @@ const WORKER_HOST_CREDENTIAL_REJECTION_LINE_PATTERN =
 export const SPAWN_CANDIDATE_BRANCH_SOURCE_CONCURRENCY = 8;
 export const DEFAULT_MINIMUM_ISSUE_AGE_MS = 5 * 60 * 1000;
 
-export type DispatchCpuLoadAdmission =
-  | { type: 'admitted'; hostNames: string[] }
-  | { type: 'refused'; readings: DispatchHostLoadReading[] }
-  | { type: 'unknown' };
+export type WorkerLaunchHostPorts = {
+  selector: WorkerLaunchHostSelector;
+  lock: WorkerLaunchHostLock;
+  pauseStore: WorkerLaunchHostPauseStore;
+};
+
+export type WorkerLaunchHostPreview =
+  | { type: 'admitted'; launchHost: string | null }
+  | { type: 'refused'; refusals: WorkerLaunchHostRefusal[] };
+
+export type WorkerLaunchHostAdmission =
+  | {
+      type: 'admitted';
+      launchHost: string;
+      launchHostBootId: string | null;
+      release: () => void;
+    }
+  | { type: 'refused'; refusals: WorkerLaunchHostRefusal[] };
+
+export const WORKER_LAUNCH_HOST_PAUSE_MILLISECONDS = 60 * 1000;
+
+const AW_EXIT_CODE_NOT_STARTED = 75;
+const MAX_LAUNCH_HOST_ADMISSION_ATTEMPTS = 3;
 
 export type DispatchCycleFailure = {
   description: string;
@@ -163,8 +185,36 @@ export class StartPreparationUseCase {
       writeSelectedTokenFingerprint: () => null,
     },
     private readonly workerHostName: string = 'unknown host',
-    private readonly dispatchHostLoadRepository: DispatchHostLoadRepository | null = null,
+    private readonly workerLaunchHostAdmission: WorkerLaunchHostPorts | null = null,
+    private readonly workerLaunchRecordRepository: WorkerLaunchRecordRepository | null = null,
   ) {}
+
+  private createWorkerLaunchRecord = async (params: {
+    launchId: string;
+    issueUrl: string;
+    oauthTokenName: string | null;
+    hostName?: string | null;
+    hostBootId?: string | null;
+  }): Promise<void> => {
+    if (this.workerLaunchRecordRepository === null) return;
+    await this.workerLaunchRecordRepository.createRecord({
+      launchId: params.launchId,
+      issueUrl: params.issueUrl,
+      hostName: params.hostName ?? null,
+      hostBootId: params.hostBootId ?? null,
+      launchedAt: new Date().toISOString(),
+      oauthTokenName: params.oauthTokenName,
+      settlement: null,
+    });
+  };
+
+  private settleWorkerLaunchRecord = async (
+    launchId: string,
+    settlement: 'notStarted',
+  ): Promise<void> => {
+    if (this.workerLaunchRecordRepository === null) return;
+    await this.workerLaunchRecordRepository.settleRecord(launchId, settlement);
+  };
 
   private createCommentByUrlWithDedup = async (
     url: string,
@@ -601,34 +651,165 @@ export class StartPreparationUseCase {
     issue.status = ICEBOX_STATUS_NAME;
   };
 
-  private probeDispatchCpuLoadAdmission = async (
-    issueUrl: string,
-    localOnly: boolean,
-  ): Promise<DispatchCpuLoadAdmission> => {
-    const warnProbeFailure = (reason: string): DispatchCpuLoadAdmission => {
-      console.warn(
-        `The dispatch host load probe for ${issueUrl} failed: ${reason}`,
+  private previewWorkerLaunchHost = async (params: {
+    localOnly: boolean;
+  }): Promise<WorkerLaunchHostPreview> => {
+    if (this.workerLaunchHostAdmission === null) {
+      return { type: 'admitted', launchHost: null };
+    }
+    const { selector, pauseStore } = this.workerLaunchHostAdmission;
+    const preview = await selector.select({
+      localOnly: params.localOnly,
+      excludedHostNames: pauseStore.pausedHostNames(Date.now()),
+    });
+    if (preview.launchHost === null) {
+      return { type: 'refused', refusals: preview.refusals };
+    }
+    return { type: 'admitted', launchHost: preview.launchHost };
+  };
+
+  private admitWorkerLaunchHost = async (
+    ports: WorkerLaunchHostPorts,
+    params: { localOnly: boolean; excludedHostNames: string[] },
+  ): Promise<WorkerLaunchHostAdmission> => {
+    const { selector, lock, pauseStore } = ports;
+    let lastRefusals: WorkerLaunchHostRefusal[] = [];
+    for (
+      let attempt = 0;
+      attempt < MAX_LAUNCH_HOST_ADMISSION_ATTEMPTS;
+      attempt++
+    ) {
+      const excludedHostNames = [
+        ...params.excludedHostNames,
+        ...pauseStore.pausedHostNames(Date.now()),
+      ];
+      const preview = await selector.select({
+        localOnly: params.localOnly,
+        excludedHostNames,
+      });
+      if (preview.launchHost === null) {
+        return { type: 'refused', refusals: preview.refusals };
+      }
+      const release = await lock.acquire(preview.launchHost);
+      const confirmed = await selector.select({
+        localOnly: params.localOnly,
+        excludedHostNames: [
+          ...params.excludedHostNames,
+          ...pauseStore.pausedHostNames(Date.now()),
+        ],
+      });
+      if (confirmed.launchHost === preview.launchHost) {
+        return {
+          type: 'admitted',
+          launchHost: preview.launchHost,
+          launchHostBootId: preview.launchHostBootId ?? null,
+          release,
+        };
+      }
+      release();
+      lastRefusals = confirmed.refusals;
+      if (confirmed.launchHost === null) {
+        return { type: 'refused', refusals: confirmed.refusals };
+      }
+    }
+    return { type: 'refused', refusals: lastRefusals };
+  };
+
+  private runAwOnAdmittedHosts = (params: {
+    localOnly: boolean;
+    awArgs: string[];
+    spawnEnv: Record<string, string> | undefined;
+    issueUrl: string;
+    oauthTokenName: string | null;
+  }): Promise<{ stdout: string; stderr: string; exitCode: number }> => {
+    const ports = this.workerLaunchHostAdmission;
+    if (ports === null) {
+      return this.localCommandRunner.runCommand(
+        'aw',
+        params.awArgs,
+        params.spawnEnv ? { env: params.spawnEnv } : undefined,
       );
-      return { type: 'unknown' };
-    };
-    if (this.dispatchHostLoadRepository === null) return { type: 'unknown' };
-    try {
-      const readings =
-        await this.dispatchHostLoadRepository.getDispatchHostLoads({
-          localOnly,
+    }
+    return this.runAwOnAdmittedHostsWithAdmission(ports, params);
+  };
+
+  private runAwOnAdmittedHostsWithAdmission = async (
+    ports: WorkerLaunchHostPorts,
+    params: {
+      localOnly: boolean;
+      awArgs: string[];
+      spawnEnv: Record<string, string> | undefined;
+      issueUrl: string;
+      oauthTokenName: string | null;
+    },
+  ): Promise<{ stdout: string; stderr: string; exitCode: number }> => {
+    const excludedHostNames: string[] = [];
+    let lastFailure: {
+      stdout: string;
+      stderr: string;
+      exitCode: number;
+    } | null = null;
+    for (;;) {
+      const admitted = await this.admitWorkerLaunchHost(ports, {
+        localOnly: params.localOnly,
+        excludedHostNames,
+      });
+      if (admitted.type === 'refused') {
+        return (
+          lastFailure ?? {
+            stdout: '',
+            stderr: `no worker host is eligible: ${admitted.refusals.map(({ host, reasons }) => `${host}: ${reasons.join(',')}`).join('; ')}`,
+            exitCode: AW_EXIT_CODE_NOT_STARTED,
+          }
+        );
+      }
+      let result: { stdout: string; stderr: string; exitCode: number };
+      const launchId = randomUUID();
+      let launchRecordCreated = false;
+      try {
+        if (launchId !== null) {
+          await this.createWorkerLaunchRecord({
+            launchId,
+            issueUrl: params.issueUrl,
+            oauthTokenName: params.oauthTokenName,
+            hostName: admitted.launchHost,
+            hostBootId: admitted.launchHostBootId ?? null,
+          });
+          launchRecordCreated = true;
+        }
+        result = await this.localCommandRunner.runCommand('aw', params.awArgs, {
+          env: {
+            ...(params.spawnEnv ?? {}),
+            ...(launchId === null ? {} : { AW_LAUNCH_ID: launchId }),
+            AW_LAUNCH_HOST: admitted.launchHost,
+          },
         });
-      const hostNames = readings
-        .filter(
-          ({ load1, cpuCount }) =>
-            load1 <= cpuCount * AW_CPU_LOAD_ADMISSION_THRESHOLD,
-        )
-        .map(({ hostName }) => hostName);
-      return hostNames.length > 0
-        ? { type: 'admitted', hostNames }
-        : { type: 'refused', readings };
-    } catch (error) {
-      return warnProbeFailure(
-        error instanceof Error ? error.message : String(error),
+        if (launchRecordCreated && launchId !== null && result.exitCode !== 0) {
+          await this.settleWorkerLaunchRecord(launchId, 'notStarted');
+        }
+      } catch (error) {
+        if (launchRecordCreated && launchId !== null) {
+          await this.settleWorkerLaunchRecord(launchId, 'notStarted');
+        }
+        throw error;
+      } finally {
+        admitted.release();
+      }
+      if (
+        result.exitCode === 0 ||
+        result.exitCode === AW_EXIT_CODE_NOT_STARTED ||
+        result.exitCode === AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED
+      ) {
+        return result;
+      }
+      ports.pauseStore.pause(
+        admitted.launchHost,
+        Date.now() + WORKER_LAUNCH_HOST_PAUSE_MILLISECONDS,
+      );
+      excludedHostNames.push(admitted.launchHost);
+      lastFailure = result;
+      console.error(
+        `aw exited with ${result.exitCode} on ${admitted.launchHost} for ${params.awArgs[0]}; trying the next eligible host.`,
       );
     }
   };
@@ -772,7 +953,6 @@ export class StartPreparationUseCase {
     const reservedInThisRunByToken: Record<string, number> = {};
     const pendingLaunches = new Set<Promise<void>>();
     const refusedDispatchTargets = new Set<'local' | 'delegated'>();
-    const failedDispatchTargets = new Set<'local' | 'delegated'>();
     let tokenInFlightCountsRefreshed = false;
     const dispatchCycleFailures: DispatchCycleFailure[] = [];
     const blockedIssueUrls: ReadonlySet<string> =
@@ -1413,30 +1593,16 @@ export class StartPreparationUseCase {
       const resolvedLiveIssue: Issue = staleness.liveIssue;
       const localOnly = issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL);
       const dispatchTarget = localOnly ? 'local' : 'delegated';
-      let cpuLoadAdmission: DispatchCpuLoadAdmission;
       if (refusedDispatchTargets.has(dispatchTarget)) {
         continue;
       }
-      if (failedDispatchTargets.has(dispatchTarget)) {
-        cpuLoadAdmission = { type: 'unknown' };
-      } else {
-        cpuLoadAdmission = await this.probeDispatchCpuLoadAdmission(
-          issue.url,
-          localOnly,
+      const admission = await this.previewWorkerLaunchHost({ localOnly });
+      if (admission.type === 'refused') {
+        refusedDispatchTargets.add(dispatchTarget);
+        console.log(
+          `Skipping ${issue.url}: no worker host is eligible (${admission.refusals.map(({ host, reasons }) => `${host}: ${reasons.join(',')}`).join('; ')}).`,
         );
-        if (cpuLoadAdmission.type === 'refused') {
-          refusedDispatchTargets.add(dispatchTarget);
-          console.log(
-            `Skipping ${issue.url}: dispatch hosts are above the CPU load threshold (${cpuLoadAdmission.readings.map(({ hostName, load1, cpuCount }) => `${hostName} ${load1} ${cpuCount}`).join(', ')}).`,
-          );
-          continue;
-        }
-        if (
-          cpuLoadAdmission.type === 'unknown' &&
-          this.dispatchHostLoadRepository !== null
-        ) {
-          failedDispatchTargets.add(dispatchTarget);
-        }
+        continue;
       }
       try {
         await this.issueRepository.updateStatus(
@@ -1699,12 +1865,6 @@ export class StartPreparationUseCase {
       if (issue.labels.includes(RUN_ON_MAIN_MACHINE_LABEL)) {
         spawnEnv = { ...spawnEnv, AW_RUN_LOCAL_ONLY: '1' };
       }
-      if (cpuLoadAdmission.type === 'admitted') {
-        spawnEnv = {
-          ...spawnEnv,
-          AW_CPU_LOAD_ADMITTED_HOSTS: cpuLoadAdmission.hostNames.join(' '),
-        };
-      }
       startedInThisRunCount++;
       if (selectedTokenName !== null) {
         reservedInThisRunByToken[selectedTokenName] =
@@ -1712,12 +1872,31 @@ export class StartPreparationUseCase {
       }
       const launch = (async (): Promise<void> => {
         let spawnResult;
+        const awLaunchId =
+          this.workerLaunchRecordRepository === null ||
+          this.workerLaunchHostAdmission !== null
+            ? null
+            : randomUUID();
         try {
-          spawnResult = await this.localCommandRunner.runCommand(
-            'aw',
+          if (awLaunchId !== null) {
+            await this.createWorkerLaunchRecord({
+              launchId: awLaunchId,
+              issueUrl: issue.url,
+              oauthTokenName: selectedTokenName,
+              hostName: null,
+              hostBootId: null,
+            });
+          }
+          spawnResult = await this.runAwOnAdmittedHosts({
+            localOnly,
             awArgs,
-            spawnEnv ? { env: spawnEnv } : undefined,
-          );
+            spawnEnv:
+              awLaunchId === null
+                ? spawnEnv
+                : { ...spawnEnv, AW_LAUNCH_ID: awLaunchId },
+            issueUrl: issue.url,
+            oauthTokenName: selectedTokenName,
+          });
         } catch (error) {
           this.recordIssueStepFailure(
             issue.url,
@@ -1729,10 +1908,19 @@ export class StartPreparationUseCase {
             reservedInThisRunByToken[selectedTokenName]--;
           }
           startedInThisRunCount--;
+          if (awLaunchId !== null) {
+            await this.settleWorkerLaunchRecord(awLaunchId, 'notStarted');
+          }
           await revertToAwaitingWorkspace(`aw failed: ${String(error)}`);
           return;
         }
         if (spawnResult.exitCode !== 0) {
+          if (
+            this.workerLaunchRecordRepository !== null &&
+            awLaunchId !== null
+          ) {
+            await this.settleWorkerLaunchRecord(awLaunchId, 'notStarted');
+          }
           if (
             spawnResult.exitCode ===
             AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED
@@ -1749,7 +1937,7 @@ export class StartPreparationUseCase {
               stdoutLines.find((line) => line.trim() !== '') ??
               stderrLines.find((line) => line.trim() !== '') ??
               '';
-            workerHostCredentialRejectionHolder.value =
+            workerHostCredentialRejectionHolder.value ??=
               new WorkerHostCredentialRejectedError({
                 hostName: this.workerHostName,
                 exitCode: spawnResult.exitCode,

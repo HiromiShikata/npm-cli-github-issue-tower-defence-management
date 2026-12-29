@@ -43,9 +43,14 @@ import {
   loadPreparationWorkerSettings,
   loadSilentNotificationEnabled,
   loadStartPreparationFleetSettings,
+  loadWorkerLaunchDispatchRepeatIntervalSeconds,
   loadWorkflowImprovementIssueUrl,
   resolveFleetConfigFilePath,
 } from '../cli/fleetConfig';
+import {
+  createWorkerLaunchHostSelection,
+  loadWorkerLaunchFleetConfig,
+} from '../cli/workerLaunchHostWiring';
 import { resolveScheduleMaxConcurrentWorkers } from '../cli/scheduleMaxConcurrentWorkers';
 import { SystemDateRepository } from '../../repositories/SystemDateRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
@@ -86,10 +91,14 @@ import { UpdateIssueStatusByLabelUseCase } from '../../../domain/usecases/Update
 import { IssueNoStatusUpdateUseCase } from '../../../domain/usecases/IssueNoStatusUpdateUseCase';
 import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
 import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
-import { LocalCommandDispatchHostLoadRepository } from '../../repositories/LocalCommandDispatchHostLoadRepository';
 import { CliGitHubGraphqlRateLimitRepository } from '../../repositories/CliGitHubGraphqlRateLimitRepository';
 import { AwLogIssueLatestSessionBranchRepository } from '../../repositories/AwLogIssueLatestSessionBranchRepository';
 import { FileSystemPreviousDispatchOauthTokenRepository } from '../../repositories/FileSystemPreviousDispatchOauthTokenRepository';
+import {
+  defaultWorkerLaunchRecordDirectoryPath,
+  FileSystemWorkerLaunchRecordRepository,
+} from '../../repositories/FileSystemWorkerLaunchRecordRepository';
+import { createFleetLaunchDependencies } from '../../repositories/createFleetLaunchDependencies';
 import { resolveCacheDirectory } from './OauthTokenSelectHandler';
 import { previousDispatchRecordPathOf } from './previousDispatchOauthToken';
 import {
@@ -139,6 +148,15 @@ export class ScheduledEventHandlerInputValidationError extends Error {
 }
 
 const DEFAULT_DASHBOARD_DATA_DIR: string | null = null;
+const cycleWaitTimers = new Set<ReturnType<typeof setTimeout>>();
+const cycleWaitSleep = (milliseconds: number): Promise<void> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      cycleWaitTimers.delete(timer);
+      resolve();
+    }, milliseconds);
+    cycleWaitTimers.add(timer);
+  });
 
 const readSilentSeconds = (
   configValue: number | undefined,
@@ -507,6 +525,12 @@ export class HandleScheduledEventUseCaseHandler {
             preparationProcessCheckCommand:
               input.startPreparation.preparationProcessCheckCommand,
             codexHomeCandidates: input.startPreparation.codexHomeCandidates,
+            dispatchRepeatIntervalSeconds:
+              fleetConfigFilePath === null
+                ? undefined
+                : loadWorkerLaunchDispatchRepeatIntervalSeconds(
+                    fleetConfigFilePath,
+                  ),
           }
         : input.startPreparation,
     };
@@ -686,7 +710,15 @@ export class HandleScheduledEventUseCaseHandler {
         previousDispatchRecordPathOf(resolveCacheDirectory(null)),
       ),
       os.hostname(),
-      new LocalCommandDispatchHostLoadRepository(nodeLocalCommandRunner),
+      createWorkerLaunchHostSelection({
+        fleetConfigFilePath,
+        localCommandRunner: nodeLocalCommandRunner,
+        priorityDispatch: process.env.AW_PRIORITY_DISPATCH === '1',
+      }),
+      new FileSystemWorkerLaunchRecordRepository(
+        loadWorkerLaunchFleetConfig(fleetConfigFilePath)
+          .workerLaunchRecordDirectoryPath,
+      ),
     );
     const proxyRateLimitCacheRepository = new ProxyRateLimitCacheRepository(
       mergedInput.claudeCodeOauthTokenListJsonPath ?? null,
@@ -700,6 +732,12 @@ export class HandleScheduledEventUseCaseHandler {
         issueRepository,
         issueCommentRepository,
         nodeLocalCommandRunner,
+        undefined,
+        createFleetLaunchDependencies(
+          nodeLocalCommandRunner,
+          loadWorkerLaunchFleetConfig(fleetConfigFilePath)
+            .workerLaunchRecordDirectoryPath,
+        ),
       );
     const nonPreparationWorkerScopeStopUseCase =
       new NonPreparationWorkerScopeStopUseCase(
@@ -790,9 +828,13 @@ export class HandleScheduledEventUseCaseHandler {
       projectRepository,
       issueRepository,
       issueAgentCommentWakeUseCase,
-      undefined,
+      cycleWaitSleep,
       statusTransitionRecorder,
       statusTransitionSyncStateRepository,
+      [
+        { name: 'local', address: '', port: 0, user: '', tdpmBin: '' },
+        ...loadWorkerLaunchFleetConfig(fleetConfigFilePath).remoteTargets,
+      ],
     );
 
     const dashboardDataDir =
@@ -904,6 +946,11 @@ export class HandleScheduledEventUseCaseHandler {
         }
       }
       throw error;
+    } finally {
+      for (const timer of cycleWaitTimers) {
+        clearTimeout(timer);
+      }
+      cycleWaitTimers.clear();
     }
     const consoleDataOutputDir = mergedInput.consoleDataOutputDir ?? null;
     if (

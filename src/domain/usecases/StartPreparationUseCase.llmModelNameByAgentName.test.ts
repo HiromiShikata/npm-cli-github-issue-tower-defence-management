@@ -192,8 +192,13 @@ const expectSameLaunch = (
   expect(actual.awCalls.map((call) => call.args[2])).toEqual(
     expected.awCalls.map((call) => call.args[2]),
   );
-  expect(actual.awCalls.map((call) => call.env)).toEqual(
-    expected.awCalls.map((call) => call.env),
+  const withoutLaunchId = (env: Record<string, string> | undefined) => {
+    const { AW_LAUNCH_ID: launchId, ...rest } = env ?? {};
+    expect(launchId).toEqual(expect.any(String));
+    return rest;
+  };
+  expect(actual.awCalls.map((call) => withoutLaunchId(call.env))).toEqual(
+    expected.awCalls.map((call) => withoutLaunchId(call.env)),
   );
   expect(actual.reserveCalls).toEqual(expected.reserveCalls);
 };
