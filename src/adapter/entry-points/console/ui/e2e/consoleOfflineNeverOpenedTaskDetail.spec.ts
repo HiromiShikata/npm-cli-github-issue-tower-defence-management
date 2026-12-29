@@ -106,8 +106,7 @@ test('stores and opens every never-opened actionable task detail offline', async
             return;
           }
           allowedItemUrls.add(itemUrl);
-          const response = await route.fetch();
-          await route.fulfill({ response });
+          await route.continue();
         },
       );
     await page.goto(harness.appUrl);

@@ -473,9 +473,10 @@ describe('isCalendarNotificationInboundMessage', () => {
   it('scales RSVP subject parsing linearly for repeated separators', () => {
     const elapsedFor = (size: number): number => {
       const subject = `Accepted: ${'meeting @ '.repeat(size)}not a calendar suffix`;
-      const startedAt = performance.now();
+      const startedAt = process.cpuUsage();
       isCalendarNotificationInboundMessage({ ...baseMessage, subject });
-      return performance.now() - startedAt;
+      const elapsed = process.cpuUsage(startedAt);
+      return (elapsed.user + elapsed.system) / 1000;
     };
     const median = (values: number[]): number => {
       const sorted = [...values].sort((left, right) => left - right);
