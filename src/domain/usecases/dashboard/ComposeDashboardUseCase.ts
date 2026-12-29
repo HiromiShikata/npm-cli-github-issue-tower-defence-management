@@ -45,6 +45,8 @@ export type ComposeDashboardMachineStatus = {
   capturedAtMs?: number | null;
   runqueue?: ComposeDashboardRunqueue | null;
   ioPressureSome60?: number | null;
+  workerCpuPct?: number | null;
+  toolCallCount60m?: number | null;
 };
 
 export type ComposeDashboardRunqueue = {
@@ -66,6 +68,8 @@ export type ComposeDashboardRemoteMachine = {
   capturedAtMs?: number | null;
   runqueue?: ComposeDashboardRunqueue | null;
   ioPressureSome60?: number | null;
+  workerCpuPct?: number | null;
+  toolCallCount60m?: number | null;
 };
 
 export type ComposeDashboardInput = {
@@ -266,7 +270,7 @@ export const formatMachineStatusLines = (
       formatComposedAtStamp(composedAtMs),
       STATUS_DOT_DISPLAY_WIDTH + nameWidth,
     ) +
-    ['M', 'D', 'S', 'LA', '', '', 'rn', 'ra', 'io']
+    ['M', 'D', 'S', 'LA', '', '', 'rn', 'ra', 'io', 'wk', 'tl']
       .map(
         (label, index) =>
           ` ${padStart(label, index >= 3 && index <= 5 ? 3 : 2)}`,
@@ -315,9 +319,10 @@ export const formatMachineStatusLines = (
           queueDrainTimeMs >= RUNQUEUE_YELLOW_DRAIN_MS));
     const statusDot = red ? '🔴' : yellow ? '🟡' : '🟢';
     const paddedName = padEndByCodePoint(name, nameWidth);
-    const formattedValues = values
+    const formattedValues = values.slice(0, 9)
       .map((value, index) => {
         const width = index >= 3 && index <= 5 ? 3 : 2;
+        if (index === 6 && typeof value === 'number') value = Math.min(value, 9);
         const text =
           typeof value === 'string'
             ? padStart(value, width)
@@ -325,7 +330,11 @@ export const formatMachineStatusLines = (
         return ` ${text}`;
       })
       .join('');
-    return `${statusDot}${paddedName}${formattedValues}`;
+    const workerCpu = values[9] as number | null;
+    const toolCalls = values[10] as number | null;
+    const workerCpuCell = ` ${workerCpu === null ? '?' : String(Math.min(Math.max(roundHalfToEven(workerCpu), 0), 99)).padStart(2)}`;
+    const toolCallCell = ` ${toolCalls === null ? '?' : `${Math.min(Math.floor(toolCalls / 1000 + 0.5), 99)}K`.padStart(3)}`;
+    return `${statusDot}${paddedName}${formattedValues}${workerCpuCell}${toolCallCell}`;
   };
   const mainDisk =
     machineStatus?.disks?.find((disk) => disk.title === 'S')?.pct ?? null;
@@ -353,6 +362,8 @@ export const formatMachineStatusLines = (
           mainRunqueue?.minPerCpu ?? '-',
           mainRunqueue?.avgPerCpu ?? '-',
           machineStatus.ioPressureSome60 ?? '-',
+          machineStatus.workerCpuPct ?? null,
+          machineStatus.toolCallCount60m ?? null,
         ];
   const lines = [
     header,
@@ -362,7 +373,7 @@ export const formatMachineStatusLines = (
     lines.push(
       formatRow(
         rowNames[index + 1],
-        remote.reachable
+        remote.reachable || (remote.capturedAtMs !== null && composedAtMs - remote.capturedAtMs <= 600000)
           ? [
               remote.memPct,
               remote.diskPct,
@@ -371,13 +382,33 @@ export const formatMachineStatusLines = (
               freshRunqueue(remote)?.minPerCpu ?? '-',
               freshRunqueue(remote)?.avgPerCpu ?? '-',
               remote.ioPressureSome60 ?? '-',
+              remote.workerCpuPct ?? null,
+              remote.toolCallCount60m ?? null,
             ]
-          : [null, null, null, null, null, null, '-', '-', '-'],
-        !remote.reachable,
+          : [null, null, null, null, null, null, '-', '-', '-', null, null],
+        !remote.reachable && (remote.capturedAtMs === null || composedAtMs - remote.capturedAtMs > 600000),
       ),
     );
   }
   return lines;
+};
+
+export const formatToolCallCountCell = (count: number | null): string =>
+  ` ${count === null ? '?' : `${Math.min(Math.floor(count / 1000 + 0.5), 99)}K`.padStart(3)}`;
+
+export const formatWorkerCpuCell = (percent: number | null): string =>
+  ` ${percent === null ? '?' : String(Math.min(Math.max(roundHalfToEven(percent), 0), 99)).padStart(2)}`;
+
+export const formatAggrTotalLines = (
+  aggregateLine: string | null,
+  sessionTotalLine: string | null,
+): string[] => {
+  if (aggregateLine !== null && sessionTotalLine !== null) {
+    return [aggregateLine, formatTokenSectionHeaderLine()];
+  }
+  if (aggregateLine !== null) return [aggregateLine, formatTokenSectionHeaderLine()];
+  if (sessionTotalLine !== null) return ['', sessionTotalLine, formatTokenSectionHeaderLine()];
+  return [''];
 };
 
 export const formatProjectTotalLine = (
@@ -781,26 +812,7 @@ export class ComposeDashboardUseCase {
       sortedTokens,
       runningCodexWorkerCount,
     );
-    const aggrTotalLines = (() => {
-      if (aggregateLine !== null && sessionTotalLine !== null) {
-        const aggrPadded = padEnd(
-          aggregateLine,
-          TOKEN_SESSION_COLUMN_START,
-          ' ',
-        );
-        return [
-          formatTokenSectionHeaderLine(),
-          aggrPadded + sessionTotalLine.slice(TOKEN_SESSION_COLUMN_START),
-        ];
-      }
-      if (aggregateLine !== null) {
-        return [formatTokenSectionHeaderLine(), aggregateLine];
-      }
-      if (sessionTotalLine !== null) {
-        return ['', formatTokenSectionHeaderLine(), sessionTotalLine];
-      }
-      return [''];
-    })();
+    const aggrTotalLines = formatAggrTotalLines(aggregateLine, sessionTotalLine);
     const codexLines = formatCodexSevenDayWindowLines(
       input.codexSevenDayWindows ?? null,
       {

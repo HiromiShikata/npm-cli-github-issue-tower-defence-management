@@ -18,6 +18,16 @@ const DEFAULT_PROC_DIRECTORY = '/proc';
 const DEFAULT_ROOT_PATH = '/';
 const CPU_SAMPLE_INTERVAL_MS = 400;
 
+export const parseWorkerCpuUserUsec = (text: string): number | null => {
+  const match = text.match(/^user_usec\s+(\d+)$/m);
+  return match === null ? null : Number(match[1]);
+};
+
+export const parseLogicalCpuCount = (text: string): number | null => {
+  const match = text.match(/^logical_cpus\s+(\d+)$/m);
+  return match === null ? null : Number(match[1]);
+};
+
 export const parseCpuRunqueueStateLine = (
   text: string,
 ): ComposeDashboardRunqueue | null => {
@@ -232,6 +242,25 @@ export class ProcHostMetricsRepository {
     parseMemoryUsedPercent(
       fs.readFileSync(path.join(this.procDirectory, 'meminfo'), 'utf8'),
     );
+
+  readWorkerCpuUserUsec = (): number | null => {
+    try {
+      const uid = process.getuid();
+      return parseWorkerCpuUserUsec(
+        fs.readFileSync(
+          `/sys/fs/cgroup/user.slice/user-${uid}.slice/user@${uid}.service/aiagents.slice/cpu.stat`,
+          'utf8',
+        ),
+      );
+    } catch {
+      return null;
+    }
+  };
+
+  readLogicalCpuCount = (): number | null => {
+    const count = os.cpus().length;
+    return count > 0 ? count : null;
+  };
 
   readDiskWaitProcessCount = (): number =>
     parseDiskWaitProcessCount(

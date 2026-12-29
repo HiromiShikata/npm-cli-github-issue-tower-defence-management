@@ -7,6 +7,10 @@ import {
   parseCpuRunqueueStateLine,
   parseIoPressureSome60,
 } from '../../repositories/ProcHostMetricsRepository';
+import {
+  generateWorkerCpuUsage,
+  WorkerCpuUsageSample,
+} from '../../../domain/usecases/dashboard/GenerateWorkerCpuUsageUseCase';
 
 export type MachineStatusWriterParams = {
   dashboardDataDir: string | null | undefined;
@@ -37,6 +41,8 @@ export type MachineStatusFile = {
   configuredName?: string | null;
   runqueue?: ReturnType<typeof parseCpuRunqueueStateLine>;
   ioPressureSome60?: number | null;
+  workerCpuPct: number | null;
+  workerCpuSample: WorkerCpuUsageSample | null;
 };
 
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
@@ -69,6 +75,21 @@ const readLastFetchedAtFromJsonFile = (filePath: string): string | null => {
   return null;
 };
 
+const readWorkerCpuSample = (filePath: string): WorkerCpuUsageSample | null => {
+  try {
+    const value: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (typeof value !== 'object' || value === null) return null;
+    const sample = (value as Record<string, unknown>).workerCpuSample;
+    if (typeof sample !== 'object' || sample === null) return null;
+    const data = sample as Record<string, unknown>;
+    return typeof data.userUsec === 'number' && typeof data.capturedAtMs === 'number' && typeof data.logicalCpuCount === 'number'
+      ? { userUsec: data.userUsec, capturedAtMs: data.capturedAtMs, logicalCpuCount: data.logicalCpuCount }
+      : null;
+  } catch {
+    return null;
+  }
+};
+
 export const writeMachineStatus = async (
   params: MachineStatusWriterParams,
 ): Promise<void> => {
@@ -79,6 +100,7 @@ export const writeMachineStatus = async (
 
   const hostMetricsRepository =
     params.hostMetricsRepository ?? new ProcHostMetricsRepository();
+  const machineStatusPath = path.join(dashboardDataDir, 'machine-status.json');
 
   const memPct = hostMetricsRepository.readMemoryUsedPercent();
   const cpuPct = await hostMetricsRepository.readCpuUsedPercent();
@@ -93,6 +115,12 @@ export const writeMachineStatus = async (
   const ioPressureSome60 = parseIoPressureSome60(
     hostMetricsRepository.readIoPressureText() ?? '',
   );
+  const now = params.now ?? new Date();
+  const workerCpu = generateWorkerCpuUsage(readWorkerCpuSample(machineStatusPath), {
+    userUsec: hostMetricsRepository.readWorkerCpuUserUsec(),
+    capturedAtMs: now.getTime(),
+    logicalCpuCount: hostMetricsRepository.readLogicalCpuCount(),
+  });
 
   const configuredDisks = params.disks ?? [];
   const disks: MachineStatusDisk[] = configuredDisks.map((disk) => ({
@@ -102,7 +130,6 @@ export const writeMachineStatus = async (
     ),
   }));
 
-  const machineStatusPath = path.join(dashboardDataDir, 'machine-status.json');
   const previousLastFetchedAt =
     readLastFetchedAtFromJsonFile(machineStatusPath);
   const currentLastFetchedAt = allIssuesCacheDir
@@ -123,11 +150,13 @@ export const writeMachineStatus = async (
     diskWaitProcessCount,
     swapUsedPercent,
     lastFetchedAt: currentLastFetchedAt,
-    capturedAt: (params.now ?? new Date()).toISOString(),
+    capturedAt: now.toISOString(),
     hostname,
     configuredName: params.configuredName ?? null,
     runqueue,
     ioPressureSome60,
+    workerCpuPct: workerCpu.percent,
+    workerCpuSample: workerCpu.sample,
   };
 
   writeJsonAtomic(machineStatusPath, file);

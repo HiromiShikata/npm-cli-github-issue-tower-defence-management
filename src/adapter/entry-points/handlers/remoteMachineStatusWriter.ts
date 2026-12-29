@@ -13,11 +13,17 @@ import {
   parseSwapUsedPercent,
   parseCpuRunqueueStateLine,
   parseIoPressureSome60,
+  parseWorkerCpuUserUsec,
+  parseLogicalCpuCount,
 } from '../../repositories/ProcHostMetricsRepository';
 import {
   countRunningSubagentsByWorkerKey,
   ProcessFact,
 } from '../../../domain/usecases/dashboard/CountRunningSubagentsUseCase';
+import {
+  generateWorkerCpuUsage,
+  WorkerCpuUsageSample,
+} from '../../../domain/usecases/dashboard/GenerateWorkerCpuUsageUseCase';
 
 export type WorkerHost = {
   name: string;
@@ -202,7 +208,7 @@ for my $name (grep { /\A[0-9]/ } visible_names($proc)) {
 }
 `;
 export const REMOTE_SUBAGENT_FACTS_COMMAND = `if command -v perl >/dev/null 2>&1; then exec perl -e '${REMOTE_SUBAGENT_FACTS_PERL_PROGRAM}'; else echo ${REMOTE_SUBAGENT_FACTS_PERL_MISSING_MARKER}; fi`;
-export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/loadavg; echo '${REMOTE_METRICS_SEPARATOR}'; stat -f -c '%b %f %a' /; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^procs_blocked ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat "\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cpu-runqueue.state" 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/pressure/io 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; hostname`;
+export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/loadavg; echo '${REMOTE_METRICS_SEPARATOR}'; stat -f -c '%b %f %a' /; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^procs_blocked ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat "\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cpu-runqueue.state" 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/pressure/io 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/aiagents.slice/cpu.stat 2>/dev/null; nproc | sed 's/^/logical_cpus /'; echo '${REMOTE_METRICS_SEPARATOR}'; hostname`;
 
 export type RemoteMachineMetrics = {
   memPct: number;
@@ -214,6 +220,8 @@ export type RemoteMachineMetrics = {
   hostname: string | null;
   runqueue: ReturnType<typeof parseCpuRunqueueStateLine>;
   ioPressureSome60: number | null;
+  workerUserUsec: number | null;
+  logicalCpuCount: number | null;
 };
 
 export type RemoteSubagentCounts = {
@@ -223,7 +231,7 @@ export type RemoteSubagentCounts = {
 
 const parseRemoteMetricsOutputSections = (stdout: string): string[] => {
   const sections = stdout.split(/^(?:#TDPM-SEP)\s*$/m);
-  if (sections.length !== 8)
+  if (sections.length !== 9)
     throw new Error('remote metrics sections are malformed');
   return sections;
 };
@@ -252,7 +260,9 @@ export const parseRemoteMetricsOutput = (
     diskWaitProcessCount,
     swapUsedPercent: parseSwapUsedPercent(sections[0]),
     load: [load.oneMinute, load.fiveMinute, load.fifteenMinute],
-    hostname: sections[7].trim() || null,
+    hostname: sections[8].trim() || null,
+    workerUserUsec: parseWorkerCpuUserUsec(sections[7]),
+    logicalCpuCount: parseLogicalCpuCount(sections[7]),
     runqueue: parseCpuRunqueueStateLine(sections[5]),
     ioPressureSome60: parseIoPressureSome60(sections[6]),
   };
@@ -437,7 +447,7 @@ export type RemoteMachineStatusEntry = {
   diskWaitProcessCount: number | null;
   swapUsedPercent: number | null;
   load: [number, number, number] | null;
-  capturedAt: string;
+  capturedAt: string | null;
   hostname?: string | null;
   runqueue?: ReturnType<typeof parseCpuRunqueueStateLine>;
   ioPressureSome60?: number | null;
@@ -446,6 +456,8 @@ export type RemoteMachineStatusEntry = {
     codexByIssueUrl: Record<string, number>;
   } | null;
   unmeasuredClaudeIssueUrls?: string[];
+  workerCpuPct: number | null;
+  workerCpuSample: WorkerCpuUsageSample | null;
 };
 export type RemoteMachineStatusFile = {
   capturedAt: string;
@@ -512,45 +524,18 @@ export const writeRemoteMachineStatus = async (params: {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     reportError(`could not read or parse worker hosts: ${message}`);
-    let previousNames: string[] = [];
-    try {
-      const previousText = fs.readFileSync(outputPath, 'utf8');
-      const extractMachines = (value: unknown): unknown =>
-        isRecord(value) ? value.machines : null;
-      const previousMachines = extractMachines(JSON.parse(previousText));
-      if (Array.isArray(previousMachines)) {
-        previousNames = previousMachines.flatMap((machine: unknown) =>
-          isRecord(machine) && typeof machine.name === 'string'
-            ? [machine.name]
-            : [],
-        );
-      }
-    } catch {
-      previousNames = [];
-    }
-    const machines = previousNames.map((name) => ({
-      name,
-      reachable: false,
-      memPct: null,
-      cpuPct: null,
-      diskPct: null,
-      diskWaitProcessCount: null,
-      swapUsedPercent: null,
-      load: null,
-      subagentCounts: null,
-      capturedAt,
-    }));
-    fs.mkdirSync(params.dashboardDataDir, { recursive: true });
-    writeJsonAtomically(
-      outputPath,
-      JSON.stringify({
-        capturedAt,
-        machines,
-      } satisfies RemoteMachineStatusFile),
-      reportError,
-    );
     return;
   }
+  let previousMachines: RemoteMachineStatusEntry[] = [];
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
+    if (isRecord(parsed) && Array.isArray(parsed.machines)) {
+      previousMachines = parsed.machines.filter(isRecord) as RemoteMachineStatusEntry[];
+    }
+  } catch {
+    previousMachines = [];
+  }
+  const previousByName = new Map(previousMachines.map((entry) => [entry.name, entry]));
   const runRemoteCommand =
     params.runRemoteCommand ?? defaultRemoteCommandRunner;
   const machines: RemoteMachineStatusEntry[] = [];
@@ -565,26 +550,19 @@ export const writeRemoteMachineStatus = async (params: {
       machineCapturedAt = (params.now ?? new Date()).toISOString();
       metrics = parseRemoteMetricsOutput(metricsOutput);
     } catch (error) {
-      machineCapturedAt = (params.now ?? new Date()).toISOString();
       const message = error instanceof Error ? error.message : String(error);
       reportError(
         `remote machine ${host.name} could not be measured: ${message}`,
       );
-      machines.push({
-        name: host.name,
-        reachable: false,
-        memPct: null,
-        cpuPct: null,
-        diskPct: null,
-        diskWaitProcessCount: null,
-        swapUsedPercent: null,
-        load: null,
-        subagentCounts: null,
-        capturedAt: machineCapturedAt,
-        hostname: null,
-        runqueue: null,
-        ioPressureSome60: null,
+      const previous = previousByName.get(host.name);
+      machines.push(previous ?? {
+        name: host.name, reachable: false, memPct: null, cpuPct: null,
+        diskPct: null, diskWaitProcessCount: null, swapUsedPercent: null,
+        load: null, subagentCounts: null, capturedAt: null, hostname: null,
+        runqueue: null, ioPressureSome60: null, workerCpuPct: null,
+        workerCpuSample: null,
       });
+      if (previous) machines[machines.length - 1] = { ...previous, reachable: false };
       continue;
     }
     let subagentCounts: RemoteSubagentCounts | null = null;
@@ -619,6 +597,14 @@ export const writeRemoteMachineStatus = async (params: {
       hostname: metrics.hostname,
       runqueue: metrics.runqueue,
       ioPressureSome60: metrics.ioPressureSome60,
+      workerCpuPct: generateWorkerCpuUsage(
+        previousByName.get(host.name)?.workerCpuSample ?? null,
+        { userUsec: metrics.workerUserUsec, capturedAtMs: Date.parse(machineCapturedAt), logicalCpuCount: metrics.logicalCpuCount },
+      ).percent,
+      workerCpuSample: generateWorkerCpuUsage(
+        previousByName.get(host.name)?.workerCpuSample ?? null,
+        { userUsec: metrics.workerUserUsec, capturedAtMs: Date.parse(machineCapturedAt), logicalCpuCount: metrics.logicalCpuCount },
+      ).sample,
     });
   }
   fs.mkdirSync(params.dashboardDataDir, { recursive: true });

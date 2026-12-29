@@ -6,6 +6,7 @@ import {
 } from '../../../domain/services/projectRepositoryScope';
 import fs from 'fs';
 import os from 'os';
+import path from 'path';
 import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
 import { writeSituationFile } from './situationFileWriter';
 import {
@@ -16,6 +17,7 @@ import { readConsoleListsProjectSettings } from '../console/consoleListsProjectS
 import { writeDashboardRow } from './dashboardRowWriter';
 import { writeMachineStatus } from './machineStatusWriter';
 import { writeRemoteMachineStatus } from './remoteMachineStatusWriter';
+import { writeToolCallCounts } from './toolCallCountWriter';
 import { writeTokenStatus } from './tokenStatusWriter';
 import { writeCodexSevenDayWindowStatus } from './codexSevenDayWindowWriter';
 import { writeCodexWorkerCountStatus } from './codexWorkerCountWriter';
@@ -835,6 +837,16 @@ export class HandleScheduledEventUseCaseHandler {
             error instanceof Error ? error.message : String(error)
           }`,
         );
+      }
+
+      try {
+        await writeToolCallCounts({
+          dashboardDataDir,
+          logDirectory: path.join(os.homedir(), 'logs-aw'),
+          reportError: (message) => console.error(message),
+        });
+      } catch (error) {
+        console.error(`Failed to write tool call counts: ${error instanceof Error ? error.message : String(error)}`);
       }
 
       try {
