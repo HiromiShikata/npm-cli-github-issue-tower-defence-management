@@ -309,7 +309,6 @@ const RELATED_OPEN_PULL_REQUEST_URLS_TIMELINE_PAGE_SIZE = 100;
 const ISSUE_EVENTS_PAGE_SIZE = 100;
 const ISSUE_EVENT_COUNT_AT_WHICH_GITHUB_STOPS_LISTING_ISSUE_EVENTS = 310;
 const REOPENED_TIMELINE_ITEM_COUNT_AT_WHICH_GITHUB_STOPS_LISTING_REOPENED_TIMELINE_ITEMS = 310;
-// Repository root entries that count as CI under the no-CI pull-request gate rule.
 const NON_GITHUB_CI_ROOT_ENTRY_NAMES: readonly string[] = [
   '.gitlab-ci.yml',
   '.circleci',
@@ -3407,7 +3406,6 @@ export class ApiV3CheerioRestIssueRepository
     repo: string,
     prNumber: number,
   ): Promise<string[] | null> => {
-    // GitHub Actions workflow syntax documentation: https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions
     const maximumChangedFileCount = 3000;
     const changedFiles: string[] = [];
     for (let page = 1; ; page += 1) {
