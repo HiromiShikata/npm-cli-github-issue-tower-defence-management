@@ -73,6 +73,32 @@ describe('overlay helpers', () => {
   });
 });
 
+describe('unsettled action overlays', () => {
+  it('keeps an unsettled pressed item hidden from a snapshot generated after the press', () => {
+    const overlay: ConsoleOverlay = {
+      PVTI_1: { ts: 1000, mode: 'todo-by-human', done: true },
+    };
+    const snapshots = {
+      prs: null,
+      stories: null,
+      'todo-by-human': {
+        generatedAt: '1970-01-01T00:00:02.000Z',
+        items: [item(1)],
+      },
+      'workflow-blocker': null,
+      'failed-preparation': null,
+      queued: null,
+    } satisfies Record<
+      ConsoleTabName,
+      { items: ConsoleListItem[]; generatedAt: string } | null
+    >;
+
+    expect(
+      computeEffectiveOverlay(overlay, snapshots, new Set(['PVTI_1'])),
+    ).toEqual(overlay);
+  });
+});
+
 describe('isOverlayEntryActed', () => {
   it('treats a done entry as acted', () => {
     expect(isOverlayEntryActed({ ts: 100, mode: 'prs', done: true })).toBe(

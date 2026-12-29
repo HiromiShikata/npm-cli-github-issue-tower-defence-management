@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 
 import { ConsoleOperationRejectedError } from '../lib/consoleApi';
 import { CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX } from '../logic/clientDiagnosticsRecorder';
+import { overlayStorageKey } from '../logic/overlay';
 import type {
   ConsoleOfflinePayload,
   ConsoleOfflineQueuedAction,
@@ -59,6 +60,7 @@ const heldPayload = (
 
 beforeEach(() => {
   jest.resetModules();
+  jest.useFakeTimers({ now: 5000 });
   localStorage.clear();
   Object.defineProperty(navigator, 'onLine', {
     configurable: true,
@@ -66,7 +68,76 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  jest.useRealTimers();
+  jest.restoreAllMocks();
+  localStorage.clear();
+});
+
 describe('submit diagnostics replay content', () => {
+  test('stamps the overlay with the replay delivery time', async () => {
+    const {
+      awaitPersistedConsoleAction,
+      flushPersistedConsoleActions,
+      persistConsoleAction,
+    } = await loadDelivery();
+    const queued = action('replay-overlay-1', '/api/comment', {
+      pjcode: 'acme',
+      projectItemId: 'PVTI_REPLAY',
+      comment: 'sent',
+    });
+    localStorage.setItem(
+      overlayStorageKey('acme'),
+      JSON.stringify({
+        PVTI_REPLAY: { ts: 1000, mode: 'prs', done: true },
+      }),
+    );
+    persistConsoleAction(queued, 'queued_action');
+    await awaitPersistedConsoleAction(queued.id);
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    })) as unknown as typeof fetch;
+
+    await flushPersistedConsoleActions();
+
+    expect(
+      JSON.parse(localStorage.getItem(overlayStorageKey('acme')) ?? '{}'),
+    ).toMatchObject({ PVTI_REPLAY: { ts: 5000 } });
+  });
+
+  test.each(['undone', 'discarded'] as const)(
+    'does not stamp the overlay when a queued action is %s',
+    async (reason) => {
+      const {
+        awaitPersistedConsoleAction,
+        persistConsoleAction,
+        removePersistedConsoleAction,
+      } = await loadDelivery();
+      const id = `replay-overlay-${reason}`;
+      const queued = action(id, '/api/comment', {
+        pjcode: 'acme',
+        projectItemId: 'PVTI_REPLAY',
+        comment: 'not sent',
+      });
+      localStorage.setItem(
+        overlayStorageKey('acme'),
+        JSON.stringify({
+          PVTI_REPLAY: { ts: 1000, mode: 'prs', done: true },
+        }),
+      );
+      persistConsoleAction(queued, 'queued_action');
+      await awaitPersistedConsoleAction(queued.id);
+
+      removePersistedConsoleAction(queued.id, reason);
+
+      expect(
+        JSON.parse(localStorage.getItem(overlayStorageKey('acme')) ?? '{}'),
+      ).toMatchObject({ PVTI_REPLAY: { ts: 1000 } });
+    },
+  );
+
   test.each([
     {
       name: 'comment text',

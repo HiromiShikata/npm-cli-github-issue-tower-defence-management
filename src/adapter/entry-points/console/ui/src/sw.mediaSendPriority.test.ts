@@ -137,7 +137,7 @@ describe('service worker media send priority', () => {
     expect(harness.fetchMock).toHaveBeenCalledTimes(5);
   });
 
-  it('starts an unmarked media request before queued prefetch requests', async () => {
+  it('starts a queued prefetch before an unmarked media request', async () => {
     const harness = createHarness();
     const bodies = Array.from({ length: 6 }, controlledResponse);
     const pending = [...bodies];
@@ -158,7 +158,38 @@ describe('service worker media send priority', () => {
     expect(foregroundRequest).toMatchObject({
       url: expect.stringContaining('/api/img'),
     });
-    expect(foregroundRequest?.headers.get('x-console-prefetch-id')).toBeNull();
+    expect(foregroundRequest?.headers.get('x-console-prefetch-id')).toBe(
+      'prefetch-queued',
+    );
+  });
+
+  it('starts a queued prefetch in the next free slot after unmarked media requests', async () => {
+    const harness = createHarness();
+    const bodies = Array.from({ length: 5 }, controlledResponse);
+    const pending = [...bodies];
+    harness.fetchMock.mockImplementation(() =>
+      Promise.resolve(pending.shift()?.response as Response),
+    );
+
+    const events = Array.from({ length: 4 }, () =>
+      dispatch(harness, requestFor('/api/img')),
+    );
+    dispatch(harness, requestFor('/api/img', 'prefetch-queued'));
+    await macrotask();
+
+    expect(harness.fetchMock).toHaveBeenCalledTimes(4);
+    bodies[0]?.close();
+    const response = (await events[0]?.respondWith.mock
+      .calls[0]?.[0]) as Response;
+    const reader = response.body?.getReader();
+    await reader?.read();
+    await reader?.read();
+    await macrotask();
+
+    expect(harness.fetchMock).toHaveBeenCalledTimes(5);
+    expect(
+      harness.fetchMock.mock.calls[4]?.[0].headers.get('x-console-prefetch-id'),
+    ).toBe('prefetch-queued');
   });
 
   it('rejects a queued prefetch when its abort message arrives', async () => {
