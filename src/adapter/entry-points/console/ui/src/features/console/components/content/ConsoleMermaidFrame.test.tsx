@@ -121,6 +121,53 @@ describe('ConsoleMermaidFrame', () => {
     );
   });
 
+  it('renders after a ready message when the frame document becomes ready after mounting', () => {
+    const bodyScript = 'window.mermaidBody = true;';
+    const { rerender } = render(
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameDocument={{ status: 'pending' }}
+      />,
+    );
+
+    rerender(
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameDocument={{
+          status: 'ready',
+          document: '<html></html>',
+          script: bodyScript,
+        }}
+      />,
+    );
+    const frameWindow = getFrame().contentWindow as Window;
+    const postMessage = jest
+      .spyOn(frameWindow, 'postMessage')
+      .mockImplementation(() => undefined);
+
+    loadFrame();
+    expect(postMessage).toHaveBeenCalledWith(
+      { type: MERMAID_FRAME_SCRIPT_MESSAGE_TYPE, script: bodyScript },
+      '*',
+    );
+
+    respondFromFrame(frameWindow, {
+      type: MERMAID_FRAME_SCRIPT_READY_MESSAGE_TYPE,
+    });
+
+    expect(postMessage).toHaveBeenCalledWith(
+      {
+        type: 'render',
+        requestId: 1,
+        code: 'graph TD; A-->B;',
+        fillWidth: false,
+      },
+      '*',
+    );
+  });
+
   it('sizes the frame to the height the frame reports and hides the loading note', () => {
     render(
       <ConsoleMermaidFrame
