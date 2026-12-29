@@ -421,12 +421,18 @@ const awaitingOwnerItemUrls = (stored: ConsoleStoredLists): string[] => {
   );
 };
 
-export const prefetchUpdatedItems = (
+type UpdatedTabItems = {
+  tabName: ConsoleTabName;
+  payload: ReturnType<typeof buildConsoleTabPayload>;
+  changedItems: ConsoleListItem[];
+};
+
+const updatedTabItemsSince = (
   stored: ConsoleStoredLists,
   previousSnapshots:
     Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
-): void => {
-  const updatedItemUrls: string[] = [];
+): UpdatedTabItems[] => {
+  const updatedTabs: UpdatedTabItems[] = [];
   for (const tab of CONSOLE_TABS) {
     const storedTab = stored.tabs[tab.name];
     if (storedTab === undefined) continue;
@@ -456,16 +462,37 @@ export const prefetchUpdatedItems = (
           )
       );
     });
-    updatedItemUrls.push(...changedItems.map((item) => item.url));
     if (changedItems.length > 0) {
-      enqueueConsoleItemDetailPrefetch(
-        { ...payload, items: changedItems },
-        tab.name,
-      );
+      updatedTabs.push({ tabName: tab.name, payload, changedItems });
     }
   }
+  return updatedTabs;
+};
+
+const itemUrlsOf = (updatedTabs: UpdatedTabItems[]): string[] =>
+  updatedTabs.flatMap(({ changedItems }) =>
+    changedItems.map((item) => item.url),
+  );
+
+export const updatedItemUrlsSince = (
+  stored: ConsoleStoredLists,
+  previousSnapshots:
+    Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
+): string[] => itemUrlsOf(updatedTabItemsSince(stored, previousSnapshots));
+
+export const prefetchUpdatedItems = (
+  stored: ConsoleStoredLists,
+  previousSnapshots:
+    Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
+): void => {
+  const updatedTabs = updatedTabItemsSince(stored, previousSnapshots);
+  for (const { tabName, payload, changedItems } of updatedTabs) {
+    enqueueConsoleItemDetailPrefetch({ ...payload, items: changedItems }, tabName);
+  }
   sharedConsoleImagePrefetcher.setPreferredItemUrls(
-    Array.from(new Set([...awaitingOwnerItemUrls(stored), ...updatedItemUrls])),
+    Array.from(
+      new Set([...awaitingOwnerItemUrls(stored), ...itemUrlsOf(updatedTabs)]),
+    ),
   );
 };
 
@@ -649,7 +676,12 @@ export const useConsoleTabData = (
         writeConsoleLastRefreshAt(activeProjectCode, Date.now());
         setError(null);
         sharedConsoleImagePrefetcher.setPreferredItemUrls(
-          awaitingOwnerItemUrls(applied.stored),
+          Array.from(
+            new Set([
+              ...awaitingOwnerItemUrls(applied.stored),
+              ...updatedItemUrlsSince(applied.stored, previousSnapshots),
+            ]),
+          ),
         );
         if (applied.changedTabs.length > 0) {
           prefetchRevision(applied.stored, applied.changedTabs);
