@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
-import type { ConsoleStoredLists } from '../lib/consoleListSync';
 import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
+import type { ConsoleStoredLists } from '../lib/consoleListSync';
 import { prefetchUpdatedItems } from './useConsoleTabData';
 
 jest.mock('../lib/consoleItemDetailPrefetch', () => ({

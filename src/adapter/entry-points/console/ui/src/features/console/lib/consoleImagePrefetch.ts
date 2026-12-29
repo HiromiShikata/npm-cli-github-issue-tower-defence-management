@@ -743,6 +743,13 @@ export const createImagePrefetcher = (options: {
   let inFlight = 0;
   let priorityItemUrl: string | undefined;
   let protectedItemUrls = new Set<string>();
+  let preferredItemUrls = new Set<string>();
+  const idleWaiters: Array<() => void> = [];
+  const isIdle = (): boolean => queue.length === 0 && inFlight === 0;
+  const notifyIdleWaiters = (): void => {
+    if (!isIdle()) return;
+    for (const resolve of idleWaiters.splice(0)) resolve();
+  };
   let boardGroups: BoardImageGroup[] | undefined;
   let lastPostedProxyUrls: Set<string> | undefined;
   let lastPostedBoardGroups: Map<string, Set<string>> | undefined;
@@ -806,6 +813,7 @@ export const createImagePrefetcher = (options: {
     }, delay);
   };
   const pump = (): void => {
+    notifyIdleWaiters();
     while (inFlight < options.concurrency && queue.length > 0) {
       if (!serviceWorkerControlReady) return;
       const release =
@@ -947,8 +955,9 @@ export const createImagePrefetcher = (options: {
     if (priorityItemUrl !== undefined && item.itemUrls.has(priorityItemUrl)) {
       return 0;
     }
-    return Array.from(item.itemUrls).some((itemUrl) =>
-      protectedItemUrls.has(itemUrl),
+    return Array.from(item.itemUrls).some(
+      (itemUrl) =>
+        protectedItemUrls.has(itemUrl) || preferredItemUrls.has(itemUrl),
     )
       ? 1
       : 2;
@@ -1198,7 +1207,9 @@ export const createImagePrefetcher = (options: {
       }
       if (
         queueChanged &&
-        (priorityItemUrl !== undefined || protectedItemUrls.size > 0)
+        (priorityItemUrl !== undefined ||
+          protectedItemUrls.size > 0 ||
+          preferredItemUrls.size > 0)
       ) {
         reorderQueue();
       }
@@ -1271,8 +1282,16 @@ export const createImagePrefetcher = (options: {
       }
     },
     pendingCount: () => queue.length + networkRetryItems.length + inFlight,
-    whenIdle: () => Promise.resolve(),
-    setPreferredItemUrls: () => undefined,
+    whenIdle: () =>
+      isIdle()
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            idleWaiters.push(resolve);
+          }),
+    setPreferredItemUrls: (itemUrls) => {
+      preferredItemUrls = new Set(itemUrls);
+      reorderQueue();
+    },
   };
 };
 

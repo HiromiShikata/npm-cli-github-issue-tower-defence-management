@@ -41,8 +41,6 @@ type StreamOptions = {
   onHold?: () => void;
 };
 
-// A controllable body: it yields the given chunks, then either ends or, when
-// holdAfterChunks is set, stays pending until the request signal aborts.
 const streamResponse = (options: StreamOptions): Response => {
   let index = 0;
   const reader = {

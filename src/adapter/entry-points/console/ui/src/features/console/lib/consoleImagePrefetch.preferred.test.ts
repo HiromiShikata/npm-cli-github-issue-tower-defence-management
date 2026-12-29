@@ -9,8 +9,6 @@ const flushMicrotasks = async (): Promise<void> => {
 const image = (name: string): string =>
   `![${name}](https://github.com/user-attachments/assets/${name})`;
 
-// Starts one blocking image so the later enqueues stay queued, then returns
-// the order in which the queued images start once each release is called.
 const startOrderAfterBlocking = async (
   arrange: (prefetcher: ReturnType<typeof createImagePrefetcher>) => void,
 ): Promise<string[]> => {

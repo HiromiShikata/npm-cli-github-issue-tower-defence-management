@@ -413,11 +413,20 @@ const prefetchChangedTabs = (
   );
 };
 
+const awaitingOwnerItemUrls = (stored: ConsoleStoredLists): string[] => {
+  const storedTab = stored.tabs.prs;
+  if (storedTab === undefined) return [];
+  return parseSnapshotData(buildConsoleTabPayload(storedTab)).items.map(
+    (item) => item.url,
+  );
+};
+
 export const prefetchUpdatedItems = (
   stored: ConsoleStoredLists,
   previousSnapshots:
     Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
 ): void => {
+  const updatedItemUrls: string[] = [];
   for (const tab of CONSOLE_TABS) {
     const storedTab = stored.tabs[tab.name];
     if (storedTab === undefined) continue;
@@ -447,6 +456,7 @@ export const prefetchUpdatedItems = (
           )
       );
     });
+    updatedItemUrls.push(...changedItems.map((item) => item.url));
     if (changedItems.length > 0) {
       enqueueConsoleItemDetailPrefetch(
         { ...payload, items: changedItems },
@@ -454,6 +464,11 @@ export const prefetchUpdatedItems = (
       );
     }
   }
+  sharedConsoleImagePrefetcher.setPreferredItemUrls(
+    Array.from(
+      new Set([...awaitingOwnerItemUrls(stored), ...updatedItemUrls]),
+    ),
+  );
 };
 
 /**
