@@ -1132,6 +1132,16 @@ type ConsoleE2eOpenedItemPriorityLoad = {
   slowCommentsCount?: number;
 };
 
+const waitForGithubWrite = async (
+  control: { delayMs: number; error?: Error; order?: string[] } | undefined,
+  method: string,
+): Promise<void> => {
+  if (control === undefined) return;
+  control.order?.push(method);
+  await new Promise<void>((resolve) => setTimeout(resolve, control.delayMs));
+  if (control.error !== undefined) throw control.error;
+};
+
 const buildE2eCommentBodies = (
   issueNumber: number,
   openedItemPriorityLoad: ConsoleE2eOpenedItemPriorityLoad | undefined,
@@ -1193,6 +1203,7 @@ const createStubIssueRepository = (
     comments: IssueComment[];
     latestUpdatedAt: Date | null;
   },
+  githubWriteControl?: { delayMs: number; error?: Error; order?: string[] },
 ): IssueRepository => ({
   listRecentlyUpdatedIssues: async (_repositoryNameWithOwner, since) => {
     if (commentSync === undefined || commentSync.latestUpdatedAt === null) {
@@ -1267,6 +1278,7 @@ const createStubIssueRepository = (
     body: string,
     assignees: string[],
   ): Promise<number> => {
+    await waitForGithubWrite(githubWriteControl, 'createNewIssue');
     createIssueCalls.push({ org, repo, title, body, assignees });
     return 9001;
   },
@@ -1295,9 +1307,12 @@ const createStubIssueRepository = (
   updateNextActionHour: () => notImplemented('updateNextActionHour'),
   updateProjectTextField: () => notImplemented('updateProjectTextField'),
   updateStory: async (_project, issue, storyId): Promise<void> => {
+    await waitForGithubWrite(githubWriteControl, 'updateStory');
     setStoryCalls.push({ issueUrl: issue.url, storyOptionId: storyId });
   },
-  updateStatus: async (): Promise<void> => undefined,
+  updateStatus: async (): Promise<void> => {
+    await waitForGithubWrite(githubWriteControl, 'updateStatus');
+  },
   clearProjectField: () => notImplemented('clearProjectField'),
   replaceDependedIssueUrlField: () =>
     notImplemented('replaceDependedIssueUrlField'),
@@ -1391,6 +1406,7 @@ const createStubIssueRepository = (
   },
   closePullRequest: async (): Promise<void> => undefined,
   closeIssueByUrl: async (url: string): Promise<void> => {
+    await waitForGithubWrite(githubWriteControl, 'closeIssueByUrl');
     closeIssueCalls.push(url);
   },
   reopenIssueByUrl: async (): Promise<void> => undefined,
@@ -1401,6 +1417,7 @@ const createStubIssueRepository = (
     url: string,
     body: string,
   ): Promise<IssueComment> => {
+    await waitForGithubWrite(githubWriteControl, 'createCommentByUrl');
     commentCalls.push({ url, body });
     return {
       id: commentCalls.length,
@@ -1751,6 +1768,7 @@ export type ConsoleE2eHarness = {
   requestChangesCalls: ConsoleE2eRequestChangesCall[];
   createIssueCalls: ConsoleE2eCreateIssueCall[];
   commentCalls: ConsoleE2eCommentCall[];
+  githubWriteOrder: string[];
   addServerComment: (body: string) => void;
   reorderStoryCalls: ConsoleE2eReorderStoryCall[];
   addStoryCalls: ConsoleE2eAddStoryCall[];
@@ -1804,6 +1822,8 @@ export const startConsoleE2eHarness = async (options?: {
     slowCommentsCount?: number;
   };
   createNewIssueError?: Error;
+  githubWriteDelayMs?: number;
+  githubWriteError?: Error;
   uploadAttachmentFailure?: {
     fileName: string;
     error: string;
@@ -2001,6 +2021,7 @@ export const startConsoleE2eHarness = async (options?: {
   const requestChangesCalls: ConsoleE2eRequestChangesCall[] = [];
   const createIssueCalls: ConsoleE2eCreateIssueCall[] = [];
   const commentCalls: ConsoleE2eCommentCall[] = [];
+  const githubWriteOrder: string[] = [];
   const commentSync =
     options?.commentSync === undefined
       ? undefined
@@ -2203,6 +2224,11 @@ export const startConsoleE2eHarness = async (options?: {
         options?.offlineNeverOpenedTaskDetail,
         options?.relatedPullRequestBodyImage === true,
         commentSync,
+        {
+          delayMs: options?.githubWriteDelayMs ?? 0,
+          error: options?.githubWriteError,
+          order: githubWriteOrder,
+        },
       ),
       ...(options?.mergePullRequest !== undefined
         ? { mergePullRequest: options.mergePullRequest }
@@ -2328,6 +2354,7 @@ export const startConsoleE2eHarness = async (options?: {
     requestChangesCalls,
     createIssueCalls,
     commentCalls,
+    githubWriteOrder,
     addServerComment: (body: string): void => {
       if (commentSync === undefined) {
         throw new Error('Comment sync is not configured');

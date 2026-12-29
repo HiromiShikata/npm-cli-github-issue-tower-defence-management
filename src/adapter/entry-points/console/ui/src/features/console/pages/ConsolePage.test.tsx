@@ -15684,13 +15684,16 @@ describe('ConsolePage operation bar status buttons', () => {
             actionId: liveActionId,
           }),
         );
-        const heldBody = Object.fromEntries(
-          Object.entries(body).filter(([key]) => key !== 'acceptsInProgress'),
-        );
         expect(held).toEqual(
           expect.objectContaining({
             apiPath,
-            requestBody: expect.objectContaining(heldBody),
+            requestBody: expect.objectContaining(body),
+          }),
+        );
+        expect(held.requestBody).toEqual(
+          expect.objectContaining({
+            acceptsInProgress: true,
+            actionId: liveActionId,
           }),
         );
         online = true;
@@ -15699,12 +15702,7 @@ describe('ConsolePage operation bar status buttons', () => {
         const replay = fetchMock.mock.calls.find(
           ([url, init]) => url === apiPath && init?.method === 'POST',
         );
-        const heldRequestBody = held.requestBody as Record<string, unknown>;
-        expect(JSON.parse(String(replay?.[1]?.body))).toEqual({
-          ...heldRequestBody,
-          acceptsInProgress: true,
-          actionId: liveActionId,
-        });
+        expect(JSON.parse(String(replay?.[1]?.body))).toEqual(held.requestBody);
       } finally {
         view?.unmount();
         await settlePersistence();
@@ -17448,6 +17446,8 @@ describe('ConsolePage story task row story pulldown', () => {
           issueUrl: 'https://github.com/demo/repo/issues/101',
           projectItemId: 'PVTI_ALPHA_OPEN',
           storyOptionId: betaStoryOptionId,
+          acceptsInProgress: true,
+          actionId: liveActionId,
         }),
       }),
     );
@@ -17456,12 +17456,7 @@ describe('ConsolePage story task row story pulldown', () => {
     await flushPersistedConsoleActions();
     expect(await readDurableSubmits()).toHaveLength(0);
     expect(postedTriageBodies(fetchMock)).toHaveLength(2);
-    const heldRequestBody = held.requestBody as Record<string, unknown>;
-    expect(postedTriageBodies(fetchMock)[1]).toEqual({
-      ...heldRequestBody,
-      acceptsInProgress: true,
-      actionId: liveActionId,
-    });
+    expect(postedTriageBodies(fetchMock)[1]).toEqual(held.requestBody);
   });
 
   const sameStoryCases = [
