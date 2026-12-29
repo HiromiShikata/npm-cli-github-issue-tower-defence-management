@@ -3613,7 +3613,7 @@ export const logConsoleWarmUpFailure = (error: unknown): void => {
   console.error('Console issue cache warm-up failed:', message);
 };
 
-const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 60_000;
+const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 120_000;
 const CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS = 10_000;
 
 const safeStatusLabelSyncMessage = (value: unknown): string => {
