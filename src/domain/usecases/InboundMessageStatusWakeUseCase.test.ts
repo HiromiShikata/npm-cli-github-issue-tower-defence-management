@@ -15,6 +15,7 @@ const FLEET_DOMAIN = 'fleet-domain.test';
 const ISSUE_URL = 'https://github.com/example-org/example-repo/issues/1';
 const AWAITING_WORKSPACE_OPTION_ID = 'awaiting-workspace-option-id';
 const STATUS_ENTERED_AT = new Date('2026-12-29T01:00:00Z');
+const COMMENTED_AT = new Date('2026-12-29T02:00:00Z');
 
 const option = (id: string, name: string): FieldOption => ({
   id,
@@ -156,6 +157,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
         issueUrl: ISSUE_URL,
         message: messageOf(),
         personToUs: true,
+        commentedAt: COMMENTED_AT,
       });
       expect(result).toEqual({ kind: 'woken' });
       expect(fake.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
@@ -170,6 +172,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
       issueUrl: ISSUE_URL,
       message: messageOf(),
       personToUs: true,
+      commentedAt: COMMENTED_AT,
     });
     expect(result).toEqual({ kind: 'woken' });
     expect(fake.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
@@ -186,6 +189,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
       issueUrl: ISSUE_URL,
       message: messageOf(),
       personToUs: true,
+      commentedAt: COMMENTED_AT,
     });
     expect(fake.clearedFieldIds).toEqual(['date-field-id', 'hour-field-id']);
   });
@@ -198,6 +202,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
       issueUrl: ISSUE_URL,
       message: messageOf(),
       personToUs: true,
+      commentedAt: COMMENTED_AT,
     });
     expect(result).toEqual({
       kind: 'skipped',
@@ -214,6 +219,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
       issueUrl: ISSUE_URL,
       message: messageOf(),
       personToUs: true,
+      commentedAt: COMMENTED_AT,
     });
     expect(result).toEqual({ kind: 'skipped', reason: 'dependedIssueUrlSet' });
     expect(fake.updateStatus).not.toHaveBeenCalled();
@@ -225,6 +231,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
       issueUrl: ISSUE_URL,
       message: messageOf(),
       personToUs: null,
+      commentedAt: COMMENTED_AT,
     });
     expect(result).toEqual({ kind: 'woken' });
   });
@@ -237,6 +244,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
         hasSenderUnsubscribeHeader: true,
       }),
       personToUs: null,
+      commentedAt: COMMENTED_AT,
     });
     expect(result).toEqual({ kind: 'skipped', reason: 'notHumanCounterparty' });
     expect(fake.updateStatus).not.toHaveBeenCalled();
@@ -248,6 +256,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
       issueUrl: ISSUE_URL,
       message: messageOf(),
       personToUs: true,
+      commentedAt: COMMENTED_AT,
     });
     expect(fake.getIssueByUrl).toHaveBeenCalledWith(ISSUE_URL, {
       bypassCache: true,
@@ -262,6 +271,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
       issueUrl: ISSUE_URL,
       message: messageOf(),
       personToUs: true,
+      commentedAt: COMMENTED_AT,
     });
     expect(first).toEqual({ kind: 'pending' });
     fake.updateStatusError = null;
@@ -277,6 +287,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
       issueUrl: ISSUE_URL,
       message: messageOf({ senderAddress: OWNER_ADDRESS }),
       personToUs: true,
+      commentedAt: COMMENTED_AT,
     });
     expect(result).toEqual({
       kind: 'skipped',
@@ -285,29 +296,99 @@ describe('InboundMessageStatusWakeUseCase', () => {
     expect(fake.updateStatus).not.toHaveBeenCalled();
   });
 
-  test('does not move an item for a message older than the Status entry', async () => {
+  test('does not move an item for a comment written before the Status entry', async () => {
     const fake = fakeIssueRepositoryOf(issueOf());
     const result = await useCaseOf(fake).run({
       issueUrl: ISSUE_URL,
       message: messageOf({ sentAtIso: '2026-12-29T00:30:00.000Z' }),
       personToUs: true,
+      commentedAt: new Date('2026-12-29T00:30:00Z'),
     });
     expect(result).toEqual({
       kind: 'skipped',
-      reason: 'messageNotAfterStatusEntry',
+      reason: 'statusEnteredAfterComment',
     });
     expect(fake.updateStatus).not.toHaveBeenCalled();
+  });
+
+  test('moves an item for a message sent before the Status entry and commented after it', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const result = await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf({ sentAtIso: '2026-12-29T00:30:00.000Z' }),
+      personToUs: true,
+      commentedAt: COMMENTED_AT,
+    });
+    expect(result).toEqual({ kind: 'woken' });
+    expect(fake.updateStatus).toHaveBeenCalledTimes(1);
+  });
+
+  test('drops a pending move when the item re-entered a waiting Status after the comment', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    fake.updateStatusError = new Error('GitHub refused the Status write');
+    const useCase = useCaseOf(fake);
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message: messageOf(),
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'pending' });
+    fake.updateStatusError = null;
+    fake.issue = issueOf({
+      status: AWAITING_OWNER_STATUS_NAME,
+      statusEnteredAt: new Date('2026-12-29T03:00:00Z'),
+    });
+    await useCase.retryPending();
+    fake.issue = issueOf({ statusEnteredAt: STATUS_ENTERED_AT });
+    await useCase.retryPending();
+    expect(fake.updateStatus).toHaveBeenCalledTimes(1);
+  });
+
+  test('an automatic notice for the same item keeps a pending person message', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    fake.updateStatusError = new Error('GitHub refused the Status write');
+    const useCase = useCaseOf(fake);
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message: messageOf(),
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'pending' });
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message: messageOf({
+          senderAddress: 'notices@partner-domain.test',
+          subject: 'Your monthly statement',
+        }),
+        personToUs: false,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'skipped', reason: 'notHumanCounterparty' });
+    fake.updateStatusError = null;
+    await useCase.retryPending();
+    expect(fake.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
   });
 
   test('a repeated evaluation of the same message does not write again', async () => {
     const fake = fakeIssueRepositoryOf(issueOf());
     const useCase = useCaseOf(fake);
     const message = messageOf();
-    await useCase.run({ issueUrl: ISSUE_URL, message, personToUs: true });
+    await useCase.run({
+      issueUrl: ISSUE_URL,
+      message,
+      personToUs: true,
+      commentedAt: COMMENTED_AT,
+    });
     const second = await useCase.run({
       issueUrl: ISSUE_URL,
       message,
       personToUs: true,
+      commentedAt: COMMENTED_AT,
     });
     expect(second).toEqual({ kind: 'skipped', reason: 'statusNotTarget' });
     expect(fake.updateStatus).toHaveBeenCalledTimes(1);
@@ -320,6 +401,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
       issueUrl: ISSUE_URL,
       message: messageOf(),
       personToUs: true,
+      commentedAt: COMMENTED_AT,
     });
     expect(result).toEqual({ kind: 'pending' });
     expect(fake.updateStatus).toHaveBeenCalledTimes(1);
@@ -334,6 +416,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
         subject: 'Your monthly statement',
       }),
       personToUs: false,
+      commentedAt: COMMENTED_AT,
     });
     expect(result).toEqual({ kind: 'skipped', reason: 'notHumanCounterparty' });
     expect(fake.updateStatus).not.toHaveBeenCalled();
@@ -345,6 +428,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
       issueUrl: ISSUE_URL,
       message: messageOf(),
       personToUs: null,
+      commentedAt: COMMENTED_AT,
     });
     expect(result).toEqual({ kind: 'woken' });
     expect(fake.updateStatus).toHaveBeenCalledTimes(1);
@@ -356,6 +440,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
       issueUrl: ISSUE_URL,
       message: messageOf(),
       personToUs: true,
+      commentedAt: COMMENTED_AT,
     });
     expect(result).toEqual({ kind: 'skipped', reason: 'issueNotFound' });
   });

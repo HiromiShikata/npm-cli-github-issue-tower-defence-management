@@ -26,6 +26,7 @@ const line = (overrides: {
     },
     personToUs:
       overrides.personToUs === undefined ? true : overrides.personToUs,
+    commentedAtIso: '2026-12-29T03:00:00.000Z',
     issue: {
       status:
         overrides.status === undefined ? 'Awaiting Owner' : overrides.status,
@@ -64,6 +65,10 @@ describe('replayInboundStatusWakeDecisionLines', () => {
       [
         withoutPersonToUs('ignored', { workNeeded: false, category: 'ignore' }),
         withoutPersonToUs('needsWork', { workNeeded: true }),
+        withoutPersonToUs('personWritten', {
+          workNeeded: true,
+          writtenByPerson: true,
+        }),
       ].join('\n'),
       config,
     ).map((text): unknown => JSON.parse(text));
@@ -73,7 +78,29 @@ describe('replayInboundStatusWakeDecisionLines', () => {
         decision: 'skip',
         reason: 'notHumanCounterparty',
       },
-      { messageId: 'needsWork', decision: 'wake', reason: null },
+      {
+        messageId: 'needsWork',
+        decision: 'skip',
+        reason: 'notHumanCounterparty',
+      },
+      { messageId: 'personWritten', decision: 'wake', reason: null },
+    ]);
+  });
+
+  it('judges a comment written before the Status entry as not a trigger', () => {
+    const out = replayInboundStatusWakeDecisionLines(
+      line({ messageId: 'late' }).replace(
+        '2026-12-29T03:00:00.000Z',
+        '2026-12-29T00:30:00.000Z',
+      ),
+      config,
+    ).map((text): unknown => JSON.parse(text));
+    expect(out).toEqual([
+      {
+        messageId: 'late',
+        decision: 'skip',
+        reason: 'statusEnteredAfterComment',
+      },
     ]);
   });
 

@@ -32,6 +32,7 @@ const TARGET_STATUS_NAMES = [
 ];
 const STATUS_ENTERED_AT = new Date('2026-12-29T01:00:00Z');
 const SENT_AFTER_ENTRY_IN_ISO = '2026-12-29T02:00:00.000Z';
+const COMMENTED_AFTER_ENTRY = new Date('2026-12-29T02:00:00Z');
 
 const messageOf = (
   overrides: Partial<InboundMessage> = {},
@@ -85,6 +86,7 @@ const decisionOf = (params: {
   issue?: Partial<Issue>;
   message?: Partial<InboundMessage>;
   personToUs?: PersonToUsJudgement;
+  commentedAt?: Date;
 }) =>
   inboundStatusWakeDecisionOf({
     issue: issueOf(params.issue),
@@ -93,6 +95,7 @@ const decisionOf = (params: {
     ownerSenderIds: [OWNER_ADDRESS],
     ownMailboxDomains: [FLEET_DOMAIN],
     personToUs: params.personToUs === undefined ? true : params.personToUs,
+    commentedAt: params.commentedAt ?? COMMENTED_AFTER_ENTRY,
   });
 
 describe('humanCounterpartyVerdictOf', () => {
@@ -315,14 +318,20 @@ describe('inboundStatusWakeDecisionOf', () => {
       expected: { kind: 'skip', reason: 'statusEnteredAtUnknown' },
     },
     {
-      name: 'a message older than the Status entry is not a trigger',
-      message: { sentAtIso: '2026-12-29T00:30:00.000Z' },
-      expected: { kind: 'skip', reason: 'messageNotAfterStatusEntry' },
+      name: 'a comment written before the Status entry is not a trigger',
+      commentedAt: new Date('2026-12-29T00:30:00Z'),
+      expected: { kind: 'skip', reason: 'statusEnteredAfterComment' },
     },
     {
-      name: 'a message at the Status entry time is not a trigger',
-      message: { sentAtIso: STATUS_ENTERED_AT.toISOString() },
-      expected: { kind: 'skip', reason: 'messageNotAfterStatusEntry' },
+      name: 'a comment written at the Status entry time is a trigger',
+      commentedAt: STATUS_ENTERED_AT,
+      expected: { kind: 'wake' },
+    },
+    {
+      name: 'a message sent before the Status entry and commented after it moves the item',
+      message: { sentAtIso: '2026-12-29T00:30:00.000Z' },
+      commentedAt: COMMENTED_AFTER_ENTRY,
+      expected: { kind: 'wake' },
     },
     {
       name: 'an inbound counterparty message moves a meeting-titled issue',
@@ -346,7 +355,9 @@ describe('inboundStatusWakeDecisionOf', () => {
         reason: 'notHumanCounterparty',
       },
     },
-  ])('$name', ({ issue, message, expected, personToUs }) => {
-    expect(decisionOf({ issue, message, personToUs })).toEqual(expected);
+  ])('$name', ({ issue, message, expected, personToUs, commentedAt }) => {
+    expect(decisionOf({ issue, message, personToUs, commentedAt })).toEqual(
+      expected,
+    );
   });
 });

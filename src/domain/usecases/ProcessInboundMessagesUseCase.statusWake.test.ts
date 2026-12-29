@@ -41,7 +41,7 @@ const counterpartyMessage = (): InboundMessage => ({
 type GateReply = {
   workNeeded: boolean;
   writtenByPerson?: boolean;
-  category?: 'record' | 'ignore';
+  category?: string;
 };
 
 const runOnce = async (options: {
@@ -73,7 +73,7 @@ const runOnce = async (options: {
       ...options.gateReply,
       duty: 'none',
       reason: 'No work needed',
-      category: 'ignore',
+      category: options.gateReply.category ?? 'ignore',
     }),
     inputTokens: 1,
     outputTokens: 1,
@@ -141,25 +141,41 @@ describe('ProcessInboundMessagesUseCase status wake after a message comment', ()
     );
   });
 
-  it('treats a gate reply that lacks the field and judges the message ignore as not written by a person', async () => {
-    const statusWakeRun = jest.fn(async () => ({ kind: 'skipped' }));
-    await runOnce({
-      gateReply: { workNeeded: false, category: 'ignore' },
-      statusWakeRun,
-    });
+  it.each([
+    { workNeeded: true },
+    { workNeeded: false, category: 'record' },
+    { workNeeded: false, category: 'ignore' },
+  ])(
+    'does not wake the item when the gate reply lacks the field: %o',
+    async (gateReply) => {
+      const errorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      const statusWakeRun = jest.fn(async () => ({ kind: 'skipped' }));
+      await runOnce({ gateReply, statusWakeRun });
 
-    expect(statusWakeRun).toHaveBeenCalledWith(
-      expect.objectContaining({ personToUs: false }),
-    );
-  });
+      expect(statusWakeRun).toHaveBeenCalledWith(
+        expect.objectContaining({
+          issueUrl: ordinaryTask.issueUrl,
+          personToUs: false,
+        }),
+      );
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('writtenByPerson'),
+      );
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining(ordinaryTask.issueUrl),
+      );
+    },
+  );
 
-  it('passes a null model answer through and logs it when the gate reply lacks the field', async () => {
+  it('passes a null model answer through and logs it when the gate gives no usable reply', async () => {
     const errorSpy = jest
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
     const statusWakeRun = jest.fn(async () => ({ kind: 'skipped' }));
     await runOnce({
-      gateReply: { workNeeded: false },
+      gateReply: { workNeeded: false, category: 'unknown' },
       statusWakeRun,
     });
 

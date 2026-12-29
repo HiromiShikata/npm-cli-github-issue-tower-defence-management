@@ -342,19 +342,21 @@ describe('writtenByPerson in the gate reply', () => {
     });
   });
 
-  it('maps a missing answer to ignore to not written by a person', () => {
-    const parsed = parseInboundWorkNeedGateReply(
-      '{"workNeeded":false,"duty":"none","reason":"Reason","category":"ignore"}',
-    );
+  it.each([
+    '{"workNeeded":true,"duty":"reply","reason":"Reason"}',
+    '{"workNeeded":false,"duty":"none","reason":"Reason","category":"record"}',
+    '{"workNeeded":false,"duty":"none","reason":"Reason","category":"ignore"}',
+  ])('treats a reply without the field as not written to us: %s', (text) => {
+    const parsed = parseInboundWorkNeedGateReply(text);
     if (!parsed.ok) throw new Error(parsed.error);
     expect(personToUsJudgementOf(parsed.judgement)).toBe(false);
   });
 
-  it('keeps a missing answer as null when the message is not judged ignore', () => {
+  it('uses the field when it is present', () => {
     const parsed = parseInboundWorkNeedGateReply(
-      '{"workNeeded":true,"duty":"reply","reason":"Reason"}',
+      '{"workNeeded":true,"writtenByPerson":true,"duty":"reply","reason":"Reason"}',
     );
     if (!parsed.ok) throw new Error(parsed.error);
-    expect(personToUsJudgementOf(parsed.judgement)).toBeNull();
+    expect(personToUsJudgementOf(parsed.judgement)).toBe(true);
   });
 });

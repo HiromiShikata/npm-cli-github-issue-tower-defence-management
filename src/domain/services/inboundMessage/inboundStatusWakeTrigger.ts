@@ -26,7 +26,7 @@ export type InboundStatusWakeSkipReason =
   | 'dependedIssueUrlSet'
   | 'statusEnteredAtUnknown'
   | 'notHumanCounterparty'
-  | 'messageNotAfterStatusEntry';
+  | 'statusEnteredAfterComment';
 
 export type InboundStatusWakeDecision =
   { kind: 'wake' } | { kind: 'skip'; reason: InboundStatusWakeSkipReason };
@@ -144,6 +144,7 @@ export const inboundStatusWakeDecisionOf = (params: {
   ownerSenderIds: readonly string[];
   ownMailboxDomains: readonly string[];
   personToUs: PersonToUsJudgement;
+  commentedAt: Date;
 }): InboundStatusWakeDecision => {
   const { issue, targetStatusNames, message } = params;
   const skip = (
@@ -157,7 +158,7 @@ export const inboundStatusWakeDecisionOf = (params: {
   if (!issue.statusEnteredAt) return skip('statusEnteredAtUnknown');
   const verdict = humanCounterpartyVerdictOf(params);
   if (verdict.kind === 'notHuman') return skip('notHumanCounterparty');
-  if (Date.parse(message.sentAtIso) <= issue.statusEnteredAt.getTime())
-    return skip('messageNotAfterStatusEntry');
+  if (issue.statusEnteredAt.getTime() > params.commentedAt.getTime())
+    return skip('statusEnteredAfterComment');
   return { kind: 'wake' };
 };

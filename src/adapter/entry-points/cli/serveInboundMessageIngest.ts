@@ -131,6 +131,7 @@ type ServeAdapters = {
       issueUrl: string;
       message: InboundMessage;
       personToUs: PersonToUsJudgement;
+      commentedAt: Date;
     }): Promise<unknown>;
     retryPending(): Promise<void>;
   };

@@ -292,6 +292,7 @@ export type ProcessInboundMessagesDependencies = {
       issueUrl: string;
       message: InboundMessage;
       personToUs: PersonToUsJudgement;
+      commentedAt: Date;
     }): Promise<unknown>;
   };
   workNeedGate?: {
@@ -515,9 +516,9 @@ const withMatchedKey = (tasks: CandidateTask[], key: string): CandidateTask[] =>
   }));
 
 export class ProcessInboundMessagesUseCase {
-  private readonly personToUsByMessage = new WeakMap<
+  private readonly gateAnswerByMessage = new WeakMap<
     InboundMessage,
-    PersonToUsJudgement
+    { personToUs: boolean; writtenByPersonMissing: boolean }
   >();
 
   private readonly dependencies: ProcessInboundMessagesDependencies;
@@ -533,13 +534,23 @@ export class ProcessInboundMessagesUseCase {
     );
     const statusWake = this.dependencies.inboundStatusWake;
     if (statusWake === undefined) return;
-    const personToUs = this.personToUsByMessage.get(message) ?? null;
-    if (personToUs === null)
+    const gateAnswer = this.gateAnswerByMessage.get(message);
+    if (gateAnswer === undefined)
       console.error(
         `ProcessInboundMessagesUseCase: no model answer on whether message ${message.messageId} was written to us; only the deterministic exclusions were applied to ${issueUrl}`,
       );
+    else if (gateAnswer.writtenByPersonMissing)
+      console.error(
+        `ProcessInboundMessagesUseCase: the gate reply for message ${message.messageId} has no writtenByPerson; ${issueUrl} is not moved to Awaiting Workspace`,
+      );
+    const commentedAt = new Date();
     try {
-      await statusWake.run({ issueUrl, message, personToUs });
+      await statusWake.run({
+        issueUrl,
+        message,
+        personToUs: gateAnswer?.personToUs ?? null,
+        commentedAt,
+      });
     } catch (error) {
       console.error(
         `ProcessInboundMessagesUseCase: moving ${issueUrl} to Awaiting Workspace failed after the comment for message ${message.messageId} was written: ${error instanceof Error ? error.message : String(error)}`,
@@ -830,10 +841,11 @@ export class ProcessInboundMessagesUseCase {
                 latencyMs,
               };
               gateJudgement = parsed.judgement;
-              this.personToUsByMessage.set(
-                message,
-                personToUsJudgementOf(parsed.judgement),
-              );
+              this.gateAnswerByMessage.set(message, {
+                personToUs: personToUsJudgementOf(parsed.judgement),
+                writtenByPersonMissing:
+                  parsed.judgement.writtenByPerson === undefined,
+              });
             } catch (error) {
               gateError = error;
             }

@@ -14,6 +14,7 @@ import { personToUsJudgementOf } from '../../../domain/services/inboundMessage/i
 export type InboundStatusWakeReplayLine = {
   message: InboundMessage;
   personToUs: PersonToUsJudgement;
+  commentedAt: Date;
   issue: {
     status: string | null;
     statusEnteredAtIso: string | null;
@@ -85,6 +86,9 @@ const parseReplayLine = (text: string): InboundStatusWakeReplayLine => {
   if (!isRecord(messageRecord) || !isRecord(issueRecord))
     throw new Error('replay line needs message and issue objects');
   const personToUsValue = personToUsOfReplayLine(parsed);
+  const commentedAtIso = requiredString(parsed, 'commentedAtIso', 'replay line');
+  if (Number.isNaN(Date.parse(commentedAtIso)))
+    throw new Error('replay line: commentedAtIso must be an ISO time');
   const dependedValue = issueRecord.dependedIssueUrls;
   if (
     !Array.isArray(dependedValue) ||
@@ -142,6 +146,7 @@ const parseReplayLine = (text: string): InboundStatusWakeReplayLine => {
       origin: originValue === 'calendarDecline' ? 'calendarDecline' : undefined,
     },
     personToUs: personToUsValue,
+    commentedAt: new Date(commentedAtIso),
     issue: {
       status: statusValue,
       statusEnteredAtIso: statusEnteredAtValue,
@@ -195,6 +200,7 @@ export const inboundStatusWakeDecisionOfReplayLine = (
     ownerSenderIds: config.ownerSenderIds,
     ownMailboxDomains: config.ownMailboxDomains,
     personToUs: line.personToUs,
+    commentedAt: line.commentedAt,
   });
   return decision.kind === 'wake'
     ? { messageId: line.message.messageId, decision: 'wake', reason: null }

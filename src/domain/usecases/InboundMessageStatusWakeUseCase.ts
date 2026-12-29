@@ -19,6 +19,7 @@ type PendingMove = {
   issueUrl: string;
   message: InboundMessage;
   personToUs: PersonToUsJudgement;
+  commentedAt: Date;
 };
 
 export class InboundMessageStatusWakeUseCase {
@@ -43,11 +44,16 @@ export class InboundMessageStatusWakeUseCase {
     issueUrl: string;
     message: InboundMessage;
     personToUs: PersonToUsJudgement;
+    commentedAt: Date;
   }): Promise<InboundMessageStatusWakeResult> => {
     const result = await this.attempt(params);
     if (result.kind === 'pending')
       this.pendingMoves.set(params.issueUrl, params);
-    else this.pendingMoves.delete(params.issueUrl);
+    else if (
+      result.kind === 'woken' ||
+      result.reason !== 'notHumanCounterparty'
+    )
+      this.pendingMoves.delete(params.issueUrl);
     return result;
   };
 
@@ -88,6 +94,7 @@ export class InboundMessageStatusWakeUseCase {
       ownerSenderIds,
       ownMailboxDomains,
       personToUs: params.personToUs,
+      commentedAt: params.commentedAt,
     });
     if (decision.kind === 'skip')
       return { kind: 'skipped', reason: decision.reason };
