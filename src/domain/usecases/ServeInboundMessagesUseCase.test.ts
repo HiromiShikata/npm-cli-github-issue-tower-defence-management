@@ -4131,6 +4131,115 @@ describe('ServeInboundMessagesUseCase', () => {
     );
   });
 
+  it('does not re-queue a recorded message when the outcome loop throws after the batch is persisted', async () => {
+    const processMessages = {
+      execute: jest.fn(
+        async ({
+          messages,
+          onBatchOutcomes,
+        }: {
+          messages: InboundMessage[];
+          onBatchOutcomes?: (batch: {
+            messages: InboundMessage[];
+            outcomes: InboundMessageOutcome[];
+            triageUsages: { inputTokens: number; outputTokens: number }[];
+          }) => Promise<void>;
+        }) => {
+          if (messages.some((current) => current.messageId === 'm1')) {
+            await onBatchOutcomes?.({
+              messages,
+              outcomes: [
+                {
+                  messageKey: 'gmail:m1',
+                  outcome: 'recordedToDigest',
+                  issueUrl: 'https://example.invalid/tasks/1',
+                },
+              ],
+              triageUsages: [],
+            });
+            throw new Error('the outcome loop should have thrown');
+          }
+          return {
+            outcomes: messages.map((currentMessage) => ({
+              messageKey: `gmail:${currentMessage.messageId}`,
+              outcome: 'recordedToDigest',
+              issueUrl: 'https://example.invalid/tasks/1',
+            })),
+            triageUsages: [],
+          };
+        },
+      ),
+    };
+    const { deps, state, recordIngestResult } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: ['m1', 'm2'],
+            otherMessageIds: [],
+          })
+          .mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: [],
+            otherMessageIds: [],
+          }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            gmailResource({ id, threadId: `thread-${id}` }),
+          ),
+      },
+    });
+    const originalUpdate = state.update.bind(state);
+    let throwOnFirstMessagePendingRetryUpdate = true;
+    state.update = (change) => {
+      const next = change(state.state);
+      if (
+        throwOnFirstMessagePendingRetryUpdate &&
+        next.gmailPendingRetries !== undefined
+      ) {
+        throwOnFirstMessagePendingRetryUpdate = false;
+        throw new Error('first message state update failed');
+      }
+      return originalUpdate(change);
+    };
+    state.state.gmailHistoryId = 'h0';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('first message state update failed');
+
+    expect(state.state.gmailPendingRetries).not.toContainEqual(
+      expect.objectContaining({ messageId: 'm1' }),
+    );
+
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    const recordedMessageIds = recordIngestResult.mock.calls.flatMap(
+      ([record]: [PendingRecord]) =>
+        record.outcomes.map((outcome: InboundMessageOutcome) =>
+          outcome.messageKey.slice('gmail:'.length),
+        ),
+    );
+    expect(recordedMessageIds).toEqual(['m1', 'm2']);
+    expect(processMessages.execute).toHaveBeenCalledTimes(2);
+    expect(processMessages.execute).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        messages: [expect.objectContaining({ messageId: 'm2' })],
+      }),
+    );
+  });
+
   it('keeps processing later chat deliveries after a new-task rate limit in an earlier one', async () => {
     const processMessages = {
       execute: jest
