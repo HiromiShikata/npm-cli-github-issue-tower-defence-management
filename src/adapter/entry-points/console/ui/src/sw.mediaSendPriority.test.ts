@@ -4,12 +4,14 @@ import vm from 'node:vm';
 import { MessageChannel, MessagePort } from 'node:worker_threads';
 
 Object.assign(globalThis, { MessageChannel, MessagePort });
-const { Response: UndiciResponse } = jest.requireActual<
-  typeof import('undici')
->('undici');
+const {
+  Headers,
+  Request,
+  Response: UndiciResponse,
+} = jest.requireActual<typeof import('undici')>('undici');
 const Response = UndiciResponse as unknown as typeof globalThis.Response;
 
-type RequestHeaders = { get: (name: string) => string | null };
+type RequestHeaders = InstanceType<typeof Headers>;
 type FetchRequest = {
   method: string;
   mode: string;
@@ -34,14 +36,10 @@ const requestFor = (
   method: 'GET',
   mode: 'cors',
   url: `${origin}${endpoint}?url=${encodeURIComponent('https://github.com/user-attachments/assets/slow')}&itemUrl=${encodeURIComponent('https://github.com/owner/repo/issues/1')}`,
-  headers: {
-    get: (name: string) =>
-      name.toLowerCase() === 'x-console-prefetch-id'
-        ? (id ?? null)
-        : name.toLowerCase() === 'range'
-          ? (range ?? null)
-          : null,
-  },
+  headers: new Headers({
+    ...(id === undefined ? {} : { 'x-console-prefetch-id': id }),
+    ...(range === undefined ? {} : { Range: range }),
+  }),
 });
 
 const createHarness = (timers = { setTimeout, clearTimeout }) => {
@@ -67,6 +65,8 @@ const createHarness = (timers = { setTimeout, clearTimeout }) => {
     fetch: fetchMock,
     URL,
     Response,
+    Headers,
+    Request,
     ReadableStream,
     console,
     AbortController,
@@ -150,11 +150,6 @@ describe('service worker media send priority', () => {
     expect(foregroundRequest).toMatchObject({
       url: expect.stringContaining('/api/img'),
     });
-    expect(foregroundRequest).toMatchObject({
-      headers: expect.objectContaining({
-        get: expect.any(Function),
-      }),
-    });
     expect(
       foregroundRequest?.headers.get('x-console-prefetch-id'),
     ).toBeNull();
@@ -222,6 +217,7 @@ describe('service worker media send priority', () => {
     await macrotask();
     const forwardedRequest = harness.fetchMock.mock.calls[0]?.[0];
     expect(forwardedRequest?.headers.get('Range')).toBe('bytes=0-2097151');
+    expect(forwardedRequest?.mode).toBe('same-origin');
     body.close();
   });
 
