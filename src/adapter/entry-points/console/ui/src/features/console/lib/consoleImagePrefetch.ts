@@ -721,6 +721,9 @@ export const createImagePrefetcher = (options: {
   pendingCount: () => number;
   whenIdle: () => Promise<void>;
   isIdle: () => boolean;
+  setOpenItemUrl: (itemUrl: string | null) => void;
+  mayStartVideoPrefetch: (itemUrl: string) => boolean;
+  whenVideoPrefetchMayStart: (itemUrl: string) => Promise<void>;
   setPreferredItemUrls: (itemUrls: string[]) => void;
   retryFailed: () => void;
   retryNetworkFailed: () => void;
@@ -743,11 +746,34 @@ export const createImagePrefetcher = (options: {
     options.dedupeKeyOf ? options.dedupeKeyOf(src, itemUrl) : src;
   let inFlight = 0;
   let priorityItemUrl: string | undefined;
+  let openItemUrl: string | null = null;
   let protectedItemUrls = new Set<string>();
   let preferredItemUrls = new Set<string>();
   const idleWaiters: Array<() => void> = [];
+  const videoPrefetchWaiters = new Map<string, Array<() => void>>();
   const isIdle = (): boolean =>
     queue.length === 0 && inFlight === 0 && networkRetryItems.length === 0;
+  const hasPendingImageForItem = (itemUrl: string): boolean => {
+    const imageSources = imageSrcsByItemUrl.get(itemUrl);
+    if (imageSources === undefined || imageSources.size === 0) return false;
+    return Array.from(imageSources).some((src) => {
+      const key = keyOf(src, itemUrl);
+      if (queuedBySrc.has(key)) return true;
+      return Array.from(running).some(
+        (runningItem) =>
+          keyOf(runningItem.item.src, runningItem.item.itemUrl) === key,
+      );
+    });
+  };
+  const mayStartVideoPrefetch = (itemUrl: string): boolean =>
+    isIdle() || (openItemUrl === itemUrl && !hasPendingImageForItem(itemUrl));
+  const notifyVideoPrefetchWaiters = (): void => {
+    for (const [itemUrl, waiters] of videoPrefetchWaiters) {
+      if (!mayStartVideoPrefetch(itemUrl)) continue;
+      videoPrefetchWaiters.delete(itemUrl);
+      for (const resolve of waiters) resolve();
+    }
+  };
   const notifyIdleWaiters = (): void => {
     if (!isIdle()) return;
     for (const resolve of idleWaiters.splice(0)) resolve();
@@ -816,6 +842,7 @@ export const createImagePrefetcher = (options: {
   };
   const pump = (): void => {
     notifyIdleWaiters();
+    notifyVideoPrefetchWaiters();
     while (inFlight < options.concurrency && queue.length > 0) {
       if (!serviceWorkerControlReady) return;
       const release =
@@ -1292,6 +1319,19 @@ export const createImagePrefetcher = (options: {
             idleWaiters.push(resolve);
           }),
     isIdle: () => isIdle(),
+    setOpenItemUrl: (itemUrl) => {
+      openItemUrl = itemUrl;
+      notifyVideoPrefetchWaiters();
+    },
+    mayStartVideoPrefetch,
+    whenVideoPrefetchMayStart: (itemUrl) =>
+      mayStartVideoPrefetch(itemUrl)
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            const waiters = videoPrefetchWaiters.get(itemUrl) ?? [];
+            waiters.push(resolve);
+            videoPrefetchWaiters.set(itemUrl, waiters);
+          }),
     setPreferredItemUrls: (itemUrls) => {
       preferredItemUrls = new Set(itemUrls);
       reorderQueue();

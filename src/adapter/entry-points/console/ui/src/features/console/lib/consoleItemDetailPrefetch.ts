@@ -893,8 +893,10 @@ const sharedPrefetcher = createItemDetailPrefetcher({
       undefined,
       sharedConsoleRequestPriorityGate,
       {
-        whenImagesIdle: () => sharedConsoleImagePrefetcher.whenIdle(),
-        isImagesIdle: () => sharedConsoleImagePrefetcher.isIdle(),
+        whenImagesIdle: () =>
+          sharedConsoleImagePrefetcher.whenVideoPrefetchMayStart(itemUrl),
+        isImagesIdle: () =>
+          sharedConsoleImagePrefetcher.mayStartVideoPrefetch(itemUrl),
       },
     );
   },
