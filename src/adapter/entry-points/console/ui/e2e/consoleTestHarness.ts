@@ -2633,6 +2633,7 @@ export const startConsoleE2eHarness = async (options?: {
     },
     stop: async (): Promise<void> => {
       if (proxyServer !== null) {
+        proxyServer.closeAllConnections();
         await new Promise<void>((resolve) =>
           proxyServer?.close(() => resolve()),
         );

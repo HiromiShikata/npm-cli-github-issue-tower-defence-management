@@ -13,6 +13,10 @@ const UNDO_WINDOW_SECONDS = 5;
 const showDescription = async (
   page: import('@playwright/test').Page,
 ): Promise<void> => {
+  const commentList = page.locator('.console-comment-list');
+  await expect(commentList).toBeVisible();
+  await expect(commentList.locator('.console-comment-loading')).toHaveCount(0);
+  await expect(commentList.locator('.console-comment')).toHaveCount(1);
   const toggle = page.locator('.console-detail .console-panel-toggle', {
     hasText: 'Description',
   });
@@ -34,7 +38,6 @@ const openPriorityItem = async (
 test('sends an action before slow media and keeps it hidden across reopen', async ({
   page,
 }) => {
-  test.setTimeout(180_000);
   const harness = await startConsoleE2eHarness({
     mediaResponse: {
       body: fs.readFileSync(
