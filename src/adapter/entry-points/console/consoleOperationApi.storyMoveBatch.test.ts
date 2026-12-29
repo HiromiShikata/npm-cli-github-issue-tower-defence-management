@@ -137,6 +137,69 @@ describe('story move batches', () => {
     ).toEqual(['opt-b', 'opt-c', 'opt-a', 'opt-d']);
   });
 
+  it('applies three moves of the same story in request order', async () => {
+    const response = await handleReorderStory(context(), {
+      pjcode: 'acme',
+      moves: [
+        { actionId: 'move-one', storyOptionId: 'opt-a', direction: 'down' },
+        { actionId: 'move-two', storyOptionId: 'opt-a', direction: 'down' },
+        {
+          actionId: 'move-three',
+          storyOptionId: 'opt-a',
+          direction: 'down',
+        },
+      ],
+    });
+
+    expect(response.body).toMatchObject({
+      moveResults: [
+        { actionId: 'move-one', ok: true },
+        { actionId: 'move-two', ok: true },
+        { actionId: 'move-three', ok: true },
+      ],
+    });
+    expect(
+      projectRepository.updateStoryList.mock.calls[0][1].map(
+        (story) => story.id,
+      ),
+    ).toEqual(['opt-b', 'opt-c', 'opt-d', 'opt-a']);
+  });
+
+  it('skips an already applied move before applying new moves', async () => {
+    await handleReorderStory(context(), {
+      pjcode: 'acme',
+      storyOptionId: 'opt-a',
+      direction: 'down',
+      actionId: 'move-one',
+    });
+
+    const response = await handleReorderStory(context(), {
+      pjcode: 'acme',
+      moves: [
+        { actionId: 'move-one', storyOptionId: 'opt-a', direction: 'down' },
+        { actionId: 'move-two', storyOptionId: 'opt-a', direction: 'down' },
+        {
+          actionId: 'move-three',
+          storyOptionId: 'opt-a',
+          direction: 'down',
+        },
+      ],
+    });
+
+    expect(response.body).toMatchObject({
+      moveResults: [
+        { actionId: 'move-one', ok: true },
+        { actionId: 'move-two', ok: true },
+        { actionId: 'move-three', ok: true },
+      ],
+    });
+    expect(
+      projectRepository.updateStoryList.mock.calls[1][1].map(
+        (story) => story.id,
+      ),
+    ).toEqual(['opt-b', 'opt-c', 'opt-d', 'opt-a']);
+  });
+
   it('reports one refused move while applying the other moves', async () => {
     const response = await handleReorderStory(context(), {
       pjcode: 'acme',

@@ -391,6 +391,106 @@ describe('ConsolePage pending story write responses', () => {
     });
   });
 
+  it('reports only the refused middle move in a three-move batch', async () => {
+    const { fetchMock, postResponses, renderStories } = setup();
+    const view = await renderStories();
+    moveDown(view.container, 'Story Alpha');
+    await startQueuedWrites(fetchMock);
+    moveUp(view.container, 'Story Gamma');
+    moveDown(view.container, 'Story Beta');
+    moveDown(view.container, 'Story Gamma');
+    expect(visibleStoryNames(view.container)).toEqual([
+      'Story Beta',
+      'Story Gamma',
+      'Story Alpha',
+    ]);
+
+    await resolveSuccess(postResponses[0], [
+      'Story Beta',
+      'Story Alpha',
+      'Story Gamma',
+    ]);
+    await waitForPostCount(fetchMock, 2);
+    const batchRequest = postRequestBodies(fetchMock)[1];
+    const moves = batchRequest.moves as {
+      actionId: string;
+      storyOptionId: string;
+      direction: string;
+    }[];
+    postResponses[1].resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        stories: [
+          { id: 'story-gamma', name: 'Story Gamma', color: 'BLUE' },
+          { id: 'story-alpha', name: 'Story Alpha', color: 'BLUE' },
+          { id: 'story-beta', name: 'Story Beta', color: 'BLUE' },
+        ],
+        moveResults: [
+          { actionId: moves[0].actionId, ok: true },
+          { actionId: moves[1].actionId, ok: false, error: 'cannot move' },
+          { actionId: moves[2].actionId, ok: true },
+        ],
+      }),
+    } as Response);
+
+    await waitFor(() =>
+      expect(view.getAllByText(/^Operation failed:/)).toHaveLength(1),
+    );
+    expect(visibleStoryNames(view.container)).toEqual([
+      'Story Gamma',
+      'Story Alpha',
+      'Story Beta',
+    ]);
+    expect(
+      view.queryByRole('button', { name: 'Retry' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps the one-by-one order for three presses on the same story', async () => {
+    const { fetchMock, postResponses, renderStories } = setup();
+    const view = await renderStories();
+    moveDown(view.container, 'Story Alpha');
+    await startQueuedWrites(fetchMock);
+    moveDown(view.container, 'Story Alpha');
+    moveUp(view.container, 'Story Alpha');
+    expect(visibleStoryNames(view.container)).toEqual([
+      'Story Beta',
+      'Story Alpha',
+      'Story Gamma',
+    ]);
+
+    await resolveSuccess(postResponses[0], [
+      'Story Beta',
+      'Story Alpha',
+      'Story Gamma',
+    ]);
+    await waitForPostCount(fetchMock, 2);
+    expect(postRequestBodies(fetchMock)[1].moves).toHaveLength(2);
+    const moves = postRequestBodies(fetchMock)[1].moves as {
+      actionId: string;
+    }[];
+    postResponses[1].resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        stories: [
+          { id: 'story-beta', name: 'Story Beta', color: 'BLUE' },
+          { id: 'story-alpha', name: 'Story Alpha', color: 'BLUE' },
+          { id: 'story-gamma', name: 'Story Gamma', color: 'BLUE' },
+        ],
+        moveResults: moves.map(({ actionId }) => ({ actionId, ok: true })),
+      }),
+    } as Response);
+    await waitFor(() =>
+      expect(visibleStoryNames(view.container)).toEqual([
+        'Story Beta',
+        'Story Alpha',
+        'Story Gamma',
+      ]),
+    );
+  });
+
   it('sends an action id with the first single move', async () => {
     const { fetchMock, postResponses, renderStories } = setup();
     const view = await renderStories();
