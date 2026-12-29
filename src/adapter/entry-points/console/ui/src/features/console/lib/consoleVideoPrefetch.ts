@@ -140,9 +140,9 @@ const downloadVideo = async (
     contentType: 'video/mp4',
     responses: 0,
   };
-  let retryAfterForeground = true;
-  while (retryAfterForeground) {
-    retryAfterForeground = false;
+  let retryInterruptedDownload = true;
+  while (retryInterruptedDownload) {
+    retryInterruptedDownload = false;
     await whenImagesIdle();
     let release = await waitForBackgroundSlot(gate);
     while (!isImagesIdle()) {
@@ -151,6 +151,7 @@ const downloadVideo = async (
       release = await waitForBackgroundSlot(gate);
     }
     const controller = new AbortController();
+    const receivedAtAttemptStart = download.receivedBytes;
     let foregroundStarted = false;
     let completed = false;
     const unsubscribeForeground = gate.onForegroundStart(() => {
@@ -190,7 +191,9 @@ const downloadVideo = async (
       unsubscribeForeground();
       release();
     }
-    retryAfterForeground = foregroundStarted && !completed;
+    retryInterruptedDownload =
+      !completed &&
+      (foregroundStarted || download.receivedBytes > receivedAtAttemptStart);
   }
 };
 
