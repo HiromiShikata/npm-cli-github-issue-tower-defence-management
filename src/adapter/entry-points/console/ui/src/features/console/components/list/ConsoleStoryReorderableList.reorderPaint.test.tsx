@@ -9,9 +9,9 @@ import { useState } from 'react';
 import { applyConsoleStoryWrite } from '../../logic/consoleStoryWrite';
 import type { ConsoleStoryEntry } from '../../logic/types';
 import {
-  ConsoleStoryList,
+  ConsoleStoryReorderableList,
   type ConsoleStoryListProps,
-} from './ConsoleStoryList';
+} from './ConsoleStoryReorderableList';
 
 const stories: ConsoleStoryEntry[] = ['Alpha', 'Bravo', 'Charlie'].map(
   (storyName) => ({
@@ -88,7 +88,7 @@ const PaintParent = ({ durableWrites }: { durableWrites: string[] }) => {
   return (
     <>
       <span>{toast}</span>
-      <ConsoleStoryList
+      <ConsoleStoryReorderableList
         {...baseProps}
         stories={currentStories}
         onReorderStory={(storyOptionId, direction, targetStoryOptionId) => {
@@ -111,7 +111,7 @@ const PaintParent = ({ durableWrites }: { durableWrites: string[] }) => {
   );
 };
 
-describe('ConsoleStoryList reorder paint contract', () => {
+describe('ConsoleStoryReorderableList reorder paint contract', () => {
   it('updates the order before the parent toast and calls the durable writer in the click', async () => {
     const durableWrites: string[] = [];
     const { container, queryByText } = render(
@@ -136,7 +136,7 @@ describe('ConsoleStoryList reorder paint contract', () => {
   it('composes two moves made before the next paint and preserves both durable writes', () => {
     const durableWrites: string[] = [];
     const { container } = render(
-      <ConsoleStoryList
+      <ConsoleStoryReorderableList
         {...baseProps}
         onReorderStory={(storyOptionId, direction, targetStoryOptionId) => {
           durableWrites.push(
@@ -164,7 +164,7 @@ describe('ConsoleStoryList reorder paint contract', () => {
 
   it('restores the server order and shows a failed write error', async () => {
     const { container } = render(
-      <ConsoleStoryList
+      <ConsoleStoryReorderableList
         {...baseProps}
         onReorderStory={() => Promise.reject(new Error('write failed'))}
       />,
