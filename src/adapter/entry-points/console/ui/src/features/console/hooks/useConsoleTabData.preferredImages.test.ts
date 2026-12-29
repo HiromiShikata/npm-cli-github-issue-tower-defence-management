@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
 import type {
@@ -106,6 +106,25 @@ describe('prefetchUpdatedItems marks images to fetch first', () => {
   });
 });
 
+const tabsListsResponse = (
+  revision: number,
+  itemsByTab: Record<string, Item[]>,
+): ConsoleListsResponse => ({
+  revision,
+  mode: 'full',
+  removedTabs: [],
+  tabs: Object.fromEntries(
+    Object.entries(itemsByTab).map(([tab, items]) => [
+      tab,
+      {
+        document: { statusOptions: [] },
+        order: items.map(({ projectItemId }) => projectItemId),
+        upserts: items.map((value) => ({ id: value.projectItemId, row: value })),
+      },
+    ]),
+  ),
+});
+
 const listsResponse = (
   revision: number,
   items: Item[],
@@ -154,6 +173,42 @@ describe('useConsoleTabData sets the preferred images when a server refresh chan
       expect(setPreferredItemUrls).toHaveBeenLastCalledWith(
         items.map((value) => value.url),
       );
+    });
+  });
+
+  it('prefers the items updated by the refresh together with the awaiting-owner item URLs on a refresh with changed tabs', async () => {
+    const previousTodoItem = item('todo-1', '2026-12-28T00:00:00Z');
+    const updatedTodoItem = item('todo-1', '2026-12-29T00:00:00Z');
+    const awaitingOwnerItem = item('item-2', '2026-12-29T00:00:00Z');
+    let response = tabsListsResponse(10, {
+      'todo-by-human': [previousTodoItem],
+    });
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => response,
+    })) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleTabData('acme'));
+
+    await waitFor(() => {
+      expect(result.current.snapshots['todo-by-human']?.items).toHaveLength(1);
+    });
+
+    response = tabsListsResponse(11, {
+      'todo-by-human': [updatedTodoItem],
+      prs: [awaitingOwnerItem],
+    });
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+
+    await waitFor(() => {
+      expect(result.current.snapshots.prs?.items).toHaveLength(1);
+      expect(setPreferredItemUrls).toHaveBeenLastCalledWith(
+        expect.arrayContaining([awaitingOwnerItem.url, updatedTodoItem.url]),
+      );
+      expect(setPreferredItemUrls.mock.calls.at(-1)?.[0]).toHaveLength(2);
     });
   });
 });
