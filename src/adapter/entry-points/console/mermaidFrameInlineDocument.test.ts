@@ -1,3 +1,6 @@
+/**
+ * @jest-environment jsdom
+ */
 import vm from 'node:vm';
 import {
   buildMermaidFrameReceiverDocument,
@@ -32,15 +35,24 @@ describe('buildMermaidFrameReceiverDocument', () => {
   it('contains exactly the receiver script and never the body script', () => {
     const bodyScript = 'window.mermaidBodyWasHere = true;';
     const receiverDocument = buildMermaidFrameReceiverDocument();
-    const inlineScriptText = receiverDocument.match(
-      /<script>([\s\S]*?)<\/script>/g,
+    const parsedDocument = new DOMParser().parseFromString(
+      receiverDocument,
+      'text/html',
+    );
+    const scriptTexts = Array.from(
+      parsedDocument.querySelectorAll('script'),
+      (script) => script.textContent,
+    );
+    const policyMetaContents = Array.from(
+      parsedDocument.querySelectorAll(
+        'meta[http-equiv="Content-Security-Policy"]',
+      ),
+      (meta) => meta.getAttribute('content'),
     );
 
-    expect(receiverDocument).toContain(
-      `<meta http-equiv="Content-Security-Policy" content="${MERMAID_FRAME_DOCUMENT_POLICY}">`,
-    );
-    expect(inlineScriptText).toEqual([
-      `<script>${toInlineScriptText(MERMAID_FRAME_RECEIVER_SCRIPT)}</script>`,
+    expect(policyMetaContents).toEqual([MERMAID_FRAME_DOCUMENT_POLICY]);
+    expect(scriptTexts).toEqual([
+      toInlineScriptText(MERMAID_FRAME_RECEIVER_SCRIPT),
     ]);
     expect(receiverDocument).not.toContain(bodyScript);
     expect(MERMAID_FRAME_DOCUMENT_POLICY).toContain("connect-src 'none'");

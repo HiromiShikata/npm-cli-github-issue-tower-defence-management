@@ -1,8 +1,8 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import { buildMermaidFrameReceiverDocument } from '../../../../../../mermaidFrameInlineDocument';
 import { useMermaidFrameDocument } from '../../hooks/useMermaidFrameDocument';
 import { resetMermaidFrameDocumentLoaderForTest } from '../../lib/mermaidFrameDocumentLoader';
 import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
-import { buildMermaidFrameReceiverDocument } from '../../../../../../mermaidFrameInlineDocument';
 
 const javascriptResponse = (body: string): Response => {
   const response = new Response(body);

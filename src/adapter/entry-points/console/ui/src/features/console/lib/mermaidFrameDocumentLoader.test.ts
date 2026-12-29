@@ -1,14 +1,14 @@
 import {
+  buildMermaidFrameReceiverDocument,
+  toInlineScriptText,
+} from '../../../../../mermaidFrameInlineDocument';
+import {
   loadMermaidFrameDocument,
   MERMAID_FRAME_SCRIPT_TIMEOUT_MS,
   MERMAID_FRAME_SCRIPT_URL,
   readLoadedMermaidFrameDocument,
   resetMermaidFrameDocumentLoaderForTest,
 } from './mermaidFrameDocumentLoader';
-import {
-  buildMermaidFrameReceiverDocument,
-  toInlineScriptText,
-} from '../../../../../mermaidFrameInlineDocument';
 
 const respond = (
   body: string,

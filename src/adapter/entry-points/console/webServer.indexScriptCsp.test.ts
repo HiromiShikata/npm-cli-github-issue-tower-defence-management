@@ -92,7 +92,6 @@ describe('console index script Content-Security-Policy', () => {
       expect(response.statusCode).toBe(200);
       const policy = String(response.headers['content-security-policy']);
       expect(policy.match(/'sha256-[^']+'/g)).toEqual([
-        readMermaidFrameReceiverScriptHashSource(),
         `'sha256-${createHash('sha256').update(inlineScript, 'utf8').digest('base64')}'`,
       ]);
       expect(policy).not.toContain("'unsafe-inline'");

@@ -1,10 +1,10 @@
 import { act, renderHook } from '@testing-library/react';
+import { buildMermaidFrameReceiverDocument } from '../../../../../mermaidFrameInlineDocument';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
   loadMermaidFrameDocument,
   resetMermaidFrameDocumentLoaderForTest,
 } from '../lib/mermaidFrameDocumentLoader';
-import { buildMermaidFrameReceiverDocument } from '../../../../../mermaidFrameInlineDocument';
 import { useMermaidFrameDocument } from './useMermaidFrameDocument';
 
 const javascriptResponse = (body: string): Response => {

@@ -3291,9 +3291,12 @@ const CONSOLE_SCRIPT_SOURCES = "script-src 'self'";
 
 const buildConsoleContentSecurityPolicy = (uiDistDir: string): string => {
   const mermaidFrameScriptSource = readMermaidFrameScriptHashSource(uiDistDir);
+  const mermaidFrameScriptSources =
+    mermaidFrameScriptSource === null
+      ? []
+      : [readMermaidFrameReceiverScriptHashSource(), mermaidFrameScriptSource];
   const scriptHashSources = [
-    readMermaidFrameReceiverScriptHashSource(),
-    ...(mermaidFrameScriptSource === null ? [] : [mermaidFrameScriptSource]),
+    ...mermaidFrameScriptSources,
     ...readConsoleIndexScriptHashSources(uiDistDir),
   ];
   return CONSOLE_CONTENT_SECURITY_POLICY.replace(
