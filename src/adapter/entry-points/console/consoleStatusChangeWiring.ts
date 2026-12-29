@@ -95,6 +95,7 @@ export const createConsoleStatusChangeWiring = (
   const readIssue = async (
     pjcode: string,
     url: string,
+    onRequest: () => void,
   ): Promise<Issue | null> => {
     const project = await projectFor(pjcode);
     const repository = options.resolveIssueRepository?.(url);
@@ -103,6 +104,7 @@ export const createConsoleStatusChangeWiring = (
     return repository.getIssueByUrl(url, {
       bypassCache: true,
       projectId: project.id,
+      onRequest,
     });
   };
   const writeIssue = async (

@@ -73,6 +73,23 @@ describe('createConsoleStatusChangeProcessor', () => {
     expect(deps.log).toHaveBeenCalledWith(expect.stringContaining('unknown'));
   });
 
+  it('logs the number of GitHub requests the read actually made', async () => {
+    const deps = createDeps({
+      readIssue: jest.fn(async (_pjcode, _url, onRequest) => {
+        onRequest();
+        onRequest();
+        return issue('Todo by human');
+      }),
+    });
+    await createConsoleStatusChangeProcessor(deps).submit(
+      ['https://github.com/acme/repo/issues/1'],
+      'api',
+    );
+    expect(deps.log).toHaveBeenCalledWith(
+      expect.stringContaining('requests=2'),
+    );
+  });
+
   it('performs exactly one additional read when the same URL is submitted while it is processing', async () => {
     let releaseRead: (() => void) | undefined;
     const firstRead = new Promise<Issue | null>((resolve) => {

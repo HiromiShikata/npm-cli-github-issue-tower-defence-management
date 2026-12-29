@@ -163,7 +163,7 @@ describe('web server status change endpoint', () => {
           .statusCode,
       ).toBe(401);
     } finally {
-      await stopWebServer(server);
+      if (server.listening) await stopWebServer(server);
     }
   });
 
@@ -248,11 +248,11 @@ describe('web server status change endpoint', () => {
         );
         expect(url).toEqual(expect.stringContaining('fields=12'));
         expect(url).toEqual(expect.stringContaining('per_page=100'));
-        await stopWebServer(server);
+        if (server.listening) await stopWebServer(server);
         await new Promise((resolve) => setTimeout(resolve, 5_500));
         expect(statusWatchFetch).toHaveBeenCalledTimes(2);
       } finally {
-        await stopWebServer(server);
+        if (server.listening) await stopWebServer(server);
         openStream.mockRestore();
         fs.rmSync(root, { recursive: true, force: true });
       }
@@ -291,6 +291,9 @@ describe('web server status change endpoint', () => {
       }),
     );
     const issueRepository = mock<IssueRepository>();
+    issueRepository.readCachedIssues.mockImplementation((projectId) =>
+      cache.read(projectId),
+    );
     issueRepository.getIssueByUrl.mockImplementation(async (url) =>
       url === enteringUrl
         ? testIssue(enteringUrl, 'item-2', 'Awaiting Owner')
@@ -345,6 +348,7 @@ describe('web server status change endpoint', () => {
       expect(issueRepository.getIssueByUrl).toHaveBeenCalledWith(enteringUrl, {
         bypassCache: true,
         projectId: 'project-id',
+        onRequest: expect.any(Function),
       });
       expect(fs.existsSync(path.join(dataDir, 'acme'))).toBe(true);
       const after = fs.readFileSync(
@@ -372,7 +376,7 @@ describe('web server status change endpoint', () => {
       ).toBe(after);
       expect(before).not.toBe(after);
     } finally {
-      await stopWebServer(server);
+      if (server.listening) await stopWebServer(server);
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
@@ -413,6 +417,9 @@ describe('web server status change endpoint', () => {
       }),
     );
     const issueRepository = mock<IssueRepository>();
+    issueRepository.readCachedIssues.mockImplementation((projectId) =>
+      cache.read(projectId),
+    );
     issueRepository.getIssueByUrl.mockResolvedValue(
       testIssue(enteringUrl, 'item-9', 'Todo by human'),
     );
@@ -456,7 +463,7 @@ describe('web server status change endpoint', () => {
         ),
       ).toContain(enteringUrl);
     } finally {
-      await stopWebServer(server);
+      if (server.listening) await stopWebServer(server);
       if (previousCacheHome === undefined) delete process.env.XDG_CACHE_HOME;
       else process.env.XDG_CACHE_HOME = previousCacheHome;
       fs.rmSync(root, { recursive: true, force: true });

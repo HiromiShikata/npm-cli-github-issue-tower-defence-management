@@ -2290,7 +2290,11 @@ export class ApiV3CheerioRestIssueRepository
 
   getIssueByUrl = async (
     url: string,
-    options?: { bypassCache?: boolean; projectId?: string },
+    options?: {
+      bypassCache?: boolean;
+      projectId?: string;
+      onRequest?: () => void;
+    },
   ): Promise<Issue | null> => {
     const pendingProjectId = this.pendingCacheUpdateByIssueUrl.get(url);
     const cached = options?.bypassCache
@@ -2308,6 +2312,7 @@ export class ApiV3CheerioRestIssueRepository
         : await this.graphqlProjectItemRepository.fetchProjectItemByUrl(
             url,
             options.projectId,
+            options.onRequest,
           );
     if (pendingProjectId !== undefined) {
       this.pendingCacheUpdateByIssueUrl.delete(url);
