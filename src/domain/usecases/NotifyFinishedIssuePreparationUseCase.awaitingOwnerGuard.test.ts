@@ -135,6 +135,7 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     createComment: jest.Mock;
     updateComment: jest.Mock;
   };
+  let mockExternalRequest: jest.Mock;
   let mockProject: Project;
 
   const runFinish = (extra: Record<string, boolean> = {}): Promise<void> =>
@@ -190,11 +191,12 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
       createComment: jest.fn(),
       updateComment: jest.fn(),
     };
+    mockExternalRequest = jest.fn();
     useCase = new NotifyFinishedIssuePreparationUseCase(
       mockProjectRepository as never,
       mockIssueRepository as never,
       mockIssueCommentRepository as never,
-      { sendGetRequest: jest.fn() } as never,
+      { sendGetRequest: mockExternalRequest } as never,
     );
     jest.spyOn(console, 'log').mockImplementation();
     jest.spyOn(console, 'warn').mockImplementation();
@@ -263,7 +265,7 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     expect(writtenStatusIds()).toEqual([AWAITING_OWNER_ID]);
   });
 
-  it('writes Awaiting Owner when only an agent comment starting with From: follows the report', async () => {
+  it('keeps Awaiting Workspace when only a trusted agent comment starting with From: follows the report', async () => {
     mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
       agentReport(),
@@ -276,7 +278,7 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
 
     await runFinish();
 
-    expect(writtenStatusIds()).toEqual([AWAITING_OWNER_ID]);
+    expect(writtenStatusIds()).toEqual([AWAITING_WORKSPACE_ID]);
   });
 
   it('writes Awaiting Owner when only a bot status-check comment follows the report', async () => {
@@ -315,5 +317,102 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     await expect(runFinish()).rejects.toThrow('fresh comment read failed');
 
     expect(writtenStatusIds()).not.toContain(AWAITING_OWNER_ID);
+  });
+
+  it('keeps Awaiting Workspace when the exact trusted send-back follows the report and the fresh Status is already Awaiting Workspace', async () => {
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      comment(
+        OWNER,
+        'From: :robot: developer (model)\n\n```json\n{"needOwnerConfirmationOrApproval":true}\n```',
+        '2026-12-29T15:06:07Z',
+      ),
+      comment(
+        OWNER,
+        'From: :robot: developer (model)\nPlease revise the preparation.',
+        '2026-12-29T15:17:16Z',
+      ),
+    ]);
+    mockIssueRepository.get
+      .mockResolvedValueOnce(createMockIssue())
+      .mockResolvedValueOnce(createMockIssue({ status: 'Awaiting Workspace' }));
+
+    await runFinish();
+
+    expect(writtenStatusIds()).toEqual([]);
+    expect(mockIssueRepository.update).not.toHaveBeenCalled();
+    expect(mockIssueRepository.setDependedIssueUrl).not.toHaveBeenCalled();
+    expect(mockExternalRequest).not.toHaveBeenCalled();
+  });
+
+  it('keeps Awaiting Workspace for a trusted send-back while Status remains Preparation and skips Awaiting Owner follow-ups', async () => {
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      comment(
+        OWNER,
+        'From: :robot: developer (model)\n\n```json\n{"nextStep":null}\n```',
+        '2026-12-29T15:06:07Z',
+      ),
+      comment(
+        OWNER,
+        'From: :robot: developer (model)\nPlease revise the preparation.',
+        '2026-12-29T15:17:16Z',
+      ),
+    ]);
+    mockIssueRepository.get.mockResolvedValue(createMockIssue());
+
+    await runFinish();
+
+    expect(writtenStatusIds()).toEqual([AWAITING_WORKSPACE_ID]);
+    expect(mockIssueRepository.update).not.toHaveBeenCalled();
+    expect(mockIssueRepository.setDependedIssueUrl).not.toHaveBeenCalled();
+    expect(mockExternalRequest).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing when Status changes without a send-back', async () => {
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      agentReport(),
+    ]);
+    mockIssueRepository.get
+      .mockResolvedValueOnce(createMockIssue())
+      .mockResolvedValueOnce(createMockIssue({ status: 'Awaiting Workspace' }));
+
+    await runFinish();
+
+    expect(writtenStatusIds()).toEqual([]);
+    expect(mockIssueRepository.update).not.toHaveBeenCalled();
+    expect(mockExternalRequest).not.toHaveBeenCalled();
+  });
+
+  it('does not treat earlier progress, an untrusted author, a bot, a notification, or an elapsed-time comment as a send-back', async () => {
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      comment(OWNER, 'Progress without a result.', '2026-12-29T15:05:00Z'),
+      agentReport(),
+      comment('untrusted-user', 'Please revise this.', '2026-12-29T09:00:00Z'),
+      comment('trusted-agent[bot]', 'Please revise this.', '2026-12-29T09:01:00Z'),
+      comment('bot', SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE, '2026-12-29T09:02:00Z'),
+      comment('bot', 'Elapsed time: 00:10', '2026-12-29T09:03:00Z'),
+    ]);
+    mockIssueRepository.get.mockResolvedValue(createMockIssue());
+
+    await runFinish();
+
+    expect(writtenStatusIds()).toEqual([AWAITING_OWNER_ID]);
+  });
+
+  it('surfaces a failed fresh Status read without writing and retries successfully on the next run', async () => {
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      agentReport(),
+      comment(OWNER, 'Please revise this.', '2026-12-29T09:00:00Z'),
+    ]);
+    mockIssueRepository.get
+      .mockResolvedValueOnce(createMockIssue())
+      .mockRejectedValueOnce(new Error('fresh Status read failed'));
+
+    await expect(runFinish()).rejects.toThrow('fresh Status read failed');
+    expect(writtenStatusIds()).toEqual([]);
+
+    mockIssueRepository.get.mockResolvedValue(createMockIssue());
+    await runFinish();
+
+    expect(writtenStatusIds()).toEqual([AWAITING_WORKSPACE_ID]);
   });
 });
