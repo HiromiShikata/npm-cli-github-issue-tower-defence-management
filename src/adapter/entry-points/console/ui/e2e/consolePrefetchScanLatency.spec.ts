@@ -35,7 +35,9 @@ const readStoredBodyCount = async (page: Page) =>
     const keys = await apiCache.keys();
     const bodyUrls = new Set(
       keys
-        .filter((request) => new URL(request.url).pathname.endsWith('/api/itembody'))
+        .filter((request) =>
+          new URL(request.url).pathname.endsWith('/api/itembody'),
+        )
         .map((request) => new URL(request.url).searchParams.get('url'))
         .filter((url): url is string => url !== null),
     );
@@ -119,10 +121,13 @@ const measurePress = async (
             const movedIndex = rows().indexOf(name);
             movedIndex === expectedIndex && finish();
           });
-          observer.observe(document.querySelector('.console-story-list') ?? document, {
-            childList: true,
-            subtree: true,
-          });
+          observer.observe(
+            document.querySelector('.console-story-list') ?? document,
+            {
+              childList: true,
+              subtree: true,
+            },
+          );
         };
         document.addEventListener('click', clickListener, true);
       }),
@@ -204,7 +209,9 @@ test('measures stored prefetch scan and story move latency after reload', async 
     const client = await context.newCDPSession(page);
     await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await page.reload({ waitUntil: 'domcontentloaded' });
-    await expect(page.locator('.console-tab', { hasText: 'Stories' })).toBeVisible();
+    await expect(
+      page.locator('.console-tab', { hasText: 'Stories' }),
+    ).toBeVisible();
     await page.locator('.console-tab', { hasText: 'Stories' }).click();
     await expect(page.locator('.console-story-list-row')).toHaveCount(
       PRODUCTION_SCALE_TASK_DETAIL.storyCount,

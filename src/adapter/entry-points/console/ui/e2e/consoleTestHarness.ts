@@ -1127,9 +1127,8 @@ const buildProductionScaleMarkdown = (
   targetBytes: number,
 ): string =>
   [
-    ...Array.from(
-      { length: Math.ceil(targetBytes / 1000) + 1 },
-      (_, index) => buildDeterministicCommentBody(issueNumber, index),
+    ...Array.from({ length: Math.ceil(targetBytes / 1000) + 1 }, (_, index) =>
+      buildDeterministicCommentBody(issueNumber, index),
     ),
     ...imageUrls.map(
       (imageUrl, index) => `![production-scale-${index}](${imageUrl})`,
