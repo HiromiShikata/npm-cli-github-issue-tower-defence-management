@@ -522,10 +522,9 @@ export class ServeInboundMessagesUseCase {
               ? { gmailLastSuccessAtIso: initialSuccessTime }
               : { chatLastSuccessAtIso: initialSuccessTime };
           const pendingRetries = new Map(
-            (current.gmailPendingRetries ?? []).map((retry) => [
-              retry.messageId,
-              retry,
-            ]),
+            (current.gmailPendingRetries ?? [])
+              .filter((retry) => !cycleFinishedMessageIds.has(retry.messageId))
+              .map((retry) => [retry.messageId, retry]),
           );
           const firstFailedAtIso = this.d.clock.nowIso();
           for (const messageId of cycleMessageIds) {
@@ -1059,6 +1058,19 @@ export class ServeInboundMessagesUseCase {
             };
             try {
               await this.persistIngestRecord(ingestRecord);
+              for (const outcome of unitOutcomes) {
+                if (
+                  source === 'gmail' &&
+                  outcome.outcome !== 'rateLimited' &&
+                  outcome.outcome !== 'searchRateLimited' &&
+                  outcome.outcome !== 'failed' &&
+                  outcome.outcome !== 'unjudged' &&
+                  outcome.messageKey.startsWith('gmail:')
+                )
+                  cycleFinishedMessageIds.add(
+                    outcome.messageKey.slice('gmail:'.length),
+                  );
+              }
             } catch (error) {
               cyclePersistedIngestFailure.value = true;
               this.pendingIngestRecords.push(ingestRecord);
@@ -1068,15 +1080,6 @@ export class ServeInboundMessagesUseCase {
           }
           for (const o of unitOutcomes) {
             const attemptKey = o.messageKey;
-            if (
-              source === 'gmail' &&
-              o.outcome !== 'rateLimited' &&
-              o.outcome !== 'searchRateLimited' &&
-              o.outcome !== 'failed' &&
-              o.outcome !== 'unjudged' &&
-              o.messageKey.startsWith('gmail:')
-            )
-              cycleFinishedMessageIds.add(o.messageKey.slice('gmail:'.length));
             if (
               o.outcome !== 'rateLimited' &&
               o.outcome !== 'searchRateLimited' &&
