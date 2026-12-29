@@ -142,6 +142,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
     async (unitCount) => {
       const project = projectIssueCycle();
       const processMessages = {
+        isProcessed: jest.fn().mockResolvedValue(false),
         beginCycle: jest.fn(() => project.snapshot.beginCycle()),
         endCycle: jest.fn(() => project.snapshot.endCycle()),
         execute: jest.fn(async () => {
@@ -171,6 +172,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
   it('keeps a repository write visible to a later unit and pre-reads only its target', async () => {
     const project = projectIssueCycle();
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       beginCycle: jest.fn(() => project.snapshot.beginCycle()),
       endCycle: jest.fn(() => project.snapshot.endCycle()),
       execute: jest.fn(async ({ messages }: { messages: InboundMessage[] }) => {
@@ -209,6 +211,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
   it('starts a fresh project read on the next pass and closes each pass', async () => {
     const project = projectIssueCycle();
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       beginCycle: jest.fn(() => project.snapshot.beginCycle()),
       endCycle: jest.fn(() => project.snapshot.endCycle()),
       execute: jest.fn(async () => {
@@ -233,6 +236,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
   it('closes a project cycle when a unit fails and the next pass starts fresh', async () => {
     const project = projectIssueCycle();
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       beginCycle: jest.fn(() => project.snapshot.beginCycle()),
       endCycle: jest.fn(() => project.snapshot.endCycle()),
       execute: jest

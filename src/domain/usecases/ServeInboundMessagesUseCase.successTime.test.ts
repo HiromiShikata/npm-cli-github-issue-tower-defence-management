@@ -1340,6 +1340,7 @@ describe('ServeInboundMessagesUseCase success time recording', () => {
 describe('ServeInboundMessagesUseCase zero-delivery cycle under a wait', () => {
   const now = '2026-12-13T00:01:00Z';
   const searchRateLimitedOutcome = (source: 'gmail' | 'chat') => ({
+    isProcessed: jest.fn().mockResolvedValue(false),
     execute: jest.fn().mockResolvedValue({
       outcomes: [
         {

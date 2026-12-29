@@ -126,6 +126,7 @@ const realProcessMessages = (args: {
     }),
   };
   return {
+    isProcessed: jest.fn().mockResolvedValue(false),
     execute: async (
       input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
     ) =>
