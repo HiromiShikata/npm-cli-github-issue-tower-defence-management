@@ -481,6 +481,80 @@ describe('createImageUrlMemo', () => {
     }
   });
 
+  it('yields repeatedly while saving one large changed shard and reloads it exactly', async () => {
+    const { cache, responses } = createCacheApi();
+    const restoreCacheApi = installCacheApi(cache);
+    const globalScope = globalThis as typeof globalThis & {
+      scheduler?: { yield?: () => Promise<void> };
+    };
+    const previousScheduler = globalScope.scheduler;
+    let yieldCount = 0;
+    let nowCalls = 0;
+    let noYieldCallLimit = Number.MAX_SAFE_INTEGER;
+    const nowSpy = jest
+      .spyOn(performance, 'now')
+      .mockImplementation(() => (nowCalls++ < noYieldCallLimit ? 0 : 17));
+    Object.defineProperty(globalScope, 'scheduler', {
+      configurable: true,
+      value: {
+        yield: async () => {
+          yieldCount += 1;
+        },
+      },
+    });
+    try {
+      const entries: ImageUrlMemoEntries = {};
+      const largeMarkdownBody = 'x'.repeat(16_000);
+      const shardOf = (value: string): number => {
+        let hash = 5381 ^ value.length;
+        const sampleCount = Math.min(8, value.length);
+        for (let sampleIndex = 0; sampleIndex < sampleCount; sampleIndex += 1) {
+          const characterIndex = Math.floor(
+            (sampleIndex * (value.length - 1)) / Math.max(sampleCount - 1, 1),
+          );
+          hash = ((hash << 5) + hash + value.charCodeAt(characterIndex)) >>> 0;
+        }
+        return hash % 64;
+      };
+      const markdownsByShard = new Map<number, string[]>();
+      let selectedMarkdowns: string[] | undefined;
+      for (let index = 0; index < 100_000; index += 1) {
+        const markdown = `![image-${index}](https://example.test/${index})\n${largeMarkdownBody}`;
+        const shard = shardOf(markdown);
+        const shardMarkdowns = markdownsByShard.get(shard) ?? [];
+        shardMarkdowns.push(markdown);
+        markdownsByShard.set(shard, shardMarkdowns);
+        if (shardMarkdowns.length >= 64) {
+          selectedMarkdowns = shardMarkdowns.slice(0, 64);
+          break;
+        }
+      }
+      if (selectedMarkdowns === undefined) {
+        throw new Error('Could not find a shard with enough large entries');
+      }
+      selectedMarkdowns.forEach((markdown, index) => {
+        entries[markdown] = [`https://example.test/image-${index}`];
+      });
+      noYieldCallLimit = Object.keys(entries).length + 65;
+
+      const store = createCacheImageUrlMemoStore();
+      await store.save(entries);
+
+      expect(responses.size).toBe(1);
+      expect(yieldCount).toBeGreaterThan(1);
+
+      const reloadedStore = createCacheImageUrlMemoStore();
+      await expect(reloadedStore.load()).resolves.toEqual(entries);
+    } finally {
+      Object.defineProperty(globalScope, 'scheduler', {
+        configurable: true,
+        value: previousScheduler,
+      });
+      nowSpy.mockRestore();
+      restoreCacheApi();
+    }
+  });
+
   it('stores changed cache shards, yields between writes, removes deleted shards, and reloads them', async () => {
     const { cache, responses, puts, deletes } = createCacheApi();
     const restoreCacheApi = installCacheApi(cache);
