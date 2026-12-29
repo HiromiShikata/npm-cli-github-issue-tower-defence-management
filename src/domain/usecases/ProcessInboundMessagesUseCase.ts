@@ -566,7 +566,7 @@ export class ProcessInboundMessagesUseCase {
       CandidateTask[]
     >();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
-    const deferredProcessedMessageKeys = new Set<string>();
+    const threadAnswerRequiresProcessedMark = new Set<string>();
     const pendingRetryMessageKeys =
       input.pendingRetryMessageKeys ?? new Set<string>();
     let searchRateLimitError: InboundSearchRateLimitError | null = null;
@@ -1013,8 +1013,8 @@ export class ProcessInboundMessagesUseCase {
                 continue;
               }
               answerRecorded = true;
+              threadAnswerRequiresProcessedMark.add(messageKey);
             }
-            deferredProcessedMessageKeys.add(messageKey);
           }
           if (threadAnswer !== null && !answerRecorded) {
             try {
@@ -1027,6 +1027,12 @@ export class ProcessInboundMessagesUseCase {
               });
               continue;
             }
+            await input.onBeforeProcessedMark?.(
+              messageKey,
+              outcomesOfMessage(outcomes, messageKey),
+            );
+            await state.markProcessed([messageKey]);
+            notifyMessageSucceeded(messageKey);
           }
         }
         if (isSkippedInboundMessage(message, input.project.skipLabelIds)) {
@@ -1279,7 +1285,6 @@ export class ProcessInboundMessagesUseCase {
             ownerReplyTaskUrlByThread,
             input.reserveNewTask,
             input.releaseNewTaskReservation,
-            deferredProcessedMessageKeys,
             notifyMessageSucceeded,
             input.onTriageStarted,
             input.onTriageEnded,
@@ -1294,40 +1299,38 @@ export class ProcessInboundMessagesUseCase {
             taskUrlByRecordKey,
             () => earlierBatchesCompletion,
           );
-        } finally {
-          releaseTurn();
-        }
-      });
-      const deferredKeysForBatch = new Set(deferredProcessedMessageKeys);
-      const previousBatchReport = previousBatchCompletion;
-      const batchCompletion = Promise.all(triagePromises).then(async () => {
-        await previousBatchReport;
-        const retryableOutcomes = new Set([
-          'failed',
-          'rateLimited',
-          'searchRateLimited',
-          'unjudged',
-        ]);
-        const processedMessageKeys = [...deferredKeysForBatch].filter(
-          (messageKey) =>
-            !outcomes.some(
-              (outcome) =>
-                outcome.messageKey === messageKey &&
-                retryableOutcomes.has(outcome.outcome),
-            ),
-        );
-        if (processedMessageKeys.length > 0) {
-          for (const messageKey of processedMessageKeys)
+          for (const item of batch) {
+            const messageKey = inboundMessageKeyOf(item.message);
+            if (!threadAnswerRequiresProcessedMark.has(messageKey)) continue;
+            if (
+              outcomes.some(
+                (outcome) =>
+                  outcome.messageKey === messageKey &&
+                  (outcome.outcome === 'failed' ||
+                    outcome.outcome === 'rateLimited' ||
+                    outcome.outcome === 'searchRateLimited' ||
+                    outcome.outcome === 'unjudged'),
+              ) ||
+              (await state.isProcessed(messageKey))
+            ) {
+              threadAnswerRequiresProcessedMark.delete(messageKey);
+              continue;
+            }
             await input.onBeforeProcessedMark?.(
               messageKey,
               outcomesOfMessage(outcomes, messageKey),
             );
-          await state.markProcessed(processedMessageKeys);
-          for (const messageKey of processedMessageKeys)
+            await state.markProcessed([messageKey]);
             notifyMessageSucceeded(messageKey);
+            threadAnswerRequiresProcessedMark.delete(messageKey);
+          }
+        } finally {
+          releaseTurn();
         }
-        for (const messageKey of deferredKeysForBatch)
-          deferredProcessedMessageKeys.delete(messageKey);
+      });
+      const previousBatchReport = previousBatchCompletion;
+      const batchCompletion = Promise.all(triagePromises).then(async () => {
+        await previousBatchReport;
         await input.onBatchOutcomes?.({
           messages: messageBatch,
           outcomes: outcomes.slice(outcomesBeforeBatch),
@@ -2796,7 +2799,6 @@ export class ProcessInboundMessagesUseCase {
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
-    deferredProcessedMessageKeys: Set<string> = new Set(),
     notifyMessageSucceeded: (messageKey: string) => void = () => undefined,
     onTriageStarted: (messageKeys: string[]) => void = () => undefined,
     onTriageEnded: (messageKeys: string[]) => void = () => undefined,
@@ -2879,23 +2881,10 @@ export class ProcessInboundMessagesUseCase {
       onTriageEnded(triageMessageKeys);
     }
     if (unjudgedMessageIds.length > 0 && !skipUnjudgedRetry) {
-      const deferredUnjudgedMessageIds = unjudgedMessageIds.filter(
-        (messageId) =>
-          aiItems.some(
-            (item) =>
-              item.message.messageId === messageId &&
-              deferredProcessedMessageKeys.has(
-                inboundMessageKeyOf(item.message),
-              ),
-          ),
-      );
       const unjudgedItems: InboundTriageBatchItem[] = [];
       for (const item of aiItems) {
         if (
           unjudgedMessageIds.includes(item.message.messageId) &&
-          !deferredProcessedMessageKeys.has(
-            inboundMessageKeyOf(item.message),
-          ) &&
           !(
             input.pendingRetryMessageKeys?.has(
               inboundMessageKeyOf(item.message),
@@ -2919,15 +2908,6 @@ export class ProcessInboundMessagesUseCase {
         }
         unjudgedMessageIds = [];
       } else {
-        for (const messageId of deferredUnjudgedMessageIds) {
-          const item = aiItems.find(
-            (candidate) => candidate.message.messageId === messageId,
-          );
-          if (item !== undefined)
-            deferredProcessedMessageKeys.delete(
-              inboundMessageKeyOf(item.message),
-            );
-        }
         onTriageStarted(
           unjudgedItems.map((item) => inboundMessageKeyOf(item.message)),
         );
@@ -2952,10 +2932,7 @@ export class ProcessInboundMessagesUseCase {
           );
           judgements = [...judgements, ...retryResult.judgements];
           unjudgedMessageIds = [
-            ...new Set([
-              ...retryResult.unjudgedMessageIds,
-              ...deferredUnjudgedMessageIds,
-            ]),
+            ...new Set([...retryResult.unjudgedMessageIds]),
           ];
         } catch (error) {
           const reason = errorReasonOf(error);
