@@ -46,10 +46,14 @@ describe('useConsoleConnectivity backoff without unsent operations', () => {
     await settle();
 
     const probeStartedAt: number[] = [];
+    const scheduledIntervalsMs: number[] = [];
     for (let attempt = 0; attempt < 21; attempt += 1) {
       await advance(attempt === 0 ? 0 : BROWSER_RECHECK_MS);
       probeStartedAt.push(Date.now());
       expect(probeOnline).toHaveBeenCalledTimes(attempt + 1);
+      scheduledIntervalsMs.push(
+        Date.parse(result.current.nextCheckAt ?? '') - Date.now(),
+      );
     }
 
     const intervalsDuringBrowserSettle = probeStartedAt
@@ -59,10 +63,15 @@ describe('useConsoleConnectivity backoff without unsent operations', () => {
       Array.from({ length: 20 }, () => BROWSER_RECHECK_MS),
     );
 
-    await advance(2 * BROWSER_SETTLE_MS + 1);
+    await advance(2 * BROWSER_SETTLE_MS);
     expect(probeOnline.mock.calls.length).toBeGreaterThanOrEqual(21);
-    expect(result.current.nextCheckAt).toBe(
-      new Date(Date.UTC(2026, 11, 29, 14, 1, 0)).toISOString(),
+    scheduledIntervalsMs.push(
+      Date.parse(result.current.nextCheckAt ?? '') - Date.now(),
     );
+    expect(scheduledIntervalsMs).toEqual([
+      ...Array.from({ length: 20 }, () => BROWSER_RECHECK_MS),
+      2 * MINUTE_MS,
+      4 * MINUTE_MS,
+    ]);
   });
 });

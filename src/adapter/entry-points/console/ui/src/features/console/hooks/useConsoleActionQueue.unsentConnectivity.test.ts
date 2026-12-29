@@ -165,15 +165,16 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
         probeOnline,
         onOnline: jest.fn(),
         hasUnsentActions: () => true,
-      }),
+      } as Parameters<typeof useConsoleConnectivity>[0]),
     );
 
     act(() => {
       result.current.reportOffline();
     });
     await act(async () => {
-      await jest.advanceTimersByTimeAsync(2 * 60 * MINUTE_MS);
+      jest.advanceTimersByTime(2 * 60 * MINUTE_MS);
     });
+    await settle();
 
     expect(probes.length).toBeGreaterThan(200);
     expect(
