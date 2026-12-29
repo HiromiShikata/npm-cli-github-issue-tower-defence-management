@@ -17,8 +17,12 @@ describe('createConsoleListsSyncWriter', () => {
   let configurationDirectory: string;
 
   beforeEach(() => {
-    outputDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-sync-output-'));
-    configurationDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-sync-config-'));
+    outputDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-sync-output-'),
+    );
+    configurationDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-sync-config-'),
+    );
     fs.writeFileSync(
       path.join(configurationDirectory, 'example.config.yaml'),
       'manager: owner\n',

@@ -49,7 +49,11 @@ describe('syncStatusLabelsOfProject list writing', () => {
     const repository: ConsoleStatusLabelSyncIssueRepository = {
       getAllIssues: jest.fn(async () => {
         orderedEffects.push('read');
-        return { issues: [preparationIssue, ownedIssue], project, cacheUsed: false };
+        return {
+          issues: [preparationIssue, ownedIssue],
+          project,
+          cacheUsed: false,
+        };
       }),
       getIssueByUrl: jest.fn(async () => ownedIssue),
       updateStatus: jest.fn(async () => {
@@ -82,9 +86,15 @@ describe('syncStatusLabelsOfProject list writing', () => {
   });
 
   it('logs one sync line with project, read duration, and write result', async () => {
-    const consoleLog = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleLog = jest
+      .spyOn(console, 'log')
+      .mockImplementation(() => undefined);
     const repository: ConsoleStatusLabelSyncIssueRepository = {
-      getAllIssues: jest.fn(async () => ({ issues: [], project, cacheUsed: false })),
+      getAllIssues: jest.fn(async () => ({
+        issues: [],
+        project,
+        cacheUsed: false,
+      })),
       getIssueByUrl: jest.fn(),
       updateStatus: jest.fn(),
       removeLabel: jest.fn(),
@@ -107,11 +117,19 @@ describe('syncStatusLabelsOfProject list writing', () => {
   });
 
   it('continues label writes when the list writer throws and logs failed', async () => {
-    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    const consoleLog = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const consoleLog = jest
+      .spyOn(console, 'log')
+      .mockImplementation(() => undefined);
     const ownedIssue = issue('Awaiting Workspace', ['status:todo-by-human']);
     const repository: ConsoleStatusLabelSyncIssueRepository = {
-      getAllIssues: jest.fn(async () => ({ issues: [ownedIssue], project, cacheUsed: false })),
+      getAllIssues: jest.fn(async () => ({
+        issues: [ownedIssue],
+        project,
+        cacheUsed: false,
+      })),
       getIssueByUrl: jest.fn(async () => ownedIssue),
       updateStatus: jest.fn(async () => undefined),
       removeLabel: jest.fn(async () => undefined),
