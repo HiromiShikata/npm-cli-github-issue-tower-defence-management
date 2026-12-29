@@ -51,8 +51,7 @@ const isWorkerLogScanIndexEntry = (
     (typeof value.fingerprintPrefix === 'string' ||
       value.fingerprintPrefix === null) &&
     typeof value.resetsAt === 'number' &&
-    (typeof value.sevenDayResetsAt === 'number' ||
-      value.sevenDayResetsAt === undefined)
+    typeof value.sevenDayResetsAt === 'number'
   );
 };
 
@@ -118,10 +117,7 @@ const loadWorkerLogScanIndex = (
     const index: Record<string, WorkerLogScanIndexEntry> = {};
     for (const [filePath, value] of Object.entries(parsed)) {
       if (isWorkerLogScanIndexEntry(value)) {
-        index[filePath] = {
-          ...value,
-          sevenDayResetsAt: value.sevenDayResetsAt ?? 0,
-        };
+        index[filePath] = value;
       }
     }
     return index;

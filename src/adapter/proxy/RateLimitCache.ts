@@ -217,6 +217,8 @@ export const writeFiveHourRejection = (
   );
 };
 
+const SEVEN_DAY_LIMIT_TYPE = 'seven_day';
+
 export const writeModelRateLimit = (
   token: string,
   limits: Record<string, ModelWeeklyLimit>,
@@ -229,18 +231,24 @@ export const writeModelRateLimit = (
   }
   const filePath = path.join(dir, `${hashToken(token)}.json`);
   const existing = readPayload(filePath);
-  const merged = {
-    ...readModelWeeklyLimits(existing),
+  const storedLimits = readModelWeeklyLimits(existing);
+  const storedSevenDay = storedLimits[SEVEN_DAY_LIMIT_TYPE];
+  const merged: Record<string, ModelWeeklyLimit> = {
+    ...storedLimits,
     ...limits,
   };
+  if (
+    storedSevenDay?.rejected === true &&
+    limits[SEVEN_DAY_LIMIT_TYPE]?.rejected !== true
+  ) {
+    merged[SEVEN_DAY_LIMIT_TYPE] = storedSevenDay;
+  }
   const payload = {
     ...existing,
     modelWeeklyLimits: merged,
   };
   fs.writeFileSync(filePath, JSON.stringify(payload));
 };
-
-const SEVEN_DAY_LIMIT_TYPE = 'seven_day';
 
 export const writeSevenDayRejection = (
   token: string,
