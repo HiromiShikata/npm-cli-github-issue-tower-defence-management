@@ -103,8 +103,8 @@ describe('buildComposeDashboardInput', () => {
         consoleAwaitingOwnerCount: 0,
       });
 
-      expect(readProjectRowWithFreshness(dataDir, 'acme')).toEqual({
-        row: expect.objectContaining({ todo: 1 }),
+      expect(readProjectRowWithFreshness(dataDir, 'acme')).toMatchObject({
+        row: { todo: 1 },
         capturedAt: '2026-06-26T12:00:00.000Z',
       });
     } finally {

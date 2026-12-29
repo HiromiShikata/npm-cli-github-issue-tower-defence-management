@@ -97,8 +97,7 @@ describe('ApiV3CheerioRestIssueRepository deferred cache reads', () => {
   });
 
   it('falls back when latest.json is missing', async () => {
-    const { repository, localStorageRepository, graphqlProjectItemRepository } =
-      buildRepository();
+    const { repository, graphqlProjectItemRepository } = buildRepository();
     const graphqlIssue = {
       id: 'ITEM_1',
       nameWithOwner: 'example-org/repo',

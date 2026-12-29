@@ -426,7 +426,9 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
     let bodyReadCount = 0;
     try {
       const result = readProjectCacheWithPendingPatches(cachePath, () => {
-        const bodyBeforeWrite = JSON.parse(fs.readFileSync(bodyPath, 'utf8'));
+        const bodyBeforeWrite: unknown = JSON.parse(
+          fs.readFileSync(bodyPath, 'utf8'),
+        );
         bodyReadCount += 1;
         if (bodyReadCount === 1) {
           writeJson(bodyPath, {
@@ -617,6 +619,76 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
       });
     } finally {
       fs.rmSync(cacheDirectoryPath, { recursive: true, force: true });
+    }
+  });
+
+  test('does not reapply a taken pending patch in the exported file reader', () => {
+    const cacheDirectoryPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-issues-cache-taken-'),
+    );
+    const cachePath = path.join(cacheDirectoryPath, 'allIssues-project-id');
+    const pendingPath = `${cachePath}.pending`;
+    fs.mkdirSync(cachePath, { recursive: true });
+    fs.mkdirSync(pendingPath, { recursive: true });
+    try {
+      fs.writeFileSync(
+        path.join(cachePath, 'latest.json'),
+        JSON.stringify({
+          issues: [{ itemId: 'item-1', status: 'Newer' }],
+          takenInPendingFileNames: ['p.json'],
+        }),
+      );
+      fs.writeFileSync(
+        path.join(pendingPath, 'p.json'),
+        JSON.stringify({
+          kind: 'issueFields',
+          itemId: 'item-1',
+          patch: { status: 'Older' },
+        }),
+      );
+
+      const result = readProjectCacheWithPendingPatches(cachePath, () =>
+        JSON.parse(
+          fs.readFileSync(path.join(cachePath, 'latest.json'), 'utf8'),
+        ),
+      );
+
+      expect(result).toEqual({
+        issues: [{ itemId: 'item-1', status: 'Newer' }],
+      });
+    } finally {
+      fs.rmSync(cacheDirectoryPath, { recursive: true, force: true });
+    }
+  });
+
+  test('does not reapply a taken pending patch in the repository read', async () => {
+    const { cache, cachePath } = buildRealCache();
+    const projectId = 'taken-pending-project';
+    const key = `allIssues-${projectId}`;
+    try {
+      const pendingFileName = await cache.appendPendingPatch(key, {
+        kind: 'issueFields',
+        itemId: 'item-1',
+        patch: { status: 'Older' },
+      });
+      await cache.setSingle(key, {
+        issues: [{ itemId: 'item-1', status: 'Newer' }],
+        takenInPendingFileNames: [pendingFileName],
+      });
+      const repository = new ProjectIssuesCacheRepository({
+        getSingle: cache.getSingle,
+        setSingle: cache.setSingle,
+        withLock: cache.withLock,
+        appendPendingPatch: cache.appendPendingPatch,
+        listPendingPatches: cache.listPendingPatches,
+        removePendingPatches: cache.removePendingPatches,
+      });
+
+      await expect(repository.readRaw(projectId)).resolves.toEqual({
+        issues: [{ itemId: 'item-1', status: 'Newer' }],
+      });
+    } finally {
+      fs.rmSync(cachePath, { recursive: true, force: true });
     }
   });
 
