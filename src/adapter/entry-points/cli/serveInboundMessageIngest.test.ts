@@ -4,6 +4,7 @@ import path from 'path';
 import YAML from 'yaml';
 import type { InboundPushDelivery } from '../../../domain/usecases/adapter-interfaces/InboundPushSubscription';
 import type { InboundServeState } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
+import type { InboundIssueStatusRepository } from '../../../domain/usecases/adapter-interfaces/InboundIssueStatusRepository';
 import type {
   CandidateTask,
   InboundMessage,
@@ -195,26 +196,38 @@ const fakes = (
   markProcessed: (keys: string[]) => Promise<void> = async (keys) => {
     keys.forEach((key) => processedKeys.add(key));
   },
+  issueStatusRepository?: InboundIssueStatusRepository,
+  ownerReplyTask?: { bodyNote: string },
+  messageOverridesById: Record<string, Partial<typeof gmailMessage>> = {},
+  searchOpenTasksRecordingSender: (
+    _project: { taskRepository: string; projectUrl: string },
+    _senderAddress: string,
+  ) => Promise<CandidateTask[]> = async () => [],
 ) => {
   const message = { ...gmailMessage, ...messageOverrides };
   const messages = new Map(
-    messageIds.map((messageId) => [
-      messageId,
-      {
-        ...gmailMessage,
-        ...messageOverrides,
-        id: messageId,
-        payload: {
-          ...gmailMessage.payload,
-          ...messageOverrides.payload,
-          body: {
-            data: Buffer.from(messageBodies[messageId] ?? 'body').toString(
-              'base64url',
-            ),
+    messageIds.map((messageId) => {
+      const messageOverride = messageOverridesById[messageId] ?? {};
+      return [
+        messageId,
+        {
+          ...gmailMessage,
+          ...messageOverrides,
+          ...messageOverride,
+          id: messageId,
+          payload: {
+            ...gmailMessage.payload,
+            ...messageOverrides.payload,
+            ...messageOverride.payload,
+            body: {
+              data: Buffer.from(messageBodies[messageId] ?? 'body').toString(
+                'base64url',
+              ),
+            },
           },
         },
-      },
-    ]),
+      ];
+    }),
   );
   const logs: string[] = [];
   const acked: Array<{ name: string; ids: string[] }> = [];
@@ -320,6 +333,7 @@ const fakes = (
       taskRepository: {
         searchOpenTasksMentioning,
         searchOpenTasksRecordingConversation,
+        searchOpenTasksRecordingSender,
         searchOpenTasksMentioningSentMessages,
         searchOpenTasksRecordingCounterpartyKeys,
         findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
@@ -338,6 +352,8 @@ const fakes = (
       recordIngestResult,
       commentOnTask,
       pendingIngestRecordRepository,
+      ...(issueStatusRepository === undefined ? {} : { issueStatusRepository }),
+      ...(ownerReplyTask === undefined ? {} : { ownerReplyTask }),
       ownerSenderIds: ['users/1'],
       threadAnswerRepository: new NodeFileInboundThreadAnswerRepository(
         path.join(directory, 'thread-answers.json'),
@@ -743,6 +759,163 @@ describe('serveInboundMessageIngest', () => {
     ).rejects.toThrow(/consecutive authentication failures/);
 
     expect(second.commentOnTask).toHaveBeenCalledTimes(1);
+  }, 120000);
+
+  it('does not repost an owner reply saved before a later batch cutoff', async () => {
+    const processedKeys = new Set<string>();
+    const ownerHeldIssueUrl = 'https://github.com/example/tasks/issues/11';
+    const issueStatusRepository: InboundIssueStatusRepository = {
+      readIssueStatus: jest.fn(async () => ({
+        status: 'Todo by human',
+        isClosed: false,
+      })),
+      updateIssueStatus: jest.fn(async () => undefined),
+    };
+    let firstPull = true;
+    const first = fakes(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        if (firstPull) {
+          firstPull = false;
+          return [notification('h-owner-cutoff')];
+        }
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      },
+      [],
+      undefined,
+      async () => [{ issueUrl: ownerHeldIssueUrl, title: 'Owner-held task' }],
+      async () => [{ issueUrl: ownerHeldIssueUrl, title: 'Owner-held task' }],
+      undefined,
+      undefined,
+      undefined,
+      {
+        payload: {
+          ...gmailMessage.payload,
+          headers: [
+            { name: 'From', value: 'users/1' },
+            { name: 'Subject', value: 'Owner-held task' },
+          ],
+        },
+      },
+      processedKeys,
+      undefined,
+      ['m1', 'm2'],
+      { m1: 'owner reply', m2: 'later message' },
+      async (keys) => {
+        if (keys.includes('gmail:m2'))
+          throw new Error('simulated later cutoff');
+        keys.forEach((key) => processedKeys.add(key));
+      },
+      issueStatusRepository,
+      { bodyNote: 'Owner reply task note' },
+      {
+        m2: {
+          payload: {
+            ...gmailMessage.payload,
+            headers: [{ name: 'From', value: 'person@example.com' }],
+          },
+        },
+      },
+      async () => [{ issueUrl: ownerHeldIssueUrl, title: 'Owner-held task' }],
+    );
+    first.triageRun.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          {
+            messageId: 'm1',
+            category: 'action',
+            candidateIssueUrl: ownerHeldIssueUrl,
+          },
+          { messageId: 'm2', category: 'ignore' },
+        ],
+      }),
+      inputTokens: 3,
+      outputTokens: 1,
+    });
+
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        first.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+
+    expect(first.commentOnTask).toHaveBeenCalledWith(
+      ownerHeldIssueUrl,
+      expect.any(String),
+    );
+    expect(processedKeys).toContain('gmail:m1');
+
+    let secondPull = true;
+    const second = fakes(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        if (secondPull) {
+          secondPull = false;
+          return [notification('h-owner-cutoff')];
+        }
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      },
+      [],
+      undefined,
+      async () => [{ issueUrl: ownerHeldIssueUrl, title: 'Owner-held task' }],
+      async () => [{ issueUrl: ownerHeldIssueUrl, title: 'Owner-held task' }],
+      undefined,
+      undefined,
+      undefined,
+      {
+        payload: {
+          ...gmailMessage.payload,
+          headers: [
+            { name: 'From', value: 'users/1' },
+            { name: 'Subject', value: 'Owner-held task' },
+          ],
+        },
+      },
+      processedKeys,
+      undefined,
+      ['m1', 'm2'],
+      { m1: 'owner reply', m2: 'later message' },
+      undefined,
+      issueStatusRepository,
+      { bodyNote: 'Owner reply task note' },
+      {
+        m2: {
+          payload: {
+            ...gmailMessage.payload,
+            headers: [{ name: 'From', value: 'person@example.com' }],
+          },
+        },
+      },
+      async () => [{ issueUrl: ownerHeldIssueUrl, title: 'Owner-held task' }],
+    );
+    second.triageRun.mockResolvedValue(first.triageRun.mock.results[0]?.value);
+
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        second.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+
+    expect(second.commentOnTask).not.toHaveBeenCalledWith(
+      ownerHeldIssueUrl,
+      expect.any(String),
+    );
   }, 120000);
 
   it('waits for the rate-limit window when Gmail batch handling is rate limited', async () => {
