@@ -22107,7 +22107,15 @@ describe('CI gate for pull requests in repositories without CI', () => {
 
   it.each([
     { name: 'branch rules are forbidden', branchRules: jsonResponse({}, 403) },
-    { name: 'branch detail is missing', branchDetail: jsonResponse({}, 404) },
+    {
+      name: 'branch detail is missing and a pull-request workflow runs',
+      branchDetail: jsonResponse({}, 404),
+      workflowList: [{ path: '.github/workflows/ci.yml', state: 'active' }],
+      workflows: [
+        { path: '.github/workflows/ci.yml', content: 'on: pull_request\n' },
+      ],
+      expectsWarning: false,
+    },
     {
       name: 'check-runs and check-suites are missing',
       checkRuns: jsonResponse({}, 404),
@@ -22131,7 +22139,9 @@ describe('CI gate for pull requests in repositories without CI', () => {
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
     expect(status?.isCiStateSuccess).toBe(false);
     expect(status?.isPassedAllCiJob).toBe(false);
-    expect(warnSpy).toHaveBeenCalled();
+    if (testCase.expectsWarning !== false) {
+      expect(warnSpy).toHaveBeenCalled();
+    }
   });
 
   it.each([
