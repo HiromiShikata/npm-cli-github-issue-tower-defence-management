@@ -1004,13 +1004,17 @@ const fetchImageWithTimeoutUnqueued = (request, prefetchId) => {
   }
   let timeoutId;
   const boundedRange = boundedMediaRangeRequest(request);
+  const range =
+    request.headers?.get?.('Range') ?? request.headers?.get?.('range');
+  const forwardedRange =
+    boundedRange ?? (range?.startsWith('bytes=') ? range : null);
   const network =
-    boundedRange === null
+    forwardedRange === null
       ? fetch(request, { signal: controller.signal })
       : fetch(request, {
           signal: controller.signal,
           mode: 'same-origin',
-          headers: { Range: boundedRange },
+          headers: { Range: forwardedRange },
         });
   return new Promise((resolve, reject) => {
     timeoutId = setTimeout(() => {
