@@ -4,8 +4,10 @@ import type {
 } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import type { InboundWorkNeedGateConfig } from '../entities/inboundMessage/InboundWorkNeedGateConfig';
+import type { InboundCounterpartyKeyRules } from '../entities/inboundMessage/InboundCounterpartyKeyRules';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import type { CounterpartyRecordTask } from '../services/inboundMessage/inboundCounterpartyKey';
 import type {
   InboundWorkNeedGateRepository,
   InboundWorkNeedGateRunResult,
@@ -19,6 +21,7 @@ import {
   type ProcessInboundMessagesDependencies,
 } from './ProcessInboundMessagesUseCase';
 import { withDistinctiveNameExtraction } from './inboundTriageTestHelper';
+import { inboundCounterpartyKeyRulesTestFixture } from '../services/inboundMessage/inboundCounterpartyKeyRules.testFixture';
 
 const project: InboundIngestProjectConfig = {
   projectCode: 'example',
@@ -66,6 +69,11 @@ type Fakes = {
   >;
   recordingSender: jest.MockedFunction<
     NonNullable<InboundTaskRepository['searchOpenTasksRecordingSender']>
+  >;
+  counterpartyRecords: jest.MockedFunction<
+    NonNullable<
+      InboundTaskRepository['searchOpenTasksRecordingCounterpartyKeys']
+    >
   >;
   findDigest: jest.MockedFunction<
     InboundTaskRepository['findTaskByExactTitleUpdatedSince']
@@ -115,6 +123,18 @@ const fakesWith = (
       ReturnType<InboundTaskRepository['searchOpenTasksMentioning']>,
       Parameters<InboundTaskRepository['searchOpenTasksMentioning']>
     >(async () => []),
+    counterpartyRecords: jest.fn<
+      ReturnType<
+        NonNullable<
+          InboundTaskRepository['searchOpenTasksRecordingCounterpartyKeys']
+        >
+      >,
+      Parameters<
+        NonNullable<
+          InboundTaskRepository['searchOpenTasksRecordingCounterpartyKeys']
+        >
+      >
+    >(async () => []),
     recordingSender: jest.fn<
       ReturnType<
         NonNullable<InboundTaskRepository['searchOpenTasksRecordingSender']>
@@ -157,6 +177,7 @@ const useCaseWith = (
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: fakes.mention,
     searchOpenTasksRecordingSender: fakes.recordingSender,
+    searchOpenTasksRecordingCounterpartyKeys: fakes.counterpartyRecords,
     searchOpenTasksRecordingConversation: fakes.searchRecording,
     taskRecordsConversation: jest.fn(async () => true),
     findTaskByExactTitleUpdatedSince: fakes.findDigest,
@@ -201,6 +222,7 @@ const run = async (
   messages: InboundMessage[],
   dutiesText = 'duty-one: Do one thing',
   criteriaText = 'criteria',
+  counterpartyKeyRules?: InboundCounterpartyKeyRules,
 ) =>
   useCaseWith(fakes, withGate, undefined, dutiesText).execute({
     project,
@@ -208,6 +230,7 @@ const run = async (
     criteriaText,
     messages,
     reserveNewTask: () => true,
+    ...(counterpartyKeyRules === undefined ? {} : { counterpartyKeyRules }),
   });
 
 describe('ProcessInboundMessagesUseCase work-need gate', () => {
@@ -1014,6 +1037,86 @@ describe('work-need gate: no-work message recorded on the counterparty open task
       ]);
     },
   );
+
+  it('records a no-work negotiation reply on the open task waiting for that reply', async () => {
+    const fakes = fakesWith(noWorkReply);
+    const waitingTask: CounterpartyRecordTask & CandidateTask = {
+      ...task,
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/101',
+      title: 'Deal 54321 waiting for a reply',
+      body: 'Deal number: 54321',
+      recordedCounterpartyKeys: [
+        {
+          key: { kind: 'platformDealNumber', value: '54321' },
+          recordedAtIso: '2026-12-23T00:00:00Z',
+          sentAtIso: '2026-12-23T00:00:00Z',
+        },
+      ],
+      replies: [],
+    };
+    const otherTask: CounterpartyRecordTask & CandidateTask = {
+      ...task,
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/102',
+      title: 'Deal 54321 record',
+      body: 'Deal number: 54321',
+      recordedCounterpartyKeys: [],
+      replies: [],
+    };
+    const thirdTask: CounterpartyRecordTask & CandidateTask = {
+      ...task,
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/103',
+      title: 'Deal 54321 follow-up',
+      body: 'Deal number: 54321',
+      recordedCounterpartyKeys: [],
+      replies: [],
+    };
+    fakes.counterpartyRecords.mockResolvedValue([
+      waitingTask,
+      otherTask,
+      thirdTask,
+    ]);
+    fakes.searchRecording.mockResolvedValue([]);
+    fakes.recordingSender.mockResolvedValue([]);
+    fakes.mention.mockImplementation(async (_scope, searchText) =>
+      searchText === '54321' ? [waitingTask, otherTask, thirdTask] : [],
+    );
+
+    const result = await run(
+      fakes,
+      true,
+      [
+        counterpartyMessage({
+          senderAddress: 'seller@example-partner.test',
+          subject: '売り案件No. 54321の交渉に新着メッセージがあります',
+          body: 'Reply to the latest negotiation message.',
+        }),
+      ],
+      undefined,
+      undefined,
+      inboundCounterpartyKeyRulesTestFixture,
+    );
+
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment).toHaveBeenCalledWith(
+      waitingTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.comment).not.toHaveBeenCalledWith(
+      otherTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.comment).not.toHaveBeenCalledWith(
+      thirdTask.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.findDigest).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      expect.objectContaining({
+        issueUrl: waitingTask.issueUrl,
+      }),
+    ]);
+  });
 
   it('sends two tasks sharing a case number to triage with the matched key and comments only on the picked task', async () => {
     const fakes = fakesWith(noWorkReply);
