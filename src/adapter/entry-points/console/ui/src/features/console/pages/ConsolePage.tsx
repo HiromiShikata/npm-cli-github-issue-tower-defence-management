@@ -1,5 +1,3 @@
-import { ConsoleUnwrittenOperationsBar } from '../components/operations/ConsoleUnwrittenOperationsBar';
-import { useConsoleUnwrittenOperations } from '../hooks/useConsoleUnwrittenOperations';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { consoleTimerLandedTabAdvanceDecide } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
@@ -29,6 +27,7 @@ import {
   formatConsoleOfflineSubmitLabel,
   resolveConsoleOfflineSubmitBarState,
 } from '../components/operations/ConsoleOfflineSubmitBar';
+import { ConsoleUnwrittenOperationsBar } from '../components/operations/ConsoleUnwrittenOperationsBar';
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
   loadUnsettledConsoleActions,
@@ -82,6 +81,7 @@ import {
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';
 import { useConsoleTimerFirstItemAutoOpen } from '../hooks/useConsoleTimerFirstItemAutoOpen';
 import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
+import { useConsoleUnwrittenOperations } from '../hooks/useConsoleUnwrittenOperations';
 import {
   AttachmentFilesMissingError,
   attachmentBlobStore,
