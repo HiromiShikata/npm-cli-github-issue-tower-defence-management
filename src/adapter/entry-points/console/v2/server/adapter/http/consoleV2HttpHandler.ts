@@ -222,7 +222,8 @@ export const createConsoleV2HttpHandler =
             return consoleV2Error('unknownItem', 404);
           return consoleV2Json(200, {
             ...consoleV2ProjectItemDetailDtoOf(result.detail),
-            issueOperationsEnabled: dependencies.issueOperationsEnabled === true,
+            issueOperationsEnabled:
+              dependencies.issueOperationsEnabled === true,
           });
         } catch (error) {
           if (error instanceof GitHubRateLimitError)
