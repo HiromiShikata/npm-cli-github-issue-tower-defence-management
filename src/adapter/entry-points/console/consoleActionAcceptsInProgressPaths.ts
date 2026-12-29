@@ -1,0 +1,17 @@
+export const CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS = new Set([
+  '/api/review',
+  '/api/triage',
+  '/api/intmux',
+  '/api/comment',
+  '/api/createissue',
+  '/api/renameissue',
+  '/api/deleteallcomments',
+  '/api/setdependedissueurl',
+  '/api/addstory',
+  '/api/deletestory',
+  '/api/renamestory',
+  '/api/reorderstory',
+  '/api/sortstoriesbycolor',
+  '/api/storycolor',
+  '/api/storydescription',
+]);

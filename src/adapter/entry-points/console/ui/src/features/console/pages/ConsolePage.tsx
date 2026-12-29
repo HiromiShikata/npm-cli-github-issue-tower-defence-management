@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { consoleTimerLandedTabAdvanceDecide } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 import {
@@ -25,7 +18,7 @@ import {
 import { ConsoleItemList } from '../components/list/ConsoleItemList';
 import { ConsolePrsAgentFilter } from '../components/list/ConsolePrsAgentFilter';
 import { ConsoleQueuedList } from '../components/list/ConsoleQueuedList';
-import { ConsoleStoryReorderableList } from '../components/list/ConsoleStoryReorderableList';
+import { ConsoleStoryList } from '../components/list/ConsoleStoryList';
 import { ConsoleActionToastStack } from '../components/operations/ConsoleActionToastStack';
 import { ConsoleCreatedTaskUrlToastStack } from '../components/operations/ConsoleCreatedTaskUrlToastStack';
 import {
@@ -99,19 +92,15 @@ import {
   CREATE_ISSUE_OPERATION_PATH,
   DELETE_STORY_OPERATION_PATH,
   encodeAttachmentContent,
-  postConsoleAddStory,
   postConsoleAttachment,
   postConsoleComment,
   postConsoleCreateIssue,
-  postConsoleDeleteStory,
-  postConsoleSortStoriesByColor,
-  postConsoleStoryColor,
-  postConsoleStoryRename,
-  postConsoleUpdateStoryDescription,
+  postConsoleOperation,
   REORDER_STORY_OPERATION_PATH,
   SORT_STORIES_BY_COLOR_OPERATION_PATH,
   STORY_COLOR_OPERATION_PATH,
   STORY_RENAME_OPERATION_PATH,
+  subscribeConsoleActionAccepted,
   UPDATE_STORY_DESCRIPTION_PATH,
 } from '../lib/consoleApi';
 import {
@@ -203,7 +192,6 @@ import {
   type ConsoleStoryWrite,
 } from '../logic/consoleStoryWrite';
 import { consoleStoryEntriesFromWriteResult } from '../logic/consoleStoryWriteResult';
-import { createConsoleStoryMoveBatch } from '../logic/consoleStoryMoveBatch';
 import type {
   ConsoleCommentCreateTaskRestore,
   ConsoleCreateTaskBridge,
@@ -1565,9 +1553,7 @@ export const ConsolePage = () => {
     }[]
   >([]);
   const pendingStoryWritesRef = useRef(pendingStoryWrites);
-  useLayoutEffect(() => {
-    pendingStoryWritesRef.current = pendingStoryWrites;
-  }, [pendingStoryWrites]);
+  pendingStoryWritesRef.current = pendingStoryWrites;
   const queuedSubmitsRef = useRef(actionQueue.consoleQueuedSubmits);
   queuedSubmitsRef.current = actionQueue.consoleQueuedSubmits;
   useEffect(() => {
@@ -2797,9 +2783,6 @@ export const ConsolePage = () => {
   );
 
   const storyCommitChainRef = useRef(Promise.resolve());
-  const storyMoveBatch = useRef(
-    createConsoleStoryMoveBatch(storyCommitChainRef),
-  ).current;
   const storyOfflinePayload = useCallback(
     (
       apiPath: string,
@@ -2821,25 +2804,13 @@ export const ConsolePage = () => {
     (
       write: ConsoleStoryWrite | null,
       message: string,
-      commitWrite: () => Promise<unknown>,
       offline: Omit<ConsoleOfflinePayload, 'id'>,
       onUncommitted?: (outcome: 'undone' | 'failed') => void,
       optimisticStory?: ConsoleStoryEntry,
-      prepareWriteWithActionId?: (actionId: string) => {
-        start: () => Promise<unknown>;
-        promise: Promise<unknown>;
-      },
-    ): string | Promise<unknown> => {
+    ): string => {
       const pendingWriteId = `${Date.now()}-${Math.random()}`;
       const actionId = generateActionId();
-      const preparedWrite =
-        write?.type === 'reorder'
-          ? prepareWriteWithActionId?.(actionId)
-          : undefined;
-      const tracksPendingStoryWrite =
-        (write !== null && write.type !== 'reorder') ||
-        optimisticStory !== undefined;
-      if (tracksPendingStoryWrite) {
+      if (write !== null || optimisticStory !== undefined) {
         pendingStoryWritesRef.current = [
           ...pendingStoryWritesRef.current,
           { id: pendingWriteId, actionId, write, optimisticStory },
@@ -2865,60 +2836,79 @@ export const ConsolePage = () => {
         staysOnCurrentProject: true,
         allowConcurrentCommit: true,
         commitWithActionId: async () => {
-          const commit = async (): Promise<void> => {
-            try {
-              const result = await (preparedWrite === undefined
-                ? commitWrite()
-                : preparedWrite.start());
+          const previousCommit = storyCommitChainRef.current;
+          let releaseAcceptance: () => void = () => {};
+          const acceptance = new Promise<void>((resolve) => {
+            releaseAcceptance = resolve;
+          });
+          const unsubscribeAcceptance = subscribeConsoleActionAccepted(
+            (acceptedId) => {
+              if (acceptedId !== actionId) return;
+              releaseAcceptance();
+              unsubscribeAcceptance();
+            },
+          );
+          const currentCommit = previousCommit
+            .catch(() => undefined)
+            .then(async () => {
               try {
-                if (result === null) {
-                  await applyStoryListFromServer();
-                } else {
-                  const returnedStories = consoleStoryEntriesFromWriteResult(
-                    result,
-                    latestConfirmedStoryEntriesRef.current,
-                  );
-                  if (returnedStories !== null) {
-                    showStoryEntriesAtOnce(returnedStories);
-                  } else if (write?.type === 'update_description') {
-                    showStoryEntriesAtOnce(
-                      applyConsoleStoryWrite(
-                        latestConfirmedStoryEntriesRef.current,
-                        write,
-                      ),
-                    );
-                  } else {
-                    await applyStoryListFromServer();
-                  }
-                }
-              } catch (refreshError: unknown) {
-                console.error(
-                  'Failed to refresh stories after write:',
-                  refreshError,
-                );
-              }
-              removePendingWrite();
-            } catch (error: unknown) {
-              if (!isHeldOfflineCommitFailure(error, 0, 1)) {
+                const response = await postConsoleOperation(offline.apiPath, {
+                  ...offline.requestBody,
+                  actionId,
+                });
+                const result =
+                  typeof response === 'object' &&
+                  response !== null &&
+                  'stories' in response &&
+                  Array.isArray(response.stories)
+                    ? response.stories
+                    : null;
                 try {
-                  await applyStoryListFromServer();
+                  if (result === null) {
+                    await applyStoryListFromServer();
+                  } else {
+                    const returnedStories = consoleStoryEntriesFromWriteResult(
+                      result,
+                      latestConfirmedStoryEntriesRef.current,
+                    );
+                    if (returnedStories !== null) {
+                      showStoryEntriesAtOnce(returnedStories);
+                    } else if (write?.type === 'update_description') {
+                      showStoryEntriesAtOnce(
+                        applyConsoleStoryWrite(
+                          latestConfirmedStoryEntriesRef.current,
+                          write,
+                        ),
+                      );
+                    } else {
+                      await applyStoryListFromServer();
+                    }
+                  }
                 } catch (refreshError: unknown) {
                   console.error(
-                    'Failed to refresh stories after failed write:',
+                    'Failed to refresh stories after write:',
                     refreshError,
                   );
                 }
+                removePendingWrite();
+              } catch (error: unknown) {
+                if (!isHeldOfflineCommitFailure(error, 0, 1)) {
+                  try {
+                    await applyStoryListFromServer();
+                  } catch (refreshError: unknown) {
+                    console.error(
+                      'Failed to refresh stories after failed write:',
+                      refreshError,
+                    );
+                  }
+                }
+                throw error;
+              } finally {
+                releaseAcceptance();
+                unsubscribeAcceptance();
               }
-              throw error;
-            }
-          };
-          const currentCommit =
-            write?.type === 'reorder'
-              ? commit()
-              : storyCommitChainRef.current.catch(() => undefined).then(commit);
-          if (write?.type !== 'reorder') {
-            storyCommitChainRef.current = currentCommit.catch(() => undefined);
-          }
+            });
+          storyCommitChainRef.current = acceptance;
           try {
             await currentCommit;
           } catch (error) {
@@ -2953,19 +2943,13 @@ export const ConsolePage = () => {
           }
         },
       });
-      if (write?.type !== 'reorder') storyMoveBatch.close();
-      return preparedWrite?.promise ?? pendingWriteId;
+      return pendingWriteId;
     },
-    [
-      actionQueue,
-      applyStoryListFromServer,
-      showStoryEntriesAtOnce,
-      storyMoveBatch,
-    ],
+    [actionQueue, applyStoryListFromServer, showStoryEntriesAtOnce],
   );
 
   const handleReorderStory = useCallback(
-    (
+    async (
       storyOptionId: string,
       direction: 'up' | 'down',
       targetStoryOptionId?: string,
@@ -2976,37 +2960,18 @@ export const ConsolePage = () => {
       const storyName =
         storyEntries.find((entry) => entry.storyOptionId === storyOptionId)
           ?.storyName ?? storyOptionId;
-      const preparedWritePromise = enqueueStoryWrite(
+      enqueueStoryWrite(
         { type: 'reorder', storyOptionId, direction, targetStoryOptionId },
         `Story moved ${direction === 'up' ? 'up' : 'down'} — ${storyName}`,
-        () => Promise.resolve(null),
         storyOfflinePayload(REORDER_STORY_OPERATION_PATH, {
           pjcode,
           storyOptionId,
           direction,
           ...(targetStoryOptionId === undefined ? {} : { targetStoryOptionId }),
         }),
-        undefined,
-        undefined,
-        (actionId) =>
-          storyMoveBatch.prepare(pjcode, {
-            actionId,
-            storyOptionId,
-            direction,
-            targetStoryOptionId,
-          }),
       );
-      return typeof preparedWritePromise === 'string'
-        ? Promise.resolve()
-        : preparedWritePromise.then(() => undefined);
     },
-    [
-      pjcode,
-      storyEntries,
-      enqueueStoryWrite,
-      storyOfflinePayload,
-      storyMoveBatch,
-    ],
+    [pjcode, storyEntries, enqueueStoryWrite, storyOfflinePayload],
   );
 
   const handleSortStoriesByColor = useCallback(async (): Promise<void> => {
@@ -3016,7 +2981,6 @@ export const ConsolePage = () => {
     enqueueStoryWrite(
       { type: 'sort_by_color' },
       'Stories sorted by color',
-      () => postConsoleSortStoriesByColor({ pjcode }),
       storyOfflinePayload(SORT_STORIES_BY_COLOR_OPERATION_PATH, { pjcode }),
     );
   }, [pjcode, enqueueStoryWrite, storyOfflinePayload]);
@@ -3029,7 +2993,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         null,
         `Story added — ${storyName}`,
-        () => postConsoleAddStory({ pjcode, storyName, color }),
         storyOfflinePayload(ADD_STORY_OPERATION_PATH, {
           pjcode,
           storyName,
@@ -3087,13 +3050,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'color', storyOptionId, color: newColor },
         `Story color changed — ${storyName}`,
-        () =>
-          postConsoleStoryColor({
-            pjcode,
-            storyOptionId,
-            newColor,
-            nameWithOwner: defaultNameWithOwner,
-          }),
         storyOfflinePayload(STORY_COLOR_OPERATION_PATH, {
           pjcode,
           storyOptionId,
@@ -3122,7 +3078,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'delete', storyOptionId },
         `Story deleted — ${storyName}`,
-        () => postConsoleDeleteStory({ pjcode, storyOptionId }),
         storyOfflinePayload(DELETE_STORY_OPERATION_PATH, {
           pjcode,
           storyOptionId,
@@ -3140,7 +3095,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'rename', storyOptionId, newName },
         `Story renamed — ${newName}`,
-        () => postConsoleStoryRename({ pjcode, storyOptionId, newName }),
         storyOfflinePayload(STORY_RENAME_OPERATION_PATH, {
           pjcode,
           storyOptionId,
@@ -3162,12 +3116,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'update_description', storyOptionId, newDescription },
         `Story description saved — ${storyName}`,
-        () =>
-          postConsoleUpdateStoryDescription({
-            pjcode,
-            storyOptionId,
-            description: newDescription,
-          }),
         storyOfflinePayload(UPDATE_STORY_DESCRIPTION_PATH, {
           pjcode,
           storyOptionId,
@@ -3371,12 +3319,20 @@ export const ConsolePage = () => {
           dependedIssueUrls: parseDependedIssueUrlsInput(dependedIssueUrl),
         },
         { dependedIssueUrls: item.dependedIssueUrls },
-        () => operations.replaceDependedIssueUrl(item, dependedIssueUrl),
-        () => ({
+        (actionId) =>
+          operations.replaceDependedIssueUrl(
+            item,
+            dependedIssueUrl,
+            undefined,
+            undefined,
+            actionId,
+          ),
+        (actionId) => ({
           ...buildSetDependedIssueUrlOfflinePayload(
             pjcode ?? '',
             item,
             dependedIssueUrl,
+            actionId,
           ),
         }),
       ),
@@ -3484,6 +3440,13 @@ export const ConsolePage = () => {
         item,
         commit: (sentStepCount) =>
           operations.okAndMoveToAwaitingWorkspace(item, option, sentStepCount),
+        commitWithActionId: (sentStepCount, actionId) =>
+          operations.okAndMoveToAwaitingWorkspace(
+            item,
+            option,
+            sentStepCount,
+            actionId,
+          ),
         offline:
           pjcode !== null
             ? okAndAwaitingWorkspaceOfflinePayloadsBuild(pjcode, item, option)
@@ -3787,7 +3750,7 @@ export const ConsolePage = () => {
       />
       {activeTab === 'stories' && selectedItem === null ? (
         <div className="console-list-screen">
-          <ConsoleStoryReorderableList
+          <ConsoleStoryList
             stories={storyEntriesWithClosedOverlay}
             isLoading={isActiveTabLoading}
             error={error}

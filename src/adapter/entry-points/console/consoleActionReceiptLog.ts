@@ -3,7 +3,12 @@ import type { EventEmitter } from 'node:events';
 export const CONSOLE_ACTION_RECEIPT_LOG_TAG = '[console-action-receipt]';
 
 export type ConsoleActionReceiptOutcome =
-  'received' | 'responded' | 'client_aborted' | 'unanswered';
+  | 'received'
+  | 'responded'
+  | 'client_aborted'
+  | 'unanswered'
+  | 'write_completed'
+  | 'write_failed';
 
 export type ConsoleActionReceipt = {
   receivedAt: string;
@@ -33,6 +38,7 @@ export type ConsoleActionReceiptResponse = EventEmitter & {
 
 export type ConsoleActionReceiptTracker = {
   finish: () => void;
+  writeCompleted: (statusCode: number, failed: boolean) => void;
 };
 
 export const startConsoleActionReceipt = (input: {
@@ -60,6 +66,7 @@ export const startConsoleActionReceipt = (input: {
     }),
   );
   let finished = false;
+  let writeFinished = false;
   return {
     finish: (): void => {
       if (finished) return;
@@ -77,6 +84,20 @@ export const startConsoleActionReceipt = (input: {
           outcome,
           statusCode:
             outcome === 'responded' ? input.response.statusCode : null,
+          durationMs: input.now().getTime() - startedAt,
+        }),
+      );
+    },
+    writeCompleted: (statusCode, failed): void => {
+      if (writeFinished) return;
+      writeFinished = true;
+      input.write(
+        formatConsoleActionReceiptLine({
+          receivedAt,
+          actionId: input.actionId,
+          route: input.route,
+          outcome: failed ? 'write_failed' : 'write_completed',
+          statusCode,
           durationMs: input.now().getTime() - startedAt,
         }),
       );
