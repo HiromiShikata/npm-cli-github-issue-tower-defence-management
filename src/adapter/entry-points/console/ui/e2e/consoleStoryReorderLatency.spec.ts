@@ -47,12 +47,7 @@ const seedProject = (
       : (
           JSON.parse(
             fs.readFileSync(
-              path.join(
-                consoleDataOutputDir,
-                'acme',
-                'stories',
-                'list.json',
-              ),
+              path.join(consoleDataOutputDir, 'acme', 'stories', 'list.json'),
               'utf8',
             ),
           ) as { stories: Array<{ items?: Record<string, unknown>[] }> }
@@ -173,8 +168,7 @@ const readStoredResourceUrls = (
       const keys = await cache.keys();
       return keys
         .filter(
-          (request) =>
-            new URL(request.url).pathname === requestedEndpoint,
+          (request) => new URL(request.url).pathname === requestedEndpoint,
         )
         .map((request) => new URL(request.url).searchParams.get('url'))
         .filter((url): url is string => url !== null);
@@ -262,10 +256,7 @@ test('reorders production-sized story lists under the phone CPU budget', async (
       };
     };
     await expect
-      .poll(
-        readStoredCounts,
-        { timeout: 45_000, intervals: [1000] },
-      )
+      .poll(readStoredCounts, { timeout: 45_000, intervals: [1000] })
       .toEqual({ imageCount: imageUrls.length, bodyCount: taskUrls.length });
     const storedCounts = await readStoredCounts();
     expect(storedCounts.imageCount).toBe(imageUrls.length);
@@ -288,7 +279,9 @@ test('reorders production-sized story lists under the phone CPU budget', async (
       'second project requested /projects/beta/lists stories=18 items=177',
     );
     await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
-    await expect(page.locator('.console-tab', { hasText: 'Stories' })).toBeVisible();
+    await expect(
+      page.locator('.console-tab', { hasText: 'Stories' }),
+    ).toBeVisible();
     await page.locator('.console-tab', { hasText: 'Stories' }).click();
     await expect(page.locator('.console-story-list-row')).toHaveCount(65);
     const client = await context.newCDPSession(page);
