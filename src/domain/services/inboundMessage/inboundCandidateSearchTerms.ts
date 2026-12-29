@@ -258,6 +258,7 @@ const NOTIFICATION_PLATFORM_DOMAINS: readonly string[] = [
   'facebook.com',
   'x.com',
   'notion.so',
+  'smarusu.com',
 ];
 
 const isSameOrSubdomainOf = (domain: string, parent: string): boolean =>
