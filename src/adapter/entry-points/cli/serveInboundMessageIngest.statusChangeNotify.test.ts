@@ -11,36 +11,49 @@ const issueUrl = 'https://github.com/example/repo/issues/1';
 jest.mock('../../../domain/usecases/ProcessInboundMessagesUseCase', () => ({
   ProcessInboundMessagesUseCase: jest
     .fn()
-    .mockImplementation((dependencies) => ({
-      execute: jest.fn(async () => {
-        if (dependencies.issueStatusRepository !== undefined)
-          await dependencies.issueStatusRepository.updateIssueStatus(
-            issueUrl,
-            'Awaiting Workspace',
-          );
-        return { outcomes: [], triageUsages: [] };
-      }),
-    })),
-}));
-jest.mock('../../../domain/usecases/ServeInboundMessagesUseCase', () => ({
-  ServeInboundMessagesUseCase: jest.fn().mockImplementation((dependencies) => ({
-    newTaskCapWaitMilliseconds: jest.fn().mockReturnValue(0),
-    noteFailure: jest.fn(),
-    handleGmailDeliveries: jest.fn().mockResolvedValue(undefined),
-    handleChatDeliveries: jest.fn().mockResolvedValue(undefined),
-    sweepGmail: jest.fn(async () =>
-      dependencies.processMessages.execute({
-        project: dependencies.project,
-        triageModel: 'model',
-        criteriaText: 'criteria',
-        messages: [],
-        reserveNewTask: () => true,
+    .mockImplementation(
+      (dependencies: {
+        issueStatusRepository?: {
+          updateIssueStatus: (url: string, status: string) => Promise<void>;
+        };
+      }) => ({
+        execute: jest.fn(async () => {
+          if (dependencies.issueStatusRepository !== undefined)
+            await dependencies.issueStatusRepository.updateIssueStatus(
+              issueUrl,
+              'Awaiting Workspace',
+            );
+          return { outcomes: [], triageUsages: [] };
+        }),
       }),
     ),
-    checkStalls: jest.fn().mockResolvedValue(undefined),
-    renewGmailWatchIfNeeded: jest.fn().mockResolvedValue(undefined),
-    ensureChatSubscription: jest.fn().mockResolvedValue(undefined),
-  })),
+}));
+jest.mock('../../../domain/usecases/ServeInboundMessagesUseCase', () => ({
+  ServeInboundMessagesUseCase: jest
+    .fn()
+    .mockImplementation(
+      (dependencies: {
+        project: unknown;
+        processMessages: { execute: (input: unknown) => Promise<unknown> };
+      }) => ({
+        newTaskCapWaitMilliseconds: jest.fn().mockReturnValue(0),
+        noteFailure: jest.fn(),
+        handleGmailDeliveries: jest.fn().mockResolvedValue(undefined),
+        handleChatDeliveries: jest.fn().mockResolvedValue(undefined),
+        sweepGmail: jest.fn(async () =>
+          dependencies.processMessages.execute({
+            project: dependencies.project,
+            triageModel: 'model',
+            criteriaText: 'criteria',
+            messages: [],
+            reserveNewTask: () => true,
+          }),
+        ),
+        checkStalls: jest.fn().mockResolvedValue(undefined),
+        renewGmailWatchIfNeeded: jest.fn().mockResolvedValue(undefined),
+        ensureChatSubscription: jest.fn().mockResolvedValue(undefined),
+      }),
+    ),
 }));
 jest.mock('../../repositories/GooglePubSubInboundPushSubscription', () => ({
   GooglePubSubInboundPushSubscription: jest.fn().mockImplementation(() => ({

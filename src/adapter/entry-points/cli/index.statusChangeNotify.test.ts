@@ -27,26 +27,36 @@ const updateStatus = async (issueRepository: {
 jest.mock('../../../domain/usecases/StartPreparationUseCase', () => ({
   StartPreparationUseCase: jest
     .fn()
-    .mockImplementation((_project, issueRepository) => ({
-      run: jest.fn(async () => {
-        await updateStatus(issueRepository);
-        return { launchedWorkerCount: 0, rotationOrder: null };
+    .mockImplementation(
+      (
+        _project: unknown,
+        issueRepository: { updateStatus: IssueRepository['updateStatus'] },
+      ) => ({
+        run: jest.fn(async () => {
+          await updateStatus(issueRepository);
+          return { launchedWorkerCount: 0, rotationOrder: null };
+        }),
       }),
-    })),
+    ),
 }));
 jest.mock(
   '../../../domain/usecases/NotifyFinishedIssuePreparationUseCase',
   () => ({
     NotifyFinishedIssuePreparationUseCase: jest
       .fn()
-      .mockImplementation((_project, issueRepository) => ({
-        run: jest.fn(async () => {
-          await Promise.all([
-            updateStatus(issueRepository),
-            updateStatus(issueRepository),
-          ]);
+      .mockImplementation(
+        (
+          _project: unknown,
+          issueRepository: { updateStatus: IssueRepository['updateStatus'] },
+        ) => ({
+          run: jest.fn(async () => {
+            await Promise.all([
+              updateStatus(issueRepository),
+              updateStatus(issueRepository),
+            ]);
+          }),
         }),
-      })),
+      ),
   }),
 );
 jest.mock('../../repositories/GraphqlProjectRepository', () => ({

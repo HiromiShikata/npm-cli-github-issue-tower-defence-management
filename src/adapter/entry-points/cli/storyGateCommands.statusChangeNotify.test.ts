@@ -9,19 +9,25 @@ jest.mock(
   () => ({
     SpecificationTaskStartUseCase: jest
       .fn()
-      .mockImplementation((repository) => ({
-        run: jest.fn(async () => {
-          await repository.updateProjectItemSingleSelectValue({
-            issueUrl: 'https://github.com/example/repo/issues/1',
-            itemId: 'item',
-            projectId: 'project',
-            fieldId: 'status-field',
-            optionId: 'next',
-            isStatusField: true,
-          });
-          return { outcome: 'STARTED' };
+      .mockImplementation(
+        (repository: {
+          updateProjectItemSingleSelectValue: (
+            update: Record<string, unknown>,
+          ) => Promise<void>;
+        }) => ({
+          run: jest.fn(async () => {
+            await repository.updateProjectItemSingleSelectValue({
+              issueUrl: 'https://github.com/example/repo/issues/1',
+              itemId: 'item',
+              projectId: 'project',
+              fieldId: 'status-field',
+              optionId: 'next',
+              isStatusField: true,
+            });
+            return { outcome: 'STARTED' };
+          }),
         }),
-      })),
+      ),
   }),
 );
 
