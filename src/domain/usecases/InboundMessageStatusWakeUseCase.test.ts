@@ -325,6 +325,31 @@ describe('InboundMessageStatusWakeUseCase', () => {
     expect(fake.updateStatus).toHaveBeenCalledTimes(1);
   });
 
+  test('an automatic notice judged ignore with no model answer does not move an item', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const result = await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf({
+        senderAddress: 'notices@partner-domain.test',
+        subject: 'Your monthly statement',
+      }),
+      personToUs: false,
+    });
+    expect(result).toEqual({ kind: 'skipped', reason: 'notHumanCounterparty' });
+    expect(fake.updateStatus).not.toHaveBeenCalled();
+  });
+
+  test('a person message judged as needing work moves an item with no model answer', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const result = await useCaseOf(fake).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf(),
+      personToUs: null,
+    });
+    expect(result).toEqual({ kind: 'woken' });
+    expect(fake.updateStatus).toHaveBeenCalledTimes(1);
+  });
+
   test('an issue missing from the project is skipped', async () => {
     const fake = fakeIssueRepositoryOf(null);
     const result = await useCaseOf(fake).run({

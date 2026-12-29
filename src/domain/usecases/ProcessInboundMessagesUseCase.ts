@@ -116,6 +116,7 @@ import {
   buildInboundWorkNeedGateSystemPrompt,
   buildInboundWorkNeedGateUserPrompt,
   parseInboundWorkNeedGateReply,
+  personToUsJudgementOf,
   type InboundWorkNeedGateJudgement,
 } from '../services/inboundMessage/inboundWorkNeedGate';
 import type { InboundIssueStatusRepository } from './adapter-interfaces/InboundIssueStatusRepository';
@@ -829,11 +830,10 @@ export class ProcessInboundMessagesUseCase {
                 latencyMs,
               };
               gateJudgement = parsed.judgement;
-              if (parsed.judgement.writtenByPerson !== undefined)
-                this.personToUsByMessage.set(
-                  message,
-                  parsed.judgement.writtenByPerson,
-                );
+              this.personToUsByMessage.set(
+                message,
+                personToUsJudgementOf(parsed.judgement),
+              );
             } catch (error) {
               gateError = error;
             }

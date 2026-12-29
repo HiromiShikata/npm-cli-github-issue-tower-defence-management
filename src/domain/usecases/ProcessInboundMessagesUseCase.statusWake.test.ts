@@ -41,6 +41,7 @@ const counterpartyMessage = (): InboundMessage => ({
 type GateReply = {
   workNeeded: boolean;
   writtenByPerson?: boolean;
+  category?: 'record' | 'ignore';
 };
 
 const runOnce = async (options: {
@@ -137,6 +138,18 @@ describe('ProcessInboundMessagesUseCase status wake after a message comment', ()
         issueUrl: ordinaryTask.issueUrl,
         personToUs: true,
       }),
+    );
+  });
+
+  it('treats a gate reply that lacks the field and judges the message ignore as not written by a person', async () => {
+    const statusWakeRun = jest.fn(async () => ({ kind: 'skipped' }));
+    await runOnce({
+      gateReply: { workNeeded: false, category: 'ignore' },
+      statusWakeRun,
+    });
+
+    expect(statusWakeRun).toHaveBeenCalledWith(
+      expect.objectContaining({ personToUs: false }),
     );
   });
 

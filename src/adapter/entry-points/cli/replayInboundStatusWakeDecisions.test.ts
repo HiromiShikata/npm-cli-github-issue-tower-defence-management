@@ -53,6 +53,30 @@ describe('replayInboundStatusWakeDecisionLines', () => {
     ]);
   });
 
+  it('derives the model answer from the gate answer with the same rule as the wake', () => {
+    const withoutPersonToUs = (messageId: string, gate: unknown): string => {
+      const parsed: unknown = JSON.parse(line({ messageId }));
+      if (typeof parsed !== 'object' || parsed === null)
+        throw new Error('fixture line is not an object');
+      return JSON.stringify({ ...parsed, personToUs: undefined, gate });
+    };
+    const out = replayInboundStatusWakeDecisionLines(
+      [
+        withoutPersonToUs('ignored', { workNeeded: false, category: 'ignore' }),
+        withoutPersonToUs('needsWork', { workNeeded: true }),
+      ].join('\n'),
+      config,
+    ).map((text): unknown => JSON.parse(text));
+    expect(out).toEqual([
+      {
+        messageId: 'ignored',
+        decision: 'skip',
+        reason: 'notHumanCounterparty',
+      },
+      { messageId: 'needsWork', decision: 'wake', reason: null },
+    ]);
+  });
+
   it('skips blank lines and a status outside the target set', () => {
     const out = replayInboundStatusWakeDecisionLines(
       `\n${line({ messageId: 'd', status: 'In Tmux by human' })}\n\n`,

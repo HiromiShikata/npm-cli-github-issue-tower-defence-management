@@ -1,8 +1,5 @@
 import type { Project } from '../../../domain/entities/Project';
 import { InboundMessageStatusWakeUseCase } from '../../../domain/usecases/InboundMessageStatusWakeUseCase';
-import { RecentlyUpdatedAgentCommentWakeUseCase } from '../../../domain/usecases/RecentlyUpdatedAgentCommentWakeUseCase';
-import { GhCliRecentlyCommentedIssueUrlRepository } from '../../repositories/GhCliRecentlyCommentedIssueUrlRepository';
-import type { LocalCommandRunner as WakeLocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import fs from 'fs';
 import path from 'path';
 import YAML from 'yaml';
@@ -845,15 +842,12 @@ export const runIngestSlackInboundMessages = async (
   };
 };
 
-export const inboundWakeUseCasesOf = (params: {
+export const inboundStatusWakeUseCaseOf = (params: {
   projectUrl: string;
-  taskRepository: string;
   readTokenSource?: ReadTokenSource;
-  commandRunner: WakeLocalCommandRunner;
   ownerSenderIds: readonly string[];
   ownMailboxDomains: readonly string[];
-  allowedIssueAuthors: string[] | null;
-}) => {
+}): InboundMessageStatusWakeUseCase => {
   const repositories = inboundGithubRepositories(params.readTokenSource);
   let projectLoad: Promise<Project> | null = null;
   const projectOf = (): Promise<Project> => {
@@ -874,24 +868,10 @@ export const inboundWakeUseCasesOf = (params: {
     });
     return projectLoad;
   };
-  const recentComments = new GhCliRecentlyCommentedIssueUrlRepository(
-    params.commandRunner,
-    [params.taskRepository],
-  );
-  return {
-    statusWake: new InboundMessageStatusWakeUseCase({
-      issueRepository: repositories.issueRepository,
-      projectOf,
-      ownerSenderIds: params.ownerSenderIds,
-      ownMailboxDomains: params.ownMailboxDomains,
-    }),
-    agentCommentWake: new RecentlyUpdatedAgentCommentWakeUseCase({
-      listRecentlyCommentedIssueUrls:
-        recentComments.listRecentlyCommentedIssueUrls,
-      projectOf,
-      allowedIssueAuthors: params.allowedIssueAuthors,
-      issueRepository: repositories.issueRepository,
-      issueCommentRepository: repositories.issueCommentRepository,
-    }),
-  };
+  return new InboundMessageStatusWakeUseCase({
+    issueRepository: repositories.issueRepository,
+    projectOf,
+    ownerSenderIds: params.ownerSenderIds,
+    ownMailboxDomains: params.ownMailboxDomains,
+  });
 };

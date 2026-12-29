@@ -6,6 +6,7 @@ import {
   buildInboundWorkNeedGateSystemPrompt,
   buildInboundWorkNeedGateUserPrompt,
   parseInboundWorkNeedGateReply,
+  personToUsJudgementOf,
 } from './inboundWorkNeedGate';
 
 const expectedTemplate =
@@ -299,5 +300,61 @@ describe('parseInboundWorkNeedGateReply', () => {
     expect(result.ok).toBe(false);
     if (result.ok) throw new Error('expected an invalid gate reply');
     expect(typeof result.error).toBe('string');
+  });
+});
+
+describe('writtenByPerson in the gate reply', () => {
+  it('accepts a reply without the field and returns the judgement without it', () => {
+    expect(
+      parseInboundWorkNeedGateReply(
+        '{"workNeeded":true,"duty":"reply","reason":"Reason"}',
+      ),
+    ).toEqual({
+      ok: true,
+      judgement: { workNeeded: true, duty: 'reply', reason: 'Reason' },
+    });
+  });
+
+  it.each([true, false])('accepts %s', (value) => {
+    expect(
+      parseInboundWorkNeedGateReply(
+        `{"workNeeded":true,"writtenByPerson":${value},"duty":"reply","reason":"Reason"}`,
+      ),
+    ).toEqual({
+      ok: true,
+      judgement: {
+        workNeeded: true,
+        duty: 'reply',
+        reason: 'Reason',
+        writtenByPerson: value,
+      },
+    });
+  });
+
+  it('drops a non-boolean value', () => {
+    expect(
+      parseInboundWorkNeedGateReply(
+        '{"workNeeded":true,"writtenByPerson":"yes","duty":"reply","reason":"Reason"}',
+      ),
+    ).toEqual({
+      ok: true,
+      judgement: { workNeeded: true, duty: 'reply', reason: 'Reason' },
+    });
+  });
+
+  it('maps a missing answer to ignore to not written by a person', () => {
+    const parsed = parseInboundWorkNeedGateReply(
+      '{"workNeeded":false,"duty":"none","reason":"Reason","category":"ignore"}',
+    );
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(personToUsJudgementOf(parsed.judgement)).toBe(false);
+  });
+
+  it('keeps a missing answer as null when the message is not judged ignore', () => {
+    const parsed = parseInboundWorkNeedGateReply(
+      '{"workNeeded":true,"duty":"reply","reason":"Reason"}',
+    );
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(personToUsJudgementOf(parsed.judgement)).toBeNull();
   });
 });

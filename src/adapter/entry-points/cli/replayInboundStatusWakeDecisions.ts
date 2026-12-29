@@ -9,6 +9,7 @@ import {
   inboundStatusWakeDecisionOf,
   PersonToUsJudgement,
 } from '../../../domain/services/inboundMessage/inboundStatusWakeTrigger';
+import { personToUsJudgementOf } from '../../../domain/services/inboundMessage/inboundWorkNeedGate';
 
 export type InboundStatusWakeReplayLine = {
   message: InboundMessage;
@@ -83,13 +84,7 @@ const parseReplayLine = (text: string): InboundStatusWakeReplayLine => {
   const issueRecord = parsed.issue;
   if (!isRecord(messageRecord) || !isRecord(issueRecord))
     throw new Error('replay line needs message and issue objects');
-  const personToUsValue = parsed.personToUs;
-  if (
-    personToUsValue !== true &&
-    personToUsValue !== false &&
-    personToUsValue !== null
-  )
-    throw new Error('replay line: personToUs must be true, false or null');
+  const personToUsValue = personToUsOfReplayLine(parsed);
   const dependedValue = issueRecord.dependedIssueUrls;
   if (
     !Array.isArray(dependedValue) ||
@@ -222,3 +217,38 @@ export const replayInboundStatusWakeDecisionLines = (
         inboundStatusWakeDecisionOfReplayLine(parseReplayLine(text), config),
       ),
     );
+
+const personToUsOfReplayLine = (
+  parsed: Record<string, unknown>,
+): PersonToUsJudgement => {
+  const gate = parsed.gate;
+  if (gate !== undefined) {
+    if (!isRecord(gate) || typeof gate.workNeeded !== 'boolean')
+      throw new Error('replay line: gate needs a boolean workNeeded');
+    const categoryValue = gate.category;
+    if (
+      categoryValue !== undefined &&
+      categoryValue !== 'record' &&
+      categoryValue !== 'ignore'
+    )
+      throw new Error('replay line: gate.category must be record or ignore');
+    const category: 'record' | 'ignore' | undefined =
+      categoryValue === 'record' || categoryValue === 'ignore'
+        ? categoryValue
+        : undefined;
+    if (
+      gate.writtenByPerson !== undefined &&
+      typeof gate.writtenByPerson !== 'boolean'
+    )
+      throw new Error('replay line: gate.writtenByPerson must be a boolean');
+    return personToUsJudgementOf({
+      workNeeded: gate.workNeeded,
+      category,
+      writtenByPerson: optionalBoolean(gate, 'writtenByPerson'),
+    });
+  }
+  const personToUs = parsed.personToUs;
+  if (personToUs !== true && personToUs !== false && personToUs !== null)
+    throw new Error('replay line: personToUs must be true, false or null');
+  return personToUs;
+};
