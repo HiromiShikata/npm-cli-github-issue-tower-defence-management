@@ -609,6 +609,166 @@ describe('story option change groups', () => {
     ]);
   });
 
+  it('resolves and applies a press that arrives while a second grouped write runs', async () => {
+    const releases: Array<() => void> = [];
+    let writes = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writes += 1;
+      await new Promise<void>((resolve) => releases.push(resolve));
+      currentStories = cloneStories(stories);
+      return currentStories;
+    });
+
+    const first = post(port(), move('second-write-first', 'option-a', 'down'));
+    await waitFor(() => writes === 1);
+    const queued = await Promise.all([
+      post(port(), move('second-write-second', 'option-c', 'up')),
+      post(port(), move('second-write-third', 'option-d', 'up')),
+    ]);
+    expect(
+      queued.every((response) => response.body.state === 'in_progress'),
+    ).toBe(true);
+
+    releases[0]?.();
+    await first;
+    await waitFor(() => writes === 2);
+    const duringSecondWrite = post(
+      port(),
+      move('second-write-fourth', 'option-a', 'up'),
+    );
+    await waitFor(() => releases.length === 2);
+    expect((await duringSecondWrite).body.state).toBe('in_progress');
+
+    releases[1]?.();
+    await Promise.all([
+      waitForResult(port(), 'second-write-second'),
+      waitForResult(port(), 'second-write-third'),
+      waitForResult(port(), 'second-write-fourth'),
+    ]);
+    await waitFor(() => writes === 3);
+    expect(repository.updateStoryList.mock.calls[2]?.[1]).toEqual([
+      { id: 'option-b', name: 'Story B', color: 'GRAY', description: '' },
+      { id: 'option-c', name: 'Story C', color: 'GREEN', description: '' },
+      { id: 'option-a', name: 'Story A', color: 'BLUE', description: '' },
+      { id: 'option-d', name: 'Story D', color: 'RED', description: '' },
+    ]);
+    expect(currentStories.map((story) => story.id)).toEqual([
+      'option-b',
+      'option-c',
+      'option-a',
+      'option-d',
+    ]);
+  });
+
+  it('keeps later story operations within the running write plus one combined write', async () => {
+    const releases: Array<() => void> = [];
+    let writes = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writes += 1;
+      await new Promise<void>((resolve) => releases.push(resolve));
+      currentStories = stories.map((story, index) => ({
+        ...story,
+        id: story.id ?? `new-option-${index}`,
+      }));
+      return currentStories;
+    });
+
+    const first = post(port(), move('fifo-first-move', 'option-a', 'down'));
+    await waitFor(() => writes === 1);
+    const queued = await Promise.all([
+      post(port(), move('fifo-second-move', 'option-c', 'up')),
+      post(
+        port(),
+        {
+          pjcode: 'demo',
+          storyName: 'Added story',
+          color: 'RED',
+          actionId: 'fifo-add',
+          acceptsInProgress: true,
+        },
+        '/api/addstory',
+      ),
+      post(
+        port(),
+        {
+          pjcode: 'demo',
+          storyOptionId: 'option-d',
+          newName: 'Renamed story',
+          actionId: 'fifo-rename',
+          acceptsInProgress: true,
+        },
+        '/api/renamestory',
+      ),
+      post(
+        port(),
+        {
+          pjcode: 'demo',
+          storyOptionId: 'option-b',
+          actionId: 'fifo-delete',
+          acceptsInProgress: true,
+        },
+        '/api/deletestory',
+      ),
+    ]);
+    expect(
+      queued.every((response) => response.body.state === 'in_progress'),
+    ).toBe(true);
+
+    releases[0]?.();
+    await first;
+    await waitFor(() => writes === 2);
+    const lastMove = post(port(), move('fifo-last-move', 'option-a', 'down'));
+    await waitFor(() => releases.length === 2);
+    expect((await lastMove).body.state).toBe('in_progress');
+    releases[1]?.();
+
+    const results = await Promise.all(
+      [
+        'fifo-second-move',
+        'fifo-add',
+        'fifo-rename',
+        'fifo-delete',
+        'fifo-last-move',
+      ].map((actionId) => waitForResult(port(), actionId)),
+    );
+    expect(results.map((response) => response.body.state)).toEqual([
+      'completed',
+      'completed',
+      'completed',
+      'completed',
+      'completed',
+    ]);
+    await waitFor(() => writes === 3);
+    expect(writes).toBe(3);
+    expect(repository.updateStoryList.mock.calls[1]?.[1]).toEqual([
+      { id: 'option-c', name: 'Story C', color: 'GREEN', description: '' },
+      { id: 'option-a', name: 'Story A', color: 'BLUE', description: '' },
+      {
+        id: 'option-d',
+        name: 'Renamed story',
+        color: 'RED',
+        description: '',
+      },
+      { id: null, name: 'Added story', color: 'RED', description: '' },
+    ]);
+    expect(repository.updateStoryList.mock.calls[2]?.[1]).toEqual([
+      { id: 'option-c', name: 'Story C', color: 'GREEN', description: '' },
+      {
+        id: 'option-d',
+        name: 'Renamed story',
+        color: 'RED',
+        description: '',
+      },
+      { id: 'option-a', name: 'Story A', color: 'BLUE', description: '' },
+      {
+        id: 'new-option-3',
+        name: 'Added story',
+        color: 'RED',
+        description: '',
+      },
+    ]);
+  });
+
   it('does not close or clear a deleted story until its combined write succeeds', async () => {
     let releaseFirst: (() => void) | undefined;
     let writes = 0;
