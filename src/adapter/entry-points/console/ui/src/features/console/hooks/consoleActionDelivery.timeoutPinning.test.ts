@@ -48,19 +48,25 @@ const settle = async (): Promise<void> => {
   for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
 };
 
-const waitForTriageSends = async (
-  triageBodies: unknown[],
+// A send attempt owns one AbortSignal. A hedged re-send of the same attempt
+// reuses that signal, so the number of distinct signals is the number of
+// attempts, and the number of POSTs is the attempts plus their hedges.
+const attemptCount = (triageSignals: unknown[]): number =>
+  new Set(triageSignals).size;
+
+const waitForTriageAttempts = async (
+  triageSignals: unknown[],
   expectedCount: number,
 ): Promise<void> => {
   for (
     let turn = 0;
-    turn < 20 && triageBodies.length < expectedCount;
+    turn < 20 && attemptCount(triageSignals) < expectedCount;
     turn += 1
   ) {
     await settle();
     await new Promise<void>((resolve) => realSetImmediate(resolve));
   }
-  expect(triageBodies).toHaveLength(expectedCount);
+  expect(attemptCount(triageSignals)).toBe(expectedCount);
 };
 
 describe('console action timeout pinning', () => {
@@ -78,9 +84,11 @@ describe('console action timeout pinning', () => {
 
   it('marks the persisted action failed with the unanswered reason after the configured timed-out sends when every status is unknown', async () => {
     const triageBodies: unknown[] = [];
+    const triageSignals: unknown[] = [];
     global.fetch = jest.fn((url: string, init?: RequestInit) => {
       if (url === '/api/triage') {
         triageBodies.push(JSON.parse(String(init?.body)));
+        triageSignals.push(init?.signal);
         return new Promise((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () =>
             reject(new DOMException('aborted', 'AbortError')),
@@ -96,7 +104,7 @@ describe('console action timeout pinning', () => {
     const queuedAction = action('action-unknown');
     await persistConsoleActionAndWait(queuedAction);
     const delivery = flushPersistedConsoleActions();
-    await waitForTriageSends(triageBodies, 1);
+    await waitForTriageAttempts(triageSignals, 1);
     for (
       let attempt = 0;
       attempt < SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE;
@@ -104,14 +112,16 @@ describe('console action timeout pinning', () => {
     ) {
       jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
       if (attempt + 1 < SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE) {
-        await waitForTriageSends(triageBodies, attempt + 2);
+        await waitForTriageAttempts(triageSignals, attempt + 2);
       } else {
         await settle();
       }
     }
 
     await expect(delivery).resolves.toBe('drained');
-    expect(triageBodies).toHaveLength(SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE);
+    expect(attemptCount(triageSignals)).toBe(
+      SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE,
+    );
     expect(
       triageBodies.map((body) => (body as { actionId: string }).actionId),
     ).toEqual(triageBodies.map(() => queuedAction.id));

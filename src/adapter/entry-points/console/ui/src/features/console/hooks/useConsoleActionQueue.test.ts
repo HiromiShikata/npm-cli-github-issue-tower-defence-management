@@ -2918,8 +2918,10 @@ describe('useConsoleActionQueue waiting submits', () => {
 
   it('does not count or relabel an action pressed while the reconnect drain is still sending as back-online progress', async () => {
     let consoleReachable = false;
-    let holdFirstDelivery = true;
     let releaseFlushedFirst: (() => void) | undefined;
+    const firstDeliveryReleased = new Promise<void>((resolve) => {
+      releaseFlushedFirst = resolve;
+    });
     const delivered: string[] = [];
     global.fetch = jest.fn(async (url: string) => {
       if (url === '/api/connectivity') {
@@ -2927,13 +2929,11 @@ describe('useConsoleActionQueue waiting submits', () => {
         return { ok: true, status: 200, json: async () => ({}) };
       }
       if (!consoleReachable) throw new TypeError('Failed to fetch');
-      delivered.push(url);
-      if (url === '/api/first' && holdFirstDelivery) {
-        holdFirstDelivery = false;
-        await new Promise<void>((resolve) => {
-          releaseFlushedFirst = resolve;
-        });
-      }
+      // A held send is hedged after two seconds with the same actionId, so the
+      // same URL can arrive twice; the server runs one execution per action.
+      // Both the held send and its hedge stay unanswered until the release.
+      if (!delivered.includes(url)) delivered.push(url);
+      if (url === '/api/first') await firstDeliveryReleased;
       return { ok: true, status: 200, json: async () => ({}) };
     }) as unknown as typeof fetch;
     const { result } = renderHook(() => useConsoleActionQueue());

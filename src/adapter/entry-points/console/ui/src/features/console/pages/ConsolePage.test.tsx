@@ -17105,10 +17105,21 @@ describe('ConsolePage story task row story pulldown', () => {
     return fetchMock;
   };
 
-  const allPostCount = (fetchMock: jest.Mock): number =>
-    fetchMock.mock.calls.filter(
-      ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
-    ).length;
+  // Counts executions, not requests: a hedged re-send carries the same actionId
+  // and the server runs one execution for it.
+  const allPostCount = (fetchMock: jest.Mock): number => {
+    const executions = new Set<string>();
+    fetchMock.mock.calls.forEach(([, init], index) => {
+      const request = init as RequestInit | undefined;
+      if (request?.method !== 'POST') return;
+      const actionId =
+        typeof request.body === 'string'
+          ? (JSON.parse(request.body) as { actionId?: unknown }).actionId
+          : undefined;
+      executions.add(typeof actionId === 'string' ? actionId : `request-${index}`);
+    });
+    return executions.size;
+  };
 
   const postedTriageBodies = (fetchMock: jest.Mock): unknown[] =>
     fetchMock.mock.calls
@@ -17619,12 +17630,26 @@ describe('ConsolePage story task row story pulldown', () => {
     'moves both in-flight tasks of one story group to the target group and updates both counts when $name',
     async ({ resolutionOrder }) => {
       const resolvers: Array<() => void> = [];
-      const respondWhenResolved: TriageResponder = () =>
-        new Promise((resolve) => {
+      const responseByActionId = new Map<string, Promise<unknown>>();
+      // A hedged re-send carries the same actionId and waits for the same answer.
+      const respondWhenResolved: TriageResponder = (_url, init) => {
+        const actionId = (
+          JSON.parse(String(init.body)) as { actionId?: unknown }
+        ).actionId;
+        const sameExecution =
+          typeof actionId === 'string'
+            ? responseByActionId.get(actionId)
+            : undefined;
+        if (sameExecution !== undefined) return sameExecution;
+        const response = new Promise((resolve) => {
           resolvers.push(() =>
             resolve({ ok: true, status: 200, json: async () => ({}) }),
           );
         });
+        if (typeof actionId === 'string')
+          responseByActionId.set(actionId, response);
+        return response;
+      };
       const fetchMock = installFetchWithPayload(
         concurrentMovePayload(),
         respondWhenResolved,

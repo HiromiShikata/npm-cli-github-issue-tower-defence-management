@@ -72,7 +72,8 @@ const setup = (): {
   renderStories: () => Promise<ReturnType<typeof render>>;
 } => {
   const postResponses: DeferredResponse[] = [];
-  let serverStoryNames = [...storyNames];
+  const responseByActionId = new Map<string, Promise<Response>>();
+  const serverStoryNames = [...storyNames];
   const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
     const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
     if (listMatch !== null) {
@@ -97,7 +98,12 @@ const setup = (): {
         string,
         unknown
       >;
-      return new Promise<Response>((resolve, reject) => {
+      const actionId =
+        typeof requestBody.actionId === 'string' ? requestBody.actionId : null;
+      const sameExecution =
+        actionId === null ? undefined : responseByActionId.get(actionId);
+      if (sameExecution !== undefined) return sameExecution;
+      const response = new Promise<Response>((resolve, reject) => {
         postResponses.push({
           resolve,
           reject,
@@ -130,6 +136,8 @@ const setup = (): {
           },
         });
       });
+      if (actionId !== null) responseByActionId.set(actionId, response);
+      return response;
     }
     return { ok: true, status: 200, json: async () => ({}) } as Response;
   });
@@ -228,13 +236,11 @@ const rename = (container: HTMLElement, from: string, to: string): void => {
   fireEvent.click(within(dialog).getByRole('button', { name: 'Rename' }));
 };
 
-const postCount = (fetchMock: jest.Mock): number =>
-  fetchMock.mock.calls.filter(
-    ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
-  ).length;
-
-const postRequestBodies = (fetchMock: jest.Mock): Record<string, unknown>[] =>
-  fetchMock.mock.calls
+// One execution per action: a hedged re-send carries the same actionId and is
+// answered by the same execution, so only the first POST for an id counts.
+const postExecutionBodies = (fetchMock: jest.Mock): Record<string, unknown>[] => {
+  const seenActionIds = new Set<string>();
+  return fetchMock.mock.calls
     .filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')
     .map(
       ([, init]) =>
@@ -242,7 +248,20 @@ const postRequestBodies = (fetchMock: jest.Mock): Record<string, unknown>[] =>
           string,
           unknown
         >,
-    );
+    )
+    .filter((body) => {
+      if (typeof body.actionId !== 'string') return true;
+      if (seenActionIds.has(body.actionId)) return false;
+      seenActionIds.add(body.actionId);
+      return true;
+    });
+};
+
+const postCount = (fetchMock: jest.Mock): number =>
+  postExecutionBodies(fetchMock).length;
+
+const postRequestBodies = (fetchMock: jest.Mock): Record<string, unknown>[] =>
+  postExecutionBodies(fetchMock);
 
 const settlePersistence = async (): Promise<void> => {
   for (let round = 0; round < 10; round += 1) {
