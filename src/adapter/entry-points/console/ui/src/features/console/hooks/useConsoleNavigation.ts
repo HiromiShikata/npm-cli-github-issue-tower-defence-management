@@ -49,7 +49,6 @@ export const useConsoleNavigation = (
   counts: Record<ConsoleTabName, number>,
   loadedTabs: Set<ConsoleTabName> = new Set(),
   snapshotCounts?: Record<ConsoleTabName, number>,
-  timerMode = false,
 ): ConsoleNavigation => {
   const readState = useCallback((): {
     activeTab: ConsoleTabName;
@@ -136,14 +135,12 @@ export const useConsoleNavigation = (
       if (!loadedTabs.has(requestedTab)) {
         return;
       }
-      if (!timerMode) {
-        setState((current) =>
-          current.activeTab === requestedTab
-            ? current
-            : { ...current, activeTab: requestedTab },
-        );
-        return;
-      }
+      setState((current) =>
+        current.activeTab === requestedTab
+          ? current
+          : { ...current, activeTab: requestedTab },
+      );
+      return;
     }
     const fallbackTab = resolveDefaultActiveTab(counts);
     if (hasData && pjcodeRef.current !== null) {
@@ -158,7 +155,7 @@ export const useConsoleNavigation = (
         ? current
         : { ...current, activeTab: fallbackTab },
     );
-  }, [counts, loadedTabs, snapshotCounts, timerMode]);
+  }, [counts, loadedTabs, snapshotCounts]);
 
   const tabHref = useCallback(
     (tab: ConsoleTabName): string =>
