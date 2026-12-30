@@ -565,7 +565,7 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
         firstComments: [agentReport()],
         freshComments: [agentReport(), agentSendBack()],
         expectedStatusIds: [],
-        expectedPatchCount: 0,
+        expectedPatchCount: 1,
       },
       {
         ...route,
@@ -608,25 +608,6 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
     }
   });
 
-  it('keeps the starting Awaiting Workspace status and patches the console after a send-back', async () => {
-    const patchIssueTabTransition = useCaseWithConsoleTabs();
-    mockIssueRepository.get.mockResolvedValue(
-      createMockIssue({ status: 'Awaiting Workspace' }),
-    );
-    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
-      agentReport(),
-      agentSendBack(),
-    ]);
-
-    await runFinish();
-
-    expect(writtenStatusIds()).toEqual([]);
-    expect(patchIssueTabTransition).toHaveBeenCalledTimes(1);
-    expect(patchIssueTabTransition.mock.calls[0][0].status).toBe(
-      'Awaiting Workspace',
-    );
-  });
-
   it('patches Awaiting Workspace when the fresh Status changes during a send-back', async () => {
     const patchIssueTabTransition = useCaseWithConsoleTabs();
     mockIssueRepository.get
@@ -641,8 +622,10 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
 
     expect(writtenStatusIds()).toEqual([]);
     expect(patchIssueTabTransition).toHaveBeenCalledTimes(1);
-    expect(patchIssueTabTransition.mock.calls[0][0].status).toBe(
-      'Awaiting Workspace',
+    expect(patchIssueTabTransition).toHaveBeenCalledWith(
+      expect.objectContaining({
+        item: expect.objectContaining({ status: 'Awaiting Workspace' }),
+      }),
     );
   });
 

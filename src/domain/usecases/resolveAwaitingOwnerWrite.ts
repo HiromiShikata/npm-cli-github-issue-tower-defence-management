@@ -9,10 +9,12 @@ import {
 } from './isTdpmNotificationCommentBody';
 import { isAgentReportBody } from './isAgentReportBody';
 import { isEmptyElapsedTimeCommentBody } from './consoleElapsedTimeComment';
+import { AWAITING_WORKSPACE_STATUS_NAME } from '../entities/WorkflowStatus';
 
 export type AwaitingOwnerWriteDecision =
   | 'writeAwaitingOwner'
   | 'keepAwaitingWorkspace'
+  | 'keepAwaitingWorkspaceAfterStatusChanged'
   | 'writeNothingBecauseStatusChanged';
 
 type ResolveAwaitingOwnerWriteRepositories = {
@@ -53,8 +55,13 @@ export const resolveAwaitingOwnerWrite = async ({
   const freshComments =
     await repositories.issueCommentRepository.getCommentsFromIssue(issue);
   const freshIssue = await repositories.issueRepository.get(issue.url, project);
-  if (freshIssue === null || freshIssue.status !== statusAtRunStart) {
+  if (freshIssue === null) {
     return 'writeNothingBecauseStatusChanged';
+  }
+  if (freshIssue.status !== statusAtRunStart) {
+    return freshIssue.status === AWAITING_WORKSPACE_STATUS_NAME
+      ? 'keepAwaitingWorkspaceAfterStatusChanged'
+      : 'writeNothingBecauseStatusChanged';
   }
 
   const anchor = decisionReport?.createdAt ?? null;

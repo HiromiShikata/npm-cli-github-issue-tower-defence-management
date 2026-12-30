@@ -1372,11 +1372,17 @@ export class NotifyFinishedIssuePreparationUseCase {
       isTrustedAuthor,
       decisionReport,
     });
+    if (decision === 'keepAwaitingWorkspaceAfterStatusChanged') {
+      issue.status = AWAITING_WORKSPACE_STATUS_NAME;
+      await this.patchConsoleTab(issue);
+      return false;
+    }
     if (decision === 'writeNothingBecauseStatusChanged') {
       return false;
     }
     if (decision === 'keepAwaitingWorkspace') {
       if (issue.status === AWAITING_WORKSPACE_STATUS_NAME) {
+        await this.patchConsoleTab(issue);
         return false;
       }
       issue.status = AWAITING_WORKSPACE_STATUS_NAME;

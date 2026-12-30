@@ -490,7 +490,10 @@ export class RevertOrphanedPreparationUseCase {
       isTrustedAuthor,
       decisionReport,
     });
-    if (decision === 'writeNothingBecauseStatusChanged') {
+    if (
+      decision === 'writeNothingBecauseStatusChanged' ||
+      decision === 'keepAwaitingWorkspaceAfterStatusChanged'
+    ) {
       return;
     }
     if (decision === 'keepAwaitingWorkspace') {
