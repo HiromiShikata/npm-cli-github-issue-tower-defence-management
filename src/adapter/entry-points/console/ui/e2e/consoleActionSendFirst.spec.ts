@@ -354,6 +354,10 @@ test('keeps a pressed action hidden after reopening the page while its first sen
   });
   try {
     const requests: Array<{ actionId: string; receivedAt: number }> = [];
+    let releaseSecondSend: () => void = () => undefined;
+    const secondSendReleased = new Promise<void>((resolve) => {
+      releaseSecondSend = resolve;
+    });
     await page.route(/\/api\/(comment|triage)\b/, async (route) => {
       await (route.request().method() === 'POST'
         ? (async () => {
@@ -362,7 +366,7 @@ test('keeps a pressed action hidden after reopening the page while its first sen
             requests.push({ actionId: body.actionId, receivedAt: Date.now() });
             await (requestNumber === 0
               ? new Promise<void>(() => {})
-              : route.continue());
+              : secondSendReleased.then(() => route.continue()));
           })()
         : route.continue());
     });
@@ -373,6 +377,7 @@ test('keeps a pressed action hidden after reopening the page while its first sen
       .click();
     await page.waitForTimeout(UNDO_WINDOW_SECONDS * 1_000);
     await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(1);
+    await expect.poll(() => requests.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
 
     await page.goto(harness.appUrl);
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -380,6 +385,7 @@ test('keeps a pressed action hidden after reopening the page while its first sen
     await expect(
       page.locator('.console-item-row', { hasText: ITEM_TITLE }),
     ).toHaveCount(0);
+    releaseSecondSend();
     await expect
       .poll(
         () =>
