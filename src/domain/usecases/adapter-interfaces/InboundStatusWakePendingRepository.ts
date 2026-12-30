@@ -6,6 +6,8 @@ export type InboundStatusWakePendingRecord = {
   message: InboundMessage;
   personToUs: PersonToUsJudgement;
   commentedAtIso: string;
+  askCount: number;
+  notBeforeIso: string | null;
 };
 
 export interface InboundStatusWakePendingRepository {

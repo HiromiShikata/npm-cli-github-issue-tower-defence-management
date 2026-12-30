@@ -17,6 +17,8 @@ const isPendingRecord = (
   isRecord(value) &&
   typeof value.issueUrl === 'string' &&
   typeof value.commentedAtIso === 'string' &&
+  typeof value.askCount === 'number' &&
+  (value.notBeforeIso === null || typeof value.notBeforeIso === 'string') &&
   (value.personToUs === null || typeof value.personToUs === 'boolean') &&
   isRecord(value.message) &&
   typeof value.message.messageId === 'string';

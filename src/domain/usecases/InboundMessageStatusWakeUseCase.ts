@@ -22,7 +22,7 @@ export type InboundMessageStatusWakeResult =
       kind: 'skipped';
       reason: InboundStatusWakeSkipReason | 'issueNotFound' | 'alreadyWoken';
     }
-  | { kind: 'pending' }
+  | { kind: 'pending'; notBeforeMs?: number }
   | { kind: 'unanswered' };
 
 type PendingMove = {
@@ -30,12 +30,22 @@ type PendingMove = {
   message: InboundMessage;
   personToUs: PersonToUsJudgement;
   commentedAt: Date;
+  askCount: number;
+  notBeforeMs: number | null;
 };
 
-export const UNANSWERED_EXPIRY_MILLISECONDS = 24 * 60 * 60 * 1000;
+const MINUTE_MILLISECONDS = 60 * 1000;
+
+export const UNANSWERED_EXPIRY_MILLISECONDS = 24 * 60 * MINUTE_MILLISECONDS;
+
+export const unansweredAskDelayMilliseconds = (askCount: number): number =>
+  Math.min(60, 2 ** askCount) * MINUTE_MILLISECONDS;
 
 const pendingKeyOf = (issueUrl: string, messageId: string): string =>
   `${issueUrl}\n${messageId}`;
+
+const recordKeyOf = (record: InboundStatusWakePendingRecord): string =>
+  pendingKeyOf(record.issueUrl, record.message.messageId);
 
 export class InboundMessageStatusWakeUseCase {
   private readonly pendingMoves = new Map<string, PendingMove>();
@@ -61,6 +71,8 @@ export class InboundMessageStatusWakeUseCase {
     },
   ) {}
 
+  private now = (): number => (this.dependencies.nowMs ?? Date.now)();
+
   run = async (params: {
     issueUrl: string;
     message: InboundMessage;
@@ -69,8 +81,21 @@ export class InboundMessageStatusWakeUseCase {
   }): Promise<InboundMessageStatusWakeResult> => {
     const result = await this.attempt(params);
     const key = pendingKeyOf(params.issueUrl, params.message.messageId);
-    if (result.kind === 'pending' || result.kind === 'unanswered') {
-      this.pendingMoves.set(key, params);
+    if (result.kind === 'unanswered') {
+      this.pendingMoves.set(key, {
+        ...params,
+        askCount: 0,
+        notBeforeMs: this.now() + unansweredAskDelayMilliseconds(0),
+      });
+      await this.persistPending([]);
+      return result;
+    }
+    if (result.kind === 'pending') {
+      this.pendingMoves.set(key, {
+        ...params,
+        askCount: 0,
+        notBeforeMs: result.notBeforeMs ?? null,
+      });
       await this.persistPending([]);
       return result;
     }
@@ -84,7 +109,7 @@ export class InboundMessageStatusWakeUseCase {
   retryPending = async (): Promise<void> => {
     await this.loadPending();
     const resolved: string[] = [];
-    const now = (this.dependencies.nowMs ?? Date.now)();
+    const now = this.now();
     for (const pending of [...this.pendingMoves.values()]) {
       const key = pendingKeyOf(pending.issueUrl, pending.message.messageId);
       let current = pending;
@@ -103,13 +128,30 @@ export class InboundMessageStatusWakeUseCase {
           resolved.push(key);
           continue;
         }
+        if (current.notBeforeMs !== null && now < current.notBeforeMs) continue;
         const answer = await this.askSafely(current.message);
-        if (answer === null) continue;
-        current = { ...current, personToUs: answer };
+        if (answer === null) {
+          const askCount = current.askCount + 1;
+          this.pendingMoves.set(key, {
+            ...current,
+            askCount,
+            notBeforeMs: now + unansweredAskDelayMilliseconds(askCount),
+          });
+          continue;
+        }
+        current = { ...current, personToUs: answer, notBeforeMs: null };
         this.pendingMoves.set(key, current);
+      } else if (current.notBeforeMs !== null && now < current.notBeforeMs) {
+        continue;
       }
       const result = await this.attempt(current);
-      if (result.kind !== 'pending' && result.kind !== 'unanswered') {
+      if (result.kind === 'pending' || result.kind === 'unanswered') {
+        this.pendingMoves.set(key, {
+          ...current,
+          notBeforeMs:
+            result.kind === 'pending' ? (result.notBeforeMs ?? null) : null,
+        });
+      } else {
         this.pendingMoves.delete(key);
         resolved.push(key);
       }
@@ -136,13 +178,18 @@ export class InboundMessageStatusWakeUseCase {
     const repository = this.dependencies.pendingRepository;
     if (repository === undefined) return;
     for (const record of await repository.load()) {
-      const key = pendingKeyOf(record.issueUrl, record.message.messageId);
+      const key = recordKeyOf(record);
       if (this.pendingMoves.has(key)) continue;
       this.pendingMoves.set(key, {
         issueUrl: record.issueUrl,
         message: record.message,
         personToUs: record.personToUs,
         commentedAt: new Date(record.commentedAtIso),
+        askCount: record.askCount,
+        notBeforeMs:
+          record.notBeforeIso === null
+            ? null
+            : new Date(record.notBeforeIso).getTime(),
       });
     }
   };
@@ -154,8 +201,6 @@ export class InboundMessageStatusWakeUseCase {
     if (repository === undefined) return;
     const owned = [...this.pendingMoves.entries()];
     const ownedKeys = new Set(owned.map(([key]) => key));
-    const recordKeyOf = (record: InboundStatusWakePendingRecord): string =>
-      pendingKeyOf(record.issueUrl, record.message.messageId);
     try {
       await repository.update((stored) => [
         ...stored.filter((record) => {
@@ -167,6 +212,11 @@ export class InboundMessageStatusWakeUseCase {
           message: pending.message,
           personToUs: pending.personToUs,
           commentedAtIso: pending.commentedAt.toISOString(),
+          askCount: pending.askCount,
+          notBeforeIso:
+            pending.notBeforeMs === null
+              ? null
+              : new Date(pending.notBeforeMs).toISOString(),
         })),
       ]);
     } catch (error) {
@@ -177,7 +227,10 @@ export class InboundMessageStatusWakeUseCase {
   };
 
   private attempt = async (
-    params: PendingMove,
+    params: Pick<
+      PendingMove,
+      'issueUrl' | 'message' | 'personToUs' | 'commentedAt'
+    >,
   ): Promise<InboundMessageStatusWakeResult> => {
     try {
       return await this.moveIfQualifies(params);
@@ -190,7 +243,10 @@ export class InboundMessageStatusWakeUseCase {
   };
 
   private moveIfQualifies = async (
-    params: PendingMove,
+    params: Pick<
+      PendingMove,
+      'issueUrl' | 'message' | 'personToUs' | 'commentedAt'
+    >,
   ): Promise<InboundMessageStatusWakeResult> => {
     const { issueRepository, ownerSenderIds, ownMailboxDomains } =
       this.dependencies;
@@ -231,7 +287,7 @@ export class InboundMessageStatusWakeUseCase {
       if (decision.reason === 'statusEnteredAfterComment' && wakeLog) {
         const claim = await wakeLog.claimWake({
           ...wakeClaimKey,
-          atMs: (this.dependencies.nowMs ?? Date.now)(),
+          atMs: this.now(),
         });
         if (claim.kind === 'alreadyClaimed')
           return { kind: 'skipped', reason: 'alreadyWoken' };
@@ -251,11 +307,12 @@ export class InboundMessageStatusWakeUseCase {
     if (wakeLog) {
       const claim = await wakeLog.claimWake({
         ...wakeClaimKey,
-        atMs: (this.dependencies.nowMs ?? Date.now)(),
+        atMs: this.now(),
       });
       if (claim.kind === 'alreadyClaimed')
         return { kind: 'skipped', reason: 'alreadyWoken' };
-      if (claim.kind === 'rateLimited') return { kind: 'pending' };
+      if (claim.kind === 'rateLimited')
+        return { kind: 'pending', notBeforeMs: claim.retryAtMs };
       wakeClaimed = true;
     }
     try {

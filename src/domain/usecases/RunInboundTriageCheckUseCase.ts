@@ -195,7 +195,7 @@ export class RunInboundTriageCheckUseCase {
         run(params: {
           issueUrl: string;
           message: InboundMessage;
-          personToUs: boolean;
+          personToUs: boolean | null;
           commentedAt: Date;
         }): Promise<unknown>;
         retryPending?(): Promise<void>;
@@ -227,7 +227,7 @@ export class RunInboundTriageCheckUseCase {
       await statusWake.run({
         issueUrl,
         message,
-        personToUs: writtenByPerson ?? false,
+        personToUs: writtenByPerson ?? null,
         commentedAt: new Date(),
       });
     } catch (error) {

@@ -548,7 +548,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
         personToUs: true,
         commentedAt: COMMENTED_AT,
       }),
-    ).toEqual({ kind: 'pending' });
+    ).toEqual({ kind: 'pending', notBeforeMs: 4_600_001 });
     expect(fake.updateStatus).toHaveBeenCalledTimes(2);
   });
 
@@ -579,7 +579,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
         personToUs: true,
         commentedAt: COMMENTED_AT,
       }),
-    ).toEqual({ kind: 'pending' });
+    ).toEqual({ kind: 'pending', notBeforeMs: 4_600_001 });
   });
 
   test('wakes a stopped counterparty message after the window passes', async () => {
@@ -607,13 +607,50 @@ describe('InboundMessageStatusWakeUseCase', () => {
         personToUs: true,
         commentedAt: COMMENTED_AT,
       }),
-    ).toEqual({ kind: 'pending' });
+    ).toEqual({ kind: 'pending', notBeforeMs: 4_600_001 });
     nowMs = 1_000_000 + AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS + 1;
     fake.issue = issueOf();
     await useCase.retryPending();
     expect(fake.updateStatus).toHaveBeenCalledTimes(3);
     await useCase.retryPending();
     expect(fake.updateStatus).toHaveBeenCalledTimes(3);
+  });
+
+  test('does not read the issue again before the rate-limit retry time', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const wakeLog = fakeAgentCommentWakeLogRepositoryOf();
+    let nowMs = 1_000_000;
+    const useCase = useCaseOf(fake, wakeLog, () => nowMs);
+    for (const messageId of ['message-1', 'message-2']) {
+      fake.issue = issueOf();
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message: messageOf({ messageId }),
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      });
+      nowMs += 1;
+    }
+    fake.issue = issueOf();
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message: messageOf({ messageId: 'message-3' }),
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'pending', notBeforeMs: 4_600_001 });
+    const readsBeforeRetry = fake.getIssueByUrl.mock.calls.length;
+    nowMs = 4_600_000;
+    fake.issue = issueOf();
+    await useCase.retryPending();
+    expect(fake.getIssueByUrl).toHaveBeenCalledTimes(readsBeforeRetry);
+    expect(fake.updateStatus).toHaveBeenCalledTimes(2);
+    nowMs = 4_600_001;
+    await useCase.retryPending();
+    expect(fake.getIssueByUrl.mock.calls.length).toBeGreaterThan(
+      readsBeforeRetry,
+    );
   });
 
   test('releases the claim when the Status write fails', async () => {
@@ -715,6 +752,8 @@ describe('InboundMessageStatusWakeUseCase pending store', () => {
       message: messageOf({ messageId: 'other-message' }),
       personToUs: true,
       commentedAtIso: COMMENTED_AT.toISOString(),
+      askCount: 0,
+      notBeforeIso: null,
     };
     const saved: InboundStatusWakePendingRecord[] = [otherRecord];
     const pendingRepository: InboundStatusWakePendingRepository = {
@@ -757,7 +796,7 @@ describe('InboundMessageStatusWakeUseCase unanswered messages', () => {
     fake: FakeIssueRepository,
     store: ReturnType<typeof storeOf>,
     askWrittenByPerson: (message: InboundMessage) => Promise<boolean | null>,
-    nowMs?: () => number,
+    clock: { nowMs: number } = { nowMs: COMMENTED_AT.getTime() + 60_000 },
   ) =>
     new InboundMessageStatusWakeUseCase({
       issueRepository: fake,
@@ -766,7 +805,7 @@ describe('InboundMessageStatusWakeUseCase unanswered messages', () => {
       ownMailboxDomains: [FLEET_DOMAIN],
       pendingRepository: store.repository,
       askWrittenByPerson,
-      nowMs: nowMs ?? (() => COMMENTED_AT.getTime() + 60_000),
+      nowMs: () => clock.nowMs,
     });
 
   test('does not move an automatic notice that has no model answer', async () => {
@@ -791,7 +830,8 @@ describe('InboundMessageStatusWakeUseCase unanswered messages', () => {
   test('moves a person message once a later answer says a person wrote it', async () => {
     const fake = fakeIssueRepositoryOf(issueOf());
     const store = storeOf();
-    const useCase = unansweredUseCaseOf(fake, store, async () => true);
+    const clock = { nowMs: COMMENTED_AT.getTime() + 60_000 };
+    const useCase = unansweredUseCaseOf(fake, store, async () => true, clock);
     expect(
       await useCase.run({
         issueUrl: ISSUE_URL,
@@ -802,6 +842,7 @@ describe('InboundMessageStatusWakeUseCase unanswered messages', () => {
     ).toEqual({ kind: 'unanswered' });
     expect(store.saved.map((record) => record.personToUs)).toEqual([null]);
     expect(fake.updateStatus).not.toHaveBeenCalled();
+    clock.nowMs += 60 * 60 * 1000;
     await useCase.retryPending();
     expect(fake.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
     expect(store.saved).toEqual([]);
@@ -810,13 +851,15 @@ describe('InboundMessageStatusWakeUseCase unanswered messages', () => {
   test('drops an unanswered message without moving the item when a later answer says no person wrote it', async () => {
     const fake = fakeIssueRepositoryOf(issueOf());
     const store = storeOf();
-    const useCase = unansweredUseCaseOf(fake, store, async () => false);
+    const clock = { nowMs: COMMENTED_AT.getTime() + 60_000 };
+    const useCase = unansweredUseCaseOf(fake, store, async () => false, clock);
     await useCase.run({
       issueUrl: ISSUE_URL,
       message: messageOf(),
       personToUs: null,
       commentedAt: COMMENTED_AT,
     });
+    clock.nowMs += 60 * 60 * 1000;
     await useCase.retryPending();
     expect(fake.updateStatus).not.toHaveBeenCalled();
     expect(store.saved).toEqual([]);
@@ -851,12 +894,9 @@ describe('InboundMessageStatusWakeUseCase unanswered messages', () => {
       .mockImplementation(() => undefined);
     const fake = fakeIssueRepositoryOf(issueOf());
     const store = storeOf();
-    const useCase = unansweredUseCaseOf(
-      fake,
-      store,
-      async () => null,
-      () => COMMENTED_AT.getTime() + UNANSWERED_EXPIRY_MILLISECONDS,
-    );
+    const useCase = unansweredUseCaseOf(fake, store, async () => null, {
+      nowMs: COMMENTED_AT.getTime() + UNANSWERED_EXPIRY_MILLISECONDS,
+    });
     await useCase.run({
       issueUrl: ISSUE_URL,
       message: messageOf({ messageId: 'message-1' }),
@@ -881,23 +921,80 @@ describe('InboundMessageStatusWakeUseCase unanswered messages', () => {
       .fn<Promise<boolean | null>, [InboundMessage]>()
       .mockRejectedValueOnce(new Error('rate limited'))
       .mockResolvedValueOnce(true);
-    const useCase = unansweredUseCaseOf(fake, store, ask);
+    const clock = { nowMs: COMMENTED_AT.getTime() + 60_000 };
+    const useCase = unansweredUseCaseOf(fake, store, ask, clock);
     await useCase.run({
       issueUrl: ISSUE_URL,
       message: messageOf({ messageId: 'message-1' }),
       personToUs: null,
       commentedAt: COMMENTED_AT,
     });
+    clock.nowMs += 60 * 60 * 1000;
     await useCase.retryPending();
     expect(fake.updateStatus).not.toHaveBeenCalled();
     expect(store.saved.map((record) => record.message.messageId)).toEqual([
       'message-1',
     ]);
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('message-1'));
+    clock.nowMs += 60 * 60 * 1000;
     await useCase.retryPending();
     expect(ask).toHaveBeenCalledTimes(2);
     expect(fake.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
     expect(store.saved).toEqual([]);
     errorSpy.mockRestore();
+  });
+
+  test('asks at most 30 times in 24 hours and drops the message at expiry', async () => {
+    const errorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const store = storeOf();
+    const ask = jest.fn(async (): Promise<boolean | null> => null);
+    const clock = { nowMs: COMMENTED_AT.getTime() + 60_000 };
+    const useCase = unansweredUseCaseOf(fake, store, ask, clock);
+    await useCase.run({
+      issueUrl: ISSUE_URL,
+      message: messageOf({ messageId: 'message-1' }),
+      personToUs: null,
+      commentedAt: COMMENTED_AT,
+    });
+    const tickMs = 30 * 1000;
+    while (
+      clock.nowMs - COMMENTED_AT.getTime() <
+      UNANSWERED_EXPIRY_MILLISECONDS + tickMs
+    ) {
+      clock.nowMs += tickMs;
+      await useCase.retryPending();
+    }
+    expect(ask.mock.calls.length).toBeGreaterThan(0);
+    expect(ask.mock.calls.length).toBeLessThanOrEqual(30);
+    expect(fake.updateStatus).not.toHaveBeenCalled();
+    expect(store.saved).toEqual([]);
+    errorSpy.mockRestore();
+  });
+
+  test('after a restart does not ask again before the stored next-ask time', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const store = storeOf();
+    const ask = jest.fn(async (): Promise<boolean | null> => null);
+    const clock = { nowMs: COMMENTED_AT.getTime() + 60_000 };
+    await unansweredUseCaseOf(fake, store, ask, clock).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf({ messageId: 'message-1' }),
+      personToUs: null,
+      commentedAt: COMMENTED_AT,
+    });
+    clock.nowMs += 60_000;
+    await unansweredUseCaseOf(fake, store, ask, clock).retryPending();
+    expect(ask).toHaveBeenCalledTimes(1);
+    const nextAskMs = new Date(store.saved[0]?.notBeforeIso ?? '').getTime();
+    expect(nextAskMs).toBe(clock.nowMs + 2 * 60 * 1000);
+    clock.nowMs = nextAskMs - 1;
+    await unansweredUseCaseOf(fake, store, ask, clock).retryPending();
+    expect(ask).toHaveBeenCalledTimes(1);
+    clock.nowMs = nextAskMs;
+    await unansweredUseCaseOf(fake, store, ask, clock).retryPending();
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 });

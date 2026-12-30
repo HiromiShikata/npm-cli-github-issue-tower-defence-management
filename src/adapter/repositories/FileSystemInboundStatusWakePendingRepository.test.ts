@@ -23,6 +23,8 @@ const RECORD: InboundStatusWakePendingRecord = {
   message: MESSAGE,
   personToUs: true,
   commentedAtIso: '2026-12-30T01:05:00.000Z',
+  askCount: 0,
+  notBeforeIso: null,
 };
 
 describe('FileSystemInboundStatusWakePendingRepository', () => {
