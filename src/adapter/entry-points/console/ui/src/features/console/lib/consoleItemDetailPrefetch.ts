@@ -909,34 +909,19 @@ const videoPrefetchRuns = new Map<string, Promise<void>>();
 
 const runVideoPrefetch = (
   itemUrl: string,
-  markdownSources: readonly string[],
+  attachmentUrls: readonly string[],
 ): Promise<void> => {
   const pending = pendingVideoPrefetchSources.get(itemUrl) ?? new Set<string>();
-  for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {
+  for (const source of attachmentUrls) {
     pending.add(source);
   }
   pendingVideoPrefetchSources.set(itemUrl, pending);
   const existingRun = videoPrefetchRuns.get(itemUrl);
   if (existingRun !== undefined) return existingRun;
   const run = (async (): Promise<void> => {
-    for (;;) {
+    while (pending.size > 0) {
       const sources = Array.from(pending);
       pending.clear();
-      if (sources.length === 0) {
-        await prefetchAttachmentVideos(
-          itemUrl,
-          [],
-          undefined,
-          sharedConsoleRequestPriorityGate,
-          {
-            whenImagesIdle: () =>
-              sharedConsoleImagePrefetcher.whenVideoPrefetchMayStart(itemUrl),
-            isImagesIdle: () =>
-              sharedConsoleImagePrefetcher.mayStartVideoPrefetch(itemUrl),
-          },
-        );
-        return;
-      }
       await prefetchAttachmentVideos(
         itemUrl,
         sources,
@@ -954,11 +939,7 @@ const runVideoPrefetch = (
   videoPrefetchRuns.set(itemUrl, run);
   const finish = (): void => {
     videoPrefetchRuns.delete(itemUrl);
-    if ((pendingVideoPrefetchSources.get(itemUrl)?.size ?? 0) > 0) {
-      void runVideoPrefetch(itemUrl, []);
-    } else {
-      pendingVideoPrefetchSources.delete(itemUrl);
-    }
+    pendingVideoPrefetchSources.delete(itemUrl);
   };
   void run.then(finish, finish);
   return run;
@@ -978,11 +959,9 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   onMarkdownFetched: (itemUrl, markdownSources) => {
     rememberStoredItemMarkdownSources(itemUrl, markdownSources);
     sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
-    void prefetchAttachmentKinds(
-      itemUrl,
-      markdownSources.flatMap(collectBareAttachmentUrls),
-    );
-    void runVideoPrefetch(itemUrl, markdownSources);
+    const attachmentUrls = markdownSources.flatMap(collectBareAttachmentUrls);
+    void prefetchAttachmentKinds(itemUrl, attachmentUrls);
+    void runVideoPrefetch(itemUrl, attachmentUrls);
   },
   readLocalMarkdownSources: (target) =>
     readLocalItemMarkdownSources(target.url),
@@ -1104,7 +1083,10 @@ export const resumeConsoleItemVideoPrefetch = async (
   const markdownSources = await readStoredItemMarkdownSources(itemUrl);
   if (markdownSources !== null) {
     sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
-    await runVideoPrefetch(itemUrl, markdownSources);
+    await runVideoPrefetch(
+      itemUrl,
+      markdownSources.flatMap(collectBareAttachmentUrls),
+    );
   }
 };
 
