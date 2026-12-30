@@ -827,6 +827,13 @@ describe('useConsoleActionQueue', () => {
         if (!consoleReachable) throw new TypeError('Failed to fetch');
         return { ok: true, status: 200, json: async () => ({}) };
       }
+      if (url === '/api/actionstatus') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, state: 'unknown' }),
+        };
+      }
       if (!consoleReachable) throw new TypeError('Failed to fetch');
       delivered.push(url);
       return { ok: true, status: 200, json: async () => ({}) };

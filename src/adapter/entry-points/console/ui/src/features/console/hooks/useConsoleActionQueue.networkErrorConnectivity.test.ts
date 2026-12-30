@@ -471,6 +471,126 @@ describe('useConsoleActionQueue action state recovery', () => {
       failedReasonAfterRetry: CONNECTION_RESET_MESSAGE,
     });
   }, 60_000);
+
+  it('bounds resends after an unrecognised action status answer and waits for manual retry', async () => {
+    const { submitSends, actionStatusRequests } = installFetch({
+      probeAnswers: true,
+      submitAnswer: resetOnEverySend,
+      actionStatusAnswer: () =>
+        Promise.resolve(jsonResponse(200, { ok: true, state: 'unrecognised' })),
+    });
+    const { queue } = mountQueue();
+    await settle();
+    enqueueTriageSubmit(queue);
+    await settle();
+    await advanceByMs(2 * MINUTE_MS, SECOND_MS);
+
+    const sendCountAtFailure = submitSends.length;
+    expect({
+      sendCountAtFailure,
+      actionStatusRequestCount: actionStatusRequests.length,
+      failedIds: queue().consoleFailedSubmits.map((submit) => submit.id),
+    }).toEqual({
+      sendCountAtFailure: 3,
+      actionStatusRequestCount: 3,
+      failedIds: [ACTION_ID],
+    });
+
+    await advanceByMs(2 * MINUTE_MS, SECOND_MS);
+    expect(submitSends).toHaveLength(sendCountAtFailure);
+
+    act(() => {
+      queue().retryFailedSubmit(ACTION_ID);
+    });
+    await settle();
+    expect(submitSends.length).toBeGreaterThan(sendCountAtFailure);
+  }, 60_000);
+
+  it('bounds timeout resends after an HTTP error status answer for an action without an actionId in its request body', async () => {
+    const submitBodies: Array<{ actionId: unknown }> = [];
+    const { actionStatusRequests } = installFetch({
+      probeAnswers: true,
+      submitAnswer: (_sendNumber, signal) => {
+        submitBodies.push({ actionId: undefined });
+        return new Promise<unknown>((_resolve, reject) => {
+          signal?.addEventListener(
+            'abort',
+            () =>
+              reject(
+                new DOMException(
+                  'The operation was aborted.',
+                  'AbortError',
+                ),
+              ),
+            { once: true },
+          );
+        });
+      },
+      actionStatusAnswer: () =>
+        Promise.resolve(jsonResponse(503, { error: 'temporarily unavailable' })),
+    });
+    const { queue } = mountQueue();
+    const queuedAction = {
+      ...triageSubmit,
+      requestBody: { ...triageSubmit.requestBody, actionId: undefined },
+    };
+    setPersistedConsoleActionsForStory([queuedAction]);
+    await settle();
+    await advanceByMs(2 * MINUTE_MS, SECOND_MS);
+
+    expect({
+      submitCount: submitBodies.length,
+      requestBodyActionIds: submitBodies.map((body) => body.actionId),
+      actionStatusRequestCount: actionStatusRequests.length,
+      failedIds: queue().consoleFailedSubmits.map((submit) => submit.id),
+    }).toEqual({
+      submitCount: 3,
+      requestBodyActionIds: [undefined, undefined, undefined],
+      actionStatusRequestCount: 3,
+      failedIds: [ACTION_ID],
+    });
+
+    await advanceByMs(2 * MINUTE_MS, SECOND_MS);
+    expect(submitBodies).toHaveLength(3);
+  }, 60_000);
+
+  it('does not resend a cancelled submit after its pending action status request resolves', async () => {
+    let resolveActionStatus: ((response: unknown) => void) | undefined;
+    const { submitSends, actionStatusRequests } = installFetch({
+      probeAnswers: true,
+      submitAnswer: resetOnFirstSendThenDeliver,
+      actionStatusAnswer: () =>
+        new Promise<unknown>((resolve) => {
+          resolveActionStatus = resolve;
+        }),
+    });
+    const { queue } = mountQueue();
+    await settle();
+    enqueueTriageSubmit(queue);
+    await settle();
+    await advanceByMs(ACTION_TOAST_DELAY_MS * 2, 100);
+
+    expect(actionStatusRequests).toEqual([ACTION_ID]);
+    expect(submitSends).toHaveLength(1);
+
+    act(() => {
+      queue().undo(queue().pending[0]?.id ?? '');
+    });
+    await settle();
+    resolveActionStatus?.(jsonResponse(200, { ok: true, state: 'unknown' }));
+    await settle();
+    await advanceByMs(MINUTE_MS, SECOND_MS);
+
+    expect({
+      submitActionIds: submitSends.map((send) => send.actionId),
+      queuedIds: queue().consoleQueuedSubmits.map((submit) => submit.id),
+      failedIds: queue().consoleFailedSubmits.map((submit) => submit.id),
+    }).toEqual({
+      submitActionIds: [ACTION_ID],
+      queuedIds: [],
+      failedIds: [],
+    });
+  });
 });
 
 type Trigger = {
