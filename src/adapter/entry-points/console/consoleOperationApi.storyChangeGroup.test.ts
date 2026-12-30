@@ -833,4 +833,94 @@ describe('story option change groups', () => {
     );
     expect(issueRepository.clearProjectField).toHaveBeenCalledTimes(1);
   });
+
+  it('folds renames and a move that arrive during a running write into one further write', async () => {
+    currentStories = [
+      ...currentStories,
+      { id: 'option-e', name: 'Story E', color: 'BLUE', description: '' },
+    ];
+    const releases: Array<() => void> = [];
+    let writes = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writes += 1;
+      await new Promise<void>((resolve) => releases.push(resolve));
+      currentStories = cloneStories(stories);
+      return currentStories;
+    });
+
+    const first = post(port(), move('fold-first', 'option-a', 'down'));
+    await waitFor(() => writes === 1 && releases.length === 1);
+    const renameC = await post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-c',
+        newName: 'Story C renamed',
+        actionId: 'fold-rename-c',
+        acceptsInProgress: true,
+      },
+      '/api/renamestory',
+    );
+    expect(renameC.body.state).toBe('in_progress');
+    const renameD = await post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-d',
+        newName: 'Story D renamed',
+        actionId: 'fold-rename-d',
+        acceptsInProgress: true,
+      },
+      '/api/renamestory',
+    );
+    expect(renameD.body.state).toBe('in_progress');
+    const moveDuringWrite = await post(
+      port(),
+      move('fold-third', 'option-e', 'up'),
+    );
+    expect(moveDuringWrite.body.state).toBe('in_progress');
+
+    releases[0]?.();
+    await first;
+    await waitFor(() => writes === 2 && releases.length === 2);
+    releases[1]?.();
+
+    const results = await Promise.all(
+      ['fold-first', 'fold-rename-c', 'fold-rename-d', 'fold-third'].map(
+        (actionId) => waitForResult(port(), actionId),
+      ),
+    );
+    expect(results.map((response) => response.body.state)).toEqual([
+      'completed',
+      'completed',
+      'completed',
+      'completed',
+    ]);
+    expect(writes).toBe(2);
+    expect(repository.updateStoryList.mock.calls[1]?.[1]).toEqual([
+      { id: 'option-b', name: 'Story B', color: 'GRAY', description: '' },
+      { id: 'option-a', name: 'Story A', color: 'BLUE', description: '' },
+      {
+        id: 'option-c',
+        name: 'Story C renamed',
+        color: 'GREEN',
+        description: '',
+      },
+      {
+        id: 'option-e',
+        name: 'Story E',
+        color: 'BLUE',
+        description: '',
+      },
+      {
+        id: 'option-d',
+        name: 'Story D renamed',
+        color: 'RED',
+        description: '',
+      },
+    ]);
+    expect(currentStories).toEqual(
+      repository.updateStoryList.mock.calls[1]?.[1],
+    );
+  });
 });
