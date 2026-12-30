@@ -2534,6 +2534,8 @@ body {
   border-radius: 0 0 10px 10px;
   background: currentColor;
   opacity: 0.5;
+  transform-origin: left center;
+  transition: transform 0.1s linear;
 }
 
 .console-error-toast-title {
