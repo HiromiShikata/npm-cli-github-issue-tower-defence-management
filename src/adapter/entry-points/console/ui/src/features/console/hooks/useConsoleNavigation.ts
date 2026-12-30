@@ -6,6 +6,7 @@ import {
 } from '../lib/consoleStartUrlStorage';
 import { resolveDefaultActiveTab } from '../logic/tabAdvance';
 import { CONSOLE_TABS, type ConsoleTabName } from '../logic/types';
+import { isConsoleOwnerActedOnTab } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 
 const TAB_NAMES = new Set<string>(CONSOLE_TABS.map((tab) => tab.name));
 
@@ -49,6 +50,7 @@ export const useConsoleNavigation = (
   counts: Record<ConsoleTabName, number>,
   loadedTabs: Set<ConsoleTabName> = new Set(),
   snapshotCounts?: Record<ConsoleTabName, number>,
+  timerMode = false,
 ): ConsoleNavigation => {
   const readState = useCallback((): {
     activeTab: ConsoleTabName;
@@ -135,6 +137,20 @@ export const useConsoleNavigation = (
       if (!loadedTabs.has(requestedTab)) {
         return;
       }
+      if (timerMode) {
+        const firstNonEmptyOwnerActedTab = CONSOLE_TABS.find(
+          (tab) =>
+            isConsoleOwnerActedOnTab(tab.name) && counts[tab.name] > 0,
+        );
+        if (firstNonEmptyOwnerActedTab !== undefined) {
+          setState((current) =>
+            current.activeTab === firstNonEmptyOwnerActedTab.name
+              ? current
+              : { ...current, activeTab: firstNonEmptyOwnerActedTab.name },
+          );
+          return;
+        }
+      }
       setState((current) =>
         current.activeTab === requestedTab
           ? current
@@ -155,7 +171,7 @@ export const useConsoleNavigation = (
         ? current
         : { ...current, activeTab: fallbackTab },
     );
-  }, [counts, loadedTabs, snapshotCounts]);
+  }, [counts, loadedTabs, snapshotCounts, timerMode]);
 
   const tabHref = useCallback(
     (tab: ConsoleTabName): string =>

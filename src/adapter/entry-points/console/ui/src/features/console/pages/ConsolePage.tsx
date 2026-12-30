@@ -1069,6 +1069,7 @@ export const ConsolePage = () => {
     counts,
     loadedTabs,
     snapshotCounts,
+    timerMode,
   );
   const { activeTab, selectedItemKey, openItem, closeItem } = navigation;
   const selectTab = useConsoleTabSelectHandler(navigation.selectTab);
