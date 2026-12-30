@@ -129,6 +129,7 @@ const setup = async () => {
     oldChanged,
     moved,
     cache,
+    issues,
     makeWiring,
     t0,
     t1,
@@ -141,6 +142,50 @@ const readTab = (dataDir: string, tab: string): string =>
   fs.readFileSync(path.join(dataDir, 'acme', tab, 'list.json'), 'utf8');
 
 describe('console status change stale scheduled writes', () => {
+  it.each([
+    ['a failed item read', true],
+    ['a confirmed item absence', false],
+  ])(
+    'handles %s without confusing failure and absence',
+    async (_name, failed) => {
+      const state = await setup();
+      try {
+        const awaiting = makeIssue(
+          state.changedUrl,
+          'item-1',
+          'Awaiting Owner',
+        );
+        await state.cache.replaceIssue(state.project.id, awaiting);
+        writeConsoleLists({
+          consoleDataOutputDir: state.dataDir,
+          pjcode: 'acme',
+          assigneeLogin: 'alice',
+          project: state.project,
+          issues: [awaiting, state.moved],
+          generatedAt: new Date(state.t0).toISOString(),
+        });
+        if (failed)
+          state.issues.getIssueByUrl.mockRejectedValue(
+            new Error('item read failed'),
+          );
+        else state.issues.getIssueByUrl.mockResolvedValue(null);
+        const result = await state
+          .makeWiring()
+          .processor.submit([state.changedUrl], 'api');
+        const cached = await state.cache.read(state.project.id);
+        expect(result).toBe(!failed);
+        expect(
+          cached?.issues.some((item) => item.url === state.changedUrl),
+        ).toBe(failed);
+        expect(readTab(state.dataDir, 'prs').includes(state.changedUrl)).toBe(
+          failed,
+        );
+      } finally {
+        state.cleanup();
+      }
+    },
+  );
+
   it('keeps the processor status change after a scheduled old list write', async () => {
     const state = await setup();
     try {
