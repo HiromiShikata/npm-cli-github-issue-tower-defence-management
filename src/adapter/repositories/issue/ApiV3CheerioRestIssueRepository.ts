@@ -3485,7 +3485,7 @@ export class ApiV3CheerioRestIssueRepository
       if (rulesResponse.status === 403 || rejectForbidden) {
         const reason = await this.formatGitHubErrorWithStatus(rulesResponse);
         console.warn(
-          `ApiV3CheerioRestIssueRepository: branch rules are not accessible for ${owner}/${repo}/${branch}, treating as no required checks. reason: ${reason}`,
+          `ApiV3CheerioRestIssueRepository: branch rules are not accessible for ${owner}/${repo}/${branch}, treating the required checks as unreadable. reason: ${reason}`,
         );
       }
       if (rejectForbidden) throw new Error('Branch rules are unreadable');
@@ -3519,14 +3519,16 @@ export class ApiV3CheerioRestIssueRepository
         ?.contexts || []) {
         requiredCheckNamesSet.add(context);
       }
-    } else if (branchResponse.status === 403) {
+    } else if (branchResponse.status === 403 || branchResponse.status === 404) {
       unreadable = true;
-      const reason = await this.formatGitHubErrorWithStatus(branchResponse);
-      console.warn(
-        `ApiV3CheerioRestIssueRepository: branch detail (classic protection) is not accessible for ${owner}/${repo}/${branch}, treating as no required checks. reason: ${reason}`,
-      );
+      if (branchResponse.status === 403 || rejectForbidden) {
+        const reason = await this.formatGitHubErrorWithStatus(branchResponse);
+        console.warn(
+          `ApiV3CheerioRestIssueRepository: branch detail (classic protection) is not accessible for ${owner}/${repo}/${branch}, treating the required checks as unreadable. reason: ${reason}`,
+        );
+      }
       if (rejectForbidden) throw new Error('Branch detail is unreadable');
-    } else if (branchResponse.status !== 404) {
+    } else {
       await this.throwGitHubError(
         `Failed to fetch branch detail for ${owner}/${repo}/${branch}`,
         branchResponse,

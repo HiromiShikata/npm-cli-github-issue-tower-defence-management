@@ -22701,16 +22701,16 @@ describe('CI gate for pull requests in repositories without CI', () => {
     ).toBe(true);
   });
 
-  it('treats a 404 branch detail as no required checks like main', async () => {
+  it('rejects the pull request when a 404 branch detail makes the required checks unreadable', async () => {
     mockGateRest({ branchDetail: jsonResponse({}, 404) });
     const { repository } = createRepository();
 
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
 
-    expect(status?.isPassedAllCiJob).toBe(true);
+    expect(status?.isPassedAllCiJob).toBe(false);
   });
 
-  it('rejects required CI reads that fail, while treating a missing branch detail as no required checks', async () => {
+  it('rejects the pull request for every required CI read that fails, including a 404 branch detail', async () => {
     const cases: {
       name: string;
       options: GateOptions;
@@ -22740,7 +22740,7 @@ describe('CI gate for pull requests in repositories without CI', () => {
       {
         name: 'branch detail 404',
         options: { branchDetail: jsonResponse({}, 404) },
-        expected: true,
+        expected: false,
       },
       ...[403, 500].map((statusCode) => ({
         name: `branch detail ${statusCode}`,
