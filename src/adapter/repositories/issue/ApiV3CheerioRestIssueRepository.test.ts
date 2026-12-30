@@ -22405,9 +22405,9 @@ describe('CI gate for pull requests in repositories without CI', () => {
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
 
     expect(status?.isPassedAllCiJob).toBe(false);
-    expect(
-      requestedUrls.some((url) => url.includes('ci.yml?ref=main')),
-    ).toBe(true);
+    expect(requestedUrls.some((url) => url.includes('ci.yml?ref=main'))).toBe(
+      true,
+    );
   });
 
   it('rejects when the head narrows a base matching workflow paths', async () => {
@@ -22439,9 +22439,9 @@ describe('CI gate for pull requests in repositories without CI', () => {
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
 
     expect(status?.isPassedAllCiJob).toBe(false);
-    expect(
-      requestedUrls.some((url) => url.includes('ci.yml?ref=main')),
-    ).toBe(true);
+    expect(requestedUrls.some((url) => url.includes('ci.yml?ref=main'))).toBe(
+      true,
+    );
   });
 
   it('evaluates pull_request_target from base content', async () => {
@@ -22496,7 +22496,9 @@ describe('CI gate for pull requests in repositories without CI', () => {
         name: `workflow file ${statusCode}`,
         options: {
           workflowList: [{ path: '.github/workflows/ci.yml', state: 'active' }],
-          workflowDirectory: [{ path: '.github/workflows/ci.yml', type: 'file' }],
+          workflowDirectory: [
+            { path: '.github/workflows/ci.yml', type: 'file' },
+          ],
           workflowFileRead: jsonResponse({}, statusCode),
         },
         expected: false,
