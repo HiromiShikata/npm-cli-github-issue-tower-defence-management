@@ -157,6 +157,7 @@ type TriageRun = (input: { prompt: string }) => Promise<{
 type FakeOptions = {
   triageRun?: TriageRun;
   listSentMessagesInThread?: (threadId: string) => Promise<never[]>;
+  createTaskRun?: () => Promise<void>;
 };
 
 const fakes = (
@@ -284,10 +285,13 @@ const fakes = (
         searchOpenTasksMentioningSentMessages: async () => [],
         findTaskByExactTitleUpdatedSince: async () => null,
         commentOnTask: async () => undefined,
-        createTask: async (task: { title: string }) => ({
-          issueUrl: 'https://github.com/example/tasks/issues/9',
-          title: task.title,
-        }),
+        createTask: async (task: { title: string }) => {
+          await (options.createTaskRun ?? (async () => undefined))();
+          return {
+            issueUrl: 'https://github.com/example/tasks/issues/9',
+            title: task.title,
+          };
+        },
       },
       processedStateRepository: {
         isProcessed: async (key) => processedKeys.has(key),
@@ -313,7 +317,13 @@ const fakes = (
       },
     };
   };
-  return { factory, control, recordIngestResult, listSentMessagesInThread };
+  return {
+    factory,
+    control,
+    recordIngestResult,
+    listSentMessagesInThread,
+    triageRun,
+  };
 };
 
 type Fakes = ReturnType<typeof fakes>;
@@ -537,8 +547,8 @@ describe('serveInboundMessageIngest calendar decline polling', () => {
     expect(recordedMessages(secondRun)).toEqual([]);
   }, 120000);
 
-  it('leaves a decline unrecorded when its processing is retryable, then records it once on the next poll', async () => {
-    const retryableFailures: Array<{ name: string; triageRun: TriageRun }> = [
+  it('records a decline on its first poll whatever triage does, and never calls triage', async () => {
+    const triageOutcomes: Array<{ name: string; triageRun: TriageRun }> = [
       {
         name: 'message outcome failed (triage call throws)',
         triageRun: async () => {
@@ -562,7 +572,7 @@ describe('serveInboundMessageIngest calendar decline polling', () => {
         }),
       },
     ];
-    for (const testCase of retryableFailures) {
+    for (const testCase of triageOutcomes) {
       const stateFilePath = newStateFilePath();
       const failingRun = fakes(
         {
@@ -578,16 +588,15 @@ describe('serveInboundMessageIngest calendar decline polling', () => {
           stateFilePath,
           EXTERNAL_ATTENDEE,
         ),
-      }).toEqual({ case: testCase.name, stateRecordsDecliner: false });
-
-      const retryRun = fakes({
-        before: [],
-        after: [calendarEvent([attendee(EXTERNAL_ATTENDEE, 'declined')])],
+        triageCalls: failingRun.triageRun.mock.calls.length,
+      }).toEqual({
+        case: testCase.name,
+        stateRecordsDecliner: true,
+        triageCalls: 0,
       });
-      await serveUntilGmailFails(writeConfig(stateFilePath), retryRun);
       expect({
         case: testCase.name,
-        decliners: recordedMessages(retryRun).map(
+        decliners: recordedMessages(failingRun).map(
           (message) => message.senderAddress,
         ),
       }).toEqual({ case: testCase.name, decliners: [EXTERNAL_ATTENDEE] });
@@ -624,29 +633,20 @@ describe('serveInboundMessageIngest calendar decline polling', () => {
 
   it('does not start a calendar decline poll while the previous poll is still processing, so one decline is recorded once', async () => {
     const stateFilePath = newStateFilePath();
-    let releaseTriage: () => void = () => undefined;
-    const triageReleased = new Promise<void>((resolve) => {
-      releaseTriage = resolve;
+    let releaseCreate: () => void = () => undefined;
+    const createReleased = new Promise<void>((resolve) => {
+      releaseCreate = resolve;
     });
-    let triageCalls = 0;
+    let createCalls = 0;
     const fake = fakes(
       {
         before: [calendarEvent([attendee(EXTERNAL_ATTENDEE, 'accepted')])],
         after: [calendarEvent([attendee(EXTERNAL_ATTENDEE, 'declined')])],
       },
       {
-        triageRun: async ({ prompt }) => {
-          triageCalls += 1;
-          await triageReleased;
-          return {
-            rawText: JSON.stringify({
-              judgements: [...prompt.matchAll(/messageId: (\S+)/g)].map(
-                (match) => ({ messageId: match[1], category: 'ignore' }),
-              ),
-            }),
-            inputTokens: 3,
-            outputTokens: 1,
-          };
+        createTaskRun: async () => {
+          createCalls += 1;
+          await createReleased;
         },
       },
     );
@@ -667,18 +667,18 @@ describe('serveInboundMessageIngest calendar decline polling', () => {
       finished = true;
     });
     await advanceTimersUntil(
-      () => triageCalls === 1,
+      () => createCalls === 1,
       CALENDAR_POLL_INTERVAL_MILLISECONDS,
     );
     await jest.advanceTimersByTimeAsync(
       CALENDAR_POLL_INTERVAL_MILLISECONDS * 3,
     );
     await yieldRealTurns(20);
-    expect({ triageCallsWhilePollPending: triageCalls }).toEqual({
-      triageCallsWhilePollPending: 1,
+    expect({ createCallsWhilePollPending: createCalls }).toEqual({
+      createCallsWhilePollPending: 1,
     });
 
-    releaseTriage();
+    releaseCreate();
     await yieldRealTurns(20);
     await jest.advanceTimersByTimeAsync(
       CALENDAR_POLL_INTERVAL_MILLISECONDS * 2,
