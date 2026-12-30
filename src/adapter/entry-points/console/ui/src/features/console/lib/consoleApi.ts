@@ -324,11 +324,6 @@ export const unregisterConsoleOperationHedge = (
     inFlightConsoleOperationHedges.delete(actionId);
 };
 
-export const abortInFlightConsoleOperations = (): void => {
-  for (const controller of inFlightConsoleOperationControllers.values())
-    controller.abort('foreground');
-};
-
 export const hedgeUnansweredConsoleOperations = (): void => {
   for (const hedge of inFlightConsoleOperationHedges.values()) hedge();
 };
