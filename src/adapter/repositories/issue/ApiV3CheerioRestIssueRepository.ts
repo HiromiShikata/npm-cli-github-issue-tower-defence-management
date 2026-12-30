@@ -156,6 +156,7 @@ type CiContextDiskCache = {
   combinedStatusEtag?: string | null;
   contexts: CiContextNode[];
   fetchedAt: string;
+  unreadable?: boolean;
 };
 
 function isCiContextDiskCache(value: unknown): value is CiContextDiskCache {
@@ -166,14 +167,15 @@ function isCiContextDiskCache(value: unknown): value is CiContextDiskCache {
     'contexts' in value &&
     Array.isArray(value.contexts) &&
     'fetchedAt' in value &&
-    typeof value.fetchedAt === 'string'
+    typeof value.fetchedAt === 'string' &&
+    (!('unreadable' in value) || typeof value.unreadable === 'boolean')
   );
 }
 
 type RequiredCheckNamesDiskCache = {
   fetchedAtMs: number;
   names: string[];
-  branchRulesForbidden?: boolean;
+  unreadable?: boolean;
 };
 
 function isRequiredCheckNamesDiskCache(
@@ -186,8 +188,7 @@ function isRequiredCheckNamesDiskCache(
     'names' in value &&
     Array.isArray(value.names) &&
     value.names.every((n: unknown) => typeof n === 'string') &&
-    (!('branchRulesForbidden' in value) ||
-      typeof value.branchRulesForbidden === 'boolean')
+    (!('unreadable' in value) || typeof value.unreadable === 'boolean')
   );
 }
 
@@ -281,6 +282,7 @@ type CiContextNode =
 
 type PrStatusComputationData = {
   isCiAbsentFromRepository?: boolean;
+  ciInputUnreadable?: boolean;
   isDraft?: boolean;
   mergeable?: string;
   reviewDecision?: string | null;
@@ -1366,7 +1368,7 @@ export class ApiV3CheerioRestIssueRepository
 
   private readonly commitCiContextsInMemoryCache = new Map<
     string,
-    CiContextNode[]
+    { contexts: CiContextNode[]; unreadable?: boolean }
   >();
 
   private readonly getAllIssuesRefreshMemo = new Map<
@@ -3150,7 +3152,9 @@ export class ApiV3CheerioRestIssueRepository
       return !hasPending;
     })();
     const isPassedAllCiJob =
-      (isCiStateSuccess && allRequiredChecksPassed) ||
+      (!data.ciInputUnreadable &&
+        isCiStateSuccess &&
+        allRequiredChecksPassed) ||
       data.isCiAbsentFromRepository === true;
     const isCiFailing = hasStatusCheckRollup && hasFailure;
 
@@ -3182,7 +3186,7 @@ export class ApiV3CheerioRestIssueRepository
     {
       fetchedAtMs: number;
       names: string[];
-      branchRulesForbidden?: boolean;
+      unreadable?: boolean;
     }
   >();
 
@@ -3200,13 +3204,9 @@ export class ApiV3CheerioRestIssueRepository
     headSha: string,
     requiredCheckNames: string[],
     ciContexts: CiContextNode[],
-    branchRulesForbidden: boolean,
+    unreadable: boolean,
   ): Promise<boolean> => {
-    if (
-      branchRulesForbidden ||
-      requiredCheckNames.length > 0 ||
-      ciContexts.length > 0
-    )
+    if (unreadable || requiredCheckNames.length > 0 || ciContexts.length > 0)
       return false;
 
     try {
@@ -3412,7 +3412,7 @@ export class ApiV3CheerioRestIssueRepository
     repo: string,
     branch: string,
     rejectForbidden = false,
-  ): Promise<string[]> => {
+  ): Promise<{ names: string[]; unreadable: boolean }> => {
     const inMemoryCacheKey = `${owner}/${repo}/${branch}`;
     const nowMs = (await this.dateRepository.now()).getTime();
 
@@ -3422,7 +3422,10 @@ export class ApiV3CheerioRestIssueRepository
       inMemoryCached &&
       nowMs - inMemoryCached.fetchedAtMs < REQUIRED_CHECKS_CACHE_TTL_MS
     ) {
-      return inMemoryCached.names;
+      return {
+        names: inMemoryCached.names,
+        unreadable: inMemoryCached.unreadable === true,
+      };
     }
 
     const diskCacheKey = this.requiredCheckNamesDiskCacheKey(
@@ -3437,9 +3440,12 @@ export class ApiV3CheerioRestIssueRepository
         this.requiredCheckNamesCache.set(inMemoryCacheKey, {
           fetchedAtMs: diskCacheRaw.fetchedAtMs,
           names: diskCacheRaw.names,
-          branchRulesForbidden: diskCacheRaw.branchRulesForbidden,
+          unreadable: diskCacheRaw.unreadable,
         });
-        return diskCacheRaw.names;
+        return {
+          names: diskCacheRaw.names,
+          unreadable: diskCacheRaw.unreadable === true,
+        };
       }
     }
 
@@ -3447,7 +3453,7 @@ export class ApiV3CheerioRestIssueRepository
     const repoSegment = encodeURIComponent(repo);
     const branchSegment = encodeURIComponent(branch);
     const requiredCheckNamesSet = new Set<string>();
-    let branchRulesForbidden = false;
+    let unreadable = false;
 
     const rulesUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/rules/branches/${branchSegment}?per_page=100`;
     const rulesResponse = await this.fetchReadWithRateLimitRetry(
@@ -3474,15 +3480,14 @@ export class ApiV3CheerioRestIssueRepository
           requiredCheckNamesSet.add(check.context);
         }
       }
-    } else if (
-      rulesResponse.status === 403 ||
-      (rulesResponse.status === 404 && rejectForbidden)
-    ) {
-      const reason = await this.formatGitHubErrorWithStatus(rulesResponse);
-      console.warn(
-        `ApiV3CheerioRestIssueRepository: branch rules are not accessible for ${owner}/${repo}/${branch}, treating as no required checks. reason: ${reason}`,
-      );
-      branchRulesForbidden = rulesResponse.status === 403;
+    } else if (rulesResponse.status === 403 || rulesResponse.status === 404) {
+      unreadable = true;
+      if (rulesResponse.status === 403 || rejectForbidden) {
+        const reason = await this.formatGitHubErrorWithStatus(rulesResponse);
+        console.warn(
+          `ApiV3CheerioRestIssueRepository: branch rules are not accessible for ${owner}/${repo}/${branch}, treating as no required checks. reason: ${reason}`,
+        );
+      }
       if (rejectForbidden) throw new Error('Branch rules are unreadable');
     } else if (rulesResponse.status !== 404) {
       await this.throwGitHubError(
@@ -3515,6 +3520,7 @@ export class ApiV3CheerioRestIssueRepository
         requiredCheckNamesSet.add(context);
       }
     } else if (branchResponse.status === 403) {
+      unreadable = true;
       const reason = await this.formatGitHubErrorWithStatus(branchResponse);
       console.warn(
         `ApiV3CheerioRestIssueRepository: branch detail (classic protection) is not accessible for ${owner}/${repo}/${branch}, treating as no required checks. reason: ${reason}`,
@@ -3531,14 +3537,14 @@ export class ApiV3CheerioRestIssueRepository
     await this.localStorageCacheRepository.setSingle(diskCacheKey, {
       fetchedAtMs: nowMs,
       names,
-      branchRulesForbidden,
+      unreadable,
     });
     this.requiredCheckNamesCache.set(inMemoryCacheKey, {
       fetchedAtMs: nowMs,
       names,
-      branchRulesForbidden,
+      unreadable,
     });
-    return names;
+    return { names, unreadable };
   };
 
   private ciContextDiskCacheKey = (
@@ -3566,6 +3572,7 @@ export class ApiV3CheerioRestIssueRepository
     etag: string | null,
     contexts: CiContextNode[],
     combinedStatusEtag: string | null = null,
+    unreadable = false,
   ): Promise<void> => {
     await this.localStorageCacheRepository.setSingle(
       this.ciContextDiskCacheKey(owner, repo, sha),
@@ -3574,6 +3581,7 @@ export class ApiV3CheerioRestIssueRepository
         combinedStatusEtag,
         contexts,
         fetchedAt: new Date().toISOString(),
+        unreadable,
       },
     );
   };
@@ -3678,12 +3686,15 @@ export class ApiV3CheerioRestIssueRepository
     repo: string,
     commitSha: string,
     rejectWhenBothEndpointsMissing = false,
-  ): Promise<CiContextNode[]> => {
+  ): Promise<{ contexts: CiContextNode[]; unreadable: boolean }> => {
     const inMemoryCacheKey = `${owner}/${repo}/${commitSha}`;
     const inMemoryCached =
       this.commitCiContextsInMemoryCache.get(inMemoryCacheKey);
     if (!rejectWhenBothEndpointsMissing && inMemoryCached) {
-      return inMemoryCached;
+      return {
+        contexts: inMemoryCached.contexts,
+        unreadable: inMemoryCached.unreadable === true,
+      };
     }
 
     const diskCache = await this.readCiContextDiskCache(owner, repo, commitSha);
@@ -3696,11 +3707,14 @@ export class ApiV3CheerioRestIssueRepository
           (ctx.__typename === 'CheckRun' && ctx.conclusion !== null),
       )
     ) {
-      this.commitCiContextsInMemoryCache.set(
-        inMemoryCacheKey,
-        diskCache.contexts,
-      );
-      return diskCache.contexts;
+      this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+        contexts: diskCache.contexts,
+        unreadable: diskCache.unreadable,
+      });
+      return {
+        contexts: diskCache.contexts,
+        unreadable: diskCache.unreadable === true,
+      };
     }
 
     const ownerSegment = encodeURIComponent(owner);
@@ -3740,11 +3754,14 @@ export class ApiV3CheerioRestIssueRepository
         console.warn(
           `Rate limited fetching CI contexts for ${owner}/${repo}@${commitSha}; returning cached state from ${ageSeconds}s ago`,
         );
-        this.commitCiContextsInMemoryCache.set(
-          inMemoryCacheKey,
-          diskCache.contexts,
-        );
-        return diskCache.contexts;
+        this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+          contexts: diskCache.contexts,
+          unreadable: diskCache.unreadable,
+        });
+        return {
+          contexts: diskCache.contexts,
+          unreadable: diskCache.unreadable === true,
+        };
       }
       const formatted = await this.formatGitHubErrorWithStatus(page1Response);
       throw new GitHubRateLimitError(
@@ -3754,11 +3771,14 @@ export class ApiV3CheerioRestIssueRepository
     }
 
     if (page1Response.status === 304 && diskCache) {
-      this.commitCiContextsInMemoryCache.set(
-        inMemoryCacheKey,
-        diskCache.contexts,
-      );
-      return diskCache.contexts;
+      this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+        contexts: diskCache.contexts,
+        unreadable: diskCache.unreadable,
+      });
+      return {
+        contexts: diskCache.contexts,
+        unreadable: diskCache.unreadable === true,
+      };
     }
 
     const newEtag = page1Response.headers.get('etag');
@@ -3780,12 +3800,17 @@ export class ApiV3CheerioRestIssueRepository
         commitSha,
         null,
         fallbackContexts,
+        null,
+        fallbackContexts.length === 0,
       );
-      this.commitCiContextsInMemoryCache.set(
-        inMemoryCacheKey,
-        fallbackContexts,
-      );
-      return fallbackContexts;
+      this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+        contexts: fallbackContexts,
+        unreadable: fallbackContexts.length === 0,
+      });
+      return {
+        contexts: fallbackContexts,
+        unreadable: fallbackContexts.length === 0,
+      };
     }
 
     if (!page1Response.ok) {
@@ -3848,11 +3873,14 @@ export class ApiV3CheerioRestIssueRepository
           console.warn(
             `Rate limited fetching CI context page ${page} for ${owner}/${repo}@${commitSha}; returning cached state from ${ageSeconds}s ago`,
           );
-          this.commitCiContextsInMemoryCache.set(
-            inMemoryCacheKey,
-            diskCache.contexts,
-          );
-          return diskCache.contexts;
+          this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+            contexts: diskCache.contexts,
+            unreadable: diskCache.unreadable,
+          });
+          return {
+            contexts: diskCache.contexts,
+            unreadable: diskCache.unreadable === true,
+          };
         }
         const formatted = await this.formatGitHubErrorWithStatus(pageResponse);
         throw new GitHubRateLimitError(
@@ -3929,11 +3957,14 @@ export class ApiV3CheerioRestIssueRepository
         console.warn(
           `Rate limited fetching combined status for ${owner}/${repo}@${commitSha}; returning cached state from ${ageSeconds}s ago`,
         );
-        this.commitCiContextsInMemoryCache.set(
-          inMemoryCacheKey,
-          diskCache.contexts,
-        );
-        return diskCache.contexts;
+        this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+          contexts: diskCache.contexts,
+          unreadable: diskCache.unreadable,
+        });
+        return {
+          contexts: diskCache.contexts,
+          unreadable: diskCache.unreadable === true,
+        };
       }
       const formatted = await this.formatGitHubErrorWithStatus(
         combinedStatusResponse,
@@ -3961,14 +3992,37 @@ export class ApiV3CheerioRestIssueRepository
         contexts,
         diskCache.combinedStatusEtag ?? null,
       );
-      this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, contexts);
-      return contexts;
+      this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+        contexts,
+        unreadable: false,
+      });
+      return { contexts, unreadable: false };
     }
 
     if (!combinedStatusResponse.ok) {
       const reason = await this.formatGitHubErrorWithStatus(
         combinedStatusResponse,
       );
+      if (
+        !rejectWhenBothEndpointsMissing &&
+        (combinedStatusResponse.status === 403 ||
+          combinedStatusResponse.status === 404)
+      ) {
+        await this.writeCiContextDiskCache(
+          owner,
+          repo,
+          commitSha,
+          newEtag,
+          contexts,
+          newCombinedStatusEtag,
+          true,
+        );
+        this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+          contexts,
+          unreadable: true,
+        });
+        return { contexts, unreadable: true };
+      }
       throw new Error(
         `Failed to fetch combined status for ${owner}/${repo}@${commitSha}: ${reason}`,
       );
@@ -3996,8 +4050,11 @@ export class ApiV3CheerioRestIssueRepository
       contexts,
       newCombinedStatusEtag,
     );
-    this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, contexts);
-    return contexts;
+    this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
+      contexts,
+      unreadable: false,
+    });
+    return { contexts, unreadable: false };
   };
 
   private fetchSlimPullRequest = async (
@@ -4098,27 +4155,22 @@ export class ApiV3CheerioRestIssueRepository
     applyCiAbsenceGate = false,
     rejectForbidden = applyCiAbsenceGate,
   ): Promise<RelatedPullRequest> => {
-    const requiredCheckNames = slimPullRequest.baseRefName
+    const requiredCheckResult = slimPullRequest.baseRefName
       ? await this.getRequiredCheckNames(
           owner,
           repo,
           slimPullRequest.baseRefName,
           rejectForbidden,
         )
-      : [];
-    const branchRulesForbidden =
-      slimPullRequest.baseRefName !== undefined &&
-      this.requiredCheckNamesCache.get(
-        `${owner}/${repo}/${slimPullRequest.baseRefName}`,
-      )?.branchRulesForbidden === true;
-    const ciContexts = slimPullRequest.headRefOid
+      : { names: [], unreadable: false };
+    const ciContextResult = slimPullRequest.headRefOid
       ? await this.getCommitCiContexts(
           owner,
           repo,
           slimPullRequest.headRefOid,
           rejectForbidden,
         )
-      : [];
+      : { contexts: [], unreadable: false };
     const isCiAbsentFromRepository =
       applyCiAbsenceGate &&
       slimPullRequest.baseRefName &&
@@ -4129,9 +4181,9 @@ export class ApiV3CheerioRestIssueRepository
             prNumber,
             slimPullRequest.baseRefName,
             slimPullRequest.headRefOid,
-            requiredCheckNames,
-            ciContexts,
-            branchRulesForbidden,
+            requiredCheckResult.names,
+            ciContextResult.contexts,
+            requiredCheckResult.unreadable || ciContextResult.unreadable,
           )
         : false;
     return this.computePrStatus(
@@ -4141,10 +4193,12 @@ export class ApiV3CheerioRestIssueRepository
         isDraft: slimPullRequest.isDraft,
         mergeable: slimPullRequest.mergeable,
         reviewDecision: slimPullRequest.reviewDecision,
-        requiredCheckNames,
-        ciContexts,
+        requiredCheckNames: requiredCheckResult.names,
+        ciContexts: ciContextResult.contexts,
         reviewThreads: slimPullRequest.reviewThreads,
         isCiAbsentFromRepository,
+        ciInputUnreadable:
+          requiredCheckResult.unreadable || ciContextResult.unreadable,
       },
     );
   };
@@ -5109,13 +5163,16 @@ export class ApiV3CheerioRestIssueRepository
 
     let requiredCheckNames: string[] = [];
     let branchRulesReadable = true;
+    let requiredChecksUnreadable = false;
     try {
-      requiredCheckNames = await this.getRequiredCheckNames(
+      const requiredCheckResult = await this.getRequiredCheckNames(
         owner,
         repo,
         pullRequest.base.ref,
         true,
       );
+      requiredCheckNames = requiredCheckResult.names;
+      requiredChecksUnreadable = requiredCheckResult.unreadable;
     } catch (error) {
       branchRulesReadable = false;
       console.warn(
@@ -5124,13 +5181,16 @@ export class ApiV3CheerioRestIssueRepository
     }
     let ciContexts: CiContextNode[] = [];
     let checkRunsReadable = true;
+    let ciContextsUnreadable = false;
     try {
-      ciContexts = await this.getCommitCiContexts(
+      const ciContextResult = await this.getCommitCiContexts(
         owner,
         repo,
         pullRequest.head.sha,
         true,
       );
+      ciContexts = ciContextResult.contexts;
+      ciContextsUnreadable = ciContextResult.unreadable;
     } catch (error) {
       const errorMessage =
         error instanceof Error ? error.message : String(error);
@@ -5157,7 +5217,7 @@ export class ApiV3CheerioRestIssueRepository
         pullRequest.head.sha,
         requiredCheckNames,
         ciContexts,
-        false,
+        requiredChecksUnreadable || ciContextsUnreadable,
       ));
     const status = this.computePrStatus(
       pullRequest.html_url,
@@ -5169,6 +5229,11 @@ export class ApiV3CheerioRestIssueRepository
         ciContexts,
         reviewThreads: [],
         isCiAbsentFromRepository,
+        ciInputUnreadable:
+          !branchRulesReadable ||
+          !checkRunsReadable ||
+          requiredChecksUnreadable ||
+          ciContextsUnreadable,
       },
     );
     return {
