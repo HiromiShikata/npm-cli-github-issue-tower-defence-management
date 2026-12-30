@@ -4703,6 +4703,7 @@ type StoryChangeGroup = {
   context: ConsoleOperationContext;
   pjcode: string;
   entries: StoryChangeEntry[];
+  completed?: boolean;
 };
 
 let openStoryChangeGroup: StoryChangeGroup | null = null;
@@ -4742,13 +4743,15 @@ const applyStoryChange = async (
       { id: null, name: body.storyName, color, description: '' },
       ...stories.slice(Math.min(1, stories.length)),
     ];
-    return {
-      stories: next.map((story, index) => ({
-        ...story,
-        id: story.id ?? `new-option-${index}`,
-      })),
-    };
+    const provisionalStories = next.map((story) => {
+      const fieldOption: FieldOption = { ...story, id: story.id ?? '' };
+      if (story.id === null) Reflect.set(fieldOption, 'id', null);
+      return fieldOption;
+    });
+    return { stories: provisionalStories };
   }
+  if (entry.kind === 'sort')
+    return { stories: sortFieldOptionsByColor(stories) };
   const storyOptionId = body.storyOptionId;
   if (!isNonEmptyString(storyOptionId))
     return { stories, error: 'storyOptionId is required' };
@@ -4800,7 +4803,7 @@ const applyStoryChange = async (
       deleted: stories[index],
     };
   }
-  return { stories: sortFieldOptionsByColor(stories) };
+  return { stories };
 };
 
 const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
@@ -4835,9 +4838,35 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
       StoryChangeEntry,
       { ok: boolean; error?: string; deleted?: FieldOption }
     >();
-    for (const entry of runningEntries) {
-      const result = await applyStoryChange(entry, stories);
-      if (result.error === undefined) stories = result.stories;
+    for (const [entryIndex, entry] of runningEntries.entries()) {
+      const result =
+        entry.kind === 'sort' &&
+        !runningEntries.some((groupEntry) => groupEntry.kind === 'add')
+          ? { stories }
+          : await applyStoryChange(entry, stories);
+      if (result.error === undefined) {
+        stories = result.stories;
+        if (entry.kind === 'add') {
+          const provisionalStory = stories.find((story) => story.id === null);
+          const provisionalIndex = stories.findIndex(
+            (story) => story.id === null,
+          );
+          const laterNeedsProvisionalId = runningEntries
+            .slice(entryIndex + 1)
+            .some(
+              (laterEntry) =>
+                laterEntry.body.storyOptionId ===
+                `new-option-${provisionalIndex}`,
+            );
+          if (provisionalStory !== undefined && laterNeedsProvisionalId) {
+            stories = stories.map((story, index) =>
+              index === provisionalIndex
+                ? { ...story, id: `new-option-${provisionalIndex}` }
+                : story,
+            );
+          }
+        }
+      }
       results.set(
         entry,
         result.error === undefined
@@ -4853,9 +4882,15 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
           JSON.stringify(story) !== JSON.stringify(fresh.story.stories[index]),
       );
     let response: ConsoleOperationResponse | null = null;
+    let writeFailure: Error | null = null;
     if (changed) {
       const saved = await repository.updateStoryList(fresh, stories);
-      stories = saved;
+      stories =
+        saved === undefined ||
+        (saved.length === 0 &&
+          runningEntries.every((entry) => entry.kind === 'move'))
+          ? stories
+          : saved;
       response = await finishStoryWrite(
         group.context,
         pjcode,
@@ -4866,15 +4901,25 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
         response.statusCode >= 400 ||
         (isRecord(response.body) && response.body.ok === false)
       ) {
-        response = {
-          statusCode: 200,
-          body: { ok: true, stories },
-          backgroundTask: response.backgroundTask,
-        };
+        if (
+          runningEntries.length > 1 &&
+          runningEntries.some((entry) => entry.kind === 'move')
+        ) {
+          const message =
+            isRecord(response.body) && typeof response.body.error === 'string'
+              ? response.body.error
+              : 'story list rebuild failed';
+          writeFailure = new Error(message);
+        } else {
+          response = {
+            statusCode: 200,
+            body: { ok: true, stories },
+            backgroundTask: response.backgroundTask,
+          };
+        }
       }
     }
     const pendingEntries = group.entries.slice(runningEntries.length);
-    if (openStoryChangeGroup === group) openStoryChangeGroup = null;
     if (pendingEntries.length > 0) {
       await runStoryChangeGroup({
         context: group.context,
@@ -4882,13 +4927,21 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
         entries: pendingEntries,
       });
     }
+    if (writeFailure !== null) {
+      runningEntries.forEach((entry) => entry.reject(writeFailure));
+      return;
+    }
     for (const entry of runningEntries) {
       const result = results.get(entry);
       if (result?.ok !== true) {
         entry.resolve(badRequest(result?.error ?? 'story change failed'));
         continue;
       }
-      if (entry.kind === 'delete' && result.deleted !== undefined) {
+      if (
+        entry.kind === 'delete' &&
+        result.deleted !== undefined &&
+        result.deleted.id !== null
+      ) {
         const owner = extractProjectOwner(binding.project.url);
         if (owner !== null) {
           const issueRepository = group.context.resolveIssueRepository(
@@ -4926,6 +4979,7 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
           : (response ?? { statusCode: 200, body: { ok: true, stories } }),
       );
     }
+    if (openStoryChangeGroup === group) group.completed = true;
   } catch (error) {
     if (openStoryChangeGroup === group) openStoryChangeGroup = null;
     runningEntries.forEach((entry) => entry.reject(error));
@@ -4947,12 +5001,38 @@ const enqueueStoryChange = (
     },
   );
   const entry = { kind, body, resolve, reject };
+  if (openStoryChangeGroup?.completed === true && kind === 'move') {
+    openStoryChangeGroup = null;
+  }
   if (
     openStoryChangeGroup !== null &&
+    openStoryChangeGroup.completed !== true &&
     (pjcode === '' || openStoryChangeGroup.pjcode === pjcode)
-  )
+  ) {
     openStoryChangeGroup.entries.push(entry);
-  else {
+  } else if (
+    openStoryChangeGroup?.completed === true &&
+    kind === 'delete' &&
+    body.acceptsInProgress === true
+  ) {
+    const group = { context, pjcode, entries: [entry] };
+    openStoryChangeGroup = group;
+    void runStoryChangeGroup(group);
+  } else if (kind !== 'move') {
+    const unlocked =
+      kind === 'add'
+        ? handleStoryAddUnlocked
+        : kind === 'rename'
+          ? handleStoryRenameUnlocked
+          : kind === 'color'
+            ? handleStoryColorUnlocked
+            : kind === 'description'
+              ? handleStoryUpdateDescriptionUnlocked
+              : kind === 'delete'
+                ? handleDeleteStoryUnlocked
+                : handleSortStoriesByColorUnlocked;
+    return runStoryWriteExclusively(() => unlocked(context, body));
+  } else {
     const group = { context, pjcode, entries: [entry] };
     openStoryChangeGroup = group;
     void queueStoryWrite(() => runStoryChangeGroup(group));
@@ -5017,7 +5097,7 @@ const runStoryReorderGroup = async (
       );
     }
     if (changed) {
-      await projectRepository.updateStoryList(freshProject, stories);
+      stories = await projectRepository.updateStoryList(freshProject, stories);
       finishedResponse = await finishStoryWrite(
         context,
         group.pjcode,
