@@ -274,6 +274,60 @@ describe('console status change stale scheduled writes', () => {
     }
   });
 
+  it.each([
+    ['restores an item read after the owner moved it', true],
+    ['does not restore an item read before the owner moved it', false],
+  ])('%s', async (_name, readAfterMove) => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1_700_000_060_000);
+    const state = await setup();
+    try {
+      writeConsoleLists({
+        consoleDataOutputDir: state.dataDir,
+        pjcode: 'acme',
+        assigneeLogin: 'alice',
+        project: state.project,
+        issues: [state.oldChanged, state.moved],
+        generatedAt: new Date(state.t0).toISOString(),
+      });
+      let releaseRead: (value: Issue) => void = () => undefined;
+      let signalRead: () => void = () => undefined;
+      const started = new Promise<void>((resolve) => {
+        signalRead = resolve;
+      });
+      const pending = new Promise<Issue>((resolve) => {
+        releaseRead = resolve;
+      });
+      state.issues.getIssueByUrl.mockImplementation(async () => {
+        signalRead();
+        return pending;
+      });
+      const recordMove = () =>
+        appendConsoleOwnerMove(state.dataDir, 'acme', {
+          projectItemId: 'item-1',
+          tabs: ['prs'],
+          movedAtMs: state.t1,
+        });
+      if (readAfterMove) recordMove();
+      clock.mockReturnValue(
+        readAfterMove ? state.t1 + 1_000 : state.t1 - 1_000,
+      );
+      const submission = state
+        .makeWiring()
+        .processor.submit([state.changedUrl], 'watch');
+      await started;
+      if (!readAfterMove) recordMove();
+      clock.mockReturnValue(state.t1 + 2_000);
+      releaseRead(makeIssue(state.changedUrl, 'item-1', 'Awaiting Owner'));
+      await submission;
+      expect(readTab(state.dataDir, 'prs').includes(state.changedUrl)).toBe(
+        readAfterMove,
+      );
+    } finally {
+      clock.mockRestore();
+      state.cleanup();
+    }
+  });
+
   it('keeps the watch status change after a scheduled old list write', async () => {
     const state = await setup();
     try {
