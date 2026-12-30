@@ -58,21 +58,24 @@ const parseObject = (text: string): Record<string, unknown> => {
 
 const waitDeadlineMs = 20_000;
 const pendingRequests = new Set<http.ClientRequest>();
-let writeState = { cleanupStarted: false, blockedWrites: new Set<() => void>() };
+let writeState = {
+  cleanupStarted: false,
+  blockedWrites: new Set<() => void>(),
+};
 let waitAbort = new AbortController();
 
 const createBlockWrite = () => {
   const state = writeState;
   return (setRelease: (release: () => void) => void): Promise<void> =>
-  new Promise<void>((resolve) => {
-    const release = () => {
-      state.blockedWrites.delete(release);
-      resolve();
-    };
-    setRelease(release);
-    if (state.cleanupStarted) release();
-    else state.blockedWrites.add(release);
-  });
+    new Promise<void>((resolve) => {
+      const release = () => {
+        state.blockedWrites.delete(release);
+        resolve();
+      };
+      setRelease(release);
+      if (state.cleanupStarted) release();
+      else state.blockedWrites.add(release);
+    });
 };
 
 const pause = (duration: number, signal: AbortSignal): Promise<void> =>
@@ -120,7 +123,11 @@ const post = (
     );
     pendingRequests.add(request);
     const timer = setTimeout(() => {
-      request.destroy(new Error(`request to ${pathname} did not finish within ${waitDeadlineMs}ms`));
+      request.destroy(
+        new Error(
+          `request to ${pathname} did not finish within ${waitDeadlineMs}ms`,
+        ),
+      );
     }, waitDeadlineMs);
     request.on('close', () => {
       clearTimeout(timer);
@@ -252,8 +259,7 @@ describe('story write queue order', () => {
     const order: string[] = [];
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       writes += 1;
-      if (writes === 1)
-        await blockWrite((resolve) => (release = resolve));
+      if (writes === 1) await blockWrite((resolve) => (release = resolve));
       currentStories = stories.map((story, index) => ({
         ...story,
         id: story.id ?? `new-option-${index}`,
@@ -265,23 +271,34 @@ describe('story write queue order', () => {
       order.push('issue-created');
       return 1;
     });
-    const blocker = post(port(), {
-      pjcode: 'demo',
-      storyOptionId: 'option-a',
-      newName: 'First',
-      actionId: 'rename-block',
-      acceptsInProgress: true,
-    }, '/api/renamestory');
+    const blocker = post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-a',
+        newName: 'First',
+        actionId: 'rename-block',
+        acceptsInProgress: true,
+      },
+      '/api/renamestory',
+    );
     await waitFor(() => release !== undefined);
-    const moveAccepted = await post(port(), move('group-move', 'option-c', 'up'));
+    const moveAccepted = await post(
+      port(),
+      move('group-move', 'option-c', 'up'),
+    );
     expect(moveAccepted.body.state).toBe('in_progress');
-    const accepted = await post(port(), {
-      pjcode: 'demo',
-      storyName: 'Added story',
-      color: 'RED',
-      actionId: 'group-add',
-      acceptsInProgress: true,
-    }, '/api/addstory');
+    const accepted = await post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyName: 'Added story',
+        color: 'RED',
+        actionId: 'group-add',
+        acceptsInProgress: true,
+      },
+      '/api/addstory',
+    );
     expect(accepted.body.state).toBe('in_progress');
     release?.();
     await blocker;
@@ -635,8 +652,7 @@ describe('story write queue order', () => {
     );
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       writes += 1;
-      if (writes === 1)
-        await blockWrite((resolve) => (releaseFirst = resolve));
+      if (writes === 1) await blockWrite((resolve) => (releaseFirst = resolve));
       currentStories = cloneStories(stories);
       return currentStories;
     });
@@ -672,27 +688,79 @@ describe('story write queue order', () => {
     let release: (() => void) | undefined;
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       if (!release) await blockWrite((resolve) => (release = resolve));
-      currentStories = stories.map((story, index) => ({ ...story, id: story.id ?? `new-option-${index}` }));
+      currentStories = stories.map((story, index) => ({
+        ...story,
+        id: story.id ?? `new-option-${index}`,
+      }));
       return currentStories;
     });
-    const blocker = post(port(), { pjcode: 'demo', storyOptionId: 'option-a', newName: 'First', actionId: 'block', acceptsInProgress: true }, '/api/renamestory');
+    const blocker = post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-a',
+        newName: 'First',
+        actionId: 'block',
+        acceptsInProgress: true,
+      },
+      '/api/renamestory',
+    );
     await waitFor(() => release !== undefined);
-    void post(port(), { pjcode: 'demo', storyOptionId: 'option-b', newName: 'Changed', actionId: 'rename', acceptsInProgress: true }, '/api/renamestory');
-    await new Promise(resolve => setTimeout(resolve, 30));
+    void post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-b',
+        newName: 'Changed',
+        actionId: 'rename',
+        acceptsInProgress: true,
+      },
+      '/api/renamestory',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
     void post(port(), move('move', 'option-c', 'up'));
-    await new Promise(resolve => setTimeout(resolve, 30));
-    void post(port(), { pjcode: 'demo', storyOptionId: 'option-d', newColor: 'PINK', actionId: 'color', acceptsInProgress: true }, '/api/storycolor');
-    await new Promise(resolve => setTimeout(resolve, 30));
-    void post(port(), { pjcode: 'demo', storyOptionId: 'option-b', description: 'After rename', actionId: 'description', acceptsInProgress: true }, '/api/storydescription');
-    await new Promise(resolve => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    void post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-d',
+        newColor: 'PINK',
+        actionId: 'color',
+        acceptsInProgress: true,
+      },
+      '/api/storycolor',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    void post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-b',
+        description: 'After rename',
+        actionId: 'description',
+        acceptsInProgress: true,
+      },
+      '/api/storydescription',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
     release?.();
     await blocker;
-    await Promise.all(['block', 'rename', 'move', 'color', 'description'].map(id => waitForResult(port(), id)));
+    await Promise.all(
+      ['block', 'rename', 'move', 'color', 'description'].map((id) =>
+        waitForResult(port(), id),
+      ),
+    );
     expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
     expect(repository.updateStoryList.mock.calls[1]?.[1]).toEqual([
       { id: 'option-a', name: 'First', color: 'BLUE', description: '' },
       { id: 'option-c', name: 'Story C', color: 'GREEN', description: '' },
-      { id: 'option-b', name: 'Changed', color: 'GRAY', description: 'After rename' },
+      {
+        id: 'option-b',
+        name: 'Changed',
+        color: 'GRAY',
+        description: 'After rename',
+      },
       { id: 'option-d', name: 'Story D', color: 'PINK', description: '' },
     ]);
   });
@@ -702,21 +770,50 @@ describe('story write queue order', () => {
     let release: (() => void) | undefined;
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       if (!release) await blockWrite((resolve) => (release = resolve));
-      currentStories = stories.map((story, index) => ({ ...story, id: story.id ?? `new-option-${index}` }));
+      currentStories = stories.map((story, index) => ({
+        ...story,
+        id: story.id ?? `new-option-${index}`,
+      }));
       return currentStories;
     });
-    const blocker = post(port(), { pjcode: 'demo', storyOptionId: 'option-a', newName: 'First', actionId: 'rename-block', acceptsInProgress: true }, '/api/renamestory');
+    const blocker = post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-a',
+        newName: 'First',
+        actionId: 'rename-block',
+        acceptsInProgress: true,
+      },
+      '/api/renamestory',
+    );
     await waitFor(() => release !== undefined);
     void post(port(), move('queued-move', 'option-c', 'up'));
-    await new Promise(resolve => setTimeout(resolve, 30));
-    void post(port(), { pjcode: 'demo', storyName: 'Added', color: 'RED', actionId: 'queued-add', acceptsInProgress: true }, '/api/addstory');
-    await new Promise(resolve => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    void post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyName: 'Added',
+        color: 'RED',
+        actionId: 'queued-add',
+        acceptsInProgress: true,
+      },
+      '/api/addstory',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
     release?.();
     await blocker;
-    await Promise.all(['rename-block', 'queued-move', 'queued-add'].map(id => waitForResult(port(), id)));
+    await Promise.all(
+      ['rename-block', 'queued-move', 'queued-add'].map((id) =>
+        waitForResult(port(), id),
+      ),
+    );
     expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
-    const expected = options().map(story => story.id === 'option-a' ? { ...story, name: 'First' } : story);
-    const index = expected.findIndex(story => story.id === 'option-c');
+    const expected = options().map((story) =>
+      story.id === 'option-a' ? { ...story, name: 'First' } : story,
+    );
+    const index = expected.findIndex((story) => story.id === 'option-c');
     const target = index - 1;
     [expected[index], expected[target]] = [expected[target], expected[index]];
     const withAdd = [
@@ -741,24 +838,42 @@ describe('story write queue order', () => {
       return currentStories;
     });
     void post(port(), move('overlap-first', 'option-a', 'down'));
-    await new Promise(resolve => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     await waitFor(() => release !== undefined);
-    void post(port(), { pjcode: 'demo', storyOptionId: 'option-c', newName: 'Changed', actionId: 'overlap-rename', acceptsInProgress: true }, '/api/renamestory');
-    await new Promise(resolve => setTimeout(resolve, 30));
+    void post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-c',
+        newName: 'Changed',
+        actionId: 'overlap-rename',
+        acceptsInProgress: true,
+      },
+      '/api/renamestory',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
     void post(port(), move('overlap-move', 'option-d', 'up'));
-    await new Promise(resolve => setTimeout(resolve, 30));
+    await new Promise((resolve) => setTimeout(resolve, 30));
     release?.();
-    await Promise.all(['overlap-first', 'overlap-rename', 'overlap-move'].map(id => waitForResult(port(), id)));
+    await Promise.all(
+      ['overlap-first', 'overlap-rename', 'overlap-move'].map((id) =>
+        waitForResult(port(), id),
+      ),
+    );
     expect(maximum).toBe(1);
   });
-
 
   it('reports a failed move and retains the server order', async () => {
     repository.updateStoryList.mockRejectedValue(new Error('write failed'));
     await post(port(), move('failed-move', 'option-a', 'down'));
     const result = await waitForResult(port(), 'failed-move');
     expect(result.body.state).toBe('failed');
-    expect(currentStories.map(story => story.id)).toEqual(['option-a', 'option-b', 'option-c', 'option-d']);
+    expect(currentStories.map((story) => story.id)).toEqual([
+      'option-a',
+      'option-b',
+      'option-c',
+      'option-d',
+    ]);
   });
 
   it('applies five moves in arrival order', async () => {
@@ -772,19 +887,29 @@ describe('story write queue order', () => {
     await post(port(), move('five-first', 'option-a', 'down'));
     await waitFor(() => release !== undefined);
     const moves: Array<[string, string, 'up' | 'down']> = [
-      ['five-1', 'option-c', 'up'], ['five-2', 'option-d', 'up'],
-      ['five-3', 'option-a', 'down'], ['five-4', 'option-b', 'down'], ['five-5', 'option-d', 'up'],
+      ['five-1', 'option-c', 'up'],
+      ['five-2', 'option-d', 'up'],
+      ['five-3', 'option-a', 'down'],
+      ['five-4', 'option-b', 'down'],
+      ['five-5', 'option-d', 'up'],
     ];
     const expected = ['option-b', 'option-a', 'option-c', 'option-d'];
     for (const [id, story, direction] of moves) {
       await post(port(), move(id, story, direction));
       const index = expected.indexOf(story);
       const target = index + (direction === 'up' ? -1 : 1);
-      if (target >= 0 && target < expected.length) [expected[index], expected[target]] = [expected[target], expected[index]];
+      if (target >= 0 && target < expected.length)
+        [expected[index], expected[target]] = [
+          expected[target],
+          expected[index],
+        ];
     }
     release?.();
-    await Promise.all(['five-first', ...moves.map(([id]) => id)].map(id => waitForResult(port(), id)));
-    expect(currentStories.map(story => story.id)).toEqual(expected);
+    await Promise.all(
+      ['five-first', ...moves.map(([id]) => id)].map((id) =>
+        waitForResult(port(), id),
+      ),
+    );
+    expect(currentStories.map((story) => story.id)).toEqual(expected);
   });
-
 });
