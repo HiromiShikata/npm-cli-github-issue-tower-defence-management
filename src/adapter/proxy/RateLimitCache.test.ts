@@ -1197,7 +1197,8 @@ describe('RateLimitCache seven-day rejection', () => {
       expect(renameCalls[0]?.[1]).toBe(filePath);
       expect(renameCalls[0]?.[0]).not.toBe(filePath);
       const sourcePath = renameCalls[0]?.[0];
-      if (typeof sourcePath !== 'string') throw new Error('Expected a string path');
+      if (typeof sourcePath !== 'string')
+        throw new Error('Expected a string path');
       expect(path.dirname(sourcePath)).toBe(path.dirname(filePath));
       expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual(
         expect.objectContaining(rejection),
@@ -1216,9 +1217,9 @@ describe('RateLimitCache seven-day rejection', () => {
       rejected: true,
       resetsAt: SEVEN_DAY_NOW + 100,
     });
-    expect(fs.readdirSync(cacheDir()).some((name) => name.endsWith('.tmp'))).toBe(
-      false,
-    );
+    expect(
+      fs.readdirSync(cacheDir()).some((name) => name.endsWith('.tmp')),
+    ).toBe(false);
   });
 
   it.each([
@@ -1232,19 +1233,22 @@ describe('RateLimitCache seven-day rejection', () => {
       write: (token: string, resetsAt: number) =>
         writeSevenDayRejection(token, resetsAt),
     },
-  ])('$description propagates a rename error without changing the state file', ({ write }) => {
-    const filePath = cachePathForToken(TOKEN);
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    const previousContent = JSON.stringify({ existing: 'value' });
-    fs.writeFileSync(filePath, previousContent);
-    const renameError = new Error('recognisable rename failure');
-    jest.spyOn(fs, 'renameSync').mockImplementation(() => {
-      throw renameError;
-    });
+  ])(
+    '$description propagates a rename error without changing the state file',
+    ({ write }) => {
+      const filePath = cachePathForToken(TOKEN);
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      const previousContent = JSON.stringify({ existing: 'value' });
+      fs.writeFileSync(filePath, previousContent);
+      const renameError = new Error('recognisable rename failure');
+      jest.spyOn(fs, 'renameSync').mockImplementation(() => {
+        throw renameError;
+      });
 
-    expect(() => write(TOKEN, SEVEN_DAY_NOW + 100)).toThrow(renameError);
-    expect(fs.readFileSync(filePath, 'utf8')).toBe(previousContent);
-  });
+      expect(() => write(TOKEN, SEVEN_DAY_NOW + 100)).toThrow(renameError);
+      expect(fs.readFileSync(filePath, 'utf8')).toBe(previousContent);
+    },
+  );
 
   it('keeps the seven-day rejection through a later header write', () => {
     writeSevenDayRejection(TOKEN, SEVEN_DAY_NOW + 100);

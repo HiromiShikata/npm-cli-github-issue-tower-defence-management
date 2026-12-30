@@ -238,32 +238,29 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
       resetsAt: NOW - HOUR,
       expected: 'account-a',
     },
-  ])(
-    'selects the correct account $description',
-    ({ resetsAt, expected }) => {
-      writeTokenList([
-        { name: 'account-a', token: 'fake-account-a' },
-        { name: 'account-b', token: 'fake-account-b' },
-      ]);
-      writeSevenDayRejectionCache('fake-account-a', resetsAt);
-      writeCache('fake-account-b', {
-        fiveHourUtilization: 0.1,
-        fiveHourReset: NOW + HOUR,
-        sevenDayUtilization: 0.1,
-        sevenDayReset: NOW + DAY,
-      });
+  ])('selects the correct account $description', ({ resetsAt, expected }) => {
+    writeTokenList([
+      { name: 'account-a', token: 'fake-account-a' },
+      { name: 'account-b', token: 'fake-account-b' },
+    ]);
+    writeSevenDayRejectionCache('fake-account-a', resetsAt);
+    writeCache('fake-account-b', {
+      fiveHourUtilization: 0.1,
+      fiveHourReset: NOW + HOUR,
+      sevenDayUtilization: 0.1,
+      sevenDayReset: NOW + DAY,
+    });
 
-      const output = buildHandler([]).handle({
-        tokenListJsonPath: tokenListPath,
-        cacheDirectory,
-        logsDirectory,
-        nowEpochSeconds: NOW,
-        selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
-      });
+    const output = buildHandler([]).handle({
+      tokenListJsonPath: tokenListPath,
+      cacheDirectory,
+      logsDirectory,
+      nowEpochSeconds: NOW,
+      selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+    });
 
-      expect(output.selectedName).toBe(expected);
-    },
-  );
+    expect(output.selectedName).toBe(expected);
+  });
 
   it('selects the token with fewer live sessions when seven day reset epochs are equal', () => {
     writeTokenList([

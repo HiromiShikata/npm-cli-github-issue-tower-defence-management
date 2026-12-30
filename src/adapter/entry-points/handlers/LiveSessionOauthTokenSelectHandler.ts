@@ -7,9 +7,7 @@ import {
   PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS,
   LiveSessionOauthTokenSelectUseCase,
 } from '../../../domain/usecases/LiveSessionOauthTokenSelectUseCase';
-import {
-  SEVEN_DAY_SPEND_DEADLINE_HOURS,
-} from '../../../domain/usecases/OauthTokenSelectUseCase';
+import { SEVEN_DAY_SPEND_DEADLINE_HOURS } from '../../../domain/usecases/OauthTokenSelectUseCase';
 import { loadTokenEntries } from '../../proxy/TokenListLoader';
 import { ingestFiveHourRejectionsFromWorkerLogs } from '../../proxy/remoteWorkerFiveHourRejection';
 import { ProcClaudeLiveSessionRepository } from '../../repositories/ProcClaudeLiveSessionRepository';
