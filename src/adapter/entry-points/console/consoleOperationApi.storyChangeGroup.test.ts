@@ -742,7 +742,6 @@ describe('story option change groups', () => {
       'completed',
     ]);
     expect(writes).toBe(3);
-    // Arrival order keeps the add first and the later move after the queued rename.
     expect(repository.updateStoryList.mock.calls[1]?.[1]).toEqual([
       { id: null, name: 'Added story', color: 'RED', description: '' },
       { id: 'option-c', name: 'Story C', color: 'GREEN', description: '' },
