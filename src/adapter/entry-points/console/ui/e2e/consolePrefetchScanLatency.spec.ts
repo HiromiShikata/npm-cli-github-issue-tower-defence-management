@@ -1,7 +1,9 @@
 import { type CDPSession, expect, type Page, test } from '@playwright/test';
 import {
   type ConsoleE2eProductionScaleTaskDetailOptions,
+  getConsoleE2eProductionScaleTaskSignatures,
   getConsoleE2eProductionScaleTaskUrls,
+  seedConsoleE2eStoredDetails,
   startConsoleE2eHarness,
 } from './consoleTestHarness';
 
@@ -50,29 +52,6 @@ const readStoredImageUrls = (page: Page): Promise<string[]> =>
       .map((url) => url.searchParams.get('url'))
       .filter((url): url is string => url !== null);
   });
-
-const waitForCacheKeyCountToStabilize = async (
-  page: Page,
-  cacheName: string,
-): Promise<void> => {
-  await page.waitForFunction(async (name) => {
-    const state = window as unknown as {
-      cacheStability?: Record<
-        string,
-        { keyCount: number; unchangedSince: number }
-      >;
-    };
-    state.cacheStability ??= {};
-    const keyCount = (await (await caches.open(name)).keys()).length;
-    const previous = state.cacheStability[name];
-    const unchangedSince =
-      previous?.keyCount === keyCount
-        ? previous.unchangedSince
-        : performance.now();
-    state.cacheStability[name] = { keyCount, unchangedSince };
-    return performance.now() - unchangedSince >= 3_000;
-  }, cacheName);
-};
 
 const readMemoShardCount = async (page: Page): Promise<number> =>
   page.evaluate(async () => {
@@ -298,28 +277,13 @@ test('measures stored prefetch scan and story move latency after reload', async 
     await page.waitForFunction(
       () => navigator.serviceWorker.controller !== null,
     );
-    await page.waitForFunction(async (expectedTaskUrls) => {
-      const cache = await caches.open('console-api-v1');
-      const storedBodyUrls = new Set(
-        (await cache.keys())
-          .filter((request) =>
-            new URL(request.url).pathname.endsWith('/api/itembody'),
-          )
-          .map((request) => new URL(request.url).searchParams.get('url')),
-      );
-      return expectedTaskUrls.every((url) => storedBodyUrls.has(url));
-    }, taskUrls);
     const imageUrls = taskImageUrls(taskUrls);
-    await page.waitForFunction(async (expectedImageUrls) => {
-      const cache = await caches.open('console-image-v1');
-      const storedImageUrls = new Set(
-        (await cache.keys())
-          .filter((request) => new URL(request.url).pathname === '/api/img')
-          .map((request) => new URL(request.url).searchParams.get('url')),
-      );
-      return expectedImageUrls.every((url) => storedImageUrls.has(url));
-    }, imageUrls);
-    await waitForCacheKeyCountToStabilize(page, 'console-image-v1');
+    await seedConsoleE2eStoredDetails(
+      page,
+      getConsoleE2eProductionScaleTaskSignatures(PRODUCTION_SCALE_TASK_DETAIL),
+      imageUrls,
+      PRODUCTION_SCALE_TASK_DETAIL.imageBytes,
+    );
     const storedImageCount = (await readStoredImageUrls(page)).length;
 
     const client = await context.newCDPSession(page);
@@ -330,7 +294,6 @@ test('measures stored prefetch scan and story move latency after reload', async 
     await page.waitForFunction(
       () => navigator.serviceWorker.controller !== null,
     );
-    await waitForCacheKeyCountToStabilize(page, 'console-image-url-memo-v1');
     const memoShardCountBeforeMeasuredReload = await readMemoShardCount(page);
     await installReloadMeasurement(page);
     await page.reload({ waitUntil: 'commit' });

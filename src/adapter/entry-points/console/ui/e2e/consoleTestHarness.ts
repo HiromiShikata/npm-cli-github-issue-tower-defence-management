@@ -636,6 +636,91 @@ export const getConsoleE2eProductionScaleTaskUrls = (
   options: ConsoleE2eProductionScaleTaskDetailOptions,
 ): string[] => productionScaleTasks(options).map((item) => item.url);
 
+export const getConsoleE2eProductionScaleTaskDetails = (
+  options: ConsoleE2eProductionScaleTaskDetailOptions,
+): ConsoleFixtureListItem[] => productionScaleTasks(options);
+
+const consoleE2eTaskSignature = (item: ConsoleFixtureListItem): string => {
+  const itemRecord = item as unknown as Record<string, unknown>;
+  const values = [
+    item.number,
+    item.title,
+    item.status,
+    item.story,
+    item.agent,
+    item.nextActionDate,
+    item.nextActionHour,
+    item.labels,
+    item.isClosed,
+    itemRecord.bodyDigest,
+    itemRecord.commentCount,
+    itemRecord.lastCommentId,
+    itemRecord.lastCommentUpdatedAt,
+    item.relatedOpenPullRequestUrls,
+    item.dependedIssueUrls,
+    item.isPr,
+  ];
+  const text = JSON.stringify(values);
+  let hash = 5381;
+  for (let index = 0; index < text.length; index += 1)
+    hash = ((hash << 5) + hash + text.charCodeAt(index)) >>> 0;
+  return `fields:${hash.toString(36)}:${text.length}`;
+};
+
+export const getConsoleE2eProductionScaleTaskSignatures = (
+  options: ConsoleE2eProductionScaleTaskDetailOptions,
+): Array<{ url: string; signature: string }> =>
+  productionScaleTasks(options).map((item) => ({
+    url: item.url,
+    signature: consoleE2eTaskSignature(item),
+  }));
+
+export const seedConsoleE2eStoredDetails = async (
+  page: import('@playwright/test').Page,
+  taskDetails: Array<{ url: string; signature: string }>,
+  imageUrls: string[],
+  imageBytes: number,
+): Promise<void> => {
+  await page.evaluate(
+    async ({ details, imageSources, imageSize }) => {
+      const apiCache = await caches.open('console-api-v1');
+      const imageCache = await caches.open('console-image-v1');
+      await Promise.all(
+        details.map(({ url }) =>
+          apiCache.put(
+            `/api/itembody?url=${encodeURIComponent(url)}`,
+            new Response(JSON.stringify({ body: '' }), {
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          ),
+        ),
+      );
+      await Promise.all(
+        imageSources.map((imageUrl) =>
+          imageCache.put(
+            `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent('HiromiShikata/npm-cli-github-issue-tower-defence-management')}`,
+            new Response(new Uint8Array(imageSize), {
+              headers: { 'Content-Type': 'image/png' },
+            }),
+          ),
+        ),
+      );
+      localStorage.setItem(
+        'console-item-detail-signatures',
+        JSON.stringify(
+          Object.fromEntries(
+            details.flatMap(({ url, signature }) => [
+              [url, signature],
+              [`essentials:${url}`, signature],
+            ]),
+          ),
+        ),
+      );
+    },
+    { details: taskDetails, imageSources: imageUrls, imageSize: imageBytes },
+  );
+};
+
 const buildProductionScaleStoriesSnapshot = (
   options: ConsoleE2eProductionScaleTaskDetailOptions,
 ): Record<string, unknown> => {

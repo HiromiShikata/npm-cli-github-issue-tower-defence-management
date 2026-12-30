@@ -61,6 +61,7 @@ const storiesPayload = (names: string[] = storyNames) => ({
 });
 
 type DeferredResponse = {
+  actionId: string;
   resolve: (response: Response) => void;
   reject: (error: Error) => void;
   applySuccess: () => void;
@@ -69,9 +70,11 @@ type DeferredResponse = {
 const setup = (): {
   fetchMock: jest.Mock;
   postResponses: DeferredResponse[];
+  actionStatusResponses: Map<string, Response>;
   renderStories: () => Promise<ReturnType<typeof render>>;
 } => {
   const postResponses: DeferredResponse[] = [];
+  const actionStatusResponses = new Map<string, Response>();
   const serverStoryNames = [...storyNames];
   const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
     const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
@@ -97,8 +100,19 @@ const setup = (): {
         string,
         unknown
       >;
+      if (url === '/api/actionstatus') {
+        return (
+          actionStatusResponses.get(String(requestBody.actionId)) ??
+          ({
+            ok: true,
+            status: 200,
+            json: async () => ({ ok: true, state: 'in_progress' }),
+          } as Response)
+        );
+      }
       return new Promise<Response>((resolve, reject) => {
         postResponses.push({
+          actionId: String(requestBody.actionId),
           resolve,
           reject,
           applySuccess: () => {
@@ -146,7 +160,12 @@ const setup = (): {
     return view;
   };
 
-  return { fetchMock, postResponses, renderStories };
+  return {
+    fetchMock,
+    postResponses,
+    actionStatusResponses,
+    renderStories,
+  };
 };
 
 const storyRow = (container: HTMLElement, name: string): HTMLElement => {
@@ -536,22 +555,76 @@ describe('ConsolePage pending story write responses', () => {
   });
 
   it('keeps the optimistic final order when queued reorder responses complete out of order', async () => {
-    const { fetchMock, postResponses, renderStories } = setup();
+    const { fetchMock, postResponses, actionStatusResponses, renderStories } =
+      setup();
     const view = await renderStories();
     moveDown(view.container, 'Story Alpha');
-    moveDown(view.container, 'Story Alpha');
-
     await startQueuedWrites(fetchMock);
-    expect(postRequestBodies(fetchMock)[0]).toEqual(
-      expect.objectContaining({
-        pjcode: 'demo',
-        moves: [
-          { storyOptionId: 'story-alpha', direction: 'down' },
-          { storyOptionId: 'story-alpha', direction: 'down' },
-        ],
-      }),
-    );
+    const firstActionId = postResponses[0].actionId;
     await resolveSuccess(postResponses[0], [
+      'Story Beta',
+      'Story Alpha',
+      'Story Gamma',
+    ]);
+    expect(visibleStoryNames(view.container)).toEqual([
+      'Story Beta',
+      'Story Alpha',
+      'Story Gamma',
+    ]);
+    moveDown(view.container, 'Story Alpha');
+    await waitForPostCount(fetchMock, 2);
+    await waitFor(() =>
+      expect(
+        postRequestBodies(fetchMock).filter(
+          (body) => body.storyOptionId === 'story-alpha',
+        ),
+      ).toHaveLength(2),
+    );
+    const secondActionId = postResponses[1].actionId;
+    expect(secondActionId).not.toBe(firstActionId);
+    expect(postRequestBodies(fetchMock).slice(0, 2)).toEqual([
+      expect.objectContaining({
+        storyOptionId: 'story-alpha',
+        direction: 'down',
+        actionId: firstActionId,
+      }),
+      expect.objectContaining({
+        storyOptionId: 'story-alpha',
+        direction: 'down',
+        actionId: secondActionId,
+      }),
+    ]);
+    postResponses[1].resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        state: 'in_progress',
+        actionId: secondActionId,
+      }),
+    } as Response);
+    postResponses[1].applySuccess();
+    actionStatusResponses.set(secondActionId, {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        state: 'completed',
+        result: {
+          stories: ['Story Beta', 'Story Gamma', 'Story Alpha'].map((name) => ({
+            id: storyIdForName(name),
+            name,
+            color: 'BLUE',
+          })),
+        },
+      }),
+    } as Response);
+    await act(async () => {
+      jest.advanceTimersByTime(2_000);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(visibleStoryNames(view.container)).toEqual([
       'Story Beta',
       'Story Gamma',
       'Story Alpha',

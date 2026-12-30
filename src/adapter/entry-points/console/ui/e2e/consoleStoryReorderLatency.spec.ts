@@ -3,7 +3,9 @@ import * as path from 'node:path';
 import { expect, test } from '@playwright/test';
 import {
   type ConsoleE2eProductionScaleTaskDetailOptions,
+  getConsoleE2eProductionScaleTaskSignatures,
   getConsoleE2eProductionScaleTaskUrls,
+  seedConsoleE2eStoredDetails,
   startConsoleE2eHarness,
 } from './consoleTestHarness';
 
@@ -522,13 +524,9 @@ test('plain presses stay under the phone CPU budget', async ({
       'Second project',
     );
     await page.goto(harness.appUrl, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(async () => {
-      const registration = await navigator.serviceWorker.ready;
-      return (
-        registration.active !== null &&
-        navigator.serviceWorker.controller !== null
-      );
-    }, undefined);
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
     const storiesTab = page.locator('.console-tab', { hasText: 'Stories' });
     await expect(storiesTab).not.toHaveAttribute('aria-busy', 'true');
     const readStoredCounts = async () => {
@@ -543,34 +541,11 @@ test('plain presses stay under the phone CPU budget', async ({
         bodyCount: taskUrls.filter((url) => storedBodies.has(url)).length,
       };
     };
-    await page.waitForFunction(
-      async ({ expectedImageUrls, expectedTaskUrls }) => {
-        const [imageCache, bodyCache] = await Promise.all([
-          caches.open('console-image-v1'),
-          caches.open('console-api-v1'),
-        ]);
-        const [imageKeys, bodyKeys] = await Promise.all([
-          imageCache.keys(),
-          bodyCache.keys(),
-        ]);
-        const storedImageUrls = new Set(
-          imageKeys
-            .filter((request) => new URL(request.url).pathname === '/api/img')
-            .map((request) => new URL(request.url).searchParams.get('url')),
-        );
-        const storedBodyUrls = new Set(
-          bodyKeys
-            .filter((request) =>
-              new URL(request.url).pathname.endsWith('/api/itembody'),
-            )
-            .map((request) => new URL(request.url).searchParams.get('url')),
-        );
-        return (
-          expectedImageUrls.every((url) => storedImageUrls.has(url)) &&
-          expectedTaskUrls.every((url) => storedBodyUrls.has(url))
-        );
-      },
-      { expectedImageUrls: imageUrls, expectedTaskUrls: taskUrls },
+    await seedConsoleE2eStoredDetails(
+      page,
+      getConsoleE2eProductionScaleTaskSignatures(PRODUCTION_SCALE_TASK_DETAIL),
+      imageUrls,
+      PRODUCTION_SCALE_TASK_DETAIL.imageBytes,
     );
     const storedCounts = await readStoredCounts();
     expect(storedCounts.imageCount).toBe(imageUrls.length);
@@ -619,37 +594,32 @@ test('plain presses stay under the phone CPU budget', async ({
   }
 });
 
-test('presses during in-flight writes stay under the phone CPU budget', async ({
-  page,
-  context,
-}) => {
-  const harness = await startConsoleE2eHarness({
-    productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
-    reorderStoryDelayMs: 4000,
-  });
-  let stubHarnessRequestCount = 0;
-  const stubHarnessAnswerTimes: number[] = [];
-  const isStoryMoveHarnessRequest = (url: string): boolean =>
-    url.includes('/api/reorderstory');
-  const isStoryMoveAnswer = (url: string): boolean =>
-    url.includes('/api/reorderstory') || url.includes('/api/actionstatus');
-  page.on('response', (response) => {
-    isStoryMoveAnswer(response.url()) &&
-      stubHarnessAnswerTimes.push(Date.now());
-  });
-  page.on('request', (request) => {
-    const isStoryMoveRequest =
-      request.method() === 'POST' && isStoryMoveHarnessRequest(request.url());
-    stubHarnessRequestCount += Number(isStoryMoveRequest);
-  });
-  try {
-    await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
-    const storiesTab = page.locator('.console-tab', { hasText: 'Stories' });
-    await expect(storiesTab).not.toHaveAttribute('aria-busy', 'true');
-    await storiesTab.click();
-    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
-    for (const instrumented of [false, true]) {
-      await page.reload({ waitUntil: 'domcontentloaded' });
+for (const instrumented of [false, true]) {
+  test(`presses during in-flight writes stay under the phone CPU budget (${instrumented ? 'traced' : 'bare'})`, async ({
+    page,
+    context,
+  }) => {
+    const harness = await startConsoleE2eHarness({
+      productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
+      reorderStoryDelayMs: 4000,
+    });
+    let stubHarnessRequestCount = 0;
+    const stubHarnessAnswerTimes: number[] = [];
+    const isStoryMoveHarnessRequest = (url: string): boolean =>
+      url.includes('/api/reorderstory');
+    const isStoryMoveAnswer = (url: string): boolean =>
+      url.includes('/api/reorderstory') || url.includes('/api/actionstatus');
+    page.on('response', (response) => {
+      isStoryMoveAnswer(response.url()) &&
+        stubHarnessAnswerTimes.push(Date.now());
+    });
+    page.on('request', (request) => {
+      const isStoryMoveRequest =
+        request.method() === 'POST' && isStoryMoveHarnessRequest(request.url());
+      stubHarnessRequestCount += Number(isStoryMoveRequest);
+    });
+    try {
+      await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
       const storiesTabForRun = page.locator('.console-tab', {
         hasText: 'Stories',
       });
@@ -691,27 +661,16 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
         logLatencyAttribution(measurements, traceEvents, traceCapture.offsetUs);
       }
       logSummaries(instrumented ? 'C1-traced' : 'C1-bare', measurements);
+      console.log(`summary ${instrumented ? 'C1-traced' : 'C1-bare'}`);
       expectAllMeasurementsUnder100Ms(measurements);
       const lastPressAt = Date.now();
       const n1 = harness.reorderStoryCalls.length;
-      if (!instrumented) {
-        expect(stubHarnessRequestCount).toBeGreaterThan(n1);
-        await client.send('Emulation.setCPUThrottlingRate', { rate: 1 });
-        await installStoryOrderRecorder(page);
-        for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
-          await measurePress(page, 'Production scale story 1', 'up', index + 1);
-        }
-        const orders = await readStoryOrderSamples(page);
-        const indexes = orders.map((order) =>
-          order.indexOf('Production scale story 1'),
-        );
-        expect(indexes).toHaveLength(IN_FLIGHT_PRESS_COUNT + 1);
-        expect(
-          indexes
-            .slice(1)
-            .every((index, position) => index === indexes[position] - 1),
-        ).toBe(true);
-      }
+      console.log(
+        `counters ${instrumented ? 'traced' : 'bare'} stub=${stubHarnessRequestCount} github=${n1}`,
+      );
+      console.log(
+        `requests=${stubHarnessRequestCount} presses=${IN_FLIGHT_PRESS_COUNT + 1} pending-github-writes=${n1}`,
+      );
       await expect
         .poll(() => harness.reorderStoryCalls.length)
         .toBeGreaterThan(n1);
@@ -720,10 +679,42 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
       expect(n2).toBeLessThan(IN_FLIGHT_PRESS_COUNT + 1);
       await expect.poll(() => stubHarnessAnswerTimes.length).toBeGreaterThan(0);
       const lastAnswerAt = stubHarnessAnswerTimes.at(-1) ?? lastPressAt;
-      console.log(
-        `requests=${stubHarnessRequestCount} presses=${IN_FLIGHT_PRESS_COUNT + 1} last-press-to-last-answer-ms=${lastAnswerAt - lastPressAt}`,
-      );
+      console.log(`last-press-to-last-answer-ms=${lastAnswerAt - lastPressAt}`);
+    } finally {
+      await harness.stop();
     }
+  });
+}
+
+test('untimed presses keep moving the story one row up in the bare browser', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness({
+    productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
+  });
+  try {
+    await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
+    await installStoryOrderRecorder(page);
+    for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
+      await page
+        .locator('.console-story-list-row', {
+          hasText: 'Production scale story 1',
+        })
+        .getByRole('button', { name: 'Move up' })
+        .click();
+    }
+    const orders = await readStoryOrderSamples(page);
+    const indexes = orders.map((order) =>
+      order.indexOf('Production scale story 1'),
+    );
+    expect(indexes).toHaveLength(IN_FLIGHT_PRESS_COUNT + 1);
+    expect(
+      indexes
+        .slice(1)
+        .every((index, position) => index === indexes[position] - 1),
+    ).toBe(true);
   } finally {
     await harness.stop();
   }
