@@ -55,8 +55,6 @@ const parseObject = (text: string): Record<string, unknown> => {
   return value;
 };
 
-jest.setTimeout(120_000);
-
 const waitDeadlineMs = 60_000;
 const waitPollIntervalMs = 5;
 
@@ -294,6 +292,99 @@ describe('story reorder HTTP contract', () => {
         'option-d',
         'option-c',
       ]);
+    } finally {
+      release?.();
+    }
+  });
+
+  it('accepts an add while a reorder write is blocked', async () => {
+    let release: (() => void) | undefined;
+    let writeStarted = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writeStarted += 1;
+      if (release === undefined)
+        await new Promise<void>((resolve) => (release = resolve));
+      currentStories = stories.map((story, index) => ({
+        ...story,
+        id: story.id ?? `new-option-${index}`,
+      }));
+      return currentStories;
+    });
+    try {
+      const reorder = post(port(), move('blocked-reorder', 'option-a', 'down'));
+      await waitFor(() => writeStarted === 1);
+      const add = await post(
+        port(),
+        {
+          pjcode: 'demo',
+          storyName: 'Added story',
+          color: 'RED',
+          actionId: 'blocked-add',
+          acceptsInProgress: true,
+        },
+        '/api/addstory',
+      );
+      expect(add.body).toMatchObject({
+        state: 'in_progress',
+        actionId: 'blocked-add',
+      });
+      release?.();
+      await reorder;
+      await Promise.all([
+        waitForResult(port(), 'blocked-reorder'),
+        waitForResult(port(), 'blocked-add'),
+      ]);
+    } finally {
+      release?.();
+    }
+  });
+
+  it('applies an add pressed before a move in press order', async () => {
+    let release: (() => void) | undefined;
+    let writeStarted = 0;
+    const writeOrder: string[] = [];
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writeStarted += 1;
+      writeOrder.push(
+        stories.some((story) => story.name === 'Added story') ? 'add' : 'move',
+      );
+      if (release === undefined)
+        await new Promise<void>((resolve) => (release = resolve));
+      currentStories = stories.map((story, index) => ({
+        ...story,
+        id: story.id ?? `new-option-${index}`,
+      }));
+      return currentStories;
+    });
+    try {
+      const firstReorder = post(
+        port(),
+        move('ordered-first-move', 'option-a', 'down'),
+      );
+      await waitFor(() => writeStarted === 1);
+      const add = await post(
+        port(),
+        {
+          pjcode: 'demo',
+          storyName: 'Added story',
+          color: 'RED',
+          actionId: 'ordered-add',
+          acceptsInProgress: true,
+        },
+        '/api/addstory',
+      );
+      expect(add.body).toMatchObject({
+        state: 'in_progress',
+        actionId: 'ordered-add',
+      });
+      const reorder = post(port(), move('ordered-move', 'option-a', 'down'));
+      release?.();
+      await Promise.all([firstReorder, reorder]);
+      await Promise.all([
+        waitForResult(port(), 'ordered-add'),
+        waitForResult(port(), 'ordered-move'),
+      ]);
+      expect(writeOrder).toEqual(['move', 'add', 'move']);
     } finally {
       release?.();
     }

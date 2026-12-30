@@ -408,7 +408,7 @@ test('plain presses stay under the phone CPU budget', async ({
       };
     };
     await expect
-      .poll(readStoredCounts, { timeout: 45_000, intervals: [1000] })
+      .poll(readStoredCounts, { intervals: [1000] })
       .toEqual({ imageCount: imageUrls.length, bodyCount: taskUrls.length });
     const storedCounts = await readStoredCounts();
     expect(storedCounts.imageCount).toBe(imageUrls.length);
