@@ -21,13 +21,16 @@ const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
   };
 
 const waitForServiceWorkerControl = (page: Page) =>
-  page.waitForFunction(async () => {
-    const registration = await navigator.serviceWorker.ready;
-    return (
-      registration.active !== null &&
-      navigator.serviceWorker.controller !== null
-    );
-  });
+  page.waitForFunction(
+    async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return (
+        registration.active !== null &&
+        navigator.serviceWorker.controller !== null
+      );
+    },
+    { timeout: 10_000 },
+  );
 
 const taskImageUrls = (taskUrls: string[]): string[] =>
   taskUrls.flatMap((taskUrl) => {
