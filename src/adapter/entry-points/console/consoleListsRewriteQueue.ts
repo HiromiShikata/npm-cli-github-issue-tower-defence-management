@@ -3,10 +3,12 @@ export const createConsoleListsRewriteQueue = (
 ) => {
   const pending = new Map<string, Promise<'wrote' | 'skipped'>>();
   const failed = new Set<string>();
-  const rewrite = (pjcode: string): Promise<'wrote' | 'skipped'> => {
-    const previous = pending.get(pjcode) ?? Promise.resolve('skipped' as const);
+  const scheduled = new Set<string>();
+  const enqueue = (pjcode: string): Promise<'wrote' | 'skipped'> => {
+    const previous =
+      pending.get(pjcode) ?? Promise.resolve<'wrote' | 'skipped'>('skipped');
     const operation = previous
-      .catch(() => 'skipped' as const)
+      .catch((): 'skipped' => 'skipped')
       .then(async () => {
         try {
           const result = await rewriteLists(pjcode);
@@ -27,6 +29,17 @@ export const createConsoleListsRewriteQueue = (
       },
     );
     return operation;
+  };
+  const rewrite = (pjcode: string): Promise<'wrote' | 'skipped'> => {
+    if (!scheduled.has(pjcode)) {
+      scheduled.add(pjcode);
+      const timer = setTimeout(() => {
+        scheduled.delete(pjcode);
+        void enqueue(pjcode).catch(() => null);
+      }, 1000);
+      timer.unref();
+    }
+    return enqueue(pjcode);
   };
   return {
     rewrite,
