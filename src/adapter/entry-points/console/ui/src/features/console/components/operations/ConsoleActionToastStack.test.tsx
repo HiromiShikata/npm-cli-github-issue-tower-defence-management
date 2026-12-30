@@ -69,6 +69,23 @@ const findToastContainingText = (
   return match;
 };
 
+const mockBoundingClientRectHeight = (
+  element: HTMLElement,
+  height: number,
+): void => {
+  jest.spyOn(element, 'getBoundingClientRect').mockReturnValue({
+    height,
+    width: 0,
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  } as DOMRect);
+};
+
 const ParentWrapper = ({
   onParentRender,
   ...props
@@ -241,16 +258,12 @@ describe('ConsoleActionToastStack', () => {
     expect(onUndo).toHaveBeenCalledWith('p-2');
   });
 
-  it('uses CSS layout for the toast stack without inline offsets or element measurements', () => {
+  it('stacks visible toasts bottom-to-top, placing the most recently created entry at the bottom inset and offsetting each older entry by the measured heights and gaps of the entries below it', () => {
     const pendingEntries = [
       makePendingEntry({ id: 'p-1', createdAt: 1, message: 'Pending One' }),
       makePendingEntry({ id: 'p-2', createdAt: 2, message: 'Pending Two' }),
     ];
-    const heightReader = jest.spyOn(
-      HTMLElement.prototype,
-      'getBoundingClientRect',
-    );
-    const { container } = render(
+    const { container, rerender } = render(
       <ConsoleActionToastStack
         {...baseProps}
         pendingEntries={pendingEntries}
@@ -258,25 +271,29 @@ describe('ConsoleActionToastStack', () => {
       />,
     );
 
-    expect(
-      container.querySelectorAll<HTMLElement>('.console-undo-toast'),
-    ).toHaveLength(2);
-    expect(
-      container.querySelector<HTMLElement>('.console-undo-toast')?.style.bottom,
-    ).toBe('');
-    expect(
-      container.querySelector<HTMLElement>('.console-action-toast-stack-toggle')
-        ?.style.bottom,
-    ).toBe('');
-    expect(heightReader).not.toHaveBeenCalled();
+    const toastOne = findToastContainingText(container, 'Pending One');
+    const toastTwo = findToastContainingText(container, 'Pending Two');
+    mockBoundingClientRectHeight(toastOne, 50);
+    mockBoundingClientRectHeight(toastTwo, 30);
+
+    rerender(
+      <ConsoleActionToastStack
+        {...baseProps}
+        pendingEntries={pendingEntries}
+        errorEntries={[]}
+      />,
+    );
+
+    expect(toastTwo.style.bottom).toBe('12px');
+    expect(toastOne.style.bottom).toBe(`${12 + 30 + 8}px`);
   });
 
-  it('animates pending progress with a transform rather than a width', () => {
+  it('positions the overflow toggle above the stack of visible entries using their measured heights', () => {
     const pendingEntries = [
       makePendingEntry({ id: 'p-1', createdAt: 1, message: 'Pending One' }),
       makePendingEntry({ id: 'p-2', createdAt: 2, message: 'Pending Two' }),
     ];
-    const { container } = render(
+    const { container, rerender } = render(
       <ConsoleActionToastStack
         {...baseProps}
         displayLimit={1}
@@ -285,9 +302,21 @@ describe('ConsoleActionToastStack', () => {
       />,
     );
 
-    const bar = container.querySelector<HTMLElement>('.console-undo-toast-bar');
-    expect(bar?.style.width).toBe('');
-    expect(bar?.style.transform).toMatch(/^scaleX\(/);
+    const toastTwo = findToastContainingText(container, 'Pending Two');
+    mockBoundingClientRectHeight(toastTwo, 40);
+
+    rerender(
+      <ConsoleActionToastStack
+        {...baseProps}
+        displayLimit={1}
+        pendingEntries={pendingEntries}
+        errorEntries={[]}
+      />,
+    );
+
+    const toggle = getOverflowToggle(container, 1);
+    expect(toastTwo.style.bottom).toBe('12px');
+    expect(toggle.style.bottom).toBe(`${12 + 40 + 8}px`);
   });
 
   it('wires Dismiss, Retry, and Dismiss independently for entries revealed by expanding the overflow toggle', () => {
