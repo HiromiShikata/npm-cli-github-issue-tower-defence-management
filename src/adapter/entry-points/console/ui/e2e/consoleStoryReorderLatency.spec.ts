@@ -154,10 +154,9 @@ const installPressMeasurement = async (page: import('@playwright/test').Page) =>
               resolve({
                 domMs,
                 paintMs: paintAt - clickTime,
-                processingMs:
-                  Number.isFinite(nearestClickEntry.startTime)
-                    ? nearestClickEntry.processingMs
-                    : 0,
+                processingMs: Number.isFinite(nearestClickEntry.startTime)
+                  ? nearestClickEntry.processingMs
+                  : 0,
               });
             }, 0),
           );
@@ -529,9 +528,7 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
     });
     expect(pressWriteCounts.at(-1)?.completed).toBe(0);
     for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
-      measurements.push(
-        await measurePress(page, storyName, direction, true),
-      );
+      measurements.push(await measurePress(page, storyName, direction, true));
       presses.push({ storyName, direction });
       pressWriteCounts.push({
         started: harness.reorderStoryWritesStarted,
@@ -672,11 +669,7 @@ test('presses during post-reload prefetch stay under the phone CPU budget', asyn
     const measurements: StoryReorderMeasurement[] = [];
     for (let index = 0; index < 20; index += 1) {
       measurements.push(
-        await measurePress(
-          page,
-          'Production scale story 33',
-          'down',
-        ),
+        await measurePress(page, 'Production scale story 33', 'down'),
       );
     }
     const scanData = await page.evaluate(() => {
