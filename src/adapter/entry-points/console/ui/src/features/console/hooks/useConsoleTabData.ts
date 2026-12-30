@@ -332,14 +332,22 @@ const refreshProjectListsOnce = (
         sharedConsoleRequestPriorityGate,
       );
       try {
+        const isStaleRefresh = (stored: ConsoleStoredLists): boolean =>
+          !options.full &&
+          (newestStoredConsoleLists(pjcode)?.revision ?? -1) > stored.revision;
         const applied = await syncConsoleProjectLists({
           pjcode,
           knownStored: options.full ? null : newestStoredConsoleLists(pjcode),
-          writeStored: writeStoredConsoleLists,
+          writeStored: async (stored) => {
+            if (isStaleRefresh(stored)) return;
+            await writeStoredConsoleLists(stored);
+          },
           fetchLists: fetchListsResponse,
           signal: new AbortController().signal,
         });
-        rememberStoredConsoleLists(applied.stored);
+        if (!isStaleRefresh(applied.stored)) {
+          rememberStoredConsoleLists(applied.stored);
+        }
         return applied;
       } finally {
         releaseListRequestSlot();
