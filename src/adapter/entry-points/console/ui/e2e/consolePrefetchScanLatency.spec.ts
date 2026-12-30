@@ -5,8 +5,6 @@ import {
   startConsoleE2eHarness,
 } from './consoleTestHarness';
 
-test.setTimeout(180_000);
-
 const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
   {
     openItemCount: 405,
@@ -260,7 +258,7 @@ const readMeasurementAfterScanSettles = async (
   baseline: PerformanceMetrics,
   observationStartedAt: number,
 ) => {
-  const observationWindowMs = 30_000;
+  const observationWindowMs = 3_000;
   const observationDeadline = observationStartedAt + observationWindowMs;
   const remainingWindowMs = Math.max(0, observationDeadline - Date.now());
   await new Promise<void>((resolve) => setTimeout(resolve, remainingWindowMs));
@@ -294,24 +292,16 @@ test('measures stored prefetch scan and story move latency after reload', async 
     await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(
       () => navigator.serviceWorker.controller !== null,
-      undefined,
-      { timeout: 10_000 },
     );
     await expect
-      .poll(() => readStoredBodyCount(page), {
-        timeout: 90_000,
-        intervals: [1000],
-      })
+      .poll(() => readStoredBodyCount(page), {})
       .toBe(taskUrls.length);
     const imageUrls = taskImageUrls(taskUrls);
     await expect
-      .poll(
-        async () => {
-          const storedImageUrls = new Set(await readStoredImageUrls(page));
-          return imageUrls.filter((url) => storedImageUrls.has(url)).length;
-        },
-        { timeout: 90_000, intervals: [1000] },
-      )
+      .poll(async () => {
+        const storedImageUrls = new Set(await readStoredImageUrls(page));
+        return imageUrls.filter((url) => storedImageUrls.has(url)).length;
+      })
       .toBe(imageUrls.length);
     await waitForCacheKeyCountToStabilize(page, 'console-image-v1');
     const storedImageCount = (await readStoredImageUrls(page)).length;
@@ -323,17 +313,8 @@ test('measures stored prefetch scan and story move latency after reload', async 
     await page.reload({ waitUntil: 'commit' });
     await page.waitForFunction(
       () => navigator.serviceWorker.controller !== null,
-      undefined,
-      { timeout: 10_000 },
     );
-    const memoCacheExists = await page.evaluate(() =>
-      caches.has('console-image-url-memo-v1'),
-    );
-    if (memoCacheExists) {
-      await waitForCacheKeyCountToStabilize(page, 'console-image-url-memo-v1');
-    } else {
-      await new Promise<void>((resolve) => setTimeout(resolve, 3_000));
-    }
+    await waitForCacheKeyCountToStabilize(page, 'console-image-url-memo-v1');
     const memoShardCountBeforeMeasuredReload = await readMemoShardCount(page);
     await installReloadMeasurement(page);
     await page.reload({ waitUntil: 'commit' });

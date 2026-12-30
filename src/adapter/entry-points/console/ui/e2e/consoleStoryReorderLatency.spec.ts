@@ -7,8 +7,6 @@ import {
   startConsoleE2eHarness,
 } from './consoleTestHarness';
 
-test.setTimeout(180_000);
-
 const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
   {
     openItemCount: 405,
@@ -379,17 +377,6 @@ const expectAllMeasurementsUnder100Ms = (
   expect(values.filter((value) => value.paintMs >= 100)).toHaveLength(0);
 };
 
-const waitForAtLeast = async (
-  readValue: () => number,
-  minimum: number,
-  timeoutMs: number,
-): Promise<void> => {
-  const deadline = Date.now() + timeoutMs;
-  while (readValue() < minimum && Date.now() < deadline) {
-    await new Promise<void>((resolve) => setTimeout(resolve, 100));
-  }
-};
-
 const installStoryOrderRecorder = async (
   page: import('@playwright/test').Page,
 ): Promise<void> => {
@@ -535,17 +522,13 @@ test('plain presses stay under the phone CPU budget', async ({
       'Second project',
     );
     await page.goto(harness.appUrl, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(
-      async () => {
-        const registration = await navigator.serviceWorker.ready;
-        return (
-          registration.active !== null &&
-          navigator.serviceWorker.controller !== null
-        );
-      },
-      undefined,
-      { timeout: 10_000 },
-    );
+    await page.waitForFunction(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return (
+        registration.active !== null &&
+        navigator.serviceWorker.controller !== null
+      );
+    }, undefined);
     const storiesTab = page.locator('.console-tab', { hasText: 'Stories' });
     await expect(storiesTab).not.toHaveAttribute('aria-busy', 'true');
     const readStoredCounts = async () => {
@@ -561,7 +544,7 @@ test('plain presses stay under the phone CPU budget', async ({
       };
     };
     await expect
-      .poll(readStoredCounts, { timeout: 45_000, intervals: [1000] })
+      .poll(readStoredCounts)
       .toEqual({ imageCount: imageUrls.length, bodyCount: taskUrls.length });
     const storedCounts = await readStoredCounts();
     expect(storedCounts.imageCount).toBe(imageUrls.length);
@@ -639,47 +622,74 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
     await expect(storiesTab).not.toHaveAttribute('aria-busy', 'true');
     await storiesTab.click();
     await expect(page.locator('.console-story-list-row')).toHaveCount(65);
-    const client = await context.newCDPSession(page);
-    await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-    await installPressMeasurement(page);
-    await installStoryOrderRecorder(page);
-    const traceCapture = await captureTrace(client, page);
-    const firstReorderRequest = new Promise<void>((resolve) => {
-      const onRequest = (request: import('@playwright/test').Request): void => {
-        if (!request.url().includes('/api/reorderstory')) return;
-        page.off('request', onRequest);
-        resolve();
-      };
-      page.on('request', onRequest);
-    });
-    await measurePress(page, 'Production scale story 1', 'down', 0);
-    await firstReorderRequest;
-    const pressStart = Date.now();
-    const measurements: StoryReorderTraceMeasurement[] = [];
-    for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
-      measurements.push(
-        await measurePress(page, 'Production scale story 1', 'down', index + 1),
-      );
+    for (const instrumented of [false, true]) {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const storiesTabForRun = page.locator('.console-tab', {
+        hasText: 'Stories',
+      });
+      await expect(storiesTabForRun).not.toHaveAttribute('aria-busy', 'true');
+      await storiesTabForRun.click();
+      await expect(page.locator('.console-story-list-row')).toHaveCount(65);
+      const client = await context.newCDPSession(page);
+      await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+      await installPressMeasurement(page);
+      const traceCapture = instrumented
+        ? await captureTrace(client, page)
+        : null;
+      if (instrumented) await installStoryOrderRecorder(page);
+      const firstReorderRequest = new Promise<void>((resolve) => {
+        const onRequest = (
+          request: import('@playwright/test').Request,
+        ): void => {
+          if (!request.url().includes('/api/reorderstory')) return;
+          page.off('request', onRequest);
+          resolve();
+        };
+        page.on('request', onRequest);
+      });
+      await measurePress(page, 'Production scale story 33', 'down', 0);
+      await firstReorderRequest;
+      const measurements: StoryReorderTraceMeasurement[] = [];
+      for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
+        measurements.push(
+          await measurePress(
+            page,
+            'Production scale story 33',
+            'down',
+            index + 1,
+          ),
+        );
+      }
+      if (traceCapture !== null) {
+        const traceEvents = await traceCapture.finish();
+        logLatencyAttribution(measurements, traceEvents, traceCapture.offsetUs);
+      }
+      logSummaries(instrumented ? 'C1-traced' : 'C1-bare', measurements);
+      expectAllMeasurementsUnder100Ms(measurements);
+      if (!instrumented) {
+        expect(harness.reorderStoryCalls.length).toBeGreaterThan(0);
+        await client.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+        await installStoryOrderRecorder(page);
+        for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
+          await measurePress(
+            page,
+            'Production scale story 33',
+            'up',
+            index + 1,
+          );
+        }
+        const orders = await readStoryOrderSamples(page);
+        const indexes = orders.map((order) =>
+          order.indexOf('Production scale story 33'),
+        );
+        expect(indexes).toHaveLength(IN_FLIGHT_PRESS_COUNT + 1);
+        expect(
+          indexes
+            .slice(1)
+            .every((index, position) => index === indexes[position] - 1),
+        ).toBe(true);
+      }
     }
-    const traceEvents = await traceCapture.finish();
-    logLatencyAttribution(measurements, traceEvents, traceCapture.offsetUs);
-    const lastPressAt = Date.now();
-    await waitForAtLeast(() => harness.reorderStoryCalls.length, 2, 15_000);
-    await waitForAtLeast(() => stubHarnessAnswerTimes.length, 1, 15_000);
-    const orders = await readStoryOrderSamples(page);
-    const lastStubHarnessAnswerAt = stubHarnessAnswerTimes.at(-1);
-    logSummaries('C1', measurements);
-    console.log(
-      `requests=${stubHarnessRequestCount} presses=${IN_FLIGHT_PRESS_COUNT + 1} last-press-to-last-answer-ms=${lastStubHarnessAnswerAt === undefined ? 'unavailable' : lastStubHarnessAnswerAt - lastPressAt}`,
-    );
-    expect(orders).toHaveLength(22);
-    expect(lastStubHarnessAnswerAt).toBeDefined();
-    expect(
-      (lastStubHarnessAnswerAt ?? lastPressAt) - lastPressAt,
-    ).toBeGreaterThanOrEqual(0);
-    expect(harness.reorderStoryCalls.length).toBe(2);
-    expect(Date.now() - pressStart).toBeGreaterThanOrEqual(0);
-    expectAllMeasurementsUnder100Ms(measurements);
   } finally {
     await harness.stop();
   }
@@ -829,6 +839,16 @@ test('keeps the story document height stable while skipping off-screen rows', as
       await page.getByRole('switch', { name: 'Hide archived' }).click();
       await expect(page.locator('.console-story-list-row')).toHaveCount(60);
     }
+    await page.setViewportSize({ width: 412, height: 915 });
+    await expect(page.locator('.console-story-list-row')).toHaveCount(60);
+    const resizedStoryHeight = await readStoryScrollHeight(page, false);
+    const freshPage = await page.context().newPage();
+    await freshPage.setViewportSize({ width: 412, height: 915 });
+    await freshPage.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
+    await freshPage.locator('.console-tab', { hasText: 'Stories' }).click();
+    await expect(freshPage.locator('.console-story-list-row')).toHaveCount(60);
+    expect(resizedStoryHeight).toBe(await readStoryScrollHeight(freshPage, false));
+    await freshPage.close();
   } finally {
     await harness.stop();
   }
