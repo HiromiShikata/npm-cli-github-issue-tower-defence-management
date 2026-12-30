@@ -4711,6 +4711,15 @@ let drainingStoryChangeGroups = false;
 const storyChangePjcode = (body: Record<string, unknown>): string | null =>
   isNonEmptyString(body.pjcode) ? body.pjcode : null;
 
+const toProvisionalFieldOptions = (
+  stories: readonly (Omit<FieldOption, 'id'> & { id: string | null })[],
+): FieldOption[] =>
+  stories.map((story) => {
+    const fieldOption: FieldOption = { ...story, id: story.id ?? '' };
+    if (story.id === null) Reflect.set(fieldOption, 'id', null);
+    return fieldOption;
+  });
+
 const applyStoryChange = async (
   entry: StoryChangeEntry,
   stories: FieldOption[],
@@ -4743,11 +4752,7 @@ const applyStoryChange = async (
       { id: null, name: body.storyName, color, description: '' },
       ...stories.slice(Math.min(1, stories.length)),
     ];
-    const provisionalStories = next.map((story) => {
-      const fieldOption: FieldOption = { ...story, id: story.id ?? '' };
-      if (story.id === null) Reflect.set(fieldOption, 'id', null);
-      return fieldOption;
-    });
+    const provisionalStories = toProvisionalFieldOptions(next);
     return { stories: provisionalStories };
   }
   if (entry.kind === 'sort')
@@ -4808,8 +4813,11 @@ const applyStoryChange = async (
 
 const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
   const runningEntries = group.entries;
-  const resolveAll = (response: ConsoleOperationResponse): void =>
-    runningEntries.forEach((entry) => entry.resolve(response));
+  const resolveAll = (response: ConsoleOperationResponse): void => {
+    for (const entry of runningEntries) {
+      entry.resolve(response);
+    }
+  };
   try {
     const bindings =
       group.pjcode === '' && group.context.listProjectBindings != null
@@ -4849,11 +4857,13 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
               isNonEmptyString(entry.body.storyName) &&
               (entry.body.color === undefined || isStoryColor(entry.body.color))
             ? {
-                stories: buildStoryListWithNew(
-                  stories,
-                  entry.body.storyName,
-                  entry.body.color ?? 'RED',
-                ) as FieldOption[],
+                stories: toProvisionalFieldOptions(
+                  buildStoryListWithNew(
+                    stories,
+                    entry.body.storyName,
+                    entry.body.color ?? 'RED',
+                  ),
+                ),
               }
             : await applyStoryChange(entry, stories);
       if (result.error === undefined) {
@@ -4948,7 +4958,9 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
       }
     }
     if (writeFailure !== null) {
-      runningEntries.forEach((entry) => entry.reject(writeFailure));
+      for (const entry of runningEntries) {
+        entry.reject(writeFailure);
+      }
       return;
     }
     for (const entry of runningEntries) {
@@ -5022,7 +5034,9 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
       );
     }
   } catch (error) {
-    runningEntries.forEach((entry) => entry.reject(error));
+    for (const entry of runningEntries) {
+      entry.reject(error);
+    }
   }
 };
 

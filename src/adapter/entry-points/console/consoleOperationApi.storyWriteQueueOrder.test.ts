@@ -187,10 +187,8 @@ describe('story write queue order', () => {
   let startWebServer: typeof StartWebServer;
 
   beforeEach(async () => {
-    jest.isolateModules(() => {
-      startWebServer = (require('./webServer') as typeof import('./webServer'))
-        .startWebServer;
-    });
+    jest.resetModules();
+    ({ startWebServer } = await import('./webServer'));
     writeState = { cleanupStarted: false, blockedWrites: new Set() };
     waitAbort = new AbortController();
     currentStories = options();
