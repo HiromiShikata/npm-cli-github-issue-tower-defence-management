@@ -1025,6 +1025,7 @@ type ConsoleActionStatusWaitResult =
       error: string;
       result?: unknown;
     }
+  | { state: 'unknown'; payload?: unknown }
   | { state: 'legacy'; payload: unknown };
 
 const waitForConsoleActionStatus = async (
@@ -1067,12 +1068,7 @@ const waitForConsoleActionStatus = async (
       };
     }
     if (payload.state === 'unknown') {
-      acceptedConsoleActionIds.delete(actionId);
-      return {
-        state: 'failed',
-        statusCode: 409,
-        error: 'The server no longer has the accepted action result.',
-      };
+      return { state: 'unknown' };
     }
     if (Date.now() - startedAt >= ACTION_IN_PROGRESS_MAX_WAIT_MS) {
       throw new Error(
