@@ -12,10 +12,7 @@ import {
   PullRequestReviewCommentSide,
   PullRequestReviewInlineLocation,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
-import {
-  isPullRequestTargetWorkflow,
-  isPullRequestWorkflowTriggered,
-} from './pullRequestWorkflowTriggers';
+import { isPullRequestWorkflowTriggered } from './pullRequestWorkflowTriggers';
 import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { FieldOption, Project } from '../../../domain/entities/Project';
@@ -3342,7 +3339,6 @@ export class ApiV3CheerioRestIssueRepository
             headSha,
           );
           if (
-            !isPullRequestTargetWorkflow(headWorkflowText) &&
             isPullRequestWorkflowTriggered(headWorkflowText, {
               baseBranch,
               changedFiles,
@@ -3409,6 +3405,7 @@ export class ApiV3CheerioRestIssueRepository
 
     const inMemoryCached = this.requiredCheckNamesCache.get(inMemoryCacheKey);
     if (
+      !rejectForbidden &&
       inMemoryCached &&
       nowMs - inMemoryCached.fetchedAtMs < REQUIRED_CHECKS_CACHE_TTL_MS
     ) {
@@ -3422,7 +3419,7 @@ export class ApiV3CheerioRestIssueRepository
     );
     const diskCacheRaw =
       await this.localStorageCacheRepository.getSingle(diskCacheKey);
-    if (isRequiredCheckNamesDiskCache(diskCacheRaw)) {
+    if (!rejectForbidden && isRequiredCheckNamesDiskCache(diskCacheRaw)) {
       if (nowMs - diskCacheRaw.fetchedAtMs < REQUIRED_CHECKS_CACHE_TTL_MS) {
         this.requiredCheckNamesCache.set(inMemoryCacheKey, {
           fetchedAtMs: diskCacheRaw.fetchedAtMs,
@@ -3667,12 +3664,13 @@ export class ApiV3CheerioRestIssueRepository
     const inMemoryCacheKey = `${owner}/${repo}/${commitSha}`;
     const inMemoryCached =
       this.commitCiContextsInMemoryCache.get(inMemoryCacheKey);
-    if (inMemoryCached) {
+    if (!rejectWhenBothEndpointsMissing && inMemoryCached) {
       return inMemoryCached;
     }
 
     const diskCache = await this.readCiContextDiskCache(owner, repo, commitSha);
     if (
+      !rejectWhenBothEndpointsMissing &&
       diskCache &&
       diskCache.contexts.every(
         (ctx) =>
@@ -4080,13 +4078,14 @@ export class ApiV3CheerioRestIssueRepository
     prNumber: number,
     slimPullRequest: SlimPullRequest,
     applyCiAbsenceGate = false,
+    rejectForbidden = applyCiAbsenceGate,
   ): Promise<RelatedPullRequest> => {
     const requiredCheckNames = slimPullRequest.baseRefName
       ? await this.getRequiredCheckNames(
           owner,
           repo,
           slimPullRequest.baseRefName,
-          applyCiAbsenceGate,
+          rejectForbidden,
         )
       : [];
     const ciContexts = slimPullRequest.headRefOid
@@ -4094,7 +4093,7 @@ export class ApiV3CheerioRestIssueRepository
           owner,
           repo,
           slimPullRequest.headRefOid,
-          applyCiAbsenceGate,
+          rejectForbidden,
         )
       : [];
     const isCiAbsentFromRepository =
@@ -5012,6 +5011,8 @@ export class ApiV3CheerioRestIssueRepository
       repo,
       prNumber,
       slimPullRequest,
+      true,
+      false,
     );
   };
 
@@ -5107,13 +5108,15 @@ export class ApiV3CheerioRestIssueRepository
         true,
       );
     } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
       if (
-        error instanceof Error &&
-        error.message.startsWith('Check runs are unreadable for ')
+        errorMessage.startsWith('Check runs are unreadable for ') ||
+        errorMessage.includes('Failed to fetch combined status for ')
       ) {
         checkRunsReadable = false;
         console.warn(
-          `ApiV3CheerioRestIssueRepository: CI gate read failed for ${prUrl}: ${error.message}`,
+          `ApiV3CheerioRestIssueRepository: CI gate read failed for ${prUrl}: ${errorMessage}`,
         );
       } else {
         throw error;
