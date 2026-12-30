@@ -1576,12 +1576,15 @@ export const ConsolePage = () => {
     {
       id: string;
       actionId: string;
+      sequence: number;
       write: ConsoleStoryWrite | null;
       optimisticStory?: ConsoleStoryEntry;
     }[]
   >([]);
   const pendingStoryWritesRef = useRef(pendingStoryWrites);
   pendingStoryWritesRef.current = pendingStoryWrites;
+  const nextStoryWriteSequenceRef = useRef(0);
+  const lastShownStoryWriteSequenceRef = useRef(0);
   const queuedSubmitsRef = useRef(actionQueue.consoleQueuedSubmits);
   queuedSubmitsRef.current = actionQueue.consoleQueuedSubmits;
   useEffect(() => {
@@ -1595,6 +1598,7 @@ export const ConsolePage = () => {
                 actionId: submit.id,
                 write: submit.storyWrite ?? null,
                 optimisticStory: submit.optimisticStory,
+                sequence: ++nextStoryWriteSequenceRef.current,
               },
             ],
       );
@@ -2841,23 +2845,29 @@ export const ConsolePage = () => {
     ): string => {
       const pendingWriteId = `${Date.now()}-${Math.random()}`;
       const actionId = generateActionId();
+      const sequence = ++nextStoryWriteSequenceRef.current;
       if (write !== null || optimisticStory !== undefined) {
         pendingStoryWritesRef.current = [
           ...pendingStoryWritesRef.current,
-          { id: pendingWriteId, actionId, write, optimisticStory },
+          { id: pendingWriteId, actionId, sequence, write, optimisticStory },
         ];
         setPendingStoryWrites((previous) => [
           ...previous,
-          { id: pendingWriteId, actionId, write, optimisticStory },
+          { id: pendingWriteId, actionId, sequence, write, optimisticStory },
         ]);
       }
-      const removePendingWrite = (): void => {
-        pendingStoryWritesRef.current = pendingStoryWritesRef.current.filter(
-          (pendingWrite) => pendingWrite.id !== pendingWriteId,
-        );
-        setPendingStoryWrites((previous) =>
-          previous.filter((pendingWrite) => pendingWrite.id !== pendingWriteId),
-        );
+      const removePendingWrite = (removeEarlierReorders = false): void => {
+        setPendingStoryWrites((previous) => {
+          const remainingPendingWrites = previous.filter(
+            (pendingWrite) =>
+              pendingWrite.id !== pendingWriteId &&
+              (!removeEarlierReorders ||
+                pendingWrite.sequence > sequence ||
+                pendingWrite.write?.type !== 'reorder'),
+          );
+          pendingStoryWritesRef.current = remainingPendingWrites;
+          return remainingPendingWrites;
+        });
       };
       actionQueue.enqueue({
         message,
@@ -2894,6 +2904,15 @@ export const ConsolePage = () => {
                   Array.isArray(response.stories)
                     ? response.stories
                     : null;
+                const deliveredPendingWrite =
+                  pendingStoryWritesRef.current.find(
+                    (pendingWrite) => pendingWrite.actionId === actionId,
+                  );
+                const shouldShowReturnedStories =
+                  deliveredPendingWrite !== undefined &&
+                  deliveredPendingWrite.sequence >
+                    lastShownStoryWriteSequenceRef.current;
+                let shouldRemoveEarlierReorders = false;
                 try {
                   if (result === null) {
                     await applyStoryListFromServer();
@@ -2902,7 +2921,11 @@ export const ConsolePage = () => {
                       result,
                       latestConfirmedStoryEntriesRef.current,
                     );
-                    if (returnedStories !== null) {
+                    if (returnedStories !== null && shouldShowReturnedStories) {
+                      shouldRemoveEarlierReorders = true;
+                      lastShownStoryWriteSequenceRef.current =
+                        deliveredPendingWrite?.sequence ??
+                        lastShownStoryWriteSequenceRef.current;
                       showStoryEntriesAtOnce(returnedStories);
                     } else if (write?.type === 'update_description') {
                       showStoryEntriesAtOnce(
@@ -2921,7 +2944,7 @@ export const ConsolePage = () => {
                     refreshError,
                   );
                 }
-                removePendingWrite();
+                removePendingWrite(shouldRemoveEarlierReorders);
               } catch (error: unknown) {
                 if (!isHeldOfflineCommitFailure(error, 0, 1)) {
                   try {

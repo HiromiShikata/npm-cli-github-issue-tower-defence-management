@@ -41,7 +41,9 @@ export const ConsoleUndoToast = ({
     <span
       className="console-undo-toast-bar"
       aria-hidden="true"
-      style={{ width: `${Math.max(0, Math.min(100, progress * 100))}%` }}
+      style={{
+        transform: `scaleX(${Math.max(0, Math.min(1, progress))})`,
+      }}
     />
   </div>
 );
