@@ -142,7 +142,11 @@ describe('RunInboundTriageCheckUseCase effect-gated rule fixes', () => {
         }),
       );
       expect(outcome.createTask).not.toHaveBeenCalled();
-      expect(outcome.currentState.stable).toBe(true);
+      const zeroErrorOutcome = await run(
+        [record('m1', recordedCategory)],
+        [],
+      );
+      expect(outcome.currentState).toEqual(zeroErrorOutcome.currentState);
     },
   );
 
