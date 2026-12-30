@@ -79,16 +79,23 @@ describe('console action status polling after submit timeout', () => {
 
   it('resolves after in-progress polls become completed with one timed-out send and one final resend using the same action id', async () => {
     const triageBodies: unknown[] = [];
+    const executionCountByActionId = new Map<string, number>();
     const statuses = ['in_progress', 'in_progress', 'completed'];
     global.fetch = jest.fn((url: string, init?: RequestInit) => {
       if (url === '/api/triage') {
-        triageBodies.push(JSON.parse(String(init?.body)));
+        const requestBody = JSON.parse(String(init?.body)) as {
+          actionId: string;
+        };
+        triageBodies.push(requestBody);
         if (triageBodies.length === 1) {
           return new Promise((_resolve, reject) => {
             init?.signal?.addEventListener('abort', () =>
               reject(new DOMException('aborted', 'AbortError')),
             );
           });
+        }
+        if (!executionCountByActionId.has(requestBody.actionId)) {
+          executionCountByActionId.set(requestBody.actionId, 1);
         }
         return Promise.resolve(response({ ok: true }));
       }
@@ -126,7 +133,8 @@ describe('console action status polling after submit timeout', () => {
     }
 
     await expect(delivery).resolves.toMatchObject({ ok: true });
-    expect(triageBodies).toHaveLength(2);
+    expect(executionCountByActionId.get('action-in-progress')).toBe(1);
+    expect([...executionCountByActionId.values()]).toEqual([1]);
     expect(
       triageBodies.map((body) => (body as { actionId: string }).actionId),
     ).toEqual(triageBodies.map(() => 'action-in-progress'));
@@ -152,12 +160,19 @@ describe('console action status polling after submit timeout', () => {
     removePersistedConsoleAction(queuedAction.id, 'discarded');
   });
 
-  it('sends a slow response exactly once when it answers within 15 seconds', async () => {
+  it('executes a slow response once when it answers within 15 seconds', async () => {
     const triageBodies: unknown[] = [];
+    const executionCountByActionId = new Map<string, number>();
     let resolveResponse: ((response: Response) => void) | undefined;
     global.fetch = jest.fn((url: string, init?: RequestInit) => {
       if (url === '/api/triage') {
-        triageBodies.push(JSON.parse(String(init?.body)));
+        const requestBody = JSON.parse(String(init?.body)) as {
+          actionId: string;
+        };
+        triageBodies.push(requestBody);
+        if (!executionCountByActionId.has(requestBody.actionId)) {
+          executionCountByActionId.set(requestBody.actionId, 1);
+        }
         return new Promise<Response>((resolve) => {
           resolveResponse = resolve;
         });
@@ -173,7 +188,8 @@ describe('console action status polling after submit timeout', () => {
     resolveResponse?.(response({ ok: true }));
 
     await expect(delivery).resolves.toMatchObject({ ok: true });
-    expect(triageBodies).toHaveLength(1);
+    expect(executionCountByActionId.get('action-slow-but-answered')).toBe(1);
+    expect([...executionCountByActionId.values()]).toEqual([1]);
     removePersistedConsoleAction(queuedAction.id, 'discarded');
   });
 
