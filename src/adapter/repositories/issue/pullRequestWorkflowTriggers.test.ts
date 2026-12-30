@@ -55,6 +55,13 @@ describe('isPullRequestWorkflowTriggered', () => {
       expected: true,
     },
     {
+      name: 'on map declares both pull request triggers with matching paths',
+      workflowYaml:
+        'on:\n  pull_request:\n    paths: [src/**]\n  pull_request_target:\n    paths: [src/**]',
+      changedFiles: ['src/index.ts'],
+      expected: true,
+    },
+    {
       name: 'on map does not run when neither pull request trigger paths match',
       workflowYaml:
         'on:\n  pull_request:\n    paths: [docs/**]\n  pull_request_target:\n    paths: [src/**]',

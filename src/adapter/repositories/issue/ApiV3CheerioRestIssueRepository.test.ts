@@ -10645,6 +10645,9 @@ describe('ApiV3CheerioRestIssueRepository', () => {
     checkRuns?: (url: string) => Response | object;
     checkSuites?: (url: string) => Response | object;
     combinedStatus?: (url: string) => Response | object;
+    workflowList?: { path: string; state?: string }[] | Response | object;
+    workflowFiles?: { path: string; content: string }[];
+    changedFiles?: unknown[] | Response;
   };
 
   const requestUrlOf = (input: RequestInfo | URL): string =>
@@ -10838,10 +10841,38 @@ describe('ApiV3CheerioRestIssueRepository', () => {
             );
           }
           if (url.includes('/actions/workflows')) {
-            return jsonResponse({ workflows: [] });
+            if (routes.workflowList instanceof Response) {
+              return routes.workflowList;
+            }
+            if (routes.workflowList && !Array.isArray(routes.workflowList)) {
+              return jsonResponse(routes.workflowList);
+            }
+            return jsonResponse({ workflows: routes.workflowList ?? [] });
           }
           if (url.includes('/contents/.github/workflows')) {
-            return jsonResponse([]);
+            const workflowFile = (routes.workflowFiles ?? []).find((entry) =>
+              url.includes(entry.path),
+            );
+            if (/\/contents\/.github\/workflows\/[^?]+/.test(url)) {
+              if (!workflowFile) return new Response('Not Found', { status: 404 });
+              return jsonResponse({
+                path: workflowFile.path,
+                content: Buffer.from(workflowFile.content).toString('base64'),
+                encoding: 'base64',
+              });
+            }
+            return jsonResponse(
+              (routes.workflowFiles ?? []).map((workflow) => ({
+                name: workflow.path.split('/').pop(),
+                path: workflow.path,
+                type: 'file',
+              })),
+            );
+          }
+          if (url.includes('/pulls/31/files')) {
+            return routes.changedFiles instanceof Response
+              ? routes.changedFiles
+              : jsonResponse(routes.changedFiles ?? []);
           }
           throw new Error(`Unexpected fetch URL in test: ${url}`);
         },
@@ -11915,6 +11946,41 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       expect(result).not.toBeNull();
       expect(result?.isCiStateSuccess).toBe(false);
+      expect(result?.isPassedAllCiJob).toBe(false);
+    });
+
+    it('T6: reports the same passing no-CI decision for the pull-request item path', async () => {
+      mockFetchRoutes({
+        slimPullRequest: () => buildSlimPullRequestResponse(),
+        checkRuns: () => ({ total_count: 0, check_runs: [] }),
+        combinedStatus: () => ({ statuses: [] }),
+      });
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = await repository.getOpenPullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/31',
+      );
+
+      expect(result?.isPassedAllCiJob).toBe(true);
+    });
+
+    it('T6: reports a pull-request item as failing when a workflow triggers for changed files', async () => {
+      mockFetchRoutes({
+        slimPullRequest: () => buildSlimPullRequestResponse(),
+        checkRuns: () => ({ total_count: 0, check_runs: [] }),
+        combinedStatus: () => ({ statuses: [] }),
+        workflowList: [{ path: '.github/workflows/ci.yml', state: 'active' }],
+        workflowFiles: [
+          { path: '.github/workflows/ci.yml', content: 'on: pull_request\n' },
+        ],
+        changedFiles: [{ filename: 'src/index.ts' }],
+      });
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = await repository.getOpenPullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/31',
+      );
+
       expect(result?.isPassedAllCiJob).toBe(false);
     });
 
@@ -21849,6 +21915,30 @@ describe('CI gate for pull requests in repositories without CI', () => {
       .mockImplementation((input: RequestInfo | URL): Promise<Response> => {
         const url = requestUrl(input);
         requestedUrls.push(url);
+        if (url === 'https://api.github.com/graphql') {
+          return Promise.resolve(
+            jsonResponse({
+              data: {
+                repository: {
+                  pullRequest: {
+                    url: prUrl,
+                    state: 'OPEN',
+                    isDraft: false,
+                    headRefName: 'feature/x',
+                    baseRefName: 'main',
+                    mergeable: 'MERGEABLE',
+                    headRefOid: 'sha-1',
+                    reviewDecision: null,
+                    reviewThreads: {
+                      pageInfo: { endCursor: null, hasNextPage: false },
+                      nodes: [],
+                    },
+                  },
+                },
+              },
+            }),
+          );
+        }
         if (/\/pulls\/42$/.test(url)) {
           return Promise.resolve(jsonResponse(openPullRequestBody()));
         }
@@ -22585,6 +22675,48 @@ describe('CI gate for pull requests in repositories without CI', () => {
 
     expect(status?.isPassedAllCiJob).toBe(true);
   });
+
+  it('T3: rejects the CI gate after an earlier ungated branch-rules read was forbidden', async () => {
+    mockGateRest({
+      branchRules: jsonResponse({}, 403),
+      checkRuns: { total_count: 0, check_runs: [] },
+      statuses: { statuses: [] },
+      workflowList: [],
+      workflowDirectory: [],
+    });
+    const { repository } = createRepository();
+
+    await repository.getOpenPullRequest(prUrl);
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(false);
+  });
+
+  it.each([
+    {
+      name: 'branch rules',
+      options: { branchRules: jsonResponse({}, 403) },
+    },
+    {
+      name: 'commit CI contexts',
+      options: { statuses: jsonResponse({}, 403) },
+    },
+  ])(
+    'T4: rejects the gate when the $name read is forbidden, without trusting a cached empty result',
+    async (testCase) => {
+      mockGateRest({
+        ...testCase.options,
+        checkRuns: { total_count: 0, check_runs: [] },
+        workflowList: [],
+        workflowDirectory: [],
+      });
+      const { repository } = createRepository();
+
+      await expect(repository.getOpenPullRequestCiStatus(prUrl)).resolves.toMatchObject({
+        isPassedAllCiJob: false,
+      });
+    },
+  );
 
   it.each([403, 404, 500])(
     'rejects when workflow content cannot be read with HTTP %s',
