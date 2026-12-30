@@ -205,13 +205,13 @@ const useCaseWith = (
               append: async (record: InboundWorkNeedGateDecisionRecord) =>
                 fakes.decisionRecords.push(record),
             },
-            skippedMessageLog: {
-              append: async (record: InboundWorkNeedGateSkippedMessageRecord) =>
-                fakes.skippedRecords.push(record),
-            },
           },
         }
       : {}),
+    skippedMessageLog: {
+      append: async (record: InboundWorkNeedGateSkippedMessageRecord) =>
+        fakes.skippedRecords.push(record),
+    },
   } satisfies ProcessInboundMessagesDependencies;
   return new ProcessInboundMessagesUseCase(dependencies);
 };
@@ -354,6 +354,7 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
         sender: 'sender@example.com',
         subject: 'Sample subject',
         receivedAt: '2026-12-24T00:00:00Z',
+        reason: 'gateIgnored',
       },
     ]);
     expect(fakes.decisionRecords).toEqual([
@@ -374,186 +375,6 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
     ]);
     expect(typeof fakes.decisionRecords[0]?.latencyMs).toBe('number');
   });
-
-  it('records a no-thread-match message to the digest when the gate says record', async () => {
-    const fakes = fakesWith({
-      text: '{"workNeeded":false,"duty":"Duty","reason":"Keep a record","category":"record"}',
-      inputTokens: 7,
-      outputTokens: 4,
-    });
-    fakes.findDigest.mockResolvedValue(task);
-
-    const result = await run(fakes, true, [message('m1')]);
-
-    expect(result.outcomes[0]).toEqual({
-      messageKey: 'gmail:m1',
-      outcome: 'recordedToDigest',
-      issueUrl: task.issueUrl,
-    });
-    expect(fakes.comment).toHaveBeenCalledTimes(1);
-    expect(fakes.comment).toHaveBeenCalledWith(
-      task.issueUrl,
-      expect.stringContaining('Sample subject'),
-    );
-    expect(fakes.createTask).not.toHaveBeenCalled();
-    expect(fakes.triage).not.toHaveBeenCalled();
-    expect(fakes.skippedRecords).toHaveLength(0);
-  });
-
-  it('retries the digest issue lookup on the next record after a failed lookup', async () => {
-    const fakes = fakesWith({
-      text: '{"workNeeded":false,"duty":"Duty","reason":"Keep a record","category":"record"}',
-      inputTokens: 7,
-      outputTokens: 4,
-    });
-    fakes.findDigest.mockRejectedValueOnce(new Error('digest lookup failed'));
-    fakes.findDigest.mockResolvedValue(task);
-
-    const useCase = useCaseWith(fakes, true);
-    const executeWith = (messages: InboundMessage[]) =>
-      useCase.execute({
-        project,
-        triageModel: 'claude-haiku-5-5',
-        criteriaText: 'criteria',
-        messages,
-        reserveNewTask: () => true,
-      });
-
-    await expect(executeWith([message('m1')])).rejects.toThrow(
-      'digest lookup failed',
-    );
-    expect(fakes.comment).not.toHaveBeenCalled();
-
-    const result = await executeWith([message('m2')]);
-
-    expect(result.outcomes[0]?.outcome).toBe('recordedToDigest');
-    expect(fakes.findDigest).toHaveBeenCalledTimes(2);
-    expect(fakes.comment).toHaveBeenCalledTimes(1);
-  });
-
-  it('holds the matter lock until a triage record digest write settles', async () => {
-    const fakes = fakesWith();
-    fakes.triage.mockResolvedValue({
-      rawText: JSON.stringify({
-        judgements: [
-          { messageId: 'm1', category: 'record', candidateIssueUrl: null },
-          { messageId: 'm2', category: 'record', candidateIssueUrl: null },
-        ],
-      }),
-      inputTokens: 10,
-      outputTokens: 2,
-    });
-    fakes.findDigest.mockResolvedValue(task);
-    let releaseFirstDigestWrite!: () => void;
-    const firstDigestWrite = new Promise<void>((resolve) => {
-      releaseFirstDigestWrite = resolve;
-    });
-    let markFirstDigestWriteStarted!: () => void;
-    const firstDigestWriteStarted = new Promise<void>((resolve) => {
-      markFirstDigestWriteStarted = resolve;
-    });
-    fakes.comment
-      .mockImplementationOnce(async () => {
-        markFirstDigestWriteStarted();
-        await firstDigestWrite;
-      })
-      .mockResolvedValue(undefined);
-
-    const useCase = useCaseWith(fakes, true);
-    const executeWith = (messages: InboundMessage[]) =>
-      useCase.execute({
-        project,
-        triageModel: 'claude-haiku-5-5',
-        criteriaText: 'criteria',
-        messages,
-        reserveNewTask: () => true,
-      });
-
-    const firstMessage = message('m1');
-    const secondMessage = {
-      ...message('m2'),
-      conversationId: firstMessage.conversationId,
-    };
-    const firstRun = executeWith([firstMessage]);
-    await firstDigestWriteStarted;
-
-    const secondRun = executeWith([secondMessage]);
-    await new Promise<void>((resolve) => setImmediate(resolve));
-
-    try {
-      expect(fakes.comment).toHaveBeenCalledTimes(1);
-    } finally {
-      releaseFirstDigestWrite();
-      await Promise.all([firstRun, secondRun]);
-    }
-    expect(fakes.comment).toHaveBeenCalledTimes(2);
-  });
-
-  it('creates one digest issue for the day when two records overlap', async () => {
-    const fakes = fakesWith({
-      text: '{"workNeeded":false,"duty":"Duty","reason":"Keep a record","category":"record"}',
-      inputTokens: 7,
-      outputTokens: 4,
-    });
-    fakes.findDigest.mockImplementation(async () => {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      return null;
-    });
-    const useCase = useCaseWith(fakes, true);
-    const executeWith = (messages: InboundMessage[]) =>
-      useCase.execute({
-        project,
-        triageModel: 'claude-haiku-5-5',
-        criteriaText: 'criteria',
-        messages,
-        reserveNewTask: () => true,
-      });
-
-    const results = await Promise.all([
-      executeWith([message('m1')]),
-      executeWith([message('m2')]),
-    ]);
-
-    expect(fakes.createTask).toHaveBeenCalledTimes(1);
-    expect(fakes.comment).toHaveBeenCalledTimes(2);
-    for (const [issueUrl] of fakes.comment.mock.calls)
-      expect(issueUrl).toBe(task.issueUrl);
-    expect(results.map((result) => result.outcomes[0]?.outcome)).toEqual([
-      'recordedToDigest',
-      'recordedToDigest',
-    ]);
-  });
-
-  it.each([
-    {
-      name: 'record',
-      category: 'record',
-      expectedOutcome: 'recordedToDigest',
-    },
-    { name: 'ignore', category: 'ignore', expectedOutcome: 'ignored' },
-  ])(
-    'routes a no-thread-match work-not-needed message with category $name',
-    async ({ category, expectedOutcome }) => {
-      const fakes = fakesWith({
-        text: `{"workNeeded":false,"duty":"Duty","reason":"Reason","category":"${category}"}`,
-        inputTokens: 1,
-        outputTokens: 1,
-      });
-      fakes.findDigest.mockResolvedValue(task);
-
-      const result = await run(fakes, true, [message('m1')]);
-
-      expect(result.outcomes[0]?.outcome).toBe(expectedOutcome);
-      expect(fakes.triage).not.toHaveBeenCalled();
-      if (category === 'record') {
-        expect(fakes.comment).toHaveBeenCalledTimes(1);
-        expect(fakes.skippedRecords).toHaveLength(0);
-      } else {
-        expect(fakes.comment).not.toHaveBeenCalled();
-        expect(fakes.skippedRecords).toHaveLength(1);
-      }
-    },
-  );
 
   it('sends a no-thread-match message to triage when work-not-needed category is missing', async () => {
     const fakes = fakesWith({
@@ -1110,7 +931,6 @@ describe('work-need gate: no-work message recorded on the counterparty open task
       expect.any(String),
     );
     expect(fakes.createTask).not.toHaveBeenCalled();
-    expect(fakes.findDigest).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([
       expect.objectContaining({
         issueUrl: waitingTask.issueUrl,
@@ -1195,6 +1015,31 @@ describe('work-need gate: no-work message recorded on the counterparty open task
     expect(fakes.comment).not.toHaveBeenCalled();
     expect(fakes.triage).not.toHaveBeenCalled();
     expect(fakes.skippedRecords).toHaveLength(1);
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]);
+  });
+
+  it('sends an ignore-category no-work message with one matching open task to triage without commenting on that task', async () => {
+    const fakes = fakesWith(noWorkIgnoreReply);
+    fakes.recordingSender.mockResolvedValue([task]);
+    fakes.triage.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'ignore', candidateIssueUrl: null },
+        ],
+      }),
+      inputTokens: 10,
+      outputTokens: 2,
+    });
+    const result = await run(fakes, true, [
+      counterpartyMessage({ senderAddress: 'staff@example-partner.test' }),
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.triage).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(fakes.triage.mock.calls[0]?.[0])).toContain(
+      task.issueUrl,
+    );
     expect(result.outcomes).toEqual([
       { messageKey: 'gmail:m1', outcome: 'ignored' },
     ]);
@@ -1498,29 +1343,6 @@ describe('work-need gate: relayed mailing-list sender is not a counterparty key'
     expect(result.outcomes).toEqual([
       { messageKey: 'gmail:m1', outcome: 'ignored' },
     ]);
-  });
-
-  it('records a no-work relayed message in the daily digest and does not comment on an open task that only names the list address or domain', async () => {
-    const digestTask = {
-      ...task,
-      issueUrl: 'https://example.com/issues/digest',
-      title: 'Digest',
-    };
-    const fakes = fakesWith(recordReply);
-    fakes.mention.mockImplementation(async (_scope, text) =>
-      relayedSenderTerms.includes(text) ? [listAddressInBodyTask] : [],
-    );
-    fakes.findDigest.mockResolvedValue(digestTask);
-    const result = await run(fakes, true, [relayedMessage()]);
-    expect(fakes.comment).toHaveBeenCalledTimes(1);
-    expect(fakes.comment.mock.calls[0]?.[0]).toBe(digestTask.issueUrl);
-    expect(result.outcomes[0]).toEqual({
-      messageKey: 'gmail:m1',
-      outcome: 'recordedToDigest',
-      issueUrl: digestTask.issueUrl,
-    });
-    expect(fakes.createTask).not.toHaveBeenCalled();
-    expect(fakes.triage).not.toHaveBeenCalled();
   });
 
   it('still records a relayed no-work message on the open task that shares its conversation ID', async () => {

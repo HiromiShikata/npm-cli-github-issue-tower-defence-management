@@ -136,19 +136,12 @@ describe('consoleActionDelivery persisted flush', () => {
     });
     const attempted: string[] = [];
     global.fetch = jest.fn(async (url: RequestInfo | URL) => {
-      if (String(url) === '/api/connectivity') {
-        throw new TypeError('Failed to fetch');
-      }
       attempted.push(String(url));
       if (String(url) === '/api/b') throw new TypeError('Failed to fetch');
       return okResponse;
     }) as unknown as typeof fetch;
 
     expect(await flushPersistedConsoleActions()).toBe('offline');
-    expect(global.fetch).toHaveBeenCalledWith(
-      '/api/connectivity',
-      expect.anything(),
-    );
     expect({
       attempted,
       stored: storedIds(),

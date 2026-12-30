@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { buildConsoleOperationMarker } from '../../../domain/usecases/consoleOperationMarker';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -16,6 +18,7 @@ import {
 import { runWithoutRateLimitWait } from '../../repositories/issue/githubRateLimitWaitPolicy';
 import {
   runWithWriteJournal,
+  UnknownConsoleWriteOutcomeError,
   type ConsoleAttemptedWrite,
   type ConsoleCompletedWrite,
 } from '../../repositories/issue/consoleOperationWriteJournal';
@@ -32,12 +35,56 @@ type ConsolePressedOperation = {
   acceptedAt: string;
   completedWrites: ConsoleCompletedWrite[];
   attemptedWrites: ConsoleAttemptedWrite[];
+  failed?: boolean;
 };
 
 type ConsoleOperationDispatch = (
   requestPath: string,
   body: Record<string, unknown>,
 ) => Promise<ConsoleOperationResponse>;
+
+type MarkerScope = { actionId: string; counts: Map<string, number> };
+const markerScope = new AsyncLocalStorage<MarkerScope>();
+
+export const withConsoleOperationMarkers = <T extends object>(
+  repository: T,
+): T =>
+  new Proxy(repository, {
+    get(target, property, receiver) {
+      const value: unknown = Reflect.get(target, property, receiver);
+      if (typeof property !== 'string' || typeof value !== 'function')
+        return value;
+      const bodyIndex =
+        property === 'createPullRequestReviewComment'
+          ? 4
+          : property === 'requestChangesWithInlineComment'
+            ? 2
+            : property === 'createComment' || property === 'createCommentByUrl'
+              ? 1
+              : -1;
+      if (bodyIndex < 0 && property !== 'approvePullRequest') return value;
+      return (...args: unknown[]) => {
+        const scope = markerScope.getStore();
+        if (scope !== undefined) {
+          const index = scope.counts.get(property) ?? 0;
+          scope.counts.set(property, index + 1);
+          const marker = buildConsoleOperationMarker(
+            scope.actionId,
+            `${property}#${index}`,
+          );
+          if (property === 'approvePullRequest') {
+            args[1] ??= null;
+            args[2] =
+              typeof args[2] === 'string' ? `${args[2]}\n${marker}` : marker;
+          } else if (typeof args[bodyIndex] === 'string') {
+            args[bodyIndex] = `${args[bodyIndex]}\n${marker}`;
+          }
+        }
+        const result: unknown = Reflect.apply(value, target, args);
+        return result;
+      };
+    },
+  });
 
 const dispatchWithJournal = (
   operation: ConsolePressedOperation,
@@ -55,7 +102,14 @@ const dispatchWithJournal = (
         onRecorded,
         onAttempted: () => onRecorded(),
       },
-      () => dispatch(operation.requestPath, operation.body),
+      () => {
+        const actionId = operation.body.actionId;
+        return typeof actionId === 'string' && actionId.length > 0
+          ? markerScope.run({ actionId, counts: new Map() }, () =>
+              dispatch(operation.requestPath, operation.body),
+            )
+          : dispatch(operation.requestPath, operation.body);
+      },
     ),
   );
 
@@ -94,6 +148,7 @@ const operationOf = (item: RateLimitQueuedWrite): ConsolePressedOperation => {
     acceptedAt: operation.acceptedAt,
     completedWrites: operation.completedWrites,
     attemptedWrites: operation.attemptedWrites ?? [],
+    failed: operation.failed === true,
   };
 };
 
@@ -102,25 +157,12 @@ export const createConsolePressedOperationQueue = (params: {
   now: () => Date;
   log: (line: string) => void;
   dispatch: ConsoleOperationDispatch;
-}) => ({
-  run: async (
+}) => {
+  const inFlight = new Set<string>();
+  const accept = (
     requestPath: string,
     body: Record<string, unknown>,
-  ): Promise<ConsoleOperationResponse> => {
-    if (
-      typeof body.actionId === 'string' &&
-      body.actionId.length > 0 &&
-      params.queue.list().some((item) => {
-        const queued = operationOf(item);
-        return (
-          item.completedAt === undefined &&
-          queued.requestPath === requestPath &&
-          queued.body.actionId === body.actionId
-        );
-      })
-    ) {
-      return { statusCode: 200, body: { ok: true, queued: true } };
-    }
+  ): RateLimitQueuedWrite => {
     const operation: ConsolePressedOperation = {
       requestPath,
       body,
@@ -128,70 +170,142 @@ export const createConsolePressedOperationQueue = (params: {
       completedWrites: [],
       attemptedWrites: [],
     };
-    const enqueueFailure = (error: unknown): void => {
-      if (!isGitHubRateLimitError(error)) throw error;
-      const id = randomUUID();
-      params.queue.append({
-        id,
-        method: 'dispatch',
-        tokenKey: requestPath,
-        args: [operation],
-        enqueuedAt: operation.acceptedAt,
-        rateLimitResetAt: githubRateLimitResetAt(error, params.now().getTime()),
-        resendAttempts: 0,
-      });
-      params.log(
-        `[console-pressed-operation-queue] enqueued id=${id} route=${requestPath}`,
-      );
+    const entry: RateLimitQueuedWrite = {
+      id: randomUUID(),
+      method: 'dispatch',
+      tokenKey: requestPath,
+      args: [operation],
+      enqueuedAt: operation.acceptedAt,
+      rateLimitResetAt: null,
+      resendAttempts: 0,
     };
-    try {
-      const response = await dispatchWithJournal(
-        operation,
-        params.dispatch,
-        () => Promise.resolve(),
-        params.now,
-      );
-      if (response.backgroundTask === undefined) return response;
-      return {
-        ...response,
-        backgroundTask: response.backgroundTask.catch((error: unknown) => {
-          enqueueFailure(error);
-        }),
-      };
-    } catch (error) {
-      enqueueFailure(error);
-      return { statusCode: 200, body: { ok: true, queued: true } };
-    }
-  },
-  resend: createNonOverlappingRunner(async () => {
-    await resendQueuedRateLimitWrites({
-      ...params,
-      retainFailed: true,
-      resolveTarget: (_requestPath, entry) => ({
-        dispatch: async () => {
-          const response = await dispatchWithJournal(
-            operationOf(entry),
-            params.dispatch,
-            async () => params.queue.update(entry),
-            params.now,
+    params.queue.append(entry);
+    inFlight.add(entry.id);
+    return entry;
+  };
+  return {
+    accept,
+    run: async (
+      requestPath: string,
+      body: Record<string, unknown>,
+      accepted?: RateLimitQueuedWrite,
+      dispatch: ConsoleOperationDispatch = params.dispatch,
+    ): Promise<ConsoleOperationResponse> => {
+      if (
+        accepted === undefined &&
+        typeof body.actionId === 'string' &&
+        body.actionId.length > 0 &&
+        params.queue.list().some((item) => {
+          const queued = operationOf(item);
+          return (
+            item.completedAt === undefined &&
+            queued.requestPath === requestPath &&
+            queued.body.actionId === body.actionId
           );
-          await response.backgroundTask;
-          if (
-            response.statusCode >= 300 ||
-            (typeof response.body === 'object' &&
-              response.body !== null &&
-              'ok' in response.body &&
-              response.body.ok === false)
-          ) {
-            throw new Error(
-              `Pressed operation replay failed (HTTP ${response.statusCode})`,
-            );
+        })
+      )
+        return { statusCode: 200, body: { ok: true, queued: true } };
+      const entry = accepted ?? accept(requestPath, body);
+      const operation = operationOf(entry);
+      const finishFailure = (error: unknown): void => {
+        if (!isGitHubRateLimitError(error)) {
+          if (operation.attemptedWrites.length === 0)
+            params.queue.remove(entry.id);
+          else {
+            entry.resendAttempts += 1;
+            params.queue.update(entry);
           }
-        },
-      }),
-    });
-  }),
-});
+          throw error;
+        }
+        entry.rateLimitResetAt = githubRateLimitResetAt(
+          error,
+          params.now().getTime(),
+        );
+        params.queue.update(entry);
+      };
+      try {
+        const response = await dispatchWithJournal(
+          operation,
+          dispatch,
+          async () => params.queue.update(entry),
+          params.now,
+        );
+        if (response.backgroundTask === undefined) {
+          params.queue.remove(entry.id);
+          inFlight.delete(entry.id);
+          return response;
+        }
+        return {
+          ...response,
+          backgroundTask: response.backgroundTask
+            .then(() => {
+              params.queue.remove(entry.id);
+            })
+            .catch(finishFailure)
+            .finally(() => {
+              inFlight.delete(entry.id);
+            }),
+        };
+      } catch (error) {
+        try {
+          finishFailure(error);
+        } finally {
+          inFlight.delete(entry.id);
+        }
+        return { statusCode: 200, body: { ok: true, queued: true } };
+      }
+    },
+    resend: createNonOverlappingRunner(async () => {
+      const queue: RateLimitWriteQueue = {
+        ...params.queue,
+        list: () =>
+          params.queue
+            .list()
+            .filter(
+              (entry) => !inFlight.has(entry.id) && !operationOf(entry).failed,
+            ),
+      };
+      await resendQueuedRateLimitWrites({
+        ...params,
+        queue,
+        retainFailed: true,
+        resolveTarget: (_requestPath, entry) => ({
+          dispatch: async () => {
+            const operation = operationOf(entry);
+            let response: ConsoleOperationResponse;
+            try {
+              response = await dispatchWithJournal(
+                operation,
+                params.dispatch,
+                async () => params.queue.update(entry),
+                params.now,
+              );
+              await response.backgroundTask;
+            } catch (error) {
+              if (error instanceof UnknownConsoleWriteOutcomeError) {
+                operation.failed = true;
+                entry.args[0] = operation;
+                params.queue.update(entry);
+              }
+              throw error;
+            }
+            if (
+              response.statusCode >= 300 ||
+              (typeof response.body === 'object' &&
+                response.body !== null &&
+                'ok' in response.body &&
+                response.body.ok === false)
+            ) {
+              throw new Error(
+                `Pressed operation replay failed (HTTP ${response.statusCode})`,
+              );
+            }
+          },
+        }),
+      });
+    }),
+  };
+};
 
 export const resendConsoleQueuedWrites = (
   params: Omit<
@@ -237,7 +351,9 @@ export const listConsoleUnwrittenOperations = (params: {
           id: item.id,
           issueUrl: consoleOperationIssueUrlOf(operation.body),
           acceptedAt: operation.acceptedAt,
-          failed: item.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
+          failed:
+            operation.failed === true ||
+            item.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
         };
       }),
     ...params.writes
@@ -284,21 +400,19 @@ export const createPressedOperationRuntime = (
     now: () => new Date(Date.now()),
     log: console.log,
   };
-  const { resend } = createConsolePressedOperationQueue({
+  const pressedQueue = createConsolePressedOperationQueue({
     ...queueOptions,
     dispatch,
   });
   return {
-    resend,
+    resend: pressedQueue.resend,
+    accept: pressedQueue.accept,
     run: (
       requestPath: string,
       body: Record<string, unknown>,
       dispatch: ConsoleOperationDispatch,
-    ) =>
-      createConsolePressedOperationQueue({ ...queueOptions, dispatch }).run(
-        requestPath,
-        body,
-      ),
+      accepted?: RateLimitQueuedWrite,
+    ) => pressedQueue.run(requestPath, body, accepted, dispatch),
     running,
     list: () =>
       listConsoleUnwrittenOperations({

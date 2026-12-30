@@ -48,12 +48,12 @@ type RequestRecord = {
   at: number;
 };
 
-const response = (payload: Record<string, unknown> = {}): Response =>
+const response = (): Response =>
   ({
     ok: true,
     status: 200,
-    json: async () => payload,
-    text: async () => JSON.stringify(payload),
+    json: async () => ({}),
+    text: async () => '{}',
   }) as Response;
 
 const installFetch = (reachable: () => boolean) => {
@@ -64,11 +64,6 @@ const installFetch = (reachable: () => boolean) => {
       probes.push(Date.now());
       return reachable()
         ? Promise.resolve(response())
-        : Promise.reject(new TypeError('Failed to fetch'));
-    }
-    if (url === '/api/actionstatus') {
-      return reachable()
-        ? Promise.resolve(response({ ok: true, state: 'unknown' }))
         : Promise.reject(new TypeError('Failed to fetch'));
     }
     if (url === OPERATION_PATH) {
@@ -239,25 +234,6 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
           (at, index) => at - probesAfterPress[index] <= MAX_UNSENT_RECHECK_MS,
         ),
     ).toBe(true);
-  });
-
-  it('sends an unsent queued action without a growing delay while the server is reachable', async () => {
-    const { submits } = installFetch(() => true);
-    const { result } = renderHook(() => useConsoleActionQueue());
-    await settle();
-    const payload = makePayload('reachable-unsent', 'Reachable unsent');
-    const commit = async (): Promise<void> => {
-      const responseValue = await fetch(OPERATION_PATH, {
-        body: JSON.stringify(payload.requestBody),
-      });
-      if (!responseValue.ok) throw new Error('submit failed');
-    };
-
-    enqueue(result.current, payload, commit);
-    await passUndoWindow();
-
-    expect(submits.map(({ actionId }) => actionId)).toEqual([payload.actionId]);
-    expect(result.current.consoleFailedSubmits).toEqual([]);
   });
 
   it('replays unsent operations in press order after reconnecting without a reload', async () => {

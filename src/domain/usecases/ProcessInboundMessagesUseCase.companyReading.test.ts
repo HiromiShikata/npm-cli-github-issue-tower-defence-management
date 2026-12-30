@@ -147,6 +147,7 @@ const run = async (
     processedStateRepository,
     threadIdOfRfcMessageId: jest.fn(async () => null),
     nextActionRepository,
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
   }).execute({
     project,
     triageModel: 'triage-model',
@@ -278,7 +279,7 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
       sameCompanyTask.issueUrl,
       expect.any(String),
     );
-    expect(fakes.createTask).toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
   });
 
   it('shortlists board names and then reads them before matching', async () => {
@@ -343,7 +344,7 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
       sameCompanyTask.issueUrl,
       expect.any(String),
     );
-    expect(fakes.createTask).toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
   });
 
   const soundAlikeTask: CandidateTask = {
@@ -422,6 +423,7 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
       processedStateRepository,
       threadIdOfRfcMessageId: jest.fn(async () => null),
       nextActionRepository,
+      skippedMessageLog: { append: jest.fn(async () => undefined) },
     }).execute({
       project,
       triageModel: 'triage-model',
@@ -461,7 +463,7 @@ describe('ProcessInboundMessagesUseCase company name reading match', () => {
       soundAlikeTask.issueUrl,
       expect.any(String),
     );
-    expect(fakes.createTask).toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
   });
 });
 
@@ -512,6 +514,6 @@ describe('ProcessInboundMessagesUseCase company name reading match in the task b
       commentOnlyTask.issueUrl,
       expect.any(String),
     );
-    expect(fakes.createTask).toHaveBeenCalled();
+    expect(fakes.createTask).not.toHaveBeenCalled();
   });
 });

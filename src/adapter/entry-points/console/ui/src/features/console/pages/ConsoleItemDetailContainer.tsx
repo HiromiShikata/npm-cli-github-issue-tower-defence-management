@@ -13,11 +13,9 @@ import {
   actionDiagnosticFields,
   diagnoseSubmitHeldOffline,
   hasPendingPersistedConsoleActionsAhead,
-  holdPersistedConsoleActions,
   markPersistedSubmitFailed,
   markPersistedSubmitRateLimited,
   persistConsoleActionAndWait,
-  releasePersistedConsoleActions,
   removePersistedConsoleAction,
 } from '../hooks/consoleActionDelivery';
 import { useAttachmentKinds } from '../hooks/useAttachmentKinds';
@@ -588,7 +586,6 @@ export const ConsoleItemDetailContainer = ({
       if (hasPendingPersistedConsoleActionsAhead([actionId])) {
         return commentHoldOffline(descriptor);
       }
-      holdPersistedConsoleActions([actionId]);
       try {
         const comment = await operations.addComment(
           item,
@@ -607,7 +604,6 @@ export const ConsoleItemDetailContainer = ({
             cause.rateLimited &&
             body.includes('held-attachment:'))
         ) {
-          releasePersistedConsoleActions([actionId]);
           return commentHoldOffline(descriptor);
         }
         restoreUnsentComment(cause);
@@ -626,8 +622,6 @@ export const ConsoleItemDetailContainer = ({
           );
         }
         throw cause;
-      } finally {
-        releasePersistedConsoleActions([actionId]);
       }
     },
     [
@@ -1405,7 +1399,6 @@ export const ConsoleItemDetailContainer = ({
               ),
           ],
           sentStepCount,
-          [commentActionId, closeActionId],
         ),
       offline: [
         withConsoleActionTiming(
@@ -1466,7 +1459,6 @@ export const ConsoleItemDetailContainer = ({
               ),
           ],
           sentStepCount,
-          [commentActionId, closeActionId],
         ),
       offline: [
         withConsoleActionTiming(
@@ -1634,7 +1626,6 @@ export const ConsoleItemDetailContainer = ({
           await consoleActionStepsRun(
             planned.map((step) => step.run),
             sentStepCount,
-            planned.map((step) => step.offline.actionId),
           );
         } catch (caught: unknown) {
           if (

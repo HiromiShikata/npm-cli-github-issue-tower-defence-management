@@ -160,6 +160,7 @@ import * as ensureConsoleRunningModule from '../console/ensureConsoleRunning';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 
 import type { StartWebServerOptions } from '../console/webServer';
+import type { registerConsoleStopSignalHandlers } from '../console/consoleStopSignalHandlers';
 import { LETS_ENCRYPT_PRODUCTION_DIRECTORY_URL } from '../console/dockerLegoCertificate';
 
 const mockStartWebServer = jest
@@ -168,16 +169,35 @@ const mockStartWebServer = jest
     close: jest.fn(),
     address: jest.fn().mockReturnValue({ port: 9980 }),
   });
+const mockDrainWebServer = jest
+  .fn<Promise<void>, [unknown, { timeoutMs: number }]>()
+  .mockResolvedValue(undefined);
+const mockRegisterConsoleStopSignalHandlers = jest.fn<
+  void,
+  [Parameters<typeof registerConsoleStopSignalHandlers>[0]]
+>();
 jest.mock('../console/webServer', () => {
   const actual: Record<string, unknown> = jest.requireActual(
     '../console/webServer',
   );
   return {
     ...actual,
+    drainWebServer: (...args: Parameters<typeof mockDrainWebServer>) =>
+      mockDrainWebServer(...args),
     startWebServer: (options: StartWebServerOptions): Promise<unknown> =>
       mockStartWebServer(options),
   };
 });
+jest.mock(
+  '../console/consoleStopSignalHandlers',
+  () => ({
+    CONSOLE_STOP_DRAIN_TIMEOUT_MS: 60000,
+    registerConsoleStopSignalHandlers: (
+      ...args: Parameters<typeof mockRegisterConsoleStopSignalHandlers>
+    ) => mockRegisterConsoleStopSignalHandlers(...args),
+  }),
+  { virtual: true },
+);
 jest.mock('../console/readOnlyTokenRotator', () => {
   const actual = jest.requireActual<
     typeof import('../console/readOnlyTokenRotator')
@@ -5202,6 +5222,50 @@ ${removedSettingName}: 'claude-sonnet-4-6'
 
       jest.mocked(fs.existsSync).mockImplementation(actualFsModule.existsSync);
       logSpy.mockRestore();
+    });
+
+    it('registers stop signal handling for the started server', async () => {
+      writeConfig({ ...defaultConfig, consoleAccessToken: 'config-token' });
+      const actualFsModule: typeof fs = jest.requireActual('fs');
+      const expectedUiDistIndexHtmlPath = path.join(
+        __dirname,
+        '..',
+        'console',
+        'ui-dist',
+        'index.html',
+      );
+      jest
+        .mocked(fs.existsSync)
+        .mockImplementation((checkedPath) =>
+          checkedPath === expectedUiDistIndexHtmlPath
+            ? true
+            : actualFsModule.existsSync(checkedPath),
+        );
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'serveWeb',
+        '--configFilePath',
+        configFilePath,
+        '--dashboardProjectNames',
+        'acme,globex',
+      ]);
+
+      expect(mockRegisterConsoleStopSignalHandlers).toHaveBeenCalledTimes(1);
+      const registration =
+        mockRegisterConsoleStopSignalHandlers.mock.calls[0][0];
+      expect(registration.processHandle).toBe(process);
+      expect(typeof registration.drain).toBe('function');
+      await registration.drain();
+      expect(mockDrainWebServer).toHaveBeenCalledWith(
+        expect.objectContaining<{ close: unknown }>({
+          close: expect.any(Function),
+        }),
+        { timeoutMs: 60000 },
+      );
+
+      jest.mocked(fs.existsSync).mockImplementation(actualFsModule.existsSync);
     });
 
     it.each([

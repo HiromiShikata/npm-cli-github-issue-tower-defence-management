@@ -16,7 +16,6 @@ import {
   CREATE_ISSUE_OPERATION_PATH,
   clearConsoleActionAcceptance,
   notifyElapsedCommentFailure,
-  setConsoleActionRequestLifecycle,
   subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
@@ -32,7 +31,10 @@ import {
   flushSubmitRemovalAudits,
 } from '../lib/submitRemovalAudit';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
-import { isDefinitiveRefusalStatus } from '../logic/failedSubmitAutoRetry';
+import {
+  failedSubmitAutoRetryDelayMs,
+  isDefinitiveRefusalStatus,
+} from '../logic/failedSubmitAutoRetry';
 import { isBlockedByHeldUploadWait } from '../logic/heldUploadWait';
 import {
   createPersistentSubmitQueue,
@@ -536,106 +538,6 @@ export const persistConsoleActionAndWait = (
   return awaitPersistedConsoleAction(action.id);
 };
 
-const unansweredSendKey = (id: string): string =>
-  `console-action-unanswered-sends:${id}`;
-
-const unansweredSendCountOf = (action: ConsoleOfflineQueuedAction): number => {
-  const storedCount =
-    action.unansweredSendCount ?? (action.sentOnce === true ? 1 : 0);
-  try {
-    const count = Number(
-      globalThis.localStorage.getItem(unansweredSendKey(action.id)),
-    );
-    return Number.isSafeInteger(count) && count > 0 ? count : storedCount;
-  } catch {
-    return storedCount;
-  }
-};
-
-export const hasUnansweredConsoleActionSend = (
-  action: ConsoleOfflineQueuedAction,
-): boolean => unansweredSendCountOf(action) > 0;
-
-const updateUnansweredSendCount = (
-  action: ConsoleOfflineQueuedAction,
-  count: number,
-): Promise<void> | undefined => {
-  try {
-    if (count > 0) {
-      globalThis.localStorage.setItem(
-        unansweredSendKey(action.id),
-        String(count),
-      );
-      return undefined;
-    }
-    globalThis.localStorage.removeItem(unansweredSendKey(action.id));
-  } catch {
-    if (count > 0) {
-      return persistConsoleActionAndWait(
-        { ...action, unansweredSendCount: count },
-        persistSourceByActionId.get(action.id),
-      );
-    }
-  }
-  if (
-    action.sentOnce !== undefined ||
-    action.unansweredSendCount !== undefined
-  ) {
-    return persistConsoleActionAndWait(
-      { ...action, sentOnce: undefined, unansweredSendCount: undefined },
-      persistSourceByActionId.get(action.id),
-    );
-  }
-  return undefined;
-};
-
-const recordConsoleActionSend = (id: string): Promise<void> | undefined => {
-  const action = persistedActions.find((entry) => entry.id === id);
-  if (action === undefined) return undefined;
-  return updateUnansweredSendCount(action, unansweredSendCountOf(action) + 1);
-};
-
-export const preparePersistedConsoleActionSend = (
-  id: string,
-): Promise<void> | undefined => {
-  const action = persistedActions.find((entry) => entry.id === id);
-  return action === undefined ||
-    action.sentOnce === false ||
-    hasUnansweredConsoleActionSend(action)
-    ? undefined
-    : recordConsoleActionSend(id);
-};
-
-export const clearUnansweredConsoleActionSend = (id: string): void => {
-  const action = persistedActions.find((entry) => entry.id === id);
-  if (action !== undefined)
-    void updateUnansweredSendCount(action, 0)?.catch(() => undefined);
-};
-
-const predecessorIdOf = (
-  action: ConsoleOfflineQueuedAction,
-): string | undefined =>
-  action.predecessorActionId ??
-  (typeof action.requestBody.afterActionId === 'string'
-    ? action.requestBody.afterActionId
-    : undefined);
-
-setConsoleActionRequestLifecycle((id) => {
-  const action = persistedActions.find((entry) => entry.id === id);
-  const predecessor =
-    action === undefined ? undefined : predecessorIdOf(action);
-  const afterActionId =
-    predecessor !== undefined && acceptedActions.has(predecessor)
-      ? predecessor
-      : undefined;
-  const marked = heldSubmitIds.has(id)
-    ? preparePersistedConsoleActionSend(id)
-    : undefined;
-  return marked === undefined
-    ? afterActionId
-    : marked.then(() => afterActionId);
-}, clearUnansweredConsoleActionSend);
-
 export const markPersistedSubmitFailed = (id: string, reason: string): void => {
   const accepted = acceptedActions.get(id);
   const existing = loadPersistedConsoleActions();
@@ -747,7 +649,6 @@ export const removePersistedConsoleAction = (
   reason: PersistedSubmitRemovalReason = 'unspecified',
 ): void => {
   heldSubmitIds.delete(id);
-  clearUnansweredConsoleActionSend(id);
   if (reason !== 'delivered') deliveryControllers.get(id)?.abort();
   const accepted = acceptedActions.get(id);
   if (acceptedActions.delete(id)) {
@@ -889,18 +790,19 @@ export class ConsoleSubmitTimeoutError extends ConsoleNetworkError {
   }
 }
 
-export const SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE = 3;
+export const SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE = Math.max(
+  1,
+  Math.floor(failedSubmitAutoRetryDelayMs(0) / SUBMIT_REQUEST_TIMEOUT_MS),
+);
 
 export class ConsoleSubmitUnansweredError extends Error {
   constructor() {
-    super(`Submit request timed out after ${SUBMIT_REQUEST_TIMEOUT_MS} ms`);
+    super(
+      `Submit got no answer within ${SUBMIT_REQUEST_TIMEOUT_MS} ms on ${SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE} sends while the console server was reachable`,
+    );
     this.name = 'ConsoleSubmitUnansweredError';
   }
 }
-
-class ConsoleActionStatusTransportError extends ConsoleNetworkError {}
-
-class ConsoleActionStatusResponseError extends ConsoleNetworkError {}
 
 export const SUBMIT_STATUS_POLL_INTERVAL_MS = 2_000;
 export const SUBMIT_IN_PROGRESS_MAX_WAIT_MS = 300_000;
@@ -941,46 +843,29 @@ const askServerActionState = async (
   signal?: AbortSignal,
 ): Promise<ConsoleActionStateResponse> => {
   const controller = new AbortController();
-  if (signal === undefined) deliveryControllers.set(actionId, controller);
   const timer = setTimeout(() => controller.abort(), SUBMIT_REQUEST_TIMEOUT_MS);
   const abort = (): void => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
   let response: Response;
-  let payload: unknown;
+  let requestStartedAt: number;
   try {
-    const cancelled = new Promise<never>((_resolve, reject) => {
-      const rejectStatus = (): void =>
-        reject(new ConsoleNetworkError('Submit status request was cancelled.'));
-      if (signal?.aborted) rejectStatus();
-      else
-        controller.signal.addEventListener('abort', rejectStatus, {
-          once: true,
-        });
+    requestStartedAt = performance.now();
+    response = await fetch(CONSOLE_ACTION_STATUS_PATH, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ actionId }),
+      signal: controller.signal,
     });
-    const readStatus = async () => {
-      const requestStartedAt = performance.now();
-      const reply = await fetch(CONSOLE_ACTION_STATUS_PATH, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actionId }),
-        signal: controller.signal,
-      });
-      announceServerReachable(requestStartedAt);
-      return { response: reply, payload: await readResponsePayload(reply) };
-    };
-    if (signal?.aborted) abort();
-    ({ response, payload } = await Promise.race([cancelled, readStatus()]));
   } catch (cause: unknown) {
-    const message = cause instanceof Error ? cause.message : String(cause);
-    throw cause instanceof TypeError
-      ? new ConsoleActionStatusTransportError(message)
-      : new ConsoleNetworkError(message);
+    throw new ConsoleNetworkError(
+      cause instanceof Error ? cause.message : String(cause),
+    );
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
-    if (deliveryControllers.get(actionId) === controller)
-      deliveryControllers.delete(actionId);
   }
+  announceServerReachable(requestStartedAt);
+  const payload = await readResponsePayload(response);
   if (
     !response.ok ||
     typeof payload !== 'object' ||
@@ -990,7 +875,7 @@ const askServerActionState = async (
       (payload as { state?: unknown }).state as string,
     )
   ) {
-    throw new ConsoleActionStatusResponseError(
+    throw new ConsoleNetworkError(
       `The console could not confirm the submit status (HTTP ${response.status}).`,
     );
   }
@@ -1005,22 +890,15 @@ const isAcceptedActionResponse = (
   (payload as { state?: unknown }).state === 'in_progress' &&
   typeof (payload as { actionId?: unknown }).actionId === 'string';
 
-const SUBMIT_CONNECTION_CUT_SEND_LIMIT = 3;
-
-class ConsoleSubmitConnectionCutError extends ConsoleNetworkError {}
-
-class ConsoleSubmitManualRetryError extends Error {}
-
 const deliverConsoleActionRequest = async (
   action: ConsoleOfflineQueuedAction,
   keepalive: boolean,
   signal: AbortSignal,
-  onResponse: (status: number) => void,
 ): Promise<unknown> => {
   let response: Response;
-  const requestStartedAt = performance.now();
-  const afterActionId = predecessorIdOf(action);
+  let requestStartedAt: number;
   try {
+    requestStartedAt = performance.now();
     response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
       fetch(action.apiPath, {
         method: 'POST',
@@ -1028,7 +906,6 @@ const deliverConsoleActionRequest = async (
         body: JSON.stringify({
           ...action.requestBody,
           actionId: action.id,
-          ...(afterActionId === undefined ? {} : { afterActionId }),
           ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath)
             ? { acceptsInProgress: true }
             : {}),
@@ -1041,19 +918,12 @@ const deliverConsoleActionRequest = async (
       }),
     );
   } catch (cause: unknown) {
-    const message = cause instanceof Error ? cause.message : String(cause);
-    throw new ConsoleSubmitConnectionCutError(message);
+    throw new ConsoleNetworkError(
+      cause instanceof Error ? cause.message : String(cause),
+    );
   }
-  onResponse(response.status);
   announceServerReachable(requestStartedAt);
-  const payload = await readResponsePayload(response).catch(
-    (cause: unknown) => {
-      throw new ConsoleSubmitConnectionCutError(
-        cause instanceof Error ? cause.message : String(cause),
-      );
-    },
-  );
-  clearUnansweredConsoleActionSend(action.id);
+  const payload: unknown = await readResponsePayload(response);
   if (!response.ok) {
     const reason =
       typeof payload === 'object' && payload !== null && 'error' in payload
@@ -1165,22 +1035,13 @@ export const deliverConsoleAction = async (
       controller.abort();
     }, SUBMIT_REQUEST_TIMEOUT_MS);
     let payload: unknown;
-    let responseStatus: number | undefined;
     try {
       payload = await Promise.race([
-        (async () => {
-          const marked = recordConsoleActionSend(action.id);
-          if (marked !== undefined) await marked;
-          if (controller.signal.aborted) throw new ConsoleSubmitTimeoutError();
-          return deliverConsoleActionRequest(
-            deliveredAction,
-            keepalive,
-            controller.signal,
-            (status) => {
-              responseStatus = status;
-            },
-          );
-        })(),
+        deliverConsoleActionRequest(
+          deliveredAction,
+          keepalive,
+          controller.signal,
+        ),
         new Promise<never>((_resolve, reject) => {
           controller.signal.addEventListener(
             'abort',
@@ -1191,19 +1052,6 @@ export const deliverConsoleAction = async (
       ]);
     } catch (cause: unknown) {
       if (controller.signal.aborted) {
-        if (
-          responseStatus !== undefined &&
-          (responseStatus < 200 || responseStatus >= 300)
-        )
-          throw new ConsoleOperationRejectedError(
-            `The server response could not be read (HTTP ${responseStatus}).`,
-            null,
-            responseStatus,
-          );
-        if (responseStatus !== undefined)
-          throw new ConsoleSubmitConnectionCutError(
-            `The server response could not be read (HTTP ${responseStatus}).`,
-          );
         throw new ConsoleSubmitTimeoutError();
       }
       throw cause;
@@ -1230,23 +1078,17 @@ export const deliverConsoleAction = async (
 };
 
 const acceptPersistedConsoleAction = async (id: string): Promise<void> => {
-  const queued = persistedActions.find((entry) => entry.id === id);
+  const action = persistedActions.find((entry) => entry.id === id);
   if (
-    queued === undefined ||
-    queued.apiPath === CREATE_TASK_WITH_ATTACHMENTS_PATH ||
+    action === undefined ||
+    action.apiPath === CREATE_TASK_WITH_ATTACHMENTS_PATH ||
     acceptedActions.has(id)
   )
     return;
-  clearUnansweredConsoleActionSend(id);
-  const action = { ...queued };
-  delete action.sentOnce;
-  delete action.unansweredSendCount;
   acceptedActions.set(id, action);
   persistedActions = persistedActions.filter((entry) => entry.id !== id);
-  const queueWrite = awaitPersistedConsoleAction(id);
   const write = durableAcceptedConsoleActionStore
     .putAction(action)
-    .then(() => queueWrite)
     .then(() => removeSubmitRowWithAudit(id, 'delivered'));
   trackPersistedWrite(action, write, 'remove');
   notifyConsoleActionQueueChanged();
@@ -1256,7 +1098,7 @@ const acceptPersistedConsoleAction = async (id: string): Promise<void> => {
   } catch (cause: unknown) {
     acceptedActions.delete(id);
     if (!persistedActions.some((entry) => entry.id === id))
-      persistedActions.push(queued);
+      persistedActions.push(action);
     notifyConsoleActionQueueChanged();
     throw cause;
   }
@@ -1373,8 +1215,6 @@ export type PersistedSubmitFlushOptions = {
 };
 
 let submitKeepalive = false;
-let explicitFlushVersion = 0;
-const statusRetryWakeups = new Set<() => void>();
 
 const deliverUntilAnsweredOrOffline = async (
   action: ConsoleOfflineQueuedAction,
@@ -1382,21 +1222,14 @@ const deliverUntilAnsweredOrOffline = async (
   acceptedOnly = false,
   signal?: AbortSignal,
 ): Promise<unknown> => {
-  const current =
-    persistedActions.find((entry) => entry.id === action.id) ?? action;
-  let unansweredSends = unansweredSendCountOf(current);
+  let unansweredSends = 0;
   let inProgressWaitedMs = 0;
-  let statusTransportFailures = 0;
-  let observedFlushVersion = explicitFlushVersion;
-  let sendNeeded = unansweredSends === 0 && !acceptedActions.has(action.id);
-  let sendError: ConsoleNetworkError | undefined;
-  if (sendNeeded && action.sentOnce === false) await probeConsoleOnline();
+  let sendNeeded = !acceptedActions.has(action.id);
   for (;;) {
     if (signal?.aborted || (acceptedOnly && !acceptedActions.has(action.id)))
       return undefined;
     if (sendNeeded) {
       try {
-        unansweredSends += 1;
         const result = await deliverConsoleAction(action, submitKeepalive);
         if (isAcceptedActionResponse(result)) {
           await acceptPersistedConsoleAction(action.id);
@@ -1407,12 +1240,7 @@ const deliverUntilAnsweredOrOffline = async (
         }
         return result;
       } catch (error: unknown) {
-        if (
-          !(error instanceof ConsoleSubmitTimeoutError) &&
-          !(error instanceof ConsoleSubmitConnectionCutError)
-        )
-          throw error;
-        sendError = error;
+        if (!(error instanceof ConsoleSubmitTimeoutError)) throw error;
         if (
           !persistedActions.some((entry) => entry.id === action.id) &&
           !acceptedActions.has(action.id)
@@ -1427,94 +1255,10 @@ const deliverUntilAnsweredOrOffline = async (
         );
       }
     }
-    let status: ConsoleActionStateResponse;
-    try {
-      status = await askServerActionState(action.id, signal);
-    } catch (statusCause: unknown) {
-      if (
-        statusCause instanceof ConsoleActionStatusTransportError &&
-        !acceptedActions.has(action.id)
-      ) {
-        try {
-          await probeConsoleOnline();
-        } catch {
-          throw statusCause;
-        }
-        statusTransportFailures += 1;
-        if (statusTransportFailures >= SUBMIT_CONNECTION_CUT_SEND_LIMIT)
-          throw new ConsoleSubmitManualRetryError(statusCause.message);
-        const controller = signal === undefined ? new AbortController() : null;
-        if (controller !== null) deliveryControllers.set(action.id, controller);
-        const waitSignal = signal ?? controller?.signal;
-        if (
-          waitSignal !== undefined &&
-          observedFlushVersion === explicitFlushVersion
-        ) {
-          await new Promise<void>((resolve) => {
-            const wake = (): void => {
-              clearTimeout(timer);
-              waitSignal.removeEventListener('abort', wake);
-              statusRetryWakeups.delete(wake);
-              resolve();
-            };
-            const timer = setTimeout(wake, 1_000);
-            statusRetryWakeups.add(wake);
-            waitSignal.addEventListener('abort', wake, { once: true });
-            if (waitSignal.aborted) wake();
-          });
-        }
-        observedFlushVersion = explicitFlushVersion;
-        if (
-          controller !== null &&
-          deliveryControllers.get(action.id) === controller
-        )
-          deliveryControllers.delete(action.id);
-        if (waitSignal?.aborted) return undefined;
-        sendNeeded = false;
-        continue;
-      }
-      if (acceptedActions.has(action.id)) throw statusCause;
-      if (!(statusCause instanceof ConsoleActionStatusResponseError))
-        throw statusCause;
-      try {
-        await probeConsoleOnline();
-      } catch (probeCause: unknown) {
-        throw new ConsoleNetworkError(
-          probeCause instanceof Error ? probeCause.message : String(probeCause),
-        );
-      }
-      if (unansweredSends >= SUBMIT_CONNECTION_CUT_SEND_LIMIT)
-        throw new ConsoleSubmitManualRetryError(
-          statusCause instanceof Error
-            ? statusCause.message
-            : new ConsoleSubmitUnansweredError().message,
-        );
-      sendError =
-        statusCause instanceof ConsoleNetworkError
-          ? statusCause
-          : new ConsoleNetworkError(String(statusCause));
-      sendNeeded = true;
-      continue;
-    }
-    statusTransportFailures = 0;
+    const status = await askServerActionState(action.id, signal);
     if (status.state === 'in_progress') {
-      if (
-        returnWhenAccepted &&
-        sendableSubmitsInPressOrder().some(
-          (next) =>
-            next.id !== action.id &&
-            next.failedReason === undefined &&
-            deliveryKeyOf(next) === deliveryKeyOf(action),
-        )
-      ) {
-        await acceptPersistedConsoleAction(action.id);
-        return { state: 'in_progress', actionId: action.id };
-      }
       const remainingWaitMs =
         SUBMIT_IN_PROGRESS_MAX_WAIT_MS - inProgressWaitedMs;
-      const controller = signal === undefined ? new AbortController() : null;
-      if (controller !== null) deliveryControllers.set(action.id, controller);
-      const waitSignal = signal ?? controller?.signal;
       const waitResult = await new Promise<'poll' | 'limit'>((resolve) => {
         let settled = false;
         let pollTimer: ReturnType<typeof setTimeout>;
@@ -1524,11 +1268,11 @@ const deliverUntilAnsweredOrOffline = async (
           settled = true;
           clearTimeout(pollTimer);
           clearTimeout(limitTimer);
-          waitSignal?.removeEventListener('abort', abort);
+          signal?.removeEventListener('abort', abort);
           resolve(result);
         };
         const abort = (): void => settle('poll');
-        waitSignal?.addEventListener('abort', abort, { once: true });
+        signal?.addEventListener('abort', abort, { once: true });
         pollTimer = setTimeout(
           () => settle('poll'),
           SUBMIT_STATUS_POLL_INTERVAL_MS,
@@ -1538,12 +1282,6 @@ const deliverUntilAnsweredOrOffline = async (
           Math.max(0, remainingWaitMs),
         );
       });
-      if (
-        controller !== null &&
-        deliveryControllers.get(action.id) === controller
-      )
-        deliveryControllers.delete(action.id);
-      if (waitSignal?.aborted === true) return undefined;
       if (waitResult === 'limit') {
         throw new ConsoleSubmitStillInProgressError();
       }
@@ -1576,12 +1314,7 @@ const deliverUntilAnsweredOrOffline = async (
         recordConsoleActionResult(action, status.result);
         return status.result;
       }
-      if (
-        acceptedOnly ||
-        unansweredSends >= SUBMIT_CONNECTION_CUT_SEND_LIMIT ||
-        !(sendError instanceof ConsoleSubmitTimeoutError)
-      )
-        return undefined;
+      if (acceptedOnly) return undefined;
       sendNeeded = true;
       continue;
     }
@@ -1592,12 +1325,12 @@ const deliverUntilAnsweredOrOffline = async (
         409,
       );
     sendNeeded = true;
-    if (unansweredSends >= SUBMIT_CONNECTION_CUT_SEND_LIMIT)
-      throw new ConsoleSubmitManualRetryError(
-        sendError instanceof ConsoleSubmitTimeoutError
-          ? new ConsoleSubmitUnansweredError().message
-          : (sendError?.message ?? new ConsoleSubmitUnansweredError().message),
-      );
+    if (status.state === 'unknown') {
+      unansweredSends += 1;
+      if (unansweredSends >= SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE) {
+        throw new ConsoleSubmitUnansweredError();
+      }
+    }
   }
 };
 
@@ -1653,7 +1386,6 @@ const persistedSubmitQueue =
       cause instanceof TypeError || cause instanceof ConsoleNetworkError,
     isDefinitiveRefusal: (cause: unknown): boolean =>
       cause instanceof ConsoleAttachmentPermanentFailureError ||
-      cause instanceof ConsoleSubmitManualRetryError ||
       (cause instanceof ConsoleOperationRejectedError &&
         isDefinitiveRefusalStatus(cause.httpStatus)),
     describeFailure: (cause: unknown): string =>
@@ -1685,13 +1417,8 @@ const scheduleHeldUploadRetry = (action: ConsoleOfflineQueuedAction): void => {
 };
 
 export const flushPersistedConsoleActions = async (
-  options?: PersistedSubmitFlushOptions,
+  options: PersistedSubmitFlushOptions = {},
 ): Promise<PersistentSubmitFlushOutcome> => {
-  if (options === undefined) {
-    explicitFlushVersion += 1;
-    for (const wake of statusRetryWakeups) wake();
-  }
-  options ??= {};
   await refreshPersistedConsoleActions();
   for (const action of acceptedActions.values())
     startAcceptedActionPolling(action);
@@ -1756,15 +1483,12 @@ export const hasPendingPersistedConsoleActionsAhead = (
 };
 
 export const retryFailedPersistedConsoleAction = (id: string): void => {
-  clearUnansweredConsoleActionSend(id);
   savePersistedConsoleActions(
     loadPersistedConsoleActions().map((action) =>
       action.id === id
         ? {
             ...action,
             failedReason: undefined,
-            sentOnce: undefined,
-            unansweredSendCount: undefined,
             definitiveRefusal: undefined,
             rateLimited: undefined,
             retryNotBeforeEpochMs: undefined,

@@ -139,20 +139,9 @@ const installFetch = (state: FetchState): jest.Mock => {
         throw new TypeError('offline');
       }
       if (init?.method === 'POST') {
-        if (!mockConnectivityControls.online) {
-          if (url === '/api/renamestory') {
-            const body = JSON.parse(String(init.body)) as Record<
-              string,
-              unknown
-            >;
-            state.attemptedRequests.push({ url, body });
-          }
-          throw new TypeError('offline');
-        }
+        if (!mockConnectivityControls.online) throw new TypeError('offline');
         const body = JSON.parse(String(init.body)) as Record<string, unknown>;
         state.attemptedRequests.push({ url, body });
-        if (url === '/api/actionstatus')
-          return response({ ok: true, state: 'unknown' });
         if (state.rejectWrites)
           return response({ error: 'rejected' }, false, 404);
         if (url === '/api/addstory') {
@@ -168,8 +157,6 @@ const installFetch = (state: FetchState): jest.Mock => {
             state.failStoryListFetchAfterAddAccepted = true;
           }
           state.requests.push({ url, body });
-          if (state.renameNetworkFailure)
-            mockConnectivityControls.online = false;
           return state.addResponse === 'stories'
             ? response({
                 stories: state.serverStories.map(
@@ -218,11 +205,6 @@ const installFetch = (state: FetchState): jest.Mock => {
             );
           }
           state.requests.push({ url, body });
-          if (
-            state.renameNetworkFailure ||
-            state.renameNetworkFailureStoryOptionIds !== undefined
-          )
-            mockConnectivityControls.online = false;
           return response({});
         }
         state.requests.push({ url, body });

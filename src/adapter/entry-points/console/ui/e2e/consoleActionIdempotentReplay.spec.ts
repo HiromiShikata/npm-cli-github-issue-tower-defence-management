@@ -67,7 +67,7 @@ test.describe('console action replay', () => {
     await page.reload();
     releaseResponse();
 
-    await expect.poll(() => triagePostCount).toBe(1);
+    await expect.poll(() => triagePostCount).toBeGreaterThanOrEqual(2);
     await expect
       .poll(
         () =>
@@ -80,6 +80,6 @@ test.describe('console action replay', () => {
       )
       .toBe(1);
     await expect.poll(() => harness.closeIssueCalls.length).toBe(1);
-    await expect.poll(() => handledTriageCount).toBe(1);
+    await expect.poll(() => handledTriageCount).toBeGreaterThanOrEqual(2);
   });
 });

@@ -129,6 +129,7 @@ const run = async ({
     processedStateRepository,
     threadIdOfRfcMessageId: jest.fn(async () => null),
     nextActionRepository,
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
   }).execute({
     project,
     triageModel: 'triage-model',
@@ -214,16 +215,10 @@ describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
   it('records a call notice with no matching task on the open digest', async () => {
     const fakes = await run({ digestTask: digest });
 
-    expect(fakes.commentOnTask).toHaveBeenCalledWith(
-      digest.issueUrl,
-      expect.any(String),
-    );
-    expect(fakes.findTaskByExactTitleUpdatedSince).toHaveBeenCalled();
+    expect(fakes.commentOnTask).not.toHaveBeenCalled();
+    expect(fakes.findTaskByExactTitleUpdatedSince).not.toHaveBeenCalled();
     expect(fakes.createTask).not.toHaveBeenCalled();
-    expect(fakes.result.outcomes[0]).toMatchObject({
-      outcome: 'recordedToDigest',
-      issueUrl: digest.issueUrl,
-    });
+    expect(fakes.result.outcomes[0]).toMatchObject({ outcome: 'ignored' });
   });
 
   it('uses the triage destination for a non-call email containing a phone number', async () => {

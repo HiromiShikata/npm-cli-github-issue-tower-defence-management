@@ -242,7 +242,7 @@ const runHeaderPlacementScenario = async (
   await page.locator('.console-composer-input').fill(COMMENT_BODY);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   const heldSummary = page.locator('.console-offline-bar-summary');
-  await expect(heldSummary).toContainText('1 not sent');
+  await expect(heldSummary).toContainText('1 queued');
   await expect.poll(() => measureLayout(page)).toEqual(zeroQueued);
 
   const heldQueued = await measureLayout(page);
@@ -259,7 +259,7 @@ const runHeaderPlacementScenario = async (
   );
 
   const indicatorBox = await requireBox(
-    page.locator('.console-offline-bar[data-state="failed"]'),
+    page.locator('.console-offline-bar[data-state="held"]'),
   );
   const bottomBox = await requireBox(page.locator('.console-tabbar-bottom'));
   expect(indicatorBox.y + indicatorBox.height).toBeLessThanOrEqual(bottomBox.y);

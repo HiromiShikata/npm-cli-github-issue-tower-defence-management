@@ -23,29 +23,6 @@ export { CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS };
 
 type ConsoleActionAcceptedListener = (actionId: string) => void;
 const consoleActionAcceptedListeners = new Set<ConsoleActionAcceptedListener>();
-const consoleActionStartedListeners = new Set<ConsoleActionAcceptedListener>();
-
-export const subscribeConsoleActionStarted = (
-  listener: ConsoleActionAcceptedListener,
-): (() => void) => {
-  consoleActionStartedListeners.add(listener);
-  return () => consoleActionStartedListeners.delete(listener);
-};
-let prepareConsoleActionRequest: (
-  actionId: string,
-) => string | Promise<string | undefined> | undefined = () => undefined;
-
-let recordConsoleActionResponse: ConsoleActionAcceptedListener = () =>
-  undefined;
-
-export const setConsoleActionRequestLifecycle = (
-  prepare: typeof prepareConsoleActionRequest,
-  respond: ConsoleActionAcceptedListener,
-): void => {
-  prepareConsoleActionRequest = prepare;
-  recordConsoleActionResponse = respond;
-};
-
 const acceptedConsoleActionIds = new Set<string>();
 
 export const clearConsoleActionAcceptance = (actionId: string): void => {
@@ -1092,26 +1069,14 @@ const postConsoleOperationPayload = async (
   ) {
     return { ok: true, state: 'in_progress', actionId: requestBody.actionId };
   }
-  const preparation =
-    typeof requestBody.actionId === 'string'
-      ? prepareConsoleActionRequest(requestBody.actionId)
-      : undefined;
-  const afterActionId =
-    preparation instanceof Promise ? await preparation : preparation;
   const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(
     () =>
       fetch(apiPath, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          afterActionId === undefined
-            ? requestBody
-            : { ...requestBody, afterActionId },
-        ),
+        body: JSON.stringify(requestBody),
       }),
   );
-  if (typeof requestBody.actionId === 'string')
-    recordConsoleActionResponse(requestBody.actionId);
   const raw = await readOperationRawBody(response);
   const payload = parseJsonRecord(raw);
   if (!response.ok || payload === null || payload.ok === false) {
@@ -1135,10 +1100,6 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
   body: T,
   itemUrl: string | null = null,
 ): Promise<unknown> => {
-  if (typeof body.actionId === 'string') {
-    for (const listener of consoleActionStartedListeners)
-      listener(body.actionId);
-  }
   const requestBody =
     CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(apiPath) &&
     typeof body.actionId === 'string' &&
