@@ -102,6 +102,7 @@ const execute = async (messages: InboundMessage[]) => {
     taskRepository,
     processedStateRepository,
     threadIdOfRfcMessageId: jest.fn(async () => null),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
   });
 
   const result = await useCase.execute({
@@ -253,6 +254,7 @@ describe('ProcessInboundMessagesUseCase stage timing', () => {
       processedStateRepository,
       clock,
       threadIdOfRfcMessageId: jest.fn(async () => null),
+      skippedMessageLog: { append: jest.fn(async () => undefined) },
     });
     const execute = (inboundMessage: InboundMessage) =>
       useCase.execute({

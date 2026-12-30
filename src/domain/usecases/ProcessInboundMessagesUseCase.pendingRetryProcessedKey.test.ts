@@ -97,6 +97,7 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
       processedStateRepository: repositories.processedStateRepository,
       threadIdOfRfcMessageId: jest.fn(async () => null),
       sentMessagesOfThread: jest.fn(async () => []),
+      skippedMessageLog: { append: jest.fn(async () => undefined) },
     }).execute({
       project,
       triageModel: 'claude-haiku-5-5',
@@ -130,6 +131,7 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
       processedStateRepository: repositories.processedStateRepository,
       threadIdOfRfcMessageId: jest.fn(async () => null),
       sentMessagesOfThread: jest.fn(async () => []),
+      skippedMessageLog: { append: jest.fn(async () => undefined) },
     }).execute({
       project,
       triageModel: 'claude-haiku-5-5',
@@ -235,6 +237,7 @@ describe('ProcessInboundMessagesUseCase pending Gmail retries whose key is alrea
       processedStateRepository: repositories.processedStateRepository,
       threadIdOfRfcMessageId: jest.fn(async () => null),
       sentMessagesOfThread: jest.fn(async () => []),
+      skippedMessageLog: { append: jest.fn(async () => undefined) },
     }).execute({
       project,
       triageModel: 'claude-haiku-5-5',

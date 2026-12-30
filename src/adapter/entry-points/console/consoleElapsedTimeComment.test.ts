@@ -99,6 +99,18 @@ describe('console elapsed time comment helpers', () => {
     expect(stripConsoleElapsedTimeLine(body)).toBe(expected);
   });
 
+  test('strips an operation marker before checking for a terminal elapsed line', () => {
+    const operationMarker = '<!-- tdpm-operation: action-1/comment-0 -->';
+    const elapsedLine = `${formatConsoleElapsedTimeLine({
+      openedToActionMs: 1,
+      action: 'comment',
+    })}`;
+
+    expect(
+      stripConsoleElapsedTimeLine(`本文\n\n${elapsedLine}\n${operationMarker}`),
+    ).toBe('本文');
+  });
+
   test.each([
     ['https://github.com/HiromiShikata/repo/issues/1', true],
     ['https://github.com/HiromiShikata/repo/pull/2', true],

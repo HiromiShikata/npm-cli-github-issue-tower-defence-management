@@ -3,6 +3,11 @@ import type {
   InboundTriageRecord,
 } from '../../entities/inboundMessage/InboundTriageRecord';
 import { INBOUND_TRIAGE_PROMPT_MAX_BYTES } from './inboundTriage';
+export const inboundTriageDecisionHasEffect = (
+  category: InboundTriageCategory,
+  issueUrl: string | null,
+): boolean =>
+  category === 'action' || (category === 'record' && issueUrl !== null);
 export type InboundOpusError = {
   messageId: string;
   correctCategory: InboundTriageCategory;

@@ -153,6 +153,9 @@ export const ingestInboundMessages = async (
     }
   }
   const useCase = new ProcessInboundMessagesUseCase({
+    skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(
+      config.stateFilePath,
+    ),
     counterpartyKeyRules: config.counterpartyKeyRules,
     triageRepository: new ClaudeCliInboundTriageRepository(
       commandRunner,
@@ -176,9 +179,6 @@ export const ingestInboundMessages = async (
                 config.workNeedGate?.skillsDirectoryPath ?? '',
               ),
             decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(
-              config.stateFilePath,
-            ),
-            skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(
               config.stateFilePath,
             ),
           },

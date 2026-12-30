@@ -103,6 +103,7 @@ const createHarness = (
       logged.push(String(value));
     },
     threadIdOfRfcMessageId: jest.fn(async () => null),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
   };
   const useCase = new ProcessInboundMessagesUseCase(dependencies);
   return {

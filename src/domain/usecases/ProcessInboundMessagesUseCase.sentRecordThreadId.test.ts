@@ -129,6 +129,7 @@ it('records a reply on every task that sent or recorded the conversation 2.5 hou
     processedStateRepository,
     threadIdOfRfcMessageId: jest.fn(async () => null),
     sentMessagesOfThread,
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
   }).execute({
     project,
     triageModel: 'claude-haiku-5-5',
@@ -247,6 +248,7 @@ const runScenario = async ({
       { sentMessageId: 'message0000000001', sentAtIso: '2026-12-20T00:00:00Z' },
       { sentMessageId: 'message0000000002', sentAtIso: '2026-12-20T01:00:00Z' },
     ]),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
   }).execute({
     project,
     triageModel: 'claude-haiku-5-5',
