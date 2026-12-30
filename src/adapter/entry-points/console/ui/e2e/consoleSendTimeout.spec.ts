@@ -230,7 +230,8 @@ test.describe('console sends direct operations after a connection returns', () =
         hasText: 'Description',
       });
       await expect(toggle).toBeVisible({ timeout: 3_000 });
-      const isCollapsed = (await toggle.getAttribute('aria-expanded')) !== 'true';
+      const isCollapsed =
+        (await toggle.getAttribute('aria-expanded')) !== 'true';
       await (isCollapsed ? toggle.click() : Promise.resolve());
       await expect(page.locator('.console-detail img')).toHaveCount(8, {
         timeout: 3_000,
@@ -261,7 +262,8 @@ test.describe('console sends direct operations after a connection returns', () =
         .toBeGreaterThanOrEqual(2);
       const receiptSeconds =
         (requests[1].receivedAt - pressedAt) / 1_000 - UNDO_WINDOW_SECONDS;
-      const firstToSecondSeconds = (requests[1].receivedAt - firstSentAt) / 1_000;
+      const firstToSecondSeconds =
+        (requests[1].receivedAt - firstSentAt) / 1_000;
       console.log(`SEND_TO_RECEIPT_SECONDS=${receiptSeconds.toFixed(3)}`);
       console.log(`FIRST_TO_SECOND_SECONDS=${firstToSecondSeconds.toFixed(3)}`);
       expect(requests[1].actionId).toBe(actionId);
