@@ -4883,6 +4883,22 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
       );
     let response: ConsoleOperationResponse | null = null;
     let writeFailure: Error | null = null;
+    let deleteStoryObjectMap: StoryObjectMap | null = null;
+    const deletedEntry = [...results.entries()].find(
+      ([entry, result]) =>
+        entry.kind === 'delete' && result.ok && result.deleted?.id !== null,
+    );
+    if (deletedEntry !== undefined) {
+      const owner = extractProjectOwner(binding.project.url);
+      if (owner !== null) {
+        const issueRepository = group.context.resolveIssueRepository(
+          `https://github.com/${owner}/${owner}/issues/0`,
+        );
+        deleteStoryObjectMap =
+          (await issueRepository.getStoryObjectMap(binding.project)) ??
+          new Map();
+      }
+    }
     if (changed) {
       const saved = await repository.updateStoryList(fresh, stories);
       stories =
@@ -4940,6 +4956,7 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
             `https://github.com/${owner}/${owner}/issues/0`,
           );
           const issueMap =
+            deleteStoryObjectMap ??
             (await issueRepository.getStoryObjectMap(binding.project)) ??
             new Map();
           const cleanup = handleDeletedStoryItemsInBackground(
@@ -5156,8 +5173,16 @@ const enqueueStoryReorder = (
 export const handleReorderStory = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
-): Promise<ConsoleOperationResponse> =>
-  enqueueStoryChange(context, body, 'move');
+): Promise<ConsoleOperationResponse> => {
+  if (!isNonEmptyString(body.pjcode)) {
+    return Promise.resolve(badRequest('pjcode is required'));
+  }
+  const move = readStoryMove(body);
+  if (isOperationResponse(move)) {
+    return Promise.resolve(move);
+  }
+  return enqueueStoryChange(context, body, 'move');
+};
 
 const handleSortStoriesByColorUnlocked = async (
   context: ConsoleOperationContext,
