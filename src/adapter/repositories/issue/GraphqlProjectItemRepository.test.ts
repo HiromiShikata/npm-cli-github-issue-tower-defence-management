@@ -3167,6 +3167,81 @@ describe('GraphqlProjectItemRepository', () => {
       },
     });
 
+    it('throws instead of reporting absence when the GraphQL response carries errors', async () => {
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+      try {
+        mockPost.mockReturnValueOnce(
+          mockJsonResponse({
+            data: { repository: null },
+            errors: [{ message: 'Transient repository lookup failure' }],
+          }),
+        );
+        await expect(
+          repository.fetchProjectItemByUrl(
+            'https://github.com/owner/repo/issues/7',
+          ),
+        ).rejects.toThrow();
+      } finally {
+        mockPost.mockClear();
+      }
+    });
+
+    it('throws for incomplete GraphQL response shapes carrying errors', async () => {
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+      const responses = [
+        { errors: [{ message: 'Missing data' }] },
+        { data: { repository: {} }, errors: [{ message: 'Missing issue' }] },
+        {
+          data: { repository: { issue: null, pullRequest: null } },
+          errors: [{ message: 'Issue lookup failed' }],
+        },
+      ];
+      try {
+        const outcomes = [];
+        for (const response of responses) {
+          mockPost.mockReturnValueOnce(mockJsonResponse(response));
+          outcomes.push(
+            await repository
+              .fetchProjectItemByUrl('https://github.com/owner/repo/issues/7')
+              .then(
+                () => 'resolved',
+                () => 'rejected',
+              ),
+          );
+        }
+        expect(outcomes).toEqual(responses.map(() => 'rejected'));
+      } finally {
+        mockPost.mockClear();
+      }
+    });
+
+    it('returns null for a confirmed absent item without GraphQL errors', async () => {
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+      try {
+        mockPost.mockReturnValueOnce(
+          mockJsonResponse({
+            data: { repository: { issue: null, pullRequest: null } },
+          }),
+        );
+        await expect(
+          repository.fetchProjectItemByUrl(
+            'https://github.com/owner/repo/issues/7',
+          ),
+        ).resolves.toBeNull();
+      } finally {
+        mockPost.mockClear();
+      }
+    });
+
     it('should return project item for an issue URL', async () => {
       const localStorageRepository = new LocalStorageRepository();
       const repository = new GraphqlProjectItemRepository(
