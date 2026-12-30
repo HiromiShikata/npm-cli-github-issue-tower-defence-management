@@ -313,6 +313,10 @@ const boardEmptyResult = {
 };
 
 describe('runIngestSlackInboundMessages persistence', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   test('does not persist processed keys when inbound record persistence fails', async () => {
     const paths = await createTestPaths();
     await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
@@ -375,7 +379,8 @@ describe('runIngestSlackInboundMessages persistence', () => {
     const paths = await createTestPaths();
     await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
     const { runner, runCommand } = createCommandRunner();
-    const originalRename = fs.promises.rename;
+    const originalRename =
+      jest.requireActual<typeof import('fs')>('fs').promises.rename;
     let shouldFailProcessedStateFlush = true;
     const rename = jest
       .spyOn(fs.promises, 'rename')
@@ -460,7 +465,8 @@ describe('runIngestSlackInboundMessages persistence', () => {
     const paths = await createTestPaths();
     await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
     const { runner, runCommand } = createCommandRunner();
-    const originalRename = fs.promises.rename;
+    const originalRename =
+      jest.requireActual<typeof import('fs')>('fs').promises.rename;
     const rename = jest
       .spyOn(fs.promises, 'rename')
       .mockImplementation(async (source, destination) => {
