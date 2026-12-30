@@ -38,7 +38,7 @@ const message = (messageId: string): InboundMessage => ({
 type Scenario =
   'gateIgnored' | 'gateRecorded' | 'triageRecordWithoutDestination';
 
-const makeUseCase = (scenario: Scenario) => {
+const makeUseCase = (scenario: Scenario, includeSkippedMessageLog = true) => {
   const processed = new Set<string>();
   const skipped: InboundWorkNeedGateSkippedMessageRecord[] = [];
   const errors: unknown[] = [];
@@ -104,7 +104,7 @@ const makeUseCase = (scenario: Scenario) => {
     },
     threadIdOfRfcMessageId: async () => null,
     errorSink: (error) => errors.push(error),
-    skippedMessageLog: { append },
+    ...(includeSkippedMessageLog ? { skippedMessageLog: { append } } : {}),
     ...(scenario === 'triageRecordWithoutDestination'
       ? {}
       : {
@@ -168,6 +168,36 @@ describe('ProcessInboundMessagesUseCase no-action skipped-message log', () => {
         },
       ]);
       expect(fakes.processed).toEqual(new Set(['gmail:m1']));
+    },
+  );
+
+  it.each([
+    ['gate record without the skipped-message log', 'gateRecorded'],
+    ['gate ignore without the skipped-message log', 'gateIgnored'],
+    [
+      'triage record without the skipped-message log',
+      'triageRecordWithoutDestination',
+    ],
+  ] as const)(
+    'reports the missing skipped-message log and does not process %s',
+    async (_name, scenario) => {
+      const fakes = makeUseCase(scenario, false);
+
+      const result = await fakes.run();
+
+      expect(result.outcomes).toEqual([
+        {
+          messageKey: 'gmail:m1',
+          outcome: 'failed',
+          reason: 'skippedMessageLog is not configured',
+        },
+      ]);
+      expect(fakes.errors).toEqual([
+        new Error('skippedMessageLog is not configured'),
+      ]);
+      expect(fakes.createTask).not.toHaveBeenCalled();
+      expect(fakes.commentOnTask).not.toHaveBeenCalled();
+      expect(fakes.processed).toEqual(new Set());
     },
   );
 
