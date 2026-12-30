@@ -55,7 +55,6 @@ import {
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
   markPersistedSubmitRateLimited,
-  markPersistedSubmitStatusCheckBeforeSend,
   notifyConsolePersistedSubmitFailure,
   persistConsoleAction,
   persistConsoleActionAndWait,
@@ -98,7 +97,6 @@ export type ConsoleOfflineQueuedAction = {
   definitiveRefusal?: boolean;
   rateLimited?: boolean;
   retryNotBeforeEpochMs?: number;
-  statusCheckBeforeSend?: boolean;
   saveFailedMessage?: string;
 } & Omit<ConsoleOfflinePayload, 'itemTitle'> & {
     itemTitle?: string | null;
@@ -717,12 +715,6 @@ export const useConsoleActionQueue = (
             offlinePayloads.map((payload) => String(payload.id)),
           );
           if (cause instanceof ConsoleOperationTimeoutError) {
-            if (cause.statusCheckFirst) {
-              for (const payload of offlinePayloads) {
-                if (payload.id !== undefined)
-                  markPersistedSubmitStatusCheckBeforeSend(payload.id);
-              }
-            }
             syncPersistedSubmits();
             action.onUncommitted?.({ status: 'held_offline' });
             setWriteState({ status: 'offline', attempt });

@@ -606,14 +606,6 @@ export const markPersistedSubmitRateLimited = (
   );
 };
 
-export const markPersistedSubmitStatusCheckBeforeSend = (id: string): void => {
-  savePersistedConsoleActions(
-    loadPersistedConsoleActions().map((action) =>
-      action.id === id ? { ...action, statusCheckBeforeSend: true } : action,
-    ),
-  );
-};
-
 export const diagnoseSubmitHeldOffline = (
   fields: ClientDiagnosticFields,
 ): void => {
@@ -1285,8 +1277,7 @@ const deliverUntilAnsweredOrOffline = async (
 ): Promise<unknown> => {
   let unansweredSends = 0;
   let inProgressWaitedMs = 0;
-  let sendNeeded =
-    !action.statusCheckBeforeSend && !acceptedActions.has(action.id);
+  let sendNeeded = !acceptedActions.has(action.id);
   for (;;) {
     if (signal?.aborted || (acceptedOnly && !acceptedActions.has(action.id)))
       return undefined;

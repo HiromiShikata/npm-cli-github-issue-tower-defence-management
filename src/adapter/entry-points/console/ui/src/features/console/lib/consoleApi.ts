@@ -297,12 +297,9 @@ export class ConsoleNetworkError extends Error {
 }
 
 export class ConsoleOperationTimeoutError extends ConsoleNetworkError {
-  readonly statusCheckFirst: boolean;
-
-  constructor(statusCheckFirst = false) {
+  constructor() {
     super(`Submit request timed out after ${SUBMIT_REQUEST_TIMEOUT_MS} ms`);
     this.name = 'ConsoleOperationTimeoutError';
-    this.statusCheckFirst = statusCheckFirst;
   }
 }
 
@@ -1150,9 +1147,7 @@ const postConsoleOperationPayload = async (
       return payload;
     } catch (cause: unknown) {
       if (controller?.signal.aborted && !responseReceived)
-        throw new ConsoleOperationTimeoutError(
-          controller.signal.reason === 'foreground',
-        );
+        throw new ConsoleOperationTimeoutError();
       throw cause;
     }
   };
@@ -1176,11 +1171,7 @@ const postConsoleOperationPayload = async (
   controller.signal.addEventListener(
     'abort',
     () => {
-      rejectOutcome(
-        new ConsoleOperationTimeoutError(
-          controller.signal.reason === 'foreground',
-        ),
-      );
+      rejectOutcome(new ConsoleOperationTimeoutError());
     },
     { once: true },
   );
