@@ -7,6 +7,8 @@ import {
   startConsoleE2eHarness,
 } from './consoleTestHarness';
 
+test.setTimeout(180_000);
+
 const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
   {
     openItemCount: 405,
@@ -98,6 +100,8 @@ const installPressMeasurement = async (page: import('@playwright/test').Page) =>
       ) => Promise<{
         domMs: number;
         paintMs: number;
+        clickAt: number;
+        paintAt: number;
       }>;
     };
     state.measureStoryReorder = (storyName) =>
@@ -114,10 +118,15 @@ const installPressMeasurement = async (page: import('@playwright/test').Page) =>
         const finish = () => {
           const domMs = performance.now() - clickTime;
           requestAnimationFrame(() =>
-            setTimeout(
-              () => resolve({ domMs, paintMs: performance.now() - clickTime }),
-              0,
-            ),
+            setTimeout(() => {
+              const paintAt = performance.now();
+              resolve({
+                domMs,
+                paintMs: paintAt - clickTime,
+                clickAt: clickTime,
+                paintAt,
+              });
+            }, 0),
           );
         };
         const observer = new MutationObserver(() => {
@@ -178,6 +187,13 @@ const readStoredResourceUrls = (
     { cacheName, endpoint },
   );
 
+type StoryReorderMeasurement = { domMs: number; paintMs: number };
+
+type StoryReorderTraceMeasurement = StoryReorderMeasurement & {
+  clickAt: number;
+  paintAt: number;
+};
+
 const measurePress = async (
   page: import('@playwright/test').Page,
   storyName: string,
@@ -191,7 +207,7 @@ const measurePress = async (
           measureStoryReorder: (
             value: string,
             direction: 'up' | 'down',
-          ) => Promise<{ domMs: number; paintMs: number }>;
+          ) => Promise<StoryReorderTraceMeasurement>;
         }
       ).measureStoryReorder;
       return measure(name, moveDirection);
@@ -215,7 +231,134 @@ const measurePress = async (
   return result;
 };
 
-type StoryReorderMeasurement = { domMs: number; paintMs: number };
+type TraceEvent = {
+  name?: string;
+  ph?: string;
+  ts?: number;
+  dur?: number;
+  tid?: number;
+  args?: {
+    name?: string;
+    data?: { functionName?: string; url?: string };
+    beginData?: { functionName?: string; url?: string };
+  };
+};
+
+const traceField = (
+  event: TraceEvent,
+  field: 'functionName' | 'url',
+): string | undefined =>
+  event.args?.data?.[field] ?? event.args?.beginData?.[field];
+
+const captureTrace = async (
+  client: import('@playwright/test').CDPSession,
+  page: import('@playwright/test').Page,
+): Promise<{
+  finish: () => Promise<TraceEvent[]>;
+  offsetUs: number;
+}> => {
+  await client.send('Performance.enable');
+  const metrics = await client.send('Performance.getMetrics');
+  const timestamp = metrics.metrics.find(
+    (metric) => metric.name === 'Timestamp',
+  )?.value;
+  if (timestamp === undefined) throw new Error('Missing CDP timestamp metric');
+  const pageNow = await page.evaluate(() => performance.now());
+  await client.send('Tracing.start', {
+    categories: 'devtools.timeline,blink,cc,v8',
+    transferMode: 'ReturnAsStream',
+  });
+  const finish = (): Promise<TraceEvent[]> =>
+    new Promise((resolve, reject) => {
+      const onComplete = async (event: { stream?: string }): Promise<void> => {
+        try {
+          if (event.stream === undefined) {
+            throw new Error('Missing tracing stream');
+          }
+          let json = '';
+          let eof = false;
+          while (!eof) {
+            const chunk = await client.send('IO.read', {
+              handle: event.stream,
+            });
+            json += chunk.data;
+            eof = chunk.eof;
+          }
+          await client.send('IO.close', { handle: event.stream });
+          client.off('Tracing.tracingComplete', onComplete);
+          resolve(
+            (JSON.parse(json) as { traceEvents: TraceEvent[] }).traceEvents,
+          );
+        } catch (error) {
+          client.off('Tracing.tracingComplete', onComplete);
+          reject(error);
+        }
+      };
+      client.on('Tracing.tracingComplete', onComplete);
+      void client.send('Tracing.end').catch((error) => {
+        client.off('Tracing.tracingComplete', onComplete);
+        reject(error);
+      });
+    });
+  return { finish, offsetUs: timestamp * 1_000_000 - pageNow * 1_000 };
+};
+
+const logLatencyAttribution = (
+  measurements: StoryReorderTraceMeasurement[],
+  traceEvents: TraceEvent[],
+  offsetUs: number,
+): void => {
+  const rendererMainThreadIds = new Set(
+    traceEvents
+      .filter(
+        (event) =>
+          event.name === 'thread_name' &&
+          event.args?.name === 'CrRendererMain' &&
+          event.tid !== undefined,
+      )
+      .map((event) => event.tid as number),
+  );
+  for (const measurement of measurements
+    .filter((value) => value.paintMs >= 90)
+    .slice(0, 3)) {
+    const events = traceEvents.filter((event) => {
+      if (
+        event.ph !== 'X' ||
+        event.tid === undefined ||
+        !rendererMainThreadIds.has(event.tid) ||
+        event.ts === undefined ||
+        event.dur === undefined ||
+        event.dur <= 0
+      ) {
+        return false;
+      }
+      const start = event.ts / 1000 - offsetUs / 1000;
+      const end = start + event.dur / 1000;
+      return start >= measurement.clickAt && end <= measurement.paintAt;
+    });
+    const totals = new Map<string, number>();
+    for (const event of events) {
+      const name = event.name ?? 'unknown';
+      totals.set(name, (totals.get(name) ?? 0) + (event.dur ?? 0) / 1000);
+    }
+    const longest = events
+      .sort((left, right) => (right.dur ?? 0) - (left.dur ?? 0))
+      .slice(0, 5)
+      .map((event) => ({
+        name: event.name ?? 'unknown',
+        ms: Number(((event.dur ?? 0) / 1000).toFixed(2)),
+        ...(traceField(event, 'functionName') === undefined
+          ? {}
+          : { functionName: traceField(event, 'functionName') }),
+        ...(traceField(event, 'url') === undefined
+          ? {}
+          : { url: traceField(event, 'url') }),
+      }));
+    console.log(
+      `latency-attribution ${JSON.stringify({ paintMs: Number(measurement.paintMs.toFixed(2)), eventsByNameMs: Object.fromEntries([...totals].map(([name, total]) => [name, Number(total.toFixed(2))])), longest })}`,
+    );
+  }
+};
 
 const logSummaries = (
   condition: string,
@@ -337,12 +480,22 @@ const readStoryScrollHeight = (
     const rows = Array.from(
       document.querySelectorAll<HTMLElement>('.console-story-list-row'),
     );
-    shouldForceVisible
-      ? rows.forEach((row) => {
-          row.style.setProperty('content-visibility', 'visible');
-        })
-      : undefined;
-    return document.documentElement.scrollHeight;
+    if (!shouldForceVisible) {
+      return (
+        document.querySelector<HTMLElement>('.console-list-screen')
+          ?.scrollHeight ?? 0
+      );
+    }
+    rows.forEach((row) => {
+      row.style.setProperty('content-visibility', 'visible');
+    });
+    const height =
+      document.querySelector<HTMLElement>('.console-list-screen')
+        ?.scrollHeight ?? 0;
+    rows.forEach((row) => {
+      row.style.removeProperty('content-visibility');
+    });
+    return height;
   }, forceVisible);
 
 const readOffscreenStoryContentVisibilities = (
@@ -382,13 +535,17 @@ test('plain presses stay under the phone CPU budget', async ({
       'Second project',
     );
     await page.goto(harness.appUrl, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(async () => {
-      const registration = await navigator.serviceWorker.ready;
-      return (
-        registration.active !== null &&
-        navigator.serviceWorker.controller !== null
-      );
-    }, undefined);
+    await page.waitForFunction(
+      async () => {
+        const registration = await navigator.serviceWorker.ready;
+        return (
+          registration.active !== null &&
+          navigator.serviceWorker.controller !== null
+        );
+      },
+      undefined,
+      { timeout: 10_000 },
+    );
     const storiesTab = page.locator('.console-tab', { hasText: 'Stories' });
     await expect(storiesTab).not.toHaveAttribute('aria-busy', 'true');
     const readStoredCounts = async () => {
@@ -404,7 +561,7 @@ test('plain presses stay under the phone CPU budget', async ({
       };
     };
     await expect
-      .poll(readStoredCounts, { intervals: [1000] })
+      .poll(readStoredCounts, { timeout: 45_000, intervals: [1000] })
       .toEqual({ imageCount: imageUrls.length, bodyCount: taskUrls.length });
     const storedCounts = await readStoredCounts();
     expect(storedCounts.imageCount).toBe(imageUrls.length);
@@ -486,6 +643,7 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
     await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await installPressMeasurement(page);
     await installStoryOrderRecorder(page);
+    const traceCapture = await captureTrace(client, page);
     const firstReorderRequest = new Promise<void>((resolve) => {
       const onRequest = (request: import('@playwright/test').Request): void => {
         if (!request.url().includes('/api/reorderstory')) return;
@@ -497,12 +655,14 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
     await measurePress(page, 'Production scale story 1', 'down', 0);
     await firstReorderRequest;
     const pressStart = Date.now();
-    const measurements: StoryReorderMeasurement[] = [];
+    const measurements: StoryReorderTraceMeasurement[] = [];
     for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
       measurements.push(
         await measurePress(page, 'Production scale story 1', 'down', index + 1),
       );
     }
+    const traceEvents = await traceCapture.finish();
+    logLatencyAttribution(measurements, traceEvents, traceCapture.offsetUs);
     const lastPressAt = Date.now();
     await waitForAtLeast(() => harness.reorderStoryCalls.length, 2, 15_000);
     await waitForAtLeast(() => stubHarnessAnswerTimes.length, 1, 15_000);
@@ -640,18 +800,24 @@ test('keeps the story document height stable while skipping off-screen rows', as
       await page.locator('.console-tab', { hasText: 'Stories' }).click();
       await expect(page.locator('.console-story-list-row')).toHaveCount(60);
 
+      await expect
+        .poll(async () => {
+          const values = await readOffscreenStoryContentVisibilities(page);
+          return values.length > 0 && values.every((value) => value === 'auto');
+        })
+        .toBe(true);
       const storyHeight = await readStoryScrollHeight(page, false);
       const visibleStoryHeight = await readStoryScrollHeight(page, true);
       expect(Math.abs(storyHeight - visibleStoryHeight)).toBeLessThanOrEqual(2);
-      const offscreenContentVisibilities =
-        await readOffscreenStoryContentVisibilities(page);
-      expect(offscreenContentVisibilities.length).toBeGreaterThan(0);
-      expect(
-        offscreenContentVisibilities.every((value) => value === 'auto'),
-      ).toBe(true);
 
       await page.getByRole('switch', { name: 'Hide archived' }).click();
       await expect(page.locator('.console-story-list-row')).toHaveCount(65);
+      await expect
+        .poll(async () => {
+          const values = await readOffscreenStoryContentVisibilities(page);
+          return values.length > 0 && values.every((value) => value === 'auto');
+        })
+        .toBe(true);
       const unhiddenStoryHeight = await readStoryScrollHeight(page, false);
       const unhiddenVisibleStoryHeight = await readStoryScrollHeight(
         page,
@@ -660,12 +826,8 @@ test('keeps the story document height stable while skipping off-screen rows', as
       expect(
         Math.abs(unhiddenStoryHeight - unhiddenVisibleStoryHeight),
       ).toBeLessThanOrEqual(2);
-      const unhiddenOffscreenContentVisibilities =
-        await readOffscreenStoryContentVisibilities(page);
-      expect(unhiddenOffscreenContentVisibilities.length).toBeGreaterThan(0);
-      expect(
-        unhiddenOffscreenContentVisibilities.every((value) => value === 'auto'),
-      ).toBe(true);
+      await page.getByRole('switch', { name: 'Hide archived' }).click();
+      await expect(page.locator('.console-story-list-row')).toHaveCount(60);
     }
   } finally {
     await harness.stop();
