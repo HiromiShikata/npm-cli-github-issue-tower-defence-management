@@ -616,6 +616,7 @@ describe('accepted operation restart recovery', () => {
   };
   const dependencyUrl = 'https://github.com/owner/repo/issues/2';
   it.each([
+    { method: 'updateProjectTextField', args: [project, 'dep-field', projectIssue, dependencyUrl], readMethod: 'get', applied: projectIssue, absent: oldProjectIssue },
     { method: 'addIssueToProject', args: [project, issueUrl], readMethod: 'get', applied: projectIssue, absent: null },
     { method: 'removeIssueFromProject', args: [project, issueUrl], readMethod: 'get', applied: null, absent: projectIssue },
     { method: 'clearProjectField', args: [project, 'dep-field', projectIssue], readMethod: 'get', applied: oldProjectIssue, absent: projectIssue },
@@ -716,6 +717,38 @@ describe('accepted operation restart recovery', () => {
       scenario, writes: scenario === 'absent' ? 1 : 0,
       remaining: scenario === 'read error' ? 1 : 0, failed: scenario === 'read error',
     })));
+  });
+
+  it.each([
+    { method: 'approvePullRequest', args: [prUrl, 'head-sha', 'approved'] },
+    { method: 'requestChangesWithInlineComment', args: [prUrl, 'file.ts', 'change this', { line: 1, side: 'RIGHT' }] },
+    { method: 'deletePullRequestBranch', args: [prUrl, 'feature'] },
+    { method: 'updateIssueCommentBody', args: [{ org: 'owner', repo: 'repo', commentId: 7 }, 'new body'] },
+  ])('fails safely when interrupted $method cannot be read back', async ({ method, args }) => {
+    const queue = createFileRateLimitWriteQueue(join(directory, `${method}.json`));
+    queue.append({
+      id: 'accepted', method: 'dispatch',
+      args: [{ requestPath: '/api/state', body, acceptedAt: now.toISOString(), completedWrites: [],
+        attemptedWrites: [{ method, argsJson: JSON.stringify(args), attemptedAt: now.toISOString() }] }],
+      tokenKey: '/api/state', enqueuedAt: now.toISOString(), rateLimitResetAt: null, resendAttempts: 0,
+    });
+    const write = jest.fn(async (..._args: unknown[]) => {});
+    const github: Record<string, (...args: unknown[]) => Promise<unknown>> = { [method]: write };
+    const writes = createFileRateLimitWriteQueue(join(directory, 'writes.json'));
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target: github, methodNames: [method], tokenKey: issueUrl, queue: writes, now: () => now, log: () => {},
+    });
+    const restart = () => createConsolePressedOperationQueue({
+      queue: createFileRateLimitWriteQueue(join(directory, `${method}.json`)),
+      now: () => new Date(now.getTime() + 120000), log: () => {},
+      dispatch: async () => ({ statusCode: 200, body: await wrapped[method](...args) }),
+    });
+    await restart().resend();
+    await restart().resend();
+    expect(write).not.toHaveBeenCalled();
+    expect(listConsoleUnwrittenOperations({
+      pressed: queue, writes, running: [], nowMs: now.getTime() + 120000,
+    })).toEqual([expect.objectContaining({ id: 'accepted', failed: true })]);
   });
 
 });
