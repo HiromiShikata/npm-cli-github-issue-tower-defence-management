@@ -877,6 +877,50 @@ describe('resendQueuedRateLimitWrites restart confirmation', () => {
     );
   });
 
+  it('does not post a comment twice when the first create stores it before throwing', async () => {
+    const item = queuedWrite({
+      id: 'create-comment-ambiguous-timeout',
+      method: 'createComment',
+      args: ['issue-1', 'Body'],
+    });
+    const queue = inMemoryQueue([item]);
+    const storedBodies: string[] = [];
+    const createComment = jest
+      .fn<Promise<void>, unknown[]>()
+      .mockImplementation(async (...args) => {
+        const body = args[1];
+        if (typeof body !== 'string') throw new Error('invalid body');
+        storedBodies.push(body);
+        throw new Error('request timed out after acceptance');
+      });
+    const confirmAcceptedBeforeRestart = jest
+      .fn<Promise<boolean>, [RateLimitQueuedWrite]>()
+      .mockImplementation(async (queuedItem) => {
+        const body = queuedItem.args[1];
+        return typeof body === 'string' && storedBodies.includes(body);
+      });
+    const params = {
+      queue,
+      resolveTarget: () => ({ createComment }),
+      now: () => NOW,
+      log: () => undefined,
+    };
+
+    await resendQueuedRateLimitWrites(params);
+    await resendQueuedRateLimitWrites({
+      ...params,
+      confirmAcceptedBeforeRestart,
+    });
+    await resendQueuedRateLimitWrites({
+      ...params,
+      confirmAcceptedBeforeRestart,
+    });
+
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(confirmAcceptedBeforeRestart).toHaveBeenCalledTimes(1);
+    expect(queue.list()).toEqual([]);
+  });
+
   it('does not confirm an updateStatus entry with attemptedAt', async () => {
     const item = queuedWrite({
       id: 'update-status-restart',

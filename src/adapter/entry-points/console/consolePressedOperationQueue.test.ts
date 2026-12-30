@@ -214,6 +214,95 @@ describe('consolePressedOperationQueue', () => {
     expect(lost).toBe(0);
     expect(createFileRateLimitWriteQueue(queuePath).list()).toEqual([]);
   });
+
+  it('queues an accepted operation after a non-rate-limit failure and stops after five attempts', async () => {
+    const queuePath = join(directory, 'pressed-operation-queue.json');
+    const pressedQueue = createFileRateLimitWriteQueue(queuePath);
+    const dispatch = jest
+      .fn<
+        Promise<ConsoleOperationResponse>,
+        [string, Record<string, unknown>]
+      >()
+      .mockRejectedValue(new Error('temporary failure'));
+    const queue = createConsolePressedOperationQueue({
+      queue: pressedQueue,
+      now: () => now,
+      log: () => undefined,
+      dispatch,
+    });
+    const body = {
+      actionId: 'accepted-operation',
+      acceptsInProgress: true,
+      issueUrl: 'https://github.com/example/repository/issues/1',
+    };
+
+    await expect(queue.run('/api/comment', body)).resolves.toEqual({
+      statusCode: 200,
+      body: { ok: true, queued: true },
+    });
+    for (
+      let attempt = 1;
+      attempt < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS;
+      attempt += 1
+    ) {
+      await queue.resend();
+    }
+
+    expect(dispatch).toHaveBeenCalledTimes(
+      RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
+    );
+    const queuedOperation = pressedQueue.list()[0];
+    expect(pressedQueue.list()).toEqual([
+      expect.objectContaining({
+        resendAttempts: RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
+      }),
+    ]);
+    now = new Date(now.getTime() + 60_000);
+    expect(
+      listConsoleUnwrittenOperations({
+        pressed: pressedQueue,
+        writes: writeQueue,
+        running: [],
+        nowMs: now.getTime(),
+      }),
+    ).toEqual([
+      {
+        id: queuedOperation?.id,
+        issueUrl: body.issueUrl,
+        acceptedAt: queuedOperation?.enqueuedAt,
+        failed: true,
+      },
+    ]);
+  });
+
+  it('queues an accepted operation when its first response is a server error', async () => {
+    const queuePath = join(directory, 'pressed-operation-queue.json');
+    const pressedQueue = createFileRateLimitWriteQueue(queuePath);
+    const dispatch = jest
+      .fn<
+        Promise<ConsoleOperationResponse>,
+        [string, Record<string, unknown>]
+      >()
+      .mockResolvedValue({ statusCode: 503, body: { ok: false } });
+    const queue = createConsolePressedOperationQueue({
+      queue: pressedQueue,
+      now: () => now,
+      log: () => undefined,
+      dispatch,
+    });
+
+    await expect(
+      queue.run('/api/comment', {
+        actionId: 'server-error-operation',
+        acceptsInProgress: true,
+      }),
+    ).resolves.toEqual({
+      statusCode: 200,
+      body: { ok: true, queued: true },
+    });
+    expect(pressedQueue.list()).toHaveLength(1);
+  });
+
   it('lists an aged pending write as unwritten and not failed', () => {
     const acceptedAt = new Date(now.getTime() - 60_000).toISOString();
     writeQueue.append({
