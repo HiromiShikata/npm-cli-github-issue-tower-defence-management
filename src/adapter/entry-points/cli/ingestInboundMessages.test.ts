@@ -8,6 +8,7 @@ import type {
   InboundServeStateRepository,
 } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 import { ingestInboundMessages } from './ingestInboundMessages';
+import * as processInboundModule from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 
 const isBoardRecentItemsCall = (args: string[]): boolean =>
   args.some(
@@ -183,7 +184,12 @@ describe('ingestInboundMessages', () => {
     );
   });
 
-  it('retries pending Status moves once when the command is given the wake', async () => {
+  it('hands the status wake to the process use case and retries pending moves once', async () => {
+    const OriginalProcessUseCase =
+      processInboundModule.ProcessInboundMessagesUseCase;
+    const processSpy = jest
+      .spyOn(processInboundModule, 'ProcessInboundMessagesUseCase')
+      .mockImplementation((deps) => new OriginalProcessUseCase(deps));
     const fixtures = writeTokenFixtures([newTaskMessage('m1')]);
     const existingIssueUrl =
       'https://github.com/example-owner/example-tasks/issues/1';
@@ -205,8 +211,8 @@ describe('ingestInboundMessages', () => {
                           title: 'Existing task',
                           body: '',
                           state: 'OPEN',
-                          createdAt: '2026-12-13T00:00:00Z',
-                          updatedAt: '2026-12-13T00:00:00Z',
+                          createdAt: new Date().toISOString(),
+                          updatedAt: new Date().toISOString(),
                         },
                       },
                     ],
@@ -295,6 +301,10 @@ describe('ingestInboundMessages', () => {
       wake,
     );
     expect(wake.retryPending).toHaveBeenCalledTimes(1);
+    expect(processSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ inboundStatusWake: wake }),
+    );
+    processSpy.mockRestore();
   });
 
   it('does not wake anything for a skip-only message', async () => {
