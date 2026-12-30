@@ -10,6 +10,7 @@ import {
   recordClientDiagnostic,
 } from '../lib/clientDiagnostics';
 import {
+  abortInFlightConsoleOperations,
   CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   ConsoleAttachmentPermanentFailureError,
   ConsoleAttachmentTransientFailureError,
@@ -54,6 +55,7 @@ import {
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
   markPersistedSubmitRateLimited,
+  markPersistedSubmitStatusCheckBeforeSend,
   notifyConsolePersistedSubmitFailure,
   persistConsoleAction,
   persistConsoleActionAndWait,
@@ -96,6 +98,7 @@ export type ConsoleOfflineQueuedAction = {
   definitiveRefusal?: boolean;
   rateLimited?: boolean;
   retryNotBeforeEpochMs?: number;
+  statusCheckBeforeSend?: boolean;
   saveFailedMessage?: string;
 } & Omit<ConsoleOfflinePayload, 'itemTitle'> & {
     itemTitle?: string | null;
@@ -714,6 +717,12 @@ export const useConsoleActionQueue = (
             offlinePayloads.map((payload) => String(payload.id)),
           );
           if (cause instanceof ConsoleOperationTimeoutError) {
+            if (cause.statusCheckFirst) {
+              for (const payload of offlinePayloads) {
+                if (payload.id !== undefined)
+                  markPersistedSubmitStatusCheckBeforeSend(payload.id);
+              }
+            }
             syncPersistedSubmits();
             action.onUncommitted?.({ status: 'held_offline' });
             setWriteState({ status: 'offline', attempt });
@@ -1198,19 +1207,25 @@ export const useConsoleActionQueue = (
     const onVisibilityChange = (): void => {
       if (document.visibilityState === 'hidden') deliverPending();
       if (document.visibilityState === 'visible') {
+        abortInFlightConsoleOperations();
+        if (!connectivityRef.current.isOnline) {
+          void connectivityRef.current.reportNetworkFailure();
+          return;
+        }
         resetAutoRetryAttempts(
           autoRetryStateRef.current,
           rateLimitedSubmitIds(),
         );
         replayRef.current();
+        setTimeout(() => replayRef.current(), 0);
         autoRetryRef.current('visible');
       }
     };
     const onWindowOnline = (): void => {
-      if (!connectivityRef.current.isOnline) {
-        connectivityRef.current.checkNow();
-      }
+      abortInFlightConsoleOperations();
+      if (!connectivityRef.current.isOnline) return;
       replayRef.current();
+      setTimeout(() => replayRef.current(), 0);
       resetAutoRetryAttempts(autoRetryStateRef.current, rateLimitedSubmitIds());
       autoRetryRef.current('online');
       void flushClientDiagnostics();

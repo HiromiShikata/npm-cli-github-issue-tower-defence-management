@@ -16,6 +16,7 @@ import {
   CREATE_ISSUE_OPERATION_PATH,
   clearConsoleActionAcceptance,
   notifyElapsedCommentFailure,
+  SUBMIT_REQUEST_TIMEOUT_MS,
   subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
@@ -60,7 +61,10 @@ import {
   overlayCloseSuccessRecord,
 } from './useConsoleOverlay';
 
-export { CREATE_ISSUE_OPERATION_PATH } from '../lib/consoleApi';
+export {
+  CREATE_ISSUE_OPERATION_PATH,
+  SUBMIT_REQUEST_TIMEOUT_MS,
+} from '../lib/consoleApi';
 
 const inFlightActionIds = new Set<string>();
 const inFlightDeliveries = new Map<string, Promise<unknown>>();
@@ -597,6 +601,14 @@ export const markPersistedSubmitRateLimited = (
   );
 };
 
+export const markPersistedSubmitStatusCheckBeforeSend = (id: string): void => {
+  savePersistedConsoleActions(
+    loadPersistedConsoleActions().map((action) =>
+      action.id === id ? { ...action, statusCheckBeforeSend: true } : action,
+    ),
+  );
+};
+
 export const diagnoseSubmitHeldOffline = (
   fields: ClientDiagnosticFields,
 ): void => {
@@ -780,8 +792,6 @@ const deliverAttachmentTask = async (
   }
   await attachmentBlobStore.deleteAttachments(action.id);
 };
-
-export const SUBMIT_REQUEST_TIMEOUT_MS = 15_000;
 
 export class ConsoleSubmitTimeoutError extends ConsoleNetworkError {
   constructor() {
@@ -1224,7 +1234,8 @@ const deliverUntilAnsweredOrOffline = async (
 ): Promise<unknown> => {
   let unansweredSends = 0;
   let inProgressWaitedMs = 0;
-  let sendNeeded = !acceptedActions.has(action.id);
+  let sendNeeded =
+    !action.statusCheckBeforeSend && !acceptedActions.has(action.id);
   for (;;) {
     if (signal?.aborted || (acceptedOnly && !acceptedActions.has(action.id)))
       return undefined;

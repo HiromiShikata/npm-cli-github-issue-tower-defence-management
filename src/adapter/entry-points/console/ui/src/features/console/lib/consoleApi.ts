@@ -21,6 +21,8 @@ import { assertNoUnfinishedUploadPlaceholder } from './pendingUploads';
 
 export { CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS };
 
+export const SUBMIT_REQUEST_TIMEOUT_MS = 15_000;
+
 type ConsoleActionAcceptedListener = (actionId: string) => void;
 const consoleActionAcceptedListeners = new Set<ConsoleActionAcceptedListener>();
 const acceptedConsoleActionIds = new Set<string>();
@@ -294,11 +296,21 @@ export class ConsoleNetworkError extends Error {
 }
 
 export class ConsoleOperationTimeoutError extends ConsoleNetworkError {
-  constructor() {
-    super('The console operation did not respond within 15 seconds.');
+  readonly statusCheckFirst: boolean;
+
+  constructor(statusCheckFirst = false) {
+    super(`Submit request timed out after ${SUBMIT_REQUEST_TIMEOUT_MS} ms`);
     this.name = 'ConsoleOperationTimeoutError';
+    this.statusCheckFirst = statusCheckFirst;
   }
 }
+
+const inFlightConsoleOperationControllers = new Map<string, AbortController>();
+
+export const abortInFlightConsoleOperations = (): void => {
+  for (const controller of inFlightConsoleOperationControllers.values())
+    controller.abort('foreground');
+};
 
 export const isNetworkError = (error: unknown): boolean =>
   error instanceof TypeError || error instanceof ConsoleNetworkError;
@@ -1079,10 +1091,13 @@ const postConsoleOperationPayload = async (
   const hasActionId =
     CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(apiPath) &&
     typeof requestBody.actionId === 'string';
+  const actionId = hasActionId ? String(requestBody.actionId) : undefined;
   const controller = hasActionId ? new AbortController() : undefined;
   const timeout = hasActionId
-    ? setTimeout(() => controller?.abort(), 15_000)
+    ? setTimeout(() => controller?.abort('timeout'), SUBMIT_REQUEST_TIMEOUT_MS)
     : undefined;
+  if (actionId !== undefined && controller !== undefined)
+    inFlightConsoleOperationControllers.set(actionId, controller);
   let response: Response;
   try {
     response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
@@ -1110,10 +1125,19 @@ const postConsoleOperationPayload = async (
     }
     return payload;
   } catch (cause: unknown) {
-    if (controller?.signal.aborted) throw new ConsoleOperationTimeoutError();
+    if (controller?.signal.aborted)
+      throw new ConsoleOperationTimeoutError(
+        controller.signal.reason === 'foreground',
+      );
     throw cause;
   } finally {
     if (timeout !== undefined) clearTimeout(timeout);
+    if (
+      actionId !== undefined &&
+      controller !== undefined &&
+      inFlightConsoleOperationControllers.get(actionId) === controller
+    )
+      inFlightConsoleOperationControllers.delete(actionId);
   }
 };
 
