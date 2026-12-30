@@ -125,7 +125,6 @@ describe('queued operation confirmation', () => {
       void deliverConsoleAction(action(`stuck-${i}`));
       await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS);
     }
-    // The next queued operation is made available after its five-second undo window.
     await jest.advanceTimersByTimeAsync(5000);
     const undoEnd = Date.now();
     void deliverConsoleAction(action('next'));
