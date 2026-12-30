@@ -190,6 +190,51 @@ describe('ProcessInboundMessagesUseCase processed-key skips', () => {
       repositories.markProcessed.mock.invocationCallOrder[0],
     );
   });
+
+  it('does not commit a calendar decline key when the pre-mark save fails', async () => {
+    const processed = new Set<string>();
+    const repositories = repositoriesOf(processed);
+    const message: InboundMessage & { origin: 'calendarDecline' } = {
+      messageId: 'calendar-decline:event-1:attendee@example.com',
+      channel: 'gmail',
+      conversationId: 'calendar-decline:event-1',
+      senderAddress: 'attendee@example.com',
+      senderDisplayName: null,
+      sentAtIso: '2026-12-29T01:02:03Z',
+      subject: 'Calendar decline: Sample meeting (2026-12-29T10:00:00Z)',
+      body: 'Calendar decline for Sample meeting.',
+      labelIds: [],
+      isSentByMailbox: false,
+      origin: 'calendarDecline',
+    };
+    const key = `gmail:${message.messageId}`;
+    const onBeforeProcessedMark = jest.fn(async () => {
+      throw new Error('pre-mark save failed');
+    });
+
+    const result = await new ProcessInboundMessagesUseCase({
+      taskRepository: repositories.taskRepository,
+      triageRepository: {
+        runTriage: actionOnExistingTaskTriage(),
+      },
+      processedStateRepository: repositories.processedStateRepository,
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+      sentMessagesOfThread: jest.fn(async () => []),
+      skippedMessageLog: { append: jest.fn(async () => undefined) },
+    }).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [message],
+      reserveNewTask: () => true,
+      onBeforeProcessedMark,
+    });
+
+    expect(repositories.markProcessed).not.toHaveBeenCalledWith([key]);
+    expect(result.outcomes).toEqual([
+      expect.objectContaining({ messageKey: key, outcome: 'failed' }),
+    ]);
+  });
 });
 
 describe('ProcessInboundMessagesUseCase onAlreadyProcessed callback', () => {
