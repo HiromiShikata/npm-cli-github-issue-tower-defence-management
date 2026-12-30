@@ -51,9 +51,32 @@ import {
 } from '../cli/projectConfig';
 import { removeItemFromConsoleLists } from '../handlers/FileSystemConsoleTabsRepository';
 import {
+  ConsoleListsWriteLockUnavailableError,
   formatConsoleGeneratedAt,
+  withConsoleListsWriteLock,
   writeConsoleLists,
 } from '../handlers/consoleListsWriter';
+import {
+  appendConsoleOwnerMove,
+  type ConsoleListTabName,
+} from './consoleOwnerMoveStore';
+import { CONSOLE_LIST_TAB_NAMES } from './consoleTabNames';
+
+const isConsoleListTabName = (tab: string): tab is ConsoleListTabName =>
+  CONSOLE_LIST_TAB_NAMES.some((knownTab) => knownTab === tab) ||
+  tab === 'in-tmux-by-human';
+
+const consoleOwnerMoveTabs = (tabs: string[]): ConsoleListTabName[] =>
+  tabs.filter(isConsoleListTabName);
+
+const CONSOLE_OWNER_REMOVAL_TABS: ConsoleListTabName[] = [
+  'workflow-blocker',
+  'prs',
+  'failed-preparation',
+  'todo-by-human',
+  'queued',
+  'stories',
+];
 import {
   consoleListsProjectConfigPath,
   readConsoleListsProjectSettings,
@@ -586,6 +609,31 @@ const projectItemReference = (
   stateReason: null,
 });
 
+const CONSOLE_OWNER_LIST_MOVE_RETRY_DELAY_MS = 5 * 1000;
+
+const applyConsoleOwnerListMove = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  apply: () => void,
+): void => {
+  try {
+    withConsoleListsWriteLock(consoleDataOutputDir, pjcode, apply);
+  } catch (error) {
+    if (!(error instanceof ConsoleListsWriteLockUnavailableError)) throw error;
+    console.error(`Deferred a console list move for ${pjcode}:`, error);
+    setTimeout(() => {
+      try {
+        applyConsoleOwnerListMove(consoleDataOutputDir, pjcode, apply);
+      } catch (retryError) {
+        console.error(
+          `Failed to apply a deferred console list move for ${pjcode}:`,
+          retryError,
+        );
+      }
+    }, CONSOLE_OWNER_LIST_MOVE_RETRY_DELAY_MS).unref();
+  }
+};
+
 const recordDone = (
   context: ConsoleOperationContext,
   pjcode: string,
@@ -594,11 +642,20 @@ const recordDone = (
   if (context.consoleDataOutputDir === null) {
     return;
   }
-  recordDoneProjectItemIdAcrossTabs(
-    context.consoleDataOutputDir,
-    pjcode,
-    projectItemId,
-  );
+  const consoleDataOutputDir = context.consoleDataOutputDir;
+  const movedAtMs = Date.now();
+  applyConsoleOwnerListMove(consoleDataOutputDir, pjcode, () => {
+    recordDoneProjectItemIdAcrossTabs(
+      consoleDataOutputDir,
+      pjcode,
+      projectItemId,
+    );
+    appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
+      projectItemId,
+      tabs: CONSOLE_OWNER_REMOVAL_TABS,
+      movedAtMs,
+    });
+  });
 };
 
 const recordDoneForStatusChange = (
@@ -609,12 +666,21 @@ const recordDoneForStatusChange = (
   if (context.consoleDataOutputDir === null) {
     return;
   }
-  recordDoneProjectItemIdForTabs(
-    context.consoleDataOutputDir,
-    pjcode,
-    projectItemId,
-    CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES,
-  );
+  const consoleDataOutputDir = context.consoleDataOutputDir;
+  const movedAtMs = Date.now();
+  applyConsoleOwnerListMove(consoleDataOutputDir, pjcode, () => {
+    recordDoneProjectItemIdForTabs(
+      consoleDataOutputDir,
+      pjcode,
+      projectItemId,
+      CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES,
+    );
+    appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
+      projectItemId,
+      tabs: consoleOwnerMoveTabs(CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES),
+      movedAtMs,
+    });
+  });
 };
 
 const recordDoneForStoryChange = (
@@ -625,12 +691,21 @@ const recordDoneForStoryChange = (
   if (context.consoleDataOutputDir === null) {
     return;
   }
-  recordDoneProjectItemIdForTabs(
-    context.consoleDataOutputDir,
-    pjcode,
-    projectItemId,
-    CONSOLE_DONE_STORY_SELECTED_TAB_NAMES,
-  );
+  const consoleDataOutputDir = context.consoleDataOutputDir;
+  const movedAtMs = Date.now();
+  applyConsoleOwnerListMove(consoleDataOutputDir, pjcode, () => {
+    recordDoneProjectItemIdForTabs(
+      consoleDataOutputDir,
+      pjcode,
+      projectItemId,
+      CONSOLE_DONE_STORY_SELECTED_TAB_NAMES,
+    );
+    appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
+      projectItemId,
+      tabs: consoleOwnerMoveTabs(CONSOLE_DONE_STORY_SELECTED_TAB_NAMES),
+      movedAtMs,
+    });
+  });
 };
 
 const recordTaskClose = (
@@ -4880,11 +4955,16 @@ const removeFromConsoleLists = (
   if (context.consoleDataOutputDir === null || !projectItemId) {
     return;
   }
-  removeItemFromConsoleLists(
-    context.consoleDataOutputDir,
-    pjcode,
-    projectItemId,
-  );
+  const consoleDataOutputDir = context.consoleDataOutputDir;
+  const movedAtMs = Date.now();
+  applyConsoleOwnerListMove(consoleDataOutputDir, pjcode, () => {
+    removeItemFromConsoleLists(consoleDataOutputDir, pjcode, projectItemId);
+    appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
+      projectItemId,
+      tabs: CONSOLE_OWNER_REMOVAL_TABS,
+      movedAtMs,
+    });
+  });
 };
 
 const handleDeletedStoryItemsInBackground = async (
@@ -4896,6 +4976,7 @@ const handleDeletedStoryItemsInBackground = async (
   issueRepository: IssueRepository,
   storyObjectMap: StoryObjectMap,
 ): Promise<void> => {
+  const errors: unknown[] = [];
   const storyIssue = storyObjectMap.get(storyOption.id)?.storyIssue ?? null;
   if (storyIssue !== null) {
     try {
@@ -4903,7 +4984,11 @@ const handleDeletedStoryItemsInBackground = async (
     } catch (e) {
       console.error('Failed to close story issue after story deletion:', e);
     }
-    removeFromConsoleLists(context, pjcode, storyIssue.itemId);
+    try {
+      removeFromConsoleLists(context, pjcode, storyIssue.itemId);
+    } catch (error) {
+      errors.push(error);
+    }
   }
   const storyTasks = storyObjectMap.get(storyOption.id)?.issues ?? [];
   for (const task of storyTasks) {
@@ -4916,8 +5001,18 @@ const handleDeletedStoryItemsInBackground = async (
           e,
         );
       }
-      removeFromConsoleLists(context, pjcode, task.itemId);
+      try {
+        removeFromConsoleLists(context, pjcode, task.itemId);
+      } catch (error) {
+        errors.push(error);
+      }
     }
+  }
+  if (errors.length > 0) {
+    throw new AggregateError(
+      errors,
+      'Failed to remove deleted story items from console lists',
+    );
   }
 };
 

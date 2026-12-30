@@ -690,9 +690,9 @@ describe('writeConsoleLists', () => {
 });
 
 describe('formatConsoleGeneratedAt', () => {
-  it('strips milliseconds and keeps the trailing Z', () => {
+  it('keeps milliseconds and the trailing Z', () => {
     expect(formatConsoleGeneratedAt(new Date('2026-06-14T07:22:33.456Z'))).toBe(
-      '2026-06-14T07:22:33Z',
+      '2026-06-14T07:22:33.456Z',
     );
   });
 });
