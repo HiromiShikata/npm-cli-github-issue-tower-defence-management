@@ -1,8 +1,16 @@
 import 'fake-indexeddb/auto';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
+import {
+  readStoredConsoleLists,
+  writeStoredConsoleLists,
+} from '../lib/consoleDeviceStore';
 import type { ConsoleListsResponse } from '../lib/consoleListSync';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
+import {
+  forgetStoredConsoleListsMemory,
+  rememberStoredConsoleLists,
+} from '../lib/consoleStoredListsMemory';
 import {
   forgetInFlightConsoleListRequests,
   useConsoleTabData,
@@ -148,6 +156,7 @@ describe('useConsoleTabData stream frames on the open page', () => {
   beforeEach(() => {
     globalThis.indexedDB = new IDBFactory();
     forgetInFlightConsoleListRequests();
+    forgetStoredConsoleListsMemory();
     (globalThis as Record<string, unknown>).__consoleRawFetchForTest = true;
     streams = createStreamServer();
     listRevision = { value: 1 };
@@ -160,6 +169,7 @@ describe('useConsoleTabData stream frames on the open page', () => {
   afterEach(() => {
     (globalThis as Record<string, unknown>).__consoleRawFetchForTest = false;
     cleanup();
+    jest.useRealTimers();
     jest.restoreAllMocks();
   });
 
@@ -318,4 +328,183 @@ describe('useConsoleTabData stream frames on the open page', () => {
       expect(itemIds(result.current.snapshots.prs)).toEqual(['item-2']),
     );
   });
+
+  it('keeps a stream removal when an older refresh response finishes after it', async () => {
+    jest.useFakeTimers();
+    let resolveStaleRefresh!: (response: unknown) => void;
+    const staleRefresh = new Promise<unknown>((resolve) => {
+      resolveStaleRefresh = resolve;
+    });
+    let refreshCount = 0;
+    global.fetch = jest.fn((url: string, init?: { signal?: AbortSignal }) => {
+      if (url.includes('/lists/stream')) return streams.respond(url, init);
+      if (!url.includes('/lists')) return new Promise(() => undefined);
+      if (!url.includes('?since=')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => fullPrsResponse(5),
+        });
+      }
+      refreshCount += 1;
+      if (refreshCount === 1) {
+        return staleRefresh.then((body) => ({
+          ok: true,
+          status: 200,
+          json: async () => body,
+        }));
+      }
+      const revision = Number(url.match(/since=(\d+)/)?.[1]);
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          revision,
+          mode: 'delta',
+          removedTabs: [],
+          tabs: {},
+        }),
+      });
+    }) as unknown as typeof fetch;
+
+    const { result, unmount } = renderHook(() => useConsoleTabData('acme'));
+    await waitFor(() =>
+      expect(itemIds(result.current.snapshots.prs)).toEqual([
+        'item-1',
+        'item-2',
+      ]),
+    );
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(300);
+    });
+    await waitFor(() => expect(streams.opened).toHaveLength(1));
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(45_000);
+    });
+    await waitFor(() => expect(refreshCount).toBe(1));
+
+    act(() => {
+      streams.opened[0]?.push(patchFrame(prsDelta(7, ['item-2'], [])));
+    });
+    await waitFor(() =>
+      expect(itemIds(result.current.snapshots.prs)).toEqual(['item-2']),
+    );
+
+    resolveStaleRefresh(fullPrsResponse(6));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    const storedAfterStaleRefresh = await readStoredConsoleLists('acme');
+    expect(storedAfterStaleRefresh?.revision).toBe(7);
+    expect(
+      itemIds(
+        storedAfterStaleRefresh === null
+          ? null
+          : {
+              items: storedAfterStaleRefresh.tabs.prs.order.map(
+                (id) => storedAfterStaleRefresh.tabs.prs.rows[id],
+              ),
+            },
+      ),
+    ).toEqual(['item-2']);
+
+    unmount();
+    const reloaded = renderHook(() => useConsoleTabData('acme'));
+    await waitFor(() =>
+      expect(itemIds(reloaded.result.current.snapshots.prs)).toEqual([
+        'item-2',
+      ]),
+    );
+    await waitFor(() => expect(streams.opened).toHaveLength(2));
+
+    act(() => {
+      streams.opened[1]?.push(
+        patchFrame(
+          prsDelta(
+            8,
+            ['item-2', 'item-3'],
+            [{ id: 'item-3', title: 'Title item-3' }],
+          ),
+        ),
+      );
+    });
+    await waitFor(() =>
+      expect(itemIds(reloaded.result.current.snapshots.prs)).toEqual([
+        'item-2',
+        'item-3',
+      ]),
+    );
+    reloaded.unmount();
+    jest.useRealTimers();
+  });
+
+  it.each([
+    [5, 'Equal revision title'],
+    [6, 'Newer revision title'],
+  ] as const)(
+    'applies a refresh response with a %s revision',
+    async (revision, title) => {
+      const stored = {
+        pjcode: 'acme',
+        revision,
+        tabs: {
+          prs: {
+            document: { statusOptions: [] },
+            hasItems: true,
+            order: ['item-1'],
+            rows: {
+              'item-1': {
+                projectItemId: 'item-1',
+                itemId: 'item-1',
+                title: 'Cached title',
+              },
+            },
+          },
+        },
+      };
+      await writeStoredConsoleLists(stored);
+      rememberStoredConsoleLists(stored);
+      global.fetch = jest.fn((url: string) => {
+        if (url.includes('/lists/stream')) {
+          return Promise.resolve({ ok: false, status: 404 });
+        }
+        if (url.includes('/lists')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              revision,
+              mode: 'delta',
+              removedTabs: [],
+              tabs: {
+                prs: {
+                  upserts: [
+                    {
+                      id: 'item-1',
+                      row: {
+                        projectItemId: 'item-1',
+                        itemId: 'item-1',
+                        title,
+                      },
+                    },
+                  ],
+                },
+              },
+            }),
+          });
+        }
+        return new Promise(() => undefined);
+      }) as unknown as typeof fetch;
+
+      const { result, unmount } = renderHook(() => useConsoleTabData('acme'));
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      await act(async () => {
+        await result.current.refreshSingleTab('prs');
+      });
+      await waitFor(() =>
+        expect(result.current.snapshots.prs?.items[0]?.title).toBe(title),
+      );
+      unmount();
+    },
+  );
 });
