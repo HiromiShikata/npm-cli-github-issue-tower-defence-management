@@ -31,6 +31,7 @@ import { NodeFileInboundProcessedStateRepository } from '../../repositories/Node
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
 import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 import { readInboundOwnMailboxDomains } from './inboundOperations';
+import type { InboundMessageStatusWakeUseCase } from '../../../domain/usecases/InboundMessageStatusWakeUseCase';
 
 export type IngestInboundMessagesOptions = {
   configFilePath: string;
@@ -59,6 +60,10 @@ export const ingestInboundMessages = async (
   commandRunner: LocalCommandRunner,
   processedStateRepository?: InboundProcessedStateRepository,
   reservationRepository?: InboundServeStateRepository,
+  inboundStatusWake?: Pick<
+    InboundMessageStatusWakeUseCase,
+    'run' | 'retryPending'
+  >,
 ): Promise<
   ProcessInboundMessagesResult & {
     failedCount: number;
@@ -138,6 +143,15 @@ export const ingestInboundMessages = async (
     fs.readFileSync(options.messagesFilePath, 'utf8'),
   );
   const messages = parseInboundMessages(messagesDocument);
+  if (inboundStatusWake !== undefined) {
+    try {
+      await inboundStatusWake.retryPending();
+    } catch (error) {
+      process.stderr.write(
+        `pending Status moves could not be retried: ${error instanceof Error ? error.message : String(error)}\n`,
+      );
+    }
+  }
   const useCase = new ProcessInboundMessagesUseCase({
     counterpartyKeyRules: config.counterpartyKeyRules,
     triageRepository: new ClaudeCliInboundTriageRepository(
@@ -169,6 +183,7 @@ export const ingestInboundMessages = async (
             ),
           },
         }),
+    ...(inboundStatusWake === undefined ? {} : { inboundStatusWake }),
     threadIdOfRfcMessageId: async () => {
       throw new Error('RFC Message-ID thread lookup is unavailable');
     },
