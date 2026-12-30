@@ -162,9 +162,15 @@ const isStringArray = (value: unknown): value is string[] =>
   value.every((entry: unknown) => typeof entry === 'string');
 
 const issueUrlOf = (value: unknown): string => {
-  if (!isQueuedWriteRecord(value) || typeof value.url !== 'string')
+  if (!isQueuedWriteRecord(value)) throw new Error('Issue read unavailable');
+  if (typeof value.url === 'string') return value.url;
+  if (
+    typeof value.org !== 'string' ||
+    typeof value.repo !== 'string' ||
+    typeof value.number !== 'number'
+  )
     throw new Error('Issue read unavailable');
-  return value.url;
+  return `https://github.com/${value.org}/${value.repo}/issues/${value.number}`;
 };
 
 const isProject = (value: unknown): value is Project =>
