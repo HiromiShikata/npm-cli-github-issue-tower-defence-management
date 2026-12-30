@@ -870,4 +870,34 @@ describe('InboundMessageStatusWakeUseCase unanswered messages', () => {
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('message-1'));
     errorSpy.mockRestore();
   });
+
+  test('keeps an unanswered message pending when asking again fails and asks again on the next retry', async () => {
+    const errorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const store = storeOf();
+    const ask = jest
+      .fn<Promise<boolean | null>, [InboundMessage]>()
+      .mockRejectedValueOnce(new Error('rate limited'))
+      .mockResolvedValueOnce(true);
+    const useCase = unansweredUseCaseOf(fake, store, ask);
+    await useCase.run({
+      issueUrl: ISSUE_URL,
+      message: messageOf({ messageId: 'message-1' }),
+      personToUs: null,
+      commentedAt: COMMENTED_AT,
+    });
+    await useCase.retryPending();
+    expect(fake.updateStatus).not.toHaveBeenCalled();
+    expect(store.saved.map((record) => record.message.messageId)).toEqual([
+      'message-1',
+    ]);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('message-1'));
+    await useCase.retryPending();
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(fake.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
+    expect(store.saved).toEqual([]);
+    errorSpy.mockRestore();
+  });
 });
