@@ -157,6 +157,7 @@ import {
   handleTimer,
   handleTriage,
   runConsoleOperationOnce,
+  reserveConsoleOperation,
   resumeConsoleElapsedCommentRetries,
   warmConsoleIssueCaches,
 } from './consoleOperationApi';
@@ -2350,24 +2351,29 @@ const handleOperationApi = async (
         );
         if (validationFailure !== null) return validationFailure;
       }
-      const current = await handleActionStatus(context, {
-        actionId: body.actionId,
-      });
-      if (actionStateOf(current.body) === 'in_progress') {
-        return {
-          statusCode: 200,
-          body: { ok: true, state: 'in_progress', actionId: body.actionId },
-        };
-      }
-      if (
-        actionStateOf(current.body) === 'completed' &&
-        isRecord(current.body) &&
-        'result' in current.body
-      ) {
-        return {
-          statusCode: 200,
-          body: current.body.result,
-        };
+      const acceptedId = actionIdOfRequestBody(body);
+      const reserved =
+        acceptedId !== null && reserveConsoleOperation(context, acceptedId);
+      if (!reserved) {
+        const current = await handleActionStatus(context, {
+          actionId: body.actionId,
+        });
+        if (actionStateOf(current.body) === 'in_progress') {
+          return {
+            statusCode: 200,
+            body: { ok: true, state: 'in_progress', actionId: body.actionId },
+          };
+        }
+        if (
+          actionStateOf(current.body) === 'completed' &&
+          isRecord(current.body) &&
+          'result' in current.body
+        ) {
+          return {
+            statusCode: 200,
+            body: current.body.result,
+          };
+        }
       }
       if (drainStates.get(options)?.draining === true)
         return {
@@ -2375,7 +2381,6 @@ const handleOperationApi = async (
           body: { ok: false, error: 'The console server is stopping.' },
         };
       accepted = pressed?.accept(requestPath, body);
-      const acceptedId = actionIdOfRequestBody(body);
       if (acceptedId !== null) {
         pressed?.running.set(acceptedId, {
           id: acceptedId,

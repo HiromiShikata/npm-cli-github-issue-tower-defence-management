@@ -62,6 +62,9 @@ jest.mock('../lib/consoleItemDetailPrefetch', () => ({
 // layer (server unreachable), depending on the scenario.
 const installSlowSubmitFetch = (options: { consoleReachable: boolean }) => {
   const submitBodies: Array<{ actionId: unknown }> = [];
+  const submitAttemptActionIds: unknown[] = [];
+  const openSubmitCounts = new Map<string, number>();
+  const executionCountByActionId = new Map<string, number>();
   const probeUrls: string[] = [];
   global.fetch = jest.fn((url: string, init?: RequestInit) => {
     if (url === CONSOLE_CONNECTIVITY_PROBE_PATH) {
@@ -71,23 +74,51 @@ const installSlowSubmitFetch = (options: { consoleReachable: boolean }) => {
         : Promise.reject(new TypeError('Failed to fetch'));
     }
     if (url === TRIAGE_PATH) {
-      submitBodies.push(
-        JSON.parse(String(init?.body)) as { actionId: unknown },
-      );
-      if (submitBodies.length === 1) {
-        return new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => {
-            reject(
-              new DOMException('The operation was aborted.', 'AbortError'),
-            );
-          });
-        });
+      const requestBody = JSON.parse(String(init?.body)) as {
+        actionId: string;
+      };
+      submitBodies.push(requestBody);
+      const isHedge = (openSubmitCounts.get(requestBody.actionId) ?? 0) > 0;
+      if (!isHedge) {
+        submitAttemptActionIds.push(requestBody.actionId);
       }
-      return Promise.resolve(jsonResponse(200, { ok: true }));
+      openSubmitCounts.set(
+        requestBody.actionId,
+        (openSubmitCounts.get(requestBody.actionId) ?? 0) + 1,
+      );
+      const trackSettlement = <T>(promise: Promise<T>): Promise<T> =>
+        promise.finally(() => {
+          const openCount = openSubmitCounts.get(requestBody.actionId) ?? 0;
+          if (openCount <= 1) {
+            openSubmitCounts.delete(requestBody.actionId);
+          } else {
+            openSubmitCounts.set(requestBody.actionId, openCount - 1);
+          }
+        });
+      if (submitBodies.length === 1) {
+        return trackSettlement(
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(
+                new DOMException('The operation was aborted.', 'AbortError'),
+              );
+            });
+          }),
+        );
+      }
+      if (!executionCountByActionId.has(requestBody.actionId)) {
+        executionCountByActionId.set(requestBody.actionId, 1);
+      }
+      return trackSettlement(Promise.resolve(jsonResponse(200, { ok: true })));
     }
     return Promise.reject(new Error(`unexpected request to ${url}`));
   }) as unknown as typeof fetch;
-  return { submitBodies, probeUrls };
+  return {
+    executionCountByActionId,
+    probeUrls,
+    submitAttemptActionIds,
+    submitBodies,
+  };
 };
 
 const settlePersistence = async (): Promise<void> => {
@@ -130,7 +161,7 @@ describe('useConsoleActionQueue when a submit times out on the client', () => {
   });
 
   it('keeps the console online, keeps the submit pending, re-sends it with the same actionId, and removes it once the re-send is answered, when the connectivity probe gets an HTTP response', async () => {
-    const { submitBodies, probeUrls } = installSlowSubmitFetch({
+    const { executionCountByActionId, probeUrls } = installSlowSubmitFetch({
       consoleReachable: true,
     });
     setPersistedConsoleActionsForStory([slowTriageAction]);
@@ -151,7 +182,7 @@ describe('useConsoleActionQueue when a submit times out on the client', () => {
       consoleOnlineAtEnd: result.current.consoleOnline,
       failedRightAfterTimeout,
       connectivityProbed: probeUrls.length > 0,
-      submitActionIds: submitBodies.map((body) => body.actionId),
+      executionsByActionId: [...executionCountByActionId.entries()],
       queuedAfterAnswer: result.current.consoleQueuedSubmits.map(
         (submit) => submit.id,
       ),
@@ -167,7 +198,7 @@ describe('useConsoleActionQueue when a submit times out on the client', () => {
       consoleOnlineAtEnd: true,
       failedRightAfterTimeout: 0,
       connectivityProbed: true,
-      submitActionIds: [ACTION_ID, ACTION_ID],
+      executionsByActionId: [[ACTION_ID, 1]],
       queuedAfterAnswer: [],
       failedAfterAnswer: [],
       storedAfterAnswer: [],
@@ -176,7 +207,7 @@ describe('useConsoleActionQueue when a submit times out on the client', () => {
   });
 
   it('marks the console offline and holds the timed-out submit without re-sending it, when the connectivity probe gets no response', async () => {
-    const { submitBodies, probeUrls } = installSlowSubmitFetch({
+    const { submitAttemptActionIds, probeUrls } = installSlowSubmitFetch({
       consoleReachable: false,
     });
     setPersistedConsoleActionsForStory([slowTriageAction]);
@@ -189,7 +220,7 @@ describe('useConsoleActionQueue when a submit times out on the client', () => {
     expect({
       consoleOnline: result.current.consoleOnline,
       connectivityProbed: probeUrls.length > 0,
-      submitCount: submitBodies.length,
+      submitCount: submitAttemptActionIds.length,
       queuedIds: result.current.consoleQueuedSubmits.map((submit) => submit.id),
       failedIds: result.current.consoleFailedSubmits.map((submit) => submit.id),
       errors: result.current.error.length,
