@@ -23,7 +23,11 @@ export type InboundWorkNeedGateSkippedMessageRecord = {
   sender: string;
   subject: string;
   receivedAt: string;
-  reason?: 'gateIgnored' | 'gateRecorded' | 'triageRecordWithoutDestination';
+  reason?:
+    | 'gateIgnored'
+    | 'gateRecorded'
+    | 'triageRecordWithoutDestination'
+    | 'triageIgnoreWithoutDestination';
 };
 
 export interface InboundWorkNeedGateSkippedMessageLog {

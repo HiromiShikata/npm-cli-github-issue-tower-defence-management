@@ -299,6 +299,7 @@ export type ProcessInboundMessagesDependencies = {
     config: InboundWorkNeedGateConfig;
     readDutiesText: () => string;
     decisionLog: InboundWorkNeedGateDecisionLog;
+    skippedMessageLog?: InboundWorkNeedGateSkippedMessageLog;
   };
   skippedMessageLog?: InboundWorkNeedGateSkippedMessageLog;
 };
@@ -3854,8 +3855,24 @@ export class ProcessInboundMessagesUseCase {
       if (
         threadTaskUrl === null ||
         (!threadMatchIsActual && judgement.connectedTaskUrl !== threadTaskUrl)
-      )
+      ) {
+        try {
+          const skippedMessageLog = this.dependencies.skippedMessageLog;
+          if (skippedMessageLog === undefined)
+            throw new Error('skippedMessageLog is not configured');
+          await skippedMessageLog.append({
+            messageId: message.messageId,
+            sender: message.senderAddress,
+            subject: message.subject,
+            receivedAt: message.sentAtIso,
+            reason: 'triageIgnoreWithoutDestination',
+          });
+        } catch (error) {
+          this.dependencies.errorSink?.(error);
+          throw error;
+        }
         return { outcome: 'ignored' };
+      }
       await this.commentInboundMessageOnTask(threadTaskUrl, message);
       onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(threadTaskUrl);
