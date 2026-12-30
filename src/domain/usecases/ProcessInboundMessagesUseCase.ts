@@ -1319,10 +1319,7 @@ export class ProcessInboundMessagesUseCase {
           );
           if (partyResult.usage !== null) triageUsages.push(partyResult.usage);
 
-          if (
-            candidateResult.trustedCounterpartyOwnerUrl !== undefined &&
-            message.origin !== 'calendarDecline'
-          ) {
+          if (candidateResult.trustedCounterpartyOwnerUrl !== undefined) {
             await this.commentInboundMessageOnTask(
               candidateResult.trustedCounterpartyOwnerUrl,
               message,
