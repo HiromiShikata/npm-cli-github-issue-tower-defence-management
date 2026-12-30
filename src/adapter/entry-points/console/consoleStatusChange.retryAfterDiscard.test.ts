@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -142,6 +143,11 @@ const readTab = (dataDir: string, tab: string): string =>
 
 test('retries a discarded list rewrite without another status change', async () => {
   const state = await setup();
+  const lockPath = path.join(
+    state.dataDir,
+    'acme',
+    '.console-list-write.lock',
+  );
   try {
     writeConsoleLists({
       consoleDataOutputDir: state.dataDir,
@@ -152,14 +158,22 @@ test('retries a discarded list rewrite without another status change', async () 
       generatedAt: new Date(state.t0).toISOString(),
     });
     const writer = jest.spyOn(listsWriter, 'writeConsoleLists');
-    const lockPath = path.join(
-      state.dataDir,
-      'acme',
-      '.console-list-write.lock',
-    );
     fs.writeFileSync(lockPath, 'held');
     const started = Date.now();
-    await state.makeWiring().processor.submit([state.changedUrl], 'api');
+    const submission = state
+      .makeWiring()
+      .processor.submit([state.changedUrl], 'api');
+    const child = spawn(
+      process.execPath,
+      [
+        '-e',
+        'setTimeout(() => require("fs").rmSync(process.argv[1], { force: true }), 4200)',
+        lockPath,
+      ],
+      { stdio: 'ignore' },
+    );
+    child.unref();
+    await submission;
     await new Promise((resolve) =>
       setTimeout(resolve, Math.max(0, 4200 - (Date.now() - started))),
     );
@@ -167,7 +181,6 @@ test('retries a discarded list rewrite without another status change', async () 
       writer.mock.results.filter((result) => result.value === false),
     ).toHaveLength(1);
     expect(readTab(state.dataDir, 'prs')).not.toContain(state.changedUrl);
-    fs.unlinkSync(lockPath);
     while (
       !readTab(state.dataDir, 'prs').includes(state.changedUrl) &&
       Date.now() - started < 5000
@@ -184,6 +197,7 @@ test('retries a discarded list rewrite without another status change', async () 
       writer.mock.results.filter((result) => result.value === true),
     ).toHaveLength(1);
   } finally {
+    fs.rmSync(lockPath, { force: true });
     jest.restoreAllMocks();
     state.cleanup();
   }
