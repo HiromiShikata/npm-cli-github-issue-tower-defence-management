@@ -51,7 +51,7 @@ const testIssue = (
   dependedIssueUrls: [],
   completionDate50PercentConfidence: null,
   url,
-  assignees: [],
+  assignees: ['alice'],
   labels: [],
   org: 'acme',
   repo: 'repo',
@@ -345,18 +345,23 @@ describe('web server status change endpoint', () => {
       expect(response.statusCode).toBe(202);
       await new Promise((resolve) => setTimeout(resolve, 1_500));
       expect(projectRepository.getProject).not.toHaveBeenCalled();
-      expect(issueRepository.getIssueByUrl).toHaveBeenCalledWith(enteringUrl, {
+      const readOptions = issueRepository.getIssueByUrl.mock.calls.find(
+        ([url]) => url === enteringUrl,
+      )?.[1];
+      expect(readOptions).toEqual({
         bypassCache: true,
         projectId: 'project-id',
-        onRequest: expect.any(Function),
+        onRequest: readOptions?.onRequest,
       });
+      expect(typeof readOptions?.onRequest).toBe('function');
       expect(fs.existsSync(path.join(dataDir, 'acme'))).toBe(true);
       const after = fs.readFileSync(
-        path.join(dataDir, 'acme', 'awaiting-owner', 'list.json'),
+        path.join(dataDir, 'acme', 'prs', 'list.json'),
         'utf8',
       );
       expect(after).toContain(enteringUrl);
-      expect(after).toContain('cached comment');
+      expect(after).toContain('"commentCount":3');
+      expect(after).toContain('"lastCommentId":9');
       issueRepository.getIssueByUrl.mockRejectedValueOnce(
         new Error('read failed'),
       );
@@ -369,10 +374,7 @@ describe('web server status change endpoint', () => {
       );
       await new Promise((resolve) => setTimeout(resolve, 1_500));
       expect(
-        fs.readFileSync(
-          path.join(dataDir, 'acme', 'awaiting-owner', 'list.json'),
-          'utf8',
-        ),
+        fs.readFileSync(path.join(dataDir, 'acme', 'prs', 'list.json'), 'utf8'),
       ).toBe(after);
       expect(before).not.toBe(after);
     } finally {
