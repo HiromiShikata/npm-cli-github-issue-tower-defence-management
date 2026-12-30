@@ -23,6 +23,7 @@ const { durableSubmitQueueStore } = require('../lib/durableSubmitQueueStore');
 const {
   persistConsoleActionAndWait,
   setPersistedConsoleActionsForStory,
+  SUBMIT_REQUEST_TIMEOUT_MS,
   whenPersistedWritesSettled,
 } = require('./consoleActionDelivery');
 const { useConsoleActionQueue } = require('./useConsoleActionQueue');
@@ -213,7 +214,7 @@ describe('useConsoleActionQueue unreadable submit responses', () => {
     await persistConsoleActionAndWait(triageSubmit);
     const { queue } = mountQueue();
     await settle();
-    await advanceByMs(SECOND_MS, 100);
+    await advanceByMs(SUBMIT_REQUEST_TIMEOUT_MS + SECOND_MS, 100);
 
     expect({
       requestLog: requestLog.filter((entry) => entry !== 'probe'),
