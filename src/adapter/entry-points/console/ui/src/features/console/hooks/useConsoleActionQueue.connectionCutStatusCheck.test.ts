@@ -141,6 +141,41 @@ describe('connection cut action delivery', () => {
     removePersistedConsoleAction(queued.id, 'discarded');
   });
 
+  it('keeps an action pending after three connection cuts and resends it after 30 seconds', async () => {
+    const sends: string[] = [];
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/triage') {
+        sends.push(
+          (JSON.parse(String(init?.body)) as { actionId: string }).actionId,
+        );
+        return Promise.reject(new TypeError('connection reset'));
+      }
+      if (url === CONSOLE_CONNECTIVITY_PROBE_PATH)
+        return Promise.resolve(response({ ok: true }));
+      return Promise.resolve(response({ ok: true, state: 'unknown' }));
+    }) as unknown as typeof fetch;
+    const queued = action('cut-backoff');
+    await persistConsoleActionAndWait(queued);
+    const delivery = deliverPersistedConsoleAction(queued);
+    void delivery.catch(() => undefined);
+    await settle();
+    for (let step = 0; step < 2; step += 1) {
+      jest.advanceTimersByTime(1000);
+      await settle();
+    }
+    expect(sends).toEqual([queued.id, queued.id, queued.id]);
+    expect(
+      loadPersistedConsoleActions().map((entry) => [
+        entry.id,
+        entry.failedReason,
+      ]),
+    ).toEqual([[queued.id, undefined]]);
+    jest.advanceTimersByTime(30000);
+    await settle();
+    expect(sends).toEqual([queued.id, queued.id, queued.id, queued.id]);
+    removePersistedConsoleAction(queued.id, 'discarded');
+  });
+
   it('keeps a network-failed action out of failed state', async () => {
     global.fetch = jest.fn(() =>
       Promise.reject(new TypeError('connection reset')),
