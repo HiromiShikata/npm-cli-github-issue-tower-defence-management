@@ -2918,8 +2918,8 @@ describe('useConsoleActionQueue waiting submits', () => {
       deliveredAll: delivered,
     }).toEqual({
       progressDuringSendIsShown: true,
-      deliveredDuringSend: ['/api/first'],
-      deliveredAll: ['/api/first', '/api/second'],
+      deliveredDuringSend: ['/api/actionstatus', '/api/first'],
+      deliveredAll: ['/api/actionstatus', '/api/first', '/api/second'],
     });
   });
 
@@ -3002,7 +3002,12 @@ describe('useConsoleActionQueue waiting submits', () => {
         total: 2,
         kind: 'reconnected',
       },
-      delivered: ['/api/first', '/api/second', '/api/third'],
+      delivered: [
+        '/api/actionstatus',
+        '/api/first',
+        '/api/second',
+        '/api/third',
+      ],
     });
   });
 
@@ -3013,6 +3018,13 @@ describe('useConsoleActionQueue waiting submits', () => {
       if (url === '/api/connectivity') {
         if (!probeReachable) throw new TypeError('Failed to fetch');
         return { ok: true, status: 200, json: async () => ({}) };
+      }
+      if (url === '/api/actionstatus') {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, state: 'unknown' }),
+        };
       }
       if (url === '/api/first' && firstDeliveryFails) {
         throw new TypeError('Failed to fetch');

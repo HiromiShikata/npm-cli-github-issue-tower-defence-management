@@ -83,7 +83,11 @@ describe('persisted console action delivery with navigator.onLine false', () => 
     global.fetch = fetchMock as unknown as typeof fetch;
 
     await expect(flushPersistedConsoleActions()).resolves.toBe('offline');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/connectivity',
+      expect.anything(),
+    );
     expect(loadPersistedConsoleActions()).toEqual([
       expect.objectContaining({ id: action.id }),
     ]);
