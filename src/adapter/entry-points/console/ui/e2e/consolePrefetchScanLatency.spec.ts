@@ -1,7 +1,7 @@
 import { type CDPSession, expect, type Page, test } from '@playwright/test';
 import {
   type ConsoleE2eProductionScaleTaskDetailOptions,
-  getConsoleE2eProductionScaleTaskSignatures,
+  getConsoleE2eProductionScaleStoredDetails,
   getConsoleE2eProductionScaleTaskUrls,
   seedConsoleE2eStoredDetails,
   startConsoleE2eHarness,
@@ -97,6 +97,19 @@ const installReloadMeasurement = async (page: Page): Promise<void> => {
     const state = window as unknown as {
       prefetchReloadLongTasks: Array<{ startTime: number; duration: number }>;
       prefetchReloadObserver: PerformanceObserver;
+      reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
+    };
+    state.reloadScanCacheReadUrls = [];
+    const originalMatch = Cache.prototype.match;
+    Cache.prototype.match = function (...args) {
+      state.reloadScanCacheReadUrls.push({
+        url: new URL(
+          args[0] instanceof Request ? args[0].url : String(args[0]),
+          location.href,
+        ).href,
+        time: performance.now(),
+      });
+      return originalMatch.apply(this, args);
     };
     state.prefetchReloadLongTasks = [];
     state.prefetchReloadObserver = new PerformanceObserver((list) => {
@@ -224,25 +237,28 @@ const readMeasurementAfterScanSettles = async (
   baseline: PerformanceMetrics,
   observationStartedAt: number,
 ) => {
-  await page.evaluate(async () => {
+  await page.evaluate(async (taskUrls) => {
     const state = window as unknown as {
       reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
     };
+    const unreadTaskUrls = new Set(taskUrls);
+    let examinedCount = 0;
     while (true) {
-      const cacheReads = state.reloadScanCacheReadUrls ?? [];
-      const latestCacheRead = Math.max(
-        ...cacheReads.map((entry) => entry.time),
-        0,
-      );
+      const cacheReads = state.reloadScanCacheReadUrls;
+      for (; examinedCount < cacheReads.length; examinedCount += 1) {
+        const readUrl = new URL(cacheReads[examinedCount].url);
+        readUrl.pathname === '/api/itembody' &&
+          unreadTaskUrls.delete(readUrl.searchParams.get('url') ?? '');
+      }
       if (
-        cacheReads.length > 0 &&
-        performance.now() - latestCacheRead >= 3_000
+        unreadTaskUrls.size === 0 &&
+        performance.now() - cacheReads[examinedCount - 1].time >= 3_000
       ) {
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
-  });
+  }, getConsoleE2eProductionScaleTaskUrls(PRODUCTION_SCALE_TASK_DETAIL));
   const cacheReadCounts = await page.evaluate((taskUrls) => {
     const state = window as unknown as {
       reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
@@ -270,6 +286,7 @@ const readMeasurementAfterScanSettles = async (
   const measurement = await readPageMeasurement(page, PRESS_COUNT);
   return {
     ...measurement,
+    readEverySeededTaskUrl: cacheReadCounts.readEverySeededTaskUrl,
     scriptDurationMs: Math.max(
       previousMetrics.scriptDurationMs - baseline.scriptDurationMs,
       0,
@@ -293,16 +310,21 @@ test('measures stored prefetch scan and story move latency after reload', async 
     productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
   });
   try {
-    await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(
-      () => navigator.serviceWorker.controller !== null,
+    const seedingPageUrl = new URL('/e2e-seeding', harness.appRootUrl).href;
+    await page.route(seedingPageUrl, (route) =>
+      route.fulfill({ contentType: 'text/html', body: '' }),
     );
+    await page.goto(seedingPageUrl);
     const imageUrls = taskImageUrls(taskUrls);
     await seedConsoleE2eStoredDetails(
       page,
-      getConsoleE2eProductionScaleTaskSignatures(PRODUCTION_SCALE_TASK_DETAIL),
+      getConsoleE2eProductionScaleStoredDetails(PRODUCTION_SCALE_TASK_DETAIL),
       imageUrls,
       PRODUCTION_SCALE_TASK_DETAIL.imageBytes,
+    );
+    await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(
+      () => navigator.serviceWorker.controller !== null,
     );
     const storedImageCount = (await readStoredImageUrls(page)).length;
 
@@ -371,6 +393,7 @@ test('measures stored prefetch scan and story move latency after reload', async 
       Array.from({ length: PRESS_COUNT }, () => true),
     );
     expect(storedImageCount).toBeGreaterThan(1000);
+    expect(measurement.readEverySeededTaskUrl).toBe(true);
     expect(measurement.scanLongestTaskMs).toBeLessThan(500);
     expect(result.clickMedianMs).toBeLessThan(100);
   } finally {

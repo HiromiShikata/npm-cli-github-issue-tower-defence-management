@@ -675,41 +675,92 @@ export const getConsoleE2eProductionScaleTaskSignatures = (
     signature: consoleE2eTaskSignature(item),
   }));
 
+export const getConsoleE2eProductionScaleStoredDetails = (
+  options: ConsoleE2eProductionScaleTaskDetailOptions,
+): Array<{ url: string; signature: string; body: string }> =>
+  productionScaleTasks(options).map((item) => ({
+    url: item.url,
+    signature: consoleE2eTaskSignature(item),
+    body: buildProductionScaleMarkdown(
+      item.number,
+      Array.from(
+        { length: options.imagesPerItem },
+        (_, index) =>
+          `https://github.com/user-attachments/assets/priority-${item.number}-${index}`,
+      ),
+      options.bodyBytes ?? 0,
+    ),
+  }));
+
 export const seedConsoleE2eStoredDetails = async (
   page: import('@playwright/test').Page,
-  taskDetails: Array<{ url: string; signature: string }>,
+  taskDetails: Array<{ url: string; signature: string; body?: string }>,
   imageUrls: string[],
   imageBytes: number,
 ): Promise<void> => {
   await page.evaluate(
-    async ({ details, imageSources, imageSize }) => {
+    async ({
+      details,
+      imageSources,
+      imageSize,
+      repository,
+      boardPinGroup,
+    }) => {
       const apiCache = await caches.open('console-api-v1');
       const imageCache = await caches.open('console-image-v1');
+      const json = (payload: unknown): Response =>
+        new Response(JSON.stringify(payload), {
+          headers: { 'Content-Type': 'application/json' },
+        });
       await Promise.all(
-        details.flatMap(({ url }) => [
-          apiCache.put(
-            `/api/itembody?url=${encodeURIComponent(url)}`,
-            new Response(JSON.stringify({ body: '' }), {
-              headers: { 'Content-Type': 'application/json' },
-            }),
-          ),
-          apiCache.put(
-            `/api/comments?url=${encodeURIComponent(url)}`,
-            new Response(JSON.stringify({ comments: [] }), {
-              headers: { 'Content-Type': 'application/json' },
-            }),
-          ),
-        ]),
+        details.flatMap(({ url, body }) => {
+          const query = `?url=${encodeURIComponent(url)}`;
+          const issueNumber = url.slice(url.lastIndexOf('/') + 1);
+          return [
+            apiCache.put(`/api/itembody${query}`, json({ body: body ?? '' })),
+            apiCache.put(
+              `/api/comments${query}`,
+              json({
+                comments: [
+                  {
+                    id: 1,
+                    author: 'HiromiShikata',
+                    body: `Console E2E fixture comment ${issueNumber}.`,
+                    createdAt: '2026-06-17T06:12:40.000Z',
+                  },
+                ],
+              }),
+            ),
+            apiCache.put(
+              `/api/issuetitle${query}`,
+              json({
+                state: 'open',
+                merged: false,
+                isPullRequest: false,
+                title: 'Console E2E fixture issue',
+                stateReason: '',
+              }),
+            ),
+          ];
+        }),
       );
+      const pinCache = await caches.open('console-image-pins-v1');
       await Promise.all(
-        imageSources.map((imageUrl) =>
-          imageCache.put(
-            `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent('HiromiShikata/npm-cli-github-issue-tower-defence-management')}`,
-            new Response(new Uint8Array(imageSize), {
-              headers: { 'Content-Type': 'image/png' },
-            }),
-          ),
-        ),
+        imageSources.flatMap((imageUrl) => {
+          const imageKey = `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`;
+          return [
+            imageCache.put(
+              imageKey,
+              new Response(new Uint8Array(imageSize), {
+                headers: { 'Content-Type': 'image/png' },
+              }),
+            ),
+            pinCache.put(
+              `${imageKey}&pinClient=${encodeURIComponent(boardPinGroup)}`,
+              new Response(null),
+            ),
+          ];
+        }),
       );
       localStorage.setItem(
         'console-item-detail-signatures',
@@ -723,7 +774,13 @@ export const seedConsoleE2eStoredDetails = async (
         ),
       );
     },
-    { details: taskDetails, imageSources: imageUrls, imageSize: imageBytes },
+    {
+      details: taskDetails,
+      imageSources: imageUrls,
+      imageSize: imageBytes,
+      repository: CONSOLE_E2E_REPO_NAME_WITH_OWNER,
+      boardPinGroup: `board:${CONSOLE_E2E_PJCODE}`,
+    },
   );
 };
 
