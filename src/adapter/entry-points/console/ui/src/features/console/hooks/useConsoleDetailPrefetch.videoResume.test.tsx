@@ -168,10 +168,7 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
               ? 'video'
               : 'image',
           });
-        if (
-          url.startsWith('/api/media') &&
-          mediaSourceOf(url) !== videoSource
-        ) {
+        if (url.startsWith('/api/img')) {
           imageRequests.push(url);
           return jsonResponse({});
         }
@@ -231,8 +228,7 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
         return jsonResponse({ comments: [] });
       if (url.startsWith('/api/attachment-kind'))
         return jsonResponse({ kind: 'video' });
-      if (url.startsWith('/api/media') && mediaSourceOf(url) !== videoSource)
-        return jsonResponse({});
+      if (url.startsWith('/api/img')) return jsonResponse({});
       if (url.startsWith('/api/media') && mediaSourceOf(url) === videoSource) {
         mediaRequests.push(url);
         await videoStarted;
@@ -271,8 +267,7 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
         return jsonResponse({ comments: [] });
       if (url.startsWith('/api/attachment-kind'))
         return jsonResponse({ kind: 'video' });
-      if (url.startsWith('/api/media') && mediaSourceOf(url) !== videoSource)
-        return new Promise<Response>(() => {});
+      if (url.startsWith('/api/img')) return new Promise<Response>(() => {});
       if (url.startsWith('/api/media') && mediaSourceOf(url) === videoSource) {
         mediaRequests.push(url);
         return videoResponse(new Uint8Array([1]));
