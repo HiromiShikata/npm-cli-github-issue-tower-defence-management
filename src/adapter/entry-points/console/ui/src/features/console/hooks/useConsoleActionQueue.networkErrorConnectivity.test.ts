@@ -75,7 +75,7 @@ type SubmitSend = { actionId: unknown; sentAt: number };
 
 const installFetch = (options: {
   probeAnswers: boolean | (() => boolean);
-  submitAnswer: (sendNumber: number) => Promise<unknown>;
+  submitAnswer: (sendNumber: number, signal?: AbortSignal) => Promise<unknown>;
   actionStatusAnswer?: (actionId: string) => Promise<unknown>;
 }) => {
   const submitSends: SubmitSend[] = [];
@@ -104,7 +104,10 @@ const installFetch = (options: {
       const body = JSON.parse(String(init?.body)) as { actionId: unknown };
       submitSends.push({ actionId: body.actionId, sentAt: Date.now() });
       requestLog.push('submit');
-      return options.submitAnswer(submitSends.length);
+      return options.submitAnswer(
+        submitSends.length,
+        init?.signal ?? undefined,
+      );
     }
     return Promise.reject(new Error(`unexpected request to ${url}`));
   }) as unknown as typeof fetch;
@@ -608,5 +611,63 @@ describe('useConsoleActionQueue when a submit keeps failing with a network error
       withinBound: true,
       failedAtEnd: [{ id: ACTION_ID, reason: CONNECTION_RESET_MESSAGE }],
     });
+  }, 60_000);
+
+  it('uses exactly three reachable timeout sends, then waits for a manual retry across reachability changes and reload', async () => {
+    const { submitSends, actionStatusRequests } = installFetch({
+      probeAnswers: true,
+      submitAnswer: (_sendNumber, signal) =>
+        new Promise<unknown>((_resolve, reject) => {
+          signal?.addEventListener(
+            'abort',
+            () =>
+              reject(
+                new DOMException('The operation was aborted.', 'AbortError'),
+              ),
+            { once: true },
+          );
+        }),
+    });
+    setPersistedConsoleActionsForStory([triageSubmit]);
+    const firstMount = mountQueue();
+    await settle();
+    await advanceByMs(2 * MINUTE_MS, SECOND_MS);
+
+    expect({
+      sendCount: submitSends.length,
+      actionStatusRequestCount: actionStatusRequests.length,
+      failedReason: firstMount.queue().consoleFailedSubmits[0]?.failedReason,
+      queuedAtEnd: firstMount
+        .queue()
+        .consoleQueuedSubmits.map((submit) => submit.id),
+    }).toEqual({
+      sendCount: 3,
+      actionStatusRequestCount: 3,
+      failedReason: 'Submit request timed out after 15000 ms',
+      queuedAtEnd: [],
+    });
+
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await settle();
+    await advanceByMs(MINUTE_MS, SECOND_MS);
+    firstMount.unmount();
+
+    const secondMount = mountQueue();
+    await settle();
+    await advanceByMs(MINUTE_MS, SECOND_MS);
+
+    expect({
+      sendCountAfterReload: submitSends.length,
+      failedAtEnd: secondMount
+        .queue()
+        .consoleFailedSubmits.map((submit) => submit.id),
+    }).toEqual({
+      sendCountAfterReload: 3,
+      failedAtEnd: [ACTION_ID],
+    });
+    secondMount.unmount();
   }, 60_000);
 });
