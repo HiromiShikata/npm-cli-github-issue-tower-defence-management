@@ -1,6 +1,9 @@
 import 'fake-indexeddb/auto';
 
-import { deliverConsoleAction, SUBMIT_HEDGE_DELAY_MS } from './consoleActionDelivery';
+import {
+  deliverConsoleAction,
+  SUBMIT_HEDGE_DELAY_MS,
+} from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 
 const action = (actionId: string): ConsoleOfflineQueuedAction => ({
@@ -17,11 +20,19 @@ const action = (actionId: string): ConsoleOfflineQueuedAction => ({
   nameWithOwner: 'example/repository',
   isPr: false,
   apiPath: '/api/comment',
-  requestBody: { pjcode: 'example', issueUrl: 'https://github.com/example/repository/issues/1', body: 'post comment' },
+  requestBody: {
+    pjcode: 'example',
+    issueUrl: 'https://github.com/example/repository/issues/1',
+    body: 'post comment',
+  },
 });
 
 const response = (): Response =>
-  ({ ok: true, status: 200, text: async () => JSON.stringify({ ok: true }) }) as Response;
+  ({
+    ok: true,
+    status: 200,
+    text: async () => JSON.stringify({ ok: true }),
+  }) as Response;
 
 describe('queued operation confirmation', () => {
   let originalFetch: typeof fetch;
@@ -40,7 +51,9 @@ describe('queued operation confirmation', () => {
     const signals: (AbortSignal | null | undefined)[] = [];
     const ids: string[] = [];
     global.fetch = jest.fn((_url: string, init?: RequestInit) => {
-      ids.push((JSON.parse(String(init?.body)) as { actionId: string }).actionId);
+      ids.push(
+        (JSON.parse(String(init?.body)) as { actionId: string }).actionId,
+      );
       signals.push(init?.signal);
       if (signals.length === 1) {
         return new Promise((_resolve, reject) => {
@@ -67,7 +80,8 @@ describe('queued operation confirmation', () => {
     const issued = new Map<string, number>();
 
     global.fetch = jest.fn((_url: string, init?: RequestInit) => {
-      const id = (JSON.parse(String(init?.body)) as { actionId: string }).actionId;
+      const id = (JSON.parse(String(init?.body)) as { actionId: string })
+        .actionId;
       const attempt = (attempts.get(id) ?? 0) + 1;
       attempts.set(id, attempt);
       return new Promise<Response>((resolve, reject) => {
@@ -119,5 +133,4 @@ describe('queued operation confirmation', () => {
 
     expect(issued.get('next') ?? Infinity).toBeLessThanOrEqual(undoEnd + 5000);
   });
-
 });
