@@ -2,6 +2,16 @@ import { renderHook } from '@testing-library/react';
 import type { ConsoleListItem } from '../logic/types';
 import { useConsoleTimerFirstItemAutoOpen } from './useConsoleTimerFirstItemAutoOpen';
 
+const useConsoleTimerFirstItemAutoOpenWithActiveTab =
+  useConsoleTimerFirstItemAutoOpen as (
+    timerMode: boolean,
+    pjcode: string | null,
+    pendingItems: ConsoleListItem[],
+    selectedItemKey: string | null,
+    openItem: (key: string) => void,
+    activeTab: string,
+  ) => void;
+
 const makeItem = (id: string): ConsoleListItem => ({
   number: 1,
   title: 'Test task',
@@ -49,6 +59,85 @@ describe('useConsoleTimerFirstItemAutoOpen', () => {
       ),
     );
     expect(openItem).not.toHaveBeenCalled();
+  });
+
+  it('opens the first pending item only on owner-acted tabs', () => {
+    const tabCases = [
+      { activeTab: 'todo-by-human', shouldOpen: true },
+      { activeTab: 'prs', shouldOpen: true },
+      { activeTab: 'queued', shouldOpen: false },
+      { activeTab: 'failed-preparation', shouldOpen: false },
+      { activeTab: 'workflow-blocker', shouldOpen: false },
+    ];
+
+    for (const { activeTab, shouldOpen } of tabCases) {
+      const openItem = jest.fn();
+      renderHook(() =>
+        useConsoleTimerFirstItemAutoOpenWithActiveTab(
+          true,
+          'acme',
+          [makeItem('PVTI_1'), makeItem('PVTI_2')],
+          null,
+          openItem,
+          activeTab,
+        ),
+      );
+
+      if (shouldOpen) {
+        expect(openItem).toHaveBeenCalledTimes(1);
+        expect(openItem).toHaveBeenCalledWith('PVTI_1');
+      } else {
+        expect(openItem).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it('opens the first pending item when an owner-acted tab becomes active after a non-owner landing', () => {
+    const openItem = jest.fn();
+    const { rerender } = renderHook(
+      ({ activeTab }: { activeTab: string }) =>
+        useConsoleTimerFirstItemAutoOpenWithActiveTab(
+          true,
+          'acme',
+          [makeItem('PVTI_1'), makeItem('PVTI_2')],
+          null,
+          openItem,
+          activeTab,
+        ),
+      { initialProps: { activeTab: 'queued' } },
+    );
+    expect(openItem).not.toHaveBeenCalled();
+
+    rerender({ activeTab: 'todo-by-human' });
+
+    expect(openItem).toHaveBeenCalledTimes(1);
+    expect(openItem).toHaveBeenCalledWith('PVTI_1');
+  });
+
+  it('does not open a pending item when timer mode is off on any tab', () => {
+    const tabCases = [
+      'todo-by-human',
+      'prs',
+      'queued',
+      'failed-preparation',
+      'workflow-blocker',
+    ];
+
+    for (const activeTab of tabCases) {
+      const openItem = jest.fn();
+      renderHook(() =>
+        useConsoleTimerFirstItemAutoOpenWithActiveTab(
+          false,
+          'acme',
+          [makeItem('PVTI_1')],
+          null,
+          openItem,
+          activeTab,
+        ),
+      );
+
+      expect(openItem).not.toHaveBeenCalled();
+    }
   });
 
   it('does not open an item when pending items is empty', () => {

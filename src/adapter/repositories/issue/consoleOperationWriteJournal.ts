@@ -1,0 +1,88 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+export type ConsoleCompletedWrite = {
+  method: string;
+  argsJson: string;
+  result: unknown;
+};
+
+export type ConsoleAttemptedWrite = {
+  method: string;
+  argsJson: string;
+  attemptedAt: string;
+};
+
+type ConsoleWriteJournal = {
+  acceptedAt?: string;
+  completed: ConsoleCompletedWrite[];
+  attempted: ConsoleAttemptedWrite[];
+  now: () => Date;
+  onRecorded: (write: ConsoleCompletedWrite) => Promise<void>;
+  onAttempted: (write: ConsoleAttemptedWrite) => Promise<void>;
+};
+
+const currentWriteJournal = new AsyncLocalStorage<ConsoleWriteJournal>();
+
+export const consoleWriteAcceptedAt = (): string | undefined =>
+  currentWriteJournal.getStore()?.acceptedAt;
+
+export const hasConsoleWriteJournal = (): boolean =>
+  currentWriteJournal.getStore() !== undefined;
+
+export const runWithWriteJournal = <T>(
+  journal: ConsoleWriteJournal,
+  task: () => Promise<T>,
+): Promise<T> => currentWriteJournal.run(journal, task);
+
+export const recordConsoleWrite = async (
+  method: string,
+  args: unknown[],
+  write: () => Promise<unknown>,
+  confirmAccepted?: (
+    attempt: ConsoleAttemptedWrite,
+  ) => Promise<{ accepted: true; result: unknown } | null>,
+): Promise<unknown> => {
+  const journal = currentWriteJournal.getStore();
+  if (journal === undefined) return write();
+
+  const argsJson = JSON.stringify(args);
+  const recorded = journal.completed.find(
+    (entry) => entry.method === method && entry.argsJson === argsJson,
+  );
+  if (recorded !== undefined) return recorded.result;
+  const previousAttempt = journal.attempted.find(
+    (entry) => entry.method === method && entry.argsJson === argsJson,
+  );
+  if (previousAttempt !== undefined && confirmAccepted !== undefined) {
+    const confirmed = await confirmAccepted(previousAttempt);
+    if (confirmed !== null) {
+      const completed = {
+        method,
+        argsJson,
+        result: confirmed.result,
+      };
+      journal.completed.push(completed);
+      await journal.onRecorded(completed);
+      return confirmed.result;
+    }
+  }
+  const attempted = {
+    method,
+    argsJson,
+    attemptedAt: journal.now().toISOString(),
+  };
+  const attemptedIndex = journal.attempted.findIndex(
+    (entry) => entry.method === method && entry.argsJson === argsJson,
+  );
+  if (attemptedIndex < 0) {
+    journal.attempted.push(attempted);
+  } else {
+    journal.attempted[attemptedIndex] = attempted;
+  }
+  await journal.onAttempted(attempted);
+  const result = await write();
+  const completed = { method, argsJson, result };
+  journal.completed.push(completed);
+  await journal.onRecorded(completed);
+  return result;
+};

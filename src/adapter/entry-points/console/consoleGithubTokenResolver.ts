@@ -1,4 +1,9 @@
 import {
+  githubRateLimitResetAt,
+  isGitHubRateLimitError,
+} from '../../repositories/issue/githubRateLimitRetry';
+import { isRateLimitWaitAllowed } from '../../repositories/issue/githubRateLimitWaitPolicy';
+import {
   projectConfigForRepositoryResolve,
   projectUrlKeyOf,
 } from '../../../domain/services/projectRepositoryScope';
@@ -249,3 +254,98 @@ export const createConsoleGithubTokenResolver = (
     return trimmedToken;
   };
 };
+
+export const createConsoleGithubTokenCandidatesResolver = (
+  defaultToken: string,
+  consoleProjectUrls: Record<string, string> | null,
+  consoleGithubTokens: Record<string, string> | null,
+): ((owner: string) => string[]) => {
+  const tokensByOwner = new Map<string, Set<string>>();
+  for (const [pjcode, projectUrl] of Object.entries(consoleProjectUrls ?? {})) {
+    const owner = extractProjectOwner(projectUrl)?.toLowerCase();
+    const token = consoleGithubTokens?.[pjcode]?.trim();
+    if (owner === undefined || !token) continue;
+    const tokens = tokensByOwner.get(owner) ?? new Set<string>();
+    tokens.add(token);
+    tokensByOwner.set(owner, tokens);
+  }
+  return (owner) => [
+    ...(tokensByOwner.get(owner.toLowerCase()) ?? [defaultToken]),
+  ];
+};
+
+export const runWithRateLimitFallback = async <T>(
+  primary: () => Promise<T>,
+  fallbacks: () => readonly (() => Promise<T>)[],
+): Promise<T> => {
+  try {
+    return await primary();
+  } catch (error) {
+    if (!isGitHubRateLimitError(error)) throw error;
+    const nowMs = Date.now();
+    let firstResetError = error;
+    let firstResetAt = githubRateLimitResetAt(error, nowMs);
+    for (const fallback of fallbacks()) {
+      try {
+        return await fallback();
+      } catch (fallbackError) {
+        if (!isGitHubRateLimitError(fallbackError)) throw fallbackError;
+        const resetAt = githubRateLimitResetAt(fallbackError, nowMs);
+        if (
+          resetAt !== null &&
+          (firstResetAt === null ||
+            Date.parse(resetAt) < Date.parse(firstResetAt))
+        ) {
+          firstResetError = fallbackError;
+          firstResetAt = resetAt;
+        }
+      }
+    }
+    throw firstResetError;
+  }
+};
+
+export const withConsoleGithubTokenFallback = <T extends object>(
+  target: T,
+  primaryToken: () => string,
+  owner: string | null,
+  resolveCandidates: (owner: string) => string[],
+  build: (token: string) => T,
+): T =>
+  new Proxy(target, {
+    get(repository, property, receiver) {
+      const method: unknown = Reflect.get(repository, property, receiver);
+      if (typeof method !== 'function' || owner === null) {
+        return method;
+      }
+      return (...args: unknown[]): unknown => {
+        const result: unknown = Reflect.apply(method, repository, args);
+        if (isRateLimitWaitAllowed() || !(result instanceof Promise))
+          return result;
+        return runWithRateLimitFallback(
+          () => result,
+          () => {
+            const candidates = resolveCandidates(owner);
+            if (candidates.length < 2) return [];
+            const initialToken = primaryToken();
+            return candidates
+              .filter((token) => token !== initialToken)
+              .map((token) => async () => {
+                const fallback = build(token);
+                const fallbackMethod: unknown = Reflect.get(fallback, property);
+                if (typeof fallbackMethod !== 'function')
+                  throw new Error(
+                    `Missing repository method: ${String(property)}`,
+                  );
+                const fallbackResult: unknown = Reflect.apply(
+                  fallbackMethod,
+                  fallback,
+                  args,
+                );
+                return fallbackResult;
+              });
+          },
+        );
+      };
+    },
+  });

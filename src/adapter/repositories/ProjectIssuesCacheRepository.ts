@@ -130,17 +130,24 @@ export const buildStoryIssueUrlByOptionName = (
   storyOptions: readonly FieldOption[],
 ): Record<string, string> => {
   const map: Record<string, string> = {};
-  for (const issue of issues) {
-    if (!issue.labels.some((l) => l.toLowerCase() === 'story')) {
-      continue;
+  const storyIssues = issues.filter((issue) =>
+    issue.labels.some((l) => l.toLowerCase() === 'story'),
+  );
+  const titleMatchedOptionNames = new Set<string>();
+  for (const issue of storyIssues) {
+    const matchedOption = storyOptions.find((o) => o.name === issue.title);
+    if (matchedOption !== undefined) {
+      map[matchedOption.name] = issue.url;
+      titleMatchedOptionNames.add(matchedOption.name);
     }
-    if (issue.story !== null && !isStoryUnset(issue.story)) {
+  }
+  for (const issue of storyIssues) {
+    if (
+      issue.story !== null &&
+      !isStoryUnset(issue.story) &&
+      !titleMatchedOptionNames.has(issue.story)
+    ) {
       map[issue.story] = issue.url;
-    } else {
-      const matchedOption = storyOptions.find((o) => o.name === issue.title);
-      if (matchedOption !== undefined) {
-        map[matchedOption.name] = issue.url;
-      }
     }
   }
   return map;
@@ -215,6 +222,28 @@ const issueWithDecodedNextActionDate = (issue: Issue): Issue => {
     : issue;
 };
 
+const cachedIssueDateKeys: readonly (keyof CachedIssueDateFields)[] = [
+  'nextActionDate',
+  'completionDate50PercentConfidence',
+  'createdAt',
+  'updatedAt',
+  'lastCommentUpdatedAt',
+  'statusEnteredAt',
+];
+
+const restoredCachedDateFields = (
+  issue: Issue,
+): Partial<CachedIssueDateFields> => {
+  const restored: Partial<CachedIssueDateFields> = {};
+  for (const key of cachedIssueDateKeys) {
+    const value: unknown = issue[key];
+    if (typeof value === 'string') {
+      Object.assign(restored, { [key]: readValidDate(value) });
+    }
+  }
+  return restored;
+};
+
 const pendingPatchItemId = (payload: unknown): string | null =>
   typeof payload === 'object' &&
   payload !== null &&
@@ -222,6 +251,12 @@ const pendingPatchItemId = (payload: unknown): string | null =>
   typeof payload.itemId === 'string'
     ? payload.itemId
     : null;
+
+const isReplaceIssuePayload = (payload: unknown): boolean =>
+  typeof payload === 'object' &&
+  payload !== null &&
+  'kind' in payload &&
+  payload.kind === 'replaceIssue';
 
 export class ProjectIssuesCacheRepository {
   constructor(
@@ -269,6 +304,26 @@ export class ProjectIssuesCacheRepository {
               issue.itemId === payload.itemId
             )
               issues.splice(index, 1);
+          }
+        } else if (
+          payload.kind === 'replaceIssue' &&
+          'issue' in payload &&
+          typeof payload.issue === 'object' &&
+          payload.issue !== null
+        ) {
+          const issueIndex = issues.findIndex(
+            (candidate) =>
+              typeof candidate === 'object' &&
+              candidate !== null &&
+              'itemId' in candidate &&
+              candidate.itemId === payload.itemId,
+          );
+          if (issueIndex >= 0) {
+            const existingIssue = issues[issueIndex];
+            if (typeof existingIssue === 'object' && existingIssue !== null)
+              issues[issueIndex] = { ...existingIssue, ...payload.issue };
+          } else {
+            issues.push(payload.issue);
           }
         } else if (
           payload.kind === 'issueFields' &&
@@ -331,7 +386,10 @@ export class ProjectIssuesCacheRepository {
       const storedItemIds = storedIssueItemIds(stored);
       lastReadPendingChangesStoredItem = pending.some(({ payload }) => {
         const itemId = pendingPatchItemId(payload);
-        return itemId !== null && storedItemIds.has(itemId);
+        return (
+          itemId !== null &&
+          (storedItemIds.has(itemId) || isReplaceIssuePayload(payload))
+        );
       });
       return {
         raw: foldPendingPatches(stored, pending),
@@ -363,7 +421,10 @@ export class ProjectIssuesCacheRepository {
         lastFetchedAt: raw.lastFetchedAt,
         lastFullFetchAt: raw.lastFullFetchAt,
         project: raw.project,
-        issues: raw.issues,
+        issues: raw.issues.map((issue) => ({
+          ...issue,
+          ...restoredCachedDateFields(issue),
+        })),
         storyIssueUrlByOptionName: deserializeStoryIssueUrlByOptionName(raw),
         storyOptions: deserializeStoryOptions(raw),
         itemUpdatedAtByItemId: deserializeItemUpdatedAtByItemId(raw),
@@ -524,6 +585,23 @@ export class ProjectIssuesCacheRepository {
     itemId: Issue['itemId'],
   ): Promise<void> => {
     await this.recordChange(projectId, { kind: 'removeIssue', itemId });
+  };
+
+  replaceIssue = async (
+    projectId: Project['id'],
+    issue: Issue,
+  ): Promise<void> => {
+    const serializedIssue = Object.fromEntries(
+      Object.entries(issue).map(([name, value]) => [
+        name,
+        value instanceof Date ? value.toISOString() : value,
+      ]),
+    );
+    await this.recordChange(projectId, {
+      kind: 'replaceIssue',
+      itemId: issue.itemId,
+      issue: serializedIssue,
+    });
   };
 
   private recordChange = async (

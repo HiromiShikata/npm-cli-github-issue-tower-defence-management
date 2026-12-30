@@ -1,4 +1,5 @@
 import fs from 'fs';
+import http from 'node:http';
 import * as os from 'os';
 import * as path from 'path';
 import YAML from 'yaml';
@@ -9,6 +10,7 @@ import type { Issue } from '../../../domain/entities/Issue';
 import type { HandleScheduledEventUseCase } from '../../../domain/usecases/HandleScheduledEventUseCase';
 import type { ReadTokenSource } from '../../repositories/BaseGitHubRepository';
 import * as githubAppTokenMinter from '../cli/githubAppTokenMinter';
+import { RevertOrphanedPreparationUseCase } from '../../../domain/usecases/RevertOrphanedPreparationUseCase';
 
 jest.mock('fs');
 jest.mock('../../repositories/SystemDateRepository');
@@ -54,6 +56,7 @@ jest.mock('../../../domain/usecases/HandleScheduledEventUseCase', () => ({
     run: mockRun,
   })),
 }));
+jest.mock('../../../domain/usecases/RevertOrphanedPreparationUseCase');
 jest.mock('../../../domain/usecases/ActionAnnouncementUseCase', () => ({
   ActionAnnouncementUseCase: jest.fn().mockImplementation(() => ({})),
 }));
@@ -194,6 +197,8 @@ import {
   resolveFleetConfigFilePath,
 } from '../cli/fleetConfig';
 import { notifySilentTmuxSessions } from './notifySilentTmuxSessions';
+import { FileSystemConsoleTabsRepository } from './FileSystemConsoleTabsRepository';
+jest.mock('./FileSystemConsoleTabsRepository');
 
 const mockLoadSilentNotificationEnabled = jest.mocked(
   loadSilentNotificationEnabled,
@@ -267,6 +272,8 @@ const validConfig = {
   },
 };
 
+const realFetch = global.fetch;
+
 const mockFetchReturningReadme = (readme: string | null): void => {
   const responseBody = {
     data: { organization: { projectV2: { readme } } },
@@ -284,6 +291,53 @@ const isReadTokenSource = (value: unknown): value is ReadTokenSource =>
 
 const readTokenSourcesOf = (constructorCalls: unknown[][]): ReadTokenSource[] =>
   constructorCalls.flatMap((args) => args.filter(isReadTokenSource));
+
+const writeStatusThroughScheduledRepository = async () => {
+  const constructorArguments =
+    MockedApiV3CheerioRestIssueRepository.mock.lastCall;
+  if (constructorArguments === undefined) {
+    throw new Error('the scheduled command built no issue repository');
+  }
+  const { ApiV3CheerioRestIssueRepository: ActualIssueRepository } =
+    jest.requireActual<
+      typeof import('../../repositories/issue/ApiV3CheerioRestIssueRepository')
+    >('../../repositories/issue/ApiV3CheerioRestIssueRepository');
+  const { SystemDateRepository: ActualDateRepository } = jest.requireActual<
+    typeof import('../../repositories/SystemDateRepository')
+  >('../../repositories/SystemDateRepository');
+  const [
+    apiV3Repository,
+    restRepository,
+    ,
+    ,
+    projectRepository,
+    ,
+    ...remainingArguments
+  ] = constructorArguments;
+  jest.mocked(global.fetch).mockImplementationOnce(realFetch);
+  await new ActualIssueRepository(
+    apiV3Repository,
+    restRepository,
+    mock<GraphqlProjectItemRepository>(),
+    mock<LocalStorageCacheRepository>(),
+    projectRepository,
+    new ActualDateRepository(),
+    ...remainingArguments,
+  ).updateStatus(
+    mock<Project>({
+      id: 'PVT_kwHOtest123',
+      status: {
+        fieldId: 'status-field',
+        statuses: [{ id: 'next', name: 'Next' }],
+      },
+    }),
+    mock<Issue>({
+      url: 'https://github.com/example/repo/issues/1',
+      itemId: 'item',
+    }),
+    'next',
+  );
+};
 
 describe('HandleScheduledEventUseCaseHandler', () => {
   beforeEach(() => {
@@ -303,6 +357,105 @@ describe('HandleScheduledEventUseCaseHandler', () => {
     mockLoadWorkflowImprovementIssueUrl.mockReturnValue(null);
   });
 
+  it('sends one Status notification through the scheduled command YAML configuration', async () => {
+    const requests: string[] = [];
+    const server = http.createServer((request, response) => {
+      request.on('data', () => undefined);
+      request.on('end', () => {
+        const token = request.headers['x-pv-token'];
+        requests.push(typeof token === 'string' ? token : '');
+        response.end();
+      });
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server address missing');
+    }
+    jest.mocked(fs.readFileSync).mockReturnValue(
+      YAML.stringify({
+        ...validConfig,
+        inTmuxConsoleBaseUrl: `http://127.0.0.1:${address.port}`,
+        inTmuxConsoleToken: 'test-console-token',
+      }),
+    );
+
+    try {
+      await new HandleScheduledEventUseCaseHandler().handle(
+        'config.yml',
+        false,
+      );
+      await writeStatusThroughScheduledRepository();
+      expect(requests).toEqual(['test-console-token']);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+    }
+  });
+
+  it('keeps the scheduled command result unchanged when the console server is down', async () => {
+    let requestCount = 0;
+    const server = http.createServer((_request, response) => {
+      requestCount += 1;
+      response.end();
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server address missing');
+    }
+    jest.mocked(fs.readFileSync).mockReturnValue(
+      YAML.stringify({
+        ...validConfig,
+        inTmuxConsoleBaseUrl: `http://127.0.0.1:${address.port}`,
+        inTmuxConsoleToken: 'test-console-token',
+      }),
+    );
+    const errorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const notificationErrors = () =>
+      errorSpy.mock.calls
+        .map((args) => args.join(' '))
+        .filter((line) => line.startsWith('Console status-change'));
+    const runAndWrite = async () => {
+      const result = await new HandleScheduledEventUseCaseHandler().handle(
+        'config.yml',
+        false,
+      );
+      await writeStatusThroughScheduledRepository();
+      return {
+        projectId: result?.project.id,
+        issues: result?.issues,
+        cacheUsed: result?.cacheUsed,
+      };
+    };
+
+    try {
+      const resultWithServerUp = await runAndWrite();
+      expect(requestCount).toBe(1);
+      expect(notificationErrors()).toEqual([]);
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+
+      const resultWithServerDown = await runAndWrite();
+
+      expect(resultWithServerDown).toEqual(resultWithServerUp);
+      expect(notificationErrors()).toHaveLength(1);
+      expect(errorSpy.mock.calls.flat().join(' ')).not.toContain(
+        'test-console-token',
+      );
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
   it('passes the configured excluded repositories to the scheduled-event use case', async () => {
     jest.mocked(fs.readFileSync).mockReturnValue(
       YAML.stringify({
@@ -316,6 +469,22 @@ describe('HandleScheduledEventUseCaseHandler', () => {
     expect(capturedRunInputs[0][0]).toMatchObject({
       queryToAddProjectExcludedRepositories: ['Example-Org/excluded-repo'],
     });
+  });
+
+  it('passes the configured console tabs repository to orphaned preparation reversion', async () => {
+    jest.mocked(fs.readFileSync).mockReturnValue(
+      YAML.stringify({
+        ...validConfig,
+        consoleDataOutputDir: '/tmp/console-data',
+      }),
+    );
+
+    await new HandleScheduledEventUseCaseHandler().handle('config.yml', false);
+
+    const revertConstructor = jest.mocked(RevertOrphanedPreparationUseCase);
+    expect(revertConstructor.mock.calls[0]?.[5]).toEqual(
+      expect.any(FileSystemConsoleTabsRepository),
+    );
   });
 
   it('rejects an invalid excluded repository value before running the use case', async () => {
@@ -439,6 +608,7 @@ describe('HandleScheduledEventUseCaseHandler', () => {
       'test-token',
       undefined,
       expect.any(Function),
+      expect.anything(),
     );
   });
 
@@ -550,7 +720,7 @@ describe('HandleScheduledEventUseCaseHandler', () => {
 
     expect(jest.mocked(writeConsoleLists)).toHaveBeenCalledTimes(1);
     expect(jest.mocked(writeConsoleLists).mock.calls[0][0].generatedAt).toBe(
-      '2026-08-09T02:02:28Z',
+      '2026-08-09T02:02:28.649Z',
     );
   });
 

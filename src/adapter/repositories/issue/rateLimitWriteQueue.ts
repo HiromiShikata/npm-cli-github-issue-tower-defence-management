@@ -7,7 +7,22 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname } from 'node:path';
-import { GitHubRateLimitError } from './githubRateLimitRetry';
+import { HTTPError } from 'ky';
+import {
+  GitHubRateLimitError,
+  githubRateLimitResetAt,
+  isGitHubRateLimitError,
+} from './githubRateLimitRetry';
+import {
+  consoleWriteAcceptedAt,
+  hasConsoleWriteJournal,
+  recordConsoleWrite,
+  type ConsoleAttemptedWrite,
+} from './consoleOperationWriteJournal';
+import {
+  findAcceptedConsoleCreate,
+  type ConsoleCreateConfirmationRepository,
+} from './rateLimitWriteConfirmation';
 import {
   currentExpectedStatusName,
   currentOwnerSeen as currentOwnerSeenContext,
@@ -37,6 +52,7 @@ export type RateLimitQueuedWrite = {
   method: string;
   args: unknown[];
   enqueuedAt: string;
+  acceptedAt?: string;
   rateLimitResetAt: string | null;
   resendAttempts: number;
   attemptedAt?: string;
@@ -108,6 +124,19 @@ const completedRateLimitWriteIdsByQueue = new WeakMap<
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
+
+const hasConsoleCreateConfirmationReads = <T extends object>(
+  target: T,
+): target is T & ConsoleCreateConfirmationRepository =>
+  [
+    'searchIssue',
+    'getIssueByUrl',
+    'getIssueOrPullRequestComments',
+    'listPullRequestReviewComments',
+  ].every((method) => {
+    const value: unknown = Reflect.get(target, method);
+    return value === undefined || typeof value === 'function';
+  });
 
 const stringOrNull = (value: unknown): string | null =>
   typeof value === 'string' ? value : null;
@@ -262,6 +291,7 @@ const isRateLimitQueuedWrite = (
     typeof value.rateLimitResetAt === 'string') &&
   'resendAttempts' in value &&
   typeof value.resendAttempts === 'number' &&
+  (!('acceptedAt' in value) || typeof value.acceptedAt === 'string') &&
   (!('attemptedAt' in value) || typeof value.attemptedAt === 'string') &&
   (!('expectedStatusName' in value) ||
     value.expectedStatusName === null ||
@@ -293,6 +323,7 @@ const writeQueueItems = (
   writeFileSync(
     temporaryPath,
     JSON.stringify(items.map(withoutDerivedOwnerSeen)),
+    { mode: 0o600 },
   );
   renameSync(temporaryPath, filePath);
 };
@@ -374,14 +405,20 @@ const graphqlRateLimitErrorTypeOf = (error: unknown): string | null => {
 
 export const isRateLimitWriteError = (error: unknown): boolean =>
   error instanceof GitHubRateLimitError ||
-  graphqlRateLimitErrorTypeOf(error) !== null;
+  graphqlRateLimitErrorTypeOf(error) !== null ||
+  (error instanceof HTTPError && isGitHubRateLimitError(error));
 
-const rateLimitResetAtOf = (error: unknown): string | null =>
-  error instanceof GitHubRateLimitError ? error.rateLimitResetAt : null;
+const rateLimitResetAtOf = (error: unknown, nowMs: number): string | null =>
+  error instanceof HTTPError
+    ? githubRateLimitResetAt(error, nowMs)
+    : error instanceof GitHubRateLimitError
+      ? error.rateLimitResetAt
+      : null;
 
 export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
   target: T;
   methodNames: readonly string[];
+  journalOnlyMethodNames?: readonly string[];
   tokenKey: string;
   queue: RateLimitWriteQueue;
   now: () => Date;
@@ -390,6 +427,7 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
   currentOwnerSeen?: () => OwnerSeenIssueFields | null;
 }): T => {
   const methodNames = new Set(params.methodNames);
+  const journalOnlyMethodNames = new Set(params.journalOnlyMethodNames);
   const readCurrentExpectedStatusName =
     params.currentExpectedStatusName ?? currentExpectedStatusName;
   const readCurrentOwnerSeen =
@@ -399,13 +437,18 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
       const value = Reflect.get(target, property, receiver);
       if (
         typeof property !== 'string' ||
-        !methodNames.has(property) ||
+        (!methodNames.has(property) && !journalOnlyMethodNames.has(property)) ||
         NEVER_QUEUED_WRITE_METHODS.has(property) ||
         typeof value !== 'function'
       )
         return value;
-      return (...args: unknown[]) => {
+      const write = (...args: unknown[]) => {
         const result: unknown = Reflect.apply(value, target, args);
+        if (
+          !methodNames.has(property) ||
+          (journalOnlyMethodNames.has(property) && hasConsoleWriteJournal())
+        )
+          return Promise.resolve(result);
         return Promise.resolve(result).catch((error: unknown) => {
           if (!isRateLimitWriteError(error)) throw error;
           try {
@@ -443,14 +486,16 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
               throw error;
             }
           }
+          const acceptedAt = consoleWriteAcceptedAt();
           const item: RateLimitQueuedWrite = {
             id: randomUUID(),
             tokenKey: params.tokenKey,
             method: property,
             args: argsWithOwnerSeenReplayData(property, args, contextOwnerSeen),
             enqueuedAt: params.now().toISOString(),
+            ...(acceptedAt === undefined ? {} : { acceptedAt }),
             rateLimitResetAt:
-              rateLimitResetAtOf(error) ??
+              rateLimitResetAtOf(error, params.now().getTime()) ??
               new Date(
                 params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
               ).toISOString(),
@@ -480,6 +525,36 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
           return queuedResult;
         });
       };
+      return (...args: unknown[]) =>
+        hasConsoleWriteJournal()
+          ? recordConsoleWrite(
+              property,
+              args,
+              () => write(...args),
+              CREATE_METHODS.has(property)
+                ? (attempt: ConsoleAttemptedWrite) => {
+                    if (!hasConsoleCreateConfirmationReads(target)) {
+                      throw new Error(
+                        `${property} confirmation reads are unavailable`,
+                      );
+                    }
+                    return findAcceptedConsoleCreate(
+                      {
+                        id: `${property}:${attempt.attemptedAt}`,
+                        tokenKey: params.tokenKey,
+                        method: property,
+                        args,
+                        enqueuedAt: attempt.attemptedAt,
+                        rateLimitResetAt: null,
+                        resendAttempts: 0,
+                        attemptedAt: attempt.attemptedAt,
+                      },
+                      () => target,
+                    );
+                  }
+                : undefined,
+            )
+          : write(...args);
     },
   });
 };
@@ -488,7 +563,9 @@ export const resendQueuedRateLimitWrites = async (params: {
   queue: RateLimitWriteQueue;
   resolveTarget: (
     tokenKey: string,
+    item: RateLimitQueuedWrite,
   ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
+  retainFailed?: boolean;
   shouldSend?: (item: RateLimitQueuedWrite) => Promise<boolean>;
   confirmAcceptedBeforeRestart?: (
     item: RateLimitQueuedWrite,
@@ -557,7 +634,7 @@ export const resendQueuedRateLimitWrites = async (params: {
         );
         if (isRateLimitWriteError(error)) {
           waitingUntil =
-            rateLimitResetAtOf(error) ??
+            rateLimitResetAtOf(error, params.now().getTime()) ??
             new Date(
               params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
             ).toISOString();
@@ -566,7 +643,19 @@ export const resendQueuedRateLimitWrites = async (params: {
           break;
         }
         const resendAttempts = item.resendAttempts + 1;
-        if (resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
+        if (
+          params.retainFailed &&
+          item.resendAttempts < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS &&
+          resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS
+        ) {
+          params.log(
+            `[console-write-queue] id=${item.id} method=${item.method} failed after ${resendAttempts} attempts: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+        if (
+          !params.retainFailed &&
+          resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS
+        ) {
           params.queue.deadLetter(item.id);
           params.log(
             `[console-write-queue] id=${item.id} method=${item.method} moved to dead letter after ${resendAttempts} attempts`,
@@ -614,9 +703,9 @@ export const resendQueuedRateLimitWrites = async (params: {
         break;
       }
     }
-    const target = params.resolveTarget(item.tokenKey);
+    const target = params.resolveTarget(item.tokenKey, item);
     if (target === undefined || typeof target[item.method] !== 'function') {
-      params.queue.deadLetter(item.id);
+      if (!params.retainFailed) params.queue.deadLetter(item.id);
       failed += 1;
       params.log(
         `[console-write-queue] id=${item.id} method=${item.method} tokenKey=${item.tokenKey} failure target unavailable`,
@@ -654,24 +743,40 @@ export const resendQueuedRateLimitWrites = async (params: {
       );
     } catch (error) {
       failed += 1;
+      const rateLimited = isRateLimitWriteError(error);
+      const completed = completedRateLimitWriteIds.has(item.id);
+      const resendAttempts = item.resendAttempts + 1;
+      if (params.retainFailed && !rateLimited && !completed) {
+        params.queue.update({ ...item, resendAttempts });
+        if (resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
+          params.log(
+            `[console-write-queue] id=${item.id} route=${item.tokenKey} failed after ${resendAttempts} attempts: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+        continue;
+      }
       params.log(
         `[console-write-queue] id=${item.id} method=${item.method} failure ${error instanceof Error ? error.message : String(error)}`,
       );
-      if (completedRateLimitWriteIds.has(item.id)) {
+      if (completed) {
         break;
       }
-      if (isRateLimitWriteError(error)) {
+      if (rateLimited) {
         waitingUntil =
-          rateLimitResetAtOf(error) ??
-          new Date(
-            params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
-          ).toISOString();
+          rateLimitResetAtOf(error, params.now().getTime()) ??
+          (params.retainFailed
+            ? null
+            : new Date(
+                params.now().getTime() + RATE_LIMIT_WRITE_UNKNOWN_RESET_WAIT_MS,
+              ).toISOString());
         item.rateLimitResetAt = waitingUntil;
         params.queue.update({ ...item, rateLimitResetAt: waitingUntil });
         break;
       }
-      const resendAttempts = item.resendAttempts + 1;
-      if (resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
+      if (
+        !params.retainFailed &&
+        resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS
+      ) {
         params.queue.deadLetter(item.id);
         params.log(
           `[console-write-queue] id=${item.id} method=${item.method} moved to dead letter after ${resendAttempts} attempts`,

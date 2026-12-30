@@ -1,3 +1,8 @@
+import { runWithoutRateLimitWait } from '../../repositories/issue/githubRateLimitWaitPolicy';
+import {
+  consoleOperationIssueUrlOf,
+  createPressedOperationRuntime,
+} from './consolePressedOperationQueue';
 import { readBoundedRequestBody } from '../../http/boundedRequestBody';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import * as fs from 'fs';
@@ -82,6 +87,10 @@ import {
   createConsoleSyncService,
 } from './consoleSyncDelivery';
 import {
+  hasOpenListStream,
+  openConsoleListStream,
+} from './consoleListStreamHub';
+import {
   createDuplicateSweeper,
   type DuplicateSweeper,
   type DuplicateSweepRecord,
@@ -116,6 +125,7 @@ import {
   type ConsoleIssueRepositoryResolver,
   type ConsoleOperationContext,
   type ConsoleOperationResponse,
+  readStoredActionRecordFor,
   type ConsoleProjectBinding,
   type ConsolePjcodeValidator,
   type ConsoleProjectRepositoryResolver,
@@ -169,9 +179,15 @@ import {
 } from './consoleProjectTimerStore';
 import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSelectionSync';
 import {
+  CONSOLE_STATUS_CHANGE_PATH,
+  parseStatusChangeUrls,
+} from './consoleStatusChangeApi';
+import { createConsoleStatusChangeWiring } from './consoleStatusChangeWiring';
+import {
   startConsoleStatusLabelSync,
   startConsoleStatusLabelSyncForProjects,
 } from './consoleStatusLabelSync';
+import { createConsoleListsSyncWriter } from './consoleListsSyncWriter';
 import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
 import {
   buildComposeDashboardInput,
@@ -280,7 +296,7 @@ export const hasDotSegment = (requestPath: string): boolean =>
 export const requiresToken = (requestPath: string): boolean =>
   requestPath.startsWith('/api/') ||
   requestPath === '/api' ||
-  /^\/projects\/[^/]+\/(lists|details)$/.test(requestPath) ||
+  /^\/projects\/[^/]+\/(lists|lists\/stream|details)$/.test(requestPath) ||
   requestPath.endsWith('.json') ||
   requestPath.endsWith(OWNER_CALL_FILE_EXTENSION);
 
@@ -654,16 +670,19 @@ export type WebServerOptions = {
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   consoleWebPush?: ConsoleWebPushOptions | null;
   consoleActionStoreDir?: string | null;
+  pressedOperationResendIntervalMs?: number;
   attachmentOutbox?: ConsoleAttachmentOutbox;
   createdIssueListingDelaysMs?: readonly number[];
   inTmuxDataDir: string | null;
   dashboardDir: string | null;
   dashboardDataDir: string | null;
   dashboardProjectNames: string[];
+  writesConsoleListsFromStatusSync?: boolean;
   dashboardProjectConfigDirectory?: string | null;
   dashboardProjectUrls?: Record<string, string> | null;
   fleetTaskCreateUrl?: string | null;
   resolveGithubToken?: ConsoleGithubTokenResolver | null;
+  resolveGithubTokenCandidates?: (owner: string) => string[];
   resolveGithubTokenByRepository?: ConsoleGithubTokenByRepositoryResolver | null;
   imageFetcher?: ImageFetcher | null;
   attachmentProbe?: AttachmentProbe;
@@ -701,6 +720,15 @@ export type WebServerOptions = {
   runLegoCommand?: (
     args: string[],
   ) => Promise<{ exitCode: number; output: string }>;
+  hasOpenListStream?: (pjcode: string) => boolean;
+  statusWatchFetch?: typeof fetch;
+  recordConsoleListRequest?: (pjcode: string) => void;
+  statusChangeProcessor?: {
+    submit: (
+      urls: string[],
+      trigger: 'api' | 'watch',
+    ) => Promise<boolean | void>;
+  };
 };
 
 const FLAT_IN_TMUX_PREFIX = '/in-tmux-by-human/';
@@ -2047,6 +2075,7 @@ const operationContextOf = (
     resolveIssueRepository,
     resolveProject,
     isPjcodeConfigured,
+    resolveGithubTokenCandidates: options.resolveGithubTokenCandidates,
     isRepositoryConfigured: options.isRepositoryConfigured ?? null,
     consoleDataOutputDir,
     operationQueueNamespace: operationQueueNamespaceOf(options),
@@ -2102,11 +2131,73 @@ const adoptedCreationContinuationOf = (
   return () => handleCreateIssue(context, body);
 };
 
+const pressedOperationsByServerOptions = new WeakMap<
+  WebServerOptions,
+  ReturnType<typeof createPressedOperationRuntime>
+>();
+
+const dispatchWorkflowIssue = (
+  options: WebServerOptions,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> | null => {
+  if (options.issueRepository == null) return null;
+  const repository =
+    typeof body.nameWithOwner === 'string' &&
+    /^[\w.-]+\/[\w.-]+$/.test(body.nameWithOwner)
+      ? (options.resolveIssueRepository?.(
+          `https://github.com/${body.nameWithOwner}/issues/0`,
+        ) ?? options.issueRepository)
+      : options.issueRepository;
+  return handleCreateWorkflowIssue(
+    repository,
+    body,
+    options.isRepositoryConfigured ?? null,
+  );
+};
+
+const dispatchPressedOperationReplay = async (
+  options: WebServerOptions,
+  requestPath: string,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> => {
+  const context = operationContextOf(options);
+  const dispatch =
+    requestPath === '/api/createworkflowissue'
+      ? dispatchWorkflowIssue(options, body)
+      : context === null
+        ? null
+        : dispatchOperation(
+            {
+              ...context,
+              actionOnceClaimed: true,
+              priorAttempt:
+                typeof body.actionId === 'string'
+                  ? readStoredActionRecordFor(context, body.actionId)
+                  : null,
+            },
+            options.resolveGithubToken ?? null,
+            requestPath,
+            body,
+          );
+  if (dispatch === null)
+    throw new Error('Queued console operation is unavailable');
+  return dispatch;
+};
+
+const pressedOperationPaths = new Set([
+  ...CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
+  '/api/reviewcomment',
+  '/api/issuebody',
+  '/api/issuecommentbody',
+  '/api/projectsettings',
+]);
+
 const handleOperationApi = async (
   options: WebServerOptions,
   requestPath: string,
   body: Record<string, unknown>,
   receipt: ConsoleActionReceiptTracker | null = null,
+  pressed?: ReturnType<typeof createPressedOperationRuntime>,
 ): Promise<{ statusCode: number; body: unknown } | null> => {
   const startedAt = Date.now();
   let statusCode = 404;
@@ -2126,11 +2217,16 @@ const handleOperationApi = async (
         return null;
       }
       try {
-        const result = await handleCreateWorkflowIssue(
-          issueRepository,
-          body,
-          options.isRepositoryConfigured ?? null,
-        );
+        const dispatch = async () => {
+          const pending = dispatchWorkflowIssue(options, body);
+          if (pending === null)
+            throw new Error('Issue repository is unavailable');
+          return pending;
+        };
+        const result =
+          pressed === undefined
+            ? await runWithoutRateLimitWait(dispatch)
+            : await pressed.run(requestPath, body, dispatch);
         statusCode = result.statusCode;
         return result;
       } catch (error) {
@@ -2175,12 +2271,23 @@ const handleOperationApi = async (
     }
     const executeOperation = (): Promise<ConsoleOperationResponse | null> =>
       runConsoleOperationOnce(context, body.actionId, (attemptContext) => {
-        const dispatched = dispatchOperation(
-          attemptContext,
-          options.resolveGithubToken ?? null,
-          requestPath,
-          body,
-        );
+        const dispatch = () =>
+          dispatchOperation(
+            attemptContext,
+            options.resolveGithubToken ?? null,
+            requestPath,
+            body,
+          );
+        const dispatched = pressedOperationPaths.has(requestPath)
+          ? pressed === undefined
+            ? runWithoutRateLimitWait(dispatch)
+            : pressed.run(requestPath, body, async () => {
+                const pending = dispatch();
+                if (pending === null)
+                  throw new Error('Pressed operation is unavailable');
+                return pending;
+              })
+          : dispatch();
         return (
           dispatched
             ?.catch((error: unknown) =>
@@ -2242,23 +2349,45 @@ const handleOperationApi = async (
           body: current.body.result,
         };
       }
-      void executeOperation().then((result) => {
-        if (result === null) return;
-        const writeCompletion = async (): Promise<void> => {
-          try {
-            await result.backgroundTask;
-            receipt?.writeCompleted(
-              result.statusCode,
-              result.statusCode >= 400 ||
-                (isRecord(result.body) && result.body.ok === false),
-            );
-          } catch (error: unknown) {
-            console.error('[console-operation] background task failed:', error);
-            receipt?.writeCompleted(500, true);
-          }
-        };
-        void writeCompletion();
-      });
+      const acceptedId = actionIdOfRequestBody(body);
+      if (acceptedId !== null) {
+        pressed?.running.set(acceptedId, {
+          id: acceptedId,
+          issueUrl: consoleOperationIssueUrlOf(body),
+          acceptedAt: new Date(Date.now()).toISOString(),
+        });
+      }
+      void executeOperation()
+        .then(async (result) => {
+          if (result === null) return;
+          const writeCompletion = async (): Promise<void> => {
+            try {
+              await result.backgroundTask;
+              receipt?.writeCompleted(
+                result.statusCode,
+                result.statusCode >= 400 ||
+                  (isRecord(result.body) && result.body.ok === false),
+              );
+            } catch (error: unknown) {
+              console.error(
+                '[console-operation] background task failed:',
+                error,
+              );
+              receipt?.writeCompleted(500, true);
+            }
+          };
+          await writeCompletion();
+        })
+        .catch((error: unknown) => {
+          console.error(
+            '[console-operation] accepted operation failed:',
+            error,
+          );
+          receipt?.writeCompleted(500, true);
+        })
+        .finally(() => {
+          if (acceptedId !== null) pressed?.running.delete(acceptedId);
+        });
       return {
         statusCode: 200,
         body: { ok: true, state: 'in_progress', actionId: body.actionId },
@@ -2528,6 +2657,13 @@ const handleTokenedRequest = async (
       return;
     }
     if (method === 'GET') {
+      if (requestPath === '/api/unwritten') {
+        sendJson(response, 200, {
+          operations:
+            pressedOperationsByServerOptions.get(options)?.list() ?? [],
+        });
+        return;
+      }
       if (requestPath === IMAGE_PROXY_REQUEST_PATH) {
         await handleImageProxy(options, request, response, searchParams);
         return;
@@ -2593,6 +2729,17 @@ const handleTokenedRequest = async (
         sendJson(response, 400, { error: 'invalid JSON body' });
         return;
       }
+      if (requestPath === CONSOLE_STATUS_CHANGE_PATH) {
+        const urls = parseStatusChangeUrls(parsedBody);
+        if (urls === null) {
+          sendJson(response, 400, { error: 'invalid status change body' });
+          return;
+        }
+        sendJson(response, 202, { accepted: urls.length });
+        if (options.statusChangeProcessor !== undefined)
+          void options.statusChangeProcessor.submit(urls, 'api');
+        return;
+      }
       const actionId = actionIdOfRequestBody(parsedBody);
       const receipt =
         actionId === null
@@ -2610,6 +2757,7 @@ const handleTokenedRequest = async (
           requestPath,
           parsedBody,
           receipt,
+          pressedOperationsByServerOptions.get(options),
         );
         if (operationResult === null) {
           sendNotFound(response);
@@ -2641,6 +2789,29 @@ const handleTokenedRequest = async (
   if (method === 'GET') {
     const consoleSyncSegments = requestPath.split('/').filter(Boolean);
     if (
+      consoleSyncSegments.length === 4 &&
+      consoleSyncSegments[0] === 'projects' &&
+      consoleSyncSegments[2] === 'lists' &&
+      consoleSyncSegments[3] === 'stream'
+    ) {
+      const syncService = options.consoleSyncService;
+      if (options.consoleDataOutputDir === null || syncService === undefined) {
+        sendJson(response, 500, { error: 'Console sync is unavailable' });
+        return;
+      }
+      const sinceParameter = searchParams.get('since');
+      const since = sinceParameter === null ? null : Number(sinceParameter);
+      openConsoleListStream({
+        response,
+        pjcode: consoleSyncSegments[1],
+        since,
+        dataDirectory: options.consoleDataOutputDir,
+        syncService,
+        browserKey: `${request.socket.remoteAddress ?? ''}\u0000${String(request.headers['user-agent'] ?? '')}`,
+      });
+      return;
+    }
+    if (
       consoleSyncSegments.length === 3 &&
       consoleSyncSegments[0] === 'projects' &&
       (consoleSyncSegments[2] === 'lists' ||
@@ -2653,6 +2824,7 @@ const handleTokenedRequest = async (
         return;
       }
       const pjcode = consoleSyncSegments[1];
+      options.recordConsoleListRequest?.(pjcode);
       const sinceParameter = searchParams.get('since');
       const since = sinceParameter === null ? null : Number(sinceParameter);
       try {
@@ -3382,12 +3554,33 @@ export const createWebServer = (
     http.createServer(createRequestHandler(options, false)),
     { consoleSyncService },
   );
+  if (syncStateParent !== null) {
+    const pressed = createPressedOperationRuntime(
+      syncStateParent,
+      (requestPath, body) =>
+        dispatchPressedOperationReplay(options, requestPath, body),
+    );
+    pressedOperationsByServerOptions.set(options, pressed);
+    if (options.issueRepository != null) {
+      const pressedOperationTimer = setInterval(() => {
+        void pressed.resend().catch((error: unknown) => {
+          console.error(
+            '[console-pressed-operation-queue] resend failed:',
+            error,
+          );
+        });
+      }, options.pressedOperationResendIntervalMs ?? 30_000);
+      pressedOperationTimer.unref();
+      server.once('close', () => clearInterval(pressedOperationTimer));
+    }
+  }
   webServerResources.set(server, {
     httpsServer: null,
     renewalTimer: null,
     stopConsoleTimeTrackingSelectionSync: null,
     stopConsoleStatusLabelSync: null,
     stopConsoleListItemUpdateSync: null,
+    stopConsoleStatusWatch: null,
     consoleSyncService: options.consoleSyncService,
     consoleWebPushTimer: null,
   });
@@ -3405,6 +3598,7 @@ type WebServerResources = {
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
   stopConsoleStatusLabelSync: (() => void) | null;
   stopConsoleListItemUpdateSync: (() => void) | null;
+  stopConsoleStatusWatch: (() => void) | null;
   consoleSyncService: ConsoleSyncService;
   consoleWebPushTimer: NodeJS.Timeout | null;
 };
@@ -3558,7 +3752,7 @@ export const logConsoleWarmUpFailure = (error: unknown): void => {
   console.error('Console issue cache warm-up failed:', message);
 };
 
-const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 60_000;
+const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 120_000;
 const CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS = 10_000;
 
 const safeStatusLabelSyncMessage = (value: unknown): string => {
@@ -3583,13 +3777,25 @@ const startConsoleStatusLabelSyncForWebServer = (
   if (context === null) {
     return () => undefined;
   }
+  const writeConsoleListsFromRead =
+    options.writesConsoleListsFromStatusSync !== false &&
+    options.consoleDataOutputDir !== null &&
+    options.dashboardProjectConfigDirectory !== undefined
+      ? createConsoleListsSyncWriter({
+          consoleDataOutputDir: options.consoleDataOutputDir,
+          projectConfigDirectory: options.dashboardProjectConfigDirectory,
+        })
+      : undefined;
   return startConsoleStatusLabelSyncForProjects({
     intervalMs: CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS,
     listPjcodes: () =>
       options.dashboardProjectNames.filter(
         (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
       ),
-    context,
+    context:
+      writeConsoleListsFromRead === undefined
+        ? context
+        : { ...context, writeConsoleListsFromRead },
     onError: (target, error) => {
       const targetLabel = target === '' ? '' : ` for project ${target}`;
       console.error(
@@ -3636,8 +3842,39 @@ const startConsoleListItemUpdateSyncForWebServer = (
 };
 
 export const startWebServer = async (
-  options: StartWebServerOptions,
+  startOptions: StartWebServerOptions,
 ): Promise<http.Server> => {
+  let stopConsoleStatusWatch: (() => void) | null = null;
+  let statusChangeProcessor = startOptions.statusChangeProcessor;
+  const recentListRequests = new Map<string, number>();
+  if (startOptions.consoleDataOutputDir !== null) {
+    const statusChangeCacheResolver =
+      startOptions.projectIssuesCacheRepositoryResolver ??
+      ((pjcode: string) =>
+        startOptions.projectIssuesCacheRepository ??
+        new ProjectIssuesCacheRepository(
+          new LocalStorageCacheRepository(
+            new LocalStorageRepository(),
+            projectCacheDirectory(pjcode),
+          ),
+        ));
+    const wiring = createConsoleStatusChangeWiring({
+      ...startOptions,
+      consoleDataOutputDir: startOptions.consoleDataOutputDir,
+      projectIssuesCacheRepositoryResolver: statusChangeCacheResolver,
+      hasOpenListStream: (pjcode) =>
+        (startOptions.hasOpenListStream ?? hasOpenListStream)(pjcode) ||
+        Date.now() - (recentListRequests.get(pjcode) ?? -Infinity) < 60_000,
+    });
+    if (statusChangeProcessor === undefined)
+      statusChangeProcessor = wiring.processor;
+    stopConsoleStatusWatch = wiring.startWatch();
+  }
+  const options: StartWebServerOptions = Object.assign(startOptions, {
+    statusChangeProcessor,
+    recordConsoleListRequest: (pjcode: string) =>
+      recentListRequests.set(pjcode, Date.now()),
+  });
   const listenHost =
     options.listenHost ??
     (process.env.TDPM_CONSOLE_LISTEN_HOST?.trim() || undefined);
@@ -3777,6 +4014,7 @@ export const startWebServer = async (
     stopConsoleTimeTrackingSelectionSync,
     stopConsoleStatusLabelSync,
     stopConsoleListItemUpdateSync,
+    stopConsoleStatusWatch,
     consoleSyncService: server.consoleSyncService,
     consoleWebPushTimer,
   });
@@ -3795,6 +4033,7 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
   resources?.stopConsoleTimeTrackingSelectionSync?.();
   resources?.stopConsoleStatusLabelSync?.();
   resources?.stopConsoleListItemUpdateSync?.();
+  resources?.stopConsoleStatusWatch?.();
   const closeServer = (target: http.Server | https.Server): Promise<void> =>
     new Promise((resolve, reject) => {
       target.close((error) => (error ? reject(error) : resolve()));

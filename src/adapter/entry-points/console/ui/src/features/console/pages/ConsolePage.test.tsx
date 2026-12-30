@@ -6878,7 +6878,7 @@ describe('ConsolePage auto-advance tab', () => {
     installFetch();
   });
 
-  it('auto-advances to the next non-empty tab on the right after the active tab is driven to zero', async () => {
+  it('auto-advances from Todo by human to Awaiting Owner after the active tab is driven to zero', async () => {
     window.history.replaceState({}, '', '/projects/acme/todo-by-human?k=token');
     jest.useFakeTimers({
       doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],

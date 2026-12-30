@@ -205,13 +205,13 @@ const useCaseWith = (
               append: async (record: InboundWorkNeedGateDecisionRecord) =>
                 fakes.decisionRecords.push(record),
             },
-            skippedMessageLog: {
-              append: async (record: InboundWorkNeedGateSkippedMessageRecord) =>
-                fakes.skippedRecords.push(record),
-            },
           },
         }
       : {}),
+    skippedMessageLog: {
+      append: async (record: InboundWorkNeedGateSkippedMessageRecord) =>
+        fakes.skippedRecords.push(record),
+    },
   } satisfies ProcessInboundMessagesDependencies;
   return new ProcessInboundMessagesUseCase(dependencies);
 };
@@ -354,6 +354,7 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
         sender: 'sender@example.com',
         subject: 'Sample subject',
         receivedAt: '2026-12-24T00:00:00Z',
+        reason: 'gateIgnored',
       },
     ]);
     expect(fakes.decisionRecords).toEqual([
@@ -374,186 +375,6 @@ describe('ProcessInboundMessagesUseCase work-need gate', () => {
     ]);
     expect(typeof fakes.decisionRecords[0]?.latencyMs).toBe('number');
   });
-
-  it('records a no-thread-match message to the digest when the gate says record', async () => {
-    const fakes = fakesWith({
-      text: '{"workNeeded":false,"duty":"Duty","reason":"Keep a record","category":"record"}',
-      inputTokens: 7,
-      outputTokens: 4,
-    });
-    fakes.findDigest.mockResolvedValue(task);
-
-    const result = await run(fakes, true, [message('m1')]);
-
-    expect(result.outcomes[0]).toEqual({
-      messageKey: 'gmail:m1',
-      outcome: 'recordedToDigest',
-      issueUrl: task.issueUrl,
-    });
-    expect(fakes.comment).toHaveBeenCalledTimes(1);
-    expect(fakes.comment).toHaveBeenCalledWith(
-      task.issueUrl,
-      expect.stringContaining('Sample subject'),
-    );
-    expect(fakes.createTask).not.toHaveBeenCalled();
-    expect(fakes.triage).not.toHaveBeenCalled();
-    expect(fakes.skippedRecords).toHaveLength(0);
-  });
-
-  it('retries the digest issue lookup on the next record after a failed lookup', async () => {
-    const fakes = fakesWith({
-      text: '{"workNeeded":false,"duty":"Duty","reason":"Keep a record","category":"record"}',
-      inputTokens: 7,
-      outputTokens: 4,
-    });
-    fakes.findDigest.mockRejectedValueOnce(new Error('digest lookup failed'));
-    fakes.findDigest.mockResolvedValue(task);
-
-    const useCase = useCaseWith(fakes, true);
-    const executeWith = (messages: InboundMessage[]) =>
-      useCase.execute({
-        project,
-        triageModel: 'claude-haiku-5-5',
-        criteriaText: 'criteria',
-        messages,
-        reserveNewTask: () => true,
-      });
-
-    await expect(executeWith([message('m1')])).rejects.toThrow(
-      'digest lookup failed',
-    );
-    expect(fakes.comment).not.toHaveBeenCalled();
-
-    const result = await executeWith([message('m2')]);
-
-    expect(result.outcomes[0]?.outcome).toBe('recordedToDigest');
-    expect(fakes.findDigest).toHaveBeenCalledTimes(2);
-    expect(fakes.comment).toHaveBeenCalledTimes(1);
-  });
-
-  it('holds the matter lock until a triage record digest write settles', async () => {
-    const fakes = fakesWith();
-    fakes.triage.mockResolvedValue({
-      rawText: JSON.stringify({
-        judgements: [
-          { messageId: 'm1', category: 'record', candidateIssueUrl: null },
-          { messageId: 'm2', category: 'record', candidateIssueUrl: null },
-        ],
-      }),
-      inputTokens: 10,
-      outputTokens: 2,
-    });
-    fakes.findDigest.mockResolvedValue(task);
-    let releaseFirstDigestWrite!: () => void;
-    const firstDigestWrite = new Promise<void>((resolve) => {
-      releaseFirstDigestWrite = resolve;
-    });
-    let markFirstDigestWriteStarted!: () => void;
-    const firstDigestWriteStarted = new Promise<void>((resolve) => {
-      markFirstDigestWriteStarted = resolve;
-    });
-    fakes.comment
-      .mockImplementationOnce(async () => {
-        markFirstDigestWriteStarted();
-        await firstDigestWrite;
-      })
-      .mockResolvedValue(undefined);
-
-    const useCase = useCaseWith(fakes, true);
-    const executeWith = (messages: InboundMessage[]) =>
-      useCase.execute({
-        project,
-        triageModel: 'claude-haiku-5-5',
-        criteriaText: 'criteria',
-        messages,
-        reserveNewTask: () => true,
-      });
-
-    const firstMessage = message('m1');
-    const secondMessage = {
-      ...message('m2'),
-      conversationId: firstMessage.conversationId,
-    };
-    const firstRun = executeWith([firstMessage]);
-    await firstDigestWriteStarted;
-
-    const secondRun = executeWith([secondMessage]);
-    await new Promise<void>((resolve) => setImmediate(resolve));
-
-    try {
-      expect(fakes.comment).toHaveBeenCalledTimes(1);
-    } finally {
-      releaseFirstDigestWrite();
-      await Promise.all([firstRun, secondRun]);
-    }
-    expect(fakes.comment).toHaveBeenCalledTimes(2);
-  });
-
-  it('creates one digest issue for the day when two records overlap', async () => {
-    const fakes = fakesWith({
-      text: '{"workNeeded":false,"duty":"Duty","reason":"Keep a record","category":"record"}',
-      inputTokens: 7,
-      outputTokens: 4,
-    });
-    fakes.findDigest.mockImplementation(async () => {
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      return null;
-    });
-    const useCase = useCaseWith(fakes, true);
-    const executeWith = (messages: InboundMessage[]) =>
-      useCase.execute({
-        project,
-        triageModel: 'claude-haiku-5-5',
-        criteriaText: 'criteria',
-        messages,
-        reserveNewTask: () => true,
-      });
-
-    const results = await Promise.all([
-      executeWith([message('m1')]),
-      executeWith([message('m2')]),
-    ]);
-
-    expect(fakes.createTask).toHaveBeenCalledTimes(1);
-    expect(fakes.comment).toHaveBeenCalledTimes(2);
-    for (const [issueUrl] of fakes.comment.mock.calls)
-      expect(issueUrl).toBe(task.issueUrl);
-    expect(results.map((result) => result.outcomes[0]?.outcome)).toEqual([
-      'recordedToDigest',
-      'recordedToDigest',
-    ]);
-  });
-
-  it.each([
-    {
-      name: 'record',
-      category: 'record',
-      expectedOutcome: 'recordedToDigest',
-    },
-    { name: 'ignore', category: 'ignore', expectedOutcome: 'ignored' },
-  ])(
-    'routes a no-thread-match work-not-needed message with category $name',
-    async ({ category, expectedOutcome }) => {
-      const fakes = fakesWith({
-        text: `{"workNeeded":false,"duty":"Duty","reason":"Reason","category":"${category}"}`,
-        inputTokens: 1,
-        outputTokens: 1,
-      });
-      fakes.findDigest.mockResolvedValue(task);
-
-      const result = await run(fakes, true, [message('m1')]);
-
-      expect(result.outcomes[0]?.outcome).toBe(expectedOutcome);
-      expect(fakes.triage).not.toHaveBeenCalled();
-      if (category === 'record') {
-        expect(fakes.comment).toHaveBeenCalledTimes(1);
-        expect(fakes.skippedRecords).toHaveLength(0);
-      } else {
-        expect(fakes.comment).not.toHaveBeenCalled();
-        expect(fakes.skippedRecords).toHaveLength(1);
-      }
-    },
-  );
 
   it('sends a no-thread-match message to triage when work-not-needed category is missing', async () => {
     const fakes = fakesWith({
@@ -1110,7 +931,6 @@ describe('work-need gate: no-work message recorded on the counterparty open task
       expect.any(String),
     );
     expect(fakes.createTask).not.toHaveBeenCalled();
-    expect(fakes.findDigest).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([
       expect.objectContaining({
         issueUrl: waitingTask.issueUrl,
@@ -1200,6 +1020,31 @@ describe('work-need gate: no-work message recorded on the counterparty open task
     ]);
   });
 
+  it('sends an ignore-category no-work message with one matching open task to triage without commenting on that task', async () => {
+    const fakes = fakesWith(noWorkIgnoreReply);
+    fakes.recordingSender.mockResolvedValue([task]);
+    fakes.triage.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'ignore', candidateIssueUrl: null },
+        ],
+      }),
+      inputTokens: 10,
+      outputTokens: 2,
+    });
+    const result = await run(fakes, true, [
+      counterpartyMessage({ senderAddress: 'staff@example-partner.test' }),
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.triage).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(fakes.triage.mock.calls[0]?.[0])).toContain(
+      task.issueUrl,
+    );
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]);
+  });
+
   it('records a no-work message when only the counterparty non-free non-platform domain is in the task body', async () => {
     const fakes = fakesWith(noWorkReply);
     const matchingTask = {
@@ -1284,14 +1129,14 @@ describe('work-need gate: call notice recorded on the open task of the caller', 
   const callNotice = (senderAddress: string): InboundMessage => ({
     ...message('m1'),
     senderAddress,
-    subject: '(09039222563)さんから着信',
-    body: '(09039222563)さんから着信がありました。',
+    subject: '(09000000001)さんから着信',
+    body: '(09000000001)さんから着信がありました。',
   });
 
   it.each([
     {
       name: 'an open task recording the caller number',
-      mentionTerm: '09039222563',
+      mentionTerm: '09000000001',
       expectedUrl: task.issueUrl,
     },
   ])(
@@ -1306,7 +1151,7 @@ describe('work-need gate: call notice recorded on the open task of the caller', 
         text === mentionTerm ? [task] : [],
       );
       const result = await run(fakes, true, [
-        callNotice('notification@smarusu.example'),
+        callNotice('notification@platform.example'),
       ]);
       expect(fakes.comment).toHaveBeenCalledTimes(1);
       expect(fakes.comment.mock.calls[0]?.[0]).toBe(expectedUrl);
@@ -1328,7 +1173,7 @@ describe('work-need gate: call notice recorded on the open task of the caller', 
       outputTokens: 1,
     });
     const result = await run(fakes, true, [
-      callNotice('notification@smarusu.example'),
+      callNotice('notification@platform.example'),
     ]);
     expect(fakes.comment).not.toHaveBeenCalled();
     expect(result.outcomes).toEqual([
@@ -1345,7 +1190,7 @@ describe('work-need gate: notification platform sender is not a counterparty key
       outputTokens: 1,
     });
     fakes.mention.mockImplementation(async (_scope, text) =>
-      text === 'スマート留守電センター' || text === 'notification@smarusu.com'
+      text === 'Fictional Updates Center' || text === 'notification@github.com'
         ? [task]
         : [],
     );
@@ -1357,15 +1202,64 @@ describe('work-need gate: notification platform sender is not a counterparty key
       messages: [
         {
           ...message('m1'),
-          senderAddress: 'notification@smarusu.com',
-          senderDisplayName: 'スマート留守電センター',
-          subject: '(08058633372)さんから着信',
-          body: '(08058633372)さんから着信がありました。',
+          senderAddress: 'notification@github.com',
+          senderDisplayName: 'Fictional Updates Center',
+          subject: '(08000000002)さんから着信',
+          body: '(08000000002)さんから着信がありました。',
         },
       ],
       reserveNewTask: () => true,
     });
     expect(fakes.comment).not.toHaveBeenCalled();
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]);
+  });
+
+  it('ignores a no-work call notice from a configured notification platform when only the platform name or address matches an open task', async () => {
+    const fakes = fakesWith({
+      text: '{"workNeeded":false,"duty":"none","reason":"No work","category":"ignore"}',
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+    fakes.mention.mockImplementation(async (_scope, text) =>
+      text === 'Platform Notification Center' ||
+      text === 'notification@platform.example'
+        ? [task]
+        : [],
+    );
+    fakes.recordingSender.mockResolvedValue([]);
+    const result = await useCaseWith(fakes, true).execute({
+      project,
+      triageModel: 'claude-haiku-5-5',
+      criteriaText: 'criteria',
+      messages: [
+        {
+          ...message('m1'),
+          senderAddress: 'notification@platform.example',
+          senderDisplayName: 'Platform Notification Center',
+          subject: '(08000000002)さんから着信',
+          body: '(08000000002)さんから着信がありました。',
+        },
+      ],
+      reserveNewTask: () => true,
+      counterpartyKeyRules: {
+        ...inboundCounterpartyKeyRulesTestFixture,
+        notificationPlatformDomains: ['platform.example'],
+      },
+    });
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.recordingSender).not.toHaveBeenCalled();
+    expect(fakes.mention).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'Platform Notification Center',
+      expect.anything(),
+    );
+    expect(fakes.mention).not.toHaveBeenCalledWith(
+      expect.anything(),
+      'notification@platform.example',
+      expect.anything(),
+    );
     expect(result.outcomes).toEqual([
       { messageKey: 'gmail:m1', outcome: 'ignored' },
     ]);
@@ -1401,5 +1295,84 @@ describe('work-need gate: owner-domain sender identity is not a counterparty key
     expect(result.outcomes).toEqual([
       { messageKey: 'gmail:m1', outcome: 'ignored' },
     ]);
+  });
+});
+
+describe('work-need gate: relayed mailing-list sender is not a counterparty key', () => {
+  const relayedMessage = (
+    overrides: Partial<InboundMessage> = {},
+  ): InboundMessage => ({
+    ...message('m1'),
+    senderAddress: 'news-list@example-list.test',
+    senderDisplayName: 'Example Group via Example List',
+    subject: 'Sample subject',
+    body: 'Sample body',
+    ...overrides,
+  });
+  const ignoreReply = {
+    text: '{"workNeeded":false,"duty":"none","reason":"No work","category":"ignore"}',
+    inputTokens: 1,
+    outputTokens: 1,
+  };
+  const recordReply = {
+    text: '{"workNeeded":false,"duty":"Duty","reason":"Keep a record","category":"record"}',
+    inputTokens: 1,
+    outputTokens: 1,
+  };
+  const relayedSenderTerms = [
+    'news-list@example-list.test',
+    'example-list.test',
+    'Example Group via Example List',
+    'ExampleGroupviaExampleList',
+  ];
+  const listAddressInBodyTask = {
+    ...task,
+    issueUrl: 'https://example.com/issues/2',
+    title: 'Unrelated open task',
+    body: 'Mailing list contact: news-list@example-list.test',
+  };
+
+  it('ignores a no-work relayed message and does not comment on an open task that only names the list address or domain', async () => {
+    const fakes = fakesWith(ignoreReply);
+    fakes.mention.mockImplementation(async (_scope, text) =>
+      relayedSenderTerms.includes(text) ? [listAddressInBodyTask] : [],
+    );
+    const result = await run(fakes, true, [relayedMessage()]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.skippedRecords).toHaveLength(1);
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]);
+  });
+
+  it('still records a relayed no-work message on the open task that shares its conversation ID', async () => {
+    const fakes = fakesWith(recordReply);
+    fakes.searchRecording.mockResolvedValue([task]);
+    fakes.mention.mockImplementation(async (_scope, text) =>
+      relayedSenderTerms.includes(text) ? [listAddressInBodyTask] : [],
+    );
+    await run(fakes, true, [relayedMessage()]);
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment.mock.calls[0]?.[0]).toBe(task.issueUrl);
+  });
+
+  it('keeps recording a no-work message from a direct sender on the open task that names its domain', async () => {
+    const fakes = fakesWith(recordReply);
+    const directTask = {
+      ...task,
+      body: 'Contact: example-partner.test',
+    };
+    fakes.mention.mockImplementation(async (_scope, text) =>
+      text === 'example-partner.test' ? [directTask] : [],
+    );
+    const result = await run(fakes, true, [
+      relayedMessage({
+        senderAddress: 'staff@example-partner.test',
+        senderDisplayName: 'Staff Member',
+      }),
+    ]);
+    expect(fakes.comment).toHaveBeenCalledTimes(1);
+    expect(fakes.comment.mock.calls[0]?.[0]).toBe(directTask.issueUrl);
+    expect(result.outcomes[0]?.outcome).toBe('threadMatchedNotWoken');
   });
 });

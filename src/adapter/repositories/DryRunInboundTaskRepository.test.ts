@@ -5,6 +5,7 @@ describe('DryRunInboundTaskRepository', () => {
     const rules = {
       serviceDomains: ['service-a.example'],
       portalRelayDomains: ['portal-relay.example'],
+      notificationPlatformDomains: [],
       dealNumberSubjectPatterns: [/^Deal No\. (\d+)$/],
       dealNumberTextPattern: null,
       dealCodePattern: null,

@@ -14,6 +14,7 @@ const createPrefetchId = (): string =>
 export const fetchConsolePrefetch = (
   url: string,
   signal?: AbortSignal,
+  headers?: Record<string, string>,
 ): Promise<Response> => {
   const id = createPrefetchId();
   const abort = (): void => {
@@ -27,6 +28,6 @@ export const fetchConsolePrefetch = (
   return fetch(url, {
     credentials: 'same-origin',
     signal,
-    headers: { [CONSOLE_PREFETCH_ID_HEADER]: id },
+    headers: { ...headers, [CONSOLE_PREFETCH_ID_HEADER]: id },
   });
 };

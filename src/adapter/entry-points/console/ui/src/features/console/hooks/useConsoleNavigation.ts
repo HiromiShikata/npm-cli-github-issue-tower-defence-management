@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isConsoleOwnerActedOnTab } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 import {
   LAST_OPENED_PROJECT_PATH_STORAGE_KEY,
   readConsoleStartUrlValueWhileOffline,
@@ -50,6 +51,7 @@ export const useConsoleNavigation = (
   counts: Record<ConsoleTabName, number>,
   loadedTabs: Set<ConsoleTabName> = new Set(),
   snapshotCounts?: Record<ConsoleTabName, number>,
+  timerMode = false,
 ): ConsoleNavigation => {
   const readState = useCallback((): {
     activeTab: ConsoleTabName;
@@ -136,6 +138,38 @@ export const useConsoleNavigation = (
       if (!loadedTabs.has(requestedTab)) {
         return;
       }
+      if (!timerMode) {
+        setState((current) =>
+          current.activeTab === requestedTab
+            ? current
+            : { ...current, activeTab: requestedTab },
+        );
+        return;
+      }
+      const firstNonEmptyOwnerActedTab = CONSOLE_TABS.find(
+        (tab) => isConsoleOwnerActedOnTab(tab.name) && counts[tab.name] > 0,
+      );
+      if (firstNonEmptyOwnerActedTab !== undefined) {
+        if (pjcodeRef.current !== null) {
+          window.history.replaceState(
+            {},
+            '',
+            `/projects/${pjcodeRef.current}/${firstNonEmptyOwnerActedTab.name}${window.location.search}`,
+          );
+        }
+        setState((current) =>
+          current.activeTab === firstNonEmptyOwnerActedTab.name
+            ? current
+            : { ...current, activeTab: firstNonEmptyOwnerActedTab.name },
+        );
+        return;
+      }
+      setState((current) =>
+        current.activeTab === requestedTab
+          ? current
+          : { ...current, activeTab: requestedTab },
+      );
+      return;
     }
     const fallbackTab = resolveDefaultActiveTab(counts);
     if (hasData && pjcodeRef.current !== null) {
@@ -149,7 +183,7 @@ export const useConsoleNavigation = (
         ? current
         : { ...current, activeTab: fallbackTab },
     );
-  }, [counts, loadedTabs, snapshotCounts]);
+  }, [counts, loadedTabs, snapshotCounts, timerMode]);
 
   const tabHref = useCallback(
     (tab: ConsoleTabName): string =>

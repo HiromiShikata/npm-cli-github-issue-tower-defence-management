@@ -5,6 +5,7 @@ import { google } from 'googleapis';
 import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
+import type { PersonToUsJudgement } from '../../../domain/services/inboundMessage/inboundStatusWakeTrigger';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
@@ -76,12 +77,15 @@ import {
   createServeIngestRecorder,
   cycleSnapshotOf,
   inboundReadTokenSourceOf,
+  inboundStatusWakeUseCaseOf,
+  askWrittenByPersonFnOf,
   issueStatusRepositoryOf,
   nextActionRepositoryOf,
   projectOf,
   readInboundOperationsConfig,
   threadAnswerRepositoryOf,
 } from './inboundOperations';
+import { createConsoleStatusChangeNotifier } from '../../repositories/HttpConsoleStatusChangeNotifier';
 import type { InboundIssueStatusRepository } from '../../../domain/usecases/adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundNextActionRepository } from '../../../domain/usecases/adapter-interfaces/InboundNextActionRepository';
 import type { InboundThreadAnswerRepository } from '../../../domain/usecases/adapter-interfaces/InboundThreadAnswerRepository';
@@ -124,6 +128,15 @@ type ServeAdapters = {
     beginCycle(): void;
     endCycle(): void;
   };
+  inboundStatusWake?: {
+    run(params: {
+      issueUrl: string;
+      message: InboundMessage;
+      personToUs: PersonToUsJudgement;
+      commentedAt: Date;
+    }): Promise<unknown>;
+    retryPending(): Promise<void>;
+  };
 };
 export type ServeInboundMessageAdapterFactory = (input: {
   config: InboundServeConfig;
@@ -133,6 +146,9 @@ export type ServeInboundMessageAdapterFactory = (input: {
   runner: LocalCommandRunner;
   tokenConfigFilePath?: string;
   tokenListJsonPath: string | null;
+  askWrittenByPerson?: (
+    message: InboundMessage,
+  ) => Promise<PersonToUsJudgement>;
 }) => Promise<ServeAdapters>;
 const retryableMessageOutcomeNames: ReadonlyArray<
   InboundMessageOutcome['outcome']
@@ -251,6 +267,7 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   runner,
   tokenConfigFilePath,
   tokenListJsonPath,
+  askWrittenByPerson,
 }) => {
   const operationsConfig = readInboundOperationsConfig(configFilePath);
   const readTokenSource = inboundReadTokenSourceOf({
@@ -276,7 +293,16 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   const projectUrl = projectOf(operationsConfig, projectCode).operations
     .projectUrl;
   const cycleSnapshot = cycleSnapshotOf(projectUrl, readTokenSource);
+  const inboundStatusWake = inboundStatusWakeUseCaseOf({
+    projectUrl,
+    readTokenSource,
+    ownerSenderIds: operationsConfig.ownerSenderIds ?? [],
+    ownMailboxDomains: [config.gmail.mailboxAddress.split('@').at(-1) ?? ''],
+    stateDirectoryPath: operationsConfig.operations.stateDirectoryPath,
+    askWrittenByPerson,
+  });
   return {
+    inboundStatusWake,
     pushSubscription: new GooglePubSubInboundPushSubscription(
       google.pubsub({ version: 'v1', auth: pubsubAuth }),
       pubsubAuth,
@@ -322,7 +348,11 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
         'inbound-stage-timing.jsonl',
       ),
     ),
-    issueStatusRepository: issueStatusRepositoryOf(projectUrl, readTokenSource),
+    issueStatusRepository: issueStatusRepositoryOf(
+      projectUrl,
+      readTokenSource,
+      createConsoleStatusChangeNotifier(loadConfigFile(configFilePath)),
+    ),
     nextActionRepository: nextActionRepositoryOf(projectUrl, readTokenSource),
     threadAnswerRepository: threadAnswerRepositoryOf(
       operationsConfig.operations.stateDirectoryPath,
@@ -393,11 +423,21 @@ export const serveInboundMessageIngest = async (
     runner,
     tokenConfigFilePath: options.tokenConfigFilePath,
     tokenListJsonPath,
+    askWrittenByPerson: askWrittenByPersonFnOf({
+      ingest,
+      projectCode: options.projectCode,
+      runner,
+      tokenListJsonPath,
+    }),
   });
   const stateRepository = options.dryRun
     ? dryServeStateRepository(adapters.clock)
     : adapters.stateRepository;
   const processUseCase = new ProcessInboundMessagesUseCase({
+    inboundStatusWake: options.dryRun ? undefined : adapters.inboundStatusWake,
+    skippedMessageLog: options.dryRun
+      ? new NoOpInboundWorkNeedGateSkippedMessageLog()
+      : new NodeFileInboundWorkNeedGateSkippedMessageLog(ingest.stateFilePath),
     counterpartyKeyRules: ingest.counterpartyKeyRules,
     triageRepository: adapters.triageRepository,
     ownMailboxDomains: [config.gmail.mailboxAddress.split('@').at(-1) ?? ''],
@@ -417,11 +457,6 @@ export const serveInboundMessageIngest = async (
             decisionLog: options.dryRun
               ? new NoOpInboundWorkNeedGateDecisionLog()
               : new NodeFileInboundWorkNeedGateDecisionLog(
-                  ingest.stateFilePath,
-                ),
-            skippedMessageLog: options.dryRun
-              ? new NoOpInboundWorkNeedGateSkippedMessageLog()
-              : new NodeFileInboundWorkNeedGateSkippedMessageLog(
                   ingest.stateFilePath,
                 ),
           },
@@ -781,6 +816,15 @@ export const serveInboundMessageIngest = async (
   interval('Chat subscription renewal', 10, null, () =>
     serve.ensureChatSubscription(),
   );
+  if (adapters.inboundStatusWake !== undefined) {
+    const statusWake = adapters.inboundStatusWake;
+    interval(
+      'Pending Awaiting Workspace move retry',
+      INBOUND_STATUS_WAKE_RETRY_INTERVAL_MINUTES,
+      null,
+      createNonOverlappingRun(() => statusWake.retryPending()),
+    );
+  }
   if (config.calendarDecline !== undefined)
     interval(
       'Calendar decline poll',
@@ -798,6 +842,7 @@ export const serveInboundMessageIngest = async (
   }
 };
 const PULL_RETRY_MILLISECONDS = 5000;
+const INBOUND_STATUS_WAKE_RETRY_INTERVAL_MINUTES = 0.5;
 const CAP_EXPIRY_MARGIN_MILLISECONDS = 1000;
 const MAX_IN_FLIGHT_SOURCE_BATCHES = 2;
 const NEW_TASK_CAP_RETRY_MILLISECONDS = 60000;

@@ -28,10 +28,13 @@ import {
   formatConsoleOfflineSubmitLabel,
   resolveConsoleOfflineSubmitBarState,
 } from '../components/operations/ConsoleOfflineSubmitBar';
+import { ConsoleUnwrittenOperationsBar } from '../components/operations/ConsoleUnwrittenOperationsBar';
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
+  loadUnsettledConsoleActions,
   setAttachmentTaskDeliverer,
   subscribeConsoleActionDelivered,
+  subscribeConsoleActionQueueChanged,
   subscribeConsolePersistedSubmitFailure,
   updatePersistedRequestBody,
   whenConsoleActionQueueHydrated,
@@ -79,6 +82,7 @@ import {
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';
 import { useConsoleTimerFirstItemAutoOpen } from '../hooks/useConsoleTimerFirstItemAutoOpen';
 import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
+import { useConsoleUnwrittenOperations } from '../hooks/useConsoleUnwrittenOperations';
 import { useConsoleVersionPreference } from '../hooks/useConsoleVersionPreference';
 import {
   AttachmentFilesMissingError,
@@ -873,6 +877,7 @@ const resolveStoryStatusSelectionFromLocation = (): string[] | null => {
 type IssueCreateSourceDialog = 'header' | 'fleet' | 'comment';
 
 export const ConsolePage = () => {
+  const unwrittenOperations = useConsoleUnwrittenOperations();
   const pjcode = useConsolePjcode();
   const { selectedVersion, selectVersion } = useConsoleVersionPreference();
   const pjcodeRef = useRef(pjcode);
@@ -887,6 +892,7 @@ export const ConsolePage = () => {
     error,
     lastRefreshedAt,
     refreshSingleTab,
+    streamPatchSeq,
   } = useConsoleTabData(pjcode);
   const {
     timerMode,
@@ -914,6 +920,12 @@ export const ConsolePage = () => {
     error: projectListError,
     refetch: refetchProjectList,
   } = useConsoleProjectList(timerMode, !isAllTabsSettled);
+  const refreshedStreamPatchSeqRef = useRef(0);
+  useEffect(() => {
+    if (streamPatchSeq === refreshedStreamPatchSeqRef.current) return;
+    refreshedStreamPatchSeqRef.current = streamPatchSeq;
+    if (streamPatchSeq > 0) refetchProjectList();
+  }, [streamPatchSeq, refetchProjectList]);
   const handleOpenSettings = useCallback(() => {
     openSettings();
     if (
@@ -946,6 +958,31 @@ export const ConsolePage = () => {
     timerMode,
   );
   const overlayState = useConsoleOverlay(pjcode ?? OVERLAY_NAMESPACE_FALLBACK);
+  const selectedItemKeyRef = useRef<string | null>(null);
+  const commentDraftRestored = useCallback((itemKey: string) => {
+    if (itemKey === selectedItemKeyRef.current) {
+      setCommentDraftRevision((previous) => previous + 1);
+    }
+  }, []);
+  const restoreCommentDraft = useCallback(
+    (itemKey: string, body: string) => {
+      commentDrafts.current = restoreCommentDraftInStorage(itemKey, body);
+      commentDraftRestored(itemKey);
+    },
+    [commentDraftRestored],
+  );
+  const actionQueue = useConsoleActionQueue({
+    projectCode: pjcode,
+    restoreCommentDraft,
+  });
+  const [, setUnsettledConsoleActionsRevision] = useState(0);
+  useEffect(
+    () =>
+      subscribeConsoleActionQueueChanged(() => {
+        setUnsettledConsoleActionsRevision((revision) => revision + 1);
+      }),
+    [],
+  );
 
   const projectSettings = useConsoleProjectSettings(pjcodes);
   const awaitingOwnerListVisibilitySettings =
@@ -954,9 +991,27 @@ export const ConsolePage = () => {
     projectSettings.isOpen,
   );
 
+  const unsettledItemKeysSignature = JSON.stringify(
+    actionQueue.consoleActionQueueHydrated
+      ? [
+          ...loadUnsettledConsoleActions(),
+          ...actionQueue.consoleFailedSubmits.filter(
+            (submit) => submit.definitiveRefusal !== true,
+          ),
+        ].flatMap((submit) =>
+          submit.projectItemId === undefined ? [] : [submit.projectItemId],
+        )
+      : Object.keys(overlayState.overlay),
+  );
+
   const effectiveOverlay = useMemo(
-    () => computeEffectiveOverlay(overlayState.overlay, snapshots),
-    [overlayState.overlay, snapshots],
+    () =>
+      computeEffectiveOverlay(
+        overlayState.overlay,
+        snapshots,
+        new Set<string>(JSON.parse(unsettledItemKeysSignature)),
+      ),
+    [unsettledItemKeysSignature, overlayState.overlay, snapshots],
   );
 
   const counts = useMemo(() => {
@@ -1020,6 +1075,7 @@ export const ConsolePage = () => {
     counts,
     loadedTabs,
     snapshotCounts,
+    timerMode,
   );
   const { activeTab, selectedItemKey, openItem, closeItem } = navigation;
   const selectTab = useConsoleTabSelectHandler(navigation.selectTab);
@@ -1101,25 +1157,8 @@ export const ConsolePage = () => {
     },
     [selectedItemKey],
   );
-  const selectedItemKeyRef = useRef<string | null>(selectedItemKey);
   selectedItemKeyRef.current = selectedItemKey;
-  const commentDraftRestored = useCallback((itemKey: string) => {
-    if (itemKey === selectedItemKeyRef.current) {
-      setCommentDraftRevision((previous) => previous + 1);
-    }
-  }, []);
-  const restoreCommentDraft = useCallback(
-    (itemKey: string, body: string) => {
-      commentDrafts.current = restoreCommentDraftInStorage(itemKey, body);
-      commentDraftRestored(itemKey);
-    },
-    [commentDraftRestored],
-  );
 
-  const actionQueue = useConsoleActionQueue({
-    projectCode: pjcode,
-    restoreCommentDraft,
-  });
   const handleUploadFile = useCallback(
     async (item: ConsoleListItem, files: File | File[]): Promise<string> => {
       const selectedFiles = Array.isArray(files) ? files : [files];
@@ -1761,6 +1800,7 @@ export const ConsolePage = () => {
     agentFilteredPendingItems,
     selectedItemKey,
     navigation.openItem,
+    activeTab,
   );
 
   const navigationPosition: ConsoleNavigationPosition = {
@@ -1939,6 +1979,9 @@ export const ConsolePage = () => {
             : undefined,
         advance: () => {
           input.onAdvance?.();
+          if (committedNavigationPositionRef.current.pjcode !== pjcode) {
+            return;
+          }
           if (!input.skipAdvance && actionAdvances(input.kind, activeTab)) {
             const nextKey = advanceToNext(actedKey);
             if (dependedIssueSubmission !== null) {
@@ -2169,7 +2212,11 @@ export const ConsolePage = () => {
       pendingStoryWrites.reduce(
         (entries, pendingWrite) =>
           pendingWrite.write === null
-            ? pendingWrite.optimisticStory === undefined
+            ? pendingWrite.optimisticStory === undefined ||
+              entries.some(
+                (entry) =>
+                  entry.storyName === pendingWrite.optimisticStory?.storyName,
+              )
               ? entries
               : entries.concat(pendingWrite.optimisticStory)
             : applyConsoleStoryWrite(entries, pendingWrite.write),
@@ -3713,6 +3760,7 @@ export const ConsolePage = () => {
             : null
         }
       />
+      <ConsoleUnwrittenOperationsBar operations={unwrittenOperations} />
       {isFleetTaskCreateDialogOpen && (
         <IssueCreateModalDialog
           storyEntries={fleetDialogOptions.storyEntries}

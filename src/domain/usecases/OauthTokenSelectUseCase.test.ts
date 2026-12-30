@@ -1278,3 +1278,65 @@ describe('oauthTokenFillTargetSelect', () => {
     }
   });
 });
+
+describe('OauthTokenSelectUseCase seven-day rejection', () => {
+  const useCase = new OauthTokenSelectUseCase();
+
+  const candidateWithSevenDayRejection = (
+    name: string,
+    sevenDayRejected: boolean | undefined,
+    sevenDayReset: number,
+  ): OauthTokenCandidate => ({
+    ...candidate(name, snapshot({ sevenDayReset })),
+    ...(sevenDayRejected === undefined ? {} : { sevenDayRejected }),
+  });
+
+  it.each([
+    {
+      description:
+        'does not select a seven-day rejected token while another eligible token exists',
+      rejectedFlag: true,
+      expectedName: 'later',
+    },
+    {
+      description:
+        'selects the token again once its seven-day rejection is cleared',
+      rejectedFlag: false,
+      expectedName: 'soonest',
+    },
+    {
+      description:
+        'selects the token when its seven-day rejection flag is absent',
+      rejectedFlag: undefined,
+      expectedName: 'soonest',
+    },
+  ])('$description', ({ rejectedFlag, expectedName }) => {
+    const result = useCase.run(
+      [
+        candidateWithSevenDayRejection('soonest', rejectedFlag, NOW + 2 * DAY),
+        candidate('later', snapshot({ sevenDayReset: NOW + 6 * DAY })),
+      ],
+      NOW,
+      () => 0.5,
+    );
+
+    expect(result.selected?.name).toBe(expectedName);
+  });
+
+  it('selects nothing and marks each candidate ineligible when every token is seven-day rejected', () => {
+    const result = useCase.run(
+      [
+        candidateWithSevenDayRejection('first', true, NOW + 2 * DAY),
+        candidateWithSevenDayRejection('second', true, NOW + 6 * DAY),
+      ],
+      NOW,
+      () => 0.5,
+    );
+
+    expect(result.selected).toBeNull();
+    expect(result.metrics.map((metric) => metric.eligible)).toEqual([
+      false,
+      false,
+    ]);
+  });
+});

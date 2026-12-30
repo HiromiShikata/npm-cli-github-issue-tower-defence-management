@@ -1,3 +1,4 @@
+import { runWithoutRateLimitWait } from '../../../../../../repositories/issue/githubRateLimitWaitPolicy';
 import { ConsoleV2InvalidProjectCodeError } from '../repository/consoleV2ProjectStorePath';
 import type { ConsoleChangeLogReadResult } from '../../domain/consoleChangeLog';
 import type { ConsoleChangeLogReadChangesAfterResult } from '../../usecase/consoleChangeLogReadChangesAfter';
@@ -185,9 +186,9 @@ export const createConsoleV2HttpHandler =
         );
         if (operation === null) return consoleV2Error('invalidOperation', 400);
         try {
-          const result = await dependencies.operationApply(
-            projectRoute.projectCode,
-            operation,
+          const apply = dependencies.operationApply;
+          const result = await runWithoutRateLimitWait(() =>
+            apply(projectRoute.projectCode, operation),
           );
           if (result.kind === 'retryable') return consoleV2Json(503, result);
           if (result.kind === 'operationIdConflict')

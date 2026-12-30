@@ -51,6 +51,7 @@ export const useConsoleDetailPrefetch = (
   orderedPendingItems: ConsoleListItem[],
 ): void => {
   useEffect(() => {
+    sharedConsoleImagePrefetcher.setOpenItemUrl(selectedItem?.url ?? null);
     if (selectedItem !== null) {
       sharedConsoleImagePrefetcher.prioritize(selectedItem.url);
     }

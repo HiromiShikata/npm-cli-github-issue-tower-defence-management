@@ -1,3 +1,5 @@
+import { noStatusChangeNotifier } from '../HttpConsoleStatusChangeNotifier';
+import type { StatusChangeNotifier } from '../../../domain/usecases/adapter-interfaces/StatusChangeNotifier';
 import {
   IssueRepository,
   RelatedPullRequest,
@@ -1216,6 +1218,7 @@ export class ApiV3CheerioRestIssueRepository
     readonly ghToken: string = process.env.GH_TOKEN || 'dummy',
     readonly sleep: Sleep = realSleep,
     readTokenSource: ReadTokenSource = noReadTokens,
+    readonly statusChangeNotifier: StatusChangeNotifier = noStatusChangeNotifier,
   ) {
     super(localStorageRepository, ghToken, readTokenSource);
     this.projectIssuesCacheRepository = new ProjectIssuesCacheRepository(
@@ -1520,6 +1523,7 @@ export class ApiV3CheerioRestIssueRepository
       },
     );
     if (outcome === 'skipped') return 'skipped';
+    await this.statusChangeNotifier.notifyStatusChanged(issue.url);
   };
 
   convertProjectItemToIssue = (item: ProjectItem): Issue => {
@@ -2286,7 +2290,11 @@ export class ApiV3CheerioRestIssueRepository
 
   getIssueByUrl = async (
     url: string,
-    options?: { bypassCache?: boolean },
+    options?: {
+      bypassCache?: boolean;
+      projectId?: string;
+      onRequest?: () => void;
+    },
   ): Promise<Issue | null> => {
     const pendingProjectId = this.pendingCacheUpdateByIssueUrl.get(url);
     const cached = options?.bypassCache
@@ -2299,7 +2307,13 @@ export class ApiV3CheerioRestIssueRepository
       return cached;
     }
     const projectItem =
-      await this.graphqlProjectItemRepository.fetchProjectItemByUrl(url);
+      options?.projectId === undefined
+        ? await this.graphqlProjectItemRepository.fetchProjectItemByUrl(url)
+        : await this.graphqlProjectItemRepository.fetchProjectItemByUrl(
+            url,
+            options.projectId,
+            options.onRequest,
+          );
     if (pendingProjectId !== undefined) {
       this.pendingCacheUpdateByIssueUrl.delete(url);
     }

@@ -12,6 +12,7 @@ import type { SlackRawMessage } from '../../../domain/services/inboundMessage/in
 import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { InboundNextActionRepository } from '../../../domain/usecases/adapter-interfaces/InboundNextActionRepository';
+import { InboundMessageStatusWakeUseCase } from '../../../domain/usecases/InboundMessageStatusWakeUseCase';
 import {
   persistInboundRecords,
   persistInboundIngestRecords,
@@ -31,6 +32,16 @@ jest.mock('../../repositories/GitHubSearchPacer', () => {
     },
   };
 });
+
+const mockWakeRun = jest.fn<Promise<{ kind: string }>, [unknown]>(async () => ({
+  kind: 'notMoved',
+}));
+
+jest.mock('../../../domain/usecases/InboundMessageStatusWakeUseCase', () => ({
+  InboundMessageStatusWakeUseCase: jest.fn().mockImplementation(() => ({
+    run: (params: unknown) => mockWakeRun(params),
+  })),
+}));
 
 const issueUrl = 'https://github.com/example-org/example-tasks/issues/7';
 
@@ -1247,5 +1258,60 @@ describe('persistInboundRecords', () => {
           `https://github.com/example-org/example-tasks/issues/${index + 1}`,
       ).sort(),
     );
+  });
+});
+
+describe('runIngestSlackInboundMessages status wake', () => {
+  beforeEach(() => {
+    mockWakeRun.mockClear();
+    jest.mocked(InboundMessageStatusWakeUseCase).mockClear();
+  });
+
+  test('runs the status wake for a commented counterparty Slack message when not a dry run', async () => {
+    const paths = await createTestPaths();
+    await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
+    const { runner } = createCommandRunner();
+
+    await runIngestSlackInboundMessages(
+      {
+        configFilePath: paths.configFilePath,
+        projectCode: 'example',
+        dryRun: false,
+        nowIso: '2026-12-13T16:00:00.000Z',
+      },
+      {
+        commandRunner: runner,
+        slackSource: createSlackSource(),
+        nextActionRepository: emptyNextActionRepository,
+      },
+    );
+
+    expect(InboundMessageStatusWakeUseCase).toHaveBeenCalled();
+    expect(mockWakeRun).toHaveBeenCalledWith(
+      expect.objectContaining({ issueUrl }),
+    );
+  });
+
+  test('does not run the status wake on a dry run', async () => {
+    const paths = await createTestPaths();
+    await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
+    const { runner } = createCommandRunner();
+
+    await runIngestSlackInboundMessages(
+      {
+        configFilePath: paths.configFilePath,
+        projectCode: 'example',
+        dryRun: true,
+        nowIso: '2026-12-13T16:00:00.000Z',
+      },
+      {
+        commandRunner: runner,
+        slackSource: createSlackSource(),
+        nextActionRepository: emptyNextActionRepository,
+      },
+    );
+
+    expect(InboundMessageStatusWakeUseCase).not.toHaveBeenCalled();
+    expect(mockWakeRun).not.toHaveBeenCalled();
   });
 });

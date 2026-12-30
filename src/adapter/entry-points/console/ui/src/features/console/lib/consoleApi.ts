@@ -14,6 +14,7 @@ import type {
   ConsoleRelatedPullRequest,
   ConsoleStoryEntry,
 } from '../logic/types';
+import { sharedConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
 import { readConsoleServerVersion } from './consoleVersionSkew';
 import { assertNoUnfinishedUploadPlaceholder } from './pendingUploads';
@@ -1068,11 +1069,14 @@ const postConsoleOperationPayload = async (
   ) {
     return { ok: true, state: 'in_progress', actionId: requestBody.actionId };
   }
-  const response = await fetch(apiPath, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(requestBody),
-  });
+  const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(
+    () =>
+      fetch(apiPath, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(requestBody),
+      }),
+  );
   const raw = await readOperationRawBody(response);
   const payload = parseJsonRecord(raw);
   if (!response.ok || payload === null || payload.ok === false) {
@@ -1254,11 +1258,14 @@ export const postConsoleComment = async (
       };
     }
   } else {
-    const response = await fetch(COMMENT_OPERATION_PATH, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(request),
-    });
+    const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(
+      () =>
+        fetch(COMMENT_OPERATION_PATH, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(request),
+        }),
+    );
     if (!response.ok) {
       const raw = await readOperationRawBody(response);
       return {
@@ -1289,6 +1296,17 @@ export const postConsoleComment = async (
         typeof payload.rateLimitResetAt === 'string'
           ? payload.rateLimitResetAt
           : null,
+    };
+  }
+  if (payload.ok === true && payload.queued === true) {
+    return {
+      posted: true,
+      comment: {
+        id: 0,
+        author: '',
+        body: request.body,
+        createdAt: new Date().toISOString(),
+      },
     };
   }
   if (!isRecord(payload.comment)) {
@@ -2026,4 +2044,37 @@ export const postProjectMaxPreparingUpdate = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
+};
+
+export type ConsoleUnwrittenOperation = {
+  id: string;
+  issueUrl: string | null;
+  acceptedAt: string;
+  failed?: boolean;
+};
+
+export const fetchConsoleUnwrittenOperations = async (): Promise<
+  ConsoleUnwrittenOperation[]
+> => {
+  const response = await fetch('/api/unwritten');
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const body: unknown = await response.json();
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.operations) ||
+    !body.operations.every(
+      (item: unknown): item is ConsoleUnwrittenOperation =>
+        isRecord(item) &&
+        typeof item.id === 'string' &&
+        (item.issueUrl === null || typeof item.issueUrl === 'string') &&
+        typeof item.acceptedAt === 'string' &&
+        (item.failed === undefined || typeof item.failed === 'boolean'),
+    )
+  ) {
+    throw new Error('Invalid unwritten operations response');
+  }
+  return body.operations.map((item) => ({
+    ...item,
+    failed: item.failed ?? false,
+  }));
 };

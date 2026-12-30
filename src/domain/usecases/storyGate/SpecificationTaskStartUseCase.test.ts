@@ -137,6 +137,7 @@ describe('SpecificationTaskStartUseCase', () => {
           fieldId: 'FIELD_status',
           optionId: 'OPT_status_awaiting',
           issueUrl: ISSUE.url,
+          isStatusField: true,
         },
       ]),
     );

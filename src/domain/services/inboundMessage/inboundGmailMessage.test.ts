@@ -508,10 +508,10 @@ describe('gmailMessageToInboundMessage', () => {
   });
 
   it('scales HTML parsing linearly for an unterminated tag sequence', () => {
+    const REPETITIONS = 200;
     const elapsedFor = (size: number): number => {
       const body = '<'.repeat(size);
-      const startedAt = process.cpuUsage();
-      gmailMessageToInboundMessage({
+      const message: GmailMessageResource = {
         id: `html-scale-${size}`,
         threadId: `thread-html-scale-${size}`,
         internalDate: '1734048000000',
@@ -519,17 +519,21 @@ describe('gmailMessageToInboundMessage', () => {
           mimeType: 'text/html',
           body: { data: Buffer.from(body).toString('base64url') },
         },
-      });
-      const elapsed = process.cpuUsage(startedAt);
+      };
+      const startedAt = process.threadCpuUsage();
+      for (let repetition = 0; repetition < REPETITIONS; repetition += 1) {
+        gmailMessageToInboundMessage(message);
+      }
+      const elapsed = process.threadCpuUsage(startedAt);
       return (elapsed.user + elapsed.system) / 1000;
     };
-    const median = (values: number[]): number => {
-      const sorted = [...values].sort((left, right) => left - right);
-      return sorted[Math.floor(sorted.length / 2)];
-    };
     elapsedFor(4000);
-    const small = median([4000, 4000, 4000].map(elapsedFor));
-    const large = median([16000, 16000, 16000].map(elapsedFor));
+    const samples = [0, 1, 2].map(() => ({
+      small: elapsedFor(4000),
+      large: elapsedFor(16000),
+    }));
+    const small = Math.min(...samples.map((sample) => sample.small));
+    const large = Math.min(...samples.map((sample) => sample.large));
     expect(large / Math.max(small, 0.01)).toBeLessThan(10);
   });
 

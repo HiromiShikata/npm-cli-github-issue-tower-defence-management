@@ -3,6 +3,7 @@ import {
   type OverlayCloseSuccess,
   overlayCloseSuccessRead,
   overlayEntryClosedAtUpdate,
+  overlayEntryDeliveryStamp,
   overlayStorageKey,
   removeOverlayEntry,
   writeOverlayEntry,
@@ -49,6 +50,35 @@ const persistOverlay = (pjcode: string, overlay: ConsoleOverlay): void => {
 type OverlayCloseSuccessListener = (success: OverlayCloseSuccess) => void;
 
 const overlayCloseSuccessListeners = new Set<OverlayCloseSuccessListener>();
+type OverlayDelivery = { pjcode: string; key: string };
+type OverlayDeliveryListener = (delivery: OverlayDelivery) => void;
+const overlayDeliveryListeners = new Set<OverlayDeliveryListener>();
+
+const recordOverlayDelivery = (delivery: OverlayDelivery): void => {
+  const current = readOverlay(delivery.pjcode);
+  const next = overlayEntryDeliveryStamp(current, delivery.key, Date.now());
+  if (next !== current) {
+    persistOverlay(delivery.pjcode, next);
+  }
+  for (const listener of overlayDeliveryListeners) {
+    listener(delivery);
+  }
+};
+
+export const overlayActionDeliveredRecord = (
+  request: Record<string, unknown>,
+): void => {
+  const { pjcode, projectItemId } = request;
+  if (
+    typeof pjcode !== 'string' ||
+    pjcode === '' ||
+    typeof projectItemId !== 'string' ||
+    projectItemId === ''
+  ) {
+    return;
+  }
+  recordOverlayDelivery({ pjcode, key: projectItemId });
+};
 
 export const overlayCloseSuccessRecord = (
   request: Record<string, unknown>,
@@ -157,6 +187,23 @@ export const useConsoleOverlay = (pjcode: string): ConsoleOverlayState => {
     overlayCloseSuccessListeners.add(listener);
     return () => {
       overlayCloseSuccessListeners.delete(listener);
+    };
+  }, [pjcode, updateOverlay]);
+
+  useEffect(() => {
+    const listener: OverlayDeliveryListener = (delivery) => {
+      if (delivery.pjcode !== pjcode) {
+        return;
+      }
+      updateOverlay(
+        (current) =>
+          overlayEntryDeliveryStamp(current, delivery.key, Date.now()),
+        false,
+      );
+    };
+    overlayDeliveryListeners.add(listener);
+    return () => {
+      overlayDeliveryListeners.delete(listener);
     };
   }, [pjcode, updateOverlay]);
 

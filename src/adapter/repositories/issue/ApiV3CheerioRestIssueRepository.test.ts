@@ -21730,3 +21730,40 @@ describeWhenCredentials(
     }, 30000);
   },
 );
+
+describe('ApiV3CheerioRestIssueRepository getIssueByUrl options', () => {
+  it('passes projectId and onRequest to fetchProjectItemByUrl', async () => {
+    const apiV3IssueRepository = mock<ApiV3IssueRepository>();
+    const restIssueRepository = mock<RestIssueRepository>();
+    const graphqlProjectItemRepository = mock<GraphqlProjectItemRepository>();
+    const localStorageCacheRepository = mock<LocalStorageCacheRepository>();
+    const projectRepository = mock<ProjectRepository>();
+    const dateRepository = mock<DateRepository>();
+    const localStorageRepository = mock<LocalStorageRepository>();
+    const repository = new ApiV3CheerioRestIssueRepository(
+      apiV3IssueRepository,
+      restIssueRepository,
+      graphqlProjectItemRepository,
+      localStorageCacheRepository,
+      projectRepository,
+      dateRepository,
+      localStorageRepository,
+      'dummy',
+    );
+    const issueUrl = 'https://github.com/example/repo/issues/1';
+    graphqlProjectItemRepository.fetchProjectItemByUrl.mockResolvedValue(
+      buildProjectItem(issueUrl, 'Fresh issue'),
+    );
+    const onRequest = jest.fn();
+
+    await repository.getIssueByUrl(issueUrl, {
+      bypassCache: true,
+      projectId: 'project-id',
+      onRequest,
+    });
+
+    expect(
+      graphqlProjectItemRepository.fetchProjectItemByUrl,
+    ).toHaveBeenCalledWith(issueUrl, 'project-id', onRequest);
+  });
+});

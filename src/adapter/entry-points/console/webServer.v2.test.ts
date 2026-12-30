@@ -369,6 +369,148 @@ describe('createWebServer V2 routing', () => {
     }
   });
 
+  it('serves the V2 full snapshot when the cached next action date was stored as JSON', async () => {
+    const fixtureDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-web-server-v2-json-date-'),
+    );
+    const v1Directory = path.join(fixtureDirectory, 'v1');
+    const v2Directory = path.join(fixtureDirectory, 'v2');
+    fs.mkdirSync(v1Directory, { recursive: true });
+    fs.mkdirSync(v2Directory, { recursive: true });
+    fs.writeFileSync(path.join(v1Directory, 'index.html'), 'v1-index');
+    fs.writeFileSync(path.join(v2Directory, 'index.html'), 'v2-index');
+    const storedValues = new Map<string, string>();
+    const cache = withInMemoryPendingPatches({
+      getSingle: async (key) => {
+        const storedValue = storedValues.get(key);
+        if (storedValue === undefined) return null;
+        const parsed: unknown = JSON.parse(storedValue);
+        return parsed;
+      },
+      setSingle: async (key, value) => {
+        storedValues.set(key, JSON.stringify(value));
+      },
+      withLock: async (_key, fn) => fn(),
+    });
+    const projectIssuesCacheRepository = new ProjectIssuesCacheRepository(
+      cache,
+    );
+    const project = {
+      id: projectNodeId,
+      url: 'https://github.com/users/owner/projects/1',
+      databaseId: 1,
+      name: 'Cached project',
+      status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+      nextActionDate: null,
+      nextActionHour: null,
+      story: {
+        name: 'Story',
+        fieldId: 'story-field',
+        databaseId: 2,
+        stories: [],
+        workflowManagementStory: null,
+      },
+      remainingEstimationMinutes: null,
+      dependedIssueUrlSeparatedByComma: null,
+      completionDate50PercentConfidence: null,
+      agent: null,
+    };
+    await cache.setSingle(
+      projectIssuesCacheRepository.cacheKey(projectNodeId),
+      {
+        lastFetchedAt: '2026-12-24T00:00:00.000Z',
+        lastFullFetchAt: '2026-12-24T00:00:00.000Z',
+        project,
+        issues: [
+          {
+            nameWithOwner: 'owner/repo',
+            number: 7,
+            title: 'Cached issue',
+            state: 'OPEN',
+            status: 'Todo',
+            story: null,
+            storyOptionId: null,
+            nextActionDate: '2027-01-22T00:00:00.000Z',
+            nextActionHour: null,
+            estimationMinutes: null,
+            dependedIssueUrls: [],
+            completionDate50PercentConfidence: null,
+            url: 'https://github.com/owner/repo/issues/7',
+            assignees: [],
+            labels: [],
+            org: 'owner',
+            repo: 'repo',
+            body: '',
+            itemId: 'item-7',
+            isPr: false,
+            isInProgress: false,
+            isClosed: false,
+            createdAt: '2026-12-24T00:00:00.000Z',
+            author: 'owner',
+            closingIssueReferenceUrls: [],
+            plainCrossRepoIssueReferenceUrls: [],
+            agent: null,
+            stateReason: null,
+          },
+        ],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: { 'item-7': '2026-12-24T00:00:00.000Z' },
+      },
+    );
+    const options = {
+      accessToken: 'test-token',
+      uiDistDir: v1Directory,
+      v2UiDistDir: v2Directory,
+      consoleDataOutputDir: fixtureDirectory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['side-project'],
+      projectIssuesCacheRepository,
+      resolveProject: jest.fn().mockResolvedValue({
+        pjcode: 'side-project',
+        project,
+      }),
+      resolveGithubToken: jest.fn().mockReturnValue('github-token'),
+    };
+    const server = createWebServer(options);
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
+    try {
+      const response = await request(
+        address.port,
+        '/v2/api/projects/side-project/snapshot?k=test-token',
+      );
+      expect(response.statusCode).toBe(200);
+      const body: unknown = JSON.parse(response.body);
+      if (
+        typeof body !== 'object' ||
+        body === null ||
+        !('projectItems' in body) ||
+        !Array.isArray(body.projectItems)
+      ) {
+        throw new Error('snapshot body has no projectItems array');
+      }
+      const nextActionDates: unknown[] = body.projectItems.map(
+        (item: unknown) =>
+          typeof item === 'object' && item !== null && 'nextActionDate' in item
+            ? item.nextActionDate
+            : undefined,
+      );
+      expect(nextActionDates).toContain('2027-01-22');
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+    }
+  });
+
   it('returns unknownProject for a configured pjcode absent from the project issues cache', async () => {
     const fixtureDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-web-server-v2-cache-miss-'),

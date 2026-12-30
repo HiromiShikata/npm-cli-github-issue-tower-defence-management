@@ -20,11 +20,8 @@ import {
 } from './IssueRejectionEvaluator';
 import { ChangeTargetPullRequestApprover } from './ChangeTargetPullRequestApprover';
 import { resolveLabelsNotRequiringPullRequest } from './resolveLabelsNotRequiringPullRequest';
-import {
-  ConsoleListItem,
-  ConsoleTabName,
-} from './console/GenerateConsoleListsUseCase';
 import { Issue } from '../entities/Issue';
+import { Comment } from '../entities/Comment';
 import { Project } from '../entities/Project';
 import {
   CloseIssueAsRequest,
@@ -34,6 +31,7 @@ import { CloseIssueAsRequestApplier } from './CloseIssueAsRequestApplier';
 import { extractNeedOwnerConfirmationOrApproval } from './extractNeedOwnerConfirmationOrApproval';
 import { extractWorkflowError } from './extractWorkflowError';
 import {
+  findLastAgentReport,
   findLastAgentReportPostedSince,
   TRIAGER_AGENT_NAME,
 } from './findLastAgentReport';
@@ -53,6 +51,7 @@ import {
 } from './dependencyNotificationCommentHeads';
 import { isGitHubIssueUrl } from './isGitHubIssueUrl';
 import { TrustedAuthorCheck } from './isAgentComment';
+import { resolveAwaitingOwnerWrite } from './resolveAwaitingOwnerWrite';
 import { isOwnerAnswerComment } from './isOwnerAnswerComment';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import {
@@ -72,7 +71,7 @@ import {
   Sleep,
   realSleep,
 } from '../services/commentCreateWithDedupRetry';
-import { computeBodyDigest } from './console/consoleBodyDigest';
+import { patchConsoleTab } from './console/patchConsoleTab';
 
 export class IssueNotFoundError extends Error {
   constructor(issueUrl: string) {
@@ -267,6 +266,8 @@ export class NotifyFinishedIssuePreparationUseCase {
       return;
     }
 
+    const statusAtRunStart = issue.status;
+
     const isTrustedAuthor = (author: string): boolean =>
       isAuthorAuthorizedForAutoStatusCheck(author, params.allowedIssueAuthors);
 
@@ -286,6 +287,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       await this.handleTransientFailureDeferral(
         issue,
         project,
+        statusAtRunStart,
         awaitingWorkspaceStatusOption,
         awaitingOwnerStatusOption,
         await this.isReactivationTriggerPending(issue, project),
@@ -299,6 +301,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       await this.handleRateLimitRejected(
         issue,
         project,
+        statusAtRunStart,
         awaitingWorkspaceStatusOption,
         awaitingOwnerStatusOption,
         await this.isReactivationTriggerPending(issue, project),
@@ -311,6 +314,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       await this.handlePromptTooLongOnResume(
         issue,
         project,
+        statusAtRunStart,
         awaitingWorkspaceStatusOption,
         awaitingOwnerStatusOption,
         await this.isReactivationTriggerPending(issue, project),
@@ -583,13 +587,19 @@ export class NotifyFinishedIssuePreparationUseCase {
         evaluatedAt: new Date(),
       })
     ) {
-      issue.status = AWAITING_OWNER_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
-        project,
-        issue,
-        awaitingOwnerStatusOption.id,
-      );
+      if (
+        !(await this.writeAwaitingOwnerStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption,
+          awaitingOwnerStatusOption,
+          statusAtRunStart,
+          isTrustedAuthor,
+          lastAgentReport,
+        ))
+      ) {
+        return;
+      }
       await this.patchConsoleTab(issue);
       return;
     }
@@ -796,13 +806,19 @@ export class NotifyFinishedIssuePreparationUseCase {
     }
 
     if (needOwnerConfirmationOrApproval) {
-      issue.status = AWAITING_OWNER_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
-        project,
-        issue,
-        awaitingOwnerStatusOption.id,
-      );
+      if (
+        !(await this.writeAwaitingOwnerStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption,
+          awaitingOwnerStatusOption,
+          statusAtRunStart,
+          isTrustedAuthor,
+          lastAgentReport,
+        ))
+      ) {
+        return;
+      }
       await this.patchConsoleTab(issue);
       return;
     }
@@ -844,13 +860,19 @@ export class NotifyFinishedIssuePreparationUseCase {
         approvedPrUrl,
         params.changeTargetPathAliases,
       );
-      issue.status = AWAITING_OWNER_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
-        project,
-        issue,
-        awaitingOwnerStatusOption.id,
-      );
+      if (
+        !(await this.writeAwaitingOwnerStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption,
+          awaitingOwnerStatusOption,
+          statusAtRunStart,
+          isTrustedAuthor,
+          lastAgentReport,
+        ))
+      ) {
+        return;
+      }
       await this.patchConsoleTab(issue);
       await this.setDependedIssueUrlForAllOpenPRs(
         issue,
@@ -915,6 +937,7 @@ export class NotifyFinishedIssuePreparationUseCase {
   private handleTransientFailureDeferral = async (
     issue: Issue,
     project: Project,
+    statusAtRunStart: string | null,
     awaitingWorkspaceStatusOption: { id: string },
     awaitingOwnerStatusOption: { id: string },
     isTriggerPending: boolean,
@@ -937,13 +960,19 @@ export class NotifyFinishedIssuePreparationUseCase {
         evaluatedAt: new Date(),
       })
     ) {
-      issue.status = AWAITING_OWNER_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
-        project,
-        issue,
-        awaitingOwnerStatusOption.id,
-      );
+      if (
+        !(await this.writeAwaitingOwnerStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption,
+          awaitingOwnerStatusOption,
+          statusAtRunStart,
+          isTrustedAuthor,
+          findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
+        ))
+      ) {
+        return;
+      }
       await this.patchConsoleTab(issue);
       return;
     }
@@ -971,6 +1000,7 @@ export class NotifyFinishedIssuePreparationUseCase {
   private handleRateLimitRejected = async (
     issue: Issue,
     project: Project,
+    statusAtRunStart: string | null,
     awaitingWorkspaceStatusOption: { id: string },
     awaitingOwnerStatusOption: { id: string },
     isTriggerPending: boolean,
@@ -992,13 +1022,19 @@ export class NotifyFinishedIssuePreparationUseCase {
         evaluatedAt: new Date(),
       })
     ) {
-      issue.status = AWAITING_OWNER_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
-        project,
-        issue,
-        awaitingOwnerStatusOption.id,
-      );
+      if (
+        !(await this.writeAwaitingOwnerStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption,
+          awaitingOwnerStatusOption,
+          statusAtRunStart,
+          isTrustedAuthor,
+          findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
+        ))
+      ) {
+        return;
+      }
       await this.patchConsoleTab(issue);
       return;
     }
@@ -1019,6 +1055,7 @@ export class NotifyFinishedIssuePreparationUseCase {
   private handlePromptTooLongOnResume = async (
     issue: Issue,
     project: Project,
+    statusAtRunStart: string | null,
     awaitingWorkspaceStatusOption: { id: string },
     awaitingOwnerStatusOption: { id: string },
     isTriggerPending: boolean,
@@ -1040,13 +1077,19 @@ export class NotifyFinishedIssuePreparationUseCase {
         evaluatedAt: new Date(),
       })
     ) {
-      issue.status = AWAITING_OWNER_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
-        project,
-        issue,
-        awaitingOwnerStatusOption.id,
-      );
+      if (
+        !(await this.writeAwaitingOwnerStatus(
+          project,
+          issue,
+          awaitingWorkspaceStatusOption,
+          awaitingOwnerStatusOption,
+          statusAtRunStart,
+          isTrustedAuthor,
+          findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
+        ))
+      ) {
+        return;
+      }
       await this.patchConsoleTab(issue);
       return;
     }
@@ -1297,55 +1340,65 @@ export class NotifyFinishedIssuePreparationUseCase {
     }
   };
 
-  private resolveConsoleTargetTab = (status: string): ConsoleTabName | null => {
-    const lower = status.toLowerCase();
-    if (lower === AWAITING_OWNER_STATUS_NAME.toLowerCase()) return 'prs';
-    if (lower === FAILED_PREPARATION_STATUS_NAME.toLowerCase())
-      return 'failed-preparation';
-    return null;
+  private writeAwaitingOwnerStatus = async (
+    project: Project,
+    issue: Issue,
+    awaitingWorkspaceStatusOption: { id: string },
+    awaitingOwnerStatusOption: { id: string },
+    statusAtRunStart: string | null,
+    isTrustedAuthor: TrustedAuthorCheck,
+    decisionReport: Comment | null,
+  ): Promise<boolean> => {
+    const decision = await resolveAwaitingOwnerWrite({
+      issue,
+      project,
+      repositories: {
+        issueRepository: this.issueRepository,
+        issueCommentRepository: this.issueCommentRepository,
+      },
+      statusAtRunStart,
+      isTrustedAuthor,
+      decisionReport,
+    });
+    if (decision === 'keepAwaitingWorkspaceAfterStatusChanged') {
+      issue.status = AWAITING_WORKSPACE_STATUS_NAME;
+      await this.patchConsoleTab(issue);
+      return false;
+    }
+    if (decision === 'writeNothingBecauseStatusChanged') {
+      return false;
+    }
+    if (decision === 'keepAwaitingWorkspace') {
+      if (issue.status === AWAITING_WORKSPACE_STATUS_NAME) {
+        await this.patchConsoleTab(issue);
+        return false;
+      }
+      issue.status = AWAITING_WORKSPACE_STATUS_NAME;
+      await this.issueRepository.update(issue, project);
+      await this.issueRepository.updateStatus(
+        project,
+        issue,
+        awaitingWorkspaceStatusOption.id,
+      );
+      await this.patchConsoleTab(issue);
+      return false;
+    }
+    issue.status = AWAITING_OWNER_STATUS_NAME;
+    await this.issueRepository.update(issue, project);
+    await this.issueRepository.updateStatus(
+      project,
+      issue,
+      awaitingOwnerStatusOption.id,
+    );
+    return true;
   };
 
-  private patchConsoleTab = async (issue: Issue): Promise<void> => {
-    if (!this.consoleTabsRepository) return;
-    const targetTabName = this.resolveConsoleTargetTab(issue.status ?? '');
-    const relatedOpenPullRequestUrls: string[] =
-      !issue.isPr && targetTabName !== null
-        ? (await this.issueRepository.findRelatedOpenPRs(issue.url)).map(
-            (pr) => pr.url,
-          )
-        : [];
-    const item: ConsoleListItem = {
-      number: issue.number,
-      title: issue.title,
-      url: issue.url,
-      repo: issue.nameWithOwner,
-      nameWithOwner: issue.nameWithOwner,
-      projectItemId: issue.itemId,
-      itemId: issue.itemId,
-      isPr: issue.isPr,
-      story: issue.story ?? '',
-      storyOptionId: issue.storyOptionId ?? null,
-      status: issue.status,
-      agent: issue.agent,
-      nextActionDate:
-        issue.nextActionDate === null
-          ? null
-          : issue.nextActionDate.toISOString(),
-      nextActionHour: issue.nextActionHour,
-      dependedIssueUrls: issue.dependedIssueUrls,
-      labels: issue.labels,
-      createdAt: issue.createdAt.toISOString(),
-      updatedAt:
-        issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
-      bodyDigest: computeBodyDigest(issue.body),
-      relatedOpenPullRequestUrls,
-    };
-    this.consoleTabsRepository.patchIssueTabTransition({
-      projectItemId: issue.itemId,
-      item,
-      targetTabName,
+  private patchConsoleTab = (issue: Issue): Promise<void> =>
+    patchConsoleTab({
+      consoleTabsRepository: this.consoleTabsRepository,
+      issueRepository: this.issueRepository,
+      issue,
     });
-  };
 
   private isReactivationTriggerPending = async (
     issue: Issue,

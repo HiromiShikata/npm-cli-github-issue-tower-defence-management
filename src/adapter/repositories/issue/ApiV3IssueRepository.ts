@@ -1,3 +1,4 @@
+import { rateLimitWaitKyOptions } from './githubRateLimitWaitPolicy';
 import ky from 'ky';
 import { BaseGitHubRepository } from '../BaseGitHubRepository';
 import { createActionMarkerLine } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
@@ -56,6 +57,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
     const response = await this.withReadToken('core', (token) =>
       ky
         .get(url, {
+          ...rateLimitWaitKyOptions(),
           headers: {
             Authorization: `token ${token}`,
             Accept: 'application/vnd.github.v3+json',
@@ -114,6 +116,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
       const currentPageUrl: string = pageUrl;
       const response = await this.withReadToken('core', (token) =>
         ky.get(currentPageUrl, {
+          ...rateLimitWaitKyOptions(),
           headers: {
             Authorization: `token ${token}`,
             Accept: 'application/vnd.github.v3+json',
@@ -170,6 +173,7 @@ export class ApiV3IssueRepository extends BaseGitHubRepository {
     const response = await this.withReadToken('core', (token) =>
       ky
         .get(url, {
+          ...rateLimitWaitKyOptions(),
           headers: {
             Authorization: `token ${token}`,
             Accept: 'application/vnd.github.v3+json',
