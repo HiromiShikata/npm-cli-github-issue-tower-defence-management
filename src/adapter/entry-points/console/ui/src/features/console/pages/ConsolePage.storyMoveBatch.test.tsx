@@ -534,4 +534,32 @@ describe('ConsolePage pending story write responses', () => {
       'Story Alpha',
     ]);
   });
+
+  it('keeps the optimistic final order when queued reorder responses complete out of order', async () => {
+    const { fetchMock, postResponses, renderStories } = setup();
+    const view = await renderStories();
+    moveDown(view.container, 'Story Alpha');
+    moveDown(view.container, 'Story Alpha');
+
+    await startQueuedWrites(fetchMock);
+    expect(postRequestBodies(fetchMock)[0]).toEqual(
+      expect.objectContaining({
+        pjcode: 'demo',
+        moves: [
+          { storyOptionId: 'story-alpha', direction: 'down' },
+          { storyOptionId: 'story-alpha', direction: 'down' },
+        ],
+      }),
+    );
+    await resolveSuccess(postResponses[0], [
+      'Story Beta',
+      'Story Gamma',
+      'Story Alpha',
+    ]);
+    expect(visibleStoryNames(view.container)).toEqual([
+      'Story Beta',
+      'Story Gamma',
+      'Story Alpha',
+    ]);
+  });
 });
