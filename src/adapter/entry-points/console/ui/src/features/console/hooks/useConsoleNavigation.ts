@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { isConsoleOwnerActedOnTab } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 import {
   LAST_OPENED_PROJECT_PATH_STORAGE_KEY,
   readConsoleStartUrlValueWhileOffline,
@@ -6,7 +7,6 @@ import {
 } from '../lib/consoleStartUrlStorage';
 import { resolveDefaultActiveTab } from '../logic/tabAdvance';
 import { CONSOLE_TABS, type ConsoleTabName } from '../logic/types';
-import { isConsoleOwnerActedOnTab } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 
 const TAB_NAMES = new Set<string>(CONSOLE_TABS.map((tab) => tab.name));
 
