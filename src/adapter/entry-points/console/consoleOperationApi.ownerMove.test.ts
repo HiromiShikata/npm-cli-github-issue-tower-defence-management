@@ -11,6 +11,7 @@ import {
   appendConsoleOwnerMove,
   listConsoleOwnerMoves,
 } from './consoleOwnerMoveStore';
+import { withConsoleListsWriteLock } from '../handlers/consoleListsWriter';
 import type { ConsoleOperationContext } from './consoleOperationApi';
 import { handleDeleteStory, handleTriage } from './consoleOperationApi';
 
@@ -372,5 +373,117 @@ describe('console owner move records used by console operations', () => {
     } finally {
       error.mockRestore();
     }
+  });
+
+  it('propagates owner move read errors and leaves the file unchanged', () => {
+    const recordPath = path.join(outputDirectory, 'example', '.owner-moves.jsonl');
+    fs.mkdirSync(path.dirname(recordPath), { recursive: true });
+    fs.writeFileSync(recordPath, JSON.stringify({
+      projectItemId: 'existing-item',
+      tabs: ['prs'],
+      movedAtMs: Date.now(),
+    }));
+    const before = fs.readFileSync(recordPath, 'utf8');
+    const readFileSync = jest.spyOn(fs, 'readFileSync').mockImplementation(() => {
+      throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+    });
+    try {
+      expect(() => listConsoleOwnerMoves(outputDirectory, 'example')).toThrow('permission denied');
+      expect(() => appendConsoleOwnerMove(outputDirectory, 'example', {
+        projectItemId: 'new-item',
+        tabs: ['queued'],
+        movedAtMs: Date.now(),
+      })).toThrow('permission denied');
+    } finally {
+      readFileSync.mockRestore();
+    }
+    expect(fs.readFileSync(recordPath, 'utf8')).toBe(before);
+  });
+
+  it('does not apply a console list operation when a recent lock is unavailable', () => {
+    jest.useRealTimers();
+    const lockDirectory = path.join(outputDirectory, 'example');
+    fs.mkdirSync(lockDirectory, { recursive: true });
+    const lockPath = path.join(lockDirectory, '.console-list-write.lock');
+    fs.writeFileSync(lockPath, 'held');
+    const apply = jest.fn();
+    expect(() => withConsoleListsWriteLock(outputDirectory, 'example', apply)).toThrow(
+      /console list write lock/,
+    );
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('continues deleting story items after one list removal fails and rejects afterward', async () => {
+    const nextProject = project();
+    const issueRepository = mock<IssueRepository>();
+    const projectRepository = mock<ProjectRepository>();
+    const storyIssue = Object.assign(
+      projectItem('story-item', 'https://github.com/example-owner/repository/issues/10'),
+      { title: 'Remove', labels: ['story'] },
+    );
+    const firstTask = Object.assign(
+      projectItem('first-task', 'https://github.com/example-owner/repository/issues/11'),
+      { storyOptionId: 'story-remove' },
+    );
+    const secondTask = Object.assign(
+      projectItem('second-task', 'https://github.com/example-owner/repository/issues/12'),
+      { storyOptionId: 'story-remove' },
+    );
+    const storyObjectMap: StoryObjectMap = new Map([
+      [
+        'story-remove',
+        {
+          story: nextProject.story?.stories[0] ?? {
+            id: 'story-remove',
+            name: 'Remove',
+            color: 'BLUE',
+            description: '',
+          },
+          storyIssue,
+          issues: [firstTask, secondTask],
+        },
+      ],
+    ]);
+    issueRepository.getStoryObjectMap.mockResolvedValue(storyObjectMap);
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [storyIssue, firstTask, secondTask],
+      project: nextProject,
+      cacheUsed: false,
+    });
+    issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
+    issueRepository.clearProjectField.mockResolvedValue(undefined);
+    projectRepository.getProject.mockResolvedValue(nextProject);
+    projectRepository.updateStoryList.mockResolvedValue([]);
+
+    const listPath = path.join(
+      outputDirectory,
+      'example',
+      'workflow-blocker',
+      'list.json',
+    );
+    fs.mkdirSync(path.dirname(listPath), { recursive: true });
+    fs.writeFileSync(listPath, JSON.stringify({
+      generatedAt: '2026-01-02T00:00:00.000Z',
+      items: [firstTask, secondTask],
+    }));
+    const originalRenameSync = fs.renameSync;
+    let failed = false;
+    const renameSync = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (!failed && String(to) === listPath) {
+        failed = true;
+        throw new Error('disk full');
+      }
+      originalRenameSync(from, to);
+    });
+    try {
+      const response = await handleDeleteStory(
+        operationContext(issueRepository, nextProject, projectRepository),
+        { pjcode: 'example', storyOptionId: 'story-remove' },
+      );
+      await expect(response.backgroundTask).rejects.toThrow('disk full');
+    } finally {
+      renameSync.mockRestore();
+    }
+    expect(issueRepository.clearProjectField).toHaveBeenCalledTimes(2);
   });
 });
