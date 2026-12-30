@@ -5067,10 +5067,9 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
         const descriptor = JSON.parse(descriptorAtFetch ?? 'null')[0] as {
           requestBody: { actionId?: unknown };
         };
-        const firstRequest = fetchMock.mock.calls[0] as unknown as [
-          string,
-          RequestInit,
-        ];
+        const firstRequest = (
+          fetchMock.mock.calls as unknown as [string, RequestInit | undefined][]
+        ).find(([, init]) => init?.method === 'POST') as [string, RequestInit];
         const requestBody = JSON.parse(firstRequest[1].body as string) as {
           actionId?: unknown;
         };
