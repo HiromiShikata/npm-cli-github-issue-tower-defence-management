@@ -160,12 +160,9 @@ test('retries a discarded list rewrite without another status change', async () 
     fs.writeFileSync(lockPath, 'held');
     const started = Date.now();
     await state.makeWiring().processor.submit([state.changedUrl], 'api');
-    while (
-      !writer.mock.results.some((result) => result.value === false) &&
-      Date.now() - started < 4500
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.max(0, 4200 - (Date.now() - started))),
+    );
     expect(
       writer.mock.results.filter((result) => result.value === false),
     ).toHaveLength(1);
@@ -182,7 +179,7 @@ test('retries a discarded list rewrite without another status change', async () 
     expect(readTab(state.dataDir, 'todo-by-human')).not.toContain(
       state.changedUrl,
     );
-    await new Promise((resolve) => setTimeout(resolve, 10000));
+    await new Promise((resolve) => setTimeout(resolve, 1500));
     expect(
       writer.mock.results.filter((result) => result.value === true),
     ).toHaveLength(1);
@@ -190,4 +187,36 @@ test('retries a discarded list rewrite without another status change', async () 
     jest.restoreAllMocks();
     state.cleanup();
   }
-}, 20000);
+}, 30000);
+
+test('one successful status change writes the lists once', async () => {
+  const state = await setup();
+  try {
+    writeConsoleLists({
+      consoleDataOutputDir: state.dataDir,
+      pjcode: 'acme',
+      assigneeLogin: 'alice',
+      project: state.project,
+      issues: [state.oldChanged, state.moved],
+      generatedAt: new Date(state.t0).toISOString(),
+    });
+    const writer = jest.spyOn(listsWriter, 'writeConsoleLists');
+    const started = Date.now();
+    await state.makeWiring().processor.submit([state.changedUrl], 'api');
+    while (
+      !readTab(state.dataDir, 'prs').includes(state.changedUrl) &&
+      Date.now() - started < 5000
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(readTab(state.dataDir, 'prs')).toContain(state.changedUrl);
+    expect(Date.now() - started).toBeLessThanOrEqual(5000);
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    expect(
+      writer.mock.results.filter((result) => result.value === true),
+    ).toHaveLength(1);
+  } finally {
+    jest.restoreAllMocks();
+    state.cleanup();
+  }
+}, 30000);
