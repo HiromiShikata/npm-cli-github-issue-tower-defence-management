@@ -1451,6 +1451,7 @@ const createStubIssueRepository = (
     ),
   getPullRequestChangedFilePaths: async (): Promise<string[]> => [],
   getAuthenticatedUserLogin: async (): Promise<string> => 'test-user',
+  getPullRequestViewerApproved: async (): Promise<boolean> => false,
   approvePullRequest: async (): Promise<void> => undefined,
   mergePullRequest: async (): Promise<void> => undefined,
   requestChangesWithInlineComment: async (

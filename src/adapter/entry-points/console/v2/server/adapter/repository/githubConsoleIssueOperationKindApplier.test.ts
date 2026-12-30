@@ -162,6 +162,7 @@ const createIssueRepositoryFake = (): IssueRepositoryFake => ({
   getOpenPullRequestCiStatus: jest.fn(),
   getOpenPullRequests: jest.fn(),
   getPullRequestChangedFilePaths: jest.fn(),
+  getPullRequestViewerApproved: jest.fn(),
   getAuthenticatedUserLogin: jest.fn().mockResolvedValue('author'),
   approvePullRequest: jest.fn(),
   mergePullRequest: jest.fn(),
