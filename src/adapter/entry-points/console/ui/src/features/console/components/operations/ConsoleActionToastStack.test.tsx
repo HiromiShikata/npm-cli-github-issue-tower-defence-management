@@ -263,9 +263,7 @@ describe('ConsoleActionToastStack', () => {
     ).toHaveLength(2);
     expect(
       container.querySelector<HTMLElement>('.console-undo-toast')?.style.bottom,
-    ).toBe(
-      '',
-    );
+    ).toBe('');
     expect(
       container.querySelector<HTMLElement>('.console-action-toast-stack-toggle')
         ?.style.bottom,
