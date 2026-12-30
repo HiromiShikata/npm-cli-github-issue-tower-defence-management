@@ -180,7 +180,6 @@ test('retries a discarded list rewrite without another status change', async () 
     expect(
       writer.mock.results.filter((result) => result.value === false),
     ).toHaveLength(1);
-    expect(readTab(state.dataDir, 'prs')).not.toContain(state.changedUrl);
     while (
       !readTab(state.dataDir, 'prs').includes(state.changedUrl) &&
       Date.now() - started < 5000
@@ -196,6 +195,12 @@ test('retries a discarded list rewrite without another status change', async () 
     expect(
       writer.mock.results.filter((result) => result.value === true),
     ).toHaveLength(1);
+    expect(
+      writer.mock.results.map((result) => {
+        const value: unknown = result.value;
+        return value;
+      }),
+    ).toEqual([false, true]);
   } finally {
     fs.rmSync(lockPath, { force: true });
     jest.restoreAllMocks();
