@@ -240,7 +240,7 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
       fs.mkdirSync(storiesDirectory, { recursive: true });
       fs.writeFileSync(path.join(storiesDirectory, 'list.json'), storiesFile);
     }
-    const read = jest.fn().mockResolvedValue({
+    const cachedProjectIssues: CachedProjectIssues = {
       lastFetchedAt: '2026-12-24T00:00:00.000Z',
       lastFullFetchAt: '2026-12-24T00:00:00.000Z',
       project: {
@@ -267,7 +267,10 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
       storyIssueUrlByOptionName: {},
       storyOptions: [],
       itemUpdatedAtByItemId: {},
-    } as unknown as CachedProjectIssues);
+    };
+    const read = jest
+      .fn<Promise<CachedProjectIssues | null>, []>()
+      .mockResolvedValue(cachedProjectIssues);
     server = http.createServer(
       createConsoleHttpRequestListenerWithProjectIssuesCache({
         projectIssuesCacheRepository: { read },

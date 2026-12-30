@@ -598,7 +598,7 @@ describe('PendingOperation value contract', () => {
         'referenceUrl',
       ],
       CreateWorkflowIssue: ['nameWithOwner', 'title', 'body'],
-      CreateTaskStatus: ['nameWithOwner', 'title'],
+      CreateTaskStatus: ['nameWithOwner', 'title', 'commentBody', 'itemUrl'],
       Timer: ['durationSeconds'],
       TimerSettings: ['timerMode', 'projectMinutes'],
       ProjectMaximumPreparingIssues: ['maximumPreparingIssuesCount'],

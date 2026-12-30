@@ -99,7 +99,12 @@ const issue: Issue = {
   stateReason: null,
 };
 
-type IssueRepositoryFake = { [key in keyof IssueRepository]: jest.Mock };
+type IssueRepositoryFake = Omit<
+  { [key in keyof IssueRepository]: jest.Mock },
+  'createNewIssue'
+> & {
+  createNewIssue: jest.MockedFunction<IssueRepository['createNewIssue']>;
+};
 
 const createIssueRepositoryFake = (): IssueRepositoryFake => ({
   getProjectItemById: jest.fn(),
@@ -111,7 +116,12 @@ const createIssueRepositoryFake = (): IssueRepositoryFake => ({
   getIssueByUrl: jest.fn().mockResolvedValue(issue),
   getIssueByUrlForWritePreRead: jest.fn().mockResolvedValue(issue),
   getIssueBodyByUrl: jest.fn().mockResolvedValue(issue.body),
-  createNewIssue: jest.fn().mockResolvedValue(14),
+  createNewIssue: jest
+    .fn<
+      ReturnType<IssueRepository['createNewIssue']>,
+      Parameters<IssueRepository['createNewIssue']>
+    >()
+    .mockResolvedValue(14),
   searchIssue: jest.fn().mockResolvedValue([]),
   listIssuesCreatedSince: jest
     .fn()
@@ -481,15 +491,19 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     const repository = createIssueRepositoryFake();
     repository.listIssuesCreatedSince.mockResolvedValue([]);
     const context = createContext(repository);
+    const createTaskStatusValue: Extract<
+      ConsoleOperationValue,
+      { kind: 'CreateTaskStatus' }
+    > = {
+      kind: 'CreateTaskStatus',
+      nameWithOwner: 'example/repository',
+      title: 'Task from comment',
+      commentBody: 'Please investigate this failure',
+      itemUrl,
+    };
     const operation = createOperation(
       'CreateTaskStatus',
-      {
-        kind: 'CreateTaskStatus',
-        nameWithOwner: 'example/repository',
-        title: 'Task from comment',
-        commentBody: 'Please investigate this failure',
-        itemUrl,
-      } as unknown as ConsoleOperationValue,
+      createTaskStatusValue,
       null,
     );
 

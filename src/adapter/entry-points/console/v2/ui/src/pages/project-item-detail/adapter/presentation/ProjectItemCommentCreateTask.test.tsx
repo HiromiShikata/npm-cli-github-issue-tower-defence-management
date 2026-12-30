@@ -3,8 +3,8 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ScreenData } from '../../../../usecase/screenData';
 import { pendingOperationSendQueue } from '../../../../usecase/pendingOperationSendQueue';
+import type { ScreenData } from '../../../../usecase/screenData';
 import { ProjectItemDetailView } from './ProjectItemDetailView';
 
 const createdIssueUrl = 'https://github.com/example/repository/issues/14';
@@ -290,9 +290,13 @@ describe('ProjectItemCommentCreateTask', () => {
       localStore,
       serverGateway,
     })('project');
-    const notice = (result as unknown as { createdIssueUrl?: string })
-      .createdIssueUrl ?? null;
-    const { container, root } = await renderView(vi.fn(async () => true), notice);
+    const notice =
+      (result as unknown as { createdIssueUrl?: string }).createdIssueUrl ??
+      null;
+    const { container, root } = await renderView(
+      vi.fn(async () => true),
+      notice,
+    );
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
       createdIssueUrl,
     );
