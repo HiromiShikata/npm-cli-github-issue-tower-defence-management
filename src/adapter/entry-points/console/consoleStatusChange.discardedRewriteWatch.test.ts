@@ -166,7 +166,9 @@ test('shows a status change within five seconds after a scheduled rewrite is dis
       movedAtMs: state.t1,
     });
     const changedAt = Date.now();
-    expect(await state.makeWiring().processor.submit([state.changedUrl], 'api')).toBe(true);
+    expect(
+      await state.makeWiring().processor.submit([state.changedUrl], 'api'),
+    ).toBe(true);
     const wrote = writeConsoleLists({
       consoleDataOutputDir: state.dataDir,
       pjcode: 'acme',
@@ -181,8 +183,12 @@ test('shows a status change within five seconds after a scheduled rewrite is dis
       await jest.advanceTimersByTimeAsync(1000);
     }
     expect(readTab(state.dataDir, 'prs')).toContain(state.changedUrl);
-    expect(readTab(state.dataDir, 'todo-by-human')).not.toContain(state.changedUrl);
-    expect(readTab(state.dataDir, 'todo-by-human')).not.toContain(state.movedUrl);
+    expect(readTab(state.dataDir, 'todo-by-human')).not.toContain(
+      state.changedUrl,
+    );
+    expect(readTab(state.dataDir, 'todo-by-human')).not.toContain(
+      state.movedUrl,
+    );
     expect(Date.now() - changedAt).toBeLessThanOrEqual(5000);
   } finally {
     state.cleanup();

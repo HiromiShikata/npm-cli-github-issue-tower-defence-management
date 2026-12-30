@@ -166,16 +166,23 @@ test('retries a discarded list rewrite without another status change', async () 
       movedAtMs: state.t1,
     });
     const changedAt = Date.now();
-    expect(await state.makeWiring().processor.submit([state.changedUrl], 'api')).toBe(true);
+    expect(
+      await state.makeWiring().processor.submit([state.changedUrl], 'api'),
+    ).toBe(true);
     await jest.advanceTimersByTimeAsync(1);
-    expect(writeConsoleLists({
-      consoleDataOutputDir: state.dataDir,
-      pjcode: 'acme',
-      assigneeLogin: 'alice',
-      project: state.project,
-      issues: [state.oldChanged, makeIssue(state.movedUrl, 'item-2', 'Awaiting Owner')],
-      generatedAt: new Date().toISOString(),
-    })).toBe(true);
+    expect(
+      writeConsoleLists({
+        consoleDataOutputDir: state.dataDir,
+        pjcode: 'acme',
+        assigneeLogin: 'alice',
+        project: state.project,
+        issues: [
+          state.oldChanged,
+          makeIssue(state.movedUrl, 'item-2', 'Awaiting Owner'),
+        ],
+        generatedAt: new Date().toISOString(),
+      }),
+    ).toBe(true);
     const wrote = writeConsoleLists({
       consoleDataOutputDir: state.dataDir,
       pjcode: 'acme',
@@ -188,8 +195,12 @@ test('retries a discarded list rewrite without another status change', async () 
     expect(readTab(state.dataDir, 'prs')).not.toContain(state.changedUrl);
     await jest.advanceTimersByTimeAsync(4999);
     expect(readTab(state.dataDir, 'prs')).toContain(state.changedUrl);
-    expect(readTab(state.dataDir, 'todo-by-human')).not.toContain(state.changedUrl);
-    expect(readTab(state.dataDir, 'todo-by-human')).not.toContain(state.movedUrl);
+    expect(readTab(state.dataDir, 'todo-by-human')).not.toContain(
+      state.changedUrl,
+    );
+    expect(readTab(state.dataDir, 'todo-by-human')).not.toContain(
+      state.movedUrl,
+    );
     expect(Date.now() - changedAt).toBeLessThanOrEqual(5000);
   } finally {
     state.cleanup();
