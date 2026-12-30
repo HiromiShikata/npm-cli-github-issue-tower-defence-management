@@ -5634,9 +5634,67 @@ export class ApiV3CheerioRestIssueRepository
     return body.login;
   };
 
+  getPullRequestViewerApproved = async (prUrl: string): Promise<boolean> => {
+    const { owner, repo, issueNumber } = this.parseIssueUrl(prUrl);
+    const viewer = await this.getAuthenticatedUserLogin();
+    const headSha = await this.fetchPullRequestHeadSha(
+      owner,
+      repo,
+      issueNumber,
+      prUrl,
+    );
+    let page = 1;
+    let approved = false;
+    for (;;) {
+      const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${issueNumber}/reviews?per_page=100&page=${page}`;
+      const response = await this.fetchWithRateLimitRetry(
+        () =>
+          fetch(url, {
+            headers: {
+              Authorization: `Bearer ${this.ghToken}`,
+              Accept: 'application/vnd.github+json',
+            },
+          }),
+        { method: 'GET', path: sanitizeRestPath(url) },
+      );
+      if (!response.ok)
+        await this.throwGitHubError(
+          'Failed to read pull request approval',
+          response,
+        );
+      const reviews: unknown = await response.json();
+      if (!Array.isArray(reviews))
+        throw new Error('Invalid pull request reviews');
+      for (const entry of reviews) {
+        const review: unknown = entry;
+        if (
+          !isRecord(review) ||
+          typeof review.state !== 'string' ||
+          !(
+            review.user === null ||
+            (isRecord(review.user) && typeof review.user.login === 'string')
+          )
+        )
+          throw new Error('Invalid pull request review');
+        if (
+          isRecord(review.user) &&
+          review.user.login === viewer &&
+          'state' in review &&
+          review.state !== 'COMMENTED' &&
+          review.state !== 'PENDING'
+        )
+          approved =
+            review.state === 'APPROVED' && review.commit_id === headSha;
+      }
+      if (reviews.length < 100) return approved;
+      page += 1;
+    }
+  };
+
   approvePullRequest = async (
     prUrl: string,
     ownerSeenHeadSha?: string | null,
+    reviewBody?: string | null,
   ): Promise<void> => {
     const { owner, repo, issueNumber: prNumber } = this.parseIssueUrl(prUrl);
     const approveUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/reviews`;
@@ -5651,6 +5709,7 @@ export class ApiV3CheerioRestIssueRepository
           },
           body: JSON.stringify({
             event: 'APPROVE',
+            ...(reviewBody == null ? {} : { body: reviewBody }),
             ...(ownerSeenHeadSha === undefined || ownerSeenHeadSha === null
               ? {}
               : { commit_id: ownerSeenHeadSha }),

@@ -366,6 +366,8 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
       writeRepository.getStoryObjectMap(project),
     getAuthenticatedUserLogin: () =>
       writeRepository.getAuthenticatedUserLogin(),
+    getPullRequestViewerApproved: (prUrl: string) =>
+      writeRepository.getPullRequestViewerApproved(prUrl),
     findRelatedOpenPRs: (
       issueUrl: string,
       options?: { bypassCache?: boolean },
@@ -502,10 +504,12 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
     ) => writeRepository.updateAssigneeList(issue, assigneeList),
     update: (issue: Issue, project: Project) =>
       writeRepository.update(issue, project),
-    approvePullRequest: (prUrl: string) =>
-      writeRepository.approvePullRequest(prUrl),
-    mergePullRequest: (prUrl: string) =>
-      writeRepository.mergePullRequest(prUrl),
+    approvePullRequest: (
+      ...args: Parameters<IssueRepository['approvePullRequest']>
+    ) => writeRepository.approvePullRequest(...args),
+    mergePullRequest: (
+      ...args: Parameters<IssueRepository['mergePullRequest']>
+    ) => writeRepository.mergePullRequest(...args),
     requestChangesWithInlineComment: (
       prUrl: string,
       changedFilePath: string | null,
@@ -584,8 +588,9 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
       agentOptionId: string,
     ) => writeRepository.setIssueAgentField(issueUrl, project, agentOptionId),
     updateBranch: (prUrl: string) => writeRepository.updateBranch(prUrl),
-    deleteAllCommentsByUrl: (issueOrPrUrl: string) =>
-      writeRepository.deleteAllCommentsByUrl(issueOrPrUrl),
+    deleteAllCommentsByUrl: (
+      ...args: Parameters<IssueRepository['deleteAllCommentsByUrl']>
+    ) => writeRepository.deleteAllCommentsByUrl(...args),
   };
 };
 

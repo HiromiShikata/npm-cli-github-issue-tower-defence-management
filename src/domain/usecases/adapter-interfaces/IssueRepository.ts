@@ -281,9 +281,11 @@ export interface IssueRepository {
   ) => Promise<Map<string, RelatedPullRequest | null>>;
   getPullRequestChangedFilePaths: (prUrl: string) => Promise<string[]>;
   getAuthenticatedUserLogin: () => Promise<string>;
+  getPullRequestViewerApproved: (prUrl: string) => Promise<boolean>;
   approvePullRequest: (
     prUrl: string,
     ownerSeenHeadSha?: string | null,
+    reviewBody?: string | null,
   ) => Promise<void>;
   mergePullRequest: (
     prUrl: string,
