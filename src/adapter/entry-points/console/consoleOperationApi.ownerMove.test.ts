@@ -376,24 +376,37 @@ describe('console owner move records used by console operations', () => {
   });
 
   it('propagates owner move read errors and leaves the file unchanged', () => {
-    const recordPath = path.join(outputDirectory, 'example', '.owner-moves.jsonl');
+    const recordPath = path.join(
+      outputDirectory,
+      'example',
+      '.owner-moves.jsonl',
+    );
     fs.mkdirSync(path.dirname(recordPath), { recursive: true });
-    fs.writeFileSync(recordPath, JSON.stringify({
-      projectItemId: 'existing-item',
-      tabs: ['prs'],
-      movedAtMs: Date.now(),
-    }));
-    const before = fs.readFileSync(recordPath, 'utf8');
-    const readFileSync = jest.spyOn(fs, 'readFileSync').mockImplementation(() => {
-      throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
-    });
-    try {
-      expect(() => listConsoleOwnerMoves(outputDirectory, 'example')).toThrow('permission denied');
-      expect(() => appendConsoleOwnerMove(outputDirectory, 'example', {
-        projectItemId: 'new-item',
-        tabs: ['queued'],
+    fs.writeFileSync(
+      recordPath,
+      JSON.stringify({
+        projectItemId: 'existing-item',
+        tabs: ['prs'],
         movedAtMs: Date.now(),
-      })).toThrow('permission denied');
+      }),
+    );
+    const before = fs.readFileSync(recordPath, 'utf8');
+    const readFileSync = jest
+      .spyOn(fs, 'readFileSync')
+      .mockImplementation(() => {
+        throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      });
+    try {
+      expect(() => listConsoleOwnerMoves(outputDirectory, 'example')).toThrow(
+        'permission denied',
+      );
+      expect(() =>
+        appendConsoleOwnerMove(outputDirectory, 'example', {
+          projectItemId: 'new-item',
+          tabs: ['queued'],
+          movedAtMs: Date.now(),
+        }),
+      ).toThrow('permission denied');
     } finally {
       readFileSync.mockRestore();
     }
@@ -407,9 +420,9 @@ describe('console owner move records used by console operations', () => {
     const lockPath = path.join(lockDirectory, '.console-list-write.lock');
     fs.writeFileSync(lockPath, 'held');
     const apply = jest.fn();
-    expect(() => withConsoleListsWriteLock(outputDirectory, 'example', apply)).toThrow(
-      /console list write lock/,
-    );
+    expect(() =>
+      withConsoleListsWriteLock(outputDirectory, 'example', apply),
+    ).toThrow(/console list write lock/);
     expect(apply).not.toHaveBeenCalled();
   });
 
@@ -418,15 +431,24 @@ describe('console owner move records used by console operations', () => {
     const issueRepository = mock<IssueRepository>();
     const projectRepository = mock<ProjectRepository>();
     const storyIssue = Object.assign(
-      projectItem('story-item', 'https://github.com/example-owner/repository/issues/10'),
+      projectItem(
+        'story-item',
+        'https://github.com/example-owner/repository/issues/10',
+      ),
       { title: 'Remove', labels: ['story'] },
     );
     const firstTask = Object.assign(
-      projectItem('first-task', 'https://github.com/example-owner/repository/issues/11'),
+      projectItem(
+        'first-task',
+        'https://github.com/example-owner/repository/issues/11',
+      ),
       { storyOptionId: 'story-remove' },
     );
     const secondTask = Object.assign(
-      projectItem('second-task', 'https://github.com/example-owner/repository/issues/12'),
+      projectItem(
+        'second-task',
+        'https://github.com/example-owner/repository/issues/12',
+      ),
       { storyOptionId: 'story-remove' },
     );
     const storyObjectMap: StoryObjectMap = new Map([
@@ -462,25 +484,35 @@ describe('console owner move records used by console operations', () => {
       'list.json',
     );
     fs.mkdirSync(path.dirname(listPath), { recursive: true });
-    fs.writeFileSync(listPath, JSON.stringify({
-      generatedAt: '2026-01-02T00:00:00.000Z',
-      items: [firstTask, secondTask],
-    }));
+    fs.writeFileSync(
+      listPath,
+      JSON.stringify({
+        generatedAt: '2026-01-02T00:00:00.000Z',
+        items: [
+          { projectItemId: 'first-task' },
+          { projectItemId: 'second-task' },
+        ],
+      }),
+    );
     const originalRenameSync = fs.renameSync;
     let failed = false;
-    const renameSync = jest.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      if (!failed && String(to) === listPath) {
-        failed = true;
-        throw new Error('disk full');
-      }
-      originalRenameSync(from, to);
-    });
+    const renameSync = jest
+      .spyOn(fs, 'renameSync')
+      .mockImplementation((from, to) => {
+        if (!failed && String(to) === listPath) {
+          failed = true;
+          throw new Error('disk full');
+        }
+        originalRenameSync(from, to);
+      });
     try {
       const response = await handleDeleteStory(
         operationContext(issueRepository, nextProject, projectRepository),
         { pjcode: 'example', storyOptionId: 'story-remove' },
       );
-      await expect(response.backgroundTask).rejects.toThrow('disk full');
+      await expect(response.backgroundTask).rejects.toThrow(
+        'Failed to remove deleted story items from console lists',
+      );
     } finally {
       renameSync.mockRestore();
     }

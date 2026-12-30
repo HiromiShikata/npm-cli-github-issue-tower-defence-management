@@ -237,19 +237,33 @@ describe('writeConsoleLists guards concurrent and stale console list writes', ()
     } finally {
       rename.mockRestore();
     }
-    expect(countCloseEvents(outputDirectory, 'example', Date.parse('2026-01-02T12:00:00Z')).h1).toBe(0);
+    expect(
+      countCloseEvents(
+        outputDirectory,
+        'example',
+        Date.parse('2026-01-02T12:00:00Z'),
+      ).h1,
+    ).toBe(0);
     for (const tab of CONSOLE_LIST_TAB_NAMES) {
       expect(generatedAtOf(tab)).toBe(original.get(tab));
     }
-    expect(writeConsoleLists({
-      consoleDataOutputDir: outputDirectory,
-      pjcode: 'example',
-      assigneeLogin: 'owner',
-      project,
-      issues: [{ ...issue('open-item'), isClosed: true }],
-      generatedAt: '2026-01-02T00:00:01Z',
-    })).toBe(true);
-    expect(countCloseEvents(outputDirectory, 'example', Date.parse('2026-01-02T12:00:01Z')).h1).toBe(1);
+    expect(
+      writeConsoleLists({
+        consoleDataOutputDir: outputDirectory,
+        pjcode: 'example',
+        assigneeLogin: 'owner',
+        project,
+        issues: [{ ...issue('open-item'), isClosed: true }],
+        generatedAt: '2026-01-02T00:00:01Z',
+      }),
+    ).toBe(true);
+    expect(
+      countCloseEvents(
+        outputDirectory,
+        'example',
+        Date.parse('2026-01-02T12:00:01Z'),
+      ).h1,
+    ).toBe(1);
   });
 
   it('propagates a list read error without writing any tab', () => {
@@ -270,7 +284,9 @@ describe('writeConsoleLists guards concurrent and stale console list writes', ()
       .spyOn(fs, 'readFileSync')
       .mockImplementation((filePath) => {
         if (String(filePath).endsWith('/queued/list.json')) {
-          throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+          throw Object.assign(new Error('permission denied'), {
+            code: 'EACCES',
+          });
         }
         return originalReadFileSync(filePath);
       });
@@ -288,7 +304,12 @@ describe('writeConsoleLists guards concurrent and stale console list writes', ()
 
   it('overwrites a corrupt list file', () => {
     expect(write('2026-01-01T00:00:00Z')).toBe(true);
-    const corruptPath = path.join(outputDirectory, 'example', 'queued', 'list.json');
+    const corruptPath = path.join(
+      outputDirectory,
+      'example',
+      'queued',
+      'list.json',
+    );
     fs.writeFileSync(corruptPath, '{invalid');
     expect(write('2026-01-02T00:00:00Z')).toBe(true);
     expect(generatedAtOf('queued')).toBe('2026-01-02T00:00:00Z');

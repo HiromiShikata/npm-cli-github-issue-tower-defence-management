@@ -107,6 +107,14 @@ export const withConsoleListsWriteLock = (
   }
 };
 
+const removeFileIfExists = (filePath: string): void => {
+  try {
+    fs.unlinkSync(filePath);
+  } catch (error) {
+    if (errorCode(error) !== 'ENOENT') throw error;
+  }
+};
+
 const readItemIdsFromTabList = (listPath: string): string[] => {
   const parsed = readTabListJson(listPath);
   if (parsed === null || !Array.isArray(parsed.items)) {
@@ -303,24 +311,16 @@ const writeLists = (
   } catch (error) {
     for (const entry of renamed.reverse()) {
       if (entry.hadOriginal) {
-        fs.copyFileSync(entry.backupPath, entry.filePath);
+        fs.renameSync(entry.backupPath, entry.filePath);
       } else {
-        try {
-          fs.unlinkSync(entry.filePath);
-        } catch (cleanupError) {
-          if (errorCode(cleanupError) !== 'ENOENT') throw cleanupError;
-        }
+        removeFileIfExists(entry.filePath);
       }
     }
     throw error;
   } finally {
     for (const entry of staged) {
       for (const filePath of [entry.temporaryPath, entry.backupPath]) {
-        try {
-          fs.unlinkSync(filePath);
-        } catch (cleanupError) {
-          if (errorCode(cleanupError) !== 'ENOENT') throw cleanupError;
-        }
+        removeFileIfExists(filePath);
       }
     }
   }
