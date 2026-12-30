@@ -24,9 +24,7 @@ const openFixtureItem = async (
   await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
 };
 
-const recordRequests = (
-  page: Page,
-): ObservedRequest[] => {
+const recordRequests = (page: Page): ObservedRequest[] => {
   const requests: ObservedRequest[] = [];
   page.on('request', (request) => {
     const path = new URL(request.url()).pathname;
@@ -57,9 +55,9 @@ const statusRequestBetweenPosts = (
     expect((status?.at ?? 0) - posts[index].at).toBeLessThan(
       CONNECTION_RECOVERY_MAX_MS,
     );
-    expect(posts[index + 1].at - (status?.at ?? posts[index + 1].at)).toBeLessThan(
-      CONNECTION_RECOVERY_MAX_MS,
-    );
+    expect(
+      posts[index + 1].at - (status?.at ?? posts[index + 1].at),
+    ).toBeLessThan(CONNECTION_RECOVERY_MAX_MS);
   }
 };
 
@@ -86,10 +84,9 @@ const assertManualRetryAndNoFourthPost = async (
   expect(postCount).toBe(3);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
   await expect
-    .poll(
-      () => requests.filter((request) => request.path === path).length,
-      { timeout: CONNECTION_RECOVERY_MAX_MS },
-    )
+    .poll(() => requests.filter((request) => request.path === path).length, {
+      timeout: CONNECTION_RECOVERY_MAX_MS,
+    })
     .toBe(3);
 };
 
@@ -103,14 +100,18 @@ test.describe('connection cut action resend', () => {
     const requests = recordRequests(page);
     try {
       await routeUnknownActionStatus(page);
-      await page.route('**/api/comment', (route) => route.abort('connectionreset'));
+      await page.route('**/api/comment', (route) =>
+        route.abort('connectionreset'),
+      );
       await openFixtureItem(page, harness);
       await page.locator('.console-composer-input').fill(COMMENT_BODY);
       await page.getByRole('button', { name: 'Comment', exact: true }).click();
 
       await expect
         .poll(
-          () => requests.filter((request) => request.path === '/api/comment').length,
+          () =>
+            requests.filter((request) => request.path === '/api/comment')
+              .length,
           { timeout: CONNECTION_RECOVERY_MAX_MS },
         )
         .toBe(3);
@@ -144,7 +145,9 @@ test.describe('connection cut action resend', () => {
 
       await expect
         .poll(
-          () => requests.filter((request) => request.path === '/api/comment').length,
+          () =>
+            requests.filter((request) => request.path === '/api/comment')
+              .length,
           { timeout: CONNECTION_RECOVERY_MAX_MS },
         )
         .toBe(2);
@@ -152,8 +155,9 @@ test.describe('connection cut action resend', () => {
       await expect
         .poll(
           () =>
-            harness.commentCalls.filter((call) => call.body.includes(COMMENT_BODY))
-              .length,
+            harness.commentCalls.filter((call) =>
+              call.body.includes(COMMENT_BODY),
+            ).length,
           { timeout: FAILURE_SETTLE_TIMEOUT_MS },
         )
         .toBe(1);
@@ -170,13 +174,16 @@ test.describe('connection cut action resend', () => {
     const requests = recordRequests(page);
     try {
       await routeUnknownActionStatus(page);
-      await page.route('**/api/triage', (route) => route.abort('connectionreset'));
+      await page.route('**/api/triage', (route) =>
+        route.abort('connectionreset'),
+      );
       await openFixtureItem(page, harness);
       await page.getByRole('button', { name: 'Close', exact: true }).click();
 
       await expect
         .poll(
-          () => requests.filter((request) => request.path === '/api/triage').length,
+          () =>
+            requests.filter((request) => request.path === '/api/triage').length,
           { timeout: CONNECTION_RECOVERY_MAX_MS },
         )
         .toBe(3);
