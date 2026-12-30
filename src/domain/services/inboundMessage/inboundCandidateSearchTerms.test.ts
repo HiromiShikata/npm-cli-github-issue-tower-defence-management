@@ -640,6 +640,12 @@ describe('counterpartyDomainSearchTermOf with configured notification platform d
       configuredPlatformDomains: ['platform.example'],
       expected: 'example-partner.test',
     },
+    {
+      name: 'a fictional platform domain without configuration remains a counterparty key',
+      senderAddress: 'notification@service.example',
+      configuredPlatformDomains: [],
+      expected: 'service.example',
+    },
   ])(
     'returns $expected for $name',
     ({ senderAddress, configuredPlatformDomains, expected }) => {
