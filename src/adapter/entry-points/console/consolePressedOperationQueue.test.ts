@@ -37,6 +37,118 @@ describe('consolePressedOperationQueue', () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
+  it('does not post a comment twice when the first accepted write times out', async () => {
+    const issueUrl = 'https://github.com/example/repository/issues/1';
+    const body = 'accepted comment';
+    const comments: Array<{ body: string; createdAt: Date }> = [];
+    let createCommentCalls = 0;
+    const target = {
+      createComment: async (receivedIssueUrl: string, commentBody: string) => {
+        expect(receivedIssueUrl).toBe(issueUrl);
+        createCommentCalls += 1;
+        comments.push({ body: commentBody, createdAt: now });
+        if (createCommentCalls === 1) {
+          throw new Error('request timed out after acceptance');
+        }
+        return { body: commentBody };
+      },
+      getIssueOrPullRequestComments: async (receivedIssueUrl: string) => {
+        expect(receivedIssueUrl).toBe(issueUrl);
+        return comments;
+      },
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['createComment'],
+      tokenKey: issueUrl,
+      queue: writeQueue,
+      now: () => now,
+      log: () => undefined,
+    });
+    const pressedQueue = createFileRateLimitWriteQueue(
+      join(directory, 'pressed.json'),
+    );
+    const queue = createConsolePressedOperationQueue({
+      queue: pressedQueue,
+      now: () => now,
+      log: () => undefined,
+      dispatch: async (_requestPath, requestBody) => ({
+        statusCode: 200,
+        body: await wrapped.createComment(
+          String(requestBody.issueUrl),
+          String(requestBody.text),
+        ),
+      }),
+    });
+
+    await queue.run('/api/comment', {
+      actionId: 'a1',
+      acceptsInProgress: true,
+      issueUrl,
+      text: body,
+    });
+    await queue.resend();
+
+    expect(comments.map((comment) => comment.body)).toEqual([body]);
+    expect(pressedQueue.list()).toEqual([]);
+  });
+
+  it('retries an accepted comment once when the first write fails before storing', async () => {
+    const issueUrl = 'https://github.com/example/repository/issues/1';
+    const body = 'retry comment';
+    const comments: Array<{ body: string; createdAt: Date }> = [];
+    let createCommentCalls = 0;
+    const target = {
+      createComment: async (receivedIssueUrl: string, commentBody: string) => {
+        expect(receivedIssueUrl).toBe(issueUrl);
+        createCommentCalls += 1;
+        if (createCommentCalls === 1) {
+          throw new Error('request failed before storage');
+        }
+        comments.push({ body: commentBody, createdAt: now });
+        return { body: commentBody };
+      },
+      getIssueOrPullRequestComments: async (receivedIssueUrl: string) => {
+        expect(receivedIssueUrl).toBe(issueUrl);
+        return comments;
+      },
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['createComment'],
+      tokenKey: issueUrl,
+      queue: writeQueue,
+      now: () => now,
+      log: () => undefined,
+    });
+    const pressedQueue = createFileRateLimitWriteQueue(
+      join(directory, 'pressed.json'),
+    );
+    const queue = createConsolePressedOperationQueue({
+      queue: pressedQueue,
+      now: () => now,
+      log: () => undefined,
+      dispatch: async (_requestPath, requestBody) => ({
+        statusCode: 200,
+        body: await wrapped.createComment(
+          String(requestBody.issueUrl),
+          String(requestBody.text),
+        ),
+      }),
+    });
+
+    await queue.run('/api/comment', {
+      actionId: 'a2',
+      acceptsInProgress: true,
+      issueUrl,
+      text: body,
+    });
+    await queue.resend();
+
+    expect(comments.map((comment) => comment.body)).toEqual([body]);
+    expect(pressedQueue.list()).toEqual([]);
+  });
+
   it('returns promptly and persists several pressed operations while every later write is sent once', async () => {
     const target = {
       postComment: async (body: unknown) => {

@@ -391,13 +391,11 @@ describe('console action status latency HTTP contract', () => {
         statusCode: 200,
         body: {
           ok: true,
-          state: 'failed',
-          statusCode: 502,
-          error: 'GitHub write rejected',
+          state: 'completed',
+          statusCode: 200,
           result: {
-            ok: false,
-            commentPosted: true,
-            error: 'GitHub write rejected',
+            ok: true,
+            queued: true,
           },
         },
       });
@@ -512,7 +510,7 @@ describe('console action status latency HTTP contract', () => {
         if (writeCount === 2) break;
         await new Promise<void>((resolve) => setTimeout(resolve, 10));
       }
-      expect(writeCount).toBe(2);
+      expect(writeCount).toBe(1);
     } finally {
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     }
@@ -803,11 +801,8 @@ describe('console action status latency HTTP contract', () => {
         expect(completion).toMatchObject({
           actionId,
           route: '/api/triage',
-          outcome:
-            actionId === 'receipt-completed'
-              ? 'write_completed'
-              : 'write_failed',
-          statusCode: actionId === 'receipt-completed' ? 200 : 500,
+          outcome: 'write_completed',
+          statusCode: 200,
         });
         const responded = actionReceipts[1];
         expect(typeof responded.durationMs).toBe('number');
@@ -974,12 +969,11 @@ describe('console action status latency HTTP contract', () => {
         statusCode: 200,
         body: {
           ok: true,
-          state: 'failed',
-          statusCode: 500,
-          error: 'GitHub write rejected',
+          state: 'completed',
+          statusCode: 200,
           result: {
-            ok: false,
-            error: 'GitHub write rejected',
+            ok: true,
+            queued: true,
           },
         },
       });
