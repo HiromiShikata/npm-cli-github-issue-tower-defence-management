@@ -54,13 +54,9 @@ const normalizeInboundWorkNeedGateText = (text: string): string =>
     .join('\n');
 
 const buildInboundWorkNeedGateBody = (rawBody: string): string => {
-  const withoutUrls = normalizeInboundWorkNeedGateText(
+  const body = normalizeInboundWorkNeedGateText(
     rawBody.replace(INBOUND_WORK_NEED_GATE_URL_PATTERN, ''),
   );
-  const body =
-    withoutUrls === ''
-      ? normalizeInboundWorkNeedGateText(rawBody)
-      : withoutUrls;
   return [...body]
     .slice(0, INBOUND_WORK_NEED_GATE_BODY_MAX_CHARACTERS)
     .join('');

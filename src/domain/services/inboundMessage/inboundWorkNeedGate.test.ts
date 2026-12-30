@@ -245,18 +245,20 @@ describe('inbound work-need gate prompt builders', () => {
     expect(prompt).not.toContain('https://example.com/reset');
   });
 
-  it('uses the original body when removing URLs leaves nothing', () => {
+  it('sends an empty body and no URL when the body is made only of URLs', () => {
     const prompt = buildInboundWorkNeedGateUserPrompt({
       sender: 'sender@example.com',
       subject: 'Sample subject',
-      body: '<https://example.com/notice>',
+      body: '<https://example.com/notice> https://example.com/other',
     });
     expect(prompt).toBe(
       expectedTemplate
         .replace('{sender}', 'sender@example.com')
         .replace('{subject}', 'Sample subject')
-        .replace('{body}', '&lt;https://example.com/notice&gt;'),
+        .replace('{body}', ''),
     );
+    expect(prompt).not.toContain('https://');
+    expect(prompt).not.toContain('example.com/');
   });
 
   it.each([
