@@ -56,11 +56,13 @@ test('displays a stored comment image within 200 ms after opening an item', asyn
         (event) => {
           const clickedAt = event.timeStamp;
           const record = () => {
+            if (Number.isFinite(state.elapsedMs)) return;
             const storedImage = document.querySelector<HTMLImageElement>(
               '.console-comment img',
             );
             storedImage?.complete &&
               storedImage.naturalWidth > 0 &&
+              !storedImage.hidden &&
               Object.assign(state, {
                 elapsedMs: performance.now() - clickedAt,
               });
