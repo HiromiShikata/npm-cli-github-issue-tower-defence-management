@@ -22329,6 +22329,29 @@ describe('CI gate for pull requests in repositories without CI', () => {
     expect(status?.isPassedAllCiJob).toBe(false);
   });
 
+  it('T5-gate: rejects a head-only workflow with both pull request triggers', async () => {
+    mockGateRest({
+      workflowList: [{ path: '.github/workflows/ci.yml', state: 'active' }],
+      workflowDirectory: (url) =>
+        url.includes('ref=sha-1')
+          ? [{ path: '.github/workflows/ci.yml', type: 'file' }]
+          : [],
+      workflows: [
+        {
+          path: '.github/workflows/ci.yml',
+          content:
+            'on:\n  pull_request:\n    paths: [src/index.ts]\n  pull_request_target:\n    paths: [docs/**]\n',
+        },
+      ],
+      changedFiles: [{ filename: 'src/index.ts' }],
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(false);
+  });
+
   it.each([403, 404, 500])(
     'rejects when the workflow list returns HTTP %s',
     async (statusCode) => {
