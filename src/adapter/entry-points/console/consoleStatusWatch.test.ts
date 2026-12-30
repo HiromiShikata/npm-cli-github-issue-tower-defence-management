@@ -1,3 +1,10 @@
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { mock } from 'jest-mock-extended';
+import type { Issue } from '../../../domain/entities/Issue';
+import type { Project } from '../../../domain/entities/Project';
+import { writeConsoleLists } from '../handlers/consoleListsWriter';
 import {
   createConsoleStatusWatch,
   startConsoleStatusWatch,
@@ -570,6 +577,89 @@ describe('console status watch', () => {
       stop();
     } finally {
       jest.useRealTimers();
+    }
+  });
+
+  it('keeps newer lists after an older rebuild write and a 304 watch cycle', async () => {
+    const dataDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'watch-lists-'),
+    );
+    try {
+      const project: Project = {
+        ...mock<Project>(),
+        id: 'project-id',
+        url: 'https://github.com/orgs/acme/projects/1',
+        status: { name: 'Status', fieldId: 'status-id', statuses: [] },
+        story: null,
+      };
+      const itemUrl = 'https://github.com/acme/repo/issues/2';
+      const item: Issue = {
+        ...mock<Issue>(),
+        itemId: 'item-2',
+        number: 2,
+        title: 'Item B',
+        url: itemUrl,
+        nameWithOwner: 'acme/repo',
+        status: 'Awaiting Owner',
+        story: null,
+        assignees: ['owner'],
+        labels: [],
+        dependedIssueUrls: [],
+        nextActionDate: null,
+        nextActionHour: null,
+        body: '',
+        author: 'owner',
+        closingIssueReferenceUrls: [],
+        plainCrossRepoIssueReferenceUrls: [],
+        agent: null,
+        stateReason: null,
+        isClosed: false,
+        isPr: false,
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+      };
+      const writeOptions = {
+        consoleDataOutputDir: dataDirectory,
+        pjcode: 'acme',
+        assigneeLogin: 'owner',
+        project,
+      };
+      expect(
+        writeConsoleLists({
+          ...writeOptions,
+          issues: [item],
+          generatedAt: '2026-01-03T00:00:00Z',
+        }),
+      ).toBe(true);
+      const newerPath = path.join(dataDirectory, 'acme', 'prs', 'list.json');
+      const olderPath = path.join(
+        dataDirectory,
+        'acme',
+        'todo-by-human',
+        'list.json',
+      );
+      const newerList = fs.readFileSync(newerPath, 'utf8');
+      const olderList = fs.readFileSync(olderPath, 'utf8');
+      expect(newerList).toContain(itemUrl);
+      expect(olderList).not.toContain(itemUrl);
+      expect(
+        writeConsoleLists({
+          ...writeOptions,
+          issues: [{ ...item, status: 'Todo by human' }],
+          generatedAt: '2026-01-02T00:00:00Z',
+        }),
+      ).toBe(false);
+      expect(fs.readFileSync(newerPath, 'utf8')).toBe(newerList);
+      expect(fs.readFileSync(olderPath, 'utf8')).toBe(olderList);
+      const { deps, itemsFetch } = createDeps({ listPjcodes: () => ['acme'] });
+      await createConsoleStatusWatch(deps).tick();
+      expect(itemsFetch).toHaveBeenCalledTimes(1);
+      expect(deps.rewriteLists).not.toHaveBeenCalled();
+      expect(fs.readFileSync(newerPath, 'utf8')).toBe(newerList);
+      expect(fs.readFileSync(olderPath, 'utf8')).toBe(olderList);
+      expect(fs.readFileSync(newerPath, 'utf8')).toContain(itemUrl);
+      expect(fs.readFileSync(olderPath, 'utf8')).not.toContain(itemUrl);
+    } finally {
+      fs.rmSync(dataDirectory, { recursive: true, force: true });
     }
   });
 
