@@ -1,3 +1,4 @@
+import { isConsoleOwnerActedOnTab } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 import type { ConsoleTabName } from './types';
 import { CONSOLE_TABS } from './types';
 
@@ -9,12 +10,15 @@ export const findNextNonEmptyTabToRight = (
   if (activeIndex === -1) {
     return null;
   }
+  if (!isConsoleOwnerActedOnTab(activeTab)) {
+    return null;
+  }
   for (let index = activeIndex + 1; index < CONSOLE_TABS.length; index += 1) {
     const tab = CONSOLE_TABS[index];
     if (tab.isNavigable === false) {
       continue;
     }
-    if ((counts[tab.name] ?? 0) > 0) {
+    if (isConsoleOwnerActedOnTab(tab.name) && (counts[tab.name] ?? 0) > 0) {
       return tab.name;
     }
   }

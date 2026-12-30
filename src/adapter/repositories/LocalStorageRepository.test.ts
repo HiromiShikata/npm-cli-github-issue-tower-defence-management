@@ -34,7 +34,7 @@ const callAndCaptureRenderedWarnings = <T>(
 
 describe('LocalStorageRepository', () => {
   let repository: LocalStorageRepository;
-  let mockWriteFileSync: jest.SpyInstance;
+  let mockWriteFileSync: jest.SpiedFunction<typeof fs.writeFileSync>;
   let mockReadFileSync: jest.SpyInstance;
   let mockReaddirSync: jest.SpyInstance;
   let mockMkdirSync: jest.SpyInstance;
@@ -259,6 +259,103 @@ describe('LocalStorageRepository', () => {
       expect(() =>
         repository.tryCreateExclusive('/path/to/.write.lock'),
       ).toThrow(permissionError);
+    });
+  });
+
+  describe('new process and hard-link primitives', () => {
+    test('writes content to a temporary file, links it, and removes the temporary file', () => {
+      const mockLinkSync = jest.spyOn(fs, 'linkSync').mockImplementation();
+      const mockRmSync = jest.spyOn(fs, 'rmSync').mockImplementation();
+
+      const result = repository.tryCreateExclusive('/tmp/target', 'content');
+      const tempPath = mockWriteFileSync.mock.calls[0]?.[0];
+
+      expect(result).toBe(true);
+      expect(mockWriteFileSync).toHaveBeenCalledWith(
+        tempPath,
+        'content',
+        'utf8',
+      );
+      expect(mockLinkSync).toHaveBeenCalledWith(tempPath, '/tmp/target');
+      expect(mockRmSync).toHaveBeenCalledWith(tempPath, { force: true });
+    });
+
+    test('returns false on EEXIST from linkSync and removes the temporary file', () => {
+      const eexistError = Object.assign(new Error('file already exists'), {
+        code: 'EEXIST',
+      });
+      const mockLinkSync = jest.spyOn(fs, 'linkSync').mockImplementation(() => {
+        throw eexistError;
+      });
+      const mockRmSync = jest.spyOn(fs, 'rmSync').mockImplementation();
+
+      const result = repository.tryCreateExclusive('/tmp/target', 'content');
+      const tempPath = mockWriteFileSync.mock.calls[0]?.[0];
+
+      expect(result).toBe(false);
+      expect(mockLinkSync).toHaveBeenCalledWith(tempPath, '/tmp/target');
+      expect(mockRmSync).toHaveBeenCalledWith(tempPath, { force: true });
+    });
+
+    test('rethrows other linkSync errors and removes the temporary file', () => {
+      const permissionError = Object.assign(new Error('permission denied'), {
+        code: 'EACCES',
+      });
+      const mockLinkSync = jest.spyOn(fs, 'linkSync').mockImplementation(() => {
+        throw permissionError;
+      });
+      const mockRmSync = jest.spyOn(fs, 'rmSync').mockImplementation();
+
+      expect(() =>
+        repository.tryCreateExclusive('/tmp/target', 'content'),
+      ).toThrow(permissionError);
+      const tempPath = mockWriteFileSync.mock.calls[0]?.[0];
+      expect(mockLinkSync).toHaveBeenCalledWith(tempPath, '/tmp/target');
+      expect(mockRmSync).toHaveBeenCalledWith(tempPath, { force: true });
+    });
+
+    test.each([
+      { name: 'returns true for EPERM', code: 'EPERM', expected: true },
+      { name: 'returns false for ESRCH', code: 'ESRCH', expected: false },
+    ])('$name when process.kill reports the error', ({ code, expected }) => {
+      const processKill = jest.spyOn(process, 'kill').mockImplementation(() => {
+        throw Object.assign(new Error(code), { code });
+      });
+
+      const result = repository.isProcessAlive(4242);
+
+      expect(result).toBe(expected);
+      expect(processKill).toHaveBeenCalledWith(4242, 0);
+    });
+
+    test('rethrows an unexpected process liveness error', () => {
+      const error = Object.assign(new Error('unexpected'), { code: 'EIO' });
+      jest.spyOn(process, 'kill').mockImplementation(() => {
+        throw error;
+      });
+
+      expect(() => repository.isProcessAlive(4242)).toThrow(error);
+    });
+
+    test('reads Linux process starttime field 22 from proc stat', () => {
+      mockReadFileSync.mockReturnValue(
+        '4242 (node process) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 424242 23',
+      );
+
+      const result = repository.readProcessStartTime(4242);
+
+      expect(result).toBe('424242');
+      expect(mockReadFileSync).toHaveBeenCalledWith('/proc/4242/stat', 'utf8');
+    });
+
+    test('returns null when proc stat cannot be read', () => {
+      mockReadFileSync.mockImplementation(() => {
+        throw Object.assign(new Error('missing process'), { code: 'ENOENT' });
+      });
+
+      const result = repository.readProcessStartTime(4242);
+
+      expect(result).toBeNull();
     });
   });
 

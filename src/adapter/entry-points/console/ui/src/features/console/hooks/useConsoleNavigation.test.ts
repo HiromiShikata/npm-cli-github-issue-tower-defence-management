@@ -189,7 +189,7 @@ describe('useConsoleNavigation URL tab fallback when count reaches zero', () => 
     expect(result.current.activeTab).toBe('todo-by-human');
   });
 
-  it('switches to left-most non-empty tab when url tab count drops to zero', () => {
+  it('stays on the URL tab when its count drops to zero', () => {
     window.history.replaceState({}, '', '/projects/acme/todo-by-human?k=token');
     const { result, rerender } = renderHook(
       ({
@@ -217,7 +217,7 @@ describe('useConsoleNavigation URL tab fallback when count reaches zero', () => 
         'failed-preparation',
       ]),
     });
-    expect(result.current.activeTab).toBe('failed-preparation');
+    expect(result.current.activeTab).toBe('todo-by-human');
   });
 
   it('falls back to first navigable tab when url tab count drops to zero and all tabs are empty', () => {
@@ -271,7 +271,7 @@ describe('useConsoleNavigation URL tab fallback when count reaches zero', () => 
     expect(result.current.activeTab).toBe('prs');
   });
 
-  it('switches to first navigable tab when non-default url tab drops to zero and all tabs are empty but loaded', () => {
+  it('stays on an empty non-default URL tab when all tabs are empty', () => {
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
     const { result, rerender } = renderHook(
       ({
@@ -293,10 +293,10 @@ describe('useConsoleNavigation URL tab fallback when count reaches zero', () => 
       tabCounts: counts(),
       loadedTabs: new Set<ConsoleTabName>(['prs', 'todo-by-human']),
     });
-    expect(result.current.activeTab).toBe('todo-by-human');
+    expect(result.current.activeTab).toBe('prs');
   });
 
-  it('restores url tab when positive count arrives after all-zeros transient state', () => {
+  it('keeps the URL tab when a positive count arrives after an all-zeros state', () => {
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
     const { result, rerender } = renderHook(
       ({
@@ -318,7 +318,7 @@ describe('useConsoleNavigation URL tab fallback when count reaches zero', () => 
       tabCounts: counts(),
       loadedTabs: new Set<ConsoleTabName>(['prs', 'todo-by-human']),
     });
-    expect(result.current.activeTab).toBe('todo-by-human');
+    expect(result.current.activeTab).toBe('prs');
     rerender({
       tabCounts: counts({ prs: 1 }),
       loadedTabs: new Set<ConsoleTabName>(['prs', 'todo-by-human']),
@@ -326,7 +326,7 @@ describe('useConsoleNavigation URL tab fallback when count reaches zero', () => 
     expect(result.current.activeTab).toBe('prs');
   });
 
-  it('switches to non-empty tab when non-default url tab count drops to zero', () => {
+  it('does not redirect an empty URL tab to Workflow Blocker', () => {
     window.history.replaceState({}, '', '/projects/acme/prs?k=token');
     const { result, rerender } = renderHook(
       ({
@@ -348,7 +348,23 @@ describe('useConsoleNavigation URL tab fallback when count reaches zero', () => 
       tabCounts: counts({ prs: 0, 'workflow-blocker': 1 }),
       loadedTabs: new Set<ConsoleTabName>(['prs', 'workflow-blocker']),
     });
-    expect(result.current.activeTab).toBe('workflow-blocker');
+    expect(result.current.activeTab).toBe('prs');
+  });
+
+  it('preserves an empty URL tab after a timer-off reload', () => {
+    window.history.replaceState({}, '', '/projects/acme/prs?k=token');
+    const loadedTabs = new Set<ConsoleTabName>(['prs', 'queued']);
+    const first = renderHook(() =>
+      useConsoleNavigation('acme', counts({ prs: 1, queued: 2 }), loadedTabs),
+    );
+    first.unmount();
+    window.history.replaceState({}, '', '/projects/acme/prs?k=token');
+
+    const { result } = renderHook(() =>
+      useConsoleNavigation('acme', counts(), loadedTabs),
+    );
+    expect(result.current.activeTab).toBe('prs');
+    expect(window.location.pathname).toBe('/projects/acme/prs');
   });
 });
 

@@ -1,4 +1,3 @@
-import { performance } from 'node:perf_hooks';
 import { extractProxyableImageUrlsFromMarkdown } from './consoleImagePrefetch';
 
 const SMALL_LENGTH = 50_000;
@@ -121,13 +120,20 @@ const cases: ReadonlyArray<readonly [string, (length: number) => string]> = [
   ],
 ];
 
-const minimumExtractionMilliseconds = (markdown: string): number => {
-  extractProxyableImageUrlsFromMarkdown(markdown);
+const minimumExtractionMilliseconds = (
+  generate: (length: number) => string,
+  length: number,
+): number => {
+  extractProxyableImageUrlsFromMarkdown(
+    `${generate(length)}${' '.repeat(TIMING_RUNS)}`,
+  );
   let minimum = Number.POSITIVE_INFINITY;
   for (let run = 0; run < TIMING_RUNS; run += 1) {
-    const startedAt = performance.now();
+    const markdown = `${generate(length)}${' '.repeat(run)}`;
+    const startedAt = process.cpuUsage();
     extractProxyableImageUrlsFromMarkdown(markdown);
-    minimum = Math.min(minimum, performance.now() - startedAt);
+    const elapsed = process.cpuUsage(startedAt);
+    minimum = Math.min(minimum, (elapsed.user + elapsed.system) / 1000);
   }
   return minimum;
 };
@@ -144,10 +150,12 @@ describe('extractProxyableImageUrlsFromMarkdown performance', () => {
     '%s grows linearly, not quadratically, with the input length',
     (_name, generate) => {
       const smallMilliseconds = minimumExtractionMilliseconds(
-        generate(SMALL_LENGTH),
+        generate,
+        SMALL_LENGTH,
       );
       const largeMilliseconds = minimumExtractionMilliseconds(
-        generate(LARGE_LENGTH),
+        generate,
+        LARGE_LENGTH,
       );
       const growth =
         largeMilliseconds /

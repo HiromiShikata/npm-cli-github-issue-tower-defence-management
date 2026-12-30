@@ -28,6 +28,8 @@ import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparati
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { mock } from 'jest-mock-extended';
 import { NotifyFinishedIssuePreparationUseCase } from '../../../domain/usecases/NotifyFinishedIssuePreparationUseCase';
+import { RevertOrphanedPreparationUseCase } from '../../../domain/usecases/RevertOrphanedPreparationUseCase';
+import { RevertOrphanedWaitConditionUseCase } from '../../../domain/usecases/RevertOrphanedWaitConditionUseCase';
 import { CheckIssueReviewReadinessUseCase } from '../../../domain/usecases/CheckIssueReviewReadinessUseCase';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
 import { ownerCallFileRelativePath } from '../../../domain/usecases/intmux/OwnerCallFile';
@@ -38,12 +40,14 @@ import {
 } from '../../../domain/usecases/PullRequestProjectItemRemoveUseCase';
 import { ScheduledEventHandlerInputValidationError } from '../handlers/HandleScheduledEventUseCaseHandler';
 import { FileSystemAgentDefinitionRepository } from '../../repositories/FileSystemAgentDefinitionRepository';
+import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 
 jest.mock('../../../domain/usecases/StartPreparationUseCase');
 jest.mock('../../../domain/usecases/NotifyFinishedIssuePreparationUseCase');
 jest.mock('../../../domain/usecases/CheckIssueReviewReadinessUseCase');
 jest.mock('../../../domain/usecases/RevertOrphanedPreparationUseCase');
 jest.mock('../../../domain/usecases/RevertOrphanedWaitConditionUseCase');
+jest.mock('../handlers/FileSystemConsoleTabsRepository');
 jest.mock('../../../domain/usecases/PullRequestProjectItemRemoveUseCase');
 jest.mock('../../repositories/FileSystemAgentDefinitionRepository', () => ({
   ...jest.requireActual<
@@ -62,6 +66,9 @@ jest.mock('../../repositories/LocalStorageCacheRepository', () => ({
     getSingle: jest.fn().mockResolvedValue(undefined),
     setSingle: jest.fn().mockResolvedValue(undefined),
     withLock: jest.fn(async (_key: string, fn: () => Promise<unknown>) => fn()),
+    appendPendingPatch: jest.fn().mockResolvedValue(undefined),
+    listPendingPatches: jest.fn().mockResolvedValue([]),
+    removePendingPatches: jest.fn().mockResolvedValue(undefined),
   })),
 }));
 jest.mock('../../repositories/GraphqlProjectRepository', () => ({
@@ -1403,6 +1410,44 @@ ${removedSettingName}: 'claude-sonnet-4-6'
   });
 
   describe('startDaemon', () => {
+    it('passes the configured console tabs repository to orphaned preparation reversion', async () => {
+      const mockRun = jest.fn().mockResolvedValue({ rotationOrder: null });
+      jest.mocked(StartPreparationUseCase).mockImplementation(function (
+        this: StartPreparationUseCase,
+      ) {
+        this.run = mockRun;
+        return this;
+      });
+      jest.mocked(RevertOrphanedPreparationUseCase).mockImplementation(() =>
+        mock<RevertOrphanedPreparationUseCase>({
+          run: jest.fn().mockResolvedValue(undefined),
+        }),
+      );
+      jest.mocked(RevertOrphanedWaitConditionUseCase).mockImplementation(() =>
+        mock<RevertOrphanedWaitConditionUseCase>({
+          run: jest.fn().mockResolvedValue(undefined),
+        }),
+      );
+      writeConfig({
+        ...defaultConfig,
+        preparationProcessCheckCommand: 'pgrep -fa "agent.*{URL}"',
+        consoleDataOutputDir: '/tmp/console-data',
+      });
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'startDaemon',
+        '--configFilePath',
+        configFilePath,
+      ]);
+
+      const revertConstructor = jest.mocked(RevertOrphanedPreparationUseCase);
+      expect(revertConstructor.mock.calls[0]?.[5]).toEqual(
+        expect.any(FileSystemConsoleTabsRepository),
+      );
+    });
+
     it('should omit the removed model option from startDaemon help output', () => {
       const removedOptionName = `--${['fallback', 'LlmModelName'].join('')}`;
       const startDaemonCommand = program.commands.find(

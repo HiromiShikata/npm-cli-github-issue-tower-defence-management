@@ -27,6 +27,8 @@ import {
 import { newTaskLabelNamesOf } from '../services/inboundMessage/inboundNewTaskLabelNames';
 import type { InboundOpusCheckStateRepository } from './adapter-interfaces/InboundOpusCheckStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import { isInboundDigestIssueTitle } from '../services/inboundMessage/inboundDigestIssue';
+import { inboundTriageDecisionHasEffect } from '../services/inboundMessage/inboundOpusCheck';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 export type InboundOpusFollowUp =
   | { messageId: string; kind: 'commentOnTask'; issueUrl: string }
@@ -191,11 +193,37 @@ export class RunInboundTriageCheckUseCase {
       triageLogRepository: { readAll(): Promise<InboundTriageRecord[]> };
       triageRepository: InboundTriageRepository;
       taskRepository: InboundTaskRepository;
+      inboundStatusWake?: {
+        run(params: {
+          issueUrl: string;
+          message: InboundMessage;
+          personToUs: boolean | null;
+          commentedAt: Date;
+        }): Promise<unknown>;
+        retryPending?(): Promise<void>;
+      };
     },
   ) {}
+  private async isAllowedFollowUpDestination(input: {
+    issueUrl: string;
+    candidateIssueUrl: string | null;
+    taskRepository: string;
+  }): Promise<boolean> {
+    const taskText =
+      await this.dependencies.taskRepository.findTaskTextByIssueUrl?.(
+        input.issueUrl,
+      );
+    return (
+      (taskText === null ||
+        taskText === undefined ||
+        !isInboundDigestIssueTitle(taskText.title)) &&
+      isAllowedFollowUpDestination(input)
+    );
+  }
   private async commentUnlessRecorded(
     issueUrl: string,
     message: InboundMessage,
+    writtenByPerson: boolean | undefined,
   ): Promise<void> {
     const taskRepository = this.dependencies.taskRepository;
     if (
@@ -207,6 +235,24 @@ export class RunInboundTriageCheckUseCase {
       issueUrl,
       inboundTaskCommentBodyOf(message),
     );
+    const statusWake = this.dependencies.inboundStatusWake;
+    if (statusWake === undefined) return;
+    if (writtenByPerson === undefined)
+      console.error(
+        `RunInboundTriageCheckUseCase: the record of message ${message.messageId} has no writtenByPerson; ${issueUrl} is not moved to Awaiting Workspace`,
+      );
+    try {
+      await statusWake.run({
+        issueUrl,
+        message,
+        personToUs: writtenByPerson ?? null,
+        commentedAt: new Date(),
+      });
+    } catch (error) {
+      console.error(
+        `RunInboundTriageCheckUseCase: moving ${issueUrl} to Awaiting Workspace failed after the comment for message ${message.messageId} was written: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
   private async createTaskUnlessCreated(
     project: InboundIngestProjectConfig,
@@ -238,6 +284,14 @@ export class RunInboundTriageCheckUseCase {
     dryRun: boolean;
     checkFingerprint: string;
   }): Promise<RunInboundTriageCheckResult> {
+    if (!input.dryRun && this.dependencies.inboundStatusWake?.retryPending)
+      await this.dependencies.inboundStatusWake
+        .retryPending()
+        .catch((error: unknown) =>
+          console.error(
+            `RunInboundTriageCheckUseCase: retrying the pending Status moves failed: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
     const persistedState =
       await this.dependencies.opusCheckStateRepository.read();
     let state: OpusCheckState;
@@ -311,11 +365,11 @@ export class RunInboundTriageCheckUseCase {
         if (pending.correctCategory !== 'ignore' && !input.dryRun) {
           if (
             pending.correctIssueUrl !== null &&
-            !isAllowedFollowUpDestination({
+            !(await this.isAllowedFollowUpDestination({
               issueUrl: pending.correctIssueUrl,
               candidateIssueUrl: null,
               taskRepository: input.project.taskRepository,
-            })
+            }))
           ) {
             failedFollowUps.push({
               messageId: pending.message.messageId,
@@ -327,6 +381,7 @@ export class RunInboundTriageCheckUseCase {
             await this.commentUnlessRecorded(
               pending.correctIssueUrl,
               pending.message,
+              pending.writtenByPerson,
             );
           else
             await this.createTaskUnlessCreated(input.project, pending.message);
@@ -492,6 +547,17 @@ export class RunInboundTriageCheckUseCase {
     const recordsByMessageId = new Map(
       sentRecords.map((record) => [record.message.messageId, record]),
     );
+    const effectfulErrors = errors.filter((error) => {
+      const record = recordsByMessageId.get(error.messageId);
+      return (
+        (record !== undefined &&
+          inboundTriageDecisionHasEffect(record.category, record.issueUrl)) ||
+        inboundTriageDecisionHasEffect(
+          error.correctCategory,
+          error.correctIssueUrl,
+        )
+      );
+    });
     const followUps: InboundOpusFollowUp[] = [];
     let ruleFixTaskTitle: string | null = null;
     for (const error of errors) {
@@ -507,11 +573,11 @@ export class RunInboundTriageCheckUseCase {
       try {
         if (error.correctIssueUrl !== null) {
           if (
-            !isAllowedFollowUpDestination({
+            !(await this.isAllowedFollowUpDestination({
               issueUrl: error.correctIssueUrl,
               candidateIssueUrl: record.issueUrl,
               taskRepository: input.project.taskRepository,
-            })
+            }))
           ) {
             failedFollowUps.push({
               messageId: error.messageId,
@@ -528,6 +594,7 @@ export class RunInboundTriageCheckUseCase {
             await this.commentUnlessRecorded(
               error.correctIssueUrl,
               record.message,
+              record.writtenByPerson,
             );
         } else {
           followUps.push({ messageId: error.messageId, kind: 'createTask' });
@@ -541,16 +608,17 @@ export class RunInboundTriageCheckUseCase {
         });
         pendingFollowUps.push({
           message: record.message,
+          writtenByPerson: record.writtenByPerson,
           correctCategory: error.correctCategory,
           correctIssueUrl: error.correctIssueUrl,
           reason: error.reason,
         });
       }
     }
-    if (errors.length > 0) {
+    if (effectfulErrors.length > 0) {
       ruleFixTaskTitle = inboundRuleFixTaskTitleOf(input.nowIso);
       const ruleFixTaskBody = inboundRuleFixTaskBodyOf({
-        errors,
+        errors: effectfulErrors,
         recordsByMessageId,
       });
       if (pendingRuleFixTask !== null) {
@@ -584,9 +652,9 @@ export class RunInboundTriageCheckUseCase {
       state,
       checkedAtIso: input.nowIso,
       outcome:
-        errors.length === 0
+        effectfulErrors.length === 0
           ? { kind: 'zeroErrors' }
-          : { kind: 'errors', errorCount: errors.length },
+          : { kind: 'errors', errorCount: effectfulErrors.length },
       usage: { inputTokens, outputTokens },
       sentRecordCount: consumedRecordCount,
       hasLeftover: leftoverRecordCount > 0 || batchFailureReason !== null,

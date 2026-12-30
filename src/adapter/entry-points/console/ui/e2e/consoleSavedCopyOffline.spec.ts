@@ -63,11 +63,13 @@ test('going offline on an open item detail shows the offline bar and no red text
   const harness = await startConsoleE2eHarness();
   try {
     await openItemDetail(page, harness);
+    harness.cutNetwork();
     await page.context().setOffline(true);
     await expect(offlineBar(page)).toBeVisible({ timeout: 5_000 });
     await expect(unexpectedSavedCopyText(page)).toHaveCount(0);
     await expect(failedLoadText(page)).toHaveCount(0);
   } finally {
+    harness.restoreNetwork();
     await page.context().setOffline(false);
     await harness.stop();
   }

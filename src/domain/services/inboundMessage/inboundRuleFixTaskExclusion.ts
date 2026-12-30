@@ -4,6 +4,7 @@ import type {
 } from '../../entities/inboundMessage/InboundMessage';
 import type { InboundTaskRepository } from '../../usecases/adapter-interfaces/InboundTaskRepository';
 import { isInboundRuleFixTaskTitle } from './inboundOpusCheck';
+import { isInboundDigestIssueTitle } from './inboundDigestIssue';
 
 const CANDIDATE_SEARCH_METHOD_NAMES: ReadonlySet<string | symbol> = new Set([
   'listOpenBoardTasks',
@@ -32,7 +33,11 @@ const isRecentInboundTaskSearchMethod = (
 ): value is RecentInboundTaskSearchMethod => typeof value === 'function';
 
 const withoutRuleFixTasks = (tasks: CandidateTask[]): CandidateTask[] =>
-  tasks.filter((task) => !isInboundRuleFixTaskTitle(task.title));
+  tasks.filter(
+    (task) =>
+      !isInboundRuleFixTaskTitle(task.title) &&
+      !isInboundDigestIssueTitle(task.title),
+  );
 
 const recentInboundTaskSearchResultWithoutRuleFixTasks = (
   result: RecentInboundTaskSearchResult,

@@ -419,6 +419,21 @@ export class HandleScheduledEventUseCase {
       if (!projectStory) {
         break;
       }
+      const titleMatchedStoryIssue = storyObject.storyIssue;
+      if (
+        titleMatchedStoryIssue !== null &&
+        titleMatchedStoryIssue.title === storyObject.story.name &&
+        titleMatchedStoryIssue.itemId &&
+        titleMatchedStoryIssue.storyOptionId !== storyObject.story.id
+      ) {
+        await this.refetchAndWriteStoryOption({
+          projectId,
+          storyName: storyObject.story.name,
+          issueUrl: titleMatchedStoryIssue.url,
+          projectItemId: titleMatchedStoryIssue.itemId,
+          failures: storyOptionWriteFailures,
+        });
+      }
       if (
         storyObject.storyIssue ||
         storyObject.story.name.startsWith('regular / ') ||

@@ -27,10 +27,13 @@ import {
   formatConsoleOfflineSubmitLabel,
   resolveConsoleOfflineSubmitBarState,
 } from '../components/operations/ConsoleOfflineSubmitBar';
+import { ConsoleUnwrittenOperationsBar } from '../components/operations/ConsoleUnwrittenOperationsBar';
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
+  loadUnsettledConsoleActions,
   setAttachmentTaskDeliverer,
   subscribeConsoleActionDelivered,
+  subscribeConsoleActionQueueChanged,
   subscribeConsolePersistedSubmitFailure,
   updatePersistedRequestBody,
   whenConsoleActionQueueHydrated,
@@ -78,6 +81,7 @@ import {
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';
 import { useConsoleTimerFirstItemAutoOpen } from '../hooks/useConsoleTimerFirstItemAutoOpen';
 import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
+import { useConsoleUnwrittenOperations } from '../hooks/useConsoleUnwrittenOperations';
 import {
   AttachmentFilesMissingError,
   attachmentBlobStore,
@@ -92,20 +96,15 @@ import {
   CREATE_ISSUE_OPERATION_PATH,
   DELETE_STORY_OPERATION_PATH,
   encodeAttachmentContent,
-  postConsoleAddStory,
   postConsoleAttachment,
   postConsoleComment,
   postConsoleCreateIssue,
-  postConsoleDeleteStory,
-  postConsoleReorderStory,
-  postConsoleSortStoriesByColor,
-  postConsoleStoryColor,
-  postConsoleStoryRename,
-  postConsoleUpdateStoryDescription,
+  postConsoleOperation,
   REORDER_STORY_OPERATION_PATH,
   SORT_STORIES_BY_COLOR_OPERATION_PATH,
   STORY_COLOR_OPERATION_PATH,
   STORY_RENAME_OPERATION_PATH,
+  subscribeConsoleActionAccepted,
   UPDATE_STORY_DESCRIPTION_PATH,
 } from '../lib/consoleApi';
 import {
@@ -876,6 +875,7 @@ const resolveStoryStatusSelectionFromLocation = (): string[] | null => {
 type IssueCreateSourceDialog = 'header' | 'fleet' | 'comment';
 
 export const ConsolePage = () => {
+  const unwrittenOperations = useConsoleUnwrittenOperations();
   const pjcode = useConsolePjcode();
   const pjcodeRef = useRef(pjcode);
   useEffect(() => {
@@ -889,6 +889,7 @@ export const ConsolePage = () => {
     error,
     lastRefreshedAt,
     refreshSingleTab,
+    streamPatchSeq,
   } = useConsoleTabData(pjcode);
   const {
     timerMode,
@@ -916,6 +917,12 @@ export const ConsolePage = () => {
     error: projectListError,
     refetch: refetchProjectList,
   } = useConsoleProjectList(timerMode, !isAllTabsSettled);
+  const refreshedStreamPatchSeqRef = useRef(0);
+  useEffect(() => {
+    if (streamPatchSeq === refreshedStreamPatchSeqRef.current) return;
+    refreshedStreamPatchSeqRef.current = streamPatchSeq;
+    if (streamPatchSeq > 0) refetchProjectList();
+  }, [streamPatchSeq, refetchProjectList]);
   const handleOpenSettings = useCallback(() => {
     openSettings();
     if (
@@ -948,6 +955,31 @@ export const ConsolePage = () => {
     timerMode,
   );
   const overlayState = useConsoleOverlay(pjcode ?? OVERLAY_NAMESPACE_FALLBACK);
+  const selectedItemKeyRef = useRef<string | null>(null);
+  const commentDraftRestored = useCallback((itemKey: string) => {
+    if (itemKey === selectedItemKeyRef.current) {
+      setCommentDraftRevision((previous) => previous + 1);
+    }
+  }, []);
+  const restoreCommentDraft = useCallback(
+    (itemKey: string, body: string) => {
+      commentDrafts.current = restoreCommentDraftInStorage(itemKey, body);
+      commentDraftRestored(itemKey);
+    },
+    [commentDraftRestored],
+  );
+  const actionQueue = useConsoleActionQueue({
+    projectCode: pjcode,
+    restoreCommentDraft,
+  });
+  const [, setUnsettledConsoleActionsRevision] = useState(0);
+  useEffect(
+    () =>
+      subscribeConsoleActionQueueChanged(() => {
+        setUnsettledConsoleActionsRevision((revision) => revision + 1);
+      }),
+    [],
+  );
 
   const projectSettings = useConsoleProjectSettings(pjcodes);
   const awaitingOwnerListVisibilitySettings =
@@ -956,9 +988,27 @@ export const ConsolePage = () => {
     projectSettings.isOpen,
   );
 
+  const unsettledItemKeysSignature = JSON.stringify(
+    actionQueue.consoleActionQueueHydrated
+      ? [
+          ...loadUnsettledConsoleActions(),
+          ...actionQueue.consoleFailedSubmits.filter(
+            (submit) => submit.definitiveRefusal !== true,
+          ),
+        ].flatMap((submit) =>
+          submit.projectItemId === undefined ? [] : [submit.projectItemId],
+        )
+      : Object.keys(overlayState.overlay),
+  );
+
   const effectiveOverlay = useMemo(
-    () => computeEffectiveOverlay(overlayState.overlay, snapshots),
-    [overlayState.overlay, snapshots],
+    () =>
+      computeEffectiveOverlay(
+        overlayState.overlay,
+        snapshots,
+        new Set<string>(JSON.parse(unsettledItemKeysSignature)),
+      ),
+    [unsettledItemKeysSignature, overlayState.overlay, snapshots],
   );
 
   const counts = useMemo(() => {
@@ -1022,6 +1072,7 @@ export const ConsolePage = () => {
     counts,
     loadedTabs,
     snapshotCounts,
+    timerMode,
   );
   const { activeTab, selectedItemKey, openItem, closeItem } = navigation;
   const selectTab = useConsoleTabSelectHandler(navigation.selectTab);
@@ -1103,25 +1154,8 @@ export const ConsolePage = () => {
     },
     [selectedItemKey],
   );
-  const selectedItemKeyRef = useRef<string | null>(selectedItemKey);
   selectedItemKeyRef.current = selectedItemKey;
-  const commentDraftRestored = useCallback((itemKey: string) => {
-    if (itemKey === selectedItemKeyRef.current) {
-      setCommentDraftRevision((previous) => previous + 1);
-    }
-  }, []);
-  const restoreCommentDraft = useCallback(
-    (itemKey: string, body: string) => {
-      commentDrafts.current = restoreCommentDraftInStorage(itemKey, body);
-      commentDraftRestored(itemKey);
-    },
-    [commentDraftRestored],
-  );
 
-  const actionQueue = useConsoleActionQueue({
-    projectCode: pjcode,
-    restoreCommentDraft,
-  });
   const handleUploadFile = useCallback(
     async (item: ConsoleListItem, files: File | File[]): Promise<string> => {
       const selectedFiles = Array.isArray(files) ? files : [files];
@@ -1763,6 +1797,7 @@ export const ConsolePage = () => {
     agentFilteredPendingItems,
     selectedItemKey,
     navigation.openItem,
+    activeTab,
   );
 
   const navigationPosition: ConsoleNavigationPosition = {
@@ -1941,6 +1976,9 @@ export const ConsolePage = () => {
             : undefined,
         advance: () => {
           input.onAdvance?.();
+          if (committedNavigationPositionRef.current.pjcode !== pjcode) {
+            return;
+          }
           if (!input.skipAdvance && actionAdvances(input.kind, activeTab)) {
             const nextKey = advanceToNext(actedKey);
             if (dependedIssueSubmission !== null) {
@@ -2171,7 +2209,11 @@ export const ConsolePage = () => {
       pendingStoryWrites.reduce(
         (entries, pendingWrite) =>
           pendingWrite.write === null
-            ? pendingWrite.optimisticStory === undefined
+            ? pendingWrite.optimisticStory === undefined ||
+              entries.some(
+                (entry) =>
+                  entry.storyName === pendingWrite.optimisticStory?.storyName,
+              )
               ? entries
               : entries.concat(pendingWrite.optimisticStory)
             : applyConsoleStoryWrite(entries, pendingWrite.write),
@@ -2809,7 +2851,6 @@ export const ConsolePage = () => {
     (
       write: ConsoleStoryWrite | null,
       message: string,
-      commitWrite: () => Promise<unknown>,
       offline: Omit<ConsoleOfflinePayload, 'id'>,
       onUncommitted?: (outcome: 'undone' | 'failed') => void,
       optimisticStory?: ConsoleStoryEntry,
@@ -2843,11 +2884,32 @@ export const ConsolePage = () => {
         allowConcurrentCommit: true,
         commitWithActionId: async () => {
           const previousCommit = storyCommitChainRef.current;
+          let releaseAcceptance: () => void = () => {};
+          const acceptance = new Promise<void>((resolve) => {
+            releaseAcceptance = resolve;
+          });
+          const unsubscribeAcceptance = subscribeConsoleActionAccepted(
+            (acceptedId) => {
+              if (acceptedId !== actionId) return;
+              releaseAcceptance();
+              unsubscribeAcceptance();
+            },
+          );
           const currentCommit = previousCommit
             .catch(() => undefined)
             .then(async () => {
               try {
-                const result = await commitWrite();
+                const response = await postConsoleOperation(offline.apiPath, {
+                  ...offline.requestBody,
+                  actionId,
+                });
+                const result =
+                  typeof response === 'object' &&
+                  response !== null &&
+                  'stories' in response &&
+                  Array.isArray(response.stories)
+                    ? response.stories
+                    : null;
                 try {
                   if (result === null) {
                     await applyStoryListFromServer();
@@ -2888,9 +2950,12 @@ export const ConsolePage = () => {
                   }
                 }
                 throw error;
+              } finally {
+                releaseAcceptance();
+                unsubscribeAcceptance();
               }
             });
-          storyCommitChainRef.current = currentCommit.catch(() => undefined);
+          storyCommitChainRef.current = acceptance;
           try {
             await currentCommit;
           } catch (error) {
@@ -2945,13 +3010,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'reorder', storyOptionId, direction, targetStoryOptionId },
         `Story moved ${direction === 'up' ? 'up' : 'down'} — ${storyName}`,
-        () =>
-          postConsoleReorderStory({
-            pjcode,
-            storyOptionId,
-            direction,
-            targetStoryOptionId,
-          }),
         storyOfflinePayload(REORDER_STORY_OPERATION_PATH, {
           pjcode,
           storyOptionId,
@@ -2970,7 +3028,6 @@ export const ConsolePage = () => {
     enqueueStoryWrite(
       { type: 'sort_by_color' },
       'Stories sorted by color',
-      () => postConsoleSortStoriesByColor({ pjcode }),
       storyOfflinePayload(SORT_STORIES_BY_COLOR_OPERATION_PATH, { pjcode }),
     );
   }, [pjcode, enqueueStoryWrite, storyOfflinePayload]);
@@ -2983,7 +3040,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         null,
         `Story added — ${storyName}`,
-        () => postConsoleAddStory({ pjcode, storyName, color }),
         storyOfflinePayload(ADD_STORY_OPERATION_PATH, {
           pjcode,
           storyName,
@@ -3041,13 +3097,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'color', storyOptionId, color: newColor },
         `Story color changed — ${storyName}`,
-        () =>
-          postConsoleStoryColor({
-            pjcode,
-            storyOptionId,
-            newColor,
-            nameWithOwner: defaultNameWithOwner,
-          }),
         storyOfflinePayload(STORY_COLOR_OPERATION_PATH, {
           pjcode,
           storyOptionId,
@@ -3076,7 +3125,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'delete', storyOptionId },
         `Story deleted — ${storyName}`,
-        () => postConsoleDeleteStory({ pjcode, storyOptionId }),
         storyOfflinePayload(DELETE_STORY_OPERATION_PATH, {
           pjcode,
           storyOptionId,
@@ -3094,7 +3142,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'rename', storyOptionId, newName },
         `Story renamed — ${newName}`,
-        () => postConsoleStoryRename({ pjcode, storyOptionId, newName }),
         storyOfflinePayload(STORY_RENAME_OPERATION_PATH, {
           pjcode,
           storyOptionId,
@@ -3116,12 +3163,6 @@ export const ConsolePage = () => {
       enqueueStoryWrite(
         { type: 'update_description', storyOptionId, newDescription },
         `Story description saved — ${storyName}`,
-        () =>
-          postConsoleUpdateStoryDescription({
-            pjcode,
-            storyOptionId,
-            description: newDescription,
-          }),
         storyOfflinePayload(UPDATE_STORY_DESCRIPTION_PATH, {
           pjcode,
           storyOptionId,
@@ -3325,12 +3366,20 @@ export const ConsolePage = () => {
           dependedIssueUrls: parseDependedIssueUrlsInput(dependedIssueUrl),
         },
         { dependedIssueUrls: item.dependedIssueUrls },
-        () => operations.replaceDependedIssueUrl(item, dependedIssueUrl),
-        () => ({
+        (actionId) =>
+          operations.replaceDependedIssueUrl(
+            item,
+            dependedIssueUrl,
+            undefined,
+            undefined,
+            actionId,
+          ),
+        (actionId) => ({
           ...buildSetDependedIssueUrlOfflinePayload(
             pjcode ?? '',
             item,
             dependedIssueUrl,
+            actionId,
           ),
         }),
       ),
@@ -3438,6 +3487,13 @@ export const ConsolePage = () => {
         item,
         commit: (sentStepCount) =>
           operations.okAndMoveToAwaitingWorkspace(item, option, sentStepCount),
+        commitWithActionId: (sentStepCount, actionId) =>
+          operations.okAndMoveToAwaitingWorkspace(
+            item,
+            option,
+            sentStepCount,
+            actionId,
+          ),
         offline:
           pjcode !== null
             ? okAndAwaitingWorkspaceOfflinePayloadsBuild(pjcode, item, option)
@@ -3691,6 +3747,7 @@ export const ConsolePage = () => {
             : null
         }
       />
+      <ConsoleUnwrittenOperationsBar operations={unwrittenOperations} />
       {isFleetTaskCreateDialogOpen && (
         <IssueCreateModalDialog
           storyEntries={fleetDialogOptions.storyEntries}

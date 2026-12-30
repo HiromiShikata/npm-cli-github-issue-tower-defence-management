@@ -96,15 +96,17 @@ const buildInMemoryLocalStorageRepository = (): LocalStorageRepository => {
     remove: (path) => {
       files.delete(path);
     },
-    tryCreateExclusive: (path) => {
+    tryCreateExclusive: (path, content = '') => {
       if (files.has(path)) {
         return false;
       }
-      files.set(path, '');
+      files.set(path, content);
       return true;
     },
     statMtimeMs: (path) => (files.has(path) ? Date.now() : null),
     readOrNull: (path) => files.get(path) ?? null,
+    isProcessAlive: () => true,
+    readProcessStartTime: () => null,
   };
 };
 

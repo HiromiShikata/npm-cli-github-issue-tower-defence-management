@@ -3,12 +3,12 @@ import { isGitHubIssueUrl } from './isGitHubIssueUrl';
 describe('isGitHubIssueUrl', () => {
   it.each([
     {
-      url: 'https://github.com/HiromiShikata/umino-corporait-operation/issues/36179',
+      url: 'https://github.com/example-owner/example-repository-name/issues/12345',
       expected: true,
     },
     { url: 'https://github.com/user/repo/issues/1', expected: true },
     {
-      url: 'https://github.com/HiromiShikata/umino-corporait-operation/issues/new?projects=github%2Fx',
+      url: 'https://github.com/example-owner/example-repository-name/issues/new?projects=github%2Fx',
       expected: false,
     },
     { url: 'https://github.com/user/repo/pull/12', expected: false },

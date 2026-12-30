@@ -1451,7 +1451,7 @@ describe('consoleTimerLandedTabAdvanceDecide', () => {
       expected: 'prs',
     },
     {
-      name: 'advances to the first non-empty tab in board order',
+      name: 'does not advance when only non-owner tabs are non-empty',
       input: {
         landedTabName: 'todo-by-human',
         landedTabSnapshotIsFresh: true,
@@ -1460,19 +1460,18 @@ describe('consoleTimerLandedTabAdvanceDecide', () => {
           queued: 4,
         }),
       },
-      expected: 'workflow-blocker',
+      expected: null,
     },
     {
-      name: 'advances from an empty prs tab to the first non-empty tab including tabs left of it',
+      name: 'does not advance from an empty Awaiting Owner tab to Queued',
       input: {
         landedTabName: 'prs',
         landedTabSnapshotIsFresh: true,
         navigableTabItemCountsInBoardOrder: itemCountsInBoardOrder({
-          'todo-by-human': 1,
           queued: 4,
         }),
       },
-      expected: 'todo-by-human',
+      expected: null,
     },
     {
       name: 'stays while the landed tab snapshot is not fresh',

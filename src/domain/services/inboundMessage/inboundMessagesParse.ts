@@ -62,6 +62,9 @@ export const parseInboundMessages = (raw: unknown): InboundMessage[] => {
       body: stringField(item, 'body', path),
       labelIds,
       isSentByMailbox: item.isSentByMailbox,
+      ...(item.origin === 'calendarDecline'
+        ? { origin: 'calendarDecline' as const }
+        : {}),
     };
   });
 };

@@ -1,12 +1,17 @@
 import 'fake-indexeddb/auto';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
+import * as clientDiagnostics from '../lib/clientDiagnostics';
 import { writeStoredConsoleLists } from '../lib/consoleDeviceStore';
 import type { ConsoleStoredLists } from '../lib/consoleListSync';
 import {
   forgetInFlightConsoleListRequests,
   useConsoleTabData,
 } from './useConsoleTabData';
+
+jest.mock('../lib/clientDiagnostics', () => ({
+  recordClientDiagnostic: jest.fn(),
+}));
 
 const storedLists = (revision: number): ConsoleStoredLists => ({
   pjcode: 'acme',
@@ -42,6 +47,9 @@ describe('useConsoleTabData unchanged tab publishing', () => {
     let requestCount = 0;
     let releaseSecondPoll: (() => void) | undefined;
     global.fetch = jest.fn((url: string) => {
+      if (url.includes('/lists/stream')) {
+        return Promise.resolve({ ok: false, status: 404 });
+      }
       if (!url.includes('/lists')) return new Promise(() => undefined);
       requestCount += 1;
       if (requestCount === 1) {
@@ -97,6 +105,9 @@ describe('useConsoleTabData unchanged tab publishing', () => {
     });
     await waitFor(() => expect(releaseSecondPoll).toBeDefined());
     now = 2_000;
+    jest
+      .spyOn(clientDiagnostics, 'recordClientDiagnostic')
+      .mockImplementation(() => undefined);
     const stringify = jest.spyOn(JSON, 'stringify');
 
     releaseSecondPoll?.();

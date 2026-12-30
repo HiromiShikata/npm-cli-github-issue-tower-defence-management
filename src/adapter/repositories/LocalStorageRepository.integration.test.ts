@@ -1,4 +1,6 @@
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { LocalStorageRepository } from './LocalStorageRepository';
 
 type WriteParams = Parameters<LocalStorageRepository['write']>;
@@ -179,6 +181,42 @@ describe('LocalStorageRepository', () => {
       const result = repository.tryCreateExclusive(lockPath);
 
       expect(result).toBe(true);
+    });
+
+    test('writes the whole content and keeps the first record on a second call without leaving a temporary file', () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'local-storage-repository-'),
+      );
+      try {
+        const recordPath = path.join(directory, '.write.lock');
+        const firstRecord = {
+          token: 'first',
+          pid: process.pid,
+        };
+        const secondRecord = { token: 'second', pid: 1 };
+
+        expect(
+          repository.tryCreateExclusive(
+            recordPath,
+            JSON.stringify(firstRecord),
+          ),
+        ).toBe(true);
+        expect(JSON.parse(fs.readFileSync(recordPath, 'utf8'))).toEqual(
+          firstRecord,
+        );
+        expect(
+          repository.tryCreateExclusive(
+            recordPath,
+            JSON.stringify(secondRecord),
+          ),
+        ).toBe(false);
+        expect(JSON.parse(fs.readFileSync(recordPath, 'utf8'))).toEqual(
+          firstRecord,
+        );
+        expect(fs.readdirSync(directory)).toEqual(['.write.lock']);
+      } finally {
+        fs.rmSync(directory, { force: true, recursive: true });
+      }
     });
   });
 

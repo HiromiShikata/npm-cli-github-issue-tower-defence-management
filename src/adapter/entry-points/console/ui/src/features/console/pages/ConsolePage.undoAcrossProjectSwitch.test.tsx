@@ -230,3 +230,36 @@ test('action enqueued before an automatic project switch is delivered exactly on
     fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST'),
   ).toHaveLength(1);
 });
+
+test('save that settles after an automatic timer-mode project switch does not close the first item opened in the new project', async () => {
+  window.history.replaceState({}, '', '/projects/acme/prs');
+  localStorage.setItem(
+    'tdpm-timer-settings',
+    JSON.stringify({ timerMode: true, projectMinutes: { acme: 1, beta: 5 } }),
+  );
+  global.fetch = createHarness() as unknown as typeof fetch;
+  jest.useFakeTimers({ now: 0 });
+  const view = render(<ConsolePage />);
+  await waitFor(() => {
+    expect(view.getByText('Add serveConsole subcommand')).toBeInTheDocument();
+  });
+  jest.setSystemTime(61 * 1000);
+  fireEvent.click(view.getByText('Add serveConsole subcommand'));
+  fireEvent.click(await view.findByText('Approve & Merge'));
+  act(() => {
+    jest.advanceTimersByTime(5000);
+  });
+  await waitFor(() => {
+    expect(window.location.pathname).toContain('/projects/beta/');
+  });
+  await waitFor(() => {
+    expect(window.location.hash).toBe('#item/PVTI_2');
+  });
+
+  await act(async () => {
+    await settlePersistence();
+  });
+
+  expect(window.location.pathname).toContain('/projects/beta/');
+  expect(window.location.hash).toBe('#item/PVTI_2');
+});

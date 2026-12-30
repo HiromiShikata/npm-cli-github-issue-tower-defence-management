@@ -17,7 +17,18 @@ import {
 export type ConsoleMediaFetch = (
   url: string,
   signal?: AbortSignal,
+  headers?: Record<string, string>,
 ) => Promise<Response>;
+
+export type VideoPrefetchDependencies = {
+  whenImagesIdle?: () => Promise<void>;
+  isImagesIdle?: () => boolean;
+  storeAssembledVideo?: (
+    cacheKey: string,
+    chunks: Uint8Array[],
+    contentType: string,
+  ) => Promise<void>;
+};
 
 const fetchSameOrigin: ConsoleMediaFetch = fetchConsolePrefetch;
 
@@ -39,25 +50,150 @@ const waitForBackgroundSlot = async (
   });
 };
 
+type VideoDownload = {
+  chunks: Uint8Array[];
+  receivedBytes: number;
+  totalBytes: number | null;
+  contentType: string;
+  responses: number;
+};
+
+const CONTENT_RANGE_PATTERN = /^bytes (\d+)-\d+\/(\d+)$/;
+
+const storeAssembledVideoCopy = async (
+  cacheKey: string,
+  chunks: Uint8Array[],
+  contentType: string,
+): Promise<void> => {
+  if (typeof caches === 'undefined') return;
+  const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
+  await cache.put(
+    cacheKey,
+    new Response(new Blob(chunks as BlobPart[], { type: contentType }), {
+      headers: { 'Content-Type': contentType },
+    }),
+  );
+};
+
+const acceptVideoResponse = (
+  response: Response,
+  download: VideoDownload,
+): void => {
+  if (response.status !== 200 && response.status !== 206) {
+    throw new Error(`Video response status ${response.status}`);
+  }
+  download.responses += 1;
+  download.contentType =
+    response.headers.get('content-type') ?? download.contentType;
+  if (response.status === 206) {
+    const match = CONTENT_RANGE_PATTERN.exec(
+      response.headers.get('content-range') ?? '',
+    );
+    const start = match === null ? null : Number(match[1]);
+    if (start !== download.receivedBytes) {
+      throw new Error(
+        `Resumed video starts at byte ${start ?? 'unknown'}, expected ${download.receivedBytes}`,
+      );
+    }
+    download.totalBytes = match === null ? null : Number(match[2]);
+    return;
+  }
+  download.chunks = [];
+  download.receivedBytes = 0;
+  const contentLength = Number(response.headers.get('content-length'));
+  download.totalBytes =
+    Number.isSafeInteger(contentLength) && contentLength > 0
+      ? contentLength
+      : null;
+};
+
+const readVideoBody = async (
+  response: Response,
+  download: VideoDownload,
+): Promise<void> => {
+  if (response.body === null) return;
+  const reader = response.body.getReader();
+  for (;;) {
+    const next = await reader.read();
+    if (next.done) return;
+    download.chunks.push(next.value);
+    download.receivedBytes += next.value.byteLength;
+  }
+};
+
+const MAX_ATTEMPTS_WITHOUT_PROGRESS = 3;
+
 const downloadVideo = async (
   proxyUrl: string,
+  cacheKey: string | null,
   fetchUrl: ConsoleMediaFetch,
   gate: ConsoleRequestPriorityGate,
+  dependencies: VideoPrefetchDependencies,
 ): Promise<void> => {
-  let retryAfterForeground = true;
-  while (retryAfterForeground) {
-    retryAfterForeground = false;
-    const release = await waitForBackgroundSlot(gate);
+  const whenImagesIdle =
+    dependencies.whenImagesIdle ?? (() => Promise.resolve());
+  const isImagesIdle = dependencies.isImagesIdle ?? (() => true);
+  const storeAssembledVideo =
+    dependencies.storeAssembledVideo ?? storeAssembledVideoCopy;
+  const download: VideoDownload = {
+    chunks: [],
+    receivedBytes: 0,
+    totalBytes: null,
+    contentType: 'video/mp4',
+    responses: 0,
+  };
+  let retryInterruptedDownload = true;
+  let attemptsWithoutProgress = 0;
+  while (retryInterruptedDownload) {
+    retryInterruptedDownload = false;
+    await whenImagesIdle();
+    let release = await waitForBackgroundSlot(gate);
+    while (!isImagesIdle()) {
+      release();
+      await whenImagesIdle();
+      release = await waitForBackgroundSlot(gate);
+    }
     const controller = new AbortController();
+    const receivedAtAttemptStart = download.receivedBytes;
     let foregroundStarted = false;
+    let completed = false;
+    let sizeMismatch = false;
+    let responseRejected = false;
     const unsubscribeForeground = gate.onForegroundStart(() => {
       foregroundStarted = true;
       controller.abort();
       release();
     });
     try {
-      const response = await fetchUrl(proxyUrl, controller.signal);
-      await response.blob();
+      const headers =
+        download.receivedBytes > 0
+          ? { Range: `bytes=${download.receivedBytes}-` }
+          : undefined;
+      const response = await fetchUrl(proxyUrl, controller.signal, headers);
+      try {
+        acceptVideoResponse(response, download);
+      } catch (cause: unknown) {
+        responseRejected = true;
+        throw cause;
+      }
+      await readVideoBody(response, download);
+      if (
+        download.totalBytes !== null &&
+        download.receivedBytes !== download.totalBytes
+      ) {
+        sizeMismatch = true;
+        throw new Error(
+          `Video ended at ${download.receivedBytes} of ${download.totalBytes} bytes`,
+        );
+      }
+      completed = true;
+      if (download.responses > 1 && cacheKey !== null) {
+        await storeAssembledVideo(
+          cacheKey,
+          download.chunks,
+          download.contentType,
+        );
+      }
     } catch (cause: unknown) {
       if (!foregroundStarted) {
         console.warn('Failed to prefetch an attachment video:', cause);
@@ -66,7 +202,17 @@ const downloadVideo = async (
       unsubscribeForeground();
       release();
     }
-    retryAfterForeground = foregroundStarted;
+    attemptsWithoutProgress =
+      download.receivedBytes > receivedAtAttemptStart
+        ? 0
+        : attemptsWithoutProgress + 1;
+    retryInterruptedDownload =
+      !completed &&
+      (foregroundStarted ||
+        (!sizeMismatch &&
+          !responseRejected &&
+          download.receivedBytes > 0 &&
+          attemptsWithoutProgress < MAX_ATTEMPTS_WITHOUT_PROGRESS));
   }
 };
 
@@ -75,6 +221,7 @@ export const prefetchAttachmentVideos = async (
   sources: readonly string[],
   fetchUrl: ConsoleMediaFetch = fetchSameOrigin,
   gate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
+  dependencies: VideoPrefetchDependencies = {},
 ): Promise<void> => {
   await prefetchAttachmentKinds(itemUrl, sources, fetchUrl);
   for (const src of sources) {
@@ -87,7 +234,7 @@ export const prefetchAttachmentVideos = async (
         const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
         if ((await cache.match(cacheKey)) !== undefined) continue;
       }
-      await downloadVideo(proxyUrl, fetchUrl, gate);
+      await downloadVideo(proxyUrl, cacheKey, fetchUrl, gate, dependencies);
     } catch (cause: unknown) {
       console.warn('Failed to prefetch an attachment video:', cause);
     }

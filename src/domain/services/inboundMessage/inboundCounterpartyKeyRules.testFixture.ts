@@ -9,6 +9,7 @@ export const inboundCounterpartyKeyRulesTestFixture: InboundCounterpartyKeyRules
       'service-d.example',
     ],
     portalRelayDomains: ['portal-relay.example'],
+    notificationPlatformDomains: [],
     dealNumberSubjectPatterns: [
       /^(?:売り案件\s*No\.?|案件\s*No\.?)\s*(\d+)(?:の交渉に新着メッセージがあります|への実名開示依頼を受け付けました)$/,
       /(?:^|\s)案件\s*No\.?\s*(\d{4,10})/,

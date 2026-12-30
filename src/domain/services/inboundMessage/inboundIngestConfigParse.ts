@@ -154,6 +154,7 @@ const counterpartyKeyRulesOf = (
   if (value === undefined) {
     return {
       serviceDomains: [],
+      notificationPlatformDomains: [],
       portalRelayDomains: [],
       dealNumberSubjectPatterns: [],
       dealNumberTextPattern: null,
@@ -170,6 +171,10 @@ const counterpartyKeyRulesOf = (
       value.serviceDomains === undefined
         ? []
         : stringArray(value, 'serviceDomains', path),
+    notificationPlatformDomains:
+      value.notificationPlatformDomains === undefined
+        ? []
+        : stringArray(value, 'notificationPlatformDomains', path),
     portalRelayDomains:
       value.portalRelayDomains === undefined
         ? []

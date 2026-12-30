@@ -110,6 +110,7 @@ const harness = (args: {
     processedStateRepository,
     threadIdOfRfcMessageId: jest.fn(async () => null),
     threadAnswerRepository,
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
     ...(args.withChatSpaceRepository === false
       ? {}
       : { chatSpaceRepository: { isDirectMessageSpace } }),

@@ -1,3 +1,5 @@
+import { HTTPError } from 'ky';
+import { isRateLimitWaitAllowed } from './githubRateLimitWaitPolicy';
 import {
   captureRestCallSite,
   logGithubRestRateLimit,
@@ -84,6 +86,46 @@ export const hasRateLimitSignals = (
     return true;
   }
   return RATE_LIMIT_MESSAGE_PATTERN.test(bodyText);
+};
+
+export const isGitHubRateLimitError = (error: unknown): boolean =>
+  error instanceof GitHubRateLimitError ||
+  (error instanceof HTTPError &&
+    (error.response.status === 429 ||
+      hasRateLimitSignals(
+        error.response.status,
+        error.response.headers,
+        JSON.stringify(error.data) ?? '',
+      ))) ||
+  (typeof error === 'object' &&
+    error !== null &&
+    'errors' in error &&
+    Array.isArray(error.errors) &&
+    error.errors.some(
+      (item: unknown) =>
+        typeof item === 'object' &&
+        item !== null &&
+        'type' in item &&
+        (item.type === 'RATE_LIMITED' || item.type === 'RATE_LIMIT'),
+    ));
+
+export const githubRateLimitResetAt = (
+  error: unknown,
+  nowMs: number,
+): string | null => {
+  if (error instanceof GitHubRateLimitError) return error.rateLimitResetAt;
+  if (!(error instanceof HTTPError)) return null;
+  return rateLimitResponseResetAt(error.response.headers, nowMs);
+};
+
+export const rateLimitResponseResetAt = (
+  headers: Headers,
+  nowMs: number,
+): string | null => {
+  const retryAfter = parseNonNegativeIntegerHeader(headers.get('retry-after'));
+  return retryAfter === null
+    ? computeRateLimitResetIso(headers)
+    : new Date(nowMs + retryAfter * 1000).toISOString();
 };
 
 /**
@@ -244,6 +286,12 @@ export const fetchWithGitHubRateLimitRetry = async (
       );
       if (breaker.isBlocked && breaker.resetTimeMs !== null) {
         const resetIso = new Date(breaker.resetTimeMs).toISOString();
+        if (!isRateLimitWaitAllowed()) {
+          throw new GitHubRateLimitError(
+            'GitHub secondary rate limit is active',
+            resetIso,
+          );
+        }
         return new Response(
           JSON.stringify({
             message: `GitHub secondary rate limit is active until ${resetIso}; retry later`,
@@ -282,6 +330,12 @@ export const fetchWithGitHubRateLimitRetry = async (
       );
       writeSecondaryRateLimitState(nowMs + backoffMs, nowMs, stateFilePath);
 
+      if (!isRateLimitWaitAllowed()) {
+        throw new GitHubRateLimitError(
+          bodyText,
+          new Date(nowMs + backoffMs).toISOString(),
+        );
+      }
       if (!retryOnSecondaryRateLimit) {
         // Interactive callers: fail immediately so the reset timestamp
         // already present in the error message reaches the user without
@@ -297,6 +351,17 @@ export const fetchWithGitHubRateLimitRetry = async (
       await sleep(backoffMs);
       attempt++;
       continue;
+    }
+
+    if (
+      !isRateLimitWaitAllowed() &&
+      (response.status === 429 ||
+        hasRateLimitSignals(response.status, response.headers, bodyText))
+    ) {
+      throw new GitHubRateLimitError(
+        bodyText,
+        rateLimitResponseResetAt(response.headers, nowMs),
+      );
     }
 
     // Primary hourly-quota exhaustion: x-ratelimit-remaining is 0 with a

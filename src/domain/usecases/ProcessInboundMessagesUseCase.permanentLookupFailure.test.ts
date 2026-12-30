@@ -101,6 +101,7 @@ const createHarness = (
     taskRepository,
     processedStateRepository,
     threadIdOfRfcMessageId: jest.fn(async () => null),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
     threadAnswerRepository: { readAnswers: async () => recorded, recordAnswer },
     chatSpaceRepository: { isDirectMessageSpace: spaceLookup },
     errorSink: (error: unknown) => logged.push(String(error)),
@@ -174,6 +175,7 @@ describe('ProcessInboundMessagesUseCase permanent chat lookup failure', () => {
         },
       },
       threadIdOfRfcMessageId: jest.fn(async () => null),
+      skippedMessageLog: { append: jest.fn(async () => undefined) },
     });
 
     const result = await useCase.execute({

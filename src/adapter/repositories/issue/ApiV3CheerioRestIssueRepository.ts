@@ -1,3 +1,5 @@
+import { noStatusChangeNotifier } from '../HttpConsoleStatusChangeNotifier';
+import type { StatusChangeNotifier } from '../../../domain/usecases/adapter-interfaces/StatusChangeNotifier';
 import {
   IssueRepository,
   RelatedPullRequest,
@@ -12,7 +14,6 @@ import {
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
-import { isStoryUnset } from '../../../domain/usecases/storyGate/storyValueClassify';
 import { FieldOption, Project } from '../../../domain/entities/Project';
 import { Issue } from '../../../domain/entities/Issue';
 import type { IssueUpdate } from '../../../domain/entities/IssueUpdate';
@@ -43,7 +44,6 @@ import {
   ProjectItem,
   ProjectItemLight,
 } from './GraphqlProjectItemRepository';
-import { LocalStorageCacheRepository } from '../LocalStorageCacheRepository';
 import {
   CachedProjectIssues,
   deserializeItemUpdatedAtByItemId,
@@ -52,7 +52,10 @@ import {
   isIssueArray,
   restoreIssueDateFields,
   isProject,
+  buildStoryIssueUrlByOptionName,
+  ProjectIssuesCacheDependencies,
   ProjectIssuesCacheRepository,
+  ProjectIssuesCacheSession,
   StoryOptionEntry,
 } from '../ProjectIssuesCacheRepository';
 import {
@@ -104,27 +107,6 @@ type IssueFieldsPatch = Partial<
     | 'agentOptionId'
   >
 >;
-
-const buildStoryIssueUrlByOptionName = (
-  issues: Issue[],
-  storyOptions: readonly FieldOption[],
-): Record<string, string> => {
-  const map: Record<string, string> = {};
-  for (const issue of issues) {
-    if (!issue.labels.some((l) => l.toLowerCase() === 'story')) {
-      continue;
-    }
-    if (issue.story !== null && !isStoryUnset(issue.story)) {
-      map[issue.story] = issue.url;
-    } else {
-      const matchedOption = storyOptions.find((o) => o.name === issue.title);
-      if (matchedOption !== undefined) {
-        map[matchedOption.name] = issue.url;
-      }
-    }
-  }
-  return map;
-};
 
 const buildStoryOptions = (project: Project): StoryOptionEntry[] =>
   project.story?.stories.map((s) => ({
@@ -1229,16 +1211,14 @@ export class ApiV3CheerioRestIssueRepository
       | 'addIssueToProject'
       | 'removeItemFromProjectByIssueUrl'
     >,
-    readonly localStorageCacheRepository: Pick<
-      LocalStorageCacheRepository,
-      'getSingle' | 'setSingle' | 'withLock'
-    >,
+    readonly localStorageCacheRepository: ProjectIssuesCacheDependencies,
     readonly projectRepository: Pick<ProjectRepository, 'getProject'>,
     readonly dateRepository: DateRepository,
     readonly localStorageRepository: LocalStorageRepository,
     readonly ghToken: string = process.env.GH_TOKEN || 'dummy',
     readonly sleep: Sleep = realSleep,
     readTokenSource: ReadTokenSource = noReadTokens,
+    readonly statusChangeNotifier: StatusChangeNotifier = noStatusChangeNotifier,
   ) {
     super(localStorageRepository, ghToken, readTokenSource);
     this.projectIssuesCacheRepository = new ProjectIssuesCacheRepository(
@@ -1384,7 +1364,10 @@ export class ApiV3CheerioRestIssueRepository
   readCachedIssues = async (
     projectId: Project['id'],
   ): Promise<{ issues: Issue[]; lastFetchedAt: string } | null> => {
-    const cache = await this.readCachedProjectIssues(projectId);
+    const cache = await this.projectIssuesCacheRepository.withoutLock(
+      projectId,
+      (session) => this.readCachedProjectIssues(projectId, session),
+    );
     return cache === null
       ? null
       : { issues: cache.issues, lastFetchedAt: cache.lastFetchedAt };
@@ -1540,6 +1523,7 @@ export class ApiV3CheerioRestIssueRepository
       },
     );
     if (outcome === 'skipped') return 'skipped';
+    await this.statusChangeNotifier.notifyStatusChanged(issue.url);
   };
 
   convertProjectItemToIssue = (item: ProjectItem): Issue => {
@@ -1673,8 +1657,32 @@ export class ApiV3CheerioRestIssueRepository
 
   private readCachedProjectIssues = async (
     projectId: Project['id'],
-  ): Promise<CachedProjectIssues | null> => {
-    const raw = await this.projectIssuesCacheRepository.readRaw(projectId);
+    session: ProjectIssuesCacheSession,
+  ): Promise<CachedProjectIssues | null> =>
+    (await this.readCachedProjectIssuesWithStoredItemIds(projectId, session))
+      .cache;
+
+  private readCachedProjectIssuesWithStoredItemIds = async (
+    projectId: Project['id'],
+    session: ProjectIssuesCacheSession,
+  ): Promise<{
+    cache: CachedProjectIssues | null;
+    storedItemIds: ReadonlySet<string>;
+    pendingFileNames: ReadonlySet<string>;
+  }> => {
+    const { raw, storedItemIds, pendingFileNames } =
+      await session.readRawWithStoredItemIds();
+    return {
+      cache: this.parseCachedProjectIssues(projectId, raw),
+      storedItemIds,
+      pendingFileNames,
+    };
+  };
+
+  private parseCachedProjectIssues = (
+    projectId: Project['id'],
+    raw: object | null,
+  ): CachedProjectIssues | null => {
     if (typeof raw !== 'object' || raw === null) {
       return null;
     }
@@ -1837,7 +1845,15 @@ export class ApiV3CheerioRestIssueRepository
     generation: number,
   ): Promise<{ issues: Issue[]; project: Project; cacheUsed: boolean }> => {
     const now = await this.dateRepository.now();
-    const cache = await this.readCachedProjectIssues(projectId);
+    const {
+      cache,
+      storedItemIds: itemIdsKnownBeforeFetch,
+      pendingFileNames: pendingFileNamesBeforeFetch,
+    } = await this.projectIssuesCacheRepository.withoutLock(
+      projectId,
+      (session) =>
+        this.readCachedProjectIssuesWithStoredItemIds(projectId, session),
+    );
     const isFullFetch =
       cache === null ||
       now.getTime() - new Date(cache.lastFullFetchAt).getTime() >=
@@ -1892,9 +1908,6 @@ export class ApiV3CheerioRestIssueRepository
     if (effectiveIsFullFetch) {
       const projectMetadataFellBackToCache =
         cache !== null && project === cache.project;
-      const itemIdsKnownBeforeFetch = new Set(
-        cache?.issues.map((issue) => issue.itemId) ?? [],
-      );
       const {
         issues: items,
         inconsistencyMessage: fullFetchInconsistencyMessage,
@@ -1927,8 +1940,11 @@ export class ApiV3CheerioRestIssueRepository
       const { mergedIssues: issues, mergedProject } =
         await this.projectIssuesCacheRepository.withLock(
           projectId,
-          async () => {
-            const freshCache = await this.readCachedProjectIssues(projectId);
+          async (session) => {
+            const freshCache = await this.readCachedProjectIssues(
+              projectId,
+              session,
+            );
             if (
               generation !==
               (this.refreshGenerationByProjectId.get(projectId) ?? 0)
@@ -1955,28 +1971,35 @@ export class ApiV3CheerioRestIssueRepository
                 cache?.project ?? null,
                 project,
               );
-            await this.projectIssuesCacheRepository.write(projectId, {
-              lastFetchedAt: nowIso,
-              lastFullFetchAt:
-                fullFetchInconsistencyMessage === null
-                  ? nowIso
-                  : (cache?.lastFullFetchAt ?? '1970-01-01T00:00:00.000Z'),
-              project: mergedProject,
-              issues: reconciledIssues,
-              storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
-                reconciledIssues,
-                project.story?.stories ?? [],
-              ),
-              storyOptions: buildStoryOptions(project),
-              itemUpdatedAtByItemId:
-                buildItemUpdatedAtByItemIdOfResultingIssues(reconciledIssues, [
-                  ...items,
-                  ...[
-                    ...liveProjectItemsByItemIdAbsentFromFetchResult.values(),
-                  ].flatMap((liveProjectItem) => liveProjectItem ?? []),
-                ]),
-            });
-            return { mergedIssues: reconciledIssues, mergedProject };
+            const written = session.reapplyChangesMadeSince(
+              {
+                lastFetchedAt: nowIso,
+                lastFullFetchAt:
+                  fullFetchInconsistencyMessage === null
+                    ? nowIso
+                    : (cache?.lastFullFetchAt ?? '1970-01-01T00:00:00.000Z'),
+                project: mergedProject,
+                issues: reconciledIssues,
+                storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
+                  reconciledIssues,
+                  project.story?.stories ?? [],
+                ),
+                storyOptions: buildStoryOptions(project),
+                itemUpdatedAtByItemId:
+                  buildItemUpdatedAtByItemIdOfResultingIssues(
+                    reconciledIssues,
+                    [
+                      ...items,
+                      ...[
+                        ...liveProjectItemsByItemIdAbsentFromFetchResult.values(),
+                      ].flatMap((liveProjectItem) => liveProjectItem ?? []),
+                    ],
+                  ),
+              },
+              pendingFileNamesBeforeFetch,
+            );
+            await session.write(written);
+            return { mergedIssues: written.issues, mergedProject };
           },
         );
       if (
@@ -1991,9 +2014,6 @@ export class ApiV3CheerioRestIssueRepository
       };
     }
 
-    const itemIdsKnownBeforeFetch = new Set(
-      cache.issues.map((issue) => issue.itemId),
-    );
     const lastFetchedAt = new Date(cache.lastFetchedAt);
     const cutoff = new Date(
       lastFetchedAt.getTime() - INCREMENTAL_FETCH_SKEW_BUFFER_MS,
@@ -2023,48 +2043,64 @@ export class ApiV3CheerioRestIssueRepository
     );
     const nowIso = now.toISOString();
     const { mergedIssues: issues, mergedProject } =
-      await this.projectIssuesCacheRepository.withLock(projectId, async () => {
-        const freshCache = await this.readCachedProjectIssues(projectId);
-        if (
-          generation !== (this.refreshGenerationByProjectId.get(projectId) ?? 0)
-        ) {
+      await this.projectIssuesCacheRepository.withLock(
+        projectId,
+        async (session) => {
+          const freshCache = await this.readCachedProjectIssues(
+            projectId,
+            session,
+          );
+          if (
+            generation !==
+            (this.refreshGenerationByProjectId.get(projectId) ?? 0)
+          ) {
+            return {
+              mergedIssues: freshCache?.issues ?? cache.issues,
+              mergedProject: freshCache?.project ?? project,
+            };
+          }
+          const mergedIssues =
+            this.mergeFetchedItemsSkippingOnesRemovedFromCacheWhileFetchWasInFlight(
+              (freshCache ?? cache).issues,
+              itemIdsKnownBeforeFetch,
+              changedItems,
+            );
+          const mergedProject =
+            this.mergeFetchedProjectPreservingCacheChangeWhileFetchWasInFlight(
+              freshCache?.project ?? null,
+              cache.project,
+              project,
+            );
+          const issuesWithChangesMadeSinceFetchStarted =
+            session.reapplyChangesMadeSince(
+              { ...(freshCache ?? cache), issues: mergedIssues },
+              pendingFileNamesBeforeFetch,
+            ).issues;
+          await session.write({
+            lastFetchedAt:
+              lightFetchInconsistencyMessage === null
+                ? nowIso
+                : cache.lastFetchedAt,
+            lastFullFetchAt:
+              freshCache?.lastFullFetchAt ?? cache.lastFullFetchAt,
+            project: mergedProject,
+            issues: issuesWithChangesMadeSinceFetchStarted,
+            storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
+              issuesWithChangesMadeSinceFetchStarted,
+              project.story?.stories ?? [],
+            ),
+            storyOptions: buildStoryOptions(project),
+            itemUpdatedAtByItemId: {
+              ...(freshCache ?? cache).itemUpdatedAtByItemId,
+              ...observedUpdatedAtByDetailFetchedItemId,
+            },
+          });
           return {
-            mergedIssues: freshCache?.issues ?? cache.issues,
-            mergedProject: freshCache?.project ?? project,
+            mergedIssues: issuesWithChangesMadeSinceFetchStarted,
+            mergedProject,
           };
-        }
-        const mergedIssues =
-          this.mergeFetchedItemsSkippingOnesRemovedFromCacheWhileFetchWasInFlight(
-            (freshCache ?? cache).issues,
-            itemIdsKnownBeforeFetch,
-            changedItems,
-          );
-        const mergedProject =
-          this.mergeFetchedProjectPreservingCacheChangeWhileFetchWasInFlight(
-            freshCache?.project ?? null,
-            cache.project,
-            project,
-          );
-        await this.projectIssuesCacheRepository.write(projectId, {
-          lastFetchedAt:
-            lightFetchInconsistencyMessage === null
-              ? nowIso
-              : cache.lastFetchedAt,
-          lastFullFetchAt: freshCache?.lastFullFetchAt ?? cache.lastFullFetchAt,
-          project: mergedProject,
-          issues: mergedIssues,
-          storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
-            mergedIssues,
-            project.story?.stories ?? [],
-          ),
-          storyOptions: buildStoryOptions(project),
-          itemUpdatedAtByItemId: {
-            ...(freshCache ?? cache).itemUpdatedAtByItemId,
-            ...observedUpdatedAtByDetailFetchedItemId,
-          },
-        });
-        return { mergedIssues, mergedProject };
-      });
+        },
+      );
     if (
       generation === (this.refreshGenerationByProjectId.get(projectId) ?? 0)
     ) {
@@ -2254,7 +2290,11 @@ export class ApiV3CheerioRestIssueRepository
 
   getIssueByUrl = async (
     url: string,
-    options?: { bypassCache?: boolean },
+    options?: {
+      bypassCache?: boolean;
+      projectId?: string;
+      onRequest?: () => void;
+    },
   ): Promise<Issue | null> => {
     const pendingProjectId = this.pendingCacheUpdateByIssueUrl.get(url);
     const cached = options?.bypassCache
@@ -2267,7 +2307,13 @@ export class ApiV3CheerioRestIssueRepository
       return cached;
     }
     const projectItem =
-      await this.graphqlProjectItemRepository.fetchProjectItemByUrl(url);
+      options?.projectId === undefined
+        ? await this.graphqlProjectItemRepository.fetchProjectItemByUrl(url)
+        : await this.graphqlProjectItemRepository.fetchProjectItemByUrl(
+            url,
+            options.projectId,
+            options.onRequest,
+          );
     if (pendingProjectId !== undefined) {
       this.pendingCacheUpdateByIssueUrl.delete(url);
     }
@@ -2297,37 +2343,40 @@ export class ApiV3CheerioRestIssueRepository
     projectId: Project['id'],
     issue: Issue,
   ): Promise<void> => {
-    await this.projectIssuesCacheRepository.withLock(projectId, async () => {
-      const cached = await this.projectIssuesCacheRepository.read(projectId);
-      if (cached === null) {
-        return;
-      }
-      const alreadyPresent = cached.issues.some((i) => i.url === issue.url);
-      if (alreadyPresent) {
-        return;
-      }
-      const storyOptionIdUnresolved =
-        issue.storyOptionId === null || issue.storyOptionId === undefined;
-      const matchedStoryOption =
-        storyOptionIdUnresolved && issue.story !== null
-          ? (cached.project.story?.stories ?? []).find(
-              (storyOption) => storyOption.name === issue.story,
-            )
-          : undefined;
-      const issueToAppend: Issue =
-        matchedStoryOption === undefined
-          ? issue
-          : { ...issue, storyOptionId: matchedStoryOption.id };
-      const updatedIssues = [...cached.issues, issueToAppend];
-      await this.projectIssuesCacheRepository.write(projectId, {
-        ...cached,
-        issues: updatedIssues,
-        storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
-          updatedIssues,
-          cached.project.story?.stories ?? [],
-        ),
-      });
-    });
+    await this.projectIssuesCacheRepository.withLock(
+      projectId,
+      async (session) => {
+        const cached = await session.read();
+        if (cached === null) {
+          return;
+        }
+        const alreadyPresent = cached.issues.some((i) => i.url === issue.url);
+        if (alreadyPresent) {
+          return;
+        }
+        const storyOptionIdUnresolved =
+          issue.storyOptionId === null || issue.storyOptionId === undefined;
+        const matchedStoryOption =
+          storyOptionIdUnresolved && issue.story !== null
+            ? (cached.project.story?.stories ?? []).find(
+                (storyOption) => storyOption.name === issue.story,
+              )
+            : undefined;
+        const issueToAppend: Issue =
+          matchedStoryOption === undefined
+            ? issue
+            : { ...issue, storyOptionId: matchedStoryOption.id };
+        const updatedIssues = [...cached.issues, issueToAppend];
+        await session.write({
+          ...cached,
+          issues: updatedIssues,
+          storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
+            updatedIssues,
+            cached.project.story?.stories ?? [],
+          ),
+        });
+      },
+    );
   };
   removeIssueFromProjectCache = async (
     projectId: Project['id'],
@@ -2637,23 +2686,11 @@ export class ApiV3CheerioRestIssueRepository
     if (storyName === undefined) {
       return outcome === 'skipped' ? 'skipped' : undefined;
     }
-    const cached = await this.projectIssuesCacheRepository.read(project.id);
-    if (cached === null) {
-      return outcome === 'skipped' ? 'skipped' : undefined;
-    }
-    const cachedIssue = cached.issues.find((i) => i.url === issue.url);
-    if (cachedIssue === undefined) {
-      return outcome === 'skipped' ? 'skipped' : undefined;
-    }
-    cachedIssue.story = storyName;
-    await this.projectIssuesCacheRepository.write(project.id, {
-      ...cached,
-      storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
-        cached.issues,
-        project.story.stories,
-      ),
-      storyOptions: buildStoryOptions(project),
-    });
+    await this.projectIssuesCacheRepository.patchIssueFields(
+      project.id,
+      issue.itemId,
+      { story: storyName },
+    );
     return outcome === 'skipped' ? 'skipped' : undefined;
   };
   updateStoryOptionColor = async (
@@ -2887,6 +2924,21 @@ export class ApiV3CheerioRestIssueRepository
     });
   };
 
+  private findPreviousStatus = async (
+    projectId: string,
+    itemId: string,
+  ): Promise<Pick<Issue, 'status'> | undefined> => {
+    const cached = await this.projectIssuesCacheRepository.read(projectId);
+    const cachedIssue = cached?.issues.find((i) => i.itemId === itemId);
+    const storedStatus = this.getAllIssuesRefreshMemo
+      .get(projectId)
+      ?.statusByItemId.get(itemId);
+    return (
+      cachedIssue ??
+      (storedStatus === undefined ? undefined : { status: storedStatus })
+    );
+  };
+
   // Mirrors a successful single-item field write into the in-process memo and
   // the on-disk project issues cache, so later reads see the written value
   // instead of the value fetched before the write.
@@ -2897,35 +2949,30 @@ export class ApiV3CheerioRestIssueRepository
       | IssueFieldsPatch
       | ((previous: Pick<Issue, 'status'> | undefined) => IssueFieldsPatch),
   ): Promise<void> => {
-    await this.projectIssuesCacheRepository.withLock(projectId, async () => {
-      const cached = await this.projectIssuesCacheRepository.read(projectId);
-      const cachedIssue = cached?.issues.find((i) => i.itemId === itemId);
-      const memoized = this.getAllIssuesRefreshMemo.get(projectId);
-      const storedStatus = memoized?.statusByItemId.get(itemId);
-      const previous: Pick<Issue, 'status'> | undefined =
-        cachedIssue ??
-        (storedStatus === undefined ? undefined : { status: storedStatus });
-      const resolvedPatch =
-        typeof patch === 'function' ? patch(previous) : patch;
-      if (memoized && resolvedPatch.status !== undefined) {
+    const previous: Pick<Issue, 'status'> | undefined =
+      typeof patch === 'function'
+        ? await this.findPreviousStatus(projectId, itemId)
+        : undefined;
+    const resolvedPatch = typeof patch === 'function' ? patch(previous) : patch;
+    const memoized = this.getAllIssuesRefreshMemo.get(projectId);
+    if (memoized) {
+      if (resolvedPatch.status !== undefined) {
         memoized.statusByItemId.set(itemId, resolvedPatch.status);
       }
-      if (memoized) {
-        this.getAllIssuesRefreshMemo.set(projectId, {
-          ...memoized,
-          issues: memoized.issues.map((memoizedIssue) =>
-            memoizedIssue.itemId === itemId
-              ? { ...memoizedIssue, ...resolvedPatch }
-              : memoizedIssue,
-          ),
-        });
-      }
-      if (cached === null || cachedIssue === undefined) {
-        return;
-      }
-      Object.assign(cachedIssue, resolvedPatch);
-      await this.projectIssuesCacheRepository.write(projectId, cached);
-    });
+      this.getAllIssuesRefreshMemo.set(projectId, {
+        ...memoized,
+        issues: memoized.issues.map((memoizedIssue) =>
+          memoizedIssue.itemId === itemId
+            ? { ...memoizedIssue, ...resolvedPatch }
+            : memoizedIssue,
+        ),
+      });
+    }
+    await this.projectIssuesCacheRepository.patchIssueFields(
+      projectId,
+      itemId,
+      resolvedPatch,
+    );
   };
 
   updateLabels = (issue: Issue, labels: Issue['labels']): Promise<void> => {
