@@ -51,6 +51,7 @@ import {
 } from '../cli/projectConfig';
 import { removeItemFromConsoleLists } from '../handlers/FileSystemConsoleTabsRepository';
 import {
+  ConsoleListsWriteLockUnavailableError,
   formatConsoleGeneratedAt,
   withConsoleListsWriteLock,
   writeConsoleLists,
@@ -608,6 +609,39 @@ const projectItemReference = (
   stateReason: null,
 });
 
+const CONSOLE_OWNER_LIST_MOVE_RETRY_DELAY_MS = 5 * 1000;
+const CONSOLE_OWNER_LIST_MOVE_RETRY_LIMIT = 8;
+
+const applyConsoleOwnerListMove = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  apply: () => void,
+  retryCount = 0,
+): void => {
+  try {
+    withConsoleListsWriteLock(consoleDataOutputDir, pjcode, apply);
+  } catch (error) {
+    if (!(error instanceof ConsoleListsWriteLockUnavailableError)) throw error;
+    console.error(`Deferred a console list move for ${pjcode}:`, error);
+    if (retryCount >= CONSOLE_OWNER_LIST_MOVE_RETRY_LIMIT) return;
+    setTimeout(() => {
+      try {
+        applyConsoleOwnerListMove(
+          consoleDataOutputDir,
+          pjcode,
+          apply,
+          retryCount + 1,
+        );
+      } catch (retryError) {
+        console.error(
+          `Failed to apply a deferred console list move for ${pjcode}:`,
+          retryError,
+        );
+      }
+    }, CONSOLE_OWNER_LIST_MOVE_RETRY_DELAY_MS).unref();
+  }
+};
+
 const recordDone = (
   context: ConsoleOperationContext,
   pjcode: string,
@@ -617,7 +651,8 @@ const recordDone = (
     return;
   }
   const consoleDataOutputDir = context.consoleDataOutputDir;
-  withConsoleListsWriteLock(consoleDataOutputDir, pjcode, () => {
+  const movedAtMs = Date.now();
+  applyConsoleOwnerListMove(consoleDataOutputDir, pjcode, () => {
     recordDoneProjectItemIdAcrossTabs(
       consoleDataOutputDir,
       pjcode,
@@ -626,7 +661,7 @@ const recordDone = (
     appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
       projectItemId,
       tabs: CONSOLE_OWNER_REMOVAL_TABS,
-      movedAtMs: Date.now(),
+      movedAtMs,
     });
   });
 };
@@ -640,7 +675,8 @@ const recordDoneForStatusChange = (
     return;
   }
   const consoleDataOutputDir = context.consoleDataOutputDir;
-  withConsoleListsWriteLock(consoleDataOutputDir, pjcode, () => {
+  const movedAtMs = Date.now();
+  applyConsoleOwnerListMove(consoleDataOutputDir, pjcode, () => {
     recordDoneProjectItemIdForTabs(
       consoleDataOutputDir,
       pjcode,
@@ -650,7 +686,7 @@ const recordDoneForStatusChange = (
     appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
       projectItemId,
       tabs: consoleOwnerMoveTabs(CONSOLE_DONE_STATUS_SELECTED_TAB_NAMES),
-      movedAtMs: Date.now(),
+      movedAtMs,
     });
   });
 };
@@ -664,7 +700,8 @@ const recordDoneForStoryChange = (
     return;
   }
   const consoleDataOutputDir = context.consoleDataOutputDir;
-  withConsoleListsWriteLock(consoleDataOutputDir, pjcode, () => {
+  const movedAtMs = Date.now();
+  applyConsoleOwnerListMove(consoleDataOutputDir, pjcode, () => {
     recordDoneProjectItemIdForTabs(
       consoleDataOutputDir,
       pjcode,
@@ -674,7 +711,7 @@ const recordDoneForStoryChange = (
     appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
       projectItemId,
       tabs: consoleOwnerMoveTabs(CONSOLE_DONE_STORY_SELECTED_TAB_NAMES),
-      movedAtMs: Date.now(),
+      movedAtMs,
     });
   });
 };
@@ -4927,12 +4964,13 @@ const removeFromConsoleLists = (
     return;
   }
   const consoleDataOutputDir = context.consoleDataOutputDir;
-  withConsoleListsWriteLock(consoleDataOutputDir, pjcode, () => {
+  const movedAtMs = Date.now();
+  applyConsoleOwnerListMove(consoleDataOutputDir, pjcode, () => {
     removeItemFromConsoleLists(consoleDataOutputDir, pjcode, projectItemId);
     appendConsoleOwnerMove(consoleDataOutputDir, pjcode, {
       projectItemId,
       tabs: CONSOLE_OWNER_REMOVAL_TABS,
-      movedAtMs: Date.now(),
+      movedAtMs,
     });
   });
 };
