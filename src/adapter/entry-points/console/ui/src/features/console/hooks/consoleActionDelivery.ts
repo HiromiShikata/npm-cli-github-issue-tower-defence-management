@@ -593,7 +593,8 @@ const recordConsoleActionSend = (id: string): Promise<void> | undefined => {
   const action = persistedActions.find((entry) => entry.id === id);
   if (
     action === undefined ||
-    !CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath)
+    !CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath) &&
+    action.apiPath !== '/api/issuebody'
   )
     return undefined;
   return updateUnansweredSendCount(action, unansweredSendCountOf(action) + 1);
