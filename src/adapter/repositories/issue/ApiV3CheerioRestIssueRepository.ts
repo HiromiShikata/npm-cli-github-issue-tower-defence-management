@@ -5006,14 +5006,27 @@ export class ApiV3CheerioRestIssueRepository
       return null;
     }
 
-    return this.buildRelatedPullRequestFromSlim(
-      owner,
-      repo,
-      prNumber,
-      slimPullRequest,
-      true,
-      false,
-    );
+    try {
+      return await this.buildRelatedPullRequestFromSlim(
+        owner,
+        repo,
+        prNumber,
+        slimPullRequest,
+        true,
+        true,
+      );
+    } catch (error) {
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      if (
+        !errorMessage.includes('HTTP 403') &&
+        errorMessage !== 'Branch rules are unreadable' &&
+        errorMessage !== 'Branch detail is unreadable'
+      ) {
+        throw error;
+      }
+      return this.buildRelatedPullRequestWithUnknownCiStatus(slimPullRequest);
+    }
   };
 
   private fetchRestPullRequestCiStatus = async (
