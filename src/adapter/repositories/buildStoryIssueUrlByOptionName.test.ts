@@ -1,27 +1,22 @@
+import { mock } from 'jest-mock-extended';
 import { buildStoryIssueUrlByOptionName } from './ProjectIssuesCacheRepository';
 import { Issue } from '../../domain/entities/Issue';
 import { FieldOption } from '../../domain/entities/Project';
 
-const option = (name: string): FieldOption =>
-  ({
-    id: `id-${name}`,
-    name,
-    color: 'BLUE',
-    description: '',
-  }) as unknown as FieldOption;
+const option = (name: string) => mock<FieldOption>({ id: `id-${name}`, name });
 
 const storyIssue = (overrides: {
   url: string;
   title: string;
   story: string | null;
   labels?: string[];
-}): Issue =>
-  ({
+}) =>
+  mock<Issue>({
     url: overrides.url,
     title: overrides.title,
     story: overrides.story,
     labels: overrides.labels ?? ['story'],
-  }) as unknown as Issue;
+  });
 
 describe('buildStoryIssueUrlByOptionName', () => {
   it('prefers the issue whose title equals the option name over an issue whose Story value names that option', () => {

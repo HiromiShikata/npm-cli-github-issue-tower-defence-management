@@ -2433,7 +2433,7 @@ describe('HandleScheduledEventUseCase', () => {
           storyOptionId: string | null;
           story: string;
         }): Issue =>
-          ({
+          mock<Issue>({
             url: overrides.url,
             title: overrides.title,
             itemId: overrides.itemId,
@@ -2442,12 +2442,15 @@ describe('HandleScheduledEventUseCase', () => {
             labels: ['story'],
             isClosed: false,
             isPr: false,
-          }) as unknown as Issue;
+          });
 
         const twoStoryProject: Project = {
           ...storyProject,
           story: {
-            ...(storyProject.story as NonNullable<Project['story']>),
+            name: 'Story',
+            fieldId: 'f2',
+            databaseId: 2,
+            workflowManagementStory: { id: 'wm-1', name: 'workflow' },
             stories: [
               {
                 id: 'story-1',
@@ -2466,7 +2469,6 @@ describe('HandleScheduledEventUseCase', () => {
         };
 
         it('writes the title-matched option id when the issue Story value differs', async () => {
-          mockProjectRepository.getProject.mockResolvedValue(twoStoryProject);
           mockIssueRepository.getAllIssues.mockResolvedValue({
             issues: [
               titledStoryIssue({
@@ -2477,7 +2479,7 @@ describe('HandleScheduledEventUseCase', () => {
                 story: 'feature / StoryTwo',
               }),
             ],
-            project: twoStoryProject,
+            project: storyProject,
             cacheUsed: false,
           });
 
