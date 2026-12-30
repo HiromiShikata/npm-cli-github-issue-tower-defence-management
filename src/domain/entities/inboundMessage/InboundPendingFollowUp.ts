@@ -6,4 +6,5 @@ export type PendingFollowUp = {
   correctCategory: InboundTriageCategory;
   correctIssueUrl: string | null;
   reason: string;
+  writtenByPerson?: boolean;
 };

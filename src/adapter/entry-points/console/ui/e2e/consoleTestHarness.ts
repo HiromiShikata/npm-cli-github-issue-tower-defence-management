@@ -42,7 +42,7 @@ import type { ConsoleWebPushOptions } from '../../webPush/consoleWebPushOptions'
 import { startWebServer, stopWebServer } from '../../webServer';
 
 export const CONSOLE_E2E_PJCODE = 'acme';
-const CONSOLE_E2E_MANAGER = 'e2e-manager';
+export const CONSOLE_E2E_MANAGER = 'e2e-manager';
 export const CONSOLE_E2E_SECOND_PJCODE = 'beta';
 export const CONSOLE_E2E_TOKEN = 'console-e2e-fixture-token-3f9c1a';
 
@@ -1026,74 +1026,109 @@ const buildE2eIssues = (
   openedItemPriorityLoad?: ConsoleE2eOpenedItemPriorityLoad,
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
   relatedPullRequestBodyImage = false,
-): Issue[] => [
-  ...Object.values(consoleE2eTabItems(relatedPullRequestBodyImage))
-    .flat()
-    .map((item) =>
-      withLastCommentBodies(
-        {
-          ...buildIssueForUrl(item.url),
-          itemId: item.projectItemId,
-        },
-        openedItemPriorityLoad,
-      ),
-    ),
-  ...Object.keys(CONSOLE_E2E_STORY_MOVE_TASK_TITLES)
-    .map(Number)
-    .map((issueNumber) =>
-      withLastCommentBodies(
-        {
-          ...buildIssueForUrl(
-            `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${issueNumber}`,
+  extraGithubIssues: readonly Issue[] = [],
+): Issue[] =>
+  withExtraGithubIssues(
+    [
+      ...Object.values(consoleE2eTabItems(relatedPullRequestBodyImage))
+        .flat()
+        .map((item) =>
+          withLastCommentBodies(
+            {
+              ...buildIssueForUrl(item.url),
+              itemId: item.projectItemId,
+            },
+            openedItemPriorityLoad,
           ),
-          itemId: `PVTI_lADOABCD1234zgMOVE${issueNumber}`,
-        },
-        openedItemPriorityLoad,
-      ),
-    ),
-  ...(offlineNeverOpenedTaskDetail === undefined
-    ? []
-    : [
-        CONSOLE_E2E_STORIES_ONLY_ITEM,
-        ...Array.from(
-          { length: offlineNeverOpenedTaskDetail.doneFillerCount },
-          (_, index) => ({
-            ...issueItem(
-              9400 + index,
-              `Closed detail filler ${index + 1}`,
-              `CLOSED${String(index).padStart(4, '0')}`,
-              'regular / workflow improvement',
-              '2026-06-18T04:20:00.000Z',
+        ),
+      ...Object.keys(CONSOLE_E2E_STORY_MOVE_TASK_TITLES)
+        .map(Number)
+        .map((issueNumber) =>
+          withLastCommentBodies(
+            {
+              ...buildIssueForUrl(
+                `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${issueNumber}`,
+              ),
+              itemId: `PVTI_lADOABCD1234zgMOVE${issueNumber}`,
+            },
+            openedItemPriorityLoad,
+          ),
+        ),
+      ...(offlineNeverOpenedTaskDetail === undefined
+        ? []
+        : [
+            CONSOLE_E2E_STORIES_ONLY_ITEM,
+            ...Array.from(
+              { length: offlineNeverOpenedTaskDetail.doneFillerCount },
+              (_, index) => ({
+                ...issueItem(
+                  9400 + index,
+                  `Closed detail filler ${index + 1}`,
+                  `CLOSED${String(index).padStart(4, '0')}`,
+                  'regular / workflow improvement',
+                  '2026-06-18T04:20:00.000Z',
+                ),
+                status: 'Done',
+                isClosed: true,
+              }),
             ),
-            status: 'Done',
-            isClosed: true,
-          }),
-        ),
-        ...Array.from(
-          { length: offlineNeverOpenedTaskDetail.iceboxFillerCount ?? 0 },
-          (_, index) => ({
-            ...issueItem(
-              9500 + index,
-              `Icebox detail filler ${index + 1}`,
-              `ICEBOX${String(index).padStart(4, '0')}`,
-              'regular / workflow improvement',
-              '2026-06-18T04:10:00.000Z',
+            ...Array.from(
+              { length: offlineNeverOpenedTaskDetail.iceboxFillerCount ?? 0 },
+              (_, index) => ({
+                ...issueItem(
+                  9500 + index,
+                  `Icebox detail filler ${index + 1}`,
+                  `ICEBOX${String(index).padStart(4, '0')}`,
+                  'regular / workflow improvement',
+                  '2026-06-18T04:10:00.000Z',
+                ),
+                status: 'Icebox',
+              }),
             ),
-            status: 'Icebox',
-          }),
-        ),
-      ].map((item) =>
-        withLastCommentBodies(
-          {
-            ...buildIssueForUrl(item.url),
-            itemId: item.projectItemId,
-            status: item.status,
-            isClosed: item.isClosed,
-          },
-          openedItemPriorityLoad,
-        ),
-      )),
+          ].map((item) =>
+            withLastCommentBodies(
+              {
+                ...buildIssueForUrl(item.url),
+                itemId: item.projectItemId,
+                status: item.status,
+                isClosed: item.isClosed,
+              },
+              openedItemPriorityLoad,
+            ),
+          )),
+    ],
+    extraGithubIssues,
+  );
+
+const withExtraGithubIssues = (
+  issues: Issue[],
+  extraGithubIssues: readonly Issue[],
+): Issue[] => [
+  ...issues.filter(
+    (issue) => !extraGithubIssues.some((extra) => extra.url === issue.url),
+  ),
+  ...extraGithubIssues,
 ];
+
+export type ConsoleE2eExtraGithubIssueFixture = {
+  url: string;
+  itemId: string;
+  title: string;
+  status: string | null;
+  story: string | null;
+  assignees: string[];
+};
+
+export const buildConsoleE2eExtraGithubIssue = (
+  fixture: ConsoleE2eExtraGithubIssueFixture,
+): Issue => ({
+  ...buildIssueForUrl(fixture.url),
+  title: fixture.title,
+  itemId: fixture.itemId,
+  status: fixture.status,
+  story: fixture.story,
+  assignees: fixture.assignees,
+});
 
 const buildE2eProject = (
   storyOptions: readonly ConsoleFixtureFieldOption[] = STORY_OPTIONS,
@@ -1408,6 +1443,7 @@ const createStubIssueRepository = (
     order?: ConsoleE2eGithubWrite[];
   },
   reorderStoryDelayMs = 0,
+  extraGithubIssues: readonly Issue[] = [],
 ): IssueRepository => ({
   listRecentlyUpdatedIssues: async (_repositoryNameWithOwner, since) => {
     if (commentSync === undefined || commentSync.latestUpdatedAt === null) {
@@ -1436,6 +1472,7 @@ const createStubIssueRepository = (
       openedItemPriorityLoad,
       offlineNeverOpenedTaskDetail,
       relatedPullRequestBodyImage,
+      extraGithubIssues,
     ),
     project: buildE2eProject(),
     cacheUsed: false,
@@ -1454,6 +1491,7 @@ const createStubIssueRepository = (
       openedItemPriorityLoad,
       offlineNeverOpenedTaskDetail,
       relatedPullRequestBodyImage,
+      extraGithubIssues,
     ).find(({ itemId }) => itemId === projectItemId);
     return issue
       ? {
@@ -1474,6 +1512,7 @@ const createStubIssueRepository = (
       openedItemPriorityLoad,
       offlineNeverOpenedTaskDetail,
       relatedPullRequestBodyImage,
+      extraGithubIssues,
     ),
     lastFetchedAt: '2026-11-30T00:00:00.000Z',
   }),
@@ -2097,6 +2136,7 @@ export const startConsoleE2eHarness = async (options?: {
   offlineFirstListExecutiveSummaryLength?: number;
   consoleWebPush?: ConsoleWebPushOptions;
   commentSync?: ConsoleE2eCommentSyncOptions;
+  extraGithubIssues?: readonly Issue[];
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
@@ -2498,6 +2538,7 @@ export const startConsoleE2eHarness = async (options?: {
         commentSync,
         githubWriteControl,
         options?.reorderStoryDelayMs ?? 0,
+        options?.extraGithubIssues,
       ),
       ...(options?.mergePullRequest !== undefined
         ? { mergePullRequest: options.mergePullRequest }

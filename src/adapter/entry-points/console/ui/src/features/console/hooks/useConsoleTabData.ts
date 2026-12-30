@@ -33,6 +33,10 @@ import {
   writeConsoleLastRefreshAt,
 } from '../lib/consoleLastRefresh';
 import {
+  applyConsoleListStreamPatch,
+  runConsoleListStream,
+} from '../lib/consoleListStream';
+import {
   buildConsoleTabPayload,
   type ConsoleListsApplyResult,
   type ConsoleStoredLists,
@@ -49,6 +53,7 @@ import {
 import { takeConsoleStoredListsPreload } from '../lib/consoleStoredListsPreload';
 import {
   CONSOLE_LIST_READ_TIMEOUT_MS,
+  CONSOLE_LIST_STREAM_OPEN_DELAY_MS,
   CONSOLE_TAB_REFRESH_INTERVAL_MS,
 } from '../lib/consoleTimings';
 import { isConsoleWebPushEnabled } from '../lib/consoleWebPushState';
@@ -91,6 +96,7 @@ export type ConsoleTabDataState = {
   error: string | null;
   lastRefreshedAt: number | null;
   refreshSingleTab: (tabName: ConsoleTabName) => Promise<void>;
+  streamPatchSeq: number;
 };
 
 export type ConsoleTabDataVisibleState = {
@@ -313,10 +319,11 @@ const acquireListRequestSlot = (
 /** One list sync per project at a time; every caller shares its result. */
 const refreshProjectListsOnce = (
   pjcode: string,
-  options: { afterWrite: boolean } = { afterWrite: false },
+  options: { afterWrite: boolean; full?: boolean } = { afterWrite: false },
 ): Promise<ConsoleListsApplyResult> => {
   const existing = listSyncInFlight.get(pjcode);
-  if (existing !== undefined && !options.afterWrite) return existing;
+  if (existing !== undefined && !options.afterWrite && !options.full)
+    return existing;
   const previous = existing ?? Promise.resolve(undefined);
   const started = previous
     .catch(() => undefined)
@@ -325,13 +332,27 @@ const refreshProjectListsOnce = (
         sharedConsoleRequestPriorityGate,
       );
       try {
+        const isStaleRefresh = (stored: ConsoleStoredLists): boolean =>
+          !options.full &&
+          (newestStoredConsoleLists(pjcode)?.revision ?? -1) > stored.revision;
         const applied = await syncConsoleProjectLists({
           pjcode,
-          knownStored: newestStoredConsoleLists(pjcode),
-          writeStored: writeStoredConsoleLists,
+          knownStored: options.full ? null : newestStoredConsoleLists(pjcode),
+          writeStored: async (stored) => {
+            if (isStaleRefresh(stored)) return;
+            await writeStoredConsoleLists(stored);
+          },
           fetchLists: fetchListsResponse,
           signal: new AbortController().signal,
         });
+        const newestStored = newestStoredConsoleLists(pjcode);
+        if (
+          !options.full &&
+          newestStored &&
+          newestStored.revision > applied.stored.revision
+        ) {
+          return { stored: newestStored, changedTabs: [] };
+        }
         rememberStoredConsoleLists(applied.stored);
         return applied;
       } finally {
@@ -542,6 +563,7 @@ export const useConsoleTabData = (
     pjcode === null ? null : readConsoleLastRefreshAt(pjcode),
   );
   const [trackedPjcode, setTrackedPjcode] = useState<string | null>(pjcode);
+  const [streamPatchSeq, setStreamPatchSeq] = useState(0);
 
   if (trackedPjcode !== pjcode) {
     setTrackedPjcode(pjcode);
@@ -638,6 +660,64 @@ export const useConsoleTabData = (
       prefetchChangedTabs(stored, changedTabs);
     };
 
+    let streamOpenTimer: ReturnType<typeof setTimeout> | null = null;
+    const streamController = new AbortController();
+    const openListStream = (): void => {
+      const applyStreamPatch = async (body: unknown): Promise<void> => {
+        const outcome = applyConsoleListStreamPatch({
+          pjcode: activeProjectCode,
+          stored: newestStoredConsoleLists(activeProjectCode),
+          body,
+        });
+        if (outcome.kind === 'ignored' || cancelled) return;
+        if (outcome.kind === 'resync') {
+          await syncFromServer(true, true);
+          return;
+        }
+        const { stored, changedTabs } = outcome.result;
+        await writeStoredConsoleLists(stored);
+        rememberStoredConsoleLists(stored);
+        publish(snapshotsFromStored(stored, false), stored.revision);
+        setStreamPatchSeq((seq) => seq + 1);
+        if (changedTabs.length > 0) prefetchRevision(stored, changedTabs);
+      };
+      void runConsoleListStream({
+        pjcode: activeProjectCode,
+        readSinceRevision: () =>
+          newestStoredConsoleLists(activeProjectCode)?.revision ?? null,
+        onPatch: applyStreamPatch,
+        onResync: () => syncFromServer(true, true),
+        onUnsupported: () => undefined,
+        fetchStream: (url, signal) =>
+          fetch(url, {
+            credentials: 'same-origin',
+            headers: { Accept: 'text/event-stream' },
+            signal,
+          }),
+        wait: (ms, signal) =>
+          new Promise<void>((resolve) => {
+            const timeout = setTimeout(resolve, ms);
+            signal.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(timeout);
+                resolve();
+              },
+              { once: true },
+            );
+          }),
+        writeGate: sharedConsoleRequestPriorityGate,
+        signal: streamController.signal,
+      });
+    };
+    const scheduleListStream = (): void => {
+      if (streamOpenTimer !== null) return;
+      streamOpenTimer = setTimeout(
+        openListStream,
+        CONSOLE_LIST_STREAM_OPEN_DELAY_MS,
+      );
+    };
+
     const showCachedLists = async (): Promise<void> => {
       const stored = await (
         takeConsoleStoredListsPreload(activeProjectCode, reportHydration) ??
@@ -668,7 +748,10 @@ export const useConsoleTabData = (
       }
     };
 
-    const syncFromServer = async (forceRefresh = false): Promise<void> => {
+    const syncFromServer = async (
+      forceRefresh = false,
+      full = false,
+    ): Promise<void> => {
       try {
         const previousSnapshots =
           snapshotRegistry.current.get(activeProjectCode);
@@ -676,8 +759,10 @@ export const useConsoleTabData = (
           publishedRevisions.current.get(activeProjectCode);
         const applied = await refreshProjectListsOnce(activeProjectCode, {
           afterWrite: forceRefresh,
+          full,
         });
         if (cancelled) return;
+        scheduleListStream();
         const outcome = publish(
           snapshotsFromStored(applied.stored, false),
           applied.stored.revision,
@@ -761,6 +846,8 @@ export const useConsoleTabData = (
 
     return () => {
       cancelled = true;
+      streamController.abort();
+      if (streamOpenTimer !== null) clearTimeout(streamOpenTimer);
       clearInterval(timer);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibilityChange);
@@ -816,5 +903,6 @@ export const useConsoleTabData = (
     error,
     lastRefreshedAt,
     refreshSingleTab,
+    streamPatchSeq,
   };
 };

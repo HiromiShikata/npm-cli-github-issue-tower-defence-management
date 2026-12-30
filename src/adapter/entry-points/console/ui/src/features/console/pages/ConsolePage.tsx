@@ -886,6 +886,7 @@ export const ConsolePage = () => {
     error,
     lastRefreshedAt,
     refreshSingleTab,
+    streamPatchSeq,
   } = useConsoleTabData(pjcode);
   const {
     timerMode,
@@ -913,6 +914,12 @@ export const ConsolePage = () => {
     error: projectListError,
     refetch: refetchProjectList,
   } = useConsoleProjectList(timerMode, !isAllTabsSettled);
+  const refreshedStreamPatchSeqRef = useRef(0);
+  useEffect(() => {
+    if (streamPatchSeq === refreshedStreamPatchSeqRef.current) return;
+    refreshedStreamPatchSeqRef.current = streamPatchSeq;
+    if (streamPatchSeq > 0) refetchProjectList();
+  }, [streamPatchSeq, refetchProjectList]);
   const handleOpenSettings = useCallback(() => {
     openSettings();
     if (
@@ -2201,7 +2208,11 @@ export const ConsolePage = () => {
       pendingStoryWrites.reduce(
         (entries, pendingWrite) =>
           pendingWrite.write === null
-            ? pendingWrite.optimisticStory === undefined
+            ? pendingWrite.optimisticStory === undefined ||
+              entries.some(
+                (entry) =>
+                  entry.storyName === pendingWrite.optimisticStory?.storyName,
+              )
               ? entries
               : entries.concat(pendingWrite.optimisticStory)
             : applyConsoleStoryWrite(entries, pendingWrite.write),

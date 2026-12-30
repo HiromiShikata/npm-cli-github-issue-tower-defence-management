@@ -10,6 +10,7 @@ import type { Issue } from '../../../domain/entities/Issue';
 import type { HandleScheduledEventUseCase } from '../../../domain/usecases/HandleScheduledEventUseCase';
 import type { ReadTokenSource } from '../../repositories/BaseGitHubRepository';
 import * as githubAppTokenMinter from '../cli/githubAppTokenMinter';
+import { RevertOrphanedPreparationUseCase } from '../../../domain/usecases/RevertOrphanedPreparationUseCase';
 
 jest.mock('fs');
 jest.mock('../../repositories/SystemDateRepository');
@@ -55,6 +56,7 @@ jest.mock('../../../domain/usecases/HandleScheduledEventUseCase', () => ({
     run: mockRun,
   })),
 }));
+jest.mock('../../../domain/usecases/RevertOrphanedPreparationUseCase');
 jest.mock('../../../domain/usecases/ActionAnnouncementUseCase', () => ({
   ActionAnnouncementUseCase: jest.fn().mockImplementation(() => ({})),
 }));
@@ -195,6 +197,8 @@ import {
   resolveFleetConfigFilePath,
 } from '../cli/fleetConfig';
 import { notifySilentTmuxSessions } from './notifySilentTmuxSessions';
+import { FileSystemConsoleTabsRepository } from './FileSystemConsoleTabsRepository';
+jest.mock('./FileSystemConsoleTabsRepository');
 
 const mockLoadSilentNotificationEnabled = jest.mocked(
   loadSilentNotificationEnabled,
@@ -465,6 +469,22 @@ describe('HandleScheduledEventUseCaseHandler', () => {
     expect(capturedRunInputs[0][0]).toMatchObject({
       queryToAddProjectExcludedRepositories: ['Example-Org/excluded-repo'],
     });
+  });
+
+  it('passes the configured console tabs repository to orphaned preparation reversion', async () => {
+    jest.mocked(fs.readFileSync).mockReturnValue(
+      YAML.stringify({
+        ...validConfig,
+        consoleDataOutputDir: '/tmp/console-data',
+      }),
+    );
+
+    await new HandleScheduledEventUseCaseHandler().handle('config.yml', false);
+
+    const revertConstructor = jest.mocked(RevertOrphanedPreparationUseCase);
+    expect(revertConstructor.mock.calls[0]?.[5]).toEqual(
+      expect.any(FileSystemConsoleTabsRepository),
+    );
   });
 
   it('rejects an invalid excluded repository value before running the use case', async () => {

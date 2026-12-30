@@ -65,6 +65,9 @@ describe('useConsoleTabData unchanged tab publishing', () => {
     let requestCount = 0;
     let releaseSecondPoll: (() => void) | undefined;
     global.fetch = jest.fn((url: string) => {
+      if (url.includes('/lists/stream')) {
+        return Promise.resolve({ ok: false, status: 404 });
+      }
       if (!url.includes('/lists')) return new Promise(() => undefined);
       requestCount += 1;
       if (requestCount === 1) {

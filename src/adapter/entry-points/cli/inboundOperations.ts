@@ -1,3 +1,5 @@
+import type { Project } from '../../../domain/entities/Project';
+import { InboundMessageStatusWakeUseCase } from '../../../domain/usecases/InboundMessageStatusWakeUseCase';
 import fs from 'fs';
 import path from 'path';
 import YAML from 'yaml';
@@ -9,6 +11,7 @@ import type { InboundTaskRepository } from '../../../domain/usecases/adapter-int
 import type { InboundNextActionRepository } from '../../../domain/usecases/adapter-interfaces/InboundNextActionRepository';
 import type { InboundIssueStatusRepository } from '../../../domain/usecases/adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
+import type { PersonToUsJudgement } from '../../../domain/services/inboundMessage/inboundStatusWakeTrigger';
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
 import type { InboundUserSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundUserSlackSourceRepository';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
@@ -67,6 +70,9 @@ import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTas
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
 import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
+import { FileSystemAgentCommentWakeLogRepository } from '../../repositories/FileSystemAgentCommentWakeLogRepository';
+import { FileSystemInboundStatusWakePendingRepository } from '../../repositories/FileSystemInboundStatusWakePendingRepository';
+import { askWrittenByPersonOf } from '../../../domain/usecases/askWrittenByPersonOf';
 import {
   slackCursorsAfter,
   type SlackCursorMap,
@@ -472,6 +478,27 @@ export const runInboundTriageCheck = async (
     triageLogRepository: new NodeFileInboundTriageLogRepository(
       path.join(config.operations.stateDirectoryPath, 'triage-log.json'),
     ),
+    ...(options.dryRun
+      ? {}
+      : {
+          inboundStatusWake: inboundStatusWakeUseCaseOf({
+            projectUrl: projectOf(config, options.projectCode).operations
+              .projectUrl,
+            ownerSenderIds: config.ownerSenderIds,
+            ownMailboxDomains: [
+              (readInboundMailboxAddress(options.configFilePath) ?? '')
+                .split('@')
+                .at(-1) ?? '',
+            ],
+            stateDirectoryPath: config.operations.stateDirectoryPath,
+            askWrittenByPerson: askWrittenByPersonFnOf({
+              ingest: config.ingest,
+              projectCode: options.projectCode,
+              runner: deps.commandRunner,
+              tokenListJsonPath: inboundTriageTokenListJsonPathOf(options),
+            }),
+          }),
+        }),
     triageRepository: new ClaudeCliInboundTriageRepository(
       deps.commandRunner,
       new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),
@@ -750,8 +777,37 @@ export const runIngestSlackInboundMessages = async (
     }));
     reservationState = nextState.recentNewTaskCreatedAtIso;
   };
+  const inboundStatusWake = options.dryRun
+    ? undefined
+    : inboundStatusWakeUseCaseOf({
+        projectUrl: projectOf(config, options.projectCode).operations
+          .projectUrl,
+        ownerSenderIds: config.ownerSenderIds,
+        ownMailboxDomains: [
+          (readInboundMailboxAddress(options.configFilePath) ?? '')
+            .split('@')
+            .at(-1) ?? '',
+        ],
+        stateDirectoryPath: config.operations.stateDirectoryPath,
+        askWrittenByPerson: askWrittenByPersonFnOf({
+          ingest: config.ingest,
+          projectCode: options.projectCode,
+          runner: deps.commandRunner,
+          tokenListJsonPath: inboundTriageTokenListJsonPathOf(options),
+        }),
+      });
+  if (inboundStatusWake !== undefined) {
+    try {
+      await inboundStatusWake.retryPending();
+    } catch (error) {
+      console.error(
+        `runIngestSlackInboundMessages: retrying the pending Status moves failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
   const result = await new ProcessInboundMessagesUseCase({
     counterpartyKeyRules: config.ingest.counterpartyKeyRules,
+    ...(inboundStatusWake === undefined ? {} : { inboundStatusWake }),
     triageRepository: new ClaudeCliInboundTriageRepository(
       deps.commandRunner,
       new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),
@@ -861,4 +917,78 @@ export const runIngestSlackInboundMessages = async (
     channelFailures: polled.channelFailures,
     baselineIsoByChannel: baselineIsoByChannelOf(polled.initialCursors),
   };
+};
+
+export const askWrittenByPersonFnOf = (params: {
+  ingest: {
+    workNeedGate?: { model: string; skillsDirectoryPath?: string };
+    projects: readonly { projectCode: string; criteriaFilePath: string }[];
+  };
+  projectCode: string;
+  runner: LocalCommandRunner;
+  tokenListJsonPath: string | null;
+}): ((message: InboundMessage) => Promise<PersonToUsJudgement>) | undefined => {
+  const gate = params.ingest.workNeedGate;
+  const project = params.ingest.projects.find(
+    (candidate) => candidate.projectCode === params.projectCode,
+  );
+  if (gate === undefined || project === undefined) return undefined;
+  if (params.tokenListJsonPath === null) return undefined;
+  const repository = new ClaudeCliInboundWorkNeedGateRepository(
+    params.runner,
+    new OauthTokenSelectForTriage(params.tokenListJsonPath),
+  );
+  return (message) =>
+    askWrittenByPersonOf({
+      repository,
+      model: gate.model,
+      dutiesText: readInboundWorkNeedGateDutiesText(
+        gate.skillsDirectoryPath ?? '',
+      ),
+      criteriaText: fs.readFileSync(project.criteriaFilePath, 'utf8'),
+      message,
+    });
+};
+
+export const inboundStatusWakeUseCaseOf = (params: {
+  projectUrl: string;
+  readTokenSource?: ReadTokenSource;
+  ownerSenderIds: readonly string[];
+  ownMailboxDomains: readonly string[];
+  stateDirectoryPath: string;
+  askWrittenByPerson?: (
+    message: InboundMessage,
+  ) => Promise<PersonToUsJudgement>;
+}): InboundMessageStatusWakeUseCase => {
+  const repositories = inboundGithubRepositories(params.readTokenSource);
+  let projectLoad: Promise<Project> | null = null;
+  const projectOf = (): Promise<Project> => {
+    projectLoad ??= (async () => {
+      const projectId = await repositories.projectRepository.findProjectIdByUrl(
+        params.projectUrl,
+      );
+      if (projectId === null)
+        throw new Error(`project not found: ${params.projectUrl}`);
+      const project =
+        await repositories.projectRepository.getProject(projectId);
+      if (project === null)
+        throw new Error(`project could not be read: ${params.projectUrl}`);
+      return project;
+    })().catch((error: unknown) => {
+      projectLoad = null;
+      throw error;
+    });
+    return projectLoad;
+  };
+  return new InboundMessageStatusWakeUseCase({
+    issueRepository: repositories.issueRepository,
+    projectOf,
+    ownerSenderIds: params.ownerSenderIds,
+    ownMailboxDomains: params.ownMailboxDomains,
+    wakeLog: new FileSystemAgentCommentWakeLogRepository(),
+    pendingRepository: new FileSystemInboundStatusWakePendingRepository(
+      path.join(params.stateDirectoryPath, 'status-wake-pending.json'),
+    ),
+    askWrittenByPerson: params.askWrittenByPerson,
+  });
 };

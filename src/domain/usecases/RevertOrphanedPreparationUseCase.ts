@@ -40,6 +40,9 @@ import { createWorkerProcessSnapshot } from './workerProcessSnapshot';
 import { isRefusedLaunchAttempt } from './isRefusedLaunchAttempt';
 import { isSignalTerminatedSession } from './isSignalTerminatedSession';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
+import { resolveAwaitingOwnerWrite } from './resolveAwaitingOwnerWrite';
+import { ConsoleTabsRepository } from './adapter-interfaces/ConsoleTabsRepository';
+import { patchConsoleTab } from './console/patchConsoleTab';
 
 const ORPHANED_PREPARATION_REJECTION_DETAIL = 'ORPHANED_PREPARATION';
 
@@ -87,6 +90,7 @@ export class RevertOrphanedPreparationUseCase {
     >,
     readonly localCommandRunner: LocalCommandRunner,
     readonly sleep: Sleep = realSleep,
+    readonly consoleTabsRepository?: ConsoleTabsRepository | null,
   ) {
     this.closeIssueAsRequestApplier = new CloseIssueAsRequestApplier(
       issueRepository,
@@ -270,11 +274,22 @@ export class RevertOrphanedPreparationUseCase {
           }
         }
         if (outcome === 'advanceClosedIssueToQualityCheck') {
-          await this.issueRepository.updateStatus(
-            project,
-            issue,
-            advanceToQualityCheckStatusOptionId,
-          );
+          if (awaitingOwnerStatusOption) {
+            await this.writeAwaitingOwnerStatus(
+              project,
+              issue,
+              awaitingWorkspaceStatusOption,
+              awaitingOwnerStatusOption,
+              lastAgentReport,
+              isTrustedAuthor,
+            );
+          } else {
+            await this.issueRepository.updateStatus(
+              project,
+              issue,
+              advanceToQualityCheckStatusOptionId,
+            );
+          }
           continue;
         }
         if (
@@ -291,10 +306,13 @@ export class RevertOrphanedPreparationUseCase {
           })
         ) {
           if (awaitingOwnerStatusOption) {
-            await this.issueRepository.updateStatus(
+            await this.writeAwaitingOwnerStatus(
               project,
               issue,
-              awaitingOwnerStatusOption.id,
+              awaitingWorkspaceStatusOption,
+              awaitingOwnerStatusOption,
+              lastAgentReport,
+              isTrustedAuthor,
             );
           }
           continue;
@@ -361,11 +379,22 @@ export class RevertOrphanedPreparationUseCase {
           continue;
         }
         if (outcome === 'advanceToQualityCheck') {
-          await this.issueRepository.updateStatus(
-            project,
-            issue,
-            advanceToQualityCheckStatusOptionId,
-          );
+          if (awaitingOwnerStatusOption) {
+            await this.writeAwaitingOwnerStatus(
+              project,
+              issue,
+              awaitingWorkspaceStatusOption,
+              awaitingOwnerStatusOption,
+              lastAgentReport,
+              isTrustedAuthor,
+            );
+          } else {
+            await this.issueRepository.updateStatus(
+              project,
+              issue,
+              advanceToQualityCheckStatusOptionId,
+            );
+          }
           continue;
         }
         if (outcome === 'advanceToWorkspace') {
@@ -434,6 +463,58 @@ export class RevertOrphanedPreparationUseCase {
         `RevertOrphanedPreparationUseCase: failed to revert ${failures.length} issue(s): ${failures.map((f) => `${f.issueUrl} (${f.error instanceof Error ? f.error.message : String(f.error)})`).join(', ')}`,
       );
     }
+  };
+
+  private writeAwaitingOwnerStatus = async (
+    project: Project,
+    issue: Issue,
+    awaitingWorkspaceStatusOption: { id: string },
+    awaitingOwnerStatusOption: { id: string },
+    decisionReport: Comment | null,
+    isTrustedAuthor: (author: string) => boolean,
+  ): Promise<void> => {
+    const decision = await resolveAwaitingOwnerWrite({
+      issue,
+      project,
+      repositories: {
+        issueRepository: this.issueRepository,
+        issueCommentRepository: this.issueCommentRepository,
+      },
+      statusAtRunStart: PREPARATION_STATUS_NAME,
+      isTrustedAuthor,
+      decisionReport,
+    });
+    if (decision === 'keepAwaitingWorkspaceAfterStatusChanged') {
+      issue.status = AWAITING_WORKSPACE_STATUS_NAME;
+      await patchConsoleTab({
+        consoleTabsRepository: this.consoleTabsRepository,
+        issueRepository: this.issueRepository,
+        issue,
+      });
+      return;
+    }
+    if (decision === 'writeNothingBecauseStatusChanged') {
+      return;
+    }
+    if (decision === 'keepAwaitingWorkspace') {
+      await this.issueRepository.updateStatus(
+        project,
+        issue,
+        awaitingWorkspaceStatusOption.id,
+      );
+      issue.status = AWAITING_WORKSPACE_STATUS_NAME;
+      await patchConsoleTab({
+        consoleTabsRepository: this.consoleTabsRepository,
+        issueRepository: this.issueRepository,
+        issue,
+      });
+      return;
+    }
+    await this.issueRepository.updateStatus(
+      project,
+      issue,
+      awaitingOwnerStatusOption.id,
+    );
   };
 
   private createCommentWithDedup = async (
@@ -506,11 +587,11 @@ export class RevertOrphanedPreparationUseCase {
         };
       } catch (error) {
         console.error(
-          `Failed to fetch comments for closed orphaned preparation issue ${issue.url}, advancing it without evaluating closeIssueAs:`,
+          `Failed to fetch comments for closed orphaned preparation issue ${issue.url}, skipping without evaluating closeIssueAs:`,
           error,
         );
         return {
-          outcome: 'advanceClosedIssueToQualityCheck',
+          outcome: 'skip',
           comments: [],
           latestReopenedAt: null,
         };

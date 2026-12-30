@@ -1258,4 +1258,69 @@ describe('serveInboundMessageIngest', () => {
       expect(mintSpy).not.toHaveBeenCalled();
     });
   });
+
+  it('gives the status wake to the serve process use case so a counterparty comment wakes its item', async () => {
+    const issueUrl = 'https://github.com/example-owner/example-tasks/issues/41';
+    const wakeRun = jest.fn(
+      async (_params: {
+        issueUrl: string;
+        message: { messageId: string };
+      }) => ({
+        kind: 'woken',
+      }),
+    );
+    const wakeRetryPending = jest.fn(async () => undefined);
+    let gmailPulls = 0;
+    const f = fakes(
+      async (name) => {
+        if (name.endsWith('/gmail')) {
+          gmailPulls += 1;
+          if (gmailPulls === 1) return [notification('h1')];
+          throw Object.assign(new Error('invalid_grant: token revoked'), {
+            code: 400,
+          });
+        }
+        return [];
+      },
+      [],
+      () => undefined,
+      async () => [
+        {
+          issueUrl,
+          title: 'Existing task',
+        },
+      ],
+    );
+    f.triageRun.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'record', candidateIssueUrl: issueUrl },
+        ],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+    const factory: ServeInboundMessageAdapterFactory = async (input) => ({
+      ...(await f.factory(input)),
+      inboundStatusWake: {
+        run: wakeRun,
+        retryPending: wakeRetryPending,
+      },
+    });
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(wakeRun).toHaveBeenCalledTimes(1);
+    const [wakeParams] = wakeRun.mock.calls[0] ?? [];
+    expect(wakeParams?.issueUrl).toBe(issueUrl);
+    expect(wakeParams?.message.messageId).toBe('m1');
+  });
 });
