@@ -65,9 +65,12 @@ export const recordConsoleWrite = async (
       confirmed = await confirmAccepted(previousAttempt);
     } catch (error) {
       if (isGitHubRateLimitError(error)) throw error;
-      throw new UnknownConsoleWriteOutcomeError(`Unknown outcome for ${method}`, {
-        cause: error,
-      });
+      throw new UnknownConsoleWriteOutcomeError(
+        `Unknown outcome for ${method}`,
+        {
+          cause: error,
+        },
+      );
     }
     if (confirmed !== null) {
       const completed = {
