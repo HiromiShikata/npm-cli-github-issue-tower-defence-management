@@ -163,6 +163,12 @@ export const useConsoleNavigation = (
         );
         return;
       }
+      setState((current) =>
+        current.activeTab === requestedTab
+          ? current
+          : { ...current, activeTab: requestedTab },
+      );
+      return;
     }
     const fallbackTab = resolveDefaultActiveTab(counts);
     if (hasData && pjcodeRef.current !== null) {
