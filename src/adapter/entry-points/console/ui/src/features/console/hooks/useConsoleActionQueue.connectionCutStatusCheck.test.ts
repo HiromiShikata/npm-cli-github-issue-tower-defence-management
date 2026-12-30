@@ -207,6 +207,49 @@ describe('connection cut action delivery', () => {
     removePersistedConsoleAction(queued.id, 'discarded');
   });
 
+  it('fails an accepted action with unknown status after an earlier connection cut without resending', async () => {
+    const sends: string[] = [];
+    const queued = action('cut-then-accepted-unknown');
+    global.fetch = jest.fn((url: string) => {
+      if (url === '/api/triage') {
+        sends.push(url);
+        if (sends.length === 1)
+          return Promise.reject(new TypeError('connection reset'));
+        return Promise.resolve(
+          response({ ok: true, state: 'in_progress', actionId: queued.id }),
+        );
+      }
+      if (url === CONSOLE_CONNECTIVITY_PROBE_PATH)
+        return Promise.resolve(response({ ok: true }));
+      return Promise.resolve(response({ ok: true, state: 'unknown' }));
+    }) as unknown as typeof fetch;
+    await persistConsoleActionAndWait(queued);
+    const rejected = jest.fn();
+    void deliverPersistedConsoleAction(queued).catch(rejected);
+    await settle();
+    jest.advanceTimersByTime(1000);
+    await settle();
+    expect(sends).toHaveLength(2);
+    jest.advanceTimersByTime(1000);
+    await settle();
+    try {
+      expect(rejected).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'The server no longer has the accepted action result.',
+        }),
+      );
+      expect(sends).toHaveLength(2);
+      expect(loadPersistedConsoleActions()).toEqual([
+        expect.objectContaining({
+          id: queued.id,
+          failedReason: 'The server no longer has the accepted action result.',
+        }),
+      ]);
+    } finally {
+      removePersistedConsoleAction(queued.id, 'discarded');
+    }
+  });
+
   it.each([
     [0, 30000],
     [1, 60000],
