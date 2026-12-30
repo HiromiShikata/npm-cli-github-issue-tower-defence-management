@@ -94,7 +94,14 @@ describe('ProjectItemCommentCreateTask', () => {
   it('enqueues exactly one CreateTaskStatus with the repository and title, without changing the displayed comment before submit', async () => {
     const onSubmit = vi.fn(async () => true);
     const { container, root } = await renderView(onSubmit);
-    const displayedBeforeSubmit = container.textContent;
+    const displayedCommentBeforeSubmit = container.querySelector(
+      '.console-comment p',
+    )?.textContent;
+    const displayedCommentCountBeforeSubmit = container.querySelector(
+      '[data-v2-comment-panel="true"] h2',
+    )?.textContent;
+    expect(displayedCommentBeforeSubmit).toBe('Please investigate this failure');
+    expect(displayedCommentCountBeforeSubmit).toBe('Comments 1');
     const createTaskButton = container.querySelector<HTMLButtonElement>(
       '[data-action="CreateTaskStatus"]',
     );
@@ -102,7 +109,12 @@ describe('ProjectItemCommentCreateTask', () => {
     await act(async () => {
       createTaskButton?.click();
     });
-    expect(container.textContent).toBe(displayedBeforeSubmit);
+    expect(container.querySelector('.console-comment p')?.textContent).toBe(
+      displayedCommentBeforeSubmit,
+    );
+    expect(
+      container.querySelector('[data-v2-comment-panel="true"] h2')?.textContent,
+    ).toBe(displayedCommentCountBeforeSubmit);
 
     const title = container.querySelector<HTMLInputElement>(
       '[aria-label="Task title"]',
@@ -171,8 +183,8 @@ describe('ProjectItemCommentCreateTask', () => {
     expect(comment).not.toBeNull();
     await act(async () => {
       comment?.dispatchEvent(new Event('input', { bubbles: true }));
-      container
-        .querySelector<HTMLButtonElement>('button:not([data-action])')
+      Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+        .find((button) => button.textContent === 'Comment')
         ?.click();
     });
     await flush();
