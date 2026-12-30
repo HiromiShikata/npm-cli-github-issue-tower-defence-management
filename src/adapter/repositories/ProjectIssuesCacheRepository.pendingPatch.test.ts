@@ -861,6 +861,42 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
     expect(cache.setSingle).not.toHaveBeenCalled();
   });
 
+  test('reads an unapplied replaceIssue patch over the stored issue without writing the cache', async () => {
+    const storedRaw = {
+      issues: [{ itemId: 'item-1', title: 'old', status: 'Todo' }],
+    };
+    const { repository, state } = buildRepository({
+      raw: storedRaw,
+      pending: [
+        {
+          fileName: 'pending-0',
+          payload: {
+            kind: 'replaceIssue',
+            itemId: 'item-1',
+            issue: { itemId: 'item-1', title: 'new', status: 'Todo' },
+          },
+        },
+        {
+          fileName: 'pending-1',
+          payload: {
+            kind: 'replaceIssue',
+            itemId: 'item-2',
+            issue: { itemId: 'item-2', title: 'added', status: 'Todo' },
+          },
+        },
+      ],
+    });
+
+    await expect(repository.readRaw('replace-read-project')).resolves.toEqual({
+      issues: [
+        { itemId: 'item-1', title: 'new', status: 'Todo' },
+        { itemId: 'item-2', title: 'added', status: 'Todo' },
+      ],
+    });
+    expect(state.raw).toEqual(storedRaw);
+    expect(state.pending).toHaveLength(2);
+  });
+
   test('removing an item is represented as an idempotent pending operation', async () => {
     const { repository, cache } = buildRepository({ acquired: false });
 
