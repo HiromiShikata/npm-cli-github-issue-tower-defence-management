@@ -225,10 +225,12 @@ describe('useConsoleActionQueue action state recovery', () => {
 
   it('retries a failed status request every second and stops after three failures without resending', async () => {
     let actionStatusAnswerCount = 0;
+    const actionStatusRequestTimes: number[] = [];
     const { submitSends, actionStatusRequests, requestLog } = installFetch({
       probeAnswers: true,
       submitAnswer: resetOnFirstSendThenDeliver,
       actionStatusAnswer: () => {
+        actionStatusRequestTimes.push(Date.now());
         actionStatusAnswerCount += 1;
         if (actionStatusAnswerCount <= 3) {
           requestLog.push('actionstatus_failed');
@@ -244,9 +246,11 @@ describe('useConsoleActionQueue action state recovery', () => {
     await settle();
     enqueueTriageSubmit(queue);
     await settle();
-    await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + 3 * SECOND_MS, 100);
+    await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + 20 * SECOND_MS, 100);
 
     expect(actionStatusRequests).toEqual([ACTION_ID, ACTION_ID, ACTION_ID]);
+    expect(actionStatusRequestTimes[1] - actionStatusRequestTimes[0]).toBe(SECOND_MS);
+    expect(actionStatusRequestTimes[2] - actionStatusRequestTimes[1]).toBe(SECOND_MS);
     expect(submitSends.map((send) => send.actionId)).toEqual([ACTION_ID]);
     expect(queue().consoleFailedSubmits.map((submit) => submit.id)).toEqual([
       ACTION_ID,

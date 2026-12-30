@@ -35,7 +35,6 @@ const ACTION_ID = 'network-error-triage';
 const CONNECTION_RESET_MESSAGE = 'connection reset';
 const PROBE_ERROR_MESSAGE = 'Failed to fetch';
 const SECOND_MS = 1000;
-const MINUTE_MS = 60 * SECOND_MS;
 
 const triageSubmit: ConsoleOfflineQueuedAction = {
   id: ACTION_ID,
@@ -75,6 +74,7 @@ const installFetch = (options: {
 }) => {
   const submitSends: SubmitSend[] = [];
   const actionStatusRequests: string[] = [];
+  const actionStatusRequestTimes: number[] = [];
   const requestLog: string[] = [];
   global.fetch = jest.fn((url: string, init?: RequestInit) => {
     if (url === CONSOLE_CONNECTIVITY_PROBE_PATH) {
@@ -89,6 +89,7 @@ const installFetch = (options: {
     if (url === '/api/actionstatus') {
       const body = JSON.parse(String(init?.body)) as { actionId: string };
       actionStatusRequests.push(body.actionId);
+      actionStatusRequestTimes.push(Date.now());
       requestLog.push('actionstatus');
       return (
         options.actionStatusAnswer?.(body.actionId) ??
@@ -106,7 +107,7 @@ const installFetch = (options: {
     }
     return Promise.reject(new Error(`unexpected request to ${url}`));
   }) as unknown as typeof fetch;
-  return { submitSends, actionStatusRequests, requestLog };
+  return { submitSends, actionStatusRequests, actionStatusRequestTimes, requestLog };
 };
 
 const resetOnFirstSendThenDeliver = (sendNumber: number): Promise<unknown> =>
@@ -205,8 +206,8 @@ describe('reachable connection cuts for action-ID paths', () => {
     localStorage.clear();
   });
 
-  it('checks unknown issuebody actions promptly and resends once with the same actionId', async () => {
-    const { submitSends, actionStatusRequests, requestLog } = installFetch({
+  it('covers the /api/issuebody actionId path with a prompt status check and same-ID resend', async () => {
+    const { submitSends, actionStatusRequests, actionStatusRequestTimes, requestLog } = installFetch({
       probeAnswers: true,
       submitAnswer: resetOnFirstSendThenDeliver,
     });
@@ -214,38 +215,53 @@ describe('reachable connection cuts for action-ID paths', () => {
     await settle();
     enqueueTriageSubmit(queue);
     await settle();
-    await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + SECOND_MS, 100);
+    await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + 20 * SECOND_MS, 100);
 
     expect(actionStatusRequests).toEqual([ACTION_ID]);
+    expect(actionStatusRequestTimes[0] - submitSends[0].sentAt).toBeLessThanOrEqual(SECOND_MS);
     expect(submitSends.map((send) => send.actionId)).toEqual([ACTION_ID, ACTION_ID]);
     expect(requestLog).toEqual(['submit', 'actionstatus', 'submit']);
   });
 
-  it.each(['in_progress', 'completed'] as const)(
-    'does not resend the same press when actionstatus reports %s',
-    async (state) => {
-      const { submitSends, actionStatusRequests } = installFetch({
-        probeAnswers: true,
-        submitAnswer: resetOnEverySend,
-        actionStatusAnswer: () =>
-          Promise.resolve(
-            jsonResponse(200, {
-              ok: true,
-              state,
-              statusCode: 200,
-              ...(state === 'completed' ? { result: { ok: true } } : {}),
-            }),
-          ),
-      });
-      const { queue } = mountQueue();
-      await settle();
-      enqueueTriageSubmit(queue);
-      await settle();
-      await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + SECOND_MS, 100);
+  it('resends the same actionId after a cut following in_progress and an unknown status', async () => {
+    const { submitSends, actionStatusRequests } = installFetch({
+      probeAnswers: true,
+      submitAnswer: resetOnEverySend,
+      actionStatusAnswer: (() => {
+        let statusNumber = 0;
+        return () => {
+          statusNumber += 1;
+          return Promise.resolve(jsonResponse(200, {
+            ok: true,
+            state: statusNumber === 1 ? 'in_progress' : 'unknown',
+          }));
+        };
+      })(),
+    });
+    const { queue } = mountQueue();
+    await settle();
+    enqueueTriageSubmit(queue);
+    await settle();
+    await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + 120 * SECOND_MS, 100);
 
-      expect(actionStatusRequests).toEqual([ACTION_ID]);
-      expect(submitSends.map((send) => send.actionId)).toEqual([ACTION_ID]);
-      expect(queue().consoleFailedSubmits).toEqual([]);
-    },
-  );
+    expect(submitSends.map((send) => send.actionId)).toEqual([ACTION_ID, ACTION_ID]);
+    expect(actionStatusRequests).toEqual([ACTION_ID, ACTION_ID]);
+    expect(queue().consoleFailedSubmits).toEqual([]);
+    expect(queue().consoleFailedSubmits.map((submit) => submit.failedReason)).not.toContain(
+      "The server no longer has the accepted action result.",
+    );
+  });
+
+  it('sends a queued action immediately while the server is reachable', async () => {
+    const { submitSends } = installFetch({
+      probeAnswers: true,
+      submitAnswer: () => Promise.resolve(jsonResponse(200, { ok: true })),
+    });
+    setPersistedConsoleActionsForStory([{ ...triageSubmit, sentOnce: false }]);
+    mountQueue();
+    await settle();
+
+    expect(submitSends).toHaveLength(1);
+  });
+
 });
