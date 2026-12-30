@@ -904,6 +904,8 @@ export class ConsoleSubmitUnansweredError extends Error {
 
 class ConsoleActionStatusTransportError extends ConsoleNetworkError {}
 
+class ConsoleActionStatusResponseError extends ConsoleNetworkError {}
+
 export const SUBMIT_STATUS_POLL_INTERVAL_MS = 2_000;
 export const SUBMIT_IN_PROGRESS_MAX_WAIT_MS = 300_000;
 
@@ -992,7 +994,7 @@ const askServerActionState = async (
       (payload as { state?: unknown }).state as string,
     )
   ) {
-    throw new ConsoleNetworkError(
+    throw new ConsoleActionStatusResponseError(
       `The console could not confirm the submit status (HTTP ${response.status}).`,
     );
   }
@@ -1435,17 +1437,16 @@ const deliverUntilAnsweredOrOffline = async (
       status = await askServerActionState(action.id, signal);
     } catch (statusCause: unknown) {
       if (acceptedActions.has(action.id)) throw statusCause;
-      if (statusCause instanceof ConsoleActionStatusTransportError)
+      if (!(statusCause instanceof ConsoleActionStatusResponseError))
         throw statusCause;
       try {
         await probeConsoleOnline();
       } catch (probeCause: unknown) {
         throw new ConsoleNetworkError(
-          probeCause instanceof Error
-            ? probeCause.message
-            : String(probeCause),
+          probeCause instanceof Error ? probeCause.message : String(probeCause),
         );
       }
+      if (!tracksUnansweredSends) unansweredSends += 1;
       if (unansweredSends >= SUBMIT_CONNECTION_CUT_SEND_LIMIT)
         throw new ConsoleSubmitManualRetryError(
           statusCause instanceof Error
