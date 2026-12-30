@@ -3335,16 +3335,21 @@ export class ApiV3CheerioRestIssueRepository
           ) {
             return false;
           }
-          if (isPullRequestTargetWorkflow(baseWorkflowText)) continue;
         }
-        if (
-          headWorkflowPaths.has(workflowPath) &&
-          isPullRequestWorkflowTriggered(
-            await readWorkflowFile(workflowPath, headSha),
-            { baseBranch, changedFiles },
-          )
-        ) {
-          return false;
+        if (headWorkflowPaths.has(workflowPath)) {
+          const headWorkflowText = await readWorkflowFile(
+            workflowPath,
+            headSha,
+          );
+          if (
+            !isPullRequestTargetWorkflow(headWorkflowText) &&
+            isPullRequestWorkflowTriggered(headWorkflowText, {
+              baseBranch,
+              changedFiles,
+            })
+          ) {
+            return false;
+          }
         }
       }
       return true;
@@ -3457,7 +3462,10 @@ export class ApiV3CheerioRestIssueRepository
           requiredCheckNamesSet.add(check.context);
         }
       }
-    } else if (rulesResponse.status === 403) {
+    } else if (
+      rulesResponse.status === 403 ||
+      (rulesResponse.status === 404 && rejectForbidden)
+    ) {
       const reason = await this.formatGitHubErrorWithStatus(rulesResponse);
       console.warn(
         `ApiV3CheerioRestIssueRepository: branch rules are not accessible for ${owner}/${repo}/${branch}, treating as no required checks. reason: ${reason}`,
