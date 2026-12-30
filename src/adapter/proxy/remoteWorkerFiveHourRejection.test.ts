@@ -29,6 +29,27 @@ const rejectionLine = (resetsAt: number, status = 'rejected'): string =>
 const logText = (body: string, token = TOKEN): string =>
   `aw_resolve_oauth_token: using inherited CLAUDE_CODE_OAUTH_TOKEN (sha256_prefix=${hashToken(token).slice(0, 8)})\n${body}`;
 
+const isObjectRecord = (
+  value: unknown,
+): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const readWorkerLogOffset = (indexPath: string, logPath: string): number => {
+  const parsed: unknown = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+  if (!isObjectRecord(parsed)) {
+    throw new Error('Expected a worker log scan index object');
+  }
+  const entry = parsed[logPath];
+  if (!isObjectRecord(entry)) {
+    throw new Error('Expected a worker log scan index entry');
+  }
+  const offset = entry.offset;
+  if (typeof offset !== 'number') {
+    throw new Error('Expected a worker log scan index offset');
+  }
+  return offset;
+};
+
 describe('remote worker five-hour rejection', () => {
   afterEach(() => {
     jest.restoreAllMocks();
@@ -241,6 +262,106 @@ describe('remote worker five-hour rejection', () => {
       fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
     }
   });
+
+  it.each([
+    {
+      description: 'keeps the index entry when verification fails',
+      injectFailure: (error: Error & { code: string }) =>
+        jest.spyOn(fs, 'openSync').mockImplementation(() => {
+          throw error;
+        }),
+    },
+    {
+      description: 'keeps the index entry when scanning fails',
+      injectFailure: (error: Error & { code: string }) =>
+        jest.spyOn(fs, 'readSync').mockImplementation(() => {
+          throw error;
+        }),
+    },
+  ])(
+    '$description for an old worker log and reaches the same state on retry',
+    ({ injectFailure }) => {
+      const logsDirectory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'worker-logs-'),
+      );
+      const failedCacheBaseDirectory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'worker-cache-'),
+      );
+      const controlCacheBaseDirectory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'worker-cache-'),
+      );
+      const logPath = path.join(logsDirectory, 'o_r_1_20261213_100000.log');
+      const initialText = logText('initial line\n');
+      const appendedText = `${rejectionLine(NOW + 100)}\n`;
+      const indexPath = (cacheBaseDirectory: string): string =>
+        path.join(cacheBaseDirectory, 'worker-log-scan-index.json');
+      try {
+        fs.writeFileSync(logPath, initialText);
+        fs.utimesSync(logPath, NOW - 6 * 3600, NOW - 6 * 3600);
+        const input = {
+          tokens: [TOKEN],
+          logsDirectory,
+          nowEpochSeconds: NOW,
+        };
+        ingestFiveHourRejectionsFromWorkerLogs({
+          ...input,
+          cacheBaseDirectory: failedCacheBaseDirectory,
+        });
+        ingestFiveHourRejectionsFromWorkerLogs({
+          ...input,
+          cacheBaseDirectory: controlCacheBaseDirectory,
+        });
+        const initialOffset = readWorkerLogOffset(
+          indexPath(failedCacheBaseDirectory),
+          logPath,
+        );
+
+        fs.appendFileSync(logPath, appendedText);
+        fs.utimesSync(logPath, NOW - 6 * 3600, NOW - 6 * 3600);
+        const consoleErrorSpy = jest.spyOn(console, 'error');
+        const error = Object.assign(new Error('I/O failure'), { code: 'EIO' });
+        const failureSpy = injectFailure(error);
+        ingestFiveHourRejectionsFromWorkerLogs({
+          ...input,
+          cacheBaseDirectory: failedCacheBaseDirectory,
+        });
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining(logPath),
+          expect.objectContaining({ code: 'EIO' }),
+        );
+        expect(readRateLimit(TOKEN, failedCacheBaseDirectory)).toBeNull();
+        expect(
+          readWorkerLogOffset(indexPath(failedCacheBaseDirectory), logPath),
+        ).toBe(initialOffset);
+
+        failureSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+        ingestFiveHourRejectionsFromWorkerLogs({
+          ...input,
+          cacheBaseDirectory: failedCacheBaseDirectory,
+        });
+        ingestFiveHourRejectionsFromWorkerLogs({
+          ...input,
+          cacheBaseDirectory: controlCacheBaseDirectory,
+        });
+        expect(
+          fs.readFileSync(indexPath(failedCacheBaseDirectory), 'utf8'),
+        ).toBe(fs.readFileSync(indexPath(controlCacheBaseDirectory), 'utf8'));
+        expect(readRateLimit(TOKEN, failedCacheBaseDirectory)).toBe(
+          readRateLimit(TOKEN, controlCacheBaseDirectory),
+        );
+      } finally {
+        jest.restoreAllMocks();
+        fs.rmSync(logsDirectory, { recursive: true, force: true });
+        fs.rmSync(failedCacheBaseDirectory, { recursive: true, force: true });
+        fs.rmSync(controlCacheBaseDirectory, {
+          recursive: true,
+          force: true,
+        });
+      }
+    },
+  );
 
   it('applies a rejection that lies beyond the first chunk', () => {
     const logsDirectory = fs.mkdtempSync(
