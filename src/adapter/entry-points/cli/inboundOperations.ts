@@ -503,29 +503,6 @@ export const runInboundTriageCheck = async (
       deps.commandRunner,
       new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),
     ),
-    ...(config.ingest.workNeedGate === undefined
-      ? {}
-      : {
-          workNeedGate: {
-            repository: new ClaudeCliInboundWorkNeedGateRepository(
-              deps.commandRunner,
-              new OauthTokenSelectForTriage(
-                inboundTriageTokenListJsonPathOf(options),
-              ),
-            ),
-            config: config.ingest.workNeedGate,
-            readDutiesText: () =>
-              readInboundWorkNeedGateDutiesText(
-                config.ingest.workNeedGate?.skillsDirectoryPath ?? '',
-              ),
-            decisionLog: new NodeFileInboundWorkNeedGateDecisionLog(
-              config.ingest.stateFilePath,
-            ),
-            skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(
-              config.ingest.stateFilePath,
-            ),
-          },
-        }),
     taskRepository,
   }).execute({
     nowIso: options.nowIso,
@@ -806,6 +783,11 @@ export const runIngestSlackInboundMessages = async (
     }
   }
   const result = await new ProcessInboundMessagesUseCase({
+    skippedMessageLog: options.dryRun
+      ? new NoOpInboundWorkNeedGateSkippedMessageLog()
+      : new NodeFileInboundWorkNeedGateSkippedMessageLog(
+          config.ingest.stateFilePath,
+        ),
     counterpartyKeyRules: config.ingest.counterpartyKeyRules,
     ...(inboundStatusWake === undefined ? {} : { inboundStatusWake }),
     triageRepository: new ClaudeCliInboundTriageRepository(
@@ -830,11 +812,6 @@ export const runIngestSlackInboundMessages = async (
             decisionLog: options.dryRun
               ? new NoOpInboundWorkNeedGateDecisionLog()
               : new NodeFileInboundWorkNeedGateDecisionLog(
-                  config.ingest.stateFilePath,
-                ),
-            skippedMessageLog: options.dryRun
-              ? new NoOpInboundWorkNeedGateSkippedMessageLog()
-              : new NodeFileInboundWorkNeedGateSkippedMessageLog(
                   config.ingest.stateFilePath,
                 ),
           },

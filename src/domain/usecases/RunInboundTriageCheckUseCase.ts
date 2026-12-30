@@ -27,6 +27,8 @@ import {
 import { newTaskLabelNamesOf } from '../services/inboundMessage/inboundNewTaskLabelNames';
 import type { InboundOpusCheckStateRepository } from './adapter-interfaces/InboundOpusCheckStateRepository';
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import { isInboundDigestIssueTitle } from '../services/inboundMessage/inboundDigestIssue';
+import { inboundTriageDecisionHasEffect } from '../services/inboundMessage/inboundOpusCheck';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 export type InboundOpusFollowUp =
   | { messageId: string; kind: 'commentOnTask'; issueUrl: string }
@@ -202,6 +204,22 @@ export class RunInboundTriageCheckUseCase {
       };
     },
   ) {}
+  private async isAllowedFollowUpDestination(input: {
+    issueUrl: string;
+    candidateIssueUrl: string | null;
+    taskRepository: string;
+  }): Promise<boolean> {
+    const taskText =
+      await this.dependencies.taskRepository.findTaskTextByIssueUrl?.(
+        input.issueUrl,
+      );
+    return (
+      (taskText === null ||
+        taskText === undefined ||
+        !isInboundDigestIssueTitle(taskText.title)) &&
+      isAllowedFollowUpDestination(input)
+    );
+  }
   private async commentUnlessRecorded(
     issueUrl: string,
     message: InboundMessage,
@@ -347,11 +365,11 @@ export class RunInboundTriageCheckUseCase {
         if (pending.correctCategory !== 'ignore' && !input.dryRun) {
           if (
             pending.correctIssueUrl !== null &&
-            !isAllowedFollowUpDestination({
+            !(await this.isAllowedFollowUpDestination({
               issueUrl: pending.correctIssueUrl,
               candidateIssueUrl: null,
               taskRepository: input.project.taskRepository,
-            })
+            }))
           ) {
             failedFollowUps.push({
               messageId: pending.message.messageId,
@@ -529,6 +547,17 @@ export class RunInboundTriageCheckUseCase {
     const recordsByMessageId = new Map(
       sentRecords.map((record) => [record.message.messageId, record]),
     );
+    const effectfulErrors = errors.filter((error) => {
+      const record = recordsByMessageId.get(error.messageId);
+      return (
+        (record !== undefined &&
+          inboundTriageDecisionHasEffect(record.category, record.issueUrl)) ||
+        inboundTriageDecisionHasEffect(
+          error.correctCategory,
+          error.correctIssueUrl,
+        )
+      );
+    });
     const followUps: InboundOpusFollowUp[] = [];
     let ruleFixTaskTitle: string | null = null;
     for (const error of errors) {
@@ -544,11 +573,11 @@ export class RunInboundTriageCheckUseCase {
       try {
         if (error.correctIssueUrl !== null) {
           if (
-            !isAllowedFollowUpDestination({
+            !(await this.isAllowedFollowUpDestination({
               issueUrl: error.correctIssueUrl,
               candidateIssueUrl: record.issueUrl,
               taskRepository: input.project.taskRepository,
-            })
+            }))
           ) {
             failedFollowUps.push({
               messageId: error.messageId,
@@ -586,10 +615,10 @@ export class RunInboundTriageCheckUseCase {
         });
       }
     }
-    if (errors.length > 0) {
+    if (effectfulErrors.length > 0) {
       ruleFixTaskTitle = inboundRuleFixTaskTitleOf(input.nowIso);
       const ruleFixTaskBody = inboundRuleFixTaskBodyOf({
-        errors,
+        errors: effectfulErrors,
         recordsByMessageId,
       });
       if (pendingRuleFixTask !== null) {
@@ -623,9 +652,9 @@ export class RunInboundTriageCheckUseCase {
       state,
       checkedAtIso: input.nowIso,
       outcome:
-        errors.length === 0
+        effectfulErrors.length === 0
           ? { kind: 'zeroErrors' }
-          : { kind: 'errors', errorCount: errors.length },
+          : { kind: 'errors', errorCount: effectfulErrors.length },
       usage: { inputTokens, outputTokens },
       sentRecordCount: consumedRecordCount,
       hasLeftover: leftoverRecordCount > 0 || batchFailureReason !== null,
@@ -636,6 +665,14 @@ export class RunInboundTriageCheckUseCase {
       next.nextDueAtIso = hasPendingFollowUps(next)
         ? new Date(Date.parse(input.nowIso) + 3600000).toISOString()
         : null;
+    if (
+      errors.length > 0 &&
+      effectfulErrors.length === 0 &&
+      !hasPendingFollowUps(next)
+    ) {
+      next.stable = true;
+      next.nextDueAtIso = null;
+    }
     if (!input.dryRun)
       await this.dependencies.opusCheckStateRepository.write(next);
     return {

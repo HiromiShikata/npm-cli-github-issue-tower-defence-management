@@ -90,11 +90,7 @@ import {
   isConversationCandidateForInboundOccurrenceDate,
   occurrenceDateInSubjectOf,
 } from '../services/inboundMessage/inboundOccurrenceDate';
-import {
-  inboundDigestIssueBody,
-  inboundDigestIssueTitleOf,
-  isInboundDigestIssueTitle,
-} from '../services/inboundMessage/inboundDigestIssue';
+import { isInboundDigestIssueTitle } from '../services/inboundMessage/inboundDigestIssue';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
 import type {
   InboundTaskRepository,
@@ -303,12 +299,17 @@ export type ProcessInboundMessagesDependencies = {
     config: InboundWorkNeedGateConfig;
     readDutiesText: () => string;
     decisionLog: InboundWorkNeedGateDecisionLog;
-    skippedMessageLog: InboundWorkNeedGateSkippedMessageLog;
+    skippedMessageLog?: InboundWorkNeedGateSkippedMessageLog;
   };
+  skippedMessageLog?: InboundWorkNeedGateSkippedMessageLog;
 };
 
 const errorReasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+const noOpSkippedMessageLog: InboundWorkNeedGateSkippedMessageLog = {
+  append: async () => undefined,
+};
 
 const inboundLinkedTaskOf = (
   message: InboundMessage,
@@ -585,8 +586,6 @@ export class ProcessInboundMessagesUseCase {
       taskRepository: excludingRuleFixTasks(dependencies.taskRepository),
     };
   }
-
-  private readonly digestIssueUrlByDate = new Map<string, Promise<string>>();
 
   private async withDirectMessageSpace(
     message: InboundMessage,
@@ -947,23 +946,31 @@ export class ProcessInboundMessagesUseCase {
                 continue;
               }
               if (counterpartyTaskUrls.length === 0) {
-                if (gateJudgement.category === 'record')
-                  outcomes.push(
-                    await this.recordInboundMessageToDigest(
-                      message,
-                      input.project,
-                      onGithubWritten,
-                    ),
-                  );
-                else {
-                  await workNeedGate.skippedMessageLog.append({
+                try {
+                  await (
+                    this.dependencies.skippedMessageLog ??
+                    workNeedGate.skippedMessageLog ??
+                    noOpSkippedMessageLog
+                  ).append({
                     messageId: message.messageId,
                     sender: message.senderAddress,
                     subject: message.subject,
                     receivedAt: message.sentAtIso,
+                    reason:
+                      gateJudgement.category === 'record'
+                        ? 'gateRecorded'
+                        : 'gateIgnored',
                   });
-                  outcomes.push({ messageKey, outcome: 'ignored' });
+                } catch (error) {
+                  this.dependencies.errorSink?.(error);
+                  outcomes.push({
+                    messageKey,
+                    outcome: 'failed',
+                    reason: errorReasonOf(error),
+                  });
+                  continue;
                 }
+                outcomes.push({ messageKey, outcome: 'ignored' });
                 input.onBeforeProcessedMark?.(
                   messageKey,
                   outcomesOfMessage(outcomes, messageKey),
@@ -4040,11 +4047,21 @@ export class ProcessInboundMessagesUseCase {
         judgement.category === 'record' &&
         judgement.destination.kind === 'withoutDestination'
       ) {
-        return await this.recordInboundMessageToDigest(
-          message,
-          project,
-          onGithubWritten,
-        );
+        try {
+          await (
+            this.dependencies.skippedMessageLog ?? noOpSkippedMessageLog
+          ).append({
+            messageId: message.messageId,
+            sender: message.senderAddress,
+            subject: message.subject,
+            receivedAt: message.sentAtIso,
+            reason: 'triageRecordWithoutDestination',
+          });
+        } catch (error) {
+          this.dependencies.errorSink?.(error);
+          throw error;
+        }
+        return { outcome: 'ignored' };
       }
       if (!reserveNewTask()) return { outcome: 'rateLimited' };
       let created: CandidateTask;
@@ -4074,64 +4091,6 @@ export class ProcessInboundMessagesUseCase {
     } finally {
       matterLock?.release();
     }
-  }
-
-  private async recordInboundMessageToDigest(
-    message: InboundMessage,
-    project: InboundIngestProjectConfig,
-    onGithubWritten?: (messageKey: string) => void,
-  ): Promise<InboundMessageOutcome> {
-    const messageKey = inboundMessageKeyOf(message);
-    const dateKey = (this.dependencies.clock?.() ?? new Date())
-      .toISOString()
-      .slice(0, 10);
-    const cacheKey = `${project.taskRepository}\n${dateKey}`;
-    const cachedDigestIssueUrl = this.digestIssueUrlByDate.get(cacheKey);
-    const digestIssueUrl =
-      cachedDigestIssueUrl ??
-      this.findOrCreateDigestIssueUrl(
-        project,
-        dateKey,
-        messageKey,
-        onGithubWritten,
-      );
-    if (cachedDigestIssueUrl === undefined)
-      this.digestIssueUrlByDate.set(cacheKey, digestIssueUrl);
-    let issueUrl: string;
-    try {
-      issueUrl = await digestIssueUrl;
-    } catch (error) {
-      if (this.digestIssueUrlByDate.get(cacheKey) === digestIssueUrl)
-        this.digestIssueUrlByDate.delete(cacheKey);
-      throw error;
-    }
-    await this.commentInboundMessageOnTask(issueUrl, message);
-    onGithubWritten?.(messageKey);
-    return { messageKey, outcome: 'recordedToDigest', issueUrl };
-  }
-
-  private async findOrCreateDigestIssueUrl(
-    project: InboundIngestProjectConfig,
-    dateKey: string,
-    messageKey: string,
-    onGithubWritten?: (messageKey: string) => void,
-  ): Promise<string> {
-    const title = inboundDigestIssueTitleOf(dateKey);
-    const existing =
-      await this.dependencies.taskRepository.findTaskByExactTitleUpdatedSince({
-        taskRepository: project.taskRepository,
-        title,
-        updatedSinceIso: `${dateKey}T00:00:00Z`,
-      });
-    if (existing !== null) return existing.issueUrl;
-    const created = await this.dependencies.taskRepository.createTask({
-      taskRepository: project.taskRepository,
-      title,
-      body: inboundDigestIssueBody,
-      labelNames: newTaskLabelNamesOf({ title, project }),
-    });
-    onGithubWritten?.(messageKey);
-    return created.issueUrl;
   }
 
   private async commentOnAlreadyCreatedTask(

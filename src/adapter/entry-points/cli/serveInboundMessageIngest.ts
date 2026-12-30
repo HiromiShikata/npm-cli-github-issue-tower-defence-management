@@ -435,6 +435,9 @@ export const serveInboundMessageIngest = async (
     : adapters.stateRepository;
   const processUseCase = new ProcessInboundMessagesUseCase({
     inboundStatusWake: options.dryRun ? undefined : adapters.inboundStatusWake,
+    skippedMessageLog: options.dryRun
+      ? new NoOpInboundWorkNeedGateSkippedMessageLog()
+      : new NodeFileInboundWorkNeedGateSkippedMessageLog(ingest.stateFilePath),
     counterpartyKeyRules: ingest.counterpartyKeyRules,
     triageRepository: adapters.triageRepository,
     ownMailboxDomains: [config.gmail.mailboxAddress.split('@').at(-1) ?? ''],
@@ -454,11 +457,6 @@ export const serveInboundMessageIngest = async (
             decisionLog: options.dryRun
               ? new NoOpInboundWorkNeedGateDecisionLog()
               : new NodeFileInboundWorkNeedGateDecisionLog(
-                  ingest.stateFilePath,
-                ),
-            skippedMessageLog: options.dryRun
-              ? new NoOpInboundWorkNeedGateSkippedMessageLog()
-              : new NodeFileInboundWorkNeedGateSkippedMessageLog(
                   ingest.stateFilePath,
                 ),
           },
