@@ -2,14 +2,11 @@ import type { ScreenData } from '../../../usecase/screenData';
 import type { ProjectItemDetailAction } from './projectItemDetailActionView';
 
 export type ProjectItemDetailSubmitAction =
-  | ProjectItemDetailAction
-  | { type: 'SetAgent'; agentOptionId: string }
-  | {
-      type: 'CreateTaskStatus';
-      nameWithOwner: string;
-      title: string;
+  | Exclude<ProjectItemDetailAction, { type: 'CreateTaskStatus' }>
+  | (Extract<ProjectItemDetailAction, { type: 'CreateTaskStatus' }> & {
       createdIssueUrl?: string;
-    }
+    })
+  | { type: 'SetAgent'; agentOptionId: string }
   | {
       type: 'AddReviewComment';
       path: string;

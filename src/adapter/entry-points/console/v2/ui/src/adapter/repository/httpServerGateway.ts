@@ -175,14 +175,22 @@ export const createHttpServerGateway = ({
         `Unexpected server response status ${response.status}`,
       );
     const body = await readJsonContract(response);
-    const snapshot = parseBody(() => httpServerSnapshotBodySchema.parse(body));
+    const snapshot = parseBody(() =>
+      httpServerSnapshotBodySchema.parse(
+        isRecord(body) && !('defaultNameWithOwner' in body)
+          ? { ...body, defaultNameWithOwner: null }
+          : body,
+      ),
+    );
     return {
       kind: 'snapshot',
       latestRevision: snapshot.latestRevision,
       project: mapHttpServerProjectDto(snapshot.project),
       stories: snapshot.stories.map(mapHttpServerStoryDto),
       projectItems: snapshot.projectItems.map(mapHttpServerProjectItemDto),
-      defaultNameWithOwner: snapshot.defaultNameWithOwner ?? null,
+      ...(isRecord(body) && 'defaultNameWithOwner' in body
+        ? { defaultNameWithOwner: snapshot.defaultNameWithOwner ?? null }
+        : {}),
     };
   },
   submitOperation: async (pjcode, operation: ServerOperationSubmitInput) => {
