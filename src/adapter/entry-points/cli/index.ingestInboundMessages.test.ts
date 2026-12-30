@@ -99,7 +99,7 @@ describe('ingestInboundMessages CLI command', () => {
     );
     mockIngestInboundMessages.mockImplementation(
       async (...args: Parameters<IngestInboundMessagesFunction>) => {
-        const hook = args[4];
+        const hook = args[5];
         if (hook === undefined) throw new Error('missing recorder hook');
         await hook([recordedOutcome]);
         return { outcomes, triageUsages: [], failedCount: 1 };
@@ -125,6 +125,7 @@ describe('ingestInboundMessages CLI command', () => {
       expect.anything(),
       undefined,
       undefined,
+      expect.anything(),
       recordBeforeMark,
     );
     expect(recordBeforeMark).toHaveBeenCalledWith([recordedOutcome]);

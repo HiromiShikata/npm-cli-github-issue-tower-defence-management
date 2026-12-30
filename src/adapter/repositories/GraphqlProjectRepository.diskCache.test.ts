@@ -17,6 +17,8 @@ jest.mock('ky', () => ({
 import { GraphqlProjectRepository } from './GraphqlProjectRepository';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
+import { ProjectIssuesCacheDependencies } from './ProjectIssuesCacheRepository';
+import { withInMemoryPendingPatches } from './projectIssuesCacheTestHelper';
 import { Project } from '../../domain/entities/Project';
 
 const mockJsonResponse = <T>(data: T) => ({
@@ -86,18 +88,18 @@ type CacheEntry = { value: object; timestamp: Date } | null;
 const buildCacheStub = (overrides?: {
   getLatest?: jest.Mock;
   set?: jest.Mock;
-}): Pick<
-  LocalStorageCacheRepository,
-  'getLatest' | 'set' | 'getSingle' | 'setSingle' | 'withLock'
-> & {
-  getLatest: jest.Mock;
-  set: jest.Mock;
-} => ({
+}): Pick<LocalStorageCacheRepository, 'getLatest' | 'set'> &
+  ProjectIssuesCacheDependencies & {
+    getLatest: jest.Mock;
+    set: jest.Mock;
+  } => ({
   getLatest: overrides?.getLatest ?? jest.fn().mockResolvedValue(null),
   set: overrides?.set ?? jest.fn().mockResolvedValue(undefined),
-  getSingle: jest.fn().mockResolvedValue(null),
-  setSingle: jest.fn().mockResolvedValue(undefined),
-  withLock: jest.fn(async (_key, fn) => fn()),
+  ...withInMemoryPendingPatches({
+    getSingle: jest.fn().mockResolvedValue(null),
+    setSingle: jest.fn().mockResolvedValue(undefined),
+    withLock: jest.fn(async (_key, fn) => fn()),
+  }),
 });
 
 describe('GraphqlProjectRepository disk cache', () => {

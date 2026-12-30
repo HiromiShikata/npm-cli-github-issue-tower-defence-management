@@ -95,6 +95,7 @@ const run = ({
     } satisfies InboundProcessedStateRepository,
     sentMessagesOfThread: jest.fn(async () => sentMessages),
     threadIdOfRfcMessageId: jest.fn(async () => null),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
   });
 
   return {
@@ -179,7 +180,7 @@ describe('ProcessInboundMessagesUseCase sent-thread reply routing', () => {
         messages: [message],
         recordedAtIso: '2026-12-25T00:00:00Z',
       }).map((record) => [record.category, record.issueUrl]),
-    ).toEqual([['record', null]]);
+    ).toEqual([['ignore', null]]);
   });
 
   it('saves a sent-thread match before a later message cutoff', async () => {
@@ -258,8 +259,8 @@ describe('ProcessInboundMessagesUseCase sent-thread reply routing', () => {
     );
 
     expect(runs[0].result.outcomes).toEqual(runs[1].result.outcomes);
-    expect(runs[0].testRun.createTask).toHaveBeenCalledTimes(1);
-    expect(runs[1].testRun.createTask).toHaveBeenCalledTimes(1);
+    expect(runs[0].testRun.createTask).not.toHaveBeenCalled();
+    expect(runs[1].testRun.createTask).not.toHaveBeenCalled();
     expect(runs[0].result.outcomes[0]).not.toEqual(
       expect.objectContaining({ outcome: 'threadMatchedWoken' }),
     );

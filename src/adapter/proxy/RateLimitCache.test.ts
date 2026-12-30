@@ -1,7 +1,8 @@
-import * as fs from 'fs';
+import fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { OauthTokenSelectUseCase } from '../../domain/usecases/OauthTokenSelectUseCase';
+import { buildOauthTokenCandidates } from '../repositories/buildOauthTokenCandidates';
 import {
   cacheDir,
   cachePathForToken,
@@ -11,13 +12,16 @@ import {
   hashToken,
   isFiveHourRejectionActive,
   isFableModel,
+  isSevenDayModelRejectionActive,
   PERMISSION_DISABLED_COOLDOWN_SECONDS,
   parseModelRateLimitsFromBody,
   parseSevenDayRejection,
   readRateLimit,
   writeFableRejection,
+  writeFiveHourRejection,
   writeModelRateLimit,
   writeRateLimit,
+  writeSevenDayRejection,
   writeSubscriptionDisabled,
 } from './RateLimitCache';
 
@@ -1080,4 +1084,313 @@ describe('RateLimitCache', () => {
       );
     });
   });
+});
+
+describe('RateLimitCache seven-day rejection', () => {
+  const SEVEN_DAY_NOW = 1_800_000_000;
+  const TOKEN = 'seven-day-token';
+  let tempDir: string;
+  const originalXdg = process.env.XDG_CACHE_HOME;
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ratelimit-seven-day-'));
+    process.env.XDG_CACHE_HOME = tempDir;
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (originalXdg === undefined) {
+      delete process.env.XDG_CACHE_HOME;
+    } else {
+      process.env.XDG_CACHE_HOME = originalXdg;
+    }
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  it.each([
+    {
+      description: 'sets the seven-day rejection when none is recorded',
+      existingResetsAt: null,
+      newResetsAt: SEVEN_DAY_NOW + 100,
+      expectedResetsAt: SEVEN_DAY_NOW + 100,
+    },
+    {
+      description: 'keeps the later recorded reset when an earlier one arrives',
+      existingResetsAt: SEVEN_DAY_NOW + 300,
+      newResetsAt: SEVEN_DAY_NOW + 100,
+      expectedResetsAt: SEVEN_DAY_NOW + 300,
+    },
+    {
+      description: 'moves the reset later when a later one arrives',
+      existingResetsAt: SEVEN_DAY_NOW + 100,
+      newResetsAt: SEVEN_DAY_NOW + 300,
+      expectedResetsAt: SEVEN_DAY_NOW + 300,
+    },
+  ])(
+    'writeSevenDayRejection $description',
+    ({ existingResetsAt, newResetsAt, expectedResetsAt }) => {
+      if (existingResetsAt !== null) {
+        writeSevenDayRejection(TOKEN, existingResetsAt);
+      }
+      writeSevenDayRejection(TOKEN, newResetsAt);
+
+      expect(readRateLimit(TOKEN)?.modelWeeklyLimits.seven_day).toEqual({
+        rejected: true,
+        resetsAt: expectedResetsAt,
+      });
+    },
+  );
+
+  it('keeps the other payload fields when recording the seven-day rejection', () => {
+    writeRateLimit(TOKEN, {
+      'anthropic-ratelimit-unified-5h-status': 'allowed',
+      'anthropic-ratelimit-unified-5h-reset': '1700000000',
+      'anthropic-ratelimit-unified-5h-utilization': '42',
+    });
+
+    writeSevenDayRejection(TOKEN, SEVEN_DAY_NOW + 100);
+
+    const snapshot = readRateLimit(TOKEN);
+    expect(snapshot?.fiveHourUtilization).toBe(42);
+    expect(snapshot?.modelWeeklyLimits.seven_day).toEqual({
+      rejected: true,
+      resetsAt: SEVEN_DAY_NOW + 100,
+    });
+  });
+
+  it.each([
+    {
+      description: 'writeFiveHourRejection',
+      write: (token: string, resetsAt: number) =>
+        writeFiveHourRejection(token, resetsAt),
+      rejection: { fiveHourRejectedUntilEpoch: SEVEN_DAY_NOW + 100 },
+    },
+    {
+      description: 'writeSevenDayRejection',
+      write: (token: string, resetsAt: number) =>
+        writeSevenDayRejection(token, resetsAt),
+      rejection: {
+        modelWeeklyLimits: {
+          seven_day: { rejected: true, resetsAt: SEVEN_DAY_NOW + 100 },
+        },
+      },
+    },
+  ])(
+    '$description writes complete JSON through a temporary file',
+    ({ write, rejection }) => {
+      const filePath = cachePathForToken(TOKEN);
+      const renameCalls: [fs.PathLike, fs.PathLike][] = [];
+      const realRenameSync: typeof fs.renameSync = fs.renameSync;
+      const renameSpy = jest
+        .spyOn(fs, 'renameSync')
+        .mockImplementation((source, destination) => {
+          renameCalls.push([source, destination]);
+          const temporaryContent = fs.readFileSync(source, 'utf8');
+          const temporaryPayload: unknown = JSON.parse(temporaryContent);
+          expect(temporaryPayload).toEqual(expect.objectContaining(rejection));
+          return realRenameSync(source, destination);
+        });
+
+      write(TOKEN, SEVEN_DAY_NOW + 100);
+
+      expect(renameSpy).toHaveBeenCalledTimes(1);
+      expect(renameCalls[0]?.[1]).toBe(filePath);
+      expect(renameCalls[0]?.[0]).not.toBe(filePath);
+      const sourcePath = renameCalls[0]?.[0];
+      if (typeof sourcePath !== 'string')
+        throw new Error('Expected a string path');
+      expect(path.dirname(sourcePath)).toBe(path.dirname(filePath));
+      expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual(
+        expect.objectContaining(rejection),
+      );
+    },
+  );
+
+  it('preserves existing fields and removes the temporary file after writing a seven-day rejection', () => {
+    writeFiveHourRejection(TOKEN, SEVEN_DAY_NOW + 50);
+
+    writeSevenDayRejection(TOKEN, SEVEN_DAY_NOW + 100);
+
+    const snapshot = readRateLimit(TOKEN);
+    expect(snapshot?.fiveHourRejectedUntilEpoch).toBe(SEVEN_DAY_NOW + 50);
+    expect(snapshot?.modelWeeklyLimits.seven_day).toEqual({
+      rejected: true,
+      resetsAt: SEVEN_DAY_NOW + 100,
+    });
+    expect(
+      fs.readdirSync(cacheDir()).some((name) => name.endsWith('.tmp')),
+    ).toBe(false);
+  });
+
+  it.each([
+    {
+      description: 'writeFiveHourRejection',
+      write: (token: string, resetsAt: number) =>
+        writeFiveHourRejection(token, resetsAt),
+    },
+    {
+      description: 'writeSevenDayRejection',
+      write: (token: string, resetsAt: number) =>
+        writeSevenDayRejection(token, resetsAt),
+    },
+  ])(
+    '$description propagates a rename error without changing the state file',
+    ({ write }) => {
+      const filePath = cachePathForToken(TOKEN);
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      const previousContent = JSON.stringify({ existing: 'value' });
+      fs.writeFileSync(filePath, previousContent);
+      const renameError = new Error('recognisable rename failure');
+      jest.spyOn(fs, 'renameSync').mockImplementation(() => {
+        throw renameError;
+      });
+
+      expect(() => write(TOKEN, SEVEN_DAY_NOW + 100)).toThrow(renameError);
+      expect(fs.readFileSync(filePath, 'utf8')).toBe(previousContent);
+    },
+  );
+
+  it('keeps the seven-day rejection through a later header write', () => {
+    writeSevenDayRejection(TOKEN, SEVEN_DAY_NOW + 100);
+
+    writeRateLimit(TOKEN, {
+      'anthropic-ratelimit-unified-status': 'allowed',
+      'anthropic-ratelimit-unified-5h-status': 'allowed',
+      'anthropic-ratelimit-unified-5h-reset': '1700000000',
+      'anthropic-ratelimit-unified-5h-utilization': '42',
+      'anthropic-ratelimit-unified-7d-status': 'allowed_warning',
+      'anthropic-ratelimit-unified-7d-reset': '1700100000',
+      'anthropic-ratelimit-unified-7d-utilization': '17',
+    });
+
+    expect(readRateLimit(TOKEN)?.modelWeeklyLimits.seven_day).toEqual({
+      rejected: true,
+      resetsAt: SEVEN_DAY_NOW + 100,
+    });
+  });
+
+  it.each([
+    {
+      description:
+        'a non-rejected seven_day body entry keeps the stored rejection',
+      body: { seven_day: { rejected: false, resetsAt: SEVEN_DAY_NOW + 200 } },
+      expected: { rejected: true, resetsAt: SEVEN_DAY_NOW + 100 },
+    },
+    {
+      description: 'a rejected seven_day body entry sets the rejection',
+      body: { seven_day: { rejected: true, resetsAt: SEVEN_DAY_NOW + 300 } },
+      expected: { rejected: true, resetsAt: SEVEN_DAY_NOW + 300 },
+    },
+  ])('writeModelRateLimit with $description', ({ body, expected }) => {
+    writeSevenDayRejection(TOKEN, SEVEN_DAY_NOW + 100);
+
+    writeModelRateLimit(TOKEN, body);
+
+    expect(readRateLimit(TOKEN)?.modelWeeklyLimits.seven_day).toEqual(expected);
+  });
+
+  it('keeps the seven-day rejection active after a non-rejected body write', () => {
+    writeSevenDayRejection(TOKEN, SEVEN_DAY_NOW + 100);
+
+    writeModelRateLimit(TOKEN, {
+      seven_day: { rejected: false, resetsAt: SEVEN_DAY_NOW + 200 },
+    });
+
+    expect(
+      isSevenDayModelRejectionActive(
+        { modelWeeklyLimits: readRateLimit(TOKEN)?.modelWeeklyLimits ?? {} },
+        SEVEN_DAY_NOW,
+      ),
+    ).toBe(true);
+  });
+
+  it('applies other limit types from a body write that also carries a non-rejected seven_day entry', () => {
+    writeSevenDayRejection(TOKEN, SEVEN_DAY_NOW + 100);
+
+    writeModelRateLimit(TOKEN, {
+      seven_day: { rejected: false, resetsAt: SEVEN_DAY_NOW + 200 },
+      seven_day_fable: { rejected: true, resetsAt: SEVEN_DAY_NOW + 400 },
+    });
+
+    expect(readRateLimit(TOKEN)?.modelWeeklyLimits.seven_day_fable).toEqual({
+      rejected: true,
+      resetsAt: SEVEN_DAY_NOW + 400,
+    });
+  });
+
+  it.each([
+    {
+      description: 'is false when no seven-day entry exists',
+      modelWeeklyLimits: {},
+      expected: false,
+    },
+    {
+      description: 'is false when the seven-day entry is not rejected',
+      modelWeeklyLimits: {
+        seven_day: { rejected: false, resetsAt: SEVEN_DAY_NOW + 100 },
+      },
+      expected: false,
+    },
+    {
+      description: 'is true when rejected and the reset is after now',
+      modelWeeklyLimits: {
+        seven_day: { rejected: true, resetsAt: SEVEN_DAY_NOW + 100 },
+      },
+      expected: true,
+    },
+    {
+      description: 'is true when rejected and the reset equals now',
+      modelWeeklyLimits: {
+        seven_day: { rejected: true, resetsAt: SEVEN_DAY_NOW },
+      },
+      expected: true,
+    },
+    {
+      description: 'is false when rejected and the reset is before now',
+      modelWeeklyLimits: {
+        seven_day: { rejected: true, resetsAt: SEVEN_DAY_NOW - 1 },
+      },
+      expected: false,
+    },
+  ])(
+    'isSevenDayModelRejectionActive $description',
+    ({ modelWeeklyLimits, expected }) => {
+      expect(
+        isSevenDayModelRejectionActive({ modelWeeklyLimits }, SEVEN_DAY_NOW),
+      ).toBe(expected);
+    },
+  );
+
+  it.each([
+    {
+      description: 'is false when the token has no cache entry',
+      seedResetsAt: null,
+      expected: false,
+    },
+    {
+      description: 'is true when the seven-day rejection is active',
+      seedResetsAt: SEVEN_DAY_NOW + 100,
+      expected: true,
+    },
+    {
+      description: 'is false when the seven-day rejection has expired',
+      seedResetsAt: SEVEN_DAY_NOW - 1,
+      expected: false,
+    },
+  ])(
+    'buildOauthTokenCandidates sevenDayRejected $description',
+    ({ seedResetsAt, expected }) => {
+      if (seedResetsAt !== null) {
+        writeSevenDayRejection(TOKEN, seedResetsAt);
+      }
+
+      const candidates = buildOauthTokenCandidates(
+        [{ name: 'account', token: TOKEN }],
+        cacheDir(),
+        SEVEN_DAY_NOW,
+      );
+
+      expect(candidates[0]?.sevenDayRejected).toBe(expected);
+    },
+  );
 });

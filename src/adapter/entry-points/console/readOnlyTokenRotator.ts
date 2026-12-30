@@ -9,7 +9,7 @@ import type {
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
 import { describeGithubReadFailure } from './readFailureLog';
-import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { isGitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import type { ConsoleGithubTokenResolver } from './consoleGithubTokenResolver';
 import {
   createConsoleIssueRepositoryResolver,
@@ -132,7 +132,7 @@ const attemptReadAcrossReadRepositories = async <T>(
   fn: (repo: IssueRepository) => Promise<T>,
   unauthorizedHandling: UnauthorizedHandling,
 ): Promise<RotatedReadAttempt<T>> => {
-  let lastRateLimitError: GitHubRateLimitError | undefined;
+  let wasRateLimited = false;
   const orderedReadRepositories = await orderReadRepositories(
     readRepositories,
     readTokens,
@@ -144,8 +144,8 @@ const attemptReadAcrossReadRepositories = async <T>(
     try {
       result = await fn(readRepository);
     } catch (error) {
-      if (error instanceof GitHubRateLimitError) {
-        lastRateLimitError = error;
+      if (isGitHubRateLimitError(error)) {
+        wasRateLimited = true;
         console.error(
           `console read rate-limited on a GitHub App read token: target=${target} ${describeGithubReadFailure(error)}`,
         );
@@ -166,7 +166,7 @@ const attemptReadAcrossReadRepositories = async <T>(
     }
     return { kind: 'resolved', value: result };
   }
-  if (lastRateLimitError === undefined) {
+  if (!wasRateLimited) {
     throw new Error('readOnlyTokenRotator: no repositories provided');
   }
   return { kind: 'fallBackToWriteRepository' };
@@ -321,7 +321,11 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
     getIssueByUrl: (url: string, options?: { bypassCache?: boolean }) =>
       readRemainingQuotaForToken === undefined
         ? writeRepository.getIssueByUrl(url, options)
-        : rotate(url, 'getIssueByUrl', (r) => r.getIssueByUrl(url, options)),
+        : rotate(url, 'getIssueByUrl', (r) =>
+            options === undefined
+              ? r.getIssueByUrl(url)
+              : r.getIssueByUrl(url, options),
+          ),
     getIssueByUrlForWritePreRead: (url: string) =>
       rotate(url, 'getIssueByUrl', (r) => r.getIssueByUrl(url)),
     getIssueBodyByUrl: (url: string) =>
@@ -498,10 +502,12 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
     ) => writeRepository.updateAssigneeList(issue, assigneeList),
     update: (issue: Issue, project: Project) =>
       writeRepository.update(issue, project),
-    approvePullRequest: (prUrl: string) =>
-      writeRepository.approvePullRequest(prUrl),
-    mergePullRequest: (prUrl: string) =>
-      writeRepository.mergePullRequest(prUrl),
+    approvePullRequest: (
+      ...args: Parameters<IssueRepository['approvePullRequest']>
+    ) => writeRepository.approvePullRequest(...args),
+    mergePullRequest: (
+      ...args: Parameters<IssueRepository['mergePullRequest']>
+    ) => writeRepository.mergePullRequest(...args),
     requestChangesWithInlineComment: (
       prUrl: string,
       changedFilePath: string | null,
@@ -580,8 +586,9 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
       agentOptionId: string,
     ) => writeRepository.setIssueAgentField(issueUrl, project, agentOptionId),
     updateBranch: (prUrl: string) => writeRepository.updateBranch(prUrl),
-    deleteAllCommentsByUrl: (issueOrPrUrl: string) =>
-      writeRepository.deleteAllCommentsByUrl(issueOrPrUrl),
+    deleteAllCommentsByUrl: (
+      ...args: Parameters<IssueRepository['deleteAllCommentsByUrl']>
+    ) => writeRepository.deleteAllCommentsByUrl(...args),
   };
 };
 

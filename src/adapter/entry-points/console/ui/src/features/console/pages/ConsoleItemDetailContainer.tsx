@@ -212,6 +212,7 @@ export const buildSetDependedIssueUrlOfflinePayload = (
   pjcode: string,
   item: ConsoleListItem,
   dependedIssueUrl: string,
+  actionId?: string,
 ): ConsoleOfflinePayload => ({
   ...itemOfflineBase(item),
   apiPath: SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
@@ -221,6 +222,7 @@ export const buildSetDependedIssueUrlOfflinePayload = (
     dependedIssueUrl,
     projectItemId: item.projectItemId,
     replaceExisting: true,
+    ...(actionId === undefined ? {} : { actionId }),
   },
 });
 
@@ -910,7 +912,7 @@ export const ConsoleItemDetailContainer = ({
       onQueueAction({
         kind: { type: 'issue_rename' },
         item,
-        commit: async () => operations.issueRename(item, newTitle),
+        commit: async () => operations.issueRename(item, newTitle, actionId),
         offline: [
           {
             ...itemOfflineBase(item),
@@ -1551,14 +1553,23 @@ export const ConsoleItemDetailContainer = ({
       draft,
     ).map((step) => {
       if (step.type === 'depended_issue_urls') {
+        const actionId = generateActionId();
         const dependedIssueUrl = step.dependedIssueUrls.join(',');
         return {
           offline: buildSetDependedIssueUrlOfflinePayload(
             pjcode,
             item,
             dependedIssueUrl,
+            actionId,
           ),
-          run: () => operations.replaceDependedIssueUrl(item, dependedIssueUrl),
+          run: () =>
+            operations.replaceDependedIssueUrl(
+              item,
+              dependedIssueUrl,
+              undefined,
+              undefined,
+              actionId,
+            ),
         };
       }
       const actionId = generateActionId();

@@ -193,11 +193,17 @@ describe('console action status endpoint', () => {
         issueRepository.closeIssueByUrl.mock.calls.length;
       releaseWrite();
       await expect(triage).resolves.toMatchObject({ statusCode: 200 });
+      const completedTriage = await triage;
       await expect(
         request(server, '/api/actionstatus', { actionId }),
       ).resolves.toEqual({
         statusCode: 200,
-        body: { ok: true, state: 'completed' },
+        body: {
+          ok: true,
+          state: 'completed',
+          statusCode: 200,
+          result: completedTriage.body,
+        },
       });
       expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(
         writesBeforeStatus,
@@ -221,6 +227,48 @@ describe('console action status endpoint', () => {
         body: { ok: true, state: 'unknown' },
       });
     } finally {
+      await stopWebServer(server);
+    }
+  });
+
+  it('keeps an accepted queued operation in progress and does not execute a resend', async () => {
+    let releaseWrite: (() => void) | undefined;
+    issueRepository.closeIssueByUrl.mockImplementation(
+      async () =>
+        new Promise<void>((resolve) => {
+          releaseWrite = resolve;
+        }),
+    );
+    const server = await startWebServer(
+      serverOptions(dataDir, issueRepository),
+    );
+    try {
+      const body = {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/acme/repo/issues/1',
+        projectItemId: 'item-1',
+        actionId: 'pending-resend',
+        acceptsInProgress: true,
+      };
+      await expect(request(server, '/api/triage', body)).resolves.toMatchObject(
+        {
+          statusCode: 200,
+          body: { ok: true, state: 'in_progress', actionId: body.actionId },
+        },
+      );
+      for (let attempt = 0; attempt < 50; attempt += 1) {
+        if (issueRepository.closeIssueByUrl.mock.calls.length > 0) break;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      await expect(request(server, '/api/triage', body)).resolves.toEqual({
+        statusCode: 200,
+        body: { ok: true, state: 'in_progress', actionId: body.actionId },
+      });
+      expect(issueRepository.closeIssueByUrl).toHaveBeenCalledTimes(1);
+      releaseWrite?.();
+    } finally {
+      releaseWrite?.();
       await stopWebServer(server);
     }
   });

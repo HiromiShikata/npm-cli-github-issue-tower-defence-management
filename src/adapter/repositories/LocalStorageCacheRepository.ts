@@ -13,7 +13,10 @@ export const PROJECT_CACHE_LOCK_ACQUIRE_TIMEOUT_MS = 30_000;
 
 export const PROJECT_CACHE_LOCK_RETRY_DELAY_MS = 50;
 
+export class ProjectCacheLockBusyError extends Error {}
+
 export class LocalStorageCacheRepository {
+  private pendingPatchCounter = 0;
   constructor(
     readonly localStorageRepository: LocalStorageRepository,
     readonly cachePath = localStorageCacheBaseDirectory(),
@@ -88,33 +91,197 @@ export class LocalStorageCacheRepository {
     this.localStorageRepository.write(tmpPath, JSON.stringify(value));
     this.localStorageRepository.rename(tmpPath, finalPath);
   };
+  appendPendingPatch = async (
+    key: string,
+    payload: unknown,
+  ): Promise<string> => {
+    const dirPath = `${this.cachePath}/${key}.pending`;
+    this.localStorageRepository.mkdir(dirPath);
+    const timestamp = String(Date.now()).padStart(13, '0');
+    const counter = String(this.pendingPatchCounter++).padStart(6, '0');
+    const fileName = `${timestamp}-${counter}-${process.pid}-${randomUUID()}.json`;
+    const finalPath = `${dirPath}/${fileName}`;
+    const tmpPath = `${finalPath}.tmp`;
+    this.localStorageRepository.write(tmpPath, JSON.stringify(payload));
+    this.localStorageRepository.rename(tmpPath, finalPath);
+    return fileName;
+  };
+  listPendingPatches = async (
+    key: string,
+  ): Promise<Array<{ fileName: string; payload: unknown }> | null> => {
+    const dirPath = `${this.cachePath}/${key}.pending`;
+    const fileNames = this.localStorageRepository
+      .listFiles(dirPath)
+      .filter((fileName) => fileName.endsWith('.json'))
+      .sort();
+    if (fileNames.length === 0) return null;
+    return fileNames.flatMap((fileName) => {
+      try {
+        const content =
+          this.localStorageRepository.read(`${dirPath}/${fileName}`) ?? '';
+        const payload: unknown = JSON.parse(content);
+        return [{ fileName, payload }];
+      } catch (error) {
+        console.error(
+          `Failed to parse pending patch ${dirPath}/${fileName}`,
+          error,
+        );
+        return [];
+      }
+    });
+  };
+  removePendingPatches = async (
+    key: string,
+    fileNames: string[],
+  ): Promise<void> => {
+    const dirPath = `${this.cachePath}/${key}.pending`;
+    for (const fileName of fileNames) {
+      this.localStorageRepository.remove(`${dirPath}/${fileName}`);
+    }
+  };
+  private writeExclusiveRecord = (
+    path: string,
+    record: Record<string, unknown>,
+  ): boolean => {
+    return this.localStorageRepository.tryCreateExclusive(
+      path,
+      JSON.stringify(record),
+    );
+  };
+  private ownerRecord = (token: string): Record<string, unknown> => ({
+    token,
+    pid: process.pid,
+    processStartTime: this.localStorageRepository.readProcessStartTime(
+      process.pid,
+    ),
+    commandName: process.argv[1] ?? process.argv[0] ?? 'unknown',
+    acquiredAt: new Date().toISOString(),
+  });
+  private writeLockRecord = (lockPath: string): string => {
+    const token = randomUUID();
+    return this.writeExclusiveRecord(lockPath, this.ownerRecord(token))
+      ? token
+      : '';
+  };
+  private parseLockRecord = (
+    content: string | null,
+  ): {
+    token: string;
+    pid: number;
+    processStartTime: string | null;
+    commandName: string;
+  } | null => {
+    if (content === null) return null;
+    try {
+      const value: unknown = JSON.parse(content);
+      if (typeof value !== 'object' || value === null) return null;
+      if (
+        !('token' in value) ||
+        typeof value.token !== 'string' ||
+        !('pid' in value) ||
+        typeof value.pid !== 'number'
+      )
+        return null;
+      return {
+        token: value.token,
+        pid: value.pid,
+        processStartTime:
+          'processStartTime' in value &&
+          typeof value.processStartTime === 'string'
+            ? value.processStartTime
+            : null,
+        commandName:
+          'commandName' in value && typeof value.commandName === 'string'
+            ? value.commandName
+            : 'unknown',
+      };
+    } catch {
+      return null;
+    }
+  };
+  private isDead = (
+    record: ReturnType<LocalStorageCacheRepository['parseLockRecord']>,
+  ): boolean => {
+    if (record === null) return false;
+    if (!this.localStorageRepository.isProcessAlive(record.pid)) return true;
+    const currentStart = this.localStorageRepository.readProcessStartTime(
+      record.pid,
+    );
+    return (
+      record.processStartTime !== null &&
+      currentStart !== null &&
+      record.processStartTime !== currentStart
+    );
+  };
+  private isStale = (lockPath: string, now: () => number): boolean => {
+    const mtimeMs = this.localStorageRepository.statMtimeMs(lockPath);
+    return (
+      mtimeMs !== null && now() - mtimeMs >= PROJECT_CACHE_LOCK_STALE_TIMEOUT_MS
+    );
+  };
+  private tryTakeover = (
+    lockPath: string,
+    observedContent: string,
+    now: () => number,
+  ): boolean => {
+    const markerPath = `${lockPath}.takeover`;
+    const markerRecord = this.ownerRecord(randomUUID());
+    if (!this.writeExclusiveRecord(markerPath, markerRecord)) {
+      const markerContent = this.localStorageRepository.readOrNull(markerPath);
+      if (markerContent === null) return false;
+      const marker = this.parseLockRecord(markerContent);
+      if (!this.isDead(marker) && !this.isStale(markerPath, now)) return false;
+      if (!this.tryTakeover(markerPath, markerContent, now)) return false;
+      if (!this.writeExclusiveRecord(markerPath, markerRecord)) return false;
+    }
+    try {
+      if (this.localStorageRepository.readOrNull(lockPath) !== observedContent)
+        return false;
+      this.localStorageRepository.remove(lockPath);
+      return true;
+    } finally {
+      this.localStorageRepository.remove(markerPath);
+    }
+  };
+  private holderDescription = (content: string | null): string => {
+    const record = this.parseLockRecord(content);
+    return `holder pid=${record?.pid ?? 'unknown'} command=${record?.commandName ?? 'unknown'}`;
+  };
   withLock = async <T>(
     key: string,
     fn: () => Promise<T>,
     sleep: Sleep = realSleep,
     now: () => number = Date.now,
+    acquireTimeoutMs: number = PROJECT_CACHE_LOCK_ACQUIRE_TIMEOUT_MS,
   ): Promise<T> => {
     const dirPath = `${this.cachePath}/${key}`;
     const lockPath = `${dirPath}/.write.lock`;
     this.localStorageRepository.mkdir(dirPath);
-    const deadline = now() + PROJECT_CACHE_LOCK_ACQUIRE_TIMEOUT_MS;
+    const deadline = now() + acquireTimeoutMs;
     let fencingToken: string;
     for (;;) {
-      if (this.localStorageRepository.tryCreateExclusive(lockPath)) {
-        fencingToken = randomUUID();
-        this.localStorageRepository.write(lockPath, fencingToken);
+      const acquiredToken = this.writeLockRecord(lockPath);
+      if (acquiredToken) {
+        fencingToken = acquiredToken;
         break;
       }
-      const mtimeMs = this.localStorageRepository.statMtimeMs(lockPath);
-      if (
-        mtimeMs !== null &&
-        now() - mtimeMs >= PROJECT_CACHE_LOCK_STALE_TIMEOUT_MS
-      ) {
+      const holderContent = this.localStorageRepository.readOrNull(lockPath);
+      const holder = this.parseLockRecord(holderContent);
+      if (holderContent !== null && holder !== null && this.isDead(holder)) {
+        if (this.tryTakeover(lockPath, holderContent, now)) continue;
+      } else if (this.isStale(lockPath, now)) {
         this.localStorageRepository.remove(lockPath);
         continue;
       }
       if (now() >= deadline) {
-        throw new Error(`Timed out waiting for project cache lock: ${key}`);
+        const mtimeMs = this.localStorageRepository.statMtimeMs(lockPath);
+        const heldSeconds =
+          mtimeMs === null
+            ? 0
+            : Math.max(0, Math.floor((now() - mtimeMs) / 1000));
+        throw new ProjectCacheLockBusyError(
+          `Timed out waiting for project cache lock: ${key}; ${this.holderDescription(holderContent)} held=${heldSeconds}s`,
+        );
       }
       await sleep(PROJECT_CACHE_LOCK_RETRY_DELAY_MS);
     }
@@ -123,7 +290,8 @@ export class LocalStorageCacheRepository {
     } finally {
       const currentLockContent =
         this.localStorageRepository.readOrNull(lockPath);
-      if (currentLockContent === fencingToken) {
+      const currentRecord = this.parseLockRecord(currentLockContent);
+      if (currentRecord?.token === fencingToken) {
         this.localStorageRepository.remove(lockPath);
       }
     }

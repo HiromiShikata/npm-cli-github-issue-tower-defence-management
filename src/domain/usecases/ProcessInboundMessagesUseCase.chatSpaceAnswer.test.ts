@@ -197,6 +197,7 @@ const harness = (args: {
             searchOpenTasksRecordingCounterpartyKeys,
           },
         }),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
     ...(args.withChatSpaceRepository === false
       ? {}
       : { chatSpaceRepository: { isDirectMessageSpace } }),

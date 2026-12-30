@@ -8,6 +8,7 @@ import {
   createConsoleApiClient,
   DELETE_STORY_OPERATION_PATH,
   fetchConsoleTimerSettings,
+  fetchConsoleUnwrittenOperations,
   fetchProjectList,
   fetchProjectReadmeConfig,
   ISSUE_RENAME_OPERATION_PATH,
@@ -30,6 +31,31 @@ import {
   saveConsoleTimerSettings,
   setElapsedCommentFailureHandler,
 } from './consoleApi';
+
+describe('console unwritten operations API', () => {
+  it('preserves failure status and defaults a missing status to false', async () => {
+    const failedOperation = {
+      id: 'failed-operation',
+      issueUrl: 'https://github.com/example/repository/issues/42',
+      acceptedAt: '2026-12-29T00:00:00.000Z',
+      failed: true,
+    };
+    const waitingOperation = {
+      id: 'waiting-operation',
+      issueUrl: null,
+      acceptedAt: '2026-12-29T00:00:01.000Z',
+    };
+    const fetchMock = mockFetchOnce({
+      operations: [failedOperation, waitingOperation],
+    });
+
+    await expect(fetchConsoleUnwrittenOperations()).resolves.toStrictEqual([
+      failedOperation,
+      { ...waitingOperation, failed: false },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith('/api/unwritten');
+  });
+});
 
 describe('console timer settings API', () => {
   it('reads null settings from the server', async () => {
@@ -573,6 +599,22 @@ describe('postConsoleOperation', () => {
     expect(init).toMatchObject({ method: 'POST' });
   });
 
+  it('sends acceptsInProgress for triage actions with an action id', async () => {
+    const fetchMock = mockFetchOnce({ ok: true });
+    await postConsoleOperation('/api/triage', {
+      pjcode: 'acme',
+      action: 'close',
+      issueUrl: 'https://github.com/o/r/issues/1',
+      projectItemId: 'PVTI_1',
+      actionId: 'triage-action',
+    });
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse((init as { body: string }).body)).toMatchObject({
+      actionId: 'triage-action',
+      acceptsInProgress: true,
+    });
+  });
+
   it('resolves to the parsed JSON body of a successful response', async () => {
     mockFetchOnce({ ok: true, closedAtMs: 1767225640000 });
     await expect(
@@ -583,6 +625,129 @@ describe('postConsoleOperation', () => {
         projectItemId: 'PVTI_1',
       }),
     ).resolves.toEqual({ ok: true, closedAtMs: 1767225640000 });
+  });
+
+  it('resolves a triage in_progress response with the final actionstatus result', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'in_progress',
+            actionId: 'triage-final',
+          }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'completed',
+            result: { ok: true, closedAtMs: 1767225640000 },
+          }),
+      }) as unknown as typeof fetch;
+
+    await expect(
+      postConsoleOperation('/api/triage', {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/o/r/issues/1',
+        projectItemId: 'PVTI_1',
+        actionId: 'triage-final',
+      }),
+    ).resolves.toEqual({ ok: true, closedAtMs: 1767225640000 });
+  });
+
+  it('rejects a triage in_progress response when actionstatus answers failed', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'in_progress',
+            actionId: 'triage-failed',
+          }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'failed',
+            error: 'GitHub write rejected',
+          }),
+      }) as unknown as typeof fetch;
+
+    await expect(
+      postConsoleOperation('/api/triage', {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/o/r/issues/1',
+        projectItemId: 'PVTI_1',
+        actionId: 'triage-failed',
+      }),
+    ).rejects.toThrow('GitHub write rejected');
+  });
+
+  it('maps a finished failed actionstatus response like the direct operation response', async () => {
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'in_progress',
+            actionId: 'triage-finished-rate-limit',
+          }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'failed',
+            statusCode: 429,
+            error: 'GitHub API rate limit exceeded',
+            result: {
+              ok: false,
+              error: 'GitHub API rate limit exceeded',
+              commentPosted: false,
+              rateLimitResetAt: '2026-09-05T15:20:00.000Z',
+            },
+          }),
+      }) as unknown as typeof fetch;
+
+    const error = await postConsoleOperation('/api/triage', {
+      pjcode: 'acme',
+      action: 'close',
+      issueUrl: 'https://github.com/o/r/issues/1',
+      projectItemId: 'PVTI_1',
+      actionId: 'triage-finished-rate-limit',
+    }).catch((cause: unknown) => cause);
+
+    expect(error).toMatchObject({
+      name: 'ConsoleOperationRejectedError',
+      message:
+        'GitHub API rate limit exceeded; Rate limit resets at 2026-09-05T15:20:00.000Z.',
+      commentPosted: false,
+      httpStatus: 429,
+      payload: {
+        ok: false,
+        error: 'GitHub API rate limit exceeded',
+        commentPosted: false,
+      },
+    });
   });
 
   it('rejects when the successful response body cannot be parsed', async () => {
@@ -1623,6 +1788,27 @@ describe('postConsoleCreateIssue error body', () => {
     actionId: 'action-gateway-1',
   };
 
+  it('sends acceptsInProgress for createissue actions with an action id', async () => {
+    const fetchMock: jest.Mock = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        issueUrl: 'https://github.com/o/r/issues/42',
+      }),
+      text: async () => '',
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+
+    await postConsoleCreateIssue(createRequest);
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(JSON.parse((init as { body: string }).body)).toMatchObject({
+      actionId: createRequest.actionId,
+      acceptsInProgress: true,
+    });
+  });
+
   const singleReadResponse = (
     status: number,
     contentType: string,
@@ -1681,6 +1867,50 @@ describe('postConsoleCreateIssue error body', () => {
       httpStatus: 400,
       body: { error: 'invalid request' },
     });
+  });
+
+  it('waits for the final action result instead of treating in_progress as success', async () => {
+    const createRequest = {
+      pjcode: 'acme',
+      title: 'Accepted task',
+      storyName: 'TDPM Console port',
+      nameWithOwner: 'acme-labs/portal',
+      actionId: 'direct-create-in-progress',
+    };
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(
+        singleReadResponse(
+          200,
+          'application/json',
+          JSON.stringify({
+            ok: true,
+            state: 'in_progress',
+            actionId: createRequest.actionId,
+          }),
+        ),
+      )
+      .mockResolvedValueOnce(
+        singleReadResponse(
+          200,
+          'application/json',
+          JSON.stringify({
+            ok: true,
+            state: 'completed',
+            result: {
+              issueUrl: 'https://github.com/acme-labs/portal/issues/42',
+            },
+          }),
+        ),
+      ) as unknown as typeof fetch;
+
+    await expect(postConsoleCreateIssue(createRequest)).resolves.toEqual(
+      expect.objectContaining({
+        httpStatus: 200,
+        body: { issueUrl: 'https://github.com/acme-labs/portal/issues/42' },
+      }),
+    );
+    expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 
   it('classifies a non-JSON text/plain 500 create response as unconfirmed', async () => {

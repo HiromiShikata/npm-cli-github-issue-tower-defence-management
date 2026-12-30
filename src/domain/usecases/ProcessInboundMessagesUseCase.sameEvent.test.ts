@@ -60,6 +60,7 @@ const executeWith = async (input: {
   markProcessed?: jest.Mock;
 }) =>
   new ProcessInboundMessagesUseCase({
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
     triageRepository: { runTriage: input.runTriage },
     taskRepository: input.taskRepository,
     processedStateRepository: processedStateRepository(input.markProcessed),

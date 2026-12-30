@@ -1,3 +1,10 @@
+import { isRateLimitWaitAllowed } from './issue/githubRateLimitWaitPolicy';
+import {
+  GitHubRateLimitError,
+  hasRateLimitSignals,
+  isGitHubRateLimitError,
+  rateLimitResponseResetAt,
+} from './issue/githubRateLimitRetry';
 import ky, { HTTPError } from 'ky';
 import {
   extractCallSite,
@@ -311,11 +318,32 @@ export const fetchGithubGraphql = async (params: {
       .clone()
       .json()
       .catch((): null => null);
+    if (!isRateLimitWaitAllowed() && isGitHubRateLimitError(responseBody)) {
+      throw new GitHubRateLimitError(
+        'GitHub GraphQL rate limit exceeded',
+        rateLimitResponseResetAt(response.headers, Date.now()),
+      );
+    }
     logGithubGraphqlCost({
       query: params.query,
       responseBody,
       callSite,
     });
+  }
+  if (
+    !isRateLimitWaitAllowed() &&
+    !response.ok &&
+    (response.status === 429 ||
+      hasRateLimitSignals(
+        response.status,
+        response.headers,
+        await response.clone().text(),
+      ))
+  ) {
+    throw new GitHubRateLimitError(
+      `GitHub GraphQL rate limit exceeded (HTTP ${response.status})`,
+      rateLimitResponseResetAt(response.headers, Date.now()),
+    );
   }
   return response;
 };

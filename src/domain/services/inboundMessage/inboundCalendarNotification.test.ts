@@ -471,20 +471,34 @@ describe('isCalendarNotificationInboundMessage', () => {
   });
 
   it('scales RSVP subject parsing linearly for repeated separators', () => {
-    const elapsedFor = (size: number): number => {
-      const subject = `Accepted: ${'meeting @ '.repeat(size)}not a calendar suffix`;
-      const startedAt = process.cpuUsage();
-      isCalendarNotificationInboundMessage({ ...baseMessage, subject });
-      const elapsed = process.cpuUsage(startedAt);
+    const timedCallCount = 20_000;
+    const messageForSeparatorCount = (
+      separatorCount: number,
+    ): InboundMessage => ({
+      ...baseMessage,
+      subject: `Accepted: ${'meeting @ '.repeat(separatorCount)}not a calendar suffix`,
+    });
+    const smallInputMessage = messageForSeparatorCount(40);
+    const largeInputMessage = messageForSeparatorCount(80);
+    const elapsedFor = (message: InboundMessage): number => {
+      const startedAt = process.threadCpuUsage();
+      for (let callIndex = 0; callIndex < timedCallCount; callIndex += 1) {
+        isCalendarNotificationInboundMessage(message);
+      }
+      const elapsed = process.threadCpuUsage(startedAt);
       return (elapsed.user + elapsed.system) / 1000;
     };
-    const median = (values: number[]): number => {
-      const sorted = [...values].sort((left, right) => left - right);
-      return sorted[Math.floor(sorted.length / 2)];
-    };
-    elapsedFor(40);
-    const small = median([40, 40, 40].map(elapsedFor));
-    const large = median([80, 80, 80].map(elapsedFor));
+    elapsedFor(smallInputMessage);
+    const samples = [0, 1, 2].map(() => ({
+      smallElapsedMilliseconds: elapsedFor(smallInputMessage),
+      largeElapsedMilliseconds: elapsedFor(largeInputMessage),
+    }));
+    const small = Math.min(
+      ...samples.map((sample) => sample.smallElapsedMilliseconds),
+    );
+    const large = Math.min(
+      ...samples.map((sample) => sample.largeElapsedMilliseconds),
+    );
     expect(large / Math.max(small, 0.01)).toBeLessThan(6);
   });
 });

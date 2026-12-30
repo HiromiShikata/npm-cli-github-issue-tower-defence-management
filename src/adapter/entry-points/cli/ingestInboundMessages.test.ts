@@ -9,6 +9,7 @@ import type {
 } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 import { ingestInboundMessages } from './ingestInboundMessages';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
+import * as processInboundModule from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 
 const isBoardRecentItemsCall = (args: string[]): boolean =>
   args.some(
@@ -182,6 +183,158 @@ describe('ingestInboundMessages', () => {
     ).rejects.toThrow(
       new Error("config key 'manager' must be a non-blank GitHub login"),
     );
+  });
+
+  it('hands the status wake to the process use case and retries pending moves once', async () => {
+    const OriginalProcessUseCase =
+      processInboundModule.ProcessInboundMessagesUseCase;
+    const processSpy = jest
+      .spyOn(processInboundModule, 'ProcessInboundMessagesUseCase')
+      .mockImplementation((deps) => new OriginalProcessUseCase(deps));
+    const fixtures = writeTokenFixtures([newTaskMessage('m1')]);
+    const existingIssueUrl =
+      'https://github.com/example-owner/example-tasks/issues/1';
+    const runCommand = jest.fn(async (command: string, args: string[]) => {
+      if (isBoardRecentItemsCall(args))
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            data: {
+              user: {
+                projectV2: {
+                  items: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                      {
+                        content: {
+                          __typename: 'Issue',
+                          url: existingIssueUrl,
+                          title: 'Existing task',
+                          body: '',
+                          state: 'OPEN',
+                          createdAt: new Date().toISOString(),
+                          updatedAt: new Date().toISOString(),
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            },
+          }),
+          stderr: '',
+        };
+      if (
+        command === 'gh' &&
+        args.some((arg) =>
+          arg.startsWith('repos/example-owner/example-tasks/issues?'),
+        )
+      ) {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify([
+            {
+              html_url: existingIssueUrl,
+              number: 1,
+              title: 'Existing task',
+              body: '',
+              state: 'open',
+              created_at: '2026-12-13T00:00:00Z',
+              updated_at: '2026-12-13T00:00:00Z',
+              labels: [],
+              comments: 0,
+            },
+          ]),
+          stderr: '',
+        };
+      }
+      if (command === 'gh' && args.includes('search/issues')) {
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({
+            total_count: 1,
+            items: [
+              {
+                html_url: existingIssueUrl,
+                number: 1,
+                title: 'Existing task',
+                body: '',
+                state: 'open',
+                created_at: '2026-12-13T00:00:00Z',
+                updated_at: '2026-12-13T00:00:00Z',
+                labels: [],
+                comments: 0,
+              },
+            ],
+          }),
+          stderr: '',
+        };
+      }
+      if (command === 'gh') return ghResultOf(args);
+      if (command !== 'claude')
+        throw new Error(`unexpected command: ${command}`);
+      return {
+        exitCode: 0,
+        stdout: JSON.stringify({
+          result: JSON.stringify({
+            judgements: [
+              {
+                messageId: 'm1',
+                category: 'action',
+                candidateIssueUrl: existingIssueUrl,
+              },
+            ],
+          }),
+          usage: {},
+        }),
+        stderr: '',
+      };
+    });
+    const wake = {
+      retryPending: jest.fn(async () => undefined),
+      run: jest.fn(async () => ({ kind: 'woken' as const })),
+    };
+    await ingestInboundMessages(
+      { ...fixtures, projectCode: 'example' },
+      { runCommand, spawnInteractive: () => undefined },
+      undefined,
+      undefined,
+      wake,
+    );
+    expect(wake.retryPending).toHaveBeenCalledTimes(1);
+    expect(processSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ inboundStatusWake: wake }),
+    );
+    processSpy.mockRestore();
+  });
+
+  it('does not wake anything for a skip-only message', async () => {
+    const wake = {
+      retryPending: jest.fn(async () => undefined),
+      run: jest.fn(async () => ({ kind: 'woken' as const })),
+    };
+    const { configFilePath, messagesFilePath } = writeFixtures([
+      {
+        messageId: 'm1',
+        channel: 'gmail',
+        conversationId: 't1',
+        senderAddress: 'sender@example.com',
+        sentAtIso: '2026-12-13T00:00:00Z',
+        subject: 's',
+        body: 'b',
+        labelIds: ['Label_2'],
+        isSentByMailbox: false,
+      },
+    ]);
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      { runCommand: jest.fn(), spawnInteractive: () => undefined },
+      undefined,
+      undefined,
+      wake,
+    );
+    expect(wake.run).not.toHaveBeenCalled();
+    expect(wake.retryPending).toHaveBeenCalledTimes(1);
   });
 
   it('runs skip-only messages end to end without calling any command', async () => {
@@ -775,6 +928,7 @@ describe('ingestInboundMessages', () => {
       { configFilePath, projectCode: 'example', messagesFilePath },
       commandRunnerForNewTasks(['m1', 'm2']),
       processedStateRepository,
+      undefined,
       undefined,
       recordBeforeMark,
     );

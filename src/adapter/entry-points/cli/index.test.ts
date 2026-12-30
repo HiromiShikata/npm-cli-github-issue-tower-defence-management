@@ -28,6 +28,8 @@ import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparati
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { mock } from 'jest-mock-extended';
 import { NotifyFinishedIssuePreparationUseCase } from '../../../domain/usecases/NotifyFinishedIssuePreparationUseCase';
+import { RevertOrphanedPreparationUseCase } from '../../../domain/usecases/RevertOrphanedPreparationUseCase';
+import { RevertOrphanedWaitConditionUseCase } from '../../../domain/usecases/RevertOrphanedWaitConditionUseCase';
 import { CheckIssueReviewReadinessUseCase } from '../../../domain/usecases/CheckIssueReviewReadinessUseCase';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
 import { ownerCallFileRelativePath } from '../../../domain/usecases/intmux/OwnerCallFile';
@@ -38,12 +40,14 @@ import {
 } from '../../../domain/usecases/PullRequestProjectItemRemoveUseCase';
 import { ScheduledEventHandlerInputValidationError } from '../handlers/HandleScheduledEventUseCaseHandler';
 import { FileSystemAgentDefinitionRepository } from '../../repositories/FileSystemAgentDefinitionRepository';
+import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 
 jest.mock('../../../domain/usecases/StartPreparationUseCase');
 jest.mock('../../../domain/usecases/NotifyFinishedIssuePreparationUseCase');
 jest.mock('../../../domain/usecases/CheckIssueReviewReadinessUseCase');
 jest.mock('../../../domain/usecases/RevertOrphanedPreparationUseCase');
 jest.mock('../../../domain/usecases/RevertOrphanedWaitConditionUseCase');
+jest.mock('../handlers/FileSystemConsoleTabsRepository');
 jest.mock('../../../domain/usecases/PullRequestProjectItemRemoveUseCase');
 jest.mock('../../repositories/FileSystemAgentDefinitionRepository', () => ({
   ...jest.requireActual<
@@ -62,6 +66,9 @@ jest.mock('../../repositories/LocalStorageCacheRepository', () => ({
     getSingle: jest.fn().mockResolvedValue(undefined),
     setSingle: jest.fn().mockResolvedValue(undefined),
     withLock: jest.fn(async (_key: string, fn: () => Promise<unknown>) => fn()),
+    appendPendingPatch: jest.fn().mockResolvedValue(undefined),
+    listPendingPatches: jest.fn().mockResolvedValue([]),
+    removePendingPatches: jest.fn().mockResolvedValue(undefined),
   })),
 }));
 jest.mock('../../repositories/GraphqlProjectRepository', () => ({
@@ -153,6 +160,7 @@ import * as ensureConsoleRunningModule from '../console/ensureConsoleRunning';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 
 import type { StartWebServerOptions } from '../console/webServer';
+import type { registerConsoleStopSignalHandlers } from '../console/consoleStopSignalHandlers';
 import { LETS_ENCRYPT_PRODUCTION_DIRECTORY_URL } from '../console/dockerLegoCertificate';
 
 const mockStartWebServer = jest
@@ -161,16 +169,35 @@ const mockStartWebServer = jest
     close: jest.fn(),
     address: jest.fn().mockReturnValue({ port: 9980 }),
   });
+const mockDrainWebServer = jest
+  .fn<Promise<void>, [unknown, { timeoutMs: number }]>()
+  .mockResolvedValue(undefined);
+const mockRegisterConsoleStopSignalHandlers = jest.fn<
+  void,
+  [Parameters<typeof registerConsoleStopSignalHandlers>[0]]
+>();
 jest.mock('../console/webServer', () => {
   const actual: Record<string, unknown> = jest.requireActual(
     '../console/webServer',
   );
   return {
     ...actual,
+    drainWebServer: (...args: Parameters<typeof mockDrainWebServer>) =>
+      mockDrainWebServer(...args),
     startWebServer: (options: StartWebServerOptions): Promise<unknown> =>
       mockStartWebServer(options),
   };
 });
+jest.mock(
+  '../console/consoleStopSignalHandlers',
+  () => ({
+    CONSOLE_STOP_DRAIN_TIMEOUT_MS: 60000,
+    registerConsoleStopSignalHandlers: (
+      ...args: Parameters<typeof mockRegisterConsoleStopSignalHandlers>
+    ) => mockRegisterConsoleStopSignalHandlers(...args),
+  }),
+  { virtual: true },
+);
 jest.mock('../console/readOnlyTokenRotator', () => {
   const actual = jest.requireActual<
     typeof import('../console/readOnlyTokenRotator')
@@ -1403,6 +1430,44 @@ ${removedSettingName}: 'claude-sonnet-4-6'
   });
 
   describe('startDaemon', () => {
+    it('passes the configured console tabs repository to orphaned preparation reversion', async () => {
+      const mockRun = jest.fn().mockResolvedValue({ rotationOrder: null });
+      jest.mocked(StartPreparationUseCase).mockImplementation(function (
+        this: StartPreparationUseCase,
+      ) {
+        this.run = mockRun;
+        return this;
+      });
+      jest.mocked(RevertOrphanedPreparationUseCase).mockImplementation(() =>
+        mock<RevertOrphanedPreparationUseCase>({
+          run: jest.fn().mockResolvedValue(undefined),
+        }),
+      );
+      jest.mocked(RevertOrphanedWaitConditionUseCase).mockImplementation(() =>
+        mock<RevertOrphanedWaitConditionUseCase>({
+          run: jest.fn().mockResolvedValue(undefined),
+        }),
+      );
+      writeConfig({
+        ...defaultConfig,
+        preparationProcessCheckCommand: 'pgrep -fa "agent.*{URL}"',
+        consoleDataOutputDir: '/tmp/console-data',
+      });
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'startDaemon',
+        '--configFilePath',
+        configFilePath,
+      ]);
+
+      const revertConstructor = jest.mocked(RevertOrphanedPreparationUseCase);
+      expect(revertConstructor.mock.calls[0]?.[5]).toEqual(
+        expect.any(FileSystemConsoleTabsRepository),
+      );
+    });
+
     it('should omit the removed model option from startDaemon help output', () => {
       const removedOptionName = `--${['fallback', 'LlmModelName'].join('')}`;
       const startDaemonCommand = program.commands.find(
@@ -5157,6 +5222,50 @@ ${removedSettingName}: 'claude-sonnet-4-6'
 
       jest.mocked(fs.existsSync).mockImplementation(actualFsModule.existsSync);
       logSpy.mockRestore();
+    });
+
+    it('registers stop signal handling for the started server', async () => {
+      writeConfig({ ...defaultConfig, consoleAccessToken: 'config-token' });
+      const actualFsModule: typeof fs = jest.requireActual('fs');
+      const expectedUiDistIndexHtmlPath = path.join(
+        __dirname,
+        '..',
+        'console',
+        'ui-dist',
+        'index.html',
+      );
+      jest
+        .mocked(fs.existsSync)
+        .mockImplementation((checkedPath) =>
+          checkedPath === expectedUiDistIndexHtmlPath
+            ? true
+            : actualFsModule.existsSync(checkedPath),
+        );
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'serveWeb',
+        '--configFilePath',
+        configFilePath,
+        '--dashboardProjectNames',
+        'acme,globex',
+      ]);
+
+      expect(mockRegisterConsoleStopSignalHandlers).toHaveBeenCalledTimes(1);
+      const registration =
+        mockRegisterConsoleStopSignalHandlers.mock.calls[0][0];
+      expect(registration.processHandle).toBe(process);
+      expect(typeof registration.drain).toBe('function');
+      await registration.drain();
+      expect(mockDrainWebServer).toHaveBeenCalledWith(
+        expect.objectContaining<{ close: unknown }>({
+          close: expect.any(Function),
+        }),
+        { timeoutMs: 60000 },
+      );
+
+      jest.mocked(fs.existsSync).mockImplementation(actualFsModule.existsSync);
     });
 
     it.each([

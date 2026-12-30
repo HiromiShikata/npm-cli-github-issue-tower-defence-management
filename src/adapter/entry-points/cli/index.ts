@@ -1,4 +1,10 @@
 #!/usr/bin/env node
+import { createConsoleStatusChangeNotifier } from '../../repositories/HttpConsoleStatusChangeNotifier';
+import {
+  defaultConsoleActionsDir,
+  resendConsoleQueuedWrites,
+} from '../console/consolePressedOperationQueue';
+import { runWithoutRateLimitWait } from '../../repositories/issue/githubRateLimitWaitPolicy';
 import { Command } from 'commander';
 import fs from 'fs';
 import os from 'os';
@@ -37,7 +43,11 @@ import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import {
   inboundOutcomeRecorderOfFiles,
   persistInboundIngestRecords,
+  askWrittenByPersonFnOf,
+  inboundStatusWakeUseCaseOf,
+  projectOf,
   readInboundOperationsConfig,
+  readInboundOwnMailboxDomains,
   runInboundTriageCheck,
   runIngestSlackInboundMessages,
   runInboundInterimReplyTimer,
@@ -45,6 +55,7 @@ import {
   inboundGithubRepositories,
   inboundReadTokenSourceOf,
 } from './inboundOperations';
+import { inboundTriageTokenListJsonPathOf } from './inboundTriageTokenListJsonPath';
 import { runScheduleInboundInterimReply } from './inboundInterimReply';
 import {
   backfillStatusTransitionsOfIssues,
@@ -76,7 +87,6 @@ import { RestIssueRepository } from '../../repositories/issue/RestIssueRepositor
 import {
   createFileRateLimitWriteQueue,
   createNonOverlappingRunner,
-  resendQueuedRateLimitWrites,
   wrapWithRateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
 import { confirmAcceptedConsoleCreate } from '../../repositories/issue/rateLimitWriteConfirmation';
@@ -93,6 +103,9 @@ import {
   tdpmCacheDirectory,
 } from '../../repositories/localStorageCacheDirectory';
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
+import { FileSystemAgentCommentWakeLogRepository } from '../../repositories/FileSystemAgentCommentWakeLogRepository';
+import { startConsoleAgentCommentWake } from '../handlers/consoleAgentCommentWake';
+import { consoleAgentCommentWakeProjectsBuild } from './consoleAgentCommentWakeProjects';
 import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
 import { SlackWebApiInboundSourceRepository } from '../../repositories/SlackWebApiInboundSourceRepository';
 import { SlackWebApiInboundUserSourceRepository } from '../../repositories/SlackWebApiInboundUserSourceRepository';
@@ -118,6 +131,10 @@ import { FileSystemWorkerSessionFailureStreakRepository } from '../../repositori
 import { FileSystemWorkerSessionLogRepository } from '../../repositories/FileSystemWorkerSessionLogRepository';
 import {
   createConsoleGithubTokenResolver,
+  createConsoleGithubTokenCandidatesResolver,
+  extractProjectOwner,
+  extractRepositoryReference,
+  withConsoleGithubTokenFallback,
   createConsoleGithubTokenResolverByProjectUrl,
   createConsoleGithubTokenResolverByRepository,
   createConsoleGithubTokenResolverByItemUrl,
@@ -169,7 +186,15 @@ import {
   PullRequestStatusCache,
 } from '../console/consoleReadApi';
 import { ensureConsoleRunning } from '../console/ensureConsoleRunning';
-import { DEFAULT_WEB_PORT, startWebServer } from '../console/webServer';
+import {
+  DEFAULT_WEB_PORT,
+  startWebServer,
+  drainWebServer,
+} from '../console/webServer';
+import {
+  CONSOLE_STOP_DRAIN_TIMEOUT_MS,
+  registerConsoleStopSignalHandlers,
+} from '../console/consoleStopSignalHandlers';
 import {
   createInTmuxListRefresherBindingsResolver,
   startInTmuxByHumanListRefresher,
@@ -437,15 +462,6 @@ const DEFAULT_IN_TMUX_DATA_DIR =
 const DEFAULT_DASHBOARD_DIR = '/home/hiromi/0_workspaces/workspace1/jsonpub';
 
 const DEFAULT_DASHBOARD_DATA_DIR: string | null = null;
-
-const defaultConsoleActionsDir = (
-  env: NodeJS.ProcessEnv = process.env,
-): string =>
-  path.join(
-    env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'),
-    'github-issue-tower-defence-management',
-    'console-actions',
-  );
 
 export const parseDashboardProjectNames = (
   raw: string | undefined,
@@ -866,6 +882,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(config),
     );
     const localCommandRunner = new NodeLocalCommandRunner();
 
@@ -876,11 +893,19 @@ program
         token,
         localStorageCacheRepository,
       );
+      const revertConsoleDataOutputDir = config.consoleDataOutputDir ?? null;
       const revertUseCase = new RevertOrphanedPreparationUseCase(
         projectRepository,
         issueRepository,
         revertIssueCommentRepository,
         localCommandRunner,
+        undefined,
+        revertConsoleDataOutputDir !== null
+          ? new FileSystemConsoleTabsRepository(
+              revertConsoleDataOutputDir,
+              projectName,
+            )
+          : null,
       );
       await revertUseCase.run({
         projectUrl,
@@ -1215,6 +1240,7 @@ program
           ...githubRepositoryParams,
           realSleep,
           readTokenSource,
+          createConsoleStatusChangeNotifier(config),
         );
         const issueCommentRepository = new GitHubIssueCommentRepository(
           token,
@@ -1403,6 +1429,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(config),
     );
     const issueCommentRepository = new GitHubIssueCommentRepository(
       token,
@@ -1700,18 +1727,37 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     issueRepositoryByToken.set(repositoryToken, built);
     return built;
   };
-  const rawResolveIssueRepository = await buildReadIssueRepositoryResolver(
-    config.consoleGithubAppPrivateKeyPaths,
-    mintReadOnlyTokensFromKeyPaths,
-    buildIssueRepositoryForToken,
-    resolveGithubToken,
-    resolveProjectName,
-    Date.now,
-    resolveProjectName,
-    resolveGithubTokenByRepository,
-    (repositoryToken) =>
-      readGithubRateLimitQuota(repositoryToken, fetchGithubRateLimitJson),
+  const resolveTokenCandidates = createConsoleGithubTokenCandidatesResolver(
+    token,
+    config.consoleProjects ?? null,
+    config.consoleGithubTokens ?? null,
   );
+  const resolveReadRotatingIssueRepository =
+    await buildReadIssueRepositoryResolver(
+      config.consoleGithubAppPrivateKeyPaths,
+      mintReadOnlyTokensFromKeyPaths,
+      buildIssueRepositoryForToken,
+      resolveGithubToken,
+      resolveProjectName,
+      Date.now,
+      resolveProjectName,
+      resolveGithubTokenByRepository,
+      (repositoryToken) =>
+        readGithubRateLimitQuota(repositoryToken, fetchGithubRateLimitJson),
+    );
+  const rawResolveIssueRepository = (url: string): IssueRepository => {
+    const reference = extractRepositoryReference(url);
+    return withConsoleGithubTokenFallback(
+      resolveReadRotatingIssueRepository(url),
+      () =>
+        reference === null
+          ? token
+          : resolveGithubTokenByRepository(reference.owner, reference.repo),
+      reference?.owner ?? null,
+      resolveTokenCandidates,
+      buildIssueRepositoryForToken,
+    );
+  };
   const resolveIssueRepository = (
     issueOrPullRequestUrl: string,
   ): IssueRepository =>
@@ -1720,6 +1766,13 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       methodNames: [
         ...CONSOLE_RATE_LIMIT_WRITE_METHODS,
         ...CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+      ],
+      journalOnlyMethodNames: [
+        'createNewIssue',
+        'addIssueToProject',
+        'updateIssue',
+        'updateIssueCommentBody',
+        'getOrCreateLabel',
       ],
       tokenKey: issueOrPullRequestUrl,
       queue: rateLimitWriteQueue,
@@ -1748,11 +1801,19 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     projectRepositoryByToken.set(repositoryToken, built);
     return built;
   };
-  const rawResolveProjectRepository =
+  const resolvePrimaryProjectRepository =
     createConsoleProjectRepositoryResolver<GraphqlProjectRepository>(
       resolveGithubToken,
       buildProjectRepositoryForToken,
       resolveGithubTokenByProjectUrl,
+    );
+  const rawResolveProjectRepository = (url: string): GraphqlProjectRepository =>
+    withConsoleGithubTokenFallback(
+      resolvePrimaryProjectRepository(url),
+      () => resolveGithubTokenByProjectUrl(url),
+      extractProjectOwner(url),
+      resolveTokenCandidates,
+      buildProjectRepositoryForToken,
     );
   const resolveProjectRepository = (
     projectUrl: string,
@@ -1760,6 +1821,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     wrapWithRateLimitWriteQueue({
       target: rawResolveProjectRepository(projectUrl),
       methodNames: CONSOLE_RATE_LIMIT_PROJECT_WRITE_METHODS,
+      journalOnlyMethodNames: ['updateStoryList', 'updateStoryOptionColor'],
       tokenKey: projectUrl,
       queue: rateLimitWriteQueue,
       now: () => new Date(),
@@ -1842,7 +1904,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   });
   const consoleWebPush = consoleWebPushOptionsFromConfig(config);
 
-  await startWebServer({
+  const server = await startWebServer({
     accessToken,
     previousAccessToken: previousResolution.previous,
     previousAccessTokens: previousListResolution.previous,
@@ -1861,19 +1923,20 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     dashboardProjectUrls: pjcodeToProjectUrl,
     fleetTaskCreateUrl,
     resolveGithubToken,
+    resolveGithubTokenCandidates: resolveTokenCandidates,
     resolveGithubTokenByRepository,
     issueRepository,
     liveSessionRepository: liveSessionRepositoryInstance,
     liveSessionCloser: liveSessionSidebandInstance,
     liveSessionSideband: liveSessionSidebandInstance,
     resolveIssueRepository,
-    resolveUnqueuedIssueRepository: rawResolveIssueRepository,
+    resolveUnqueuedIssueRepository: resolveReadRotatingIssueRepository,
     resolveProject,
     isPjcodeConfigured,
     isRepositoryConfigured: (owner, repository) =>
       resolveProjectName(owner, repository) !== null,
     resolveProjectRepository,
-    resolveUnqueuedProjectRepository: rawResolveProjectRepository,
+    resolveUnqueuedProjectRepository: resolvePrimaryProjectRepository,
     invalidateProject,
     updateProjectCacheEntry,
     issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(
@@ -1892,8 +1955,26 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       options.acmeDataDirectory ?? path.join(tdpmCacheDirectory(), 'acme'),
     acmeServerUrl: options.acmeServerUrl ?? LETS_ENCRYPT_STAGING_DIRECTORY_URL,
   });
+  registerConsoleStopSignalHandlers({
+    drain: () =>
+      drainWebServer(server, { timeoutMs: CONSOLE_STOP_DRAIN_TIMEOUT_MS }),
+    processHandle: process,
+  });
+  startConsoleAgentCommentWake({
+    projects: consoleAgentCommentWakeProjectsBuild({
+      consoleProjects: config.consoleProjects ?? null,
+      consoleGithubTokens: config.consoleGithubTokens ?? null,
+      consoleProjectConfigDirectory:
+        config.consoleProjectConfigDirectory ?? null,
+      defaultToken: token,
+      localStorageRepository,
+      logError: (message) => console.error(message),
+    }),
+    wakeLog: new FileSystemAgentCommentWakeLogRepository(),
+    logError: (message) => console.error(message),
+  });
   const runConsoleRateLimitWriteResend = createNonOverlappingRunner(() =>
-    resendQueuedRateLimitWrites({
+    resendConsoleQueuedWrites({
       queue: rateLimitWriteQueue,
       resolveTarget: resolveQueuedWriteTarget,
       confirmAcceptedBeforeRestart: (item) =>
@@ -1979,11 +2060,13 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     }).then(() => undefined),
   );
   const resendConsoleRateLimitWrites = (): void => {
-    void runConsoleRateLimitWriteResend().catch((error: unknown) => {
-      console.error(
-        `[console-write-queue] resend failure ${error instanceof Error ? error.message : String(error)}`,
-      );
-    });
+    void runWithoutRateLimitWait(runConsoleRateLimitWriteResend).catch(
+      (error: unknown) => {
+        console.error(
+          `[console-write-queue] resend failure ${error instanceof Error ? error.message : String(error)}`,
+        );
+      },
+    );
   };
   resendConsoleRateLimitWrites();
   const rateLimitWriteResendTimer = setInterval(
@@ -2238,6 +2321,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(configFileValues),
     );
     const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
     if (!projectId) {
@@ -2423,6 +2507,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(config),
     );
 
     const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
@@ -2843,6 +2928,23 @@ program
     'optional TDPM project config YAML file containing claudeCodeOauthTokenListJsonPath; otherwise CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH is used',
   )
   .action(async (options: IngestInboundMessagesCliOptions) => {
+    const operationsConfig = readInboundOperationsConfig(
+      options.configFilePath,
+    );
+    const commandRunner = new NodeLocalCommandRunner();
+    const inboundStatusWake = inboundStatusWakeUseCaseOf({
+      projectUrl: projectOf(operationsConfig, options.projectCode).operations
+        .projectUrl,
+      ownerSenderIds: operationsConfig.ownerSenderIds,
+      ownMailboxDomains: readInboundOwnMailboxDomains(options.configFilePath),
+      stateDirectoryPath: operationsConfig.operations.stateDirectoryPath,
+      askWrittenByPerson: askWrittenByPersonFnOf({
+        ingest: operationsConfig.ingest,
+        projectCode: options.projectCode,
+        runner: commandRunner,
+        tokenListJsonPath: inboundTriageTokenListJsonPathOf(options),
+      }),
+    });
     const nowIso = new Date().toISOString();
     const recorder = inboundOutcomeRecorderOfFiles({
       configFilePath: options.configFilePath,
@@ -2860,6 +2962,7 @@ program
       new NodeLocalCommandRunner(),
       undefined,
       undefined,
+      inboundStatusWake,
       recorder.recordBeforeMark,
     );
     process.stdout.write(
@@ -2890,6 +2993,7 @@ inboundOperationCommand('wakeInboundRecordedIssues').action(
   async (options: InboundOperationCliOptions) => {
     const repositories = inboundGithubRepositories(
       inboundReadTokenSourceOf(options),
+      createConsoleStatusChangeNotifier(loadConfigFile(options.configFilePath)),
     );
     const nowIso = new Date().toISOString();
     const result = await runWakeInboundRecordedIssues(

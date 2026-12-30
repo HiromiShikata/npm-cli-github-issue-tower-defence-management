@@ -10,6 +10,7 @@ import {
   recordClientDiagnostic,
 } from '../lib/clientDiagnostics';
 import {
+  CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   ConsoleAttachmentPermanentFailureError,
   ConsoleAttachmentTransientFailureError,
   ConsoleOperationRejectedError,
@@ -62,6 +63,7 @@ import {
   sendableSubmitsInPressOrder,
   setPersistedSubmitFailureHandler,
   subscribeConsoleActionDelivered,
+  subscribeConsoleActionQueueChanged,
   whenConsoleActionQueueHydrated,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
@@ -78,6 +80,7 @@ export type ConsoleOfflinePayload = {
   apiPath: string;
   requestBody: Record<string, unknown>;
   id?: string;
+  actionId?: string;
   storyWrite?: ConsoleStoryWrite | null;
   optimisticStory?: ConsoleStoryEntry;
 };
@@ -263,6 +266,7 @@ export type ConsoleActionQueue = {
   dismissError: (id: string) => void;
   consoleQueuedSubmits: ConsoleOfflineQueuedAction[];
   consoleFailedSubmits: ConsoleOfflineQueuedAction[];
+  consoleActionQueueHydrated: boolean;
   consoleOnline: boolean;
   consoleNextCheckAt: string | null;
   consoleProbeError: string | null;
@@ -307,7 +311,15 @@ export const useConsoleActionQueue = (
   const autoRetriedActionIdsRef = useRef<Set<string>>(new Set());
   const autoRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pageLoadAutoRetryRequestedRef = useRef(false);
+  const [persistedSubmits, setPersistedSubmits] = useState<
+    ConsoleOfflineQueuedAction[]
+  >(loadPersistedConsoleActions);
+  const persistedSubmitsRef = useRef(persistedSubmits);
   const connectivity = useConsoleConnectivity({
+    hasUnsentActions: () =>
+      persistedSubmitsRef.current.some(
+        (submit) => submit.failedReason === undefined,
+      ),
     onOnline: () => {
       if (offlineJudgedRef.current) {
         offlineJudgedRef.current = false;
@@ -407,6 +419,8 @@ export const useConsoleActionQueue = (
     attempt: 0,
   });
   const [enqueueSequence, setEnqueueSequence] = useState(0);
+  const [consoleActionQueueHydrated, setConsoleActionQueueHydrated] =
+    useState(false);
 
   const appendError = useCallback(
     (newError: {
@@ -423,11 +437,23 @@ export const useConsoleActionQueue = (
     [],
   );
 
-  const [persistedSubmits, setPersistedSubmits] = useState<
-    ConsoleOfflineQueuedAction[]
-  >(loadPersistedConsoleActions);
   const syncPersistedSubmits = useCallback((): void => {
-    setPersistedSubmits(loadPersistedConsoleActions());
+    const submits = loadPersistedConsoleActions();
+    const hadUnsentActions = persistedSubmitsRef.current.some(
+      (submit) => submit.failedReason === undefined,
+    );
+    const hasUnsentActions = submits.some(
+      (submit) => submit.failedReason === undefined,
+    );
+    persistedSubmitsRef.current = submits;
+    setPersistedSubmits(submits);
+    if (
+      !connectivityRef.current.isOnline &&
+      !hadUnsentActions &&
+      hasUnsentActions
+    ) {
+      connectivityRef.current.checkNow();
+    }
   }, []);
   const recordRateLimitedFailure = useCallback(
     (id: string, cause: unknown): void => {
@@ -513,6 +539,11 @@ export const useConsoleActionQueue = (
     [clearPersistedActionFailureHandler],
   );
 
+  useEffect(
+    () => subscribeConsoleActionQueueChanged(syncPersistedSubmits),
+    [syncPersistedSubmits],
+  );
+
   useEffect(() => {
     setElapsedCommentFailureHandler(() => {
       appendError({
@@ -538,8 +569,12 @@ export const useConsoleActionQueue = (
   }, [appendError]);
   useEffect(() => {
     whenConsoleActionQueueHydrated().then(
-      syncPersistedSubmits,
+      () => {
+        syncPersistedSubmits();
+        setConsoleActionQueueHydrated(true);
+      },
       (cause: unknown) => {
+        setConsoleActionQueueHydrated(true);
         appendError({
           message: 'Saved submits could not be loaded',
           reason: errorReason(cause),
@@ -616,9 +651,7 @@ export const useConsoleActionQueue = (
         releasePersistedConsoleActions(
           offlinePayloads.map((payload) => String(payload.id)),
         );
-        diagnoseOfflinePayloadsHeld(offlinePayloads);
-        action.onUncommitted?.({ status: 'held_offline' });
-        setWriteState({ status: 'offline', attempt });
+        setWriteState({ status: 'unconfirmed', attempt });
         replayRef.current();
         return;
       }
@@ -846,16 +879,31 @@ export const useConsoleActionQueue = (
       };
       const persisted = (action.offline ?? []).map((payload) => {
         const persistedId =
-          typeof payload.requestBody.actionId === 'string'
+          payload.actionId ??
+          payload.id ??
+          (typeof payload.requestBody.actionId === 'string'
             ? payload.requestBody.actionId
-            : generateId();
+            : generateId());
         const descriptor: ConsoleOfflineQueuedAction = {
-          id: persistedId,
-          actionId: persistedId,
           message: action.message,
           color: action.color,
           enqueuedAt: createdAt,
           ...payload,
+          id: persistedId,
+          actionId: persistedId,
+          requestBody:
+            action.commitWithActionId !== undefined ||
+            typeof payload.requestBody.actionId === 'string'
+              ? {
+                  ...payload.requestBody,
+                  actionId: persistedId,
+                  ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(
+                    payload.apiPath,
+                  )
+                    ? { acceptsInProgress: true }
+                    : {}),
+                }
+              : payload.requestBody,
         };
         return descriptor;
       });
@@ -1230,6 +1278,7 @@ export const useConsoleActionQueue = (
     consoleFailedSubmits: persistedSubmits.filter(
       (submit) => submit.failedReason !== undefined,
     ),
+    consoleActionQueueHydrated,
     consoleOnline: connectivity.isOnline,
     consoleNextCheckAt: connectivity.nextCheckAt,
     consoleProbeError: connectivity.lastProbeError,

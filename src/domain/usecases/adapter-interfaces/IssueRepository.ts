@@ -135,7 +135,11 @@ export interface IssueRepository {
   ) => Promise<void>;
   getIssueByUrl: (
     url: string,
-    options?: { bypassCache?: boolean },
+    options?: {
+      bypassCache?: boolean;
+      projectId?: Project['id'];
+      onRequest?: () => void;
+    },
   ) => Promise<Issue | null>;
   getIssueByUrlForWritePreRead: (url: string) => Promise<Issue | null>;
   getIssueBodyByUrl: (url: string) => Promise<string | null>;
@@ -280,6 +284,7 @@ export interface IssueRepository {
   approvePullRequest: (
     prUrl: string,
     ownerSeenHeadSha?: string | null,
+    reviewBody?: string | null,
   ) => Promise<void>;
   mergePullRequest: (
     prUrl: string,

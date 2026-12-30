@@ -1,7 +1,12 @@
+import { isGitHubRateLimitError } from './issue/githubRateLimitRetry';
+import { isRateLimitWaitAllowed } from './issue/githubRateLimitWaitPolicy';
 import { BaseGitHubRepository } from './BaseGitHubRepository';
 import { postGithubGraphqlJson } from './githubGraphqlClient';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
-import { ProjectIssuesCacheRepository } from './ProjectIssuesCacheRepository';
+import {
+  ProjectIssuesCacheDependencies,
+  ProjectIssuesCacheRepository,
+} from './ProjectIssuesCacheRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
 import { ProjectRepository } from '../../domain/usecases/adapter-interfaces/ProjectRepository';
 import { FieldOption, Project } from '../../domain/entities/Project';
@@ -67,7 +72,7 @@ export class GraphqlProjectRepository
     ghToken: string = process.env.GH_TOKEN || 'dummy',
     projectCache?: Pick<
       LocalStorageCacheRepository,
-      'getLatest' | 'set' | 'getSingle' | 'setSingle' | 'withLock'
+      'getLatest' | 'set' | keyof ProjectIssuesCacheDependencies
     >,
   ) {
     super(localStorageRepository, ghToken);
@@ -293,6 +298,8 @@ export class GraphqlProjectRepository
         variables: graphqlQuery.variables,
       });
     } catch (error) {
+      if (!isRateLimitWaitAllowed() && isGitHubRateLimitError(error))
+        throw error;
       this.fetchProjectIdFailedAt.set(cacheKey, Date.now());
       throw new Error(
         `fetchProjectId network error for ${login}/${projectNumber}: ${String(error)}`,
@@ -512,7 +519,10 @@ export class GraphqlProjectRepository
     try {
       return await this.restProjectRepository.listFieldNames(location);
     } catch (error) {
-      if (!isHttpStatusResponse(error, 403)) {
+      if (
+        !isHttpStatusResponse(error, 403) ||
+        (!isRateLimitWaitAllowed() && isGitHubRateLimitError(error))
+      ) {
         throw error;
       }
       console.warn(

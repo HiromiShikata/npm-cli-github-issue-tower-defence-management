@@ -83,6 +83,7 @@ const run = (args: {
     taskRepository,
     processedStateRepository,
     threadIdOfRfcMessageId: jest.fn(async () => null),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
     ...(args.withThreadAnswers === false ? {} : { threadAnswerRepository }),
   });
   return useCase

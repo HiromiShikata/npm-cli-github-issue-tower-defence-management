@@ -258,7 +258,6 @@ const NOTIFICATION_PLATFORM_DOMAINS: readonly string[] = [
   'facebook.com',
   'x.com',
   'notion.so',
-  'smarusu.com',
 ];
 
 const isSameOrSubdomainOf = (domain: string, parent: string): boolean =>
@@ -287,12 +286,13 @@ export const isOwnDomainSenderOf = (
 
 export const isNotificationPlatformSenderOf = (
   message: InboundMessage,
+  configuredPlatformDomains: readonly string[] = [],
 ): boolean => {
   const domain = domainOfAddress(message.senderAddress);
   return (
     domain !== null &&
-    NOTIFICATION_PLATFORM_DOMAINS.some((platform) =>
-      isSameOrSubdomainOf(domain, platform),
+    [...NOTIFICATION_PLATFORM_DOMAINS, ...configuredPlatformDomains].some(
+      (platform) => isSameOrSubdomainOf(domain, platform),
     )
   );
 };
@@ -300,13 +300,14 @@ export const isNotificationPlatformSenderOf = (
 export const counterpartyDomainSearchTermOf = (
   message: InboundMessage,
   ownDomains: readonly string[] = [],
+  configuredPlatformDomains: readonly string[] = [],
 ): string | null => {
   if (message.channel !== 'gmail') return null;
   const domain = domainOfAddress(message.senderAddress);
   if (domain === null || FREE_MAIL_DOMAINS.has(domain)) return null;
   if (
-    NOTIFICATION_PLATFORM_DOMAINS.some((platform) =>
-      isSameOrSubdomainOf(domain, platform),
+    [...NOTIFICATION_PLATFORM_DOMAINS, ...configuredPlatformDomains].some(
+      (platform) => isSameOrSubdomainOf(domain, platform),
     )
   )
     return null;

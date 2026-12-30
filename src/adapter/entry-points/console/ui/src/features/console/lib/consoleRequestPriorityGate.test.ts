@@ -379,6 +379,202 @@ describe('foreground priority window', () => {
   });
 });
 
+describe('foreground write priority window', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it.each([
+    {
+      label: 'resolves with its value',
+      settle: (resolve: (value: string) => void) => resolve('result'),
+      assert: (task: Promise<string>) => expect(task).resolves.toBe('result'),
+    },
+    {
+      label: 'rejects with its error',
+      settle: (
+        _resolve: (value: string) => void,
+        reject: (error: Error) => void,
+      ) => reject(new Error('write failed')),
+      assert: (task: Promise<string>) =>
+        expect(task).rejects.toThrow('write failed'),
+    },
+  ])(
+    'returns and settles the write task when it $label',
+    async ({ settle, assert }) => {
+      let resolveTask!: (value: string) => void;
+      let rejectTask!: (error: Error) => void;
+      const task = createConsoleRequestPriorityGate({
+        backgroundLimit: 1,
+      }).runForegroundWrite(
+        () =>
+          new Promise<string>((resolve, reject) => {
+            resolveTask = resolve;
+            rejectTask = reject;
+          }),
+      );
+
+      settle(resolveTask, rejectTask);
+      await assert(task);
+    },
+  );
+
+  it('starts write priority without blocking visible work', async () => {
+    const gate = createConsoleRequestPriorityGate({
+      backgroundLimit: 1,
+      imageBackgroundLimit: 1,
+    });
+    const foregroundStart = jest.fn();
+    const backgroundMayStart = jest.fn();
+    gate.onForegroundStart(foregroundStart);
+    gate.onBackgroundMayStart(backgroundMayStart);
+    let finishWrite!: () => void;
+    const write = gate.runForegroundWrite(
+      () =>
+        new Promise<void>((resolve) => {
+          finishWrite = resolve;
+        }),
+    );
+
+    expect(foregroundStart).toHaveBeenCalledTimes(1);
+    expect(gate.tryStartBackground('speculative', 'detail')).toBeNull();
+    expect(gate.tryStartBackground('speculative', 'image')).toBeNull();
+    expect(gate.tryStartBackground('visible')).not.toBeNull();
+    expect(gate.isForegroundPending()).toBe(false);
+
+    finishWrite();
+    await write;
+    expect(backgroundMayStart).toHaveBeenCalledTimes(1);
+    const release = gate.tryStartBackground('speculative', 'detail');
+    expect(release).not.toBeNull();
+    release?.();
+  });
+
+  it('releases speculative work after the write priority window expires', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const backgroundMayStart = jest.fn();
+    gate.onBackgroundMayStart(backgroundMayStart);
+    let finishWrite!: () => void;
+    const write = gate.runForegroundWrite(
+      () =>
+        new Promise<void>((resolve) => {
+          finishWrite = resolve;
+        }),
+    );
+
+    jest.advanceTimersByTime(CONSOLE_FOREGROUND_PRIORITY_MS - 1);
+    expect(gate.tryStartBackground('speculative', 'detail')).toBeNull();
+    jest.advanceTimersByTime(1);
+
+    expect(backgroundMayStart).toHaveBeenCalledTimes(1);
+    const release = gate.tryStartBackground('speculative', 'detail');
+    expect(release).not.toBeNull();
+    release?.();
+    finishWrite();
+    await write;
+  });
+
+  it('keeps speculative work blocked until the last write settles', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    let finishFirstWrite!: () => void;
+    let finishSecondWrite!: () => void;
+    const firstWrite = gate.runForegroundWrite(
+      () =>
+        new Promise<void>((resolve) => {
+          finishFirstWrite = resolve;
+        }),
+    );
+    const secondWrite = gate.runForegroundWrite(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSecondWrite = resolve;
+        }),
+    );
+
+    finishFirstWrite();
+    await firstWrite;
+    expect(gate.tryStartBackground('speculative', 'detail')).toBeNull();
+    finishSecondWrite();
+    await secondWrite;
+    const release = gate.tryStartBackground('speculative', 'detail');
+    expect(release).not.toBeNull();
+    release?.();
+  });
+
+  it('reports pending writes and notifies write listeners at every write start', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const starts = jest.fn();
+    const events: string[] = [];
+    gate.onWriteStart(() => events.push('start'));
+    const unsubscribe = gate.onWriteStart(starts);
+    const releaseMedia = gate.beginForegroundMedia();
+    let finishWrite!: () => void;
+    const write = gate.runForegroundWrite(
+      () =>
+        new Promise<void>((resolve) => {
+          events.push('task');
+          finishWrite = resolve;
+        }),
+    );
+
+    expect(events).toEqual(['start', 'task']);
+    expect(starts).toHaveBeenCalledTimes(1);
+    expect(gate.isWritePending()).toBe(true);
+    const secondWrite = gate.runForegroundWrite(async () => undefined);
+    expect(starts).toHaveBeenCalledTimes(2);
+    await secondWrite;
+    expect(gate.isWritePending()).toBe(true);
+
+    unsubscribe();
+    finishWrite();
+    await write;
+    releaseMedia();
+    expect(gate.isWritePending()).toBe(false);
+  });
+
+  it('notifies write-idle listeners when the last write settles or expires', async () => {
+    jest.useFakeTimers();
+    try {
+      const gate = createConsoleRequestPriorityGate({
+        backgroundLimit: 1,
+        foregroundPriorityMs: 10,
+      });
+      const idle = jest.fn();
+      gate.onWriteIdle(idle);
+      let finishWrite!: () => void;
+      const write = gate.runForegroundWrite(
+        () =>
+          new Promise<void>((resolve) => {
+            finishWrite = resolve;
+          }),
+      );
+      jest.advanceTimersByTime(10);
+      expect(idle).toHaveBeenCalledTimes(1);
+      expect(gate.isWritePending()).toBe(false);
+      finishWrite();
+      await write;
+      expect(idle).toHaveBeenCalledTimes(1);
+
+      let finishSecondWrite!: () => void;
+      const secondWrite = gate.runForegroundWrite(
+        () =>
+          new Promise<void>((resolve) => {
+            finishSecondWrite = resolve;
+          }),
+      );
+      finishSecondWrite();
+      await secondWrite;
+      expect(idle).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
 describe('console request priority gate lane limits', () => {
   describe('image lane limit', () => {
     it.each([

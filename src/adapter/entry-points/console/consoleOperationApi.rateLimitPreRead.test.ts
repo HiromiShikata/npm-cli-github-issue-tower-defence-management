@@ -549,7 +549,7 @@ describe('console writes with both pre-read repositories rate limited', () => {
 });
 
 describe('console comment writes rate limited on the owner token', () => {
-  it('keeps the origin response shape while storing the comment in the queue', async () => {
+  it('acknowledges the comment while storing it in the queue', async () => {
     const repository = mock<IssueRepository>();
     repository.createCommentByUrl.mockRejectedValue(
       new GitHubRateLimitError(
@@ -579,11 +579,7 @@ describe('console comment writes rate limited on the owner token', () => {
     consoleErrorSpy.mockRestore();
     expect(response).toEqual({
       statusCode: 200,
-      body: {
-        ok: false,
-        error: 'HTTP 403 GitHub API rate limit exceeded',
-        rateLimitResetAt: '2026-12-20T01:00:00.000Z',
-      },
+      body: { ok: true, queued: true },
     });
     expect(queuedItems).toHaveLength(1);
   });

@@ -120,16 +120,26 @@ const cases: ReadonlyArray<readonly [string, (length: number) => string]> = [
   ],
 ];
 
-const minimumExtractionMilliseconds = (markdown: string): number => {
-  extractProxyableImageUrlsFromMarkdown(markdown);
-  let minimum = Number.POSITIVE_INFINITY;
-  for (let run = 0; run < TIMING_RUNS; run += 1) {
-    const startedAt = process.cpuUsage();
+const extractionMillisecondsPerCall = (
+  generate: (length: number) => string,
+  inputLengthCharacters: number,
+  inputCallCount: number,
+  firstUniqueInputIndex: number,
+): number => {
+  const markdownInputs = Array.from(
+    { length: inputCallCount },
+    (_value, callIndex) => {
+      return `${generate(inputLengthCharacters)}${' '.repeat(
+        firstUniqueInputIndex + callIndex,
+      )}`;
+    },
+  );
+  const startedAt = process.threadCpuUsage();
+  for (const markdown of markdownInputs) {
     extractProxyableImageUrlsFromMarkdown(markdown);
-    const elapsed = process.cpuUsage(startedAt);
-    minimum = Math.min(minimum, (elapsed.user + elapsed.system) / 1000);
   }
-  return minimum;
+  const elapsed = process.threadCpuUsage(startedAt);
+  return (elapsed.user + elapsed.system) / 1000 / inputCallCount;
 };
 
 describe('extractProxyableImageUrlsFromMarkdown performance', () => {
@@ -143,11 +153,36 @@ describe('extractProxyableImageUrlsFromMarkdown performance', () => {
   it.each(cases)(
     '%s grows linearly, not quadratically, with the input length',
     (_name, generate) => {
-      const smallMilliseconds = minimumExtractionMilliseconds(
-        generate(SMALL_LENGTH),
+      let uniqueInputIndex = 0;
+      extractionMillisecondsPerCall(
+        generate,
+        SMALL_LENGTH,
+        1,
+        uniqueInputIndex,
       );
-      const largeMilliseconds = minimumExtractionMilliseconds(
-        generate(LARGE_LENGTH),
+      uniqueInputIndex += 1;
+      const samples = Array.from({ length: TIMING_RUNS }, () => {
+        const smallMilliseconds = extractionMillisecondsPerCall(
+          generate,
+          SMALL_LENGTH,
+          LARGE_LENGTH / SMALL_LENGTH,
+          uniqueInputIndex,
+        );
+        uniqueInputIndex += LARGE_LENGTH / SMALL_LENGTH;
+        const largeMilliseconds = extractionMillisecondsPerCall(
+          generate,
+          LARGE_LENGTH,
+          1,
+          uniqueInputIndex,
+        );
+        uniqueInputIndex += 1;
+        return { smallMilliseconds, largeMilliseconds };
+      });
+      const smallMilliseconds = Math.min(
+        ...samples.map((sample) => sample.smallMilliseconds),
+      );
+      const largeMilliseconds = Math.min(
+        ...samples.map((sample) => sample.largeMilliseconds),
       );
       const growth =
         largeMilliseconds /

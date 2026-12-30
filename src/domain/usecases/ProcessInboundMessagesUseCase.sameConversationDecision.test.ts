@@ -94,6 +94,7 @@ const executeWith = async (input: {
     taskRepository: input.taskRepository,
     processedStateRepository: processedStateRepository(),
     threadIdOfRfcMessageId: jest.fn(async () => null),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
   }).execute({
     project,
     triageModel: 'model',

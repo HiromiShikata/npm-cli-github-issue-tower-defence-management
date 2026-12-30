@@ -90,6 +90,7 @@ const executeWith = async (input: {
     taskRepository: input.taskRepository,
     processedStateRepository: processedStateRepository(input.markProcessed),
     threadIdOfRfcMessageId: jest.fn(async () => null),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
   }).execute({
     project,
     triageModel: 'model',
@@ -1288,9 +1289,9 @@ describe('ProcessInboundMessagesUseCase same-event acceptance', () => {
       }),
       linkedTasks: [],
       candidateIssueUrl: null,
-      expectedCommentUrl: createdTaskUrl,
-      expectedIssueUrl: createdTaskUrl,
-      expectedCreateCount: 1,
+      expectedCommentUrl: null,
+      expectedIssueUrl: null,
+      expectedCreateCount: 0,
     },
   ];
 

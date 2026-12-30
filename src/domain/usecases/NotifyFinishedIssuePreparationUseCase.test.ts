@@ -6696,7 +6696,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
         status: 'Preparation',
         story: 'regular / some story',
       });
-      mockIssueRepository.get.mockResolvedValueOnce(issueBeforeReopen);
+      mockIssueRepository.get.mockResolvedValue(issueBeforeReopen);
       mockIssueRepository.getLatestReopenedEventAt.mockResolvedValueOnce(null);
 
       await useCase.run(runParams);
@@ -6720,7 +6720,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
         status: 'Preparation',
         story: 'regular / some story',
       });
-      mockIssueRepository.get.mockResolvedValueOnce(issueAfterReopen);
+      mockIssueRepository.get.mockResolvedValue(issueAfterReopen);
       mockIssueRepository.getLatestReopenedEventAt.mockResolvedValueOnce(
         new Date('2026-01-01T12:00:00Z'),
       );

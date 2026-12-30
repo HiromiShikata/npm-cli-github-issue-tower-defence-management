@@ -1,4 +1,6 @@
 import { isRecord } from '../../domain/usecases/isRecord';
+import type { StatusChangeNotifier } from '../../domain/usecases/adapter-interfaces/StatusChangeNotifier';
+import { noStatusChangeNotifier } from './HttpConsoleStatusChangeNotifier';
 import {
   ClosingPullRequest,
   ClosingPullRequestState,
@@ -214,6 +216,7 @@ export class GithubStoryGateIssueRepository implements StoryGateIssueRepository 
     private readonly waitForMilliseconds: (
       milliseconds: number,
     ) => Promise<void> = defaultWaitForMilliseconds,
+    private readonly statusChangeNotifier: StatusChangeNotifier = noStatusChangeNotifier,
   ) {}
 
   private tokenOf = (issueUrl: string): string =>
@@ -413,6 +416,9 @@ export class GithubStoryGateIssueRepository implements StoryGateIssueRepository 
       },
       this.tokenForUpdate(update),
     );
+    if (update.isStatusField === true && update.issueUrl !== undefined) {
+      await this.statusChangeNotifier.notifyStatusChanged(update.issueUrl);
+    }
   };
 
   private graphql = async (

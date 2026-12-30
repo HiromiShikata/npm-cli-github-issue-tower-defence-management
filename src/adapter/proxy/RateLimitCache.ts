@@ -73,6 +73,27 @@ const readPayload = (filePath: string): Record<string, unknown> => {
   }
 };
 
+const writeJsonFileAtomically = (
+  filePath: string,
+  payload: Record<string, unknown>,
+): void => {
+  const temporaryPath = `${filePath}.${process.pid}.tmp`;
+  try {
+    fs.writeFileSync(temporaryPath, JSON.stringify(payload));
+    fs.renameSync(temporaryPath, filePath);
+  } catch (error) {
+    try {
+      fs.unlinkSync(temporaryPath);
+    } catch (cleanupError) {
+      console.error(
+        `Failed to remove temporary file ${temporaryPath} after atomic write failure:`,
+        cleanupError,
+      );
+    }
+    throw error;
+  }
+};
+
 const readModelWeeklyLimits = (
   payload: Record<string, unknown>,
 ): Record<string, ModelWeeklyLimit> => {
@@ -150,10 +171,10 @@ export const writeRateLimit = (
       const existing = readPayload(filePath);
       const authFailureBlockedUntilEpoch =
         Date.now() / 1000 + AUTH_FAILURE_COOLDOWN_SECONDS;
-      fs.writeFileSync(
-        filePath,
-        JSON.stringify({ ...existing, authFailureBlockedUntilEpoch }),
-      );
+      writeJsonFileAtomically(filePath, {
+        ...existing,
+        authFailureBlockedUntilEpoch,
+      });
       return;
     }
     if (statusCode !== 429) {
@@ -176,7 +197,7 @@ export const writeRateLimit = (
       ...existing,
       blockedUntilEpoch,
     };
-    fs.writeFileSync(filePath, JSON.stringify(payload));
+    writeJsonFileAtomically(filePath, payload);
     return;
   }
   if (!fs.existsSync(dir)) {
@@ -193,7 +214,7 @@ export const writeRateLimit = (
     headers: rateLimitHeaders,
     modelWeeklyLimits: readModelWeeklyLimits(existing),
   };
-  fs.writeFileSync(filePath, JSON.stringify(payload));
+  writeJsonFileAtomically(filePath, payload);
 };
 
 export const writeFiveHourRejection = (
@@ -205,17 +226,16 @@ export const writeFiveHourRejection = (
   const filePath = cachePathForToken(token, baseDir);
   const existing = readPayload(filePath);
   const existingReset = existing.fiveHourRejectedUntilEpoch;
-  fs.writeFileSync(
-    filePath,
-    JSON.stringify({
-      ...existing,
-      fiveHourRejectedUntilEpoch: Math.max(
-        typeof existingReset === 'number' ? existingReset : 0,
-        resetsAt,
-      ),
-    }),
-  );
+  writeJsonFileAtomically(filePath, {
+    ...existing,
+    fiveHourRejectedUntilEpoch: Math.max(
+      typeof existingReset === 'number' ? existingReset : 0,
+      resetsAt,
+    ),
+  });
 };
+
+const SEVEN_DAY_LIMIT_TYPE = 'seven_day';
 
 export const writeModelRateLimit = (
   token: string,
@@ -229,15 +249,47 @@ export const writeModelRateLimit = (
   }
   const filePath = path.join(dir, `${hashToken(token)}.json`);
   const existing = readPayload(filePath);
-  const merged = {
-    ...readModelWeeklyLimits(existing),
+  const storedLimits = readModelWeeklyLimits(existing);
+  const storedSevenDay = storedLimits[SEVEN_DAY_LIMIT_TYPE];
+  const merged: Record<string, ModelWeeklyLimit> = {
+    ...storedLimits,
     ...limits,
   };
+  if (
+    storedSevenDay?.rejected === true &&
+    limits[SEVEN_DAY_LIMIT_TYPE]?.rejected !== true
+  ) {
+    merged[SEVEN_DAY_LIMIT_TYPE] = storedSevenDay;
+  }
   const payload = {
     ...existing,
     modelWeeklyLimits: merged,
   };
-  fs.writeFileSync(filePath, JSON.stringify(payload));
+  writeJsonFileAtomically(filePath, payload);
+};
+
+export const writeSevenDayRejection = (
+  token: string,
+  resetsAt: number,
+  baseDir: string = cacheDir(),
+): void => {
+  if (!fs.existsSync(baseDir)) fs.mkdirSync(baseDir, { recursive: true });
+  const filePath = cachePathForToken(token, baseDir);
+  const existing = readPayload(filePath);
+  const limits = readModelWeeklyLimits(existing);
+  const existingSevenDay = limits[SEVEN_DAY_LIMIT_TYPE];
+  const existingResetsAt =
+    existingSevenDay?.rejected === true ? existingSevenDay.resetsAt : 0;
+  writeJsonFileAtomically(filePath, {
+    ...existing,
+    modelWeeklyLimits: {
+      ...limits,
+      [SEVEN_DAY_LIMIT_TYPE]: {
+        rejected: true,
+        resetsAt: Math.max(existingResetsAt, resetsAt),
+      },
+    },
+  });
 };
 
 export const isFableModel = (modelName: string | null): boolean =>
@@ -299,7 +351,7 @@ export const writeSubscriptionDisabled = (
     ...existing,
     subscriptionDisabledEpoch: Date.now() / 1000,
   };
-  fs.writeFileSync(filePath, JSON.stringify(payload));
+  writeJsonFileAtomically(filePath, payload);
 };
 
 export const parseModelRateLimitsFromBody = (
@@ -432,3 +484,15 @@ export const isFiveHourRejectionActive = (
     snapshot.fiveHourRejectedUntilEpoch ?? 0,
     snapshot.fiveHourRejected ? snapshot.fiveHourReset : 0,
   ) > nowEpochSeconds;
+
+export const isSevenDayModelRejectionActive = (
+  snapshot: { modelWeeklyLimits: Record<string, ModelWeeklyLimit | undefined> },
+  nowEpochSeconds: number,
+): boolean => {
+  const sevenDay = snapshot.modelWeeklyLimits[SEVEN_DAY_LIMIT_TYPE];
+  return (
+    sevenDay !== undefined &&
+    sevenDay.rejected === true &&
+    nowEpochSeconds <= sevenDay.resetsAt
+  );
+};

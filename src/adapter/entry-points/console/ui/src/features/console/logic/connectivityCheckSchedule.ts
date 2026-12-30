@@ -14,6 +14,8 @@ const CONNECTIVITY_CHECK_BACKOFF_MS: ReadonlyArray<number> = [
 
 export const CONNECTIVITY_RECHECK_AFTER_BROWSER_ONLINE_MS = 3_000;
 
+export const CONNECTIVITY_RECHECK_WITH_UNSENT_ACTIONS_MAX_MS = 30_000;
+
 export const CONNECTIVITY_BROWSER_ONLINE_SETTLE_MS = 60_000;
 
 export const connectivityCheckDelayMs = (
@@ -35,10 +37,17 @@ export const connectivityCheckDelayMs = (
 export const connectivityRecheckDelayMs = ({
   consecutiveFailedChecks,
   msSinceBrowserOnline,
+  hasUnsentActions,
 }: {
   consecutiveFailedChecks: number;
   msSinceBrowserOnline: number;
-}): number =>
-  msSinceBrowserOnline < CONNECTIVITY_BROWSER_ONLINE_SETTLE_MS
-    ? CONNECTIVITY_RECHECK_AFTER_BROWSER_ONLINE_MS
-    : connectivityCheckDelayMs(consecutiveFailedChecks);
+  hasUnsentActions: boolean;
+}): number => {
+  const existingValue =
+    msSinceBrowserOnline < CONNECTIVITY_BROWSER_ONLINE_SETTLE_MS
+      ? CONNECTIVITY_RECHECK_AFTER_BROWSER_ONLINE_MS
+      : connectivityCheckDelayMs(consecutiveFailedChecks);
+  return hasUnsentActions
+    ? Math.min(existingValue, CONNECTIVITY_RECHECK_WITH_UNSENT_ACTIONS_MAX_MS)
+    : existingValue;
+};

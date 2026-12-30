@@ -1,4 +1,6 @@
 import YAML from 'yaml';
+import { normalizeAllowedIssueAuthors } from './normalizeAllowedIssueAuthors';
+import { createConsoleStatusChangeNotifier } from '../../repositories/HttpConsoleStatusChangeNotifier';
 import {
   queryToAddProjectExcludedAuthorsParse,
   queryToAddProjectExcludedRepositoriesParse,
@@ -116,6 +118,7 @@ import { ClosedStoryIssueReopenUseCase } from '../../../domain/usecases/ClosedSt
 import { ConflictedIssueRevertUseCase } from '../../../domain/usecases/ConflictedIssueRevertUseCase';
 import { OwnerRepliedIssueRevertUseCase } from '../../../domain/usecases/OwnerRepliedIssueRevertUseCase';
 import { IssueAgentCommentWakeUseCase } from '../../../domain/usecases/IssueAgentCommentWakeUseCase';
+import { FileSystemAgentCommentWakeLogRepository } from '../../repositories/FileSystemAgentCommentWakeLogRepository';
 import { ClosedAwaitingOwnerIssueRevertUseCase } from '../../../domain/usecases/ClosedAwaitingOwnerIssueRevertUseCase';
 import { KyHttpRepository } from '../../repositories/KyHttpRepository';
 import { FileSystemKevReportWatermarkRepository } from '../../repositories/FileSystemKevReportWatermarkRepository';
@@ -130,6 +133,7 @@ import {
   clearWorkerHostCredentialAlert,
   writeWorkerHostCredentialAlert,
 } from './workerHostCredentialAlertFile';
+import { FileSystemConsoleTabsRepository } from './FileSystemConsoleTabsRepository';
 
 export class ScheduledEventHandlerInputValidationError extends Error {
   constructor(message: string) {
@@ -455,21 +459,6 @@ export class HandleScheduledEventUseCaseHandler {
       return match ? match[1] : null;
     })();
 
-    const normalizeAllowedIssueAuthors = (
-      value: string | string[] | null | undefined,
-    ): string[] | null => {
-      if (value === null || value === undefined) {
-        return null;
-      }
-      if (Array.isArray(value)) {
-        return value;
-      }
-      return value
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-    };
-
     const mergedInput = {
       ...input,
       queryToAddProjectExcludedRepositories,
@@ -603,6 +592,10 @@ export class HandleScheduledEventUseCaseHandler {
       ...githubRepositoryParams,
       undefined,
       readTokenSource,
+      createConsoleStatusChangeNotifier({
+        inTmuxConsoleBaseUrl: mergedInput.inTmuxConsoleBaseUrl,
+        inTmuxConsoleToken: mergedInput.inTmuxConsoleToken,
+      }),
     );
     const browserGitHubProjectRepository = new BrowserGitHubProjectRepository(
       process.env.GITHUB_USERNAME,
@@ -695,12 +688,20 @@ export class HandleScheduledEventUseCaseHandler {
     const updateRateLimitCacheUseCase = mergedInput.startPreparation
       ? new UpdateRateLimitCacheUseCase(proxyRateLimitCacheRepository)
       : null;
+    const revertConsoleDataOutputDir = mergedInput.consoleDataOutputDir ?? null;
     const revertOrphanedPreparationUseCase =
       new RevertOrphanedPreparationUseCase(
         projectRepository,
         issueRepository,
         issueCommentRepository,
         nodeLocalCommandRunner,
+        undefined,
+        revertConsoleDataOutputDir !== null
+          ? new FileSystemConsoleTabsRepository(
+              revertConsoleDataOutputDir,
+              mergedInput.projectName,
+            )
+          : null,
       );
     const nonPreparationWorkerScopeStopUseCase =
       new NonPreparationWorkerScopeStopUseCase(
@@ -719,6 +720,7 @@ export class HandleScheduledEventUseCaseHandler {
     const issueAgentCommentWakeUseCase = new IssueAgentCommentWakeUseCase({
       issueRepository,
       issueCommentRepository,
+      wakeLog: new FileSystemAgentCommentWakeLogRepository(),
     });
     const closedAwaitingOwnerIssueRevertUseCase =
       new ClosedAwaitingOwnerIssueRevertUseCase(

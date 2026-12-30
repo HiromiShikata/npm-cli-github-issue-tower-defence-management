@@ -1725,3 +1725,74 @@ describe('LiveSessionOauthTokenSelectUseCase previous dispatch preference', () =
     },
   );
 });
+
+describe('LiveSessionOauthTokenSelectUseCase seven-day rejection', () => {
+  const useCase = new LiveSessionOauthTokenSelectUseCase();
+
+  const candidateWithSevenDayRejection = (
+    name: string,
+    sevenDayRejected: boolean | undefined,
+    sevenDayReset: number,
+  ): OauthTokenCandidate => ({
+    ...candidate(name, snapshot({ sevenDayReset })),
+    ...(sevenDayRejected === undefined ? {} : { sevenDayRejected }),
+  });
+
+  it.each([
+    {
+      description:
+        'does not select a seven-day rejected token while another eligible token exists',
+      rejectedFlag: true,
+      expectedName: 'available',
+    },
+    {
+      description:
+        'selects the token again once its seven-day rejection is cleared',
+      rejectedFlag: false,
+      expectedName: 'soonest',
+    },
+  ])('$description', ({ rejectedFlag, expectedName }) => {
+    const result = useCase.run(
+      [
+        candidateWithSevenDayRejection('soonest', rejectedFlag, NOW + 2 * DAY),
+        candidate('available', snapshot({ sevenDayReset: NOW + 6 * DAY })),
+      ],
+      [],
+      NOW,
+      SETTINGS,
+    );
+
+    expect(result.selected?.name).toBe(expectedName);
+  });
+
+  it('does not select a seven-day rejected token on the fallback path', () => {
+    const result = useCase.run(
+      [
+        candidateWithSevenDayRejection('rejected', true, NOW + 2 * DAY),
+        {
+          ...candidate('blocked', snapshot({})),
+          blockedUntilEpoch: NOW + 60,
+        },
+      ],
+      [],
+      NOW,
+      SETTINGS,
+    );
+
+    expect(result.selected?.name).toBe('blocked');
+  });
+
+  it('selects nothing when every token is seven-day rejected', () => {
+    const result = useCase.run(
+      [
+        candidateWithSevenDayRejection('first', true, NOW + 2 * DAY),
+        candidateWithSevenDayRejection('second', true, NOW + 6 * DAY),
+      ],
+      [],
+      NOW,
+      SETTINGS,
+    );
+
+    expect(result.selected).toBeNull();
+  });
+});

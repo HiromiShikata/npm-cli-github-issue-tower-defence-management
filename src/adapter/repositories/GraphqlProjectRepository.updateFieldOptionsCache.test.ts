@@ -26,6 +26,7 @@ jest.mock('./ProjectIssuesCacheRepository', () => ({
 
 import { GraphqlProjectRepository } from './GraphqlProjectRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
+import { withInMemoryPendingPatches } from './projectIssuesCacheTestHelper';
 import {
   FieldOption,
   Project,
@@ -130,9 +131,11 @@ const createRepository = (): GraphqlProjectRepository =>
   new GraphqlProjectRepository(new LocalStorageRepository(), 'dummy-token', {
     getLatest: jest.fn(),
     set: jest.fn(),
-    getSingle: jest.fn(),
-    setSingle: jest.fn(),
-    withLock: jest.fn(),
+    ...withInMemoryPendingPatches({
+      getSingle: jest.fn(),
+      setSingle: jest.fn(),
+      withLock: jest.fn(),
+    }),
   });
 
 describe('GraphqlProjectRepository option list issues cache updates', () => {
