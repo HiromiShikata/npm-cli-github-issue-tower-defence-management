@@ -33,6 +33,7 @@ type FetchCall = { url: string; resolve?: () => void };
 
 const serveLists = (calls: FetchCall[], responder: (url: string) => unknown) =>
   jest.fn(async (url: string) => {
+    if (url.includes('/lists/stream')) return { ok: false, status: 404 };
     calls.push({ url });
     const body = responder(url);
     return { ok: true, status: 200, json: async () => body };
@@ -311,6 +312,7 @@ describe('useConsoleTabData device copy and delta sync', () => {
     const calls: FetchCall[] = [];
     let release: (() => void) | null = null;
     global.fetch = jest.fn(async (url: string) => {
+      if (url.includes('/lists/stream')) return { ok: false, status: 404 };
       calls.push({ url });
       if (url.includes('/lists')) {
         await new Promise<void>((resolve) => {
