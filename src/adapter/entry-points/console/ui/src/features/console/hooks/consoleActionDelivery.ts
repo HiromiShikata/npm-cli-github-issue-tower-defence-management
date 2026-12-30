@@ -593,8 +593,8 @@ const recordConsoleActionSend = (id: string): Promise<void> | undefined => {
   const action = persistedActions.find((entry) => entry.id === id);
   if (
     action === undefined ||
-    !CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath) &&
-    action.apiPath !== '/api/issuebody'
+    (!CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath) &&
+      action.apiPath !== '/api/issuebody')
   )
     return undefined;
   return updateUnansweredSendCount(action, unansweredSendCountOf(action) + 1);
@@ -1478,7 +1478,10 @@ const deliverUntilAnsweredOrOffline = async (
           });
         }
         observedFlushVersion = explicitFlushVersion;
-        if (controller !== null && deliveryControllers.get(action.id) === controller)
+        if (
+          controller !== null &&
+          deliveryControllers.get(action.id) === controller
+        )
           deliveryControllers.delete(action.id);
         if (waitSignal?.aborted) return undefined;
         sendNeeded = false;

@@ -249,8 +249,12 @@ describe('useConsoleActionQueue action state recovery', () => {
     await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + 20 * SECOND_MS, 100);
 
     expect(actionStatusRequests).toEqual([ACTION_ID, ACTION_ID, ACTION_ID]);
-    expect(actionStatusRequestTimes[1] - actionStatusRequestTimes[0]).toBe(SECOND_MS);
-    expect(actionStatusRequestTimes[2] - actionStatusRequestTimes[1]).toBe(SECOND_MS);
+    expect(actionStatusRequestTimes[1] - actionStatusRequestTimes[0]).toBe(
+      SECOND_MS,
+    );
+    expect(actionStatusRequestTimes[2] - actionStatusRequestTimes[1]).toBe(
+      SECOND_MS,
+    );
     expect(submitSends.map((send) => send.actionId)).toEqual([ACTION_ID]);
     expect(queue().consoleFailedSubmits.map((submit) => submit.id)).toEqual([
       ACTION_ID,

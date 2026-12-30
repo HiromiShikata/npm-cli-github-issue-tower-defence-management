@@ -107,7 +107,12 @@ const installFetch = (options: {
     }
     return Promise.reject(new Error(`unexpected request to ${url}`));
   }) as unknown as typeof fetch;
-  return { submitSends, actionStatusRequests, actionStatusRequestTimes, requestLog };
+  return {
+    submitSends,
+    actionStatusRequests,
+    actionStatusRequestTimes,
+    requestLog,
+  };
 };
 
 const resetOnFirstSendThenDeliver = (sendNumber: number): Promise<unknown> =>
@@ -207,7 +212,12 @@ describe('reachable connection cuts for action-ID paths', () => {
   });
 
   it('covers the /api/issuebody actionId path with a prompt status check and same-ID resend', async () => {
-    const { submitSends, actionStatusRequests, actionStatusRequestTimes, requestLog } = installFetch({
+    const {
+      submitSends,
+      actionStatusRequests,
+      actionStatusRequestTimes,
+      requestLog,
+    } = installFetch({
       probeAnswers: true,
       submitAnswer: resetOnFirstSendThenDeliver,
     });
@@ -218,8 +228,13 @@ describe('reachable connection cuts for action-ID paths', () => {
     await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + 20 * SECOND_MS, 100);
 
     expect(actionStatusRequests).toEqual([ACTION_ID]);
-    expect(actionStatusRequestTimes[0] - submitSends[0].sentAt).toBeLessThanOrEqual(SECOND_MS);
-    expect(submitSends.map((send) => send.actionId)).toEqual([ACTION_ID, ACTION_ID]);
+    expect(
+      actionStatusRequestTimes[0] - submitSends[0].sentAt,
+    ).toBeLessThanOrEqual(SECOND_MS);
+    expect(submitSends.map((send) => send.actionId)).toEqual([
+      ACTION_ID,
+      ACTION_ID,
+    ]);
     expect(requestLog).toEqual(['submit', 'actionstatus', 'submit']);
   });
 
@@ -231,10 +246,12 @@ describe('reachable connection cuts for action-ID paths', () => {
         let statusNumber = 0;
         return () => {
           statusNumber += 1;
-          return Promise.resolve(jsonResponse(200, {
-            ok: true,
-            state: statusNumber === 1 ? 'in_progress' : 'unknown',
-          }));
+          return Promise.resolve(
+            jsonResponse(200, {
+              ok: true,
+              state: statusNumber === 1 ? 'in_progress' : 'unknown',
+            }),
+          );
         };
       })(),
     });
@@ -244,13 +261,24 @@ describe('reachable connection cuts for action-ID paths', () => {
     await settle();
     await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + 120 * SECOND_MS, 100);
 
-    expect(submitSends.map((send) => send.actionId)).toEqual([ACTION_ID, ACTION_ID, ACTION_ID]);
-    expect(actionStatusRequests).toEqual([ACTION_ID, ACTION_ID, ACTION_ID, ACTION_ID]);
+    expect(submitSends.map((send) => send.actionId)).toEqual([
+      ACTION_ID,
+      ACTION_ID,
+      ACTION_ID,
+    ]);
+    expect(actionStatusRequests).toEqual([
+      ACTION_ID,
+      ACTION_ID,
+      ACTION_ID,
+      ACTION_ID,
+    ]);
     expect(queue().consoleFailedSubmits).toHaveLength(1);
-    expect(queue().consoleFailedSubmits[0].failedReason).toBe(CONNECTION_RESET_MESSAGE);
-    expect(queue().consoleFailedSubmits.map((submit) => submit.failedReason)).not.toContain(
-      "The server no longer has the accepted action result.",
+    expect(queue().consoleFailedSubmits[0].failedReason).toBe(
+      CONNECTION_RESET_MESSAGE,
     );
+    expect(
+      queue().consoleFailedSubmits.map((submit) => submit.failedReason),
+    ).not.toContain('The server no longer has the accepted action result.');
   });
 
   it('sends a queued action immediately while the server is reachable', async () => {
@@ -264,5 +292,4 @@ describe('reachable connection cuts for action-ID paths', () => {
 
     expect(submitSends).toHaveLength(1);
   });
-
 });
