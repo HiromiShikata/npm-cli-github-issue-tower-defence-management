@@ -1946,19 +1946,10 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
       throwIfGraphqlRateLimitError(result);
       return result;
     });
-    if (response.errors?.length || !response.data) {
-      const repository = response.data?.repository;
-      if (
-        response.errors?.length &&
-        response.errors.every((error) => error.type === 'NOT_FOUND') &&
-        (repository === null ||
-          (repository !== undefined &&
-            typeof repository === 'object' &&
-            repository.issue === null &&
-            repository.pullRequest === null))
-      ) {
-        return null;
-      }
+    const hasNotFoundErrors =
+      !!response.errors?.length &&
+      response.errors.every((error) => error.type === 'NOT_FOUND');
+    if (!response.data || (response.errors?.length && !hasNotFoundErrors)) {
       const errorMessages = response.errors
         ? response.errors.map((e) => e.message).join('; ')
         : 'no data field in response';
@@ -1977,8 +1968,12 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
     }
     if (
       typeof data.repository !== 'object' ||
-      !Object.prototype.hasOwnProperty.call(data.repository, 'issue') ||
-      !Object.prototype.hasOwnProperty.call(data.repository, 'pullRequest')
+      (!hasNotFoundErrors &&
+        (!Object.prototype.hasOwnProperty.call(data.repository, 'issue') ||
+          !Object.prototype.hasOwnProperty.call(
+            data.repository,
+            'pullRequest',
+          )))
     ) {
       throw new Error('GitHub GraphQL API returned an invalid item shape');
     }
