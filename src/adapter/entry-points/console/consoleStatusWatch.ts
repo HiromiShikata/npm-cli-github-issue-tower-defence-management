@@ -102,9 +102,15 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
   const running = new Set<string>();
   const failed = new Set<string>();
   const run = async (pjcode: string): Promise<void> => {
-    if (running.has(pjcode) || deps.rateLimitPause.isPaused(pjcode)) return;
-    running.add(pjcode);
+    if (running.has(pjcode)) return;
     const started = deps.now();
+    if (deps.rateLimitPause.isPaused(pjcode)) {
+      deps.log(
+        `status watch project=${pjcode} trigger=watch durationMs=${deps.now() - started} skipped requests=0 paused`,
+      );
+      return;
+    }
+    running.add(pjcode);
     let requests = 0;
     let failedRun = false;
     let silentRun = false;

@@ -63,7 +63,12 @@ export const createConsoleStatusChangeProcessor = (
           deps.log(`status change dropped: unconfigured url ${url}`);
           return true;
         }
-        if (deps.rateLimitPause.isPaused(pjcode)) return false;
+        if (deps.rateLimitPause.isPaused(pjcode)) {
+          deps.log(
+            `status change project=${pjcode} trigger=${trigger} durationMs=${deps.now() - started} skipped requests=0 paused`,
+          );
+          return false;
+        }
         let requests = 0;
         try {
           const issue = await deps.readIssue(pjcode, url, () => {
