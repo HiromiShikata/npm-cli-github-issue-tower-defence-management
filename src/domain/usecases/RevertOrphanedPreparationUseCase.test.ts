@@ -2448,7 +2448,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
     expect(mockIssueRepository.updateStatus.mock.calls[0][2]).toBe('4');
   });
 
-  it('should still advance closed orphaned issue to Awaiting Owner when getCommentsFromIssue fails with a GitHubRateLimitError', async () => {
+  it('should leave a closed orphaned issue unchanged when getCommentsFromIssue fails with a GitHubRateLimitError', async () => {
     const closedIssue = createMockIssue({
       url: 'https://github.com/user/repo/issues/10',
       status: 'Preparation',
@@ -2475,6 +2475,9 @@ describe('RevertOrphanedPreparationUseCase', () => {
         '2026-10-17T17:00:00Z',
       ),
     );
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
 
     await useCase.run({
       projectUrl: 'https://github.com/user/repo',
@@ -2483,11 +2486,13 @@ describe('RevertOrphanedPreparationUseCase', () => {
     });
 
     expect(mockIssueRepository.findRelatedOpenPRs.mock.calls).toHaveLength(0);
-    expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-    expect(mockIssueRepository.updateStatus.mock.calls[0][2]).toBe('4');
+    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+    expect(mockIssueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+    expect(consoleErrorSpy).toHaveBeenCalled();
   });
 
-  it('should still advance closed orphaned issue to Awaiting Owner when getCommentsFromIssue fails with an unrelated generic error', async () => {
+  it('should leave a closed orphaned issue unchanged when getCommentsFromIssue fails with an unrelated generic error', async () => {
     const closedIssue = createMockIssue({
       url: 'https://github.com/user/repo/issues/10',
       status: 'Preparation',
@@ -2511,6 +2516,9 @@ describe('RevertOrphanedPreparationUseCase', () => {
     mockIssueCommentRepository.getCommentsFromIssue.mockRejectedValue(
       new Error('Failed to fetch comments from GitHub REST API: 404 Not Found'),
     );
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
 
     await useCase.run({
       projectUrl: 'https://github.com/user/repo',
@@ -2519,8 +2527,68 @@ describe('RevertOrphanedPreparationUseCase', () => {
     });
 
     expect(mockIssueRepository.findRelatedOpenPRs.mock.calls).toHaveLength(0);
-    expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-    expect(mockIssueRepository.updateStatus.mock.calls[0][2]).toBe('4');
+    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+    expect(mockIssueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+    expect(consoleErrorSpy).toHaveBeenCalled();
+  });
+
+  it('should continue processing other orphaned issues and retry a closed issue after its comment read succeeds', async () => {
+    const failedClosedIssue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/10',
+      status: 'Preparation',
+      isClosed: true,
+    });
+    const otherClosedIssue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/11',
+      status: 'Preparation',
+      isClosed: true,
+    });
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [failedClosedIssue, otherClosedIssue],
+      cacheUsed: false,
+    });
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string) =>
+        program === 'ps'
+          ? { stdout: '', stderr: '', exitCode: 0 }
+          : {
+              stdout: '',
+              stderr: '',
+              exitCode: 1,
+            },
+    );
+    mockIssueCommentRepository.getCommentsFromIssue
+      .mockRejectedValueOnce(new Error('temporary comment read failure'))
+      .mockResolvedValue([]);
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const params = {
+      projectUrl: 'https://github.com/user/repo',
+      preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
+      thresholdForAutoReject: 3,
+    };
+
+    await useCase.run(params);
+
+    expect(mockIssueRepository.updateStatus).toHaveBeenCalledTimes(1);
+    expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+      mockProject,
+      expect.objectContaining({ url: otherClosedIssue.url }),
+      '4',
+    );
+    expect(consoleErrorSpy).toHaveBeenCalled();
+
+    await useCase.run(params);
+
+    expect(mockIssueRepository.updateStatus).toHaveBeenCalledTimes(2);
+    expect(mockIssueRepository.updateStatus).toHaveBeenLastCalledWith(
+      mockProject,
+      expect.objectContaining({ url: failedClosedIssue.url }),
+      '4',
+    );
   });
 
   it('should transition orphaned issue to Failed Preparation when rejection threshold is met', async () => {
@@ -4561,7 +4629,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
         commentReadError: buildGitHubCommentFetchHttpError(403),
       },
     ])(
-      'advances an already closed orphaned issue to Awaiting Owner without closing it when reading its comments fails with $failure (closed orphan comment read failure pin)',
+      'leaves an already closed orphaned issue unchanged when reading its comments fails with $failure (closed orphan comment read failure pin)',
       async ({ commentReadError }) => {
         jest.spyOn(console, 'error').mockImplementation(() => undefined);
         const closedOrphanIssueFields: Partial<Issue> = {
@@ -4607,7 +4675,8 @@ describe('RevertOrphanedPreparationUseCase', () => {
           allowedIssueAuthors: ['bot'],
         });
 
-        expect(statusIdsPassedToUpdateStatus()).toEqual(['4']);
+        expect(statusIdsPassedToUpdateStatus()).toEqual([]);
+        expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
         expect(mockIssueRepository.closeIssueByUrl).not.toHaveBeenCalled();
       },
     );
