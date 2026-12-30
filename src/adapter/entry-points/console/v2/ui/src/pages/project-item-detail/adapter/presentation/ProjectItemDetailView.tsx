@@ -388,7 +388,7 @@ export const ProjectItemDetailView = ({
             type="button"
             onClick={() => setDescriptionExpanded((value) => !value)}
           >
-            ▸ Description
+            {descriptionExpanded ? '▾ Description' : '▸ Description'}
           </button>
           {descriptionExpanded ? (
             <ProjectItemMarkdown

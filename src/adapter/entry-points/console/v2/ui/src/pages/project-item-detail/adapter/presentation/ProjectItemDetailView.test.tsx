@@ -291,11 +291,11 @@ describe('ProjectItemDetailView', () => {
   );
 
   it.each([
-    { commentCount: 0, expanded: true },
-    { commentCount: 1, expanded: false },
+    { commentCount: 0, expanded: true, arrow: '▾' },
+    { commentCount: 1, expanded: false, arrow: '▸' },
   ])(
-    'defaults Description based on whether comments exist',
-    ({ commentCount, expanded }) => {
+    'defaults Description based on whether comments exist, and its arrow shows the same state',
+    ({ commentCount, expanded, arrow }) => {
       const markup = renderToStaticMarkup(
         <ProjectItemDetailView
           screen={makeScreen({ commentCount })}
@@ -307,6 +307,7 @@ describe('ProjectItemDetailView', () => {
       );
 
       expect(markup).toContain(`aria-expanded="${expanded}"`);
+      expect(markup).toContain(`${arrow} Description`);
       expect(markup.includes('Description body')).toBe(expanded);
     },
   );
