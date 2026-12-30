@@ -11985,6 +11985,26 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(result?.isPassedAllCiJob).toBe(false);
     });
 
+    it('T7: rejects a pull-request item when branch rules are forbidden', async () => {
+      mockFetchRoutes({
+        slimPullRequest: () => buildSlimPullRequestResponse(),
+        branchRules: () =>
+          new Response(JSON.stringify({ message: 'Forbidden' }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        checkRuns: () => ({ total_count: 0, check_runs: [] }),
+        combinedStatus: () => ({ statuses: [] }),
+      });
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = await repository.getOpenPullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/31',
+      );
+
+      expect(result?.isPassedAllCiJob).toBe(false);
+    });
+
     it('returns cached check-run results without additional REST calls for the same commit SHA', async () => {
       const fetchSpy = mockFetchRoutes({
         slimPullRequest: () => buildSlimPullRequestResponse(),
