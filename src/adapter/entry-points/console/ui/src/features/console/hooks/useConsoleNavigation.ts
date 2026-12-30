@@ -6,6 +6,7 @@ import {
 } from '../lib/consoleStartUrlStorage';
 import { resolveDefaultActiveTab } from '../logic/tabAdvance';
 import { CONSOLE_TABS, type ConsoleTabName } from '../logic/types';
+import { isConsoleOwnerActedOnTab } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 
 const TAB_NAMES = new Set<string>(CONSOLE_TABS.map((tab) => tab.name));
 
@@ -141,6 +142,24 @@ export const useConsoleNavigation = (
           current.activeTab === requestedTab
             ? current
             : { ...current, activeTab: requestedTab },
+        );
+        return;
+      }
+      const firstNonEmptyOwnerActedTab = CONSOLE_TABS.find(
+        (tab) => isConsoleOwnerActedOnTab(tab.name) && counts[tab.name] > 0,
+      );
+      if (firstNonEmptyOwnerActedTab !== undefined) {
+        if (pjcodeRef.current !== null) {
+          window.history.replaceState(
+            {},
+            '',
+            `/projects/${pjcodeRef.current}/${firstNonEmptyOwnerActedTab.name}${window.location.search}`,
+          );
+        }
+        setState((current) =>
+          current.activeTab === firstNonEmptyOwnerActedTab.name
+            ? current
+            : { ...current, activeTab: firstNonEmptyOwnerActedTab.name },
         );
         return;
       }
