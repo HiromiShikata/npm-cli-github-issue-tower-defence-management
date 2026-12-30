@@ -15,9 +15,11 @@ import {
 } from './githubRateLimitRetry';
 import {
   consoleWriteAcceptedAt,
+  consoleWriteAttemptedAt,
   hasConsoleWriteJournal,
   recordConsoleWrite,
 } from './consoleOperationWriteJournal';
+import { confirmAcceptedConsoleCreate } from './rateLimitWriteConfirmation';
 import {
   currentExpectedStatusName,
   currentOwnerSeen as currentOwnerSeenContext,
@@ -424,7 +426,32 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
         typeof value !== 'function'
       )
         return value;
-      const write = (...args: unknown[]) => {
+      const write = async (...args: unknown[]) => {
+        const attemptedAt = consoleWriteAttemptedAt(property, args);
+        if (CREATE_METHODS.has(property) && attemptedAt !== undefined) {
+          const confirmationArgs =
+            property === 'createComment' && typeof args[0] === 'string'
+              ? [{ url: args[0] }, ...args.slice(1)]
+              : args;
+          const accepted = Boolean(await Reflect.apply(
+            confirmAcceptedConsoleCreate,
+            null,
+            [
+              {
+                id: '',
+                tokenKey: params.tokenKey,
+                args: confirmationArgs,
+                method: property,
+                enqueuedAt: attemptedAt,
+                attemptedAt,
+                rateLimitResetAt: null,
+                resendAttempts: 0,
+              },
+              () => target,
+            ],
+          ));
+          if (accepted) return undefined;
+        }
         const result: unknown = Reflect.apply(value, target, args);
         if (
           !methodNames.has(property) ||
@@ -509,7 +536,14 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
       };
       return (...args: unknown[]) =>
         hasConsoleWriteJournal()
-          ? recordConsoleWrite(property, args, () => write(...args))
+          ? recordConsoleWrite(
+              property,
+              args,
+              () => write(...args),
+              CREATE_METHODS.has(property)
+                ? params.now().toISOString()
+                : undefined,
+            )
           : write(...args);
     },
   });
