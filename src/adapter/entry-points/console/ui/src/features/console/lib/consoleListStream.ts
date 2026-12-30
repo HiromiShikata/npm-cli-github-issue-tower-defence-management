@@ -20,7 +20,6 @@ export const buildConsoleListStreamUrl = (
 export type ConsoleListStreamEvent =
   { kind: 'patch'; body: unknown } | { kind: 'resync' };
 
-/** Splits complete SSE blocks from the buffer; the trailing partial block stays in `rest`. */
 export const splitConsoleListStreamBlocks = (
   buffer: string,
 ): { blocks: string[]; rest: string } => {
@@ -54,7 +53,6 @@ export type ConsoleListStreamApplyOutcome =
   | { kind: 'ignored'; reason: 'duplicate' | 'older' }
   | { kind: 'resync' };
 
-/** Applies one patch frame through the same delta path the list endpoint uses. */
 export const applyConsoleListStreamPatch = (input: {
   pjcode: string;
   stored: ConsoleStoredLists | null;
@@ -110,11 +108,6 @@ const readConsoleListStreamEvents = async (
   }
 };
 
-/**
- * Keeps one stream open for a project. Each reconnect asks for the last applied
- * revision, so only later patches arrive. A 404 means the server has no stream
- * route: the caller keeps its existing refresh and nothing retries.
- */
 export const runConsoleListStream = async (
   input: ConsoleListStreamInput,
 ): Promise<void> => {
