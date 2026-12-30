@@ -978,7 +978,7 @@ describe('consolePressedOperationQueue', () => {
       },
     ]);
   });
-  it('retains a permanently failed write and lists it as failed after five attempts', async () => {
+  it('continues retrying a failed write after five attempts and removes it after success', async () => {
     const acceptedAt = new Date(now.getTime() - 60_000).toISOString();
     const writeId = 'permanently-failed-write';
     const issueUrl = 'https://github.com/example/repository/issues/1';
@@ -986,7 +986,10 @@ describe('consolePressedOperationQueue', () => {
     const target = {
       postComment: async (): Promise<unknown> => {
         attempts += 1;
-        throw new Error('permanent failure');
+        if (attempts <= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS + 1) {
+          throw new Error('temporary failure');
+        }
+        return undefined;
       },
     };
     writeQueue.append({
@@ -1014,12 +1017,6 @@ describe('consolePressedOperationQueue', () => {
     }
 
     expect(attempts).toBe(RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS);
-    expect(writeQueue.list()).toEqual([
-      expect.objectContaining({
-        id: writeId,
-        resendAttempts: RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
-      }),
-    ]);
     expect(
       listConsoleUnwrittenOperations({
         pressed: createFileRateLimitWriteQueue(
@@ -1037,8 +1034,35 @@ describe('consolePressedOperationQueue', () => {
         failed: true,
       },
     ]);
+
+    await resendConsoleQueuedWrites({
+      queue: writeQueue,
+      resolveTarget: () => target,
+      now: () => now,
+      log: () => undefined,
+    });
+    expect(attempts).toBe(RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS + 1);
+    expect(writeQueue.list()[0].resendAttempts).toBe(
+      RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS + 1,
+    );
+
+    const reloadedQueue = createFileRateLimitWriteQueue(
+      join(directory, 'writes.json'),
+    );
+    await resendConsoleQueuedWrites({
+      queue: reloadedQueue,
+      resolveTarget: () => target,
+      now: () => now,
+      log: () => undefined,
+    });
+
+    expect(attempts).toBe(RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS + 2);
+    expect(reloadedQueue.list()).toEqual([]);
+    expect(
+      createFileRateLimitWriteQueue(join(directory, 'writes.json')).list(),
+    ).toEqual([]);
   });
-  it('stops replaying a permanently failed reply and lists it as failed alongside a waiting reply', async () => {
+  it('retries a failed reply beyond five attempts and removes it after a reloaded queue succeeds', async () => {
     const queuePath = join(directory, 'pressed-operation-queue.json');
     const pressedQueue = createFileRateLimitWriteQueue(queuePath);
     const route = '/api/comment';
@@ -1046,6 +1070,7 @@ describe('consolePressedOperationQueue', () => {
     const reply = { issueUrl, text: 'Reply to deleted issue' };
     const replayResetAt = '2026-12-29T00:02:00.000Z';
     const log = jest.fn<void, [string]>();
+    let originalReplyAttempts = 0;
     const dispatch = jest.fn(
       async (
         _requestPath: string,
@@ -1055,9 +1080,14 @@ describe('consolePressedOperationQueue', () => {
         if (now.getTime() < Date.parse(replayResetAt)) {
           throw new GitHubRateLimitError('exhausted', replayResetAt);
         }
-        return body.issueUrl === issueUrl
-          ? { statusCode: 404, body: { ok: false } }
-          : { statusCode: 200, body: { ok: true } };
+        if (body.issueUrl === issueUrl) {
+          originalReplyAttempts += 1;
+          return originalReplyAttempts <=
+            RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS + 1
+            ? { statusCode: 404, body: { ok: false } }
+            : { statusCode: 200, body: { ok: true } };
+        }
+        return { statusCode: 200, body: { ok: true } };
       },
     );
     const createQueue = (queue: RateLimitWriteQueue) =>
@@ -1095,6 +1125,20 @@ describe('consolePressedOperationQueue', () => {
         ([line]) => /fail/i.test(line) && line.includes(entry.id),
       );
     const failuresAtLimit = failureLines();
+    expect(failuresAtLimit).toHaveLength(1);
+    expect(originalReplyAttempts).toBe(RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS);
+    expect(
+      listConsoleUnwrittenOperations({
+        pressed: pressedQueue,
+        writes: writeQueue,
+        running: [],
+        nowMs: now.getTime(),
+      }).find((item) => item.id === entry.id)?.failed,
+    ).toBe(true);
+    await queue.resend();
+    expect(originalReplyAttempts).toBe(
+      RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS + 1,
+    );
     limited = true;
     const laterReply = {
       issueUrl: 'https://github.com/example/repository/issues/2',
@@ -1102,7 +1146,6 @@ describe('consolePressedOperationQueue', () => {
     };
     await queue.run(route, laterReply);
     limited = false;
-    const attemptsAtLimit = dispatch.mock.calls.slice(0, -1);
     dispatch.mockClear();
     const reopened = createFileRateLimitWriteQueue(queuePath);
     const listUnwritten = () =>
@@ -1117,13 +1160,20 @@ describe('consolePressedOperationQueue', () => {
     const beforeResend = listUnwritten();
     await createQueue(reopened).resend();
 
-    expect(attemptsAtLimit).toHaveLength(RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS);
-    expect(dispatch.mock.calls).toEqual([[route, laterReply]]);
+    expect(originalReplyAttempts).toBe(
+      RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS + 2,
+    );
+    expect(
+      dispatch.mock.calls.filter(([, body]) => body.issueUrl === issueUrl),
+    ).toHaveLength(1);
+    expect(
+      dispatch.mock.calls.filter(
+        ([, body]) => body.issueUrl === laterReply.issueUrl,
+      ),
+    ).toHaveLength(1);
     expect(failuresAtLimit).toEqual([[expect.stringContaining(route)]]);
-    expect(failureLines()).toEqual(failuresAtLimit);
-    expect(JSON.parse(readFileSync(queuePath, 'utf8'))).toEqual([
-      expect.objectContaining({ id: entry.id, args: entry.args }),
-    ]);
+    expect(failureLines()).toHaveLength(2);
+    expect(JSON.parse(readFileSync(queuePath, 'utf8'))).toEqual([]);
     expect(beforeResend).toHaveLength(2);
     expect(beforeResend).toEqual(
       expect.arrayContaining([
@@ -1141,5 +1191,6 @@ describe('consolePressedOperationQueue', () => {
         },
       ]),
     );
+    expect(reopened.list()).toEqual([]);
   });
 });
