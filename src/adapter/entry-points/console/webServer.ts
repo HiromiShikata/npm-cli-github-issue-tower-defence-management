@@ -2335,25 +2335,25 @@ const handleOperationApi = async (
       const reserved =
         acceptedId !== null && reserveConsoleOperation(context, acceptedId);
       if (!reserved) {
-      const current = await handleActionStatus(context, {
-        actionId: body.actionId,
-      });
-      if (actionStateOf(current.body) === 'in_progress') {
-        return {
-          statusCode: 200,
-          body: { ok: true, state: 'in_progress', actionId: body.actionId },
-        };
-      }
-      if (
-        actionStateOf(current.body) === 'completed' &&
-        isRecord(current.body) &&
-        'result' in current.body
-      ) {
-        return {
-          statusCode: 200,
-          body: current.body.result,
-        };
-      }
+        const current = await handleActionStatus(context, {
+          actionId: body.actionId,
+        });
+        if (actionStateOf(current.body) === 'in_progress') {
+          return {
+            statusCode: 200,
+            body: { ok: true, state: 'in_progress', actionId: body.actionId },
+          };
+        }
+        if (
+          actionStateOf(current.body) === 'completed' &&
+          isRecord(current.body) &&
+          'result' in current.body
+        ) {
+          return {
+            statusCode: 200,
+            body: current.body.result,
+          };
+        }
       }
       if (acceptedId !== null) {
         pressed?.running.set(acceptedId, {
