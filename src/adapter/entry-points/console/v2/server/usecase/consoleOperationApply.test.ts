@@ -321,6 +321,33 @@ describe('consoleOperationApply', () => {
     );
   });
 
+  it('reconciles an already-applied CreateTaskStatus with its created issue URL', async () => {
+    const createTaskOperation: ConsoleOperation = {
+      operationId: 'create-task-operation',
+      kind: 'CreateTaskStatus',
+      projectItemId: null,
+      value: {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+      },
+    };
+    const fakes = createFakes({
+      ledger: {
+        entries: [{ operation: createTaskOperation, outcome: applyingOutcome }],
+      },
+      readApplicationState: async () => ({ kind: 'applied' }),
+    });
+
+    await expect(
+      consoleOperationApply(fakes.dependencies)('project', createTaskOperation),
+    ).resolves.toEqual({
+      kind: 'applied',
+      createdIssueUrl: 'https://github.com/example/repository/issues/14',
+    });
+    expect(fakes.applierCalls).toEqual([]);
+  });
+
   it('returns retryable and leaves applying when the application state is unreadable', async () => {
     const fakes = createFakes({
       ledger: {

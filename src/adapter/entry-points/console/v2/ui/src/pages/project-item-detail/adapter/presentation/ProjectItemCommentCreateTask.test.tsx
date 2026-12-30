@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenData } from '../../../../usecase/screenData';
+import { pendingOperationSendQueue } from '../../../../usecase/pendingOperationSendQueue';
 import { ProjectItemDetailView } from './ProjectItemDetailView';
 
 const createdIssueUrl = 'https://github.com/example/repository/issues/14';
@@ -218,6 +219,83 @@ describe('ProjectItemCommentCreateTask', () => {
       nameWithOwner: 'default-owner/default-repository',
       title: 'Task from comment',
     });
+    root.unmount();
+  });
+
+  it.each(['', '   '])(
+    'does not submit a CreateTaskStatus when the task title is blank (%j)',
+    async (blankTitle) => {
+      const onSubmit = vi.fn(async () => true);
+      const { container, root } = await renderView(onSubmit);
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>('[data-action="CreateTaskStatus"]')
+          ?.click();
+      });
+      const title = container.querySelector<HTMLInputElement>(
+        '[aria-label="Task title"]',
+      );
+      expect(title).not.toBeNull();
+      if (title) {
+        await act(async () => {
+          const setValue = Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            'value',
+          )?.set;
+          setValue?.call(title, blankTitle);
+          title.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+      }
+      const submit = Array.from(container.querySelectorAll('button')).find(
+        (button) => button.textContent === 'Create task',
+      );
+      expect(submit).not.toBeUndefined();
+      expect(submit).toHaveProperty('disabled', true);
+      await act(async () => submit?.click());
+      expect(onSubmit).not.toHaveBeenCalled();
+      root.unmount();
+    },
+  );
+
+  it('passes the created task URL from the send queue to the item detail notice', async () => {
+    const operation = {
+      operationId: 'operation-1',
+      projectItemId: 'item',
+      state: 'Queued' as const,
+      attemptCount: 0,
+      rejectionReason: null,
+      createdAt: new Date(0),
+      kind: 'CreateTaskStatus' as const,
+      value: {
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+      },
+    };
+    const operations = [operation];
+    const localStore = {
+      pendingOperationRepository: {
+        listByProject: vi.fn(async () => operations),
+        find: vi.fn(),
+        save: vi.fn(),
+        delete: vi.fn(),
+      },
+    } as never;
+    const serverGateway = {
+      submitOperation: vi.fn(async () => ({
+        kind: 'applied' as const,
+        createdIssueUrl,
+      })),
+    } as never;
+    const result = await pendingOperationSendQueue({
+      localStore,
+      serverGateway,
+    })('project');
+    const notice = (result as unknown as { createdIssueUrl?: string })
+      .createdIssueUrl ?? null;
+    const { container, root } = await renderView(vi.fn(async () => true), notice);
+    expect(container.querySelector('[role="status"]')?.textContent).toContain(
+      createdIssueUrl,
+    );
     root.unmount();
   });
 

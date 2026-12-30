@@ -214,6 +214,7 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
   });
 
   afterEach(async () => {
+    jest.restoreAllMocks();
     mockApplierFactory.mockClear();
     if (server?.listening) {
       await new Promise<void>((resolve, reject) =>
@@ -221,6 +222,94 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
       );
     }
     fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+  });
+
+  const requestSnapshotWithStoriesFile = async (
+    storiesFile: string | undefined,
+  ) => {
+    if (!hasCacheHostFactory(consoleHttpHost))
+      throw new Error('cache host factory is unavailable');
+    const createConsoleHttpRequestListenerWithProjectIssuesCache =
+      consoleHttpHost.createConsoleHttpRequestListenerWithProjectIssuesCache;
+    if (storiesFile !== undefined) {
+      const storiesDirectory = path.join(
+        fixtureDirectory,
+        'side-project',
+        'stories',
+      );
+      fs.mkdirSync(storiesDirectory, { recursive: true });
+      fs.writeFileSync(path.join(storiesDirectory, 'list.json'), storiesFile);
+    }
+    const read = jest.fn().mockResolvedValue({
+      lastFetchedAt: '2026-12-24T00:00:00.000Z',
+      lastFullFetchAt: '2026-12-24T00:00:00.000Z',
+      project: {
+        id: 'side-project',
+        url: 'https://github.com/users/owner/projects/1',
+        name: 'Cached project',
+        databaseId: 1,
+        status: { name: 'Status', fieldId: 'status-field', statuses: [] },
+        nextActionDate: null,
+        nextActionHour: null,
+        story: {
+          name: 'Story',
+          fieldId: 'story-field',
+          databaseId: 2,
+          stories: [],
+          workflowManagementStory: { id: 'story-1', name: 'First' },
+        },
+        remainingEstimationMinutes: null,
+        dependedIssueUrlSeparatedByComma: null,
+        completionDate50PercentConfidence: null,
+        agent: null,
+      },
+      issues: [],
+      storyIssueUrlByOptionName: {},
+      storyOptions: [],
+      itemUpdatedAtByItemId: {},
+    } as unknown as CachedProjectIssues);
+    server = http.createServer(
+      createConsoleHttpRequestListenerWithProjectIssuesCache({
+        projectIssuesCacheRepository: { read },
+        v2: {
+          accessToken: 'test-token',
+          changeLogBaseDirectory: fixtureDirectory,
+          consoleDataOutputDir: fixtureDirectory,
+          uiDistDir: fixtureDirectory,
+          logError: jest.fn(),
+          resolveProjectId: async () => 'side-project',
+          resolveGithubToken: jest.fn().mockReturnValue('github-token'),
+        },
+      }),
+    );
+    await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+    const address = server?.address();
+    if (address === null || address === undefined || typeof address === 'string')
+      throw new Error('server did not bind');
+    return request(
+      address.port,
+      '/v2/api/projects/side-project/snapshot?k=test-token',
+    );
+  };
+
+  it('returns no default repository and does not log when the stories cache is missing', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const response = await requestSnapshotWithStoriesFile(undefined);
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain('"defaultNameWithOwner":null');
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it.each([
+    ['malformed JSON', '{'],
+  ] as const)('returns no default repository and logs the project code for %s stories cache', async (_name, content) => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const response = await requestSnapshotWithStoriesFile(content);
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain('"defaultNameWithOwner":null');
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('project side-project'));
+    errorSpy.mockRestore();
   });
 
   it('serves a cached project, its story options, and cached issues in the full snapshot', async () => {

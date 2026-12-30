@@ -455,6 +455,98 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     );
   });
 
+  it.each(['', '   '])(
+    'rejects a CreateTaskStatus with a blank title (%j) without creating an issue',
+    async (title) => {
+      const repository = createIssueRepositoryFake();
+      const context = createContext(repository);
+      const operation = createOperation(
+        'CreateTaskStatus',
+        { kind: 'CreateTaskStatus', nameWithOwner: 'example/repository', title },
+        null,
+      );
+
+      await expect(
+        createGitHubConsoleIssueOperationKindApplier(context).apply(
+          'example',
+          operation,
+        ),
+      ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
+      expect(repository.listIssuesCreatedSince).not.toHaveBeenCalled();
+      expect(repository.createNewIssue).not.toHaveBeenCalled();
+    },
+  );
+
+  it('includes the source comment as a blockquote and the item URL in the created task body', async () => {
+    const repository = createIssueRepositoryFake();
+    repository.listIssuesCreatedSince.mockResolvedValue([]);
+    const context = createContext(repository);
+    const operation = createOperation(
+      'CreateTaskStatus',
+      {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+        commentBody: 'Please investigate this failure',
+        itemUrl,
+      } as unknown as ConsoleOperationValue,
+      null,
+    );
+
+    await createGitHubConsoleIssueOperationKindApplier(context).apply(
+      'example',
+      operation,
+    );
+
+    expect(repository.createNewIssue).toHaveBeenCalledWith(
+      'example',
+      'repository',
+      'Task from comment',
+      expect.stringContaining('> Please investigate this failure'),
+      expect.any(Array),
+      expect.any(Array),
+    );
+    expect(repository.createNewIssue.mock.calls[0]?.[3]).toContain(itemUrl);
+  });
+
+  it('propagates a listIssuesCreatedSince failure without creating an issue', async () => {
+    const repository = createIssueRepositoryFake();
+    const error = new Error('list failed');
+    repository.listIssuesCreatedSince.mockRejectedValue(error);
+    const operation = createOperation('CreateTaskStatus', {
+      kind: 'CreateTaskStatus',
+      nameWithOwner: 'example/repository',
+      title: 'Task from comment',
+    }, null);
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(createContext(repository)).apply(
+        'example',
+        operation,
+      ),
+    ).rejects.toBe(error);
+    expect(repository.createNewIssue).not.toHaveBeenCalled();
+  });
+
+  it('propagates a createNewIssue failure', async () => {
+    const repository = createIssueRepositoryFake();
+    repository.listIssuesCreatedSince.mockResolvedValue([]);
+    const error = new Error('create failed');
+    repository.createNewIssue.mockRejectedValue(error);
+    const operation = createOperation('CreateTaskStatus', {
+      kind: 'CreateTaskStatus',
+      nameWithOwner: 'example/repository',
+      title: 'Task from comment',
+    }, null);
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(createContext(repository)).apply(
+        'example',
+        operation,
+      ),
+    ).rejects.toBe(error);
+  });
+
   it('reuses the marked task issue on a repeated operation instead of creating another issue', async () => {
     const repository = createIssueRepositoryFake();
     const createdIssueUrl = 'https://github.com/example/repository/issues/14';
