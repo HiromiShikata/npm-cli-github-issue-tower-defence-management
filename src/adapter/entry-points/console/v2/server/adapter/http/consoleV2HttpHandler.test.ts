@@ -811,37 +811,11 @@ describe('createConsoleV2HttpHandler item detail route', () => {
       jsonResponse(200, {
         ...detail,
         updatedAt: '2026-12-24T01:02:03.000Z',
-        issueOperationsEnabled: false,
       }),
     );
     expect(readProjectItemDetail).toHaveBeenCalledWith(
       'example-project',
       'item/7',
-    );
-  });
-
-  it('reports issueOperationsEnabled true only when the issue operations are wired on', async () => {
-    const readProjectItemDetail = jest.fn().mockResolvedValue({
-      kind: 'found',
-      detail,
-    });
-    const { handler } = handlerOf({
-      readProjectItemDetail,
-      issueOperationsEnabled: true,
-    });
-
-    const response = await handler(
-      requestOf(
-        'http://example.test/v2/api/projects/example-project/items/item%2F7/detail',
-        { 'x-pv-token': 'secret-token' },
-      ),
-    );
-    expect(response).toEqual(
-      jsonResponse(200, {
-        ...detail,
-        updatedAt: '2026-12-24T01:02:03.000Z',
-        issueOperationsEnabled: true,
-      }),
     );
   });
 

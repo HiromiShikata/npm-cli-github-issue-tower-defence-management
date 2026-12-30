@@ -135,7 +135,6 @@ const seedLocalDatabase = async (
             title: 'Fictional pull request',
             body: seededBody,
             updatedAt: '2026-12-25T00:00:00.000Z',
-            issueOperationsEnabled: true,
             url: 'https://github.com/example/fictitious/pull/42',
             labels: ['fictional-label'],
             state: 'open',
@@ -169,7 +168,6 @@ const seedLocalDatabase = async (
             title: 'Fictional issue',
             body: '**Fictional issue body**',
             updatedAt: '2026-12-25T00:00:00.000Z',
-            issueOperationsEnabled: true,
             url: 'https://github.com/example/fictitious/issues/43',
             labels: ['fictional-issue-label'],
             state: 'open',
@@ -420,7 +418,6 @@ test.beforeEach(async ({ page }) => {
         pullRequest: null,
         relatedPullRequests: [],
         updatedAt: '2026-12-25T01:00:00.000Z',
-        issueOperationsEnabled: true,
         comments: [],
       }),
     });
@@ -443,7 +440,6 @@ test.beforeEach(async ({ page }) => {
           pullRequest: null,
           relatedPullRequests: [],
           updatedAt: '2026-12-25T01:00:00.000Z',
-          issueOperationsEnabled: true,
           comments: [],
         }),
       });
@@ -858,7 +854,6 @@ const serverDetailAfterEdit = (overrides: Record<string, unknown>) => ({
   pullRequest: null,
   relatedPullRequests: [],
   updatedAt: '2026-12-25T01:00:00.000Z',
-  issueOperationsEnabled: true,
   comments: [],
   ...overrides,
 });
@@ -1239,7 +1234,6 @@ const routeDetailWithChangedFile = async (page: Page) => {
         },
         relatedPullRequests: [],
         updatedAt: '2026-12-25T01:00:00.000Z',
-        issueOperationsEnabled: true,
         comments: [],
       }),
     });
@@ -1705,82 +1699,33 @@ test('shows a diff block in the description across the card width at 400 px', as
     .toBeLessThanOrEqual(400);
 });
 
-test('shows no title editor and only disabled checkboxes when the server has issue operations off', async ({
+test('shows the title editor and enabled checkboxes with operations off, and returns a rejected title change to the server value', async ({
   page,
 }) => {
-  await page.route(`**${detailPath}*`, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(
-        serverDetailAfterEdit({
-          body: checkboxBody,
-          issueOperationsEnabled: false,
-        }),
-      ),
-    });
-  });
+  const sent = await routeOperations(page, (kind) => ({
+    status: 501,
+    body: { kind: 'unsupportedKind', operationKind: kind },
+  }));
+  await routeServerDetail(page, checkboxBody);
   await seedLocalDatabase(page, checkboxBody);
-  await page.evaluate(async (seededProjectItemId) => {
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open('tdpm-console-v2');
-      request.onerror = () => reject(request.error);
-      request.onsuccess = () => {
-        const database = request.result;
-        const transaction = database.transaction(
-          ['projectItemDetails', 'comments'],
-          'readwrite',
-        );
-        transaction
-          .objectStore('projectItemDetails')
-          .delete(seededProjectItemId);
-        const comments = transaction.objectStore('comments');
-        const getRequest = comments.getAll();
-        getRequest.onsuccess = () => {
-          for (const row of getRequest.result) {
-            if (row.projectItemId === seededProjectItemId) {
-              comments.delete([row.projectItemId, row.commentId]);
-            }
-          }
-        };
-        transaction.oncomplete = () => {
-          database.close();
-          resolve();
-        };
-        transaction.onerror = () => reject(transaction.error);
-      };
-    });
-  }, projectItemId);
+  await enableProjectSync(page);
   await page.goto(detailUrl);
-  await expect
-    .poll(() =>
-      page.evaluate(
-        (seededProjectItemId) =>
-          new Promise<boolean>((resolve, reject) => {
-            const request = indexedDB.open('tdpm-console-v2');
-            request.onerror = () => reject(request.error);
-            request.onsuccess = () => {
-              const database = request.result;
-              const getRequest = database
-                .transaction('projectItemDetails', 'readonly')
-                .objectStore('projectItemDetails')
-                .get(seededProjectItemId);
-              getRequest.onsuccess = () => {
-                database.close();
-                resolve(getRequest.result !== undefined);
-              };
-              getRequest.onerror = () => reject(getRequest.error);
-            };
-          }),
-        projectItemId,
-      ),
-    )
-    .toBe(true);
-  await page.reload();
-  await expandDescription(page);
   await expect(
     page.getByRole('button', { name: 'Edit title', exact: true }),
+  ).toBeVisible();
+  await expandDescription(page);
+  await expect(page.getByRole('checkbox').first()).toBeEnabled();
+  await renameItem(page, 'Renamed fictional item');
+  await expect
+    .poll(
+      async () => (await readPendingOperations(page)).map(({ state }) => state),
+      { timeout: 5000 },
+    )
+    .toEqual(['Rejected']);
+  await page.reload();
+  await expect(page.getByTestId('rejected-operation-count')).toHaveText('1');
+  await expect(
+    page.getByText('Renamed fictional item', { exact: true }),
   ).toHaveCount(0);
-  await expect(page.getByRole('checkbox').first()).toBeDisabled();
-  await expect(page.getByRole('checkbox').nth(1)).toBeDisabled();
+  expect(sent.map(({ kind }) => kind)).toEqual(['IssueRename']);
 });

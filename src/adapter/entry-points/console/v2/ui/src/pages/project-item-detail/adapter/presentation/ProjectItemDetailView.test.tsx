@@ -19,7 +19,6 @@ const makeScreen = (options?: {
   story?: boolean;
   pullRequest?: PullRequestMergeStatus | null;
   files?: ChangedFile[];
-  issueOperationsEnabled?: boolean;
 }): ScreenData => ({
   snapshot: { screenUrl: '/', revision: 1, pinnedAt: new Date(0) },
   project: {
@@ -66,7 +65,6 @@ const makeScreen = (options?: {
       updatedAt: new Date(0),
       title: 'Item',
       url: 'https://github.com/example/item',
-      issueOperationsEnabled: options?.issueOperationsEnabled ?? true,
       pullRequest: options?.pullRequest
         ? {
             mergeStatus: options.pullRequest,
@@ -864,35 +862,6 @@ describe('ProjectItemDetailView editing affordances', () => {
       commentId: 'comment-1',
       body: '* [x] comment task',
     });
-    root.unmount();
-    container.remove();
-  });
-
-  it('shows no edit controls and submits nothing when the server has issue operations off', async () => {
-    const onSubmit = vi.fn<
-      (action: ProjectItemDetailSubmitAction) => Promise<boolean>
-    >(async () => true);
-    const { container, root } = renderView(
-      makeScreen({
-        body: '- [ ] first\n- [x] second',
-        issueOperationsEnabled: false,
-      }),
-      onSubmit,
-    );
-    expect(container.querySelector('[aria-label="Edit title"]')).toBeNull();
-    const checkboxes = Array.from(
-      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
-    );
-    expect(checkboxes).toHaveLength(2);
-    expect(checkboxes.every((checkbox) => checkbox.disabled)).toBe(true);
-    expect(checkboxes.map((checkbox) => checkbox.checked)).toEqual([
-      false,
-      true,
-    ]);
-    await act(async () => {
-      checkboxes[0]?.click();
-    });
-    expect(onSubmit).not.toHaveBeenCalled();
     root.unmount();
     container.remove();
   });

@@ -367,18 +367,7 @@ const markdown = (body: string, checkboxes?: MarkdownCheckboxes): ReactNode => {
             : UNORDERED_ITEM_PATTERN.test(lines[index])
         ) {
           const checkbox = parseMarkdownCheckboxLine(lines[index]);
-          if (checkbox !== null && checkboxes === undefined) {
-            items.push({
-              key: `${index}-${lines[index]}`,
-              content: (
-                <>
-                  <input checked={checkbox.checked} disabled type="checkbox" />{' '}
-                  {inlineMarkdown(checkbox.text.trimStart())}
-                </>
-              ),
-              nested: [],
-            });
-          } else if (checkboxes !== undefined && checkbox !== null) {
+          if (checkboxes !== undefined && checkbox !== null) {
             const checkboxIndex = checkboxes.nextIndex;
             const onToggle = checkboxes.onToggle;
             checkboxes.nextIndex += 1;
@@ -466,7 +455,7 @@ const CommentPanel = ({
   comments: Comment[];
   pendingComments: Comment[];
   foldSettings: { oldestCount: number; latestCount: number };
-  onToggleCommentCheckbox?: (commentId: string, checkboxIndex: number) => void;
+  onToggleCommentCheckbox: (commentId: string, checkboxIndex: number) => void;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const displayedComments = [
@@ -501,10 +490,9 @@ const CommentPanel = ({
           <p>
             {markdown(
               comment.body,
-              onToggleCommentCheckbox === undefined ||
-                pendingComments.some(
-                  (pending) => pending.commentId === comment.commentId,
-                )
+              pendingComments.some(
+                (pending) => pending.commentId === comment.commentId,
+              )
                 ? undefined
                 : {
                     nextIndex: 0,
@@ -682,21 +670,15 @@ export const ProjectItemDetailView = ({
           <span aria-hidden="true">
             {item.kind === 'PullRequest' ? '⑂' : '●'}{' '}
           </span>
-          {detail.issueOperationsEnabled === true ? (
-            <span className="console-detail-title-text">
-              <ProjectItemTitleEditor
-                key={detail.title ?? item.title}
-                title={detail.title ?? item.title}
-                onRename={(newTitle) => {
-                  void announce({ type: 'RenameIssue', newTitle });
-                }}
-              />
-            </span>
-          ) : (
-            <span className="console-detail-title-text">
-              {detail.title ?? item.title}
-            </span>
-          )}{' '}
+          <span className="console-detail-title-text">
+            <ProjectItemTitleEditor
+              key={detail.title ?? item.title}
+              title={detail.title ?? item.title}
+              onRename={(newTitle) => {
+                void announce({ type: 'RenameIssue', newTitle });
+              }}
+            />
+          </span>{' '}
           <span className="console-detail-number">
             {item.kind === 'PullRequest'
               ? `PR #${item.number}`
@@ -826,12 +808,10 @@ export const ProjectItemDetailView = ({
           </button>
           {descriptionExpanded ? (
             <div className="console-markdown">
-              {markdown(
-                localBody ?? detail.body,
-                detail.issueOperationsEnabled === true
-                  ? { nextIndex: 0, onToggle: toggleBodyCheckbox }
-                  : undefined,
-              )}
+              {markdown(localBody ?? detail.body, {
+                nextIndex: 0,
+                onToggle: toggleBodyCheckbox,
+              })}
             </div>
           ) : null}
         </section>
@@ -886,11 +866,7 @@ export const ProjectItemDetailView = ({
           comments={commentsWithLocalEdits}
           pendingComments={pendingComments}
           foldSettings={foldSettings}
-          onToggleCommentCheckbox={
-            detail.issueOperationsEnabled === true
-              ? toggleCommentCheckbox
-              : undefined
-          }
+          onToggleCommentCheckbox={toggleCommentCheckbox}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <details className="console-panel" open>
