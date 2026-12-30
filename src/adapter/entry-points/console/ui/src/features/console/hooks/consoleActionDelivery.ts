@@ -1351,7 +1351,7 @@ const deliverUntilAnsweredOrOffline = async (
     if (status.state === 'unknown') {
       if (connectionCut) {
         if (connectionCutSends >= CONNECTION_CUT_SEND_LIMIT)
-          throw new ConsoleSubmitUnansweredError();
+          throw new ConsoleNetworkError('Connection cut during action submission');
         await new Promise<void>((resolve) =>
           setTimeout(
             resolve,
