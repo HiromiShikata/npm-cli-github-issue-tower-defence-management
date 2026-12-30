@@ -32,10 +32,7 @@ import {
   flushSubmitRemovalAudits,
 } from '../lib/submitRemovalAudit';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
-import {
-  failedSubmitAutoRetryDelayMs,
-  isDefinitiveRefusalStatus,
-} from '../logic/failedSubmitAutoRetry';
+import { isDefinitiveRefusalStatus } from '../logic/failedSubmitAutoRetry';
 import { isBlockedByHeldUploadWait } from '../logic/heldUploadWait';
 import {
   createPersistentSubmitQueue,
@@ -891,10 +888,7 @@ export class ConsoleSubmitTimeoutError extends ConsoleNetworkError {
   }
 }
 
-export const SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE = Math.max(
-  1,
-  Math.floor(failedSubmitAutoRetryDelayMs(0) / SUBMIT_REQUEST_TIMEOUT_MS),
-);
+export const SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE = 3;
 
 export class ConsoleSubmitUnansweredError extends Error {
   constructor() {
@@ -1195,11 +1189,18 @@ export const deliverConsoleAction = async (
       ]);
     } catch (cause: unknown) {
       if (controller.signal.aborted) {
-        if (responseStatus !== undefined)
+        if (
+          responseStatus !== undefined &&
+          (responseStatus < 200 || responseStatus >= 300)
+        )
           throw new ConsoleOperationRejectedError(
             `The server response could not be read (HTTP ${responseStatus}).`,
             null,
             responseStatus,
+          );
+        if (responseStatus !== undefined)
+          throw new ConsoleSubmitConnectionCutError(
+            `The server response could not be read (HTTP ${responseStatus}).`,
           );
         throw new ConsoleSubmitTimeoutError();
       }
@@ -1384,7 +1385,10 @@ const deliverUntilAnsweredOrOffline = async (
   let inProgressWaitedMs = 0;
   let sendNeeded = unansweredSends === 0 && !acceptedActions.has(action.id);
   let sendError: ConsoleNetworkError | undefined;
-  if (sendNeeded && action.sentOnce === false) await probeConsoleOnline();
+  if (action.sentOnce === false) {
+    await probeConsoleOnline();
+    sendNeeded = true;
+  }
   for (;;) {
     if (signal?.aborted || (acceptedOnly && !acceptedActions.has(action.id)))
       return undefined;
@@ -1412,6 +1416,12 @@ const deliverUntilAnsweredOrOffline = async (
           !acceptedActions.has(action.id)
         )
           throw error;
+        if (
+          action.sentOnce === false &&
+          unansweredSends === 2 &&
+          error instanceof ConsoleSubmitConnectionCutError
+        )
+          throw error;
       }
       try {
         await probeConsoleOnline();
@@ -1421,7 +1431,20 @@ const deliverUntilAnsweredOrOffline = async (
         );
       }
     }
-    const status = await askServerActionState(action.id, signal);
+    let status: ConsoleActionStateResponse;
+    try {
+      status = await askServerActionState(action.id, signal);
+    } catch (error: unknown) {
+      if (
+        unansweredSends > 0 ||
+        sendError instanceof ConsoleSubmitTimeoutError ||
+        sendError instanceof ConsoleSubmitConnectionCutError
+      ) {
+        status = { state: 'unknown' };
+      } else {
+        throw error;
+      }
+    }
     if (status.state === 'in_progress') {
       if (
         returnWhenAccepted &&
@@ -1522,14 +1545,11 @@ const deliverUntilAnsweredOrOffline = async (
       );
     sendNeeded = true;
     if (!tracksUnansweredSends && sendError !== undefined) unansweredSends += 1;
-    if (
-      sendError instanceof ConsoleSubmitTimeoutError &&
-      unansweredSends >= SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE
-    )
-      throw new ConsoleSubmitUnansweredError();
     if (unansweredSends >= SUBMIT_CONNECTION_CUT_SEND_LIMIT)
       throw new ConsoleSubmitManualRetryError(
-        sendError?.message ?? new ConsoleSubmitUnansweredError().message,
+        sendError instanceof ConsoleSubmitTimeoutError
+          ? new ConsoleSubmitUnansweredError().message
+          : (sendError?.message ?? new ConsoleSubmitUnansweredError().message),
       );
   }
 };
