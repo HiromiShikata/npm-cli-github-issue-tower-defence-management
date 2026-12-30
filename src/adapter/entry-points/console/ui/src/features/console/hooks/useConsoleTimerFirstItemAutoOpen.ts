@@ -14,7 +14,7 @@ export const useConsoleTimerFirstItemAutoOpen = (
   const shouldAutoOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!timerMode || !isConsoleOwnerActedOnTab(activeTab)) {
+    if (!timerMode) {
       prevPjcodeRef.current = pjcode;
       shouldAutoOpenRef.current = false;
       return;
@@ -25,7 +25,11 @@ export const useConsoleTimerFirstItemAutoOpen = (
       shouldAutoOpenRef.current = pjcode !== null;
     }
 
-    if (!shouldAutoOpenRef.current || selectedItemKey !== null) {
+    if (
+      !isConsoleOwnerActedOnTab(activeTab) ||
+      !shouldAutoOpenRef.current ||
+      selectedItemKey !== null
+    ) {
       return;
     }
 

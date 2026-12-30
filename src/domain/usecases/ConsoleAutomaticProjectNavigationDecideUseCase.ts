@@ -219,9 +219,6 @@ export const consoleTimerLandedTabAdvanceDecide = (
   if (!input.landedTabSnapshotIsFresh) {
     return null;
   }
-  if (!isConsoleOwnerActedOnTab(input.landedTabName)) {
-    return null;
-  }
   const landedTabHasItems = input.navigableTabItemCountsInBoardOrder.some(
     (tab) => tab.tabName === input.landedTabName && tab.itemCount > 0,
   );

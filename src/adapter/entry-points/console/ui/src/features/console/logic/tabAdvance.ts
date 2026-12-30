@@ -30,8 +30,13 @@ export const findNextNonEmptyTabToRight = (
 
 export const resolveDefaultActiveTab = (
   counts: Record<ConsoleTabName, number>,
+  ownerActedTabsOnly = false,
 ): ConsoleTabName => {
-  const navigableTabs = CONSOLE_TABS.filter((tab) => tab.isNavigable !== false);
+  const navigableTabs = CONSOLE_TABS.filter(
+    (tab) =>
+      tab.isNavigable !== false &&
+      (!ownerActedTabsOnly || isConsoleOwnerActedOnTab(tab.name)),
+  );
   for (const tab of navigableTabs) {
     if ((counts[tab.name] ?? 0) > 0) {
       return tab.name;
