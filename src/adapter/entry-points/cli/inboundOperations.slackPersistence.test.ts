@@ -12,6 +12,7 @@ import type { SlackRawMessage } from '../../../domain/services/inboundMessage/in
 import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { InboundNextActionRepository } from '../../../domain/usecases/adapter-interfaces/InboundNextActionRepository';
+import * as inboundMessageStatusWakeModule from '../../../domain/usecases/InboundMessageStatusWakeUseCase';
 import {
   persistInboundRecords,
   persistInboundIngestRecords,
@@ -1247,5 +1248,65 @@ describe('persistInboundRecords', () => {
           `https://github.com/example-org/example-tasks/issues/${index + 1}`,
       ).sort(),
     );
+  });
+});
+
+describe('runIngestSlackInboundMessages status wake', () => {
+  test('runs the status wake for a commented counterparty Slack message when not a dry run', async () => {
+    const paths = await createTestPaths();
+    await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
+    const { runner } = createCommandRunner();
+    const wakeRun = jest.fn(async () => ({ kind: 'notMoved' }));
+    const wakeConstructor = jest
+      .spyOn(inboundMessageStatusWakeModule, 'InboundMessageStatusWakeUseCase')
+      .mockImplementation(
+        () => ({ run: wakeRun }) as unknown as inboundMessageStatusWakeModule.InboundMessageStatusWakeUseCase,
+      );
+
+    await runIngestSlackInboundMessages(
+      {
+        configFilePath: paths.configFilePath,
+        projectCode: 'example',
+        dryRun: false,
+        nowIso: '2026-12-13T16:00:00.000Z',
+      },
+      {
+        commandRunner: runner,
+        slackSource: createSlackSource(),
+        nextActionRepository: emptyNextActionRepository,
+      },
+    );
+
+    expect(wakeConstructor).toHaveBeenCalled();
+    wakeConstructor.mockRestore();
+  });
+
+  test('does not run the status wake on a dry run', async () => {
+    const paths = await createTestPaths();
+    await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
+    const { runner } = createCommandRunner();
+    const wakeRun = jest.fn(async () => ({ kind: 'notMoved' }));
+    const wakeConstructor = jest
+      .spyOn(inboundMessageStatusWakeModule, 'InboundMessageStatusWakeUseCase')
+      .mockImplementation(
+        () => ({ run: wakeRun }) as unknown as inboundMessageStatusWakeModule.InboundMessageStatusWakeUseCase,
+      );
+
+    await runIngestSlackInboundMessages(
+      {
+        configFilePath: paths.configFilePath,
+        projectCode: 'example',
+        dryRun: true,
+        nowIso: '2026-12-13T16:00:00.000Z',
+      },
+      {
+        commandRunner: runner,
+        slackSource: createSlackSource(),
+        nextActionRepository: emptyNextActionRepository,
+      },
+    );
+
+    expect(wakeConstructor).not.toHaveBeenCalled();
+    wakeConstructor.mockRestore();
   });
 });

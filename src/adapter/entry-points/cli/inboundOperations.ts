@@ -769,6 +769,20 @@ export const runIngestSlackInboundMessages = async (
   };
   const result = await new ProcessInboundMessagesUseCase({
     counterpartyKeyRules: config.ingest.counterpartyKeyRules,
+    ...(options.dryRun
+      ? {}
+      : {
+          inboundStatusWake: inboundStatusWakeUseCaseOf({
+            projectUrl: projectOf(config, options.projectCode).operations
+              .projectUrl,
+            ownerSenderIds: config.ownerSenderIds,
+            ownMailboxDomains: [
+              (readInboundMailboxAddress(options.configFilePath) ?? '')
+                .split('@')
+                .at(-1) ?? '',
+            ],
+          }),
+        }),
     triageRepository: new ClaudeCliInboundTriageRepository(
       deps.commandRunner,
       new OauthTokenSelectForTriage(inboundTriageTokenListJsonPathOf(options)),
