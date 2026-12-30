@@ -883,74 +883,78 @@ const buildE2eIssues = (
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
   relatedPullRequestBodyImage = false,
   extraGithubIssues: readonly Issue[] = [],
-): Issue[] => withExtraGithubIssues([
-  ...Object.values(consoleE2eTabItems(relatedPullRequestBodyImage))
-    .flat()
-    .map((item) =>
-      withLastCommentBodies(
-        {
-          ...buildIssueForUrl(item.url),
-          itemId: item.projectItemId,
-        },
-        openedItemPriorityLoad,
-      ),
-    ),
-  ...Object.keys(CONSOLE_E2E_STORY_MOVE_TASK_TITLES)
-    .map(Number)
-    .map((issueNumber) =>
-      withLastCommentBodies(
-        {
-          ...buildIssueForUrl(
-            `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${issueNumber}`,
+): Issue[] =>
+  withExtraGithubIssues(
+    [
+      ...Object.values(consoleE2eTabItems(relatedPullRequestBodyImage))
+        .flat()
+        .map((item) =>
+          withLastCommentBodies(
+            {
+              ...buildIssueForUrl(item.url),
+              itemId: item.projectItemId,
+            },
+            openedItemPriorityLoad,
           ),
-          itemId: `PVTI_lADOABCD1234zgMOVE${issueNumber}`,
-        },
-        openedItemPriorityLoad,
-      ),
-    ),
-  ...(offlineNeverOpenedTaskDetail === undefined
-    ? []
-    : [
-        CONSOLE_E2E_STORIES_ONLY_ITEM,
-        ...Array.from(
-          { length: offlineNeverOpenedTaskDetail.doneFillerCount },
-          (_, index) => ({
-            ...issueItem(
-              9400 + index,
-              `Closed detail filler ${index + 1}`,
-              `CLOSED${String(index).padStart(4, '0')}`,
-              'regular / workflow improvement',
-              '2026-06-18T04:20:00.000Z',
+        ),
+      ...Object.keys(CONSOLE_E2E_STORY_MOVE_TASK_TITLES)
+        .map(Number)
+        .map((issueNumber) =>
+          withLastCommentBodies(
+            {
+              ...buildIssueForUrl(
+                `https://github.com/${REPO_NAME_WITH_OWNER}/issues/${issueNumber}`,
+              ),
+              itemId: `PVTI_lADOABCD1234zgMOVE${issueNumber}`,
+            },
+            openedItemPriorityLoad,
+          ),
+        ),
+      ...(offlineNeverOpenedTaskDetail === undefined
+        ? []
+        : [
+            CONSOLE_E2E_STORIES_ONLY_ITEM,
+            ...Array.from(
+              { length: offlineNeverOpenedTaskDetail.doneFillerCount },
+              (_, index) => ({
+                ...issueItem(
+                  9400 + index,
+                  `Closed detail filler ${index + 1}`,
+                  `CLOSED${String(index).padStart(4, '0')}`,
+                  'regular / workflow improvement',
+                  '2026-06-18T04:20:00.000Z',
+                ),
+                status: 'Done',
+                isClosed: true,
+              }),
             ),
-            status: 'Done',
-            isClosed: true,
-          }),
-        ),
-        ...Array.from(
-          { length: offlineNeverOpenedTaskDetail.iceboxFillerCount ?? 0 },
-          (_, index) => ({
-            ...issueItem(
-              9500 + index,
-              `Icebox detail filler ${index + 1}`,
-              `ICEBOX${String(index).padStart(4, '0')}`,
-              'regular / workflow improvement',
-              '2026-06-18T04:10:00.000Z',
+            ...Array.from(
+              { length: offlineNeverOpenedTaskDetail.iceboxFillerCount ?? 0 },
+              (_, index) => ({
+                ...issueItem(
+                  9500 + index,
+                  `Icebox detail filler ${index + 1}`,
+                  `ICEBOX${String(index).padStart(4, '0')}`,
+                  'regular / workflow improvement',
+                  '2026-06-18T04:10:00.000Z',
+                ),
+                status: 'Icebox',
+              }),
             ),
-            status: 'Icebox',
-          }),
-        ),
-      ].map((item) =>
-        withLastCommentBodies(
-          {
-            ...buildIssueForUrl(item.url),
-            itemId: item.projectItemId,
-            status: item.status,
-            isClosed: item.isClosed,
-          },
-          openedItemPriorityLoad,
-        ),
-      )),
-], extraGithubIssues);
+          ].map((item) =>
+            withLastCommentBodies(
+              {
+                ...buildIssueForUrl(item.url),
+                itemId: item.projectItemId,
+                status: item.status,
+                isClosed: item.isClosed,
+              },
+              openedItemPriorityLoad,
+            ),
+          )),
+    ],
+    extraGithubIssues,
+  );
 
 const withExtraGithubIssues = (
   issues: Issue[],
