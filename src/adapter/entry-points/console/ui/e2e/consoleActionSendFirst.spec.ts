@@ -341,6 +341,57 @@ https://github.com/user-attachments/assets/priority-video-8`,
   }
 });
 
+test('keeps a pressed action hidden after reopening the page while its first send is still held', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness({
+    openedItemPriorityLoad: {
+      itemCount: 76,
+      commentDelayMs: 100,
+      bodyDelayMs: 100,
+      imagesPerItem: 1,
+    },
+  });
+  try {
+    const requests: Array<{ actionId: string; receivedAt: number }> = [];
+    await page.route(/\/api\/(comment|triage)\b/, async (route) => {
+      await (route.request().method() === 'POST'
+        ? (async () => {
+            const body = route.request().postDataJSON() as { actionId: string };
+            const requestNumber = requests.length;
+            requests.push({ actionId: body.actionId, receivedAt: Date.now() });
+            await (requestNumber === 0
+              ? new Promise<void>(() => {})
+              : route.continue());
+          })()
+        : route.continue());
+    });
+    await openPriorityItem(page, harness);
+    await page.locator('.console-composer-input').fill(ACTION_BODY);
+    await page
+      .getByRole('button', { name: 'Comment & Awaiting Workspace' })
+      .click();
+    await page.waitForTimeout(UNDO_WINDOW_SECONDS * 1_000);
+    await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(1);
+
+    await page.goto(harness.appUrl);
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    await expect(page.locator('.console-item-row', { hasText: NEXT_ITEM_TITLE })).toBeVisible();
+    await expect(
+      page.locator('.console-item-row', { hasText: ITEM_TITLE }),
+    ).toHaveCount(0);
+    await expect
+      .poll(
+        () =>
+          harness.commentCalls.filter((call) => call.body.includes(ACTION_BODY))
+            .length,
+      )
+      .toBe(1);
+  } finally {
+    await harness.stop();
+  }
+});
+
 test('keeps a held action hidden when a post-press snapshot still contains the item', async ({
   page,
 }) => {
